@@ -3420,6 +3420,8 @@ test("the mailbox in Settings: a wrong password is said, a good one connects; co
   await expect(modal.getByRole("checkbox", { name: "Proyectos" })).toBeChecked();
   await expect(modal.getByRole("checkbox", { name: "Diario" })).toHaveCount(0);
   await modal.getByRole("checkbox", { name: "Movimientos" }).check();
+  await modal.getByRole("button", { name: "Guardar colecciones" }).click();
+  await expect(modal.getByRole("button", { name: "Guardar colecciones" })).toBeDisabled();
   await modal.getByRole("button", { name: "Comprobar ahora" }).click();
   const puts = await requests(page, "PUT api/mail");
   expect(puts[0]).toContain('"password":"mala"');

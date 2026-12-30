@@ -357,6 +357,10 @@ function fakeImap(): Promise<void> {
           );
         } else if (cmd.startsWith("EXAMINE ")) {
           all = cmd === 'EXAMINE "[Gmail]/Todos"';
+          if (cmd === 'EXAMINE "No existe"') {
+            s.write(`${tag} NO no such mailbox\r\n`);
+            continue;
+          }
           s.write(
             `* ${uids.length} EXISTS\r\n* OK [UIDVALIDITY ${box.uidValidity}] x\r\n* OK [UIDNEXT ${(uids.at(-1) ?? 0) + 1}] x\r\n${tag} OK\r\n`,
           );
@@ -756,8 +760,8 @@ describe("the mailbox", () => {
     expect(
       (await call(t, "PUT", "/api/mail", { ...settings, password: APP_PASSWORD })).status,
     ).toBe(200);
-    box.mails.set(5, mailWithFiles(16, "Notas"));
-    box.mails.set(6, mailWithFiles(17, "Notas otra vez"));
+    box.mails.set(5, mailWithFiles(316, "Notas"));
+    box.mails.set(6, mailWithFiles(317, "Notas otra vez"));
     const st = await mails.check(1);
     expect(st.lastError).toBeNull();
     const def = store.schema().types[st.type as string] as TypeDef;
@@ -778,7 +782,7 @@ describe("the mailbox", () => {
     expect(store.getFile(String(files[0]?.[FILE_FIELD]))?.mime).toBe("text/csv");
     const original = store.getFile(String(files[2]?.[FILE_FIELD]));
     expect(original?.mime).toBe("message/rfc822");
-    expect(Buffer.from(original?.data ?? []).toString("utf8")).toBe(mailWithFiles(16, "Notas"));
+    expect(Buffer.from(original?.data ?? []).toString("utf8")).toBe(mailWithFiles(316, "Notas"));
     // The sheet's rows reach the reader as text; the image does not. A second file of the same name is told apart.
     expect(notas?.entity.values.f_adjuntos_texto).toBe(
       "[notas.csv]\nalumno\tnota\nAna Ejemplo\t7\nLuis Ejemplo\t9",
@@ -5279,6 +5283,198 @@ describe("where the user is among a mail's recipients", () => {
     expect(userIn(me, "Ana <ana@example.com>", "Elena <elena.ejemplo@example.com>")).toBe("cc");
     expect(userIn(me, "todos@example.com", undefined)).toBe("group");
     expect(userIn("elena", "elena@example.com", null)).toBe("group"); // a login, not an address
+  });
+});
+
+describe("connecting, changing and disconnecting the mailbox (task 366)", () => {
+  const fresh = () => {
+    const d = mkdtempSync(join(tmpdir(), "boni-mail-again-"));
+    const sdb = openDb(join(d, "system.db"));
+    addUser(sdb, "elena", PASSWORD);
+    const h = new AgentHost({ dataDir: d, providers: null });
+    const m = new Mails({
+      db: sdb,
+      key,
+      host: h,
+      now: () => NOW,
+      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
+    });
+    const store = h.store(1);
+    const mailTypes = () =>
+      Object.values(store.schema().types).filter((t) =>
+        t.fields.some((f) => f.id === "f_id_mensaje"),
+      );
+    return {
+      m,
+      store,
+      mailTypes,
+      subjects: () =>
+        mailTypes()
+          .flatMap((t) => store.list(t.id))
+          .map((e) => String(e.entity.values.f_asunto))
+          .sort(),
+      done: async () => {
+        await m.close();
+        h.close();
+        sdb.close();
+        rmSync(d, { recursive: true, force: true });
+      },
+    };
+  };
+  const BOX = { host: "imap.example.com", user: "elena@example.com", password: APP_PASSWORD };
+
+  it("D-117 · disconnected and connected again, its mail goes on in the same collection and none comes in twice", async () => {
+    const a = fresh();
+    try {
+      box.uidValidity = 81;
+      box.mails = new Map([
+        [1, mail(811, "Uno", "Hola.")],
+        [2, mail(812, "Dos", "Adiós.")],
+      ]);
+      await a.m.save(1, BOX);
+      const first = await a.m.check(1);
+      expect(first).toMatchObject({ lastError: null, count: 2 });
+      expect(first.pending).toHaveLength(2);
+      // «Dos» was read already; «Uno» still waits for its reader.
+      const uno = a.store.list(first.type as string).find((e) => e.entity.values.f_asunto === "Uno")
+        ?.entity.id;
+      (a.m as unknown as { saveState(n: number, s: unknown): void }).saveState(1, {
+        ...first,
+        pending: [uno],
+      });
+      a.m.forget(1);
+      expect(a.m.view(1)).toBeNull();
+      box.mails.set(3, mail(813, "Tres", "Uno nuevo."));
+      await a.m.save(1, BOX);
+      const again = await a.m.check(1);
+      expect(again).toMatchObject({ lastError: null, count: 3 });
+      // Neither read twice nor left unread: what waited, and the new one.
+      expect(again.pending).toHaveLength(2);
+      expect(again.pending?.[0]).toBe(uno);
+      expect(a.mailTypes()).toHaveLength(1);
+      expect(a.subjects()).toEqual(["Dos", "Tres", "Uno"]);
+    } finally {
+      await a.done();
+    }
+  });
+
+  it("D-117 · connected again after days, the mail that came meanwhile comes in, and what he threw away stays away; one disconnected before the state was kept finds its collection", async () => {
+    const a = fresh();
+    try {
+      box.uidValidity = 83;
+      box.mails = new Map([[1, mail(841, "Uno", "Hola.")]]);
+      await a.m.save(1, BOX);
+      const type = (await a.m.check(1)).type as string;
+      a.m.forget(1);
+      // «Volver a leer» that waited for a check while it was disconnected: nothing to read again.
+      expect(await a.m.reread(1, 7)).toEqual({ mails: 0, withdrawn: 0 });
+      box.mails.set(2, mail(842, "De hace ocho días", "Hola."));
+      // Too old for a mailbox that starts, which looks at its last days only.
+      box.old = true;
+      await a.m.save(1, BOX);
+      expect(await a.m.check(1)).toMatchObject({ lastError: null, count: 2 });
+      expect(a.subjects()).toEqual(["De hace ocho días", "Uno"]);
+      // Numbered anew: what is in the trash is known too.
+      box.old = false;
+      const uno = a.store.list(type).find((e) => e.entity.values.f_asunto === "Uno");
+      a.store.remove(uno?.entity.id as string, { actor: "user" });
+      box.uidValidity = 84;
+      await a.m.check(1);
+      expect(a.subjects()).toEqual(["De hace ocho días"]);
+      // As the version before left it: no state at all.
+      a.m.forget(1);
+      (a.m as unknown as { set(n: number, k: string, v: null): void }).set(1, "mail-state", null);
+      await a.m.save(1, BOX);
+      await a.m.check(1);
+      expect(a.mailTypes()).toHaveLength(1);
+      expect(a.subjects()).toEqual(["De hace ocho días"]);
+    } finally {
+      box.old = false;
+      await a.done();
+    }
+  });
+
+  it("D-117 · a mailbox new, changed or connected again brings in its recent mail only, at its second check too", async () => {
+    const a = fresh();
+    try {
+      const searches = () => asked.filter((l) => l.includes("SINCE 1-Nov-2026")).length;
+      box.uidValidity = 82;
+      box.mails = new Map([[5, mail(821, "Reciente", "Hola.")]]);
+      const before = searches();
+      const twice = async () => {
+        await a.m.check(1);
+        // Older mail of the mailbox, below what the first check began at.
+        box.mails.set(2, mail(822, "De hace semanas", "Hola."));
+        await a.m.check(1);
+        expect(a.subjects()).toEqual(["Reciente"]);
+        box.mails.delete(2);
+      };
+      await a.m.save(1, BOX);
+      await twice();
+      await a.m.save(1, { folder: "Archivo" });
+      await twice();
+      a.m.forget(1);
+      await a.m.save(1, BOX);
+      await twice();
+      expect(searches()).toBe(before);
+    } finally {
+      await a.done();
+    }
+  });
+
+  it("D-117 · a check that ends after the mailbox was changed leaves its cursor for the old one: the new one loses no mail", async () => {
+    const a = fresh();
+    try {
+      box.uidValidity = 1;
+      box.mails = new Map([[900, mail(831, "Del viejo", "Hola.")]]);
+      await a.m.save(1, BOX);
+      await a.m.check(1);
+      const late = a.m.state(1);
+      // Another mailbox whose messages have the same UIDVALIDITY and lower UIDs.
+      box.mails = new Map([[4, mail(832, "Del nuevo", "Hola.")]]);
+      await a.m.save(1, { ...BOX, user: "otra@example.com" });
+      (a.m as unknown as { saveState(n: number, s: unknown): void }).saveState(1, late);
+      expect(await a.m.check(1)).toMatchObject({ lastError: null, count: 1, lastUid: 4 });
+      expect(a.subjects()).toEqual(["Del nuevo", "Del viejo"]);
+      expect(a.m.view(1)?.state).not.toHaveProperty("box");
+    } finally {
+      await a.done();
+    }
+  });
+
+  it("a folder the mailbox does not have, and a change with no mailbox, are refused as what they are", async () => {
+    const a = fresh();
+    try {
+      await expect(a.m.save(1, { ...BOX, folder: "No existe" })).rejects.toMatchObject({
+        code: "bad-folder",
+      });
+      expect(a.m.view(1)).toBeNull();
+      await expect(a.m.save(1, { collections: ["t_x"] })).rejects.toMatchObject({
+        code: "not-configured",
+      });
+    } finally {
+      await a.done();
+    }
+  });
+
+  it("once «Leer correo» is an automation, its collections and its guide are refused here, never kept where nothing reads them", async () => {
+    const t = await token();
+    expect((await call(t, "PUT", "/api/mail", { ...BOX, collections: ["t_x"] })).status).toBe(200);
+    const steps = vi.spyOn(mails, "readingCollections").mockReturnValue(["x"]);
+    try {
+      const marks = await call(t, "PUT", "/api/mail", { collections: ["t_x", "t_y"] });
+      expect([marks.status, await marks.json()]).toEqual([409, { error: "mail-automation" }]);
+      expect(mails.settings(1)?.collections).toEqual(["t_x"]);
+      const guide = await call(t, "PUT", "/api/mail/guide", { instructions: "Se perdería." });
+      expect([guide.status, await guide.json()]).toEqual([409, { error: "mail-automation" }]);
+      expect(mails.guide(1).instructions).toBe("");
+      const learnt = await call(t, "POST", "/api/mail/suggestion", { id: "g-1", accept: true });
+      expect([learnt.status, await learnt.json()]).toEqual([409, { error: "mail-automation" }]);
+      // The mailbox itself still changes here.
+      expect((await call(t, "PUT", "/api/mail", { on: true })).status).toBe(200);
+    } finally {
+      steps.mockRestore();
+    }
   });
 });
 

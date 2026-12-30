@@ -1961,9 +1961,13 @@ export function makeApp(opts: ServerOptions): App {
           throw e;
         }
       }
+      // Once «Leer correo» is an automation, where it creates and its guide are its steps' (AU-249): what a screen from
+      // before sends would be kept where nothing reads it, so it is refused, never taken in silence (task 366).
+      const inSteps = () => mails.readingCollections(id) !== null;
       if (route === "PUT /api/mail/guide") {
         try {
           const b = await bodyOf(req);
+          if (inSteps()) return send(res, 409, { error: "mail-automation" });
           return send(res, 200, { guide: mails.saveGuide(id, b) });
         } catch (e) {
           if (e instanceof MailError) return send(res, 400, { error: e.code });
@@ -1979,6 +1983,7 @@ export function makeApp(opts: ServerOptions): App {
       }
       if (route === "POST /api/mail/suggestion") {
         const b = await bodyOf(req);
+        if (b.accept === true && inSteps()) return send(res, 409, { error: "mail-automation" });
         try {
           const guide = mails.answerSuggestion(
             id,
@@ -2017,6 +2022,8 @@ export function makeApp(opts: ServerOptions): App {
       }
       try {
         const b = await bodyOf(req);
+        if (Array.isArray(b.collections) && inSteps())
+          return send(res, 409, { error: "mail-automation" });
         const mail = await mails.save(id, {
           ...(typeof b.host === "string" ? { host: b.host } : {}),
           ...(typeof b.port === "number" ? { port: b.port } : {}),
