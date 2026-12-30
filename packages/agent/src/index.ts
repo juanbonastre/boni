@@ -235,6 +235,7 @@ export {
   READER_PROMPTS,
   READER_SCHEMAS,
   shortenInput,
+  shortenText,
   summarizeEachSchema,
 } from "./readers.ts";
 export {

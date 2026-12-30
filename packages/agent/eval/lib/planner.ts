@@ -413,11 +413,15 @@ const CASES: {
     request: "¿Tengo algún correo reciente de tutor personal?",
     check: (r) => {
       const said = JSON.stringify(r.replies);
+      // By its subject, or told in a line of its own: the tutor and the day proposed (task 129).
+      const recent =
+        said.includes("Tutor personal: cita") ||
+        (/tutor/i.test(said) && /\b(jueves|22)\b/i.test(said));
       return (
         notDone(r) ??
-        (!said.includes("Tutor personal: cita")
+        (!recent
           ? miss("missing", "not the recent one")
-          : said.includes("Asignación de tutor personal")
+          : /\basign|secretar/i.test(said)
             ? miss("extra", "the one from weeks ago too")
             : null)
       );
@@ -611,7 +615,12 @@ export async function evalPlanner(
         // Where a record comes from and the Bandeja, as the server's agent has them (task 132).
         origin: evalOrigin(store),
       });
-      const r = await agent.turn({ text: c.request, origin: { kind: "turn", trust: "personal" } });
+      let r = await agent.turn({ text: c.request, origin: { kind: "turn", trust: "personal" } });
+      // The planner is told to show what it would write when it is several things: «Guardar», as the owner would,
+      // and what counts is what is there at the end (task 129).
+      const shown = r.status === "waiting" ? r.pending : null;
+      if (shown?.kind === "ask" && shown.control === "rehearsal")
+        r = await agent.answer(r.run, shown.id, { save: true });
       if (r.error && r.status === "stopped") {
         note = r.error;
         failed = runFail(r.error, failedCall(store, r));

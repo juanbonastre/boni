@@ -138,7 +138,7 @@ export function drawReadMail(c: ReadMailConfig): Automation | null {
     name: c.name,
     steps,
     arrows,
-    // A mail with several things calls its readers more than the default allows: up to the ceiling (AU-17).
+    // What a mail with several things may take: a bound of its own, under the default since 2026-12-30 (AU-17).
     settings: { limits: { modelCalls: 40, ms: 300_000 } },
   };
 }

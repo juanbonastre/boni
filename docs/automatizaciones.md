@@ -387,16 +387,19 @@ interface Arrow { from: { step: string; output: string }; to: { step: string; in
 
   | Límite | Por defecto | Techo | Se ve en «Ajustes» cuando |
   |---|---|---|---|
-  | Tiempo | 60 s | 10 min | siempre |
+  | Tiempo | 5 min | 10 min | siempre |
   | Filas escritas | 1.000 | 20.000 | algún paso escribe |
-  | Llamadas a modelos | 20 | 40 | algún paso llama a un modelo (F15) |
+  | Llamadas a modelos | 100 | 200 | algún paso llama a un modelo (F15) |
   | Pasos | 200 | 1.000 | un paso puede repetirse (F18) |
 
   «El código tiene su techo» es la columna «Techo» de esta tabla, escrita en el código y fuera del alcance de un
   ajuste. P12 y P13 no cambian y siguen siendo de lo suyo: los números de P12 (200 pasos, 40 llamadas) topan el plan
   que escribe un modelo en un turno, y los de P13, cada lectura. Una automatización es un documento que el dueño publica,
-  así que sus pasos tienen el techo de esta tabla y no el de P12; sus llamadas a modelos tienen el mismo número que
-  P12, y lo que un paso de IA haga por dentro (F15) sigue además bajo P12.
+  así que sus pasos y sus llamadas a modelos tienen el techo de esta tabla y no el de P12, y el plan de cada ronda de
+  un «Agente» (F15) sigue además bajo P12.
+  El tiempo nació en 60 s y las llamadas en 20, hasta 40. Cambiados el 2026-12-30 (tarea 129) con lo medido con modelos
+  de verdad: un lector que hace una llamada por fila («Resumir» medio o largo) tarda de 0,4 a 1,4 s en cada una, así que
+  60 filas pasaban de las 20 llamadas y se perdía lo hecho; y una ronda de un «Agente» tarda de 2 a 20 s según el modelo.
   Los cuatro se cumplen siempre, se vean o no. Los comprueba el motor, que es código puro: el tiempo y los pasos,
   antes de empezar cada paso (el reloj es el de la ejecución, inyectado); las filas escritas, antes de preguntar a
   la política por el cambio de un paso, contando también las que se propondrían. Así «Las que cumplan…» (AU-121)
@@ -1342,13 +1345,13 @@ que un paso espere al dueño.
   modelos de la automatización.
   En la F15: con «Una vez con todas las filas» hay una unidad de trabajo, y las filas de entrada llegan al modelo por
   la vista, acotada (AU-198); con «Una vez por fila», cada fila es una unidad con sus propias rondas. La línea del
-  coste: «Llegaron 41 filas en la última prueba · hasta 20 llamadas a modelos por ejecución»; se pone en rojo cuando
-  con esas filas el tope no alcanza («Una vez por fila» con 41 filas y 20 llamadas), sin impedir publicar: lo que
+  coste: «Llegaron 41 filas en la última prueba · hasta 100 llamadas a modelos por ejecución»; se pone en rojo cuando
+  con esas filas el tope no alcanza («Una vez por fila» con 101 filas y 100 llamadas), sin impedir publicar: lo que
   para es el tope, al ejecutar (AU-206). La prueba: `packages/automations/src/agent.test.ts`.
   Hecho en E3: «Se ejecuta» es el parámetro `mode`; «Una vez con todas las filas» es una unidad de trabajo con todas
   las filas de entrada por la vista, y «Una vez por fila», una unidad por fila con sus rondas. Falta: la línea del
   coste (P2). Hecho en el cierre de la F15 (2026-12-04, tarea 129): bajo el select de «Se ejecuta», la línea del coste
-  (`runCost`): las filas que llegaron en la última prueba y «hasta 20 llamadas a modelos por ejecución» (sin prueba,
+  (`runCost`): las filas que llegaron en la última prueba y «hasta 100 llamadas a modelos por ejecución» (sin prueba,
   solo el tope), en rojo cuando «Una vez por fila» con esas filas pasa del tope (`connections.test.ts`,
   `automations-ai.spec.ts`).
 - **AU-56** (F15, hecho) · Por dentro es el agente de Boni, no un bucle de herramientas: el modelo escribe un
@@ -1397,8 +1400,8 @@ que un paso espere al dueño.
   (`summarize`). Un texto vacío da el campo vacío sin llamar. Los fallos son claves aparte (`AI_FAILURES`:
   `ai.private`, `ai.reply`, `ai.refused`, `ai.unavailable`, `ai.params`). Medido con un lector simulado (2026-11-17,
   cinco veces): una ejecución de 2.000 filas (la búsqueda, 40 lotes y 2.000 unidades) tarda de 65 a 77 ms, y repartir
-  3.000 filas en 60 llamadas, de 35 a 57 ms. Con 50 por llamada y el techo de 40 llamadas, una ejecución lee como
-  mucho 2.000 filas con un lector de lista (1.000 con las 20 de serie).
+  3.000 filas en 60 llamadas, de 35 a 57 ms. Con 50 por llamada, una ejecución lee hasta
+  5.000 filas con un lector de lista con las 100 llamadas de serie (AU-17), lo que da una lectura (AU-175).
   Hecho en S1: el puerto de verdad pide a cada lector con el proveedor del uso «Lector» o el del «Modelo» del paso,
   bajo el presupuesto, y con las formas cerradas de `packages/agent` (`extractSchema` con los campos de «Extraer
   datos», `classifySchema` y `labelEachSchema` con «nada encaja»); la lista cerrada de «Modelo» se comprueba al
@@ -1412,6 +1415,12 @@ que un paso espere al dueño.
   con solo lo suyo («Largo» y «Reintentar si el modelo falla», detrás de «Añadir opción»), sin conexiones, y lo que
   dan se ofrece a los pasos siguientes (`adding.test.ts`, `panel.test.ts`, `e2e-boni/automations-agent.spec.ts`,
   «AU-57 · AU-46 · …»): hasta entonces solo los tenía el motor. Falta solo el tiempo de un modelo de verdad por lote.
+  Medido con modelos de verdad (tarea 129, 2026-12-30, textos inventados): un lote de 50 tarda de 1 a 5 s, 9 s con textos
+  largos; una llamada por fila, de 0,4 a 1,4 s. «Clasificar» daba 50 clases, pero corridas de fila: un modelo saltaba un
+  texto y repetía otro, y la cuenta cuadraba (de 8 a 12 bien de 50). Desde entonces cada clase vuelve con el número de su
+  texto (`labelEachSchema`, `byNumber`), el código la pone en su fila, y un número repetido, que falta o que no es de
+  ningún texto es una respuesta que no vale: 50 de 50 en los cinco modelos probados. La prueba: `ai-steps.test.ts`
+  («AU-57 · each choice goes to the row of its number…»).
 - **AU-58** (F15, hecho) · Detrás de «Añadir opción»: «Pasos máximos», «Memoria» (en un chat) y «Herramientas
   de código»: funciones con nombre y entradas declaradas que la IA puede llamar, y que corren en la caja.
   En la F15: «Rondas máximas» (nace en 5, hasta 10) es el nombre de «Pasos máximos»: un paso es ya una caja del
@@ -1492,7 +1501,15 @@ que un paso espere al dueño.
     («todo junto», AU-42, AU-193). Una ronda posterior no lee lo que una anterior pidió escribir; al modelo se le
     devuelve la cuenta («Creará 1 fila en Notas»). Un paso que falla no deja nada a medias.
   - Un plan que no vale (no es un plan, o pasa de los 40 pasos de P12) se pide otra vez dentro de la misma ronda, una
-    vez, y cuenta como llamada (AU-206); si vuelve a no valer, el paso falla (`agent.plan`).
+    vez, y cuenta como llamada (AU-206); si vuelve a no valer, el paso falla (`agent.plan`). Una respuesta que no se
+    pudo leer (`model-not-json`, `model-bad-body`, o `model-max-tokens`: siguió hasta quedarse sin sitio) se pide otra
+    vez igual; si vuelve a llegar así, el paso falla con ese código (`ai.refused`). Y las instrucciones del sistema dicen
+    que la respuesta entera es ese objeto JSON, sin palabras ni formas de llamar a una herramienta alrededor (tarea 129,
+    2026-12-30: sin decirlo, un modelo de verdad las escribía y paraban 3 de cada 7 ejecuciones; con ello, ninguna de 10).
+  - Las instrucciones del sistema dicen la forma exacta de una consulta (`where`, `sort`, `limit` y qué operadores admite
+    cada tipo de campo), con un ejemplo que corre tal cual, y que lo ya pedido no se pide otra vez (tarea 129: sin ella, los
+    modelos inventaban otra y gastaban rondas en `bad-query`). La prueba: `apps/server/src/automations/ai.test.ts`
+    («AU-198 · the prompt names every operator…»).
   La prueba: `packages/automations/src/agent.test.ts` y `packages/agent/test/automation-ai.test.ts`, con un modelo de
   guion: ninguna llamada real.
   Hecho en E3: cada llamada del plan pasa por las herramientas del paso (`AgentTools`, `agent.ts`). Lo que su conexión
@@ -2445,7 +2462,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
     aún corría sus otros pasos. Apagar la que llama no corta a la otra si ya está corriendo: acaba, como cualquiera
     empezada antes (AU-194).
   - **El tiempo de cada una es suyo** (tarea 263): lo que tarda la otra no cuenta en el «Tiempo» de quien llama, que tiene
-    sus 60 s para sus propios pasos. Entre todas, con las que la otra llame, no pasan de 10 minutos por turno: la llamada
+    sus 5 minutos para sus propios pasos. Entre todas, con las que la otra llame, no pasan de 10 minutos por turno: la llamada
     recibe lo que queda. Una parada ahí no ofrece «Cambiar el límite».
   - **Al llamar se mira todo otra vez**, porque pudo cambiar desde que se publicó: eliminada, apagada, cerrada a otras,
     con otros campos o en un ciclo que trajo una recuperada, el paso falla y dice cuál de ellas. «Si falla» decide como en
@@ -6379,7 +6396,7 @@ depender de revisar el JavaScript: depende de dónde corre, de qué puede tocar 
   qué leía. Para un «Código» sin IA sigue sin haber regla que niegue una lectura (AU-161).
 - **AU-206** (F15, hecho) · Las llamadas a modelos de una ejecución se cuentan antes de hacerlas. El motor
   cuenta cada ronda de un «Agente», cada llamada de un lector y cada reintento (AU-59, AU-53, AU-198) contra el
-  límite de la ejecución (AU-17: 20, hasta 40), y la que lo pasaría no se hace: la ejecución para con `run.limit`,
+  límite de la ejecución (AU-17: 100, hasta 200), y la que lo pasaría no se hace: la ejecución para con `run.limit`,
   el nombre del límite y los dos números, en una prueba también. Lo que el paso en curso tenía pendiente de guardar
   se tira (AU-174); lo que guardaron los pasos anteriores queda, con el Deshacer de la ejecución. P12 sigue topando el plan de cada ronda (40
   pasos). El límite se ve en «Ajustes» cuando algún paso llama a un modelo, y junto a «Se ejecuta» (AU-55). El
@@ -6835,7 +6852,8 @@ los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar�
       min). Una que quiera escribir 3.000 para sin haber escrito ninguna y dice cuál fue el límite; él lo sube y
       publica una vez. La otra: nacer con 5.000, y una condición mal escrita escribiría hasta 5.000 filas antes de
       que él lo viera. Prueba: `limits.test.ts` (AU-17), en el PR del motor que trae los límites, y
-      `runs.test.ts` con su volumen.
+      `runs.test.ts` con su volumen. **Desde el 2026-12-30, 5 minutos** (y 100 llamadas a modelos, hasta 200), por lo
+      medido con modelos de verdad (AU-17, tarea 129).
 
 13. **Con qué valor nace un «Sí» y cuándo se queda.** El diseño de la fase (tarea 128) dejó cuatro puntos de AU-187
     y AU-188 como propuestas. Se preguntó si se aceptaban las cuatro recomendaciones. **Decidido el 2026-11-16: las

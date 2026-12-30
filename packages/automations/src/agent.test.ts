@@ -1038,8 +1038,8 @@ describe("the «Agente» step (F15)", () => {
     expect(stopped).toBeInstanceOf(LimitPassed);
     expect(stopped).toBeInstanceOf(StopRun);
     expect(stopped).toMatchObject({ limit: "modelCalls", max: 3, got: 4 });
-    // Born at 20 and never over 40, as the format says.
-    expect(limitsOf({ settings: {} } as Pick<Automation, "settings">).modelCalls).toBe(20);
-    expect(AUTOMATION_LIMITS.modelCalls).toEqual({ default: 20, ceiling: 40 });
+    // Born at 100 and never over 200, as the format says.
+    expect(limitsOf({ settings: {} } as Pick<Automation, "settings">).modelCalls).toBe(100);
+    expect(AUTOMATION_LIMITS.modelCalls).toEqual({ default: 100, ceiling: 200 });
   });
 });

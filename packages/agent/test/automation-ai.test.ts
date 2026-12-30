@@ -293,6 +293,37 @@ describe("the policy for an automation's AI steps (F15)", () => {
     expect(ok).toMatchObject({ rounds: 1, answer: { texto: { json: "Listo" } } });
     expect(calls).toBe(2);
     expect(asked[1]?.again).toEqual({ fault: "plan", errors: ["plan: not-a-plan"] });
+    // An answer nobody could read is asked again the same way, once: seen with a real model in 3 of 7 runs (task 129).
+    const unread =
+      (codes: string[]): Planner =>
+      async (r) => {
+        asked.push(r);
+        const refused = codes.shift();
+        return refused ? { refused } : { plan: answer, model: "ejemplo-modelo" };
+      };
+    for (const code of ["model-not-json", "model-bad-body", "model-max-tokens"]) {
+      calls = 0;
+      asked.length = 0;
+      const one = agentCall({ tool, modelCall: () => void calls++ });
+      expect(await runRounds(one, unread([code]))).toMatchObject({
+        rounds: 1,
+        answer: { texto: { json: "Listo" } },
+      });
+      expect([calls, asked[1]?.again]).toEqual([
+        2,
+        { fault: "plan", errors: [code.slice("model-".length)] },
+      ]);
+      // Twice, or any other refusal: the port's refusal stands, and nobody is asked more.
+      calls = 0;
+      expect(await runRounds(one, unread([code, code]))).toMatchObject({ refused: code });
+      expect(calls).toBe(2);
+    }
+    calls = 0;
+    const off = agentCall({ tool, modelCall: () => void calls++ });
+    expect(await runRounds(off, unread(["model-no-credit"]))).toMatchObject({
+      refused: "model-no-credit",
+    });
+    expect(calls).toBe(1);
     // Over the 40 steps of P12, twice: the step fails with `agent.plan`, after two calls and nothing run.
     calls = 0;
     let ran = 0;

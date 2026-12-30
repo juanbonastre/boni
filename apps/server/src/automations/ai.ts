@@ -54,6 +54,7 @@ import {
   runRounds,
   type StoodIn,
   shortenInput,
+  shortenText,
   stoodIn,
   summarizeEachSchema,
   weekdayOf,
@@ -149,8 +150,9 @@ export function readerRequest(call: ReaderCall): ModelRequest {
             ? summarizeEachSchema(options)
             : READER_SCHEMAS[kind];
   const list = kind === "label_each" || kind === "summarize_each";
-  // The second call of AU-59 reads the same input shortened, between new markers.
-  const texts = call.again ? (shortenInput(call.texts) as string[]) : call.texts;
+  // The second call of AU-59 reads the same input shortened, between new markers: each text, never fewer of them (A-32),
+  // as the step expects an answer for every one it sent (task 129: a list cut in half could never answer well).
+  const texts = call.again ? call.texts.map(shortenText) : call.texts;
   const flat = list ? texts.map((t, i) => `[${i + 1}]\n${t}`).join("\n\n") : (texts[0] ?? "");
   const { marker, text } = delimit(flat);
   return {

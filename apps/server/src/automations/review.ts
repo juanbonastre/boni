@@ -85,7 +85,7 @@ export function drawReview(o: { id: string; every: number; mails: number }): Aut
       arrow("p-reviewer", "p-measure"),
       arrow("p-measure", "p-suggest"),
     ],
-    // Measuring repeats up to 20 cases twice, each a reading of its own: more than the default minute.
+    // Measuring repeats up to 20 cases twice, each a reading of its own: five minutes, whatever the default is (AU-17).
     settings: { limits: { ms: 300_000 } },
   };
 }
