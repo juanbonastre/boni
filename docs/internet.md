@@ -42,7 +42,7 @@ está en el §9.
 | Pieza | Dónde | Qué da |
 |---|---|---|
 | El destino nunca sale de un modelo, de un dato de fuera ni de un valor montado a trozos | P2, P14 (`docs/nucleo.md` §7.5) | Se queda tal cual |
-| En segundo plano no se sale; una automatización no descarga ni envía | P7, P28 (`byAutomation`, `automation-egress`) | Gana una sola excepción, P30 (IN-08) |
+| En segundo plano no se sale; una automatización no descarga ni envía | P7, P28 (`byAutomation`, `automation-egress`) | Gana una sola excepción, P31 (IN-08) |
 | Descargar solo de direcciones públicas, mirado al conectar y en cada redirección, con tope de tamaño y tiempo | `packages/net` (`fetchText`), ya usado por los calendarios de fuera y el catálogo de modelos | Se usa, más estrecho (IN-04) |
 | Clases de efecto `egress` y `send`, y la red como capacidad que solo ellas reciben | `packages/agent/src/tools.ts` (`Caps`) | Existen; ninguna herramienta real las usa todavía |
 | El «Sí» lo pone la mano del dueño y lo que llega escrito por otro llega sin él | AU-188 (`lowerYes`) | El permiso de salir sigue la misma regla (IN-07) |
@@ -397,7 +397,7 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 |---|---|---|
 | Consultar una web en una automatización | Una vez por dirección, al darle permiso y publicar. Después corre sola | Es la decisión 1 (§9) |
 | Cambiar la dirección, o recibirla de un modelo, un paquete o una plantilla | Otra vez | No |
-| Buscar en internet lo que acaba de escribir en el chat (F20e) | No: lo pide él. Se ve qué se buscó | Es la decisión 3 (§9) |
+| Buscar en internet lo que acaba de escribir en el chat (F20e) | No: lo pide él. Se ve qué se buscó | Decisión 3 (§9) |
 | Buscar algo que Boni completó con lo suyo (F20e) | Cada vez, viendo la frase | No |
 | Guardar lo que trae | Lo que diga el «Permiso» de su paso «Colección», como hoy | Sí, como hoy |
 | Dejar una respuesta en Borradores | Cada vez, viendo el texto y la dirección | No |
@@ -424,7 +424,8 @@ prueba y en el PR de su fase: «ningún dato decide qué pide a internet una aut
 
 Las tres cambian una regla que hoy dice lo contrario. **En las dos primeras, elegidas las recomendadas el 2026-12-30 por la coordinación del
 proyecto**, porque son el lado prudente y se cambian con facilidad. El dueño no las ha contestado: puede cambiarlas.
-**La tercera está abierta**, porque cuesta dinero, y no hace falta hasta empezar la F20e.
+**La tercera la tomó el dueño** ese día: la recomendada, con lo que cuesta cada búsqueda a la vista, dentro del
+presupuesto de «Modelos» y con un tope de búsquedas al día.
 
 1. **Que una automatización consulte una web sin preguntar cada vez.** Hoy una automatización no puede pedir nada a internet
    (los calendarios, el correo y los modelos salen por su propio código).
