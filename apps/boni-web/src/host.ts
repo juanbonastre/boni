@@ -88,6 +88,24 @@ export interface ClientSettings {
     error: string | null;
     running: boolean;
   };
+  /**
+   * Desktop only: the server's sealed copies kept in a folder of this computer (boni-desktop's mirror.cjs). `last` is
+   * when they were last up to date, `day` the newest daily one here, `held` old ones kept for being far bigger.
+   */
+  mirror?: {
+    on: boolean;
+    dir: string;
+    keep: number;
+    last: number | null;
+    day: string | null;
+    bytes: number;
+    held: number;
+    error: string | null;
+    running: boolean;
+    /** Bytes brought of those there are to bring; `total` 0 before it is known. */
+    done: number;
+    total: number;
+  };
 }
 
 export interface SettingsPatch {
@@ -103,6 +121,10 @@ export interface SettingsPatch {
   backupOn?: boolean;
   backupDir?: string;
   backupNow?: boolean;
+  /** Desktop only: the server's copies kept here on or off, their folder, or brought now. */
+  mirrorOn?: boolean;
+  mirrorDir?: string;
+  mirrorNow?: boolean;
   zoom?: number;
 }
 

@@ -27,7 +27,7 @@ import {
 import { openUserStore, removeStoreCopy, restoreBackup, wrappedKeyProvider } from "@boni/store";
 import { addUser, listUsers } from "./auth.ts";
 import { conversionReport, wireDryConversion } from "./automations/convert.ts";
-import { checkCopies, opensNot } from "./backups.ts";
+import { checkCopies, openSystemCopy, opensNot } from "./backups.ts";
 import { diagnose } from "./diagnose.ts";
 import { checkConciliacion } from "./money/check.ts";
 import { storeFiles } from "./money/storeFiles.ts";
@@ -60,6 +60,9 @@ import { V1Store } from "./v1/store.ts";
  *   node src/cli.ts restore <name> <backups/user-<id>-<day>.db.sealed> <out.db>
  *       opens one of the account's encrypted copies into a plain file; never over a file. From nothing: docs/servidor.md,
  *       «Recuperar Boni desde sus copias»
+ *   node src/cli.ts restore-system <backups/boni-calendar-<day>.db.sealed>
+ *       system.db back in its place on an empty server, from its sealed copy (the one kept on another computer) and
+ *       secret.key; it writes over nothing
  *   node src/cli.ts check-backups [folder]           opens every copy of the folder (default: the server's) the way a
  *       restore does, each file too, and says which would not come back whole; it changes nothing
  *   node src/cli.ts token <name> <device> [--scope read,write,extensions:propose | --app]
@@ -87,10 +90,29 @@ import { V1Store } from "./v1/store.ts";
 const [cmd, ...args] = process.argv.slice(2);
 const paths = databasePaths();
 // Before the open below makes an empty one: what a restore needs first (docs/servidor.md, «Recuperar Boni desde sus copias»).
-const FIRST = `on an empty server, first put the day's copy of system.db (backups/boni-calendar-<day>.db) in place as ${paths.system}, and secret.key beside it`;
+const FIRST = `on an empty server, first put the day's copy of system.db (backups/boni-calendar-<day>.db) in place as ${paths.system}, and secret.key beside it; one that ends in .db.sealed goes there with: restore-system <it>`;
 if (cmd === "restore" && !existsSync(paths.system)) {
   console.error(`No ${paths.system}: ${FIRST}`);
   process.exit(1);
+}
+if (cmd === "restore-system") {
+  try {
+    const sealed = args[0];
+    if (!sealed) throw new Error("Usage: restore-system <boni-calendar-<day>.db.sealed>");
+    if (!existsSync(sealed)) throw new Error(`No such file: ${sealed}`);
+    for (const f of [paths.system, `${paths.system}-wal`, `${paths.system}-shm`])
+      if (existsSync(f)) throw new Error(`${f} exists: move what is there first`);
+    try {
+      openSystemCopy(sealed, loadKey(paths.system, undefined, true), paths.system);
+    } catch (e) {
+      throw new Error(`${sealed}: ${opensNot(e)}`);
+    }
+    console.log(`${paths.system}: restored`);
+    process.exit(0);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
 }
 // check-backups changes nothing, not even an empty folder.
 const { db } = openServerDb(
@@ -475,7 +497,7 @@ try {
     }
   } else {
     console.log(
-      "Commands: add-user <name> | users | devices <name> | revoke <name> [device] | password <name> | token <name> <device> | import-boni <boni.sqlite3> <name> [--apply] | export <name> <file.zip> | import-export <file.zip> <name> | restore <name> <file.db.sealed> <out.db> | check-backups [folder] | sandbox-check | conciliacion-check <name> [--month YYYY-MM] [--detalle] | conversion-check <name> [--detalle]",
+      "Commands: add-user <name> | users | devices <name> | revoke <name> [device] | password <name> | token <name> <device> | import-boni <boni.sqlite3> <name> [--apply] | export <name> <file.zip> | import-export <file.zip> <name> | restore <name> <file.db.sealed> <out.db> | restore-system <boni-calendar-<day>.db.sealed> | check-backups [folder] | sandbox-check | conciliacion-check <name> [--month YYYY-MM] [--detalle] | conversion-check <name> [--detalle]",
     );
   }
 } catch (e) {
