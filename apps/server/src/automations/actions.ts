@@ -20,7 +20,7 @@ import {
 import type { Cell } from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { askBoni } from "./asking.ts";
-import { closeBand, conversionList, convertAgain } from "./conversion.ts";
+import { closeBand, conversionList } from "./conversion.ts";
 import { functionsView, keepFunction, setFunctionDeleted, testFunction } from "./functions.ts";
 import {
   declineSuggestion,
@@ -557,36 +557,22 @@ export function withPublishActions(r: ToolRegistry): ToolRegistry {
   return r;
 }
 
-/**
- * «Volver al formato anterior» and «Convertir otra vez» (decision 21), and «Cerrar» on the conversion's band (F16 P1,
- * AU-225; conversion.ts). The owner's touch, from a personal device only (decision 13): neither way sets a «Sí».
- */
+/** «Cerrar» on the conversion's band (F16 P1, AU-225; conversion.ts): the owner's touch, from a personal device only. */
 export function withConversionActions(r: ToolRegistry): ToolRegistry {
   r.register({
     name: "automations.convert",
-    icon: "Undo2",
+    icon: "X",
     effect: "touch",
     area: "flows",
     service: "automations",
     undo: undoOf("automations.convert"),
-    title: "Volver al formato anterior o a la automatización",
-    describe:
-      "do back: a converted flow runs again as it was and its automation is off; do again: back to its automation, on from now; do close (no id): the conversion's band is not shown again",
-    args: {
-      id: { role: "option", describe: "the automation's id (back and again)" },
-      do: { role: "option", required: true, describe: "back, again or close" },
-    },
-    run(c, a) {
+    title: "Cerrar el aviso de cada automatización convertida",
+    describe: "The conversion's band is not shown again; its list stays in «Conversión»",
+    args: {},
+    run(c) {
       const s = handOf(c.service);
       if (!s.trust) throw new ToolError("not-available");
-      const step = textOf(a.do);
-      if (step === "close")
-        return leaf(closeBand(s.store, { ...hand(s), trust: s.trust }) as never, code);
-      if (step !== "back" && step !== "again") throw new ToolError("bad-argument");
-      return leaf(
-        answer(convertAgain(s.store, idOf(a.id), step, { ...hand(s), trust: s.trust })) as never,
-        code,
-      );
+      return leaf(closeBand(s.store, { ...hand(s), trust: s.trust }) as never, code);
     },
   });
   return r;

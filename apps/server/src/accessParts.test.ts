@@ -501,7 +501,6 @@ function calls(): [string, Record<string, unknown>][] {
     ["calendars_split", { calendar: ids.plans, field: "horas" }],
     ["calendars_reminders", { calendar: ids.steps, timed: "10m" }],
     ["calendars", {}],
-    ["flows_describe", {}],
     ["pages_create", { title: "Nueva" }],
     [
       "pages_set_view",
@@ -593,7 +592,6 @@ const twins: Record<string, Twin> = {
     // The owner's own automations and extensions name it by its key: with another they are other ones.
     skip: (tool, args) =>
       tool === "automations_describe" ||
-      tool === "flows_describe" ||
       tool === "extensions_describe" ||
       args.extension === "mira-todo" ||
       args.id === autos[1],

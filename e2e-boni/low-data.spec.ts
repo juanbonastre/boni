@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { FLOWS_WITH_SUMMARY } from "./agent-scenarios.ts";
+import { budgetNotice, LEER_CORREO } from "./automation-data.ts";
 import { fault, inFull, type Options, openApp, openInTree, setLayout } from "./fixtures.ts";
 
 /**
@@ -274,7 +274,12 @@ test.describe("on a computer", () => {
   test("problem 486 · an option only read is cut inside its cell when it does not fit, never by the cell's edge", async ({
     page,
   }) => {
-    await openApp(page, "/?still", { agent: { "GET api/agent/flows": [FLOWS_WITH_SUMMARY] } });
+    await openApp(page, "/?still", {
+      automations: [
+        LEER_CORREO,
+        { ...budgetNotice("aviso-presupuesto"), published: { versions: 1 } },
+      ],
+    });
     await sidebar(page).getByRole("button", { name: "Automatizaciones" }).click();
     const pills = page.locator(".db-table td .db-ro .db-pill");
     await expect(pills.first()).toBeVisible();

@@ -369,6 +369,13 @@ export function readMail(id: string, rules: unknown[] = [], cells = ["tareas", "
   };
 }
 
+/** Boni's own «Leer correo», published and on, as every account has it: the one the map's data names (`MAP`). */
+export const LEER_CORREO = {
+  ...readMail("leer-correo"),
+  boni: true,
+  published: { versions: 3, enabled: true },
+};
+
 /** Steps in a row, each joined to the one before, as Boni draws its own automations. */
 const inRow = (
   id: string,

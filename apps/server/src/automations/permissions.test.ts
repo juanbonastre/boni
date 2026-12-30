@@ -558,7 +558,7 @@ describe("the automations in Privacidad", () => {
     await run(s, a);
     const told = () => {
       const c = { store: s, as: ["mcp:lector"], registry: null, mailType: CLIENTE } as never;
-      const { automations } = describeAutomations(c, []);
+      const { automations } = describeAutomations(c);
       const doc = (id: string) => automations.find((x) => x.id === id)?.automation !== undefined;
       return [doc(a.id), doc(other.id), JSON.stringify(runsForMcp(c, {})).includes("pedido")];
     };

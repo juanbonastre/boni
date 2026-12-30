@@ -26,7 +26,7 @@ export interface Call {
   args: Readonly<Record<string, Val>>;
   /** The label of what decided that the step runs (its `when` / `each`), when there is one. */
   control: Label | null;
-  /** The run is a saved flow's (docs/flujos.md D-42), not a plan a model wrote for a turn. */
+  /** The call is a step of an automation (`boniCall`), not of a plan a model wrote for a turn. */
   flow?: boolean;
   /** «Probar»: nothing is written, proposed or confirmed; what a step would do is said. */
   dry?: boolean;
@@ -155,7 +155,7 @@ const isPrivate = (l: Label) => l.sensitivity !== "public";
 /**
  * The owner's own hand (P25, docs/sistema.md §4.1: a route of the API is one more way to an action, with the origin «The owner
  * desde este dispositivo»): what he does on a control of his app is his, his touch and his deletions included, and is
- * not confirmed again (his tap is what the card would ask for). Boni's pieces still run only in a flow (P20) and his
+ * not confirmed again (his tap is what the card would ask for). Boni's pieces still run only in an automation (P20) and his
  * screen is his app's own (P22): no route reaches them.
  */
 function byHand(tool: ToolDef): Decision {
@@ -167,8 +167,8 @@ function byHand(tool: ToolDef): Decision {
 /**
  * One of the owner's assistants by Boni's MCP (P24, docs/sistema.md §4.1), on a personal device: it reads, and it writes on
  * what is wholly open to the models, each call one run its `undo` takes back whole; a note it removes goes to the
- * trash, as it always has (`trash`). A flow it writes is only proposed (P19). What only the owner decides is not its own:
- * his touch (P21), running his flows (P8), deleting anything else (P5: his card), his screen (P22), a file he dropped
+ * trash, as it always has (`trash`). An automation it writes is only proposed (P19). What only the owner decides is not its own:
+ * his touch (P21), running his automations (P8), deleting anything else (P5: his card), his screen (P22), a file he dropped
  * (P23), Boni's pieces (P20), his memory, telling his devices and anything that goes out. What came from outside
  * waits for him (P4).
  */
@@ -457,13 +457,13 @@ export function decide(
       return allow("P10");
     case "notify":
       return allow("P1");
-    // One of the user's flows runs from his own turn, once he confirms it; nothing from outside starts one (P16),
-    // and no flow or background work starts another (docs/flujos.md §4.3).
+    // One of the user's automations runs from his own turn, once he confirms it; nothing from outside starts one (P16),
+    // and no background work starts another.
     case "flow":
       if (externalArgs || controlExternal) return deny("P16", "external-starts-flow");
       if (origin.kind !== "turn" || !personal) return deny("P8", "flow-outside-turn");
       return confirm("P8");
-    // A flow a model writes is only proposed; it is saved when the user accepts it (P19, D-41). Nothing from outside
+    // An automation a model writes is only proposed; it is saved when the user accepts it (P19, D-41). Nothing from outside
     // makes or changes one (P16), and no work of its own does.
     case "flow_save":
       if (externalArgs || controlExternal) return deny("P16", "external-in-flow");

@@ -2,7 +2,7 @@
 import type { Automation } from "@boni/automations";
 import { describe, expect, it } from "vitest";
 import { type MapNode, type MapView, parseMap, parseOrigin } from "../core/agent.ts";
-import { LENS, lensOf } from "../core/flowLayout.ts";
+import { LENS, lensOf } from "../core/mapLayout.ts";
 import { runViewOf } from "./client.ts";
 import { graphLayout, type RunOnMap, stepsWay, wayOfRun, withAsked } from "./onMap.ts";
 
