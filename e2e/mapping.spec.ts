@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 const NOW = "2025-09-17T14:29";
 
 async function open(page: Page) {
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.waitForTimeout(400);
 }

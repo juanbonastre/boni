@@ -441,14 +441,14 @@ test("Ajustes → Modelos over the real server: the budget and a key, kept seale
   await expect(w.locator(".modal")).toHaveCount(0);
 });
 
-test("«Automatizaciones» over the real server is a collection (F8, AU-61, AU-62): «Nueva» opens the empty canvas, its first step makes it, its name saves itself, «Eliminar» and its «Deshacer»; the map, computed, has the flows of before", async () => {
+test("«Automatizaciones» over the real server is a collection (F8, AU-61, AU-62): «Nueva» opens the empty canvas, its first step makes it, its name saves itself, «Eliminar» and its «Deshacer»; the map, computed, has Boni's own", async () => {
   const w = await (app as ElectronApplication).firstWindow();
   await w
     .locator(".sidebar")
     .getByRole("button", { name: "Automatizaciones", exact: true })
     .click();
   await expect(w.getByRole("tab", { name: "Tabla" })).toBeVisible();
-  // Boni's own «Aviso del presupuesto» is among the account's flows from the start (D-53): what starts it, on.
+  // Boni's own «Aviso del presupuesto» is among the account's from the start (D-53): what starts it, on.
   const budget = w.locator(".db-table tbody tr", { hasText: "Aviso del presupuesto" });
   await expect(budget).toContainText("El gasto llega al aviso");
   await expect(budget).toContainText("Encendida");
@@ -470,7 +470,7 @@ test("«Automatizaciones» over the real server is a collection (F8, AU-61, AU-6
   // Opened again: as it was left.
   await made.getByText("Revisar gastos ejemplo", { exact: true }).click();
   await expect(name).toHaveValue("Revisar gastos ejemplo");
-  // The map from the server's journal and audit: the flows of before; an automation not published is not on it.
+  // The map from the server's journal and audit: Boni's own; an automation not published is not on it.
   await w.getByRole("button", { name: "Volver a Automatizaciones" }).click();
   await w.getByRole("tab", { name: "Mapa" }).click();
   await expect(w.locator(".mp-card", { hasText: "Aviso del presupuesto" })).toBeVisible();

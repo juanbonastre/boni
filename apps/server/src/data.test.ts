@@ -7,10 +7,11 @@ import { join } from "node:path";
 import { label } from "@boni/entities";
 import { cpu, TIMED, timeouts, under } from "@boni/pace";
 import { BODY, openUserStore } from "@boni/store";
-import { textMark } from "@boni/views";
+import { SYS, textMark } from "@boni/views";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { made as madeAutomation, ok } from "./automations/run.test-util.ts";
 import { COLUMN_TYPES, listTypes } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
@@ -1935,27 +1936,18 @@ describe("the diagram over the API (docs/flujos.md F6)", () => {
     });
     const h = { authorization: `Bearer ${((await r.json()) as { token: string }).token}` };
     const store = host.store(1);
-    store.journal.saveFlow({
-      id: "lecturas",
-      name: "Lecturas",
-      trigger: { manual: true },
-      inputs: [],
-      plan: {
-        version: 1,
-        steps: [{ id: "q", op: "call", tool: "entities.query", args: { type: { lit: "libro" } } }],
-      },
-      layout: null,
-      by: "user",
-      enabled: true,
-      created: 1,
-    });
+    const reads = madeAutomation(store, [
+      ["Inicio", "manual"],
+      ["Buscar", "collection", { collection: "libro", action: "find" }],
+    ]);
+    ok(reads.publish());
     const usage = (await (await fetch(`${base}/api/data/usage`, { headers: h })).json()) as {
       days: number;
       types: Record<string, { reads: { id: string; kind: string }[] }>;
     };
     expect(usage.days).toBe(30);
     expect(usage.types.t_libro?.reads).toContainEqual(
-      expect.objectContaining({ id: "lecturas", kind: "flow" }),
+      expect.objectContaining({ id: reads.id, kind: "flow" }),
     );
     const made = await fetch(`${base}/api/data/types/t_libro/fields`, {
       method: "POST",
@@ -1996,6 +1988,8 @@ describe("«Mis datos» over the API (docs/flujos.md §4.7, F6b; D-04)", () => {
       "Escrita por",
       "Origen",
     ]);
+    // «Automatizaciones» takes a new one and loses one, though no cell of it changes (AU-62).
+    expect(types.find((x) => x.id === SYS.flows.id)?.editable).toEqual([]);
     // Only the other Boni's collections are read only.
     expect(types.find((x) => x.id === SYS_RUNS)?.editable).toBeUndefined();
     const listed = await call(t, "GET", "/api/data/types/t_sys_datos/rows");

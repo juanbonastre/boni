@@ -291,22 +291,22 @@ describe("the policy engine", () => {
       ),
     ).toEqual({ kind: "allow", rule: "P1" });
   });
-  it("a flow runs only from the owner's turn, confirmed, never named by outside text (P8, P16; docs/flujos.md F4)", () => {
-    const run = (l: typeof user) => ({ flow: leaf("resumen", l) });
-    expect(decide(call("flows.run", run(model)), turn, counters)).toEqual({
+  it("an automation runs only from the owner's turn, confirmed, never named by outside text (P8, P16; AU-142)", () => {
+    const run = (l: typeof user) => ({ id: leaf("resumen", l) });
+    expect(decide(call("automations.run", run(model)), turn, counters)).toEqual({
       kind: "confirm",
       rule: "P8",
     });
-    expect(decide(call("flows.run", run(ext)), turn, counters)).toMatchObject({
+    expect(decide(call("automations.run", run(ext)), turn, counters)).toMatchObject({
       kind: "deny",
       rule: "P16",
     });
     for (const kind of ["background", "miniapp", "accepted"] as const)
       expect(
-        decide(call("flows.run", run(user)), { kind, trust: "personal" }, counters),
+        decide(call("automations.run", run(user)), { kind, trust: "personal" }, counters),
       ).toMatchObject({ kind: "deny", rule: "P8" });
     expect(
-      decide(call("flows.run", run(user)), { kind: "turn", trust: "shared" }, counters),
+      decide(call("automations.run", run(user)), { kind: "turn", trust: "shared" }, counters),
     ).toMatchObject({ kind: "deny", rule: "P8" });
   });
   it("The owner's touch is only his: from his turn on a personal device, confirmed on a card, never chosen from outside (P21; docs/sistema.md §4.1)", () => {
@@ -448,26 +448,30 @@ describe("the policy engine", () => {
     const plain: ToolDef<"read"> = { ...reads, name: "entities.get", sees: undefined };
     expect(decide({ tool: plain, args, control: null }, turn, counters).rule).toBe("P1");
   });
-  it("a flow a model writes is only proposed; saved when the owner accepts it; never from outside (P19, P16, P8)", () => {
+  it("an automation a model writes is only proposed; saved when the owner accepts it; never from outside (P19, P16, P8)", () => {
     const def = (l: typeof user) => ({
       name: leaf("Resumen", l),
       trigger: leaf({ manual: true }, l),
       plan: leaf({ version: 1, steps: [] }, l),
     });
-    expect(decide(call("flows.save", def(model)), turn, counters)).toEqual({
+    expect(decide(call("automations.create", def(model)), turn, counters)).toEqual({
       kind: "propose",
       rule: "P19",
     });
     expect(
-      decide(call("flows.save", def(model)), { kind: "accepted", trust: "personal" }, counters),
+      decide(
+        call("automations.create", def(model)),
+        { kind: "accepted", trust: "personal" },
+        counters,
+      ),
     ).toEqual({ kind: "allow", rule: "P19" });
-    expect(decide(call("flows.save", def(ext)), turn, counters)).toMatchObject({
+    expect(decide(call("automations.create", def(ext)), turn, counters)).toMatchObject({
       kind: "deny",
       rule: "P16",
     });
     for (const kind of ["background", "miniapp"] as const)
       expect(
-        decide(call("flows.save", def(user)), { kind, trust: "personal" }, counters),
+        decide(call("automations.create", def(user)), { kind, trust: "personal" }, counters),
       ).toMatchObject({ kind: "deny", rule: "P8" });
   });
   it("memory never from outside (P9); schema changes allowed in a turn, proposed otherwise (P10)", () => {
@@ -543,15 +547,17 @@ describe("the policy engine", () => {
       kind: "deny",
       rule: "P5",
     });
-    // What came from outside is only proposed; a flow is proposed, a sending or a run of a flow refused.
+    // What came from outside is only proposed; an automation is proposed, a sending or a run of one refused.
     expect(
       decide(call("entities.create", { type: leaf("tarea", ext), values }), by, counters),
     ).toEqual({ kind: "propose", rule: "P4" });
-    expect(decide({ tool: reg.get("flows.save"), args: {}, control: null }, by, counters)).toEqual({
+    expect(
+      decide({ tool: reg.get("automations.create"), args: {}, control: null }, by, counters),
+    ).toEqual({
       kind: "propose",
       rule: "P19",
     });
-    expect(decide(call("flows.run", { flow: leaf("f", user) }), by, counters)).toMatchObject({
+    expect(decide(call("automations.run", { id: leaf("f", user) }), by, counters)).toMatchObject({
       kind: "deny",
       rule: "P8",
     });
@@ -564,14 +570,14 @@ describe("the policy engine", () => {
     ).toMatchObject({ kind: "deny", rule: "P24" });
   });
 
-  it("The owner's own hand on a route runs what it touches, but never a flow's piece or his screen's act (P25; A-26)", () => {
+  it("The owner's own hand on a route runs what it touches, but never an automation's piece or his screen's act (P25; A-26)", () => {
     const hand: Origin = { kind: "hand", trust: "personal", device: "laptop-ejemplo" };
     for (const name of [
       "entities.create",
       "entities.delete",
-      "flows.run",
+      "automations.run",
       "mail.send",
-      "flows.save",
+      "automations.create",
     ])
       expect(
         decide({ tool: reg.get(name), args: {}, control: null }, hand, counters),

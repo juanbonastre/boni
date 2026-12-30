@@ -1,41 +1,33 @@
 /**
  * The flows of before made automations on the server (docs/automatizaciones.md §5.15, AU-150, AU-225 to AU-228; phase
- * F16 S1). When an account's store is first opened (agent.ts `store`), each flow of the person's that is started by
- * hand or at its hours becomes an automation with the same id, in one transaction per flow (`adoptFlow`), and from
- * then on only the new engine runs it (AU-228): the old scheduler and `flows()` no longer see it, «Ejecutar» of its
- * page buttons and `flows.run` start its published version. It is repeatable: an opening after the first converts
- * only what is new.
+ * F16 S1), and Boni's own automations drawn by its code (AU-221). The engine that ran the flows is gone (AU-152): a
+ * flow left in a store runs only as its automation. When an account's store is first opened (agent.ts `store`), each
+ * flow of the person's becomes an automation with the same id, in one transaction per flow (`adoptFlow`). It is
+ * repeatable: an opening after the first converts only what is new, so a copy of any version may be opened.
  *
- * - **What converts.** A flow not deleted, every version of it the person's (`by: "user"`: Boni's own four and any
- *   other preset stay flows until S2 moves them with their callers), with a trigger by hand or by the clock
- *   (`runnableNames`). Each version is translated (`planToAutomation`, pure) and passed through `lowerYes`, so no «Sí»
- *   is born (decision 13); the versions that translate whole keep their number in order and their date and author,
- *   «Convertida» naming the flow version (AU-225). The rest are counted as `skipped`.
+ * - **What converts.** A flow not deleted, every version of it the person's (`by: "user"`), with a trigger by hand, by
+ *   the clock (`runnableNames`) or a page's chat. Each version is translated (`planToAutomation`, pure) and passed
+ *   through `lowerYes`, so no «Sí» is born (decision 13); the versions that translate whole keep their number in order
+ *   and their date and author, «Convertida» naming the flow version (AU-225). The rest are counted as `skipped`.
  * - **What is off.** A flow whose running version does not translate whole (a step with no step yet: an update or a
  *   delete by id, a reader that names no collection, …), or that `publishChecks` would block over the collections of
- *   today, is `kept`: its row says why, step by step, and it is off on both engines while so (`flowOff`, AU-150;
- *   decided 2026-12-03: off at once), its switch as he left it. Each opening tries again; one that converts later is
- *   born off (AU-225). His flow started by what the new engine does not start yet (a record that arrives) is `kept`
- *   too, its reason `trigger`, and off the same way. Nothing is lost or deleted. Boni's own are never off for this:
- *   their code converts them, and one kept goes on in the engine of before (AU-221).
+ *   today, is `kept`: its row says why, step by step, and it runs nowhere while so (`flowOff`, AU-150). Each opening
+ *   tries again; one that converts later is born off (AU-225). His flow started by what no automation of his is started
+ *   by yet is `kept` too, its reason `trigger`. Nothing is lost or deleted.
  * - **Its hours.** The automation's hours count from its last run of before (or the flow's save if it never ran), as
  *   the old scheduler counted them: no hour runs twice, none is skipped (AU-226).
  * - **Its runs.** Every finished run of before is copied as a «De antes» row of the automation, with its id, so
  *   «Deshacer lo que hizo» still undoes it (AU-227): in chunks of `COPY_CHUNK`, the server free between them.
- * - **Back.** «Volver al formato anterior» turns the automation off and the flow runs again (decision 21); «Convertir otra
- *   vez» undoes that while the flow has no version the automation lacks.
+ * - **One that had gone back** to the engine of before while there was one comes back to its automation
+ *   (`reconvertFlow`).
  *
- * Nothing of the flow is deleted or changed (its versions, its draft, `runs`, `run_steps`): the old engine sleeps.
+ * Nothing of the flow is deleted or changed (its versions, its draft, `runs`, `run_steps`): they are an archive.
  *
- * **Boni's own (F16 S2c, AU-221, AU-226).** Boni's flows are not converted at the opening: the code that starts each
- * converts it (`convertBoniFlows`, several in one transaction or none) when it brings it up to date, as only it knows
- * when (models.ts for «Aviso del presupuesto»). Each is translated with Boni's triggers and pieces
- * (`planToAutomation`'s `boni`, `bound`), every version whoever saved it, and the automation is Boni's
- * (`BONI_AUTHOR`). From then on Boni's version follows what its code makes (`followBoniFlow`): a new version, Boni's,
- * published only while the one that runs is Boni's too, so a version the owner published stays as he left it; its «Sí»
- * lowered against the one that runs (`lowerYes`), so none is ever born. One drawn by hand (AU-254: «Leer correo»,
- * «Revisar instrucciones») follows its drawing instead (`followDrawn`): a new drawing comes «De Boni» with the panels
- * of the version that runs, and waits in «Versiones» over one whose drawing he changed.
+ * **Boni's own (AU-221, AU-226).** The code that starts each of Boni's automations draws it, and keeps it here
+ * (`keepBoni`): made when it is not there yet, Boni's (`BONI_AUTHOR`), with no flow; or in the place of its flow of
+ * before, with its switch, when the store has one (its versions of before stay in the archive, one he saved included).
+ * From then on Boni's version follows the drawing: a new one comes «De Boni» with the panels of the version that runs,
+ * every «Sí» lowered against it (`lowerYes`), and waits in «Versiones» over one whose drawing he changed.
  */
 
 import {
@@ -68,7 +60,7 @@ import type {
 import { pageTypes } from "../pageChat.ts";
 import { getPage } from "../pages.ts";
 import { type AutomationModels, wireAutomationModels } from "./ai.ts";
-import { BONI_AUTHOR, BONI_STORED, onNewEngine, wireBoni } from "./boni.ts";
+import { BONI_AUTHOR, BONI_STORED, boniOf, wireBoni } from "./boni.ts";
 import { collectionNamed } from "./collections.ts";
 import { aiProblems, contextOf, docHash } from "./publish.ts";
 import { scheduleColumn } from "./scheduler.ts";
@@ -86,34 +78,20 @@ export type FlowOutcome =
   /** Converted, reverted or kept before, with nothing new: no write. */
   | { id: string; state: "already" };
 
-/**
- * How one of Boni's own flows is translated (F16 S2c): which of Boni's automations it is, as the caller knows it from
- * where the flow is stored. The names its code binds are the flow version's own inputs (`FlowRow.inputs`).
- */
-export interface BoniFlow {
+/** One of Boni's own automations as its code keeps it: its id, which one it is, and how it is drawn. */
+export interface BoniDrawing {
   id: string;
   boni: BoniAutomation;
-  /**
-   * An automation Boni's code draws for itself from its configuration (AU-254: «Leer correo» from the mail's
-   * settings), instead of translating the flow's plan: only the version that runs is adopted, drawn; the older ones
-   * are not translated (counted `skipped`), and a version saved by him keeps the flow on the engine of before (`his`).
-   * Afterwards a new drawing is followed as a new version of Boni's (`followDrawn`, AU-221), never a new plan. Null:
-   * it cannot be drawn now (kept, tried again).
-   */
-  draw?: (store: UserStore) => Automation | null;
-  /** «Lo que cambia» of a drawn one (AU-254), from its configuration of before; none without it. */
+  /** From its configuration of now (AU-254, AU-221). Null: it cannot be drawn now (tried again). */
+  draw: (store: UserStore) => Automation | null;
+  /** «Lo que cambia» against its flow of before (AU-254), when the store has one. */
   changes?: (store: UserStore) => Change[];
 }
 
 type LeftWhy = "notTheUsers" | "trigger";
 
-/**
- * Why a flow is not the conversion's, or null when it is. Boni's are, whoever saved a version and whatever starts them.
- * A page's chat is (AU-137, the switch): its message goes the published way once it is converted (chatTurn.ts), and
- * one that does not translate whole stays on the engine of before, saying why.
- */
-function leftOut(versions: readonly FlowRow[], b?: BoniFlow): LeftWhy | null {
-  if (b) return versions.length ? null : "trigger";
+/** Why a flow is not the conversion's, or null when it is. A page's chat is (AU-137). */
+function leftOut(versions: readonly FlowRow[]): LeftWhy | null {
   if (versions.some((v) => v.by !== "user")) return "notTheUsers";
   const latest = versions[0];
   if (!latest || (runnableNames(latest.trigger) === null && !chatTrigger(latest.trigger)))
@@ -137,16 +115,9 @@ function chatOf(store: UserStore, f: FlowRow): { collections: string[] } | undef
   };
 }
 
-/** The names a flow version's code binds: its inputs (flows.ts `inputsOf`), each a field of its trigger's row. */
-const boundOf = (f: FlowRow): string[] =>
-  (Array.isArray(f.inputs) ? (f.inputs as { id?: unknown }[]) : [])
-    .map((i) => i.id)
-    .filter((id): id is string => typeof id === "string");
-
 /** A flow version as an automation, its «Sí» lowered, or why it has no step for some of its plan. */
 function translate(
   f: FlowRow,
-  b: BoniFlow | undefined,
   chat: { collections: readonly string[] } | undefined,
   rowCollection: (id: string) => string | null,
 ):
@@ -158,7 +129,6 @@ function translate(
     plan: f.plan as Plan,
     trigger: f.trigger,
     from: "flow",
-    ...(b ? { boni: b.boni, bound: boundOf(f) } : {}),
     ...(chat ? { chat } : {}),
     rowCollection,
   });
@@ -172,23 +142,6 @@ function translate(
   return { ok: true, automation: lowerYes(c.automation), changes: c.changes };
 }
 
-/**
- * The version that runs of a flow Boni's code draws (`BoniFlow.draw`), its «Sí» lowered: only one of Boni's own
- * versions; one he saved stays his (`his`), on the engine of before, as he left it.
- */
-function drawn(
-  store: UserStore,
-  latest: FlowRow,
-  draw: (store: UserStore) => Automation | null,
-  changes: Change[],
-): ReturnType<typeof translate> {
-  if (latest.by !== "preset")
-    return { ok: false, reasons: [{ step: "", what: "version", reason: "his" }], changes };
-  const a = draw(store);
-  if (!a) return { ok: false, reasons: [{ step: "", what: "draw", reason: "notReady" }], changes };
-  return { ok: true, automation: lowerYes(a), changes };
-}
-
 /** A problem that would stop publishing the running version, as a reason to keep the flow. */
 const blockedReason = (p: Problem): ConversionReason => ({
   step: p.step ?? "",
@@ -196,10 +149,10 @@ const blockedReason = (p: Problem): ConversionReason => ({
   reason: "blocked",
 });
 
-/** What a Boni step validates with while its automation is not stored yet: the one the caller named (`BoniFlow`). */
-function checksOf(store: UserStore, id: string, b?: BoniFlow) {
-  const c = contextOf(store, id, {});
-  return b && c.boni ? { ...c, boni: { automation: b.boni } } : c;
+/** What a Boni step validates with while its automation is not stored yet: the one the caller named. */
+function checksOf(store: UserStore, b: BoniDrawing) {
+  const c = contextOf(store, b.id, {});
+  return c.boni ? { ...c, boni: { automation: b.boni } } : c;
 }
 
 /**
@@ -207,37 +160,13 @@ function checksOf(store: UserStore, id: string, b?: BoniFlow) {
  * `kept` before is tried again: the translator may know more now.
  */
 export function convertFlow(store: UserStore, id: string, now: number): FlowOutcome {
+  if (store.journal.reconvertFlow(id, now)) return { id, state: "already" };
   const p = prepareFlow(store, id, now);
   if (!("adoption" in p)) return p;
   // No «Sí» arrives but by his hand (AU-188, decision 13): the draft is lowered where it is written.
   const adoption = withDraft(p, lowerYes(p.running));
   return store.journal.adoptFlow(adoption) ? p.outcome : { id, state: "already" };
 }
-
-/**
- * Boni's flows that go together (AU-226), converted in one transaction or none:
- * while one of them stays (it does not translate whole, or a check would block it), every other stays too, on the
- * engine of before, and nothing is written but the kept one's row. Repeatable as `convertFlow`.
- */
-export function convertBoniFlows(
-  store: UserStore,
-  flows: readonly BoniFlow[],
-  now: number,
-): FlowOutcome[] {
-  const prepared = flows.map((b) => prepareFlow(store, b.id, now, b));
-  const adopt = prepared.filter((p) => "adoption" in p);
-  if (!adopt.length || adopt.length + prepared.filter(isAlready).length !== prepared.length)
-    return prepared.map((p) => ("adoption" in p ? { id: p.outcome.id, state: "already" } : p));
-  store.batch(() => {
-    // As `convertFlow`: each draft lowered where it is written (AU-188).
-    for (const p of adopt)
-      if (!store.journal.adoptFlow(withDraft(p, lowerYes(p.running))))
-        throw new Error(`${p.adoption.id} was converted meanwhile: none is`);
-  });
-  return prepared.map((p) => ("adoption" in p ? p.outcome : p));
-}
-
-const isAlready = (p: FlowOutcome | Prepared) => !("adoption" in p) && p.state === "already";
 
 /** A conversion ready to write: all of it but its draft, which the writer lowers (`lowerYes`) and adds. */
 interface Prepared {
@@ -260,18 +189,13 @@ const withDraft = (p: Prepared, draft: Automation): FlowAdoption => ({
 });
 
 /** What converting one flow would write, or what it came to when there is nothing to write (a `kept` row is). */
-function prepareFlow(
-  store: UserStore,
-  id: string,
-  now: number,
-  b?: BoniFlow,
-): FlowOutcome | Prepared {
+function prepareFlow(store: UserStore, id: string, now: number): FlowOutcome | Prepared {
   const j = store.journal;
   const before = j.flowConversion(id);
   if (before && before.state !== "kept") return { id, state: "already" };
   const versions = j.flowVersions(id);
   const latest = versions[0];
-  const why = leftOut(versions, b);
+  const why = leftOut(versions);
   const keep = (reasons: ConversionReason[], skipped: number, changes: Change[]): FlowOutcome => {
     const same =
       before &&
@@ -282,26 +206,19 @@ function prepareFlow(
     return same ? { id, state: "already" } : { id, state: "kept", reasons, skipped, changes };
   };
   // His flow started by something the new engine does not start yet (a record that arrives): kept, so off like the
-  // rest he has that cannot be converted (decided 2026-12-03: what the previous version left may be removed, it is
-  // unused; nothing is deleted here). Never one under the id of one of Boni's, whatever its versions say (AU-221).
-  if (latest && why === "trigger" && !b && !(id in BONI_STORED))
+  // rest he has that cannot be converted (nothing is deleted here). Never one under the id of one of Boni's, whatever
+  // its versions say (AU-221).
+  if (latest && why === "trigger" && !(id in BONI_STORED))
     return keep(
       [{ step: "", what: `trigger:${triggerKind(latest.trigger)}`, reason: "trigger" }],
       0,
       [],
     );
   if (!latest || why) return { id, state: "left", why: why ?? "trigger" };
-  const running = b?.draw
-    ? drawn(
-        store,
-        latest,
-        b.draw,
-        CHANGES.filter((c) => b.changes?.(store).includes(c)),
-      )
-    : translate(latest, b, chatOf(store, latest), rowCollectionIn(store));
+  const running = translate(latest, chatOf(store, latest), rowCollectionIn(store));
   if (!running.ok) return keep(running.reasons, versions.length - 1, running.changes);
   const blocks = [
-    ...publishChecks(running.automation, checksOf(store, id, b)).blocks.filter(stopsRun),
+    ...publishChecks(running.automation, contextOf(store, id, {})).blocks.filter(stopsRun),
     ...blocking(running.automation, aiProblems(store, running.automation)),
   ];
   if (blocks.length) return keep(blocks.map(blockedReason), versions.length - 1, running.changes);
@@ -310,17 +227,7 @@ function prepareFlow(
   const adopted: AdoptedVersion[] = [];
   let skipped = 0;
   for (const v of [...versions].reverse()) {
-    // A drawn one adopts the version that runs alone: the older ones were the plan's, never translated.
-    const t =
-      v === latest
-        ? running
-        : b?.draw
-          ? null
-          : translate(v, b, chatOf(store, v), rowCollectionIn(store));
-    if (!t) {
-      skipped++;
-      continue;
-    }
+    const t = v === latest ? running : translate(v, chatOf(store, v), rowCollectionIn(store));
     if (!t.ok) {
       skipped++;
       continue;
@@ -338,8 +245,7 @@ function prepareFlow(
   const last = j.flowRuns(id).last;
   const adoption: Omit<FlowAdoption, "draft"> = {
     id,
-    // Boni's are Boni's whoever saved the version that runs (`boniOf`); a person's, the person's.
-    by: b ? BONI_AUTHOR : latest.by,
+    by: latest.by,
     created: versions[versions.length - 1]?.created ?? latest.created,
     at: now,
     versions: adopted,
@@ -347,15 +253,14 @@ function prepareFlow(
     // he turns it on; it never comes back running on its own.
     enabled: latest.enabled && !j.flowOff(id),
     schedule: scheduleColumn(running.automation),
-    // AU-226: as the old scheduler counted (flowScheduler.ts `dueSlot`): after the save and after its last run.
+    // AU-226: as the scheduler of before counted: after the save and after its last run.
     since: Math.max(latest.created, last ?? 0),
     skipped,
     changes: running.changes,
   };
   return {
     adoption,
-    // A drawn one is named as Boni draws it («Revisar instrucciones», once «Revisar la guía»: AU-211).
-    name: b?.draw ? running.automation.name : latest.name,
+    name: latest.name,
     running: running.automation,
     outcome: {
       id,
@@ -368,69 +273,65 @@ function prepareFlow(
 }
 
 /**
- * Boni's converted flow kept current with what its code makes today (F16 S2c): the flow's
- * latest version (flows.ts `ensureFlow` keeps saving Boni's there) translated as at the conversion. Published as a
- * new version by Boni only when the one that runs is Boni's and is not that same document, its «Sí» lowered against
- * the one that runs (`lowerYes`: nothing that was «Preguntar» becomes «Sí»); the draft follows only while it was the
- * running document. A version the owner published runs as he left it, and nothing is written. What it did: `published`,
- * `same`, `his` (the owner's runs), or `not` (not converted, or the version does not translate whole or would be blocked).
+ * One of Boni's automations kept (AU-221): made from its drawing when it is not there, else its drawing followed
+ * (`followDrawn`). What it did: `made`, or what `followDrawn` says; `not` too when it cannot be drawn now or publishing
+ * the drawing would be blocked (tried again next time).
  */
-export function followBoniFlow(
-  store: UserStore,
-  b: BoniFlow,
-  now: number,
-): "published" | "waits" | "same" | "his" | "not" {
+export function keepBoni(store: UserStore, b: BoniDrawing, now: number): Kept {
   const j = store.journal;
-  // A drawn one (AU-254, AU-221) follows Boni's drawing, never the flow's plan.
-  if (b.draw) return followDrawn(store, b, b.draw, now);
-  if (j.flowConversion(b.id)?.state !== "converted") return "not";
-  const row = j.automation(b.id);
-  if (!row || row.deleted || row.by !== BONI_AUTHOR) return "not";
-  const running = publishedOf(store, b.id);
-  const runningInfo = j.automationVersions(b.id).find((v) => v.n === row.published);
-  if (!running || !runningInfo) return "not";
-  if (runningInfo.by !== BONI_AUTHOR) return "his";
-  // Only a version of Boni's code is followed: one saved by a person is never published as Boni's.
-  const latest = j.flowVersions(b.id)[0];
-  if (!latest || latest.by !== "preset") return "not";
-  const t = translate(latest, b, undefined, rowCollectionIn(store));
-  if (!t.ok) return "not";
-  const next = lowerYes(t.automation, running.automation);
-  if (docHash(next) === running.hash) return "same";
+  j.reconvertFlow(b.id, now);
+  if (boniOf(store, b.id)) return followDrawn(store, b, now);
+  const raw = b.draw(store);
+  if (!raw || j.automation(b.id)) return "not";
+  // No «Sí» is born (decision 13).
+  const drawn = lowerYes(raw);
   const blocks = [
-    ...publishChecks(next, contextOf(store, b.id, running.names)).blocks.filter(stopsRun),
-    ...blocking(next, aiProblems(store, next)),
+    ...publishChecks(drawn, checksOf(store, b)).blocks.filter(stopsRun),
+    ...blocking(drawn, aiProblems(store, drawn)),
   ];
-  if (blocks.length) return "not";
-  const draft = j.automationDraft(b.id);
-  const n = (j.automationVersions(b.id)[0]?.n ?? 0) + 1;
-  store.batch(() => {
-    j.publishAutomation(
+  if (blocks.length) {
+    console.warn(`«${drawn.name}» not made (${blocks.map((x) => x.code).join(", ")})`);
+    return "not";
+  }
+  // Its flow of before, when the store has one: its switch and where its hours count from stay.
+  const versions = j.flowVersions(b.id);
+  const latest = versions[0];
+  // One he had changed is kept in the archive, and Boni's runs (AU-152): said in «Lo que cambia».
+  const changes: Change[] = [
+    ...(b.changes?.(store) ?? []),
+    ...(versions.some((v) => v.by === "user") ? (["boniRuns"] as const) : []),
+  ];
+  const made = j.adoptFlow({
+    id: b.id,
+    by: BONI_AUTHOR,
+    created: versions.at(-1)?.created ?? now,
+    at: now,
+    draft: {
+      name: drawn.name,
+      trigger: triggerOf(drawn),
+      doc: JSON.stringify(drawn),
+      device: null,
+      updated: now,
+    },
+    versions: [
       {
-        id: b.id,
-        doc: JSON.stringify({ ...next, version: n }),
-        hash: docHash(next),
-        at: now,
-        device: null,
+        flow: latest?.version ?? null,
+        doc: JSON.stringify({ ...drawn, version: 1 }),
+        hash: docHash(drawn),
+        at: latest?.created ?? now,
         by: BONI_AUTHOR,
-        names: JSON.stringify(keptNames(next, collectionNamed(store))),
+        names: JSON.stringify(keptNames(drawn, collectionNamed(store))),
       },
-      n,
-      scheduleColumn(next),
-    );
-    // A draft the owner changed stays his; one that was the running document follows it.
-    if (draft && docHash(parseAutomation(JSON.parse(draft.doc))) === running.hash)
-      j.saveAutomationDraft({
-        id: b.id,
-        name: next.name,
-        trigger: triggerOf(next),
-        doc: JSON.stringify({ ...next, version: 0 }),
-        device: null,
-        updated: now,
-      });
+    ],
+    enabled: latest?.enabled ?? true,
+    schedule: scheduleColumn(drawn),
+    since: Math.max(latest?.created ?? now, j.flowRuns(b.id).last ?? 0),
+    skipped: Math.max(0, versions.length - 1),
+    changes: CHANGES.filter((c) => changes.includes(c)),
   });
-  return "published";
+  return made ? "made" : "not";
 }
+type Kept = "made" | "published" | "waits" | "same" | "not";
 
 /**
  * What a drawing is apart from its panels (AU-221): its steps by id and type, its arrows and its settings. Two
@@ -475,17 +376,11 @@ export function withPanelsOf(drawn: Automation, running: Automation): Automation
  * last version («De Boni»), the drawing is added as Boni's, with the panels of the version that runs
  * (`withPanelsOf`) and every «Sí» kept only where its step's fingerprint did not change (`lowerYes`, AU-188). It runs
  * if the one that runs is Boni's or has Boni's last drawing (he changed only panels); over one whose drawing he changed
- * it waits in «Versiones» (`waits`), and the list says so. `same`: nothing new; `not`: not converted, not Boni's, it
- * cannot be drawn now, or the new one would be blocked.
+ * it waits in «Versiones» (`waits`), and the list says so. `same`: nothing new; `not`: not published, or it cannot be
+ * drawn now.
  */
-function followDrawn(
-  store: UserStore,
-  b: BoniFlow,
-  draw: NonNullable<BoniFlow["draw"]>,
-  now: number,
-): "published" | "waits" | "same" | "not" {
+function followDrawn(store: UserStore, b: BoniDrawing, now: number): Exclude<Kept, "made"> {
   const j = store.journal;
-  if (j.flowConversion(b.id)?.state !== "converted") return "not";
   const row = j.automation(b.id);
   if (!row || row.deleted || row.by !== BONI_AUTHOR) return "not";
   const running = publishedOf(store, b.id);
@@ -493,7 +388,7 @@ function followDrawn(
   const lastBoni = versions.find((v) => v.by === BONI_AUTHOR);
   if (!running || !lastBoni) return "not";
   const boniDoc = j.automationVersion(b.id, lastBoni.n);
-  const raw = draw(store);
+  const raw = b.draw(store);
   if (!boniDoc || !raw) return "not";
   // Read as a stored one is, so a drawing equal to the one kept compares equal (defaults filled the same way).
   const drawn = parseAutomation(raw);
@@ -554,18 +449,18 @@ export function boniWaiting(store: UserStore, id: string): boolean {
 }
 
 /**
- * Boni's flows that go together, converted (`convertBoniFlows`) while one is not yet, then each kept current
- * (`followBoniFlow`): what the code that starts them calls when it brings them up to date. A flow the owner sent back
- * («Volver al formato anterior») stays on the engine of before; one that could not convert is tried again next time.
+ * Every flow of the store (see the top of this file), each in its own transaction. One that throws (a plan nothing
+ * could have saved) is left for the next opening, and the rest go on.
  */
-export function keepBoniFlows(store: UserStore, flows: readonly BoniFlow[], now: number): void {
-  if (flows.some((f) => !onNewEngine(store, f.id))) convertBoniFlows(store, flows, now);
-  for (const f of flows) followBoniFlow(store, f, now);
-}
-
-/** Every flow of the store (see the top of this file), each in its own transaction. */
 export function convertFlows(store: UserStore, now: number): FlowOutcome[] {
-  return store.journal.flows().map((f) => convertFlow(store, f.id, now));
+  return store.journal.flows().flatMap((f) => {
+    try {
+      return [convertFlow(store, f.id, now)];
+    } catch (e) {
+      console.error(`conversion of ${f.id}:`, e);
+      return [];
+    }
+  });
 }
 
 /**
@@ -591,14 +486,6 @@ export async function copyBeforeRuns(
   }
   return copied;
 }
-
-/** «Volver al formato anterior» (decision 21): false when the flow was not converted. */
-export const revertFlow = (store: UserStore, id: string, now: number): boolean =>
-  store.journal.revertFlow(id, now);
-
-/** «Convertir otra vez»: `changed` when the flow got a version while it ran as before, `no` when not reverted. */
-export const reconvertFlow = (store: UserStore, id: string, now: number) =>
-  store.journal.reconvertFlow(id, now);
 
 /**
  * What the conversion would do, for the deploy to read on a copy of a store before the real one (`boni conversion`,

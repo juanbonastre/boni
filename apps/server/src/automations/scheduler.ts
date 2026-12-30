@@ -1,7 +1,7 @@
 /**
  * «Programada» on the server (docs/automatizaciones.md §5.9, AU-114; phase F14d S3): the hours of each published,
  * enabled automation with a schedule trigger, run once each by a tick on each minute of the clock, with the functions
- * the flows of before already use (`flowScheduler.ts`: `lastSlot`, `graceOf`, the same rules). A version's hours are
+ * the flows of before already use (`schedule.ts`: `lastSlot`, `graceOf`). A version's hours are
  * written to a column when it is published (`scheduleColumn`), so a tick reads one query per account and no document.
  *
  * Each tick, for each automation: the latest hour any of its rules has reached (once, however many rules fall on it),
@@ -25,7 +25,7 @@
 
 import { type Automation, type Box, SCHEDULE_DAYS, SCHEDULE_EVERY } from "@boni/automations";
 import type { UserStore } from "@boni/store";
-import { graceOf, lastSlot, type Schedule } from "../flowScheduler.ts";
+import { graceOf, lastSlot, type Schedule } from "../schedule.ts";
 import { lookAtChanges } from "./changes.ts";
 import { judgeCells, judgeDue } from "./learning.ts";
 import { asksWeb, expireWaits, missRun, readyFor, startScheduledRun, tellLearned } from "./runs.ts";

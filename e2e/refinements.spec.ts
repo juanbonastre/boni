@@ -3,7 +3,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 const NOW = "2025-09-17T14:29";
 
 async function open(page: Page) {
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.waitForTimeout(400);
 }
@@ -256,7 +256,7 @@ test("a video call: «Unirse» in the detail and a camera pill on the block whil
       return null;
     }) as typeof window.open;
   });
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.locator(".ev", { hasText: "Dentista" }).first().waitFor();
   // The dentist's visit becomes a call that starts in six minutes, with its link in the place.
   await page.evaluate((now) => {

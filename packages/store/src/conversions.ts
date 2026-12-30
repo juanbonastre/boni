@@ -4,9 +4,9 @@ import type { DatabaseSync } from "node:sqlite";
  * Flows of before made automations (docs/automatizaciones.md AU-150, AU-225 to AU-228; phase F16 S1). What is kept of
  * each conversion, beside the automation it made: one row per flow the conversion reached, with its state, which
  * automation version came from which flow version, how many versions could not be converted, «Lo que cambia» and,
- * for a flow left on the engine of before, why. Nothing of the flow is deleted or changed: `flows`, its drafts,
- * `runs` and `run_steps` stay as they are, an archive that `flows()` no longer lists once its flow is converted, so
- * nothing runs it there (AU-228: one engine per id).
+ * for a flow that cannot be converted, why (off since, AU-150). Nothing of the flow is deleted or changed: `flows`, its drafts,
+ * `runs` and `run_steps` stay as they are, an archive that `flows()` no longer lists once its flow is converted, and nothing
+ * runs (the engine of before is gone, AU-152).
  *
  * The migration (`conversionsMigration`, entry 35 of `MIGRATIONS`; it may run again over itself):
  *
@@ -14,7 +14,7 @@ import type { DatabaseSync } from "node:sqlite";
  *     id TEXT PRIMARY KEY,                -- the flow's id, which is also its automation's (AU-225)
  *     at INTEGER NOT NULL,                -- when it was converted (or last found not convertible)
  *     state TEXT NOT NULL CHECK (state IN ('converted', 'reverted', 'kept')),
- *     changed INTEGER NOT NULL,           -- when the state last changed («Volver al formato anterior», «Convertir otra vez»)
+ *     changed INTEGER NOT NULL,           -- when the state last changed
  *     versions TEXT NOT NULL,             -- JSON [{ n, flow }]: each automation version and its flow version
  *     skipped INTEGER NOT NULL,           -- versions of before that could not be converted
  *     changes TEXT NOT NULL,              -- JSON: the keys of «Lo que cambia» (`CHANGES` of @boni/agent)
@@ -28,11 +28,10 @@ import type { DatabaseSync } from "node:sqlite";
  *
  *   ALTER TABLE flow_conversions ADD COLUMN was_on INTEGER;   -- while reverted: its switch when it went back
  *
- * States: `converted`, the automation runs and the flow does not; `reverted` («Volver al formato anterior»), the flow
- * runs again as it was and its automation is off, not deleted; `kept`, the flow's running version could not be
- * converted (its `reasons`): a flow of the person's is off while so, on neither engine (`flowOff`, AU-150), one of
- * Boni's goes on in the engine of before; the conversion tries again at the next opening, with a translator that may
- * know more, and a flow of his that was off converts born off (AU-225).
+ * States: `converted`, its automation runs; `kept`, the flow's running version could not be converted (its `reasons`):
+ * it is off while so (`flowOff`, AU-150), the conversion tries again at the next opening, with a translator that may
+ * know more, and it converts born off (AU-225); `reverted`, one that had gone back to the engine of before while there
+ * was one: the next opening brings it back to its automation (`reconvertFlow`, AU-152).
  */
 
 export type FlowConversionState = "converted" | "reverted" | "kept";
@@ -58,8 +57,8 @@ export interface FlowConversionRow {
 
 /** One version of the flow converted: its document as it runs (its `version` is its number), and whose it was. */
 export interface AdoptedVersion {
-  /** The flow version it came from. */
-  flow: number;
+  /** The flow version it came from; null for one of Boni's drawn with no flow of before (AU-152). */
+  flow: number | null;
   doc: string;
   hash: string;
   /** The flow version's date and author: «Versiones» shows them as they were (AU-225). */
@@ -105,15 +104,15 @@ export interface ConversionsJournal {
   /**
    * The flow made an automation, in one transaction (AU-225, AU-228): from the next read `flows()` leaves it out and
    * its automation runs. False, and nothing written, when it was converted before (repeatable: a second opening
-   * adds nothing) or when an automation already has its id.
+   * adds nothing) or when an automation already has its id. One of Boni's with no flow of before (no version of it
+   * names one) is made the same way, with no row of conversion.
    */
   adoptFlow(a: FlowAdoption): boolean;
   /**
    * Why a flow of the person's is off while it cannot be converted (AU-150; decided 2026-12-03: off at once): the
-   * reasons of its `kept` row when every version of it is the person's, or null when the engine of before may run
-   * it. Nothing stored changes for it: its switch stays as he left it, and the engine of before refuses it on every
-   * path (the scheduler, «Ejecutar», `flows.run`, a page's button and chat). Boni's own flows (a version not the
-   * person's) are never off here: their code converts them (AU-221).
+   * reasons of its `kept` row when every version of it is the person's, or null when it is not kept. Nothing stored
+   * changes for it: its switch stays as he left it. Boni's own flows (a version not the person's) are never off here:
+   * their code draws their automations (AU-221).
    */
   flowOff(id: string): ConversionReason[] | null;
   /** The flow's running version could not be converted: its row says why, and it is off while so (`flowOff`). */
@@ -123,16 +122,12 @@ export interface ConversionsJournal {
     k: { reasons: ConversionReason[]; skipped: number; changes: string[] },
   ): void;
   /**
-   * «Volver al formato anterior» (AU-225): the flow runs again, its automation is off, and its switch as it was is kept
-   * for «Convertir otra vez». False when not converted.
+   * A flow that had gone back to the engine of before («Volver al formato anterior», gone with that engine, AU-152)
+   * comes back to its automation: its switch as the owner left it when it went back, its hours counting from now. One
+   * whose flow got a version meanwhile that its automation does not have comes back off (that version stays in the
+   * archive). False when it was not reverted.
    */
-  revertFlow(id: string, at: number): boolean;
-  /**
-   * «Convertir otra vez»: back to the automation, its switch as the owner left it when it went back (off stays off), its
-   * hours counting from now. Refused (`changed`) when the flow has a version the automation does not have (it was
-   * changed while it ran as before), and `no` when it was not reverted.
-   */
-  reconvertFlow(id: string, at: number): "ok" | "changed" | "no";
+  reconvertFlow(id: string, at: number): boolean;
   /**
    * Up to `limit` finished runs of the flow not copied yet, copied as «De antes» rows of its automation (AU-227), with
    * their ids (so «Deshacer lo que hizo» still undoes them); the count copied. At 0 the copy is marked done, unless a
@@ -162,7 +157,7 @@ const has = (db: DatabaseSync, table: string, col: string) =>
   );
 
 /**
- * Migration 36: the switch of an automation as it was when it went back to its flow, so «Convertir otra vez» leaves
+ * Migration 36: the switch of an automation as it was when it went back to its flow, so coming back leaves
  * it as the owner left it (null while converted or kept). Run again over a store that has it (a store set back to an older
  * `user_version`), it adds nothing.
  */
@@ -238,14 +233,6 @@ export function conversionsJournal(db: DatabaseSync): ConversionsJournal {
       | undefined;
     return r ? rowOf(r) : null;
   };
-  const latestFlowVersion = (id: string) =>
-    Number(
-      (
-        db.prepare("SELECT coalesce(max(version), 0) AS v FROM flows WHERE id = ?").get(id) as {
-          v: number;
-        }
-      ).v,
-    );
   return {
     flowConversions: () =>
       (
@@ -284,6 +271,7 @@ export function conversionsJournal(db: DatabaseSync): ConversionsJournal {
         a.versions.forEach((v, i) => {
           put.run(a.id, i + 1, v.doc, v.hash, v.at, v.by, v.names, v.flow);
         });
+        if (a.versions.every((v) => v.flow === null)) return true;
         db.prepare(
           `INSERT INTO flow_conversions (id, at, state, changed, versions, skipped, changes, reasons, copied)
            VALUES (?, ?, 'converted', ?, ?, ?, ?, '[]', NULL)
@@ -310,43 +298,36 @@ export function conversionsJournal(db: DatabaseSync): ConversionsJournal {
            WHERE flow_conversions.state = 'kept'`,
         )
         .run(id, at, at, k.skipped, j(k.changes), j(k.reasons)),
-    revertFlow: (id, at) =>
-      atomic(() => {
-        // Its switch as the owner left it, kept for «Convertir otra vez» (`was_on`), then off.
-        const r = db
-          .prepare(
-            `UPDATE flow_conversions SET state = 'reverted', changed = ?,
-               was_on = (SELECT enabled FROM automations WHERE id = ?)
-             WHERE id = ? AND state = 'converted'`,
-          )
-          .run(at, id, id);
-        if (Number(r.changes) === 0) return false;
-        db.prepare("UPDATE automations SET enabled = 0 WHERE id = ?").run(id);
-        return true;
-      }),
     reconvertFlow: (id, at) =>
       atomic(() => {
         const c = get(id);
-        if (!c || c.state !== "reverted") return "no";
-        const mapped = Math.max(0, ...c.versions.map((v) => v.flow));
-        if (latestFlowVersion(id) !== mapped) return "changed";
-        // As the owner left it when it went back: on stays on, off stays off (one reverted before `was_on` was kept
-        // comes back off: nothing is turned on that is not known to have been on).
-        const on = (
-          db.prepare("SELECT was_on FROM flow_conversions WHERE id = ?").get(id) as {
-            was_on: number | null;
-          }
-        ).was_on;
+        if (c?.state !== "reverted") return false;
+        // One reverted before `was_on` was kept comes back off: nothing is turned on that is not known to have been on.
+        const { was_on } = db
+          .prepare("SELECT was_on FROM flow_conversions WHERE id = ?")
+          .get(id) as {
+          was_on: number | null;
+        };
+        // The flow as it stands is what ran meanwhile: one he turned off, deleted or saved anew does not come back on.
+        // A version Boni saved of one of its own (its collections changed) is no change of his.
+        const from = Math.max(0, ...c.versions.map((v) => v.flow));
+        const still = db
+          .prepare(
+            `SELECT enabled = 1 AND deleted = 0 AND NOT EXISTS (
+               SELECT 1 FROM flows WHERE id = f.id AND version > ? AND by <> 'preset') AS on_
+             FROM flows f WHERE id = ? ORDER BY version DESC LIMIT 1`,
+          )
+          .get(from, id) as { on_: number } | undefined;
         db.prepare(
           "UPDATE flow_conversions SET state = 'converted', changed = ?, copied = NULL, was_on = NULL WHERE id = ?",
         ).run(at, id);
         // Its hours count from now: what the flow ran while it was back is its own.
         db.prepare("UPDATE automations SET enabled = ?, since = ? WHERE id = ?").run(
-          on === 1 ? 1 : 0,
+          still?.on_ === 1 && was_on === 1 ? 1 : 0,
           at,
           id,
         );
-        return "ok";
+        return true;
       }),
     copyBeforeRuns: (id, limit, at) =>
       atomic(() => {

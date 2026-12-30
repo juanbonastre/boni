@@ -254,25 +254,12 @@ describe("searching the internet from the chat (D-121)", () => {
     }
   });
 
-  it("D-121 · no automation searches: neither «Guardar como automatización» of the turn that did, nor one Boni writes, nor a flow", async () => {
+  it("D-121 · no automation searches: the turn that did is not saved as one", async () => {
     const r = await say("¿y los domingos?", step({ lit: "bibliotecas en domingo" }));
     await call("POST", "confirm", { run: r.run, confirmation: r.pending?.id });
     expect(asked).toHaveLength(1);
     const saved = await call("POST", `runs/${r.run}/automation`, { name: "Bibliotecas" });
     expect(saved).toMatchObject({ status: 400 });
-    const plan = { version: 1, steps: [step({ lit: "bibliotecas en domingo" })] };
-    const flow = await say("hazme una automatización que busque las bibliotecas", {
-      id: "f1",
-      op: "call",
-      tool: "flows.save",
-      args: {
-        name: { lit: "Bibliotecas" },
-        trigger: { lit: JSON.stringify({ manual: true }) },
-        plan: { lit: JSON.stringify(plan) },
-      },
-    });
-    expect(flow.status).not.toBe("done");
-    expect(JSON.stringify(flow.error)).toMatch(/invalid|not/);
     expect(asked).toHaveLength(1);
   });
 });

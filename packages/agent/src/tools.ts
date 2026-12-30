@@ -75,12 +75,12 @@ export const EFFECTS = [
   "schema",
   "memory",
   "notify",
-  // Runs one of the user's flows or automations (docs/flujos.md F4, AU-142): only from his turn, confirmed (P8).
+  // Runs one of the user's automations (AU-142): only from his turn, confirmed (P8).
   "flow",
-  // Saves a flow a model wrote (docs/flujos.md F5): it is only proposed; it is saved when the user accepts it (P19).
+  // Saves an automation a model wrote (AU-140): it is only proposed; it is saved when the user accepts it (P19).
   "flow_save",
-  // A piece of Boni (docs/sistema.md §4.2): Boni's own code as a step of a flow (the guide's rules, a mail's
-  // invitation, folding a thread…). It runs only in a flow (P20); the server gives it what it works with.
+  // A piece of Boni (docs/sistema.md §4.2): Boni's own code as a step of an automation (the guide's rules, a mail's
+  // invitation, folding a thread…). It runs only in one (P20); the server gives it what it works with.
   "piece",
   // The owner's touch (docs/sistema.md §4.1, F10): what only he decides, prepared by a model and confirmed by him on a card
   // the code paints from the real arguments (accepting or rejecting what waits in the Bandeja). Only from his own
@@ -126,7 +126,7 @@ export const ARG_ROLES = [
   "proposal",
   // One of the user's pages, by its id (`pages.*`): the card names it by its title.
   "page",
-  // A JSON object given as it is (a flow's trigger and plan, `flows.save`): the plan language lets {"lit": {...}}
+  // A JSON object given as it is (an automation's trigger and plan, `automations.create`): the plan language lets {"lit": {...}}
   // only here, and the tool checks it whole.
   "definition",
   // Something on the screen or a run, as the screen or a tool gave it (`screen.*`): never a model's own id.
@@ -182,10 +182,6 @@ export interface SchemaWriter {
 export interface MemoryWriter {
   save(text: Val, extra: Label): Val;
 }
-/** Saves a flow the user accepted (`flows.save`, docs/flujos.md F5): its id and version. */
-export interface FlowWriter {
-  save(def: { flow: string | null; name: string; trigger: unknown; plan: unknown }): Val;
-}
 /**
  * Why a proposal could not be decided: it changed since, it no longer waits, only his hand opens it, its card's word is
  * another than the one he said yes to (`ProposalWord`), or it failed.
@@ -209,11 +205,9 @@ export interface InboxDecider {
   reject(proposal: string): Val;
 }
 /**
- * What a turn may start, once the user confirmed it (P8): one of his flows of before (`flows.run`, docs/flujos.md F4), or
- * one of his automations that lets the assistant (`automations.run`, AU-142). What came of it.
+ * What a turn may start, once the user confirmed it (P8): one of his automations that lets the assistant (`automations.run`, AU-142). What came of it.
  */
 export interface FlowStarter {
-  run(flow: Val, inputs: Val | undefined): Promise<Val>;
   start(automation: Val, fields: Val | undefined): Promise<Val>;
 }
 /**
@@ -319,7 +313,7 @@ export interface Caps {
   notify: { store: ReadStore; notifier: Notifier };
   /** `service`: given to the owner's hand, which starts one of his automations by his own way (P25); never in a turn. */
   flow: { store: ReadStore; flows: FlowStarter; service?: unknown };
-  flow_save: { store: ReadStore; flows: FlowWriter };
+  flow_save: { store: ReadStore };
   /** What the server gives Boni's pieces for this account (opaque here: the core knows no app, A-02), and the
    * proposals this run has made so far. */
   piece: { pieces: unknown; proposals: () => readonly string[]; dry: boolean };
@@ -1429,53 +1423,6 @@ export function coreTools(): ToolRegistry {
     },
   });
   r.register({
-    name: "flows.run",
-    icon: "Play",
-    undo: { none: "what the flow did, its own run's Undo takes back" },
-    effect: "flow",
-    area: "flows",
-    title: "Ejecutar automatización",
-    describe:
-      'Run one of the user\'s flows of before (input "flows": its id and the names its form asks for); the user confirms it',
-    args: {
-      flow: { role: "option", required: true, describe: "the flow's id" },
-      inputs: {
-        role: "content",
-        describe: "the form's values by name, obj(name, value, ...), when its form asks for some",
-      },
-    },
-    run({ flows }, a) {
-      return flows.run(a.flow as Val, a.inputs);
-    },
-  });
-  r.register({
-    name: "flows.save",
-    icon: "Workflow",
-    undo: ["version"],
-    effect: "flow_save",
-    area: "flows",
-    title: "Proponer automatización",
-    describe:
-      'Propose a flow for the user, a plan that runs on its own trigger: it waits in his inbox until he accepts it. trigger: {"lit": {"manual": true, "inputs": [{"name": "..."}]}} (by hand, with a form) or {"lit": {"schedule": {"every": "day" | "week" | "hour", "at": "HH:MM", "day": 0-6}}}; plan: {"lit": {"version": 1, "steps": [...]}} in this same plan language, its form\'s names and $today (on a schedule) as refs; flow: the id of one of "flows" to change',
-    args: {
-      flow: { role: "option", describe: "the id of the flow it changes (none: a new one)" },
-      name: { role: "content", required: true, describe: "the flow's name, in a few words" },
-      trigger: { role: "definition", required: true, describe: "what starts it" },
-      plan: { role: "definition", required: true, describe: "what it does" },
-    },
-    run({ flows }, a) {
-      const name = plain(a.name as Val);
-      const flow = a.flow ? plain(a.flow) : null;
-      if (typeof name !== "string") throw new ToolError("bad-argument");
-      return flows.save({
-        flow: typeof flow === "string" ? flow : null,
-        name,
-        trigger: a.trigger ? plain(a.trigger) : null,
-        plan: a.plan ? plain(a.plan) : null,
-      });
-    },
-  });
-  r.register({
     name: "notify",
     icon: "Bell",
     undo: { none: "a notice on his devices is not taken back" },
@@ -1590,10 +1537,8 @@ export interface CapsContext {
   net?: Net;
   /** The audit action a change is made in (its operations name it). */
   action?: number;
-  /** How this run starts a flow of the user's (the agent's, docs/flujos.md F4). */
+  /** How this run starts an automation of the user's (the agent's, AU-142). */
   flows?: FlowStarter;
-  /** How an accepted flow is saved (the agent's, docs/flujos.md F5). */
-  flowWriter?: FlowWriter;
   /** What the server gives Boni's pieces for this account (docs/sistema.md §4.2). */
   pieces?: unknown;
   /** What the server gives the steps that run an extension's function (task 93), for this account. */
@@ -2214,19 +2159,11 @@ export function makeCaps(c: CapsContext): Caps {
     flow: {
       store: ro,
       flows: c.flows ?? {
-        run: () => Promise.reject(new ToolError("no-flows")),
         start: () => Promise.reject(new ToolError("no-flows")),
       },
       ...(c.service !== undefined ? { service: c.service } : {}),
     },
-    flow_save: {
-      store: ro,
-      flows: c.flowWriter ?? {
-        save: () => {
-          throw new ToolError("no-flows");
-        },
-      },
-    },
+    flow_save: { store: ro },
     piece: { pieces: c.pieces ?? null, proposals: c.proposals ?? (() => []), dry: !!c.dry },
     screen: { store: ro },
     touch: {

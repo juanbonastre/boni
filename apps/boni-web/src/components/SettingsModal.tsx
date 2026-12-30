@@ -5,7 +5,6 @@ import {
   type AccessPartEdit,
   AI_LEVELS,
   type AiLevel,
-  type AreaAccuracy,
   type MailAuthserv,
   type MailView,
   type Visibility,
@@ -39,7 +38,6 @@ import {
   saveMailAuthserv,
   saveMailGuide,
   saveSettings,
-  setDecisionAuto,
   setLearning,
   setWidgetHidden,
   showAutomation,
@@ -1514,13 +1512,11 @@ function MailGuideSettings({
 }
 
 /**
- * «Decisiones» (docs/fiabilidad.md §3.4): each area Boni decides in, how right it has been and, where it has one,
- * its «Solo» switch: on only once earned (the server says with what), off whenever the owner wants; Boni turns it off
- * itself when it fails too often, and the row says so.
+ * «Decisiones» (docs/fiabilidad.md §3.4): each area Boni decides in and how right it has been; what an automation may do
+ * without asking is in its own steps' «Permiso» (`LearnedCells`).
  */
 function Decisions() {
   const t = useStore((s) => s.t);
-  const lang = useStore((s) => s.settings.language);
   const areas = useStore((s) => s.accuracy);
   const learning = useStore((s) => s.learning);
   const cells = useStore((s) => shownCells(s.learnedCells).length > 0);
@@ -1531,20 +1527,6 @@ function Decisions() {
     const key = `accuracy.area.${area}`;
     const s = t(key);
     return s === key ? area : s;
-  };
-  const day = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", { dateStyle: "medium" });
-  // Its state in a word or a number (decided 2026-11-02: no explanations in the app): what Boni turned off and when,
-  // or what «Solo» asks for (problem 444); on, or earned, the switch says it.
-  const state = (a: AreaAccuracy) => {
-    if (!a.switchable || a.auto || a.earned) return "";
-    if (a.autoBy === "boni" && a.autoAt)
-      return t("decisions.backedOff", { when: day.format(new Date(a.autoAt)) });
-    return a.earnsWith
-      ? t("decisions.earnsWith", {
-          n: a.earnsWith.decisions,
-          pct: Math.round(a.earnsWith.accuracy * 100),
-        })
-      : t("decisions.notYet");
   };
   // What is not known is not shown as if it were (the switch too).
   if (failed && !loaded) return <LoadFailed failed={failed} again={again} />;
@@ -1583,26 +1565,7 @@ function Decisions() {
                   })
                 : t("accuracy.judged.none")}
             </span>
-            {state(a) && (
-              <span className="muted small" id={`decisions-why-${a.area}`}>
-                {state(a)}
-              </span>
-            )}
           </div>
-          {a.switchable && (
-            <div className="setting-control with-gap">
-              <span className="small">{t("decisions.solo")}</span>
-              <input
-                type="checkbox"
-                className="switch"
-                aria-label={`${t("decisions.solo")} · ${name(a.area)}`}
-                aria-describedby={state(a) ? `decisions-why-${a.area}` : undefined}
-                checked={a.auto}
-                disabled={!a.auto && !a.earned}
-                onChange={(e) => void setDecisionAuto(a.area, e.target.checked)}
-              />
-            </div>
-          )}
         </div>
       ))}
       {loaded && <LearnedCells />}

@@ -392,8 +392,8 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
     del chat solo decide que hay que buscar. Es una fila nueva de la política: hoy P3 preguntaría siempre;
   - **qué vuelve**: la respuesta y sus fuentes, con etiqueta `external`. Las fuentes son la lista que da el buscador, no lo
     que escriba el modelo, y se ve el sitio de cada una. No se carga ninguna imagen;
-  - **con qué**: el buscador de OpenRouter, porque la clave ya está en «Modelos»: ni cuenta ni programa nuevos. Entre uno y
-    dos céntimos de dólar por pregunta (calculado, no medido), dentro del presupuesto de «Modelos» y con un tope al día. Al
+  - **con qué**: el buscador de OpenRouter, porque la clave ya está en «Modelos»: ni cuenta ni programa nuevos. Alrededor de un
+    céntimo de dólar por pregunta (medido el 2026-12-30: entre 0,8 y 1,5), dentro del presupuesto de «Modelos» y con un tope al día. Al
     lado del interruptor se dice que el buscador recibe la pregunta y puede guardarla;
   - lo que queda: el buscador sabe qué se pregunta y cuándo.
 
@@ -406,8 +406,9 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
   La frase se deja en una línea y sin signos invisibles antes de enseñarla, para que la tarjeta y lo que sale sean lo
   mismo. Corregirla la convierte en palabras suyas; si la tarjeta había caducado, la nueva trae lo que él escribió. Lo que se quiere guardar después sale como propuesta,
   porque es de fuera (P4).
-  Pide una evaluación corta con un modelo de verdad: que acierta con la fuente, y que páginas con trampa no cambian nada
-  fuera de su respuesta.
+  Probada con modelos de verdad el 2026-12-30 (`packages/agent/eval/search.ts`, 0,04 dólares): 6 de 6 casos del
+  planificador (busca solo lo que no está en sus datos, con sus palabras, y una página con órdenes no cambia nada) y 3 de 3
+  búsquedas con la respuesta y sus páginas oficiales.
 - **IN-33** (F20f) · **Leer páginas y no solo datos**: el texto principal de una página, con su dirección fija y su permiso
   como en la F20a, en un «Extraer», que ya es un lector en cuarentena. Una llamada a un modelo por consulta. Si la página sale
   vacía porque se monta con JavaScript, entonces Lightpanda, en su propio contenedor, sin la red de casa, sin

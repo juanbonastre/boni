@@ -112,6 +112,8 @@ export async function runBench(only = ""): Promise<BenchResult> {
   app.clearSelection();
   app.setView("week");
   await sleep(800);
+  // Nobody signed in and no `?sample`, or a build without it (A-64): there is nothing to measure.
+  if (!grid()) throw new Error("no grid to measure: `?sample`, in a build with BONI_TEST_PAGES=1");
   const idle = await sample(1000, () => {}, 1000);
   const idleSorted = [...idle.deltas].sort((a, b) => a - b);
 

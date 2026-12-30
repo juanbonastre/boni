@@ -20,7 +20,7 @@ import {
   type StepRecord,
   touches,
 } from "@boni/automations";
-import { join, type Label, label } from "@boni/entities";
+import { join, type Label } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
 
 /** One object per label, as the rows of a collection share theirs (AU-162). */

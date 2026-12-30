@@ -4,7 +4,14 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import { scopeCss } from "./scopeCss.ts";
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // The invented calendar (`?sample`) is for development, the tests and the bench: a published build goes without it,
+  // and nothing in the page can bring it (A-64).
+  define: {
+    "import.meta.env.BONI_SAMPLE": JSON.stringify(
+      command === "serve" || !!process.env.BONI_TEST_PAGES,
+    ),
+  },
   plugins: [react()],
   base: "./",
   css: { postcss: { plugins: [scopeCss()] } },
@@ -30,4 +37,4 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     ...(process.env.VITEST ? timeouts() : {}),
   },
-});
+}));
