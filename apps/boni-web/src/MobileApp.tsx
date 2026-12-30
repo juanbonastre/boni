@@ -36,7 +36,13 @@ import { MemoryView } from "./components/MemoryView.tsx";
 import { Fab } from "./components/MobileCreate.tsx";
 import { MobileHome } from "./components/MobileHome.tsx";
 import { MobilePages } from "./components/MobilePages.tsx";
-import { BottomSheet, LargeTitle, type Menu, titleOf } from "./components/MobileParts.tsx";
+import {
+  BottomSheet,
+  LargeTitle,
+  type Menu,
+  titleOf,
+  useTapOutside,
+} from "./components/MobileParts.tsx";
 import { useMenuKeys } from "./components/menuKeys.ts";
 import { OpeningPanel, useOpens } from "./components/PageEventPanel.tsx";
 import { Part } from "./components/Part.tsx";
@@ -919,6 +925,7 @@ function ActionSheet({ menu, close }: { menu: Menu; close: () => void }) {
   useMenuKeys(focus, true);
   useBackLayer();
   const opens = useOpens(menu.items.some((it) => it.opens));
+  const tapOutside = useTapOutside(close);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
@@ -931,7 +938,7 @@ function ActionSheet({ menu, close }: { menu: Menu; close: () => void }) {
   }, []);
   const items = menu.items.filter((it) => !it.opens || opens);
   return (
-    <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+    <div className="m-scrim" {...tapOutside}>
       <div ref={focus} className="m-action-sheet" role="menu" aria-label={menu.title}>
         <div className="m-action-title">{menu.title}</div>
         {items.map((it) => (

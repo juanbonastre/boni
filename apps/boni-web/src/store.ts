@@ -57,6 +57,7 @@ import {
   type ConversationSummary,
   changedIn,
   columnHome,
+  type DataField,
   type DataRow,
   type DataType,
   type DataUsage,
@@ -9081,7 +9082,7 @@ const cellStep = (
 ) => {
   const was = Object.fromEntries(Object.keys(now).map((f) => [f, had(f)]));
   const put = (to: Record<string, DataValue>, over: Record<string, DataValue>) =>
-    editRowValue(type, id, field, to[field] ?? null, over[field] ?? null, to);
+    editRowValue(type, id, field, to[field] ?? null, over[field] ?? null, to, over);
   return addStep(placeNow(), {
     undo: () => put(was, now),
     redo: () => put(now, was),
@@ -10353,6 +10354,8 @@ export async function editRowValue(
   base?: DataValue,
   /** Undone or done again (Ctrl+Z), no new change: all it puts back, as it was. */
   again?: Record<string, DataValue>,
+  /** With `again`, what it was given then, all of it: a row not on the screen any more says nothing (task 354). */
+  over?: Record<string, DataValue>,
 ) {
   const row = openedRow(id);
   const from = base !== undefined ? base : row ? (row.values[field] ?? null) : undefined;
@@ -10370,7 +10373,7 @@ export async function editRowValue(
       toast(get().t("inbox.endBeforeStart"));
       return;
     }
-    const had = (f: string) => (f === field ? (from ?? null) : (before?.[f] ?? null));
+    const had = (f: string) => (f === field ? (from ?? null) : ((before ?? over)?.[f] ?? null));
     const forget = again ? undefined : cellStep(type, id, field, had, values);
     openRowTakes(id, values);
     try {
@@ -10388,6 +10391,46 @@ export async function editRowValue(
     }
   }
 }
+
+/** `editRowValue` by a tap on the value itself, with Undo in the notice: a tap is easy to make by mistake (task 354). */
+export function changeProp(
+  type: string,
+  id: string,
+  field: DataField,
+  value: DataValue,
+  from?: DataValue,
+) {
+  const before = openedRow(id)?.values;
+  const sent = editRowValue(type, id, field.id, value, from);
+  const now = openedRow(id)?.values;
+  // Not taken (an end before its start), which has said so; or the same it had.
+  if (!before || !now || now[field.id] !== value || before[field.id] === value) return;
+  // Several to choose: the list is still open, and the same tap takes it back.
+  if (field.type === "multiselect" || field.relation?.many) return;
+  // With what went with it (an end with its start).
+  const all = Object.keys(now).filter((f) => now[f] !== before[f]);
+  const was = Object.fromEntries(all.map((f) => [f, before[f] ?? null]));
+  const given = Object.fromEntries(all.map((f) => [f, now[f] ?? null]));
+  const { t } = get();
+  toast(t("row.changed", { name: field.name }), {
+    label: t("toast.undo"),
+    run: () => void editRowValue(type, id, field.id, was[field.id] ?? null, value, was, given),
+  });
+  const notice = toastSeq;
+  const key = `${id}/${field.id}`;
+  lastTap.set(key, notice);
+  // Refused, or changed elsewhere meanwhile, it was not made: another notice says so, and there is nothing to undo.
+  void sent.then(() => {
+    if (lastTap.get(key) !== notice) return;
+    lastTap.delete(key);
+    const row = openedRow(id);
+    if (!row || JSON.stringify(row.values[field.id] ?? null) === JSON.stringify(value)) return;
+    undos = undos.filter((u) => u.toast.id !== notice);
+    if (get().toast?.id === notice) dismissToast();
+  });
+}
+/** The notice of the last tap on each value, until the server answers: only that one's answer says if it was made. */
+const lastTap = new Map<string, number>();
 
 /** Titles of records just chosen in a relation: the open row's and its table's names of what they point to (249). */
 export function knowTitles(type: string, titles: Record<string, string>) {

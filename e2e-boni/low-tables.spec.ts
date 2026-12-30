@@ -544,7 +544,7 @@ test.describe("on a phone", () => {
     await page.locator(".m-item-main", { hasText: "Lecturas" }).tap();
     await page.locator(".m-item-main", { hasText: "Artículo inventado 9" }).tap();
     await page.getByRole("button", { name: "Propiedades" }).tap();
-    const days = page.getByRole("button", { name: /^Sesiones: / });
+    const days = page.locator(".m-bottom-sheet").getByRole("button", { name: /^Sesiones: / });
     await days.click();
     const box = page.getByRole("dialog", { name: "Sesiones" });
     await box.getByRole("button", { name: "Añadir un día" }).click();
