@@ -6,7 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 /** A one-hour event of tomorrow made from the palette, its detail open; the fields its end is read from. */
 async function newEvent(page: Page) {
-  await page.goto("/?now=2026-12-22T09:00&tz=Europe/Madrid");
+  await page.goto("/?sample&now=2026-12-22T09:00&tz=Europe/Madrid");
   await page.waitForSelector(".ev");
   await page.keyboard.press("Control+k");
   await page.locator(".palette-input").fill("Feq 23/12 10-11");

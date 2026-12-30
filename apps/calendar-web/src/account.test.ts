@@ -595,7 +595,7 @@ describe("external calendars and the account", () => {
       const out = app.getState().disconnectServer();
       await vi.advanceTimersByTimeAsync(10_000);
       expect(app.getState().remote.status).toBe("off");
-      expect(app.getState().source).toBe("sample");
+      expect(app.getState().source).toBe("none");
       expect(stored(storage)).toEqual([]);
       expect(app.getState().toast?.text).toBe("account.unsent");
       await vi.advanceTimersByTimeAsync(10_000);
@@ -793,17 +793,23 @@ describe("external calendars and the account", () => {
       ]);
     });
 
-    it("signed out by hand, the device's own calendars are still seen", async () => {
+    it("signed out by hand, the device's own calendars stay on it, unseen until somebody is in (A-64)", async () => {
       const server = fakeServer({ ana: [] }, DOCENCIA);
       server.net.drop = "GET /api/account";
-      const { app } = await start(
+      const { app, storage } = await start(
         { [SETTINGS]: JSON.stringify({ externals: [OWN] }) },
         [OWN.id],
         server,
       );
       await app.getState().connectServer(URL_, "ana", PASSWORD);
       await app.getState().disconnectServer();
-      expect(app.getState().data.calendars.map((c) => c.name)).toContain(OWN.name);
+      expect(app.getState().data.calendars).toEqual([]);
+      expect(stored(storage)).toEqual([OWN.id]);
+      server.net.drop = undefined;
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() =>
+        expect(app.getState().data.calendars.map((c) => c.name)).toContain(OWN.name),
+      );
     });
 
     it("a new event being named when it ends is saved with its name, not discarded", async () => {
@@ -870,7 +876,7 @@ describe("external calendars and the account", () => {
     await vi.waitFor(() => expect(app.getState().remote.status).toBe("off"));
     const after = await openTab(memoryStorage(Object.fromEntries(storage.data)));
     await after.getState().loadServer();
-    expect(after.getState().source).toBe("sample");
+    expect(after.getState().source).toBe("none");
     expect(after.getState().settings.externals).toEqual([]);
     server.release();
     await out;
@@ -910,6 +916,123 @@ describe("external calendars and the account", () => {
   });
 });
 
+describe("nobody signed in (A-64, task 360)", () => {
+  const day = 20_440;
+  const FROM_ACCOUNT = {
+    ...DOCENCIA,
+    rows: [
+      {
+        id: "e_1",
+        collectionId: "docencia",
+        values: { title: "De la cuenta", date: "2025-12-18" },
+      },
+    ],
+  };
+  type App = Awaited<ReturnType<typeof start>>["app"];
+  const painted = (app: App) => {
+    const { data } = app.getState();
+    return [...data.calendars.map((c) => c.name), ...data.events.map((e) => e.title)];
+  };
+
+  it("A-64 · there is nothing to show, invented or of the device's, and nothing is asked for", async () => {
+    const server = fakeServer({});
+    const { app } = await start(
+      { [SETTINGS]: JSON.stringify({ externals: [OWN] }) },
+      [OWN.id],
+      server,
+    );
+    await app.getState().loadServer();
+    await app.getState().loadExternal(undefined, { fresh: true });
+    expect(app.getState().source).toBe("none");
+    expect(painted(app)).toEqual([]);
+    expect(server.fetch).not.toHaveBeenCalled();
+  });
+
+  it("A-64 · signing in, signing out and a session that ends show the account's events or none, at every step", async () => {
+    const server = fakeServer({ ana: [] }, FROM_ACCOUNT);
+    const { app, storage } = await start({}, [], server);
+    const seen = new Set(painted(app));
+    const off = app.subscribe(() => {
+      for (const name of painted(app)) seen.add(name);
+    });
+    // A wrong password leaves the way in where it was.
+    server.net.drop = "POST /api/login";
+    await expect(app.getState().connectServer(URL_, "ana", PASSWORD)).rejects.toThrow();
+    expect(app.getState().source).toBe("none");
+    // In, with its calendar still on its way: empty, and no longer the way in.
+    server.net.drop = undefined;
+    server.net.hold = ["GET /api/snapshot"];
+    const into = app.getState().connectServer(URL_, "ana", PASSWORD);
+    await vi.waitFor(() => expect(server.held).toHaveLength(1));
+    expect(app.getState()).toMatchObject({ source: "server", remote: { status: "connecting" } });
+    expect(painted(app)).toEqual([]);
+    server.release();
+    await into;
+    expect(painted(app)).toEqual(["Docencia", "De la cuenta"]);
+    app.getState().toggleCalendar("docencia");
+    app.getState().set({ settingsOpen: true });
+    await app.getState().disconnectServer();
+    expect(app.getState()).toMatchObject({ source: "none", settingsOpen: false });
+    expect(painted(app)).toEqual([]);
+    // The calendar it had hidden is still so when it is back.
+    app.getState().toggleSidebar();
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    expect(app.getState().data.calendars[0]?.visible).toBe(false);
+    // Closed from elsewhere, also when the app is opened again.
+    server.net.over = "ana";
+    server.accountChanged();
+    await vi.waitFor(() => expect(app.getState().remote.status).toBe("login"));
+    const again = await openTab(storage);
+    expect(painted(again)).toEqual([]);
+    await again.getState().loadServer();
+    expect(again.getState()).toMatchObject({ source: "server", remote: { status: "login" } });
+    expect(painted(again)).toEqual([]);
+    off();
+    expect([...seen]).toEqual(["Docencia", "De la cuenta"]);
+  });
+
+  it("A-64 · signed out from the drawer's Settings on a phone, Back leaves the app; and a window made narrow meanwhile opens on today", async () => {
+    const server = fakeServer({ ana: [] }, FROM_ACCOUNT);
+    const { app } = await start({}, [], server);
+    const { phoneBack } = await import("./back.ts");
+    const today = app.getState().nav.day;
+    app.getState().setView("week");
+    app.getState().set({ nav: { ...app.getState().nav, day: today } });
+    app.getState().setWidth(390);
+    expect(app.getState().nav.day).toBe(today);
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    app.getState().set({ sidebarOpen: true, settingsOpen: true });
+    expect(phoneBack()).toBe(true);
+    await app.getState().disconnectServer();
+    expect(app.getState()).toMatchObject({ source: "none", sidebarOpen: false });
+    expect(phoneBack()).toBe(false);
+  });
+
+  it("A-64 · what was tried in the invented calendar never reaches an account, nor can be undone into it", async () => {
+    const server = fakeServer({ ana: [] }, FROM_ACCOUNT);
+    vi.stubGlobal("location", { search: "?sample" });
+    const { app } = await start({}, [], server);
+    const s = app.getState();
+    expect(s.source).toBe("sample");
+    s.addEvent({ title: "Probada", when: { kind: "allday", startDay: day, endDay: day } });
+    s.updateEvent(s.data.events[0]?.id ?? "", { title: "Cambiada" });
+    s.removeEvents([s.data.events[1]?.id ?? ""]);
+    s.undo();
+    expect(app.getState().past.length).toBeGreaterThan(0);
+    expect(app.getState().future.length).toBeGreaterThan(0);
+    await s.connectServer(URL_, "ana", PASSWORD);
+    expect(app.getState()).toMatchObject({ past: [], future: [], unsent: 0 });
+    s.undo();
+    s.redo();
+    expect(painted(app)).toEqual(["Docencia", "De la cuenta"]);
+    // What the account's own calendar sends goes, and alone.
+    s.updateEvent("e_1", { title: "Cambiada en la cuenta" });
+    await vi.waitFor(() =>
+      expect(server.applied).toEqual([{ user: "ana", titles: ["Cambiada en la cuenta"] }]),
+    );
+  });
+});
+
 describe("a record made from an external event", () => {
   it("takes its title and place cut to what a text property holds", async () => {
     const long = (c: string) => c.repeat(MAX_TEXT + 2_000);
@@ -927,6 +1050,7 @@ describe("a record made from an external event", () => {
       "",
     ].join("\r\n");
     const server = fakeServer({});
+    vi.stubGlobal("location", { search: "?sample" });
     const { app } = await start(
       { [SETTINGS]: JSON.stringify({ externals: [OWN] }) },
       [OWN.id],

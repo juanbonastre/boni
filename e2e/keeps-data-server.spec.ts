@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { calendarDef } from "../apps/server/src/seed.test-util.ts";
+import { openData, signIn } from "./calendar-page.ts";
 import { mcpOf, seedAccount } from "./server-data.ts";
 
 const NOW = "2025-09-17T14:29";
@@ -80,16 +81,8 @@ test.afterAll(() => {
 
 async function connect(page: Page, user = "elena") {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
-  await page.waitForSelector(".ev");
-  await page.keyboard.press("Control+,");
-  // On a phone Settings goes by tabs.
-  const data = page.getByRole("tab", { name: "Datos" });
-  if (await data.isVisible()) await data.tap();
-  const form = page.locator(".modal .server-form");
-  await form.locator("input").nth(0).fill(url);
-  await form.locator("input").nth(1).fill(user);
-  await form.locator("input").nth(2).fill(PASSWORD);
-  await form.getByRole("button", { name: "Conectar" }).click();
+  await signIn(page, url, user, PASSWORD);
+  await openData(page);
   await expect(page.locator(".modal")).toContainText("En directo");
 }
 const ev = (page: Page, title: string) => page.locator(".ev", { hasText: title });

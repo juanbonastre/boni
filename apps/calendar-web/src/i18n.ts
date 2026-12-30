@@ -11,7 +11,6 @@ const es = {
   "view.custom": "Personalizada…",
   "view.customN": "Número de días",
   "nav.today": "Hoy",
-  "sample.notSaved": "Ejemplo: no se guarda",
   "nav.prev": "Anterior",
   "nav.next": "Siguiente",
   "nav.prevMonth": "Mes anterior",
@@ -107,6 +106,7 @@ const es = {
   "network.blocked":
     "Boni Calendar no tiene permiso de red: actívalo en los ajustes de la app (Permisos → Red).",
   "network.openSettings": "Abrir permisos",
+  "signIn.why": "Entra en tu cuenta para ver tu calendario",
   "server.url": "Dirección del servidor",
   "server.user": "Usuario",
   "server.password": "Contraseña",
@@ -305,12 +305,9 @@ const es = {
     "Sesión cerrada sin conexión: los cambios de la cuenta que faltaban por enviar (calendarios externos, preferencias) no se han guardado",
   "account.forgotten":
     "Se han quitado de este equipo los calendarios externos de la cuenta que cerró sesión",
-  "account.sampleGone":
-    "Los eventos de ejemplo, y lo que cambiaste en ellos, ya no están: esto es lo de tu cuenta",
   "vault.openFailed": "No se pudo abrir la nota",
   "scope.keepPast": "Los eventos pasados se conservan.",
   "event.openInBoni": "Abrir en Boni",
-  "settings.general": "General",
   "settings.appearance": "Apariencia",
   "settings.time": "Tiempo",
   "settings.theme": "Tema",
@@ -333,9 +330,6 @@ const es = {
   "settings.density": "Densidad",
   "settings.density.compact": "Compacta",
   "settings.density.comfortable": "Cómoda",
-  "settings.reset": "Restablecer datos de ejemplo",
-  "settings.resetHint":
-    "Vuelve a generar los eventos de ejemplo. Tus cambios no se guardan: también se pierden al recargar.",
   "palette.placeholder": "Escribe un comando o un evento: «clase FUP mañana 10-12 #docencia»",
   "palette.create": "Crear evento",
   "palette.commands": "Comandos",
@@ -489,7 +483,6 @@ const en: Record<Key, string> = {
   "view.custom": "Custom…",
   "view.customN": "Number of days",
   "nav.today": "Today",
-  "sample.notSaved": "Sample: nothing is saved",
   "nav.prev": "Previous",
   "nav.next": "Next",
   "nav.prevMonth": "Previous month",
@@ -585,6 +578,7 @@ const en: Record<Key, string> = {
   "network.blocked":
     "Boni Calendar isn't allowed to use the network: turn it on in the app's settings (Permissions → Network).",
   "network.openSettings": "Open permissions",
+  "signIn.why": "Log in to your account to see your calendar",
   "server.url": "Server address",
   "server.user": "Username",
   "server.password": "Password",
@@ -783,12 +777,9 @@ const en: Record<Key, string> = {
     "Signed out without a connection: account changes not yet sent (external calendars, preferences) were not saved",
   "account.forgotten":
     "The external calendars of the account that signed out were removed from this device",
-  "account.sampleGone":
-    "The sample events, and your changes to them, are gone: this is what your account has",
   "vault.openFailed": "Couldn't open the note",
   "scope.keepPast": "Past events are kept.",
   "event.openInBoni": "Open in Boni",
-  "settings.general": "General",
   "settings.appearance": "Appearance",
   "settings.time": "Time",
   "settings.theme": "Theme",
@@ -811,9 +802,6 @@ const en: Record<Key, string> = {
   "settings.density": "Density",
   "settings.density.compact": "Compact",
   "settings.density.comfortable": "Comfortable",
-  "settings.reset": "Reset sample data",
-  "settings.resetHint":
-    "Generates the sample events again. Your changes aren't saved: reloading loses them too.",
   "palette.placeholder": "Type a command or an event: “FUP class tomorrow 10-12 #teaching”",
   "palette.create": "Create event",
   "palette.commands": "Commands",

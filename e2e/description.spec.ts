@@ -14,7 +14,7 @@ const appState = (page: Page) =>
   });
 
 async function open(page: Page) {
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await dentist(page).waitFor();
 }
 const dentist = (page: Page) => page.locator(".ev", { hasText: "Dentista" }).first();

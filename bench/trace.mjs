@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
-const url = process.argv[2] ?? "http://localhost:4173/?now=2025-09-17T14:29&tz=Europe/Madrid";
+const url =
+  process.argv[2] ?? "http://localhost:4173/?sample&now=2025-09-17T14:29&tz=Europe/Madrid";
 const browser = await chromium.launch({
   channel: "chrome",
   headless: false,
