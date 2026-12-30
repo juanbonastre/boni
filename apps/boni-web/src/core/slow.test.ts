@@ -95,6 +95,7 @@ describe("«Servidor lento» (I-44)", () => {
       "api/agent/flows/f_1/test",
       "api/agent/flows/f_1/run",
       "api/agent/automations/a_1/run",
+      "api/agent/automations/a_1/ask",
       "api/agent/automations/a_1/runs/r_1/answer",
       "api/agent/models/list/evaluate",
       "api/mail/check",

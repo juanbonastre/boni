@@ -1,6 +1,8 @@
 export type { AgentCall, AgentLine, AgentRecord, AgentReply, AgentUnit } from "./agent.ts";
 export { AGENT_MEMORY, AGENT_PARAMS, AGENT_TOOLS, CITE_SLOTS, SAVED_TOOL } from "./agent.ts";
 export * from "./ai.ts";
+export { arrivingFields, leavingFields } from "./arriving.ts";
+export * from "./ask.ts";
 export * from "./boni.ts";
 export * from "./box.ts";
 export * from "./calls.ts";
@@ -17,6 +19,7 @@ export * from "./failures.ts";
 export * from "./format.ts";
 export * from "./graph.ts";
 export * from "./javascript.ts";
+export * from "./offered.ts";
 export * from "./packages.ts";
 export * from "./page.ts";
 export * from "./pageActs.ts";

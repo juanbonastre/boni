@@ -254,6 +254,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "automations.restore": [{ file: AUTOMATION_ROUTES, test: AUTOMATION_TEST }],
   "automations.publish": [{ file: AUTOMATION_PUBLISH, test: PUBLISH_TEST }],
   "automations.enable": [{ file: AUTOMATION_PUBLISH, test: PUBLISH_TEST }],
+  "automations.ask": [
+    {
+      file: "apps/server/src/automations/asking.test.ts",
+      test: "AU-141: the route's action answers the proposal or why not, keeps nothing, and only from a personal device",
+    },
+  ],
   "automations.function": [
     {
       file: "apps/server/src/automations/functions.test.ts",

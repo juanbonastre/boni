@@ -57,6 +57,8 @@ test("a turn of the conversation and the server's measures may take minutes; any
     "api/agent/answer",
     "api/agent/confirm",
     "api/agent/decline",
+    // «Pedir a Boni» and «Escribir con IA» (AU-141, AU-39).
+    "api/agent/automations/a_01m8ejemplo/ask",
     "api/data/server/measures",
     "api/data/audit/verify",
     "api/data/files",

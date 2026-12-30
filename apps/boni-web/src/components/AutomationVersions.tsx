@@ -266,8 +266,11 @@ export function VersionsPane({
   );
 }
 
-/** One version on its canvas, looked at: its cards can be chosen and opened, never changed nor tested. */
-function VersionCanvas({
+/**
+ * One version on its canvas, looked at: its cards can be chosen and opened, never changed nor tested. `n` null: what
+ * Boni proposes over the draft (AutomationAsk.tsx), which is no version.
+ */
+export function VersionCanvas({
   id,
   n,
   doc,
@@ -275,21 +278,21 @@ function VersionCanvas({
   marks,
 }: {
   id: string;
-  n: number;
+  n: number | null;
   doc: Automation;
   places: EditorState["places"];
   marks: Record<string, DiffMark> | null;
 }) {
   const t = useStore((s) => s.t);
   const [look, setLook] = useState(() => versionEditor(id, doc, places));
-  const seen = useMemo(() => ({ version: n }), [n]);
+  const seen = useMemo(() => (n === null ? ("proposal" as const) : { version: n }), [n]);
   useEffect(() => setLook(versionEditor(id, doc, places)), [id, doc, places]);
   const apply = useCallback((f: (s: EditorState) => EditorState) => setLook((s) => f(s)), []);
   return (
     <section
       className="auto-canvas auto-run-canvas auto-vers-canvas"
-      aria-label={t("auto.ver.n", { n })}
-      data-version={n}
+      aria-label={n === null ? t("auto.asked.canvas") : t("auto.ver.n", { n })}
+      data-version={n ?? undefined}
     >
       <PhoneContext.Provider value={false}>
         <LookContext.Provider value={seen}>

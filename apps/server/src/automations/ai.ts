@@ -281,11 +281,14 @@ export function pieceRequest(call: PieceCall, store: UserStore): ModelRequest | 
   };
 }
 
-/** The port of one run (or one «Probar») for `o.account`. */
-export function serverAi(o: AiFor): AiPort {
+/**
+ * What every call to a model of the account goes through, a run's and one from the editor (`askModel`): the month's budget,
+ * which model, the timeout and the journal. `test` is only of a run: the editor's question is none, and its spending counts.
+ */
+function callerOf(o: Omit<AiFor, "test"> & Partial<Pick<AiFor, "test">>) {
   const now = o.now ?? Date.now;
   const timeout = (role: keyof typeof AI_TIMEOUTS) => o.timeouts?.[role] ?? AI_TIMEOUTS[role];
-  const over = () => o.models.overBudget(o.account, { dry: o.test });
+  const over = () => o.models.overBudget(o.account, { dry: o.test ?? false });
   /**
    * Each «Modelo» resolved once (AU-239): every row, round and retry of the run's steps that name it go with the
    * model it gave first, whatever the list does meanwhile. A failed call fails its step and no other model is tried,
@@ -324,8 +327,9 @@ export function serverAi(o: AiFor): AiPort {
     { provider, model }: { provider: ModelProvider; model: string },
     req: ModelRequest,
     promptHash: string,
+    ms = timeout(req.role === "planner" ? "planner" : "reader"),
   ): Promise<Called> {
-    const signal = AbortSignal.timeout(timeout(req.role === "planner" ? "planner" : "reader"));
+    const signal = AbortSignal.timeout(ms);
     let res: Awaited<ReturnType<ModelProvider["complete"]>>;
     try {
       res = await provider.complete(req, { signal });
@@ -371,6 +375,30 @@ export function serverAi(o: AiFor): AiPort {
     };
   }
 
+  return { over, providerOf, complete, answered, notAnswered };
+}
+
+/**
+ * One question to the account's «Agente» model from the editor, outside any run (AU-141, AU-39): the budget asked first,
+ * `ms` at most, kept in the journal and counted as any other call, and never retried here.
+ */
+export async function askModel(
+  o: Omit<AiFor, "test" | "cap">,
+  req: ModelRequest,
+  promptHash: string,
+  ms: number,
+): Promise<{ json: unknown } | { refused: string }> {
+  const { over, providerOf, complete, notAnswered } = callerOf(o);
+  if (over()) return { refused: "budget" };
+  const p = providerOf("agent", null);
+  if ("refused" in p) return { refused: p.refused };
+  const got = await complete(p, req, promptHash, ms);
+  return "refused" in got ? { refused: notAnswered(p, got).refused } : { json: got.json };
+}
+
+/** The port of one run (or one «Probar») for `o.account`. */
+export function serverAi(o: AiFor): AiPort {
+  const { over, providerOf, complete, answered, notAnswered } = callerOf(o);
   return {
     async read(call: ReaderCall): Promise<ReaderReply> {
       if (over()) return { refused: "budget" };
@@ -458,6 +486,9 @@ let wired: AutomationModels | null = null;
 export function wireAutomationModels(m: AutomationModels | null): void {
   wired = m;
 }
+
+/** The clock the model calls are kept with, when the server gave one. */
+export const modelClock = (): { now?: () => number } => (wired?.now ? { now: wired.now } : {});
 
 /** «Modelos» of the account `store` is of, when the server has them. */
 export function modelsOf(

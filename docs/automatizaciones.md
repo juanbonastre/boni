@@ -904,8 +904,26 @@ return [];
   preguntar a la política, con «Sí» como con «Preguntar» (la prueba «AU-17 · a «Código» whose change…» de
   `writes.test.ts`).
 
-- **AU-39** (F19, pendiente) · «Escribir con IA»: el dueño dice lo que quiere y Boni propone el código viendo los nombres
+- **AU-39** (F19, hecho) · «Escribir con IA»: el dueño dice lo que quiere y Boni propone el código viendo los nombres
   de los campos, nunca sus valores. Se acepta o no.
+  Hecho en la tarea 89 (2026-12-30), con «Pedir a Boni» (AU-141: la misma ruta, los mismos límites y «Cuando falla»). El
+  botón está bajo el código de un «Código» y bajo cada valor que está en modo expresión. Debajo de donde se escribe se pide,
+  se espera y sale lo propuesto como texto, con «Usar» y «Descartar»; hasta «Usar», el código que había sigue ahí. El
+  modelo recibe lo que él pidió, el código de ahora, los campos de las filas que llegan y los de los pasos anteriores,
+  por su clave y con su tipo, y para un «Código» los nombres de sus colecciones y de sus campos: ni un valor, ni las opciones de
+  una lista. De lo que dio la última prueba, solo cómo se llaman sus campos, y ni eso cuando el código los forma con sus
+  datos (un total por cliente): solo se dicen si todos están escritos en el paso o son campos de sus colecciones.
+  Lo que contesta se comprueba con el mismo análisis que «Publicar» (`validate`); si algo está mal, vuelve al modelo una vez,
+  y si sigue habiendo un error no hay propuesta. Un aviso, o un campo que ningún paso da, vuelve también una vez y a la
+  segunda se propone: quizá él sabe que llega, y el editor lo marca bajo el código como cualquier otro.
+  Una colección a la que el paso no está conectado no es un fallo suyo: se propone, y el editor ofrece conectarla (AU-31).
+  Con el código de un «Código» sale «Lo que podrá hacer» el paso con él (AU-182), antes de «Usar». Si los pasos del borrador
+  cambiaron desde que se pidió, está «Caducada» y no se puede usar. «Usar» es un solo «Deshacer» y baja a «Preguntar» cada «Sí» del paso que lo tenga (AU-188), diciéndolo. Una
+  expresión de un paso que trabaja una vez con todas las filas no tiene filas en `$input` (el motor la evalúa sin
+  ninguna), así que ahí se nombra el paso que las da, `$('Buscar').all()`, y una que use `$input` no se propone.
+  Fuera de este PR: el código de una herramienta de un «Agente» y el de «Funciones», que se escriben a mano.
+  Las pruebas: `apps/server/src/automations/asking.test.ts`, `apps/boni-web/src/automations/asking.test.ts` y
+  `automations-ask.spec.ts` (`e2e-boni` y, con el servidor y la caja de verdad, `e2e-boni-desktop`).
 
 Lo que «Función» + «Aplicar cambios» hacía (tarea 93) pasa a ser «Código» + pasos «Colección» (decisión 4 del §10).
 
@@ -2355,7 +2373,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   | «Deshacer» (el del almacén, el de un turno, el de una ejecución) | No toca un borrador ni una versión, que no son operaciones del registro (AU-95): ni devuelve un «Sí» que él quitó ni quita uno que puso | `publish.test.ts` («AU-188 · no Undo gives a «Sí» back…») |
   | El asistente propone o cambia una (`automations.create`, `automations.edit`, A-35; F16) | Baja | `consent.test.ts` («AU-188 · `lowerYes` lowers every «Sí»…») y `publish.test.ts` («AU-188 · every function of the service that writes a draft…»); su caso propio entra con la F16 |
   | `automations_propose` del MCP (AU-144; F16) | Baja | las mismas; su caso, con la F16 |
-  | «Pedir a Boni», «Escribir con IA» (F19) | Baja, y también el del paso que reescriben | las mismas y `consent.test.ts` («AU-188 · a «Sí» of a step whose code…»); su caso, con la F19 |
+  | «Pedir a Boni», «Escribir con IA» (F19) | Baja, y también el del paso que reescriben | las mismas, `consent.test.ts` («AU-188 · a «Sí» of a step whose code…») y `asking.test.ts` del servidor («AU-141 · AU-188 · AU-243 · no «Sí»…») y de la app («AU-39 · AU-188 · …») |
   | Una plantilla (AU-146; F19) | Baja: la hace la app con `templateDoc`, que pasa por `lowerYes` | `templates.test.ts` («AU-146 · D-14 · none names a collection, and AU-188…») |
   | Un paquete, importar (AU-145; F19), también lo que trae como plantilla | Baja | `packages.test.ts` del servidor («AU-145 · D-91 · installing a package publishes nothing…») |
   | Un flujo de antes convertido (F16) | Baja | las mismas; su caso, con la F16 |
@@ -3607,8 +3625,51 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   sin fila de prueba, sin escribir nada, con los campos del disparador vacíos en un turno; una que falla en un paso
   o no puede empezar no se propone y el turno recibe el paso y su error, y una que termina o espera en «Preguntar»
   sí.
-- **AU-141** (F19, pendiente) · «Pedir a Boni» en el editor: el dueño describe un cambio y Boni lo propone sobre el
+- **AU-141** (F19, hecho) · «Pedir a Boni» en el editor: el dueño describe un cambio y Boni lo propone sobre el
   borrador, marcando cada paso nuevo, cambiado o quitado, para aceptarlo o no.
+  Hecho en la tarea 89 (2026-12-30, D-112). El botón está en la barra de «Probar», al pie del lienzo, y la cabecera sigue con
+  sus seis cosas (AU-62). **Lo que ve**: la lista de cambios, cada uno con su casilla y con lo que había antes y lo
+  que habrá, entero y no contado (`inside.ts`): cada condición, cada campo, cada fila de una lista, cada permiso de una
+  conexión y cada ajuste, y de un paso nuevo también. Dos valores distintos nunca se dicen con las mismas palabras. Debajo, «Lo que podrá hacer» (AU-182) y el lienzo con cada paso marcado. Quitar una casilla cambia las dos cosas
+  a la vez: el lienzo enseña justo el borrador que deja «Aceptar» (`askedLook`). Lo aceptado es un solo «Deshacer».
+  **Lo que recibe el modelo** («Agente», `role: planner`): lo que pidió, el borrador, qué hace cada paso que se puede
+  añadir (`STEP_ABOUT`) y sus colecciones por clave, nombre y tipo de campo, con los nombres de las opciones de una lista.
+  Ni un valor de una fila, tampoco de una prueba. Un borrador que nombra una colección cerrada a los modelos no se manda,
+  aunque no haga nada con ella. Un nombre que vino de fuera no se dice, como en un turno (`plannerMaySee`): lo que el borrador
+  ya usa va por su clave. Una automatización de un paquete, o su copia, va marcada como escrita por otro (AU-145), y de las
+  que se pueden llamar que vinieron en uno, solo las palabras de su nombre que él dijo (`saidOf`).
+  **Lo que contesta** es una edición y no un documento (`readEdit`): los pasos que cambia, enteros, los que quita y las
+  flechas. Así, lo que no nombra se queda igual aunque el modelo se despiste. La aplica el código (`edited`): los
+  identificadores nuevos los pone Boni, un paso con otro nombre sigue citado por los demás, ningún «Sí» ni «Modelo»
+  del modelo llega (AU-188, AU-243), y se comprueba con lo de «Publicar». Un problema que el borrador ya tenía no estorba; uno
+  nuevo vuelve al modelo una vez, y si sigue no hay propuesta; un campo que ningún paso da vuelve también, y a la segunda se
+  propone, porque quizá él sabe que llega. Un paso que cambia conserva su «Modelo». **Aceptar una parte** (`taken`): si un paso
+  nuevo no se acepta, los que iban a sus lados quedan unidos, y uno que no se deja quitar vuelve a su sitio. Si lo que queda
+  marcado necesita algo que no lo está (un aviso que cita un paso nuevo, una flecha de una salida que no se abre), lo
+  dice, «Incompleta: falta otro cambio en «…»», y no se puede aceptar (`incomplete`).
+  Fuera de este PR: los pasos que trabajan con una página («Mostrar en un bloque» y los otros tres, que necesitan elegir una
+  página y un bloque) y pedir una automatización entera en el lienzo vacío de «Nueva», que hoy se hace en la conversación
+  (AU-140). Los casos para un modelo de verdad están en `apps/server/eval/automations.ts`: se corren a mano y con tope.
+  Con Haiku 5.5, el 2026-12-30: 16 de 18 la primera vez. Un fallo era de lo que se le explicaba (cómo se escribe un `where` en
+  un código) y el otro del corrector, que daba por malo un filtro puesto en la misma búsqueda; corregidos, 10 de 10 cada uno.
+  Las pruebas: `packages/automations/src/ask.test.ts`, y las de AU-39.
+  Cuando falla (AU-141 y AU-39):
+  - **Límites**: 2.000 caracteres para pedir (el campo no deja escribir más) y 300.000 para todo lo que se manda; un
+    borrador más largo dice «Demasiado largo para el modelo» y no gasta nada. Dos llamadas como mucho y 170 segundos
+    entre las dos. Cada llamada cuenta en el gasto del mes (D-109), y con el presupuesto gastado no se hace.
+  - **Errores**: el motivo sale donde se pidió, con lo escrito ahí para repetirlo: sin modelo, sin clave, sin presupuesto,
+    tiempo agotado, «Sin una propuesta válida», «Sin cambios que proponer», o la frase del modelo si dice que no se puede,
+    como texto plano. Un servidor de antes no tiene la ruta y sale el aviso general.
+  - **Sin conexión**: no se pide; dice que no hay conexión, o «Sin guardar» si el borrador tiene algo que no ha llegado al
+    servidor, y lo escrito se queda. El borrador sigue como estaba.
+  - **Conflicto**: se propone sobre el borrador guardado que se ve (`rev`). Si cambió en otro sitio antes de pedir, dice
+    «Caducada: el borrador cambió en otro dispositivo». Si cambia con la propuesta delante, dice «Caducada», no se
+    puede aceptar ni usar, y «Pedir otra vez» repite lo mismo sobre el de ahora. «Cancelar» mientras espera deja de esperar, y lo que
+    llegue tarde no sale.
+  - **Vacío**: sin nada escrito no se puede pedir; sin ninguna casilla marcada no se puede aceptar. Una propuesta sin
+    aceptar vive en la pantalla: recargar la pierde, y lo ya guardado del borrador no cambia.
+  - **Móvil**: ninguna de las dos se ofrece: allí las automatizaciones se miran y no se cambian (AU-74). Tampoco en las de
+    Boni (AU-221), ni desde un dispositivo compartido, que dice que hace falta uno personal.
 - **AU-142** (F18, hecho) · El asistente puede ejecutar las automatizaciones que lo permiten (AU-111), con
   confirmación (P8).
   En la F18 (2026-12-24, D-89): el dueño marca «El asistente» en «La pueden iniciar» y publica. En la conversación dice
@@ -4978,8 +5039,9 @@ explica nada dentro de la app: son nombres y valores.
   rows»).
   En M2, en pantalla: «Modelos» solo se lee en un dispositivo compartido y en el teléfono (`e2e-boni/models.spec.ts`,
   las de AU-243).
-  Las propuestas de AU-140 y AU-144 pasan su documento por `keepOwnModels` (C1b, `assistant.test.ts`). Falta: que
-  lo hagan las de AU-141 cuando lleguen (F19); ninguna ruta de «Modelos» es una acción (`OWNER_ONLY`).
+  Las propuestas de AU-140 y AU-144 pasan su documento por `keepOwnModels` (C1b, `assistant.test.ts`), y las de
+  AU-141 también (`edited`, `ask.test.ts`): a ese modelo ni siquiera se le dice que hay un «Modelo», y un paso suyo que reescribe conserva el que
+  tenía; ninguna ruta de «Modelos» es una acción (`OWNER_ONLY`).
 - **AU-244** (FM, hecho) · El cambio no pierde nada. Al abrir el almacén, una vez, por código y sin modelo, la
   cuenta pasa a la forma nueva; repetirlo no cambia nada. La lista de modelos: el de cada uso de hoy, cada modelo
   que hoy sale en `modelChoices` (evaluado hace poco, con clave) y cada modelo que una conversación o un paso
@@ -6668,7 +6730,7 @@ un punto «hecho» o «en parte» sin una prueba que corra con su número en el 
 | **F16** Lo de antes | Sus flujos y los de Boni convertidos; el chat de página como automatización; el editor y el motor viejos, fuera; el MCP | «Leer correo» abre en el lienzo nuevo con sus piezas y sigue leyendo el correo igual; no queda ningún «formato anterior». Desde su diseño (tarea 130): cada cosa del lenguaje de planes tiene su paso (AU-223) y convertida hace lo mismo (AU-224); la conversión pasa una vez, se ve en un aviso con «Lo que cambia» y se vuelve atrás por automatización mientras el motor de antes existe (AU-225); lo que escribía un flujo nace en «Preguntar» (AU-230, decisión 13); las cuatro de Boni son automatizaciones «De: Boni» con sus piezas como pasos (AU-127, AU-221); el correo se rehace como una automatización que se lee y se cambia paso a paso (§5.17, AU-249 a AU-255); el turno corre en el motor nuevo con las mismas decisiones (AU-143); el motor y el editor de antes se quitan los últimos (AU-228, AU-152); y el revisor que necesita un modelo entra aquí (AU-211). Revisión de la fase (2026-12-03, tarea 130; `docs/agents/conformance.md`): el criterio aún no se cumple. Hay 8 de 27 puntos hechos; AU-137 volvió a «en parte» (su prueba en la app era `test.fixme`) y AU-254 pasa a «hecho». Queda, en la cola: AU-152, el motor y el editor de antes, cuando el dueño diga que las convertidas valen, y con él «ningún formato anterior»; los planes de turno que siguen en el motor de antes (AU-143, tarea 184); la tarjeta en la conversación del asistente (AU-222, hecha con AU-142 el 2026-12-24); un ejemplo o filas para un «Agente» (AU-211, lo único suyo que falta desde el 2026-12-24, cuando AU-127, AU-137 y AU-227 pasan a «hecho»); la versión nueva de Boni para las dibujadas (AU-221, hecha después en el PR del correo de la tarea 187); `trustedAuthserv`, sin el que «Solo conocidos» nunca es cierto (AU-250, hecho después en ese PR: «Autenticación» en Ajustes › Correo); la diferencial entera (AU-224); `zip` y la lista cerrada de lo que no tiene paso (AU-223); `flow_drafts` (AU-225); y lo que dice cada punto en su «Revisión de la fase». Desde el diseño de la tarea 184 (2026-12-04, §5.18): lo que falta para que todo turno corra en el motor nuevo son AU-256 a AU-266, en seis PR, y AU-152 no empieza hasta que se cumple AU-266. Desde AU-267 (2026-12-24) solo el ensayo corre en el motor de antes (AU-261), y el mismo día, después, ninguno: el ensayo, el rechazo de `checkPlan` (AU-262) y los resultados fijos (AU-265) están hechos, y quedan las condiciones de AU-266. El dueño decide qué vale entre AU-150 y AU-225/AU-228 para lo que no se puede convertir | en curso |
 | **F17** Páginas | Nombres de bloques, eventos, quién puede iniciarla («Páginas»), pasos de «Página», bloques con datos de una automatización, el menú de fila | En una página, un botón «Calcular» toma el mes y la categoría de dos controles y pinta una gráfica con lo que calcula una automatización; otro, «Explicar», se los pasa a un «Agente» y su respuesta sale en un texto de la página. Desde el primer PR (tarea 87, 2026-12-24) el criterio se cumple. Desde el segundo PR (2026-12-24), un control que cambia o la página que se abre también la inician (AU-131), y «Leer valores» y «Poner valor» trabajan con los controles (AU-134). Desde el tercero (2026-12-24): «Abrir página» y las páginas en el Mapa (AU-134), el nombre de un bloque puesto a mano (AU-130), los bloques con datos de una automatización (AU-135) y el menú de una fila (AU-138). `$page` se deja fuera, con su porqué (AU-132), y el registro único lo leen ya las pantallas (AU-139); el asistente y el MCP, desde la F18 | en main |
 | **F18** Más maneras | «Cuando cambia una colección» con sus topes, «Al subir un archivo», «Falla una automatización», «Llamar automatización», «Esperar», «Por tandas» | Los dos ejemplos de la tarea 88: el aviso por un movimiento grande llega una vez, y marcar hecha una tarea que se repite crea la siguiente con Deshacer; un ciclo no se puede publicar. Desde el primer PR (tarea 88, 2026-12-24): «Llamar automatización» y «Devolver», «Falla una automatización», «Esperar» y «Por tandas» (AU-112, AU-116, AU-118, AU-119), así que un ciclo ya no se puede publicar. Desde el segundo PR (2026-12-24), el asistente ejecuta las que lo permiten (AU-142) y él y el MCP leen la lista única de lo que las inicia (AU-139). Desde el tercero (2026-12-24): «Cuando cambia una colección» (AU-113) y «Al subir un archivo» (AU-117), así que los dos ejemplos de la tarea 88 se cumplen | en main |
-| **F19** Lo demás | Paquetes (tarea 89), «Pedir a Boni», «Escribir con IA», plantillas, funciones guardadas | Pide en el editor «añade un aviso si se pasa del presupuesto» y acepta el cambio marcado paso a paso. Desde el primer PR (tarea 89, 2026-12-24): plantillas y funciones guardadas (AU-146, AU-147). Desde el segundo PR (2026-12-24): los paquetes (AU-145), y Ajustes → Extensiones ya no está. Quedan «Pedir a Boni» y «Escribir con IA» (AU-141, AU-39), que esperan una evaluación con un modelo de verdad, y la conciliación como paquete, que espera su comprobación sobre una copia de los datos del dueño | en curso |
+| **F19** Lo demás | Paquetes (tarea 89), «Pedir a Boni», «Escribir con IA», plantillas, funciones guardadas | Pide en el editor «añade un aviso si se pasa del presupuesto» y acepta el cambio marcado paso a paso. Desde el primer PR (tarea 89, 2026-12-24): plantillas y funciones guardadas (AU-146, AU-147). Desde el segundo PR (2026-12-24): los paquetes (AU-145), y Ajustes → Extensiones ya no está. Desde el tercero (2026-12-30): «Pedir a Boni» y «Escribir con IA» (AU-141, AU-39), probados con un modelo de verdad. Queda la conciliación como paquete, que espera su comprobación sobre una copia de los datos del dueño | en curso |
 | **FM** Modelos | «Modelos» sin usos (§5.16): una lista de modelos cargados, etiquetas, «De la cuenta», una evaluación por modelo, el «Modelo» de un paso con un modelo o una etiqueta, y el cambio desde los cuatro usos sin perder nada | En Ajustes → Modelos ve sus modelos de hoy en una lista, sin usos; pone «Barato» a dos, la elige en un «Clasificar» y «Lo que hizo» dice cuál contestó; su chat y sus automatizaciones siguen con el mismo modelo que antes. Revisión de la fase (2026-12-04, tarea 154; `docs/agents/conformance.md`): todo su código está; 12 de 14 puntos hechos. Salvo, de otras fases: que las propuestas de «Pedir a Boni» pasen por `keepOwnModels` (AU-243, con AU-141 en la F19) y que la conversión escriba el modelo de la «Revisora» con `modelRefOf` (AU-245, en la F16) | en main |
 
 El lienzo (F14b) se enseña al dueño en cuanto se puede tocar, antes de seguir: si la forma no le vale, se cambia ahí y
