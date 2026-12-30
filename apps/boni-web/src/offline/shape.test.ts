@@ -39,9 +39,18 @@ const says = (id: string, field = estado) => {
   const named = (x: string) => def.options.find((o: Any) => o.id === x)?.name ?? `?${x}`;
   return v === null || !def.options ? v : [v].flat().map(named).join(", ");
 };
-async function away(d: Device) {
+/**
+ * The app with the table in sight, columns and all: what is written in one says how they were, and that is what the
+ * server goes by. The rows alone may come first, and no screen lets anybody write in them yet (task 378).
+ */
+async function inSight(d: Device) {
   const app = await d.open();
   await app.loadRows(w.T);
+  await until(() => expect(d.state.dataTypes?.map((x) => x.id)).toContain(w.T));
+  return app;
+}
+async function away(d: Device) {
+  const app = await inSight(d);
   await d.copied();
   d.net = "down";
   await app.loadRows(w.T);
@@ -147,8 +156,7 @@ describe("D-106 · a column that changed while one was without network", () => {
     await listOf([{ id: "o_hecho", name: "Descartado" }, { name: "Hecho" }]);
     const id = await row({});
     const d = w.device("portatil");
-    const app = await d.open();
-    await app.loadRows(w.T);
+    const app = await inSight(d);
     await d.copied();
     await ok("PUT", `data/types/${w.T}/parent`, { parent: "t_evento" });
     await app.loadDataTypes();
@@ -163,8 +171,7 @@ describe("D-106 · a column that changed while one was without network", () => {
     await listOf([{ id: "o_hecho", name: "Descartado" }, { name: "Hecho" }, { name: "Pendiente" }]);
     const ids = [await row({}), await row({})] as const;
     const d = w.device("portatil");
-    const app = await d.open();
-    await app.loadRows(w.T);
+    const app = await inSight(d);
     await ok("PUT", `data/types/${w.T}/parent`, { parent: "t_evento" });
     await app.editRowValue(w.T, ids[0], estado, "o_hecho");
     expect(says(ids[0])).toBe("Hecho");
@@ -187,8 +194,7 @@ describe("D-106 · a column that changed while one was without network", () => {
     await ok("PUT", `data/types/t_evento/fields/${one}`, { name: "Sitio" });
     const id = await row({});
     const d = w.device("portatil");
-    const app = await d.open();
-    await app.loadRows(w.T);
+    const app = await inSight(d);
     await ok("PUT", `data/rows/${id}/type`, { type: "t_evento" });
     await app.editRowValue(w.T, id, one, "Mucha");
     expect(says(id, one)).toBeNull();
