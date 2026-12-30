@@ -150,12 +150,17 @@ export function RemindersSettings() {
   const views = useApp((s) => s.views);
   const externals = useApp((s) => s.settings.externals);
   const focus = useApp((s) => s.settingsFocus);
+  const asked = useApp((s) => s.settingsFor);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus !== "reminders") return;
-    ref.current?.scrollIntoView({ block: "start" });
-    useApp.getState().set({ settingsFocus: null });
-  }, [focus]);
+    const cal =
+      asked && ref.current?.querySelector<HTMLElement>(`[data-cal="${CSS.escape(asked)}"]`);
+    (cal || ref.current)?.scrollIntoView({ block: "start" });
+    // Which of them it is, also where the list is too short to bring it to the top.
+    if (cal) cal.querySelector("button")?.focus({ preventScroll: true });
+    useApp.getState().set({ settingsFocus: null, settingsFor: null });
+  }, [focus, asked]);
   void views; // re-render when a calendar's reminders change
   void externals;
   const app = useApp.getState();
@@ -168,7 +173,12 @@ export function RemindersSettings() {
         const set = (patch: Partial<ReminderDefaults>) =>
           void app.setCalendarReminders(c.id, { ...d, ...patch });
         return (
-          <div key={c.id} className="reminder-cal" data-boni-action="calendars.reminders">
+          <div
+            key={c.id}
+            className="reminder-cal"
+            data-cal={c.id}
+            data-boni-action="calendars.reminders"
+          >
             <div className="reminder-cal-name">
               <Bell size={13} />
               <span className="swatch" style={{ "--c": c.color } as CSSProperties} />

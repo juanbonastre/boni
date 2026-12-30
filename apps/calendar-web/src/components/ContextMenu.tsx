@@ -282,7 +282,9 @@ function CrowdItems({ ids, day, close }: { ids: string[]; day: CivilDay; close: 
             else s.clickSelect(e.id, { ctrl: false, shift: false });
           }}
         >
-          <span className="ctx-time">{formatMinute(at, h24, locale)}</span>
+          {e.when.kind === "timed" && (
+            <span className="ctx-time">{formatMinute(at, h24, locale)}</span>
+          )}
           <span className="grow ctx-title">{e.title || t("event.untitled")}</span>
         </Item>
       ))}
@@ -504,6 +506,7 @@ function CalendarItems({ id, close }: { id: string; close: () => void }) {
     fn();
   };
   const onlyThis = all.every((c) => c.visible === (c.id === id));
+  const hidden = all.filter((c) => !c.visible && c.id !== id).length;
   return (
     <>
       <Item
@@ -512,19 +515,25 @@ function CalendarItems({ id, close }: { id: string; close: () => void }) {
       >
         {cal.visible ? t("ctx.hideCal") : t("ctx.showCal")}
       </Item>
-      <Item
-        icon={<Eye size={14} />}
-        onClick={run(() => (onlyThis ? app.showAllCalendars() : app.showOnlyCalendar(id)))}
-      >
-        {onlyThis ? t("ctx.showAll") : t("ctx.onlyThis")}
-      </Item>
+      {!onlyThis && (
+        <Item icon={<Eye size={14} />} onClick={run(() => app.showOnlyCalendar(id))}>
+          {t("ctx.onlyThis")}
+        </Item>
+      )}
+      {hidden > 0 && (
+        <Item icon={<Eye size={14} />} onClick={run(() => app.showAllCalendars())}>
+          {t("ctx.showAll")}
+        </Item>
+      )}
       <Item icon={<SlidersHorizontal size={14} />} onClick={run(() => app.set(propertiesOf(id)))}>
         {t("ctx.properties")}
       </Item>
       {(!cal.readOnly || isExternalCalendar(id)) && (
         <Item
           icon={<Bell size={14} />}
-          onClick={run(() => app.set({ settingsOpen: true, settingsFocus: "reminders" }))}
+          onClick={run(() =>
+            app.set({ settingsOpen: true, settingsFocus: "reminders", settingsFor: id }),
+          )}
         >
           {t("ctx.reminders")}
         </Item>
