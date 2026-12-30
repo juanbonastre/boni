@@ -296,6 +296,8 @@ Cada paso es un PR con sus pruebas, y se despliega al cerrarse:
    tiene viaja archivado), pone colecciones dentro de otras, apunta los calendarios a una rama separada por un campo
    (`where`, `make`) y archiva lo que queda vacío; el ensayo trabaja sobre una copia y solo da cuentas, y lo aplicado es
    una transacción que `--undo` deshace entera. Una hija con título propio lo conserva (no hereda el de su madre).
+   **Retirado (2026-12-30, tarea 349):** acabada la mudanza, `cli.ts reshape` y `cli.ts embeds` ya no existen; los
+   datos se quedan como están, y aquellas ejecuciones ya no se deshacen desde `cli.ts`.
 6. Sin rutas: fuera `f_vault_path`. **Hecho (2026-10-29):** un registro se conoce por su id en Boni Calendar (sus
    filas), en los enlaces `boni://note?id=`, en el MCP (ni lee ni enseña rutas) y en el dinero: la conciliación, las
    gráficas y «Apuntar gasto» trabajan con ids, y las personas de un movimiento, lo que salda y la madre de un proyecto

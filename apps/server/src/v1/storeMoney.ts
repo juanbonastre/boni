@@ -79,7 +79,7 @@ interface Named {
 }
 const names = (list: Named[]) => [...new Set(list.map((x) => x.name))];
 const idsIn = (list: Named[]) => [...new Set(list.flatMap((x) => x.id ?? []))];
-/** "[[name|alias]]" → "name": a value written before people were a relation, until the reshape converts it. */
+/** "[[name|alias]]" → "name": a value written before people were a relation. */
 const oldLink = (s: string) => /^\[\[([^\]|#]+)/.exec(s)?.[1]?.trim() ?? s;
 
 /**

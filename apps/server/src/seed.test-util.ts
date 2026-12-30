@@ -10,15 +10,19 @@ import type { AiLevel, UserStore, Writes, Zone } from "@boni/store";
 import { leadingTitle } from "@boni/views";
 import { createByName, propWrites } from "./byName.ts";
 import { calendarDefs, saveCalendarDefs } from "./calendarStore.ts";
-import { FILE_FIELD, FOLDER_FIELD, HASH_FIELD, mimeOf, PATH_FIELD } from "./paths.ts";
+import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 
 /**
  * Invented data for the server's tests and the e2e (never real notes): collections made as declared, and their
  * entries from note texts by the path each would have had, the way the owner's own data came into Boni (every value
  * `imported` from its note, a note titled by its first heading or else its file's name). A file that is not a note
  * becomes a row of a collection that keeps files. `vaultPaths` also keeps each note's path in the hidden fields the
- * vault's import left, for the tests of what clears them away (`reshape.ts`).
+ * vault's import left, as an account that came from one may still have them.
  */
+
+/** Those hidden fields: the path each note had, and its hash. */
+const PATH_FIELD = "f_vault_path";
+const HASH_FIELD = "f_vault_hash";
 
 /** A property's field: its type, or a list's options, or the collection a link points to (by its key). */
 export type FieldSpec =

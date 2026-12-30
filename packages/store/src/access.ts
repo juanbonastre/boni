@@ -170,8 +170,6 @@ export interface Access {
   copyGrants(from: string, to: string, by: string): void;
   /** What holds in one collection made to hold in another too, for everyone, the models included: only closes. */
   carry(from: TypeId, to: TypeId, by: string): void;
-  /** Of what holds in a collection by parts, whatever holds there from those above too, the same in another: gives the new ids. */
-  carryParts(from: TypeId, to: TypeId, by: string): string[];
   /** What holds in one field made to hold in another of the collection that takes its values. */
   carryField(type: TypeId, from: string, to: string, by: string): void;
   /**
@@ -423,15 +421,6 @@ export function openAccess(
           }
         parts.carry(from, to, by);
       });
-    },
-    carryParts(from, to, by) {
-      const s = o.schema();
-      const line = [to, ...ancestors(s, to)];
-      return o.tx(() =>
-        [from, ...ancestors(s, from)].flatMap((t) =>
-          line.includes(t) ? [] : parts.carry(t, to, by),
-        ),
-      );
     },
     carryField: (type, from, to, by) => o.tx(() => parts.carryField(type, from, to, by)),
     limited: (actors) =>

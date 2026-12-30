@@ -1,15 +1,10 @@
 import { extname } from "node:path";
 
 /**
- * The fields of the files a collection keeps (an attachment's bytes and the folder it is in), the type of an
- * attachment by its name, and the hidden fields the vault's import left on what it brought (the path each note had
- * and its hash): nothing finds a record by them (D-17); only the reshape reads them, to clear them away
- * (`reshape.ts`).
+ * The fields of the files a collection keeps (an attachment's bytes and the folder it is in), and the type of an
+ * attachment by its name.
  */
 
-/** Hidden fields where each entry the vault's import brought keeps the path its note had, and that note's hash. */
-export const PATH_FIELD = "f_vault_path";
-export const HASH_FIELD = "f_vault_hash";
 /** The field of an attachment's row that holds the file. */
 export const FILE_FIELD = "f_boni_file";
 /** The field of a row of "Archivos" that keeps the folder the file was in. */
