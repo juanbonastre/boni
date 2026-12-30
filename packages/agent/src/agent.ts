@@ -1028,7 +1028,11 @@ const whichOf = (v: Val, beside?: Val): string => {
  * stands from today, so a message of yesterday that says «hoy» is told as yesterday. Not the readers whose answer
  * carries dates as values (`fill`, `extract_tasks`, `read_message`): they could copy the note into one.
  */
-const PROSE_READERS = new Set(["summarize", "summarize_each", "answer_about"]);
+export const PROSE_READERS: ReadonlySet<string> = new Set([
+  "summarize",
+  "summarize_each",
+  "answer_about",
+]);
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
 /**
