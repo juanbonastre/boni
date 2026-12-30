@@ -16,7 +16,6 @@ import {
   type AskAnswer,
   type AskView,
   CODE_READERS,
-  checkFlowDef,
   checkPlan,
   type Decision,
   deepLabel,
@@ -55,7 +54,7 @@ import { TURN_MEASURE_DAYS, turnEngines } from "../measures.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { turnPolicy } from "./policy.ts";
 import { folder, OUTSIDE, seeded, ZONE } from "./run.test-util.ts";
-import { turnEngineFor, turnEngineOn } from "./turn.ts";
+import { turnEngineFor } from "./turn.ts";
 import { type Case, fixedResults, lived, TURN, toldAfter, waits } from "./turnLived.test-util.ts";
 
 const files = folder("turn");
@@ -283,30 +282,16 @@ function left(store: UserStore, r: Awaited<ReturnType<Agent["turn"]>>) {
 }
 
 /**
- * One turn through the server's agent host, as the conversation runs it, with `BONI_TURN_ENGINE` set as given while
- * the host starts (it is read once, then): the turn, the account's store and what the server logged.
+ * One turn through the server's agent host, as the conversation runs it: the turn, the account's store and what the
+ * server logged.
  */
-async function hostTurn(
-  setting: string | undefined,
-  p: Plan,
-  text: string,
-  prepare?: (s: UserStore) => void,
-) {
-  const was = process.env.BONI_TURN_ENGINE;
-  if (setting === undefined) delete process.env.BONI_TURN_ENGINE;
-  else process.env.BONI_TURN_ENGINE = setting;
+async function hostTurn(p: Plan, text: string, prepare?: (s: UserStore) => void) {
   const planner = fakePlanner([p]);
-  let host: AgentHost;
-  try {
-    host = new AgentHost({
-      dataDir: mkdtempSync(join(files.dir, "host-")),
-      providers: { planner, reader: planner },
-      tz: ZONE,
-    });
-  } finally {
-    if (was === undefined) delete process.env.BONI_TURN_ENGINE;
-    else process.env.BONI_TURN_ENGINE = was;
-  }
+  const host = new AgentHost({
+    dataDir: mkdtempSync(join(files.dir, "host-")),
+    providers: { planner, reader: planner },
+    tz: ZONE,
+  });
   host.turnBox = jsBox();
   const store = host.store(1);
   seeded(store);
@@ -1794,13 +1779,6 @@ const WALK_CONFIRM_PLANS: {
 ];
 
 describe("a turn on the new engine (F16)", () => {
-  it("AU-143 · the way back is a setting of the server: only «before» keeps the old engine", () => {
-    expect(turnEngineOn({})).toBe(true);
-    expect(turnEngineOn({ BONI_TURN_ENGINE: "new" })).toBe(true);
-    expect(turnEngineOn({ BONI_TURN_ENGINE: "antes" })).toBe(true);
-    expect(turnEngineOn({ BONI_TURN_ENGINE: "before" })).toBe(false);
-  });
-
   for (const c of PLANS)
     it(`AU-230 · the same turn plan on both engines gets the same answer from \`decide\` for every act, and the origin is never \`automation\`: ${c.name}`, async () => {
       const { before, after, ra, rb } = await both(c.plan, c.text, c.prepare);
@@ -2520,18 +2498,6 @@ describe("a turn on the new engine (F16)", () => {
     expect(counters.writes).toBe(1);
   });
 
-  it("AU-143 · the way back: with BONI_TURN_ENGINE=before the server runs every turn on the old engine, which leaves the same card and record as the new one", async () => {
-    const c = PLANS[1] as (typeof PLANS)[number];
-    const now = await hostTurn(undefined, c.plan, c.text);
-    const back = await hostTurn("before", c.plan, c.text);
-    expect(now.host.turnEngine).toBe(true);
-    expect(back.host.turnEngine).toBe(false);
-    expect(now.lines.filter((l) => l.includes(" on new"))).toHaveLength(1);
-    expect(back.lines.filter((l) => / turn \S+ on /.test(l))).toEqual([]);
-    expect(left(back.store, back.r)).toEqual(left(now.store, now.r));
-    expect(back.r.status).toBe("done");
-  });
-
   it("AU-143 · AU-267 · a plan the translator cannot say whole runs step by step, and the server's log says why, as a code", async () => {
     const p = plan(
       { id: "q", op: "call", tool: "entities.query", args: { type: lit("pedido") } },
@@ -2542,7 +2508,7 @@ describe("a turn on the new engine (F16)", () => {
         data: { value: fn("count", ref("$q")), unit: lit("pedidos") },
       },
     );
-    const t = await hostTurn(undefined, p, "¿Cuántos pedidos hay?");
+    const t = await hostTurn(p, "¿Cuántos pedidos hay?");
     expect(t.r.status).toBe("done");
     expect(t.lines.filter((l) => / turn \S+ on /.test(l))).toEqual([
       `agent 1: turn ${t.r.run} on new (translation)`,
@@ -2573,7 +2539,7 @@ describe("a turn on the new engine (F16)", () => {
   });
 
   const HIS_PAGE = label("user", "personal", [{ kind: "user-edit", id: "page:p_ejemplo" }]);
-  it("D-100: a plan a model wrote cannot change what a rule asks for so that a record it only knows to exist opens, on either engine; the rest of that record it can, and a saved flow of his can do both", async () => {
+  it("D-100: a plan a model wrote cannot change what a rule asks for so that a record it only knows to exist opens, on either engine; the rest of that record it can, and a button of a page of his can do both", async () => {
     const change = (id: string, field: string, value: string) =>
       plan({
         id: "u",
@@ -2601,13 +2567,7 @@ describe("a turn on the new engine (F16)", () => {
       expect(s.get(dos)?.entity.values.f_nota).toBe("segundo");
       await agent.turn({ text: "Cambia el título del pedido Dos", origin: TURN });
       expect([s.get(dos)?.entity.values.f_title, seen()]).toEqual(["Otro", null]);
-      const flow = { id: "fl_1", version: 1, by: "user" as const, plan: opens, bind: {} };
-      const his = await agent.turn({ text: "«Abrir»", origin: TURN, flow });
-      expect([isNew, his.status]).toEqual([isNew, "done"]);
-      expect(seen()).not.toBeNull();
-      // And a button of a page he presses.
-      s.update(dos, { f_nota: { value: "segundo", label: HIS_PAGE } }, { actor: "user" });
-      expect(seen()).toBeNull();
+      // A button of a page he presses does both.
       const button = { plan: opens, bind: {}, lit: HIS_PAGE };
       const press = await agent.turn({ text: "«Abrir»", origin: TURN, button });
       expect([isNew, press.status, seen() === null]).toEqual([isNew, "done", false]);
@@ -3477,50 +3437,43 @@ describe("every turn on the new engine (F16, task 184)", () => {
       expect(left(after.store, rb)).toEqual(left(before.store, ra));
     }
 
-    // Deleting a collection is the owner's card (P5, `alwaysConfirm`): the turn waits on the same card on both
-    // engines, his «Sí» deletes it once, and the rest of the plan runs after it.
+    // Deleting a collection is the owner's card (P5, `alwaysConfirm`): the turn waits on that card, his
+    // «Sí» deletes it once, and the rest of the plan runs after it.
     const empty = (s: UserStore) =>
       seed(s, [{ key: "vacia", name: "Vacía", folder: "vacias/", fields: { nota: "text" } }], {});
     const p = plan(
       { id: "d", op: "call", tool: "schema.delete_type", args: { type: lit("vacia") } },
       { id: "r", op: "reply", component: "text", data: { template: lit("Hecho") } },
     );
-    const ends = [];
-    for (const setting of [undefined, "before"]) {
-      const t = await hostTurn(setting, p, "Borra la colección Vacía", empty);
-      expect([t.r.status, t.r.error]).toEqual(["waiting", null]);
-      expect(t.r.pending?.kind).toBe("confirm");
-      const vacia = () => Object.values(t.store.schema().types).find((x) => x.key === "vacia");
-      expect(vacia()?.archived).toBeFalsy();
-      expect(vacia()).toBeDefined();
-      const card = t.r.pending as { id: string; view: unknown };
-      const yes = await t.host.agent(1).confirm(t.r.run, card.id, "personal");
-      expect([yes.status, yes.error]).toEqual(["done", null]);
-      // Deleted, it is archived (Undo brings it back), as on the old engine.
-      expect(vacia()?.archived).toBe(true);
-      // His «Sí» counts once: the same card does nothing more, and is told how the first one went (D-89).
-      const version = t.store.version();
-      const again = await t.host.agent(1).confirm(t.r.run, card.id, "personal");
-      expect(again).toEqual(yes);
-      expect(t.store.version()).toBe(version);
-      ends.push({
-        on: t.lines
-          .filter((l) => / turn \S+ on /.test(l))
-          .map((l) => l.replace(/turn \S+/, "turn")),
-        view: card.view,
-        replies: yes.replies.map((x) => x.component),
-        journal: t.store.journal
-          .steps(t.r.run)
-          .filter((x) => x.kind === "call")
-          .map((x) => [x.step, x.decision, x.rule]),
-      });
-    }
-    const [now, back] = ends as [(typeof ends)[number], (typeof ends)[number]];
-    expect(now.on).toEqual(["agent 1: turn on new"]);
-    expect(back.on).toEqual([]);
-    expect(now.view).toEqual(back.view);
-    expect(now.replies).toEqual(back.replies);
-    expect(now.journal).toEqual(back.journal);
+    const t = await hostTurn(p, "Borra la colección Vacía", empty);
+    expect([t.r.status, t.r.error]).toEqual(["waiting", null]);
+    expect(t.r.pending?.kind).toBe("confirm");
+    const vacia = () => Object.values(t.store.schema().types).find((x) => x.key === "vacia");
+    expect(vacia()?.archived).toBeFalsy();
+    expect(vacia()).toBeDefined();
+    const card = t.r.pending as { id: string; view: unknown };
+    const yes = await t.host.agent(1).confirm(t.r.run, card.id, "personal");
+    expect([yes.status, yes.error]).toEqual(["done", null]);
+    // Deleted, it is archived (Undo brings it back).
+    expect(vacia()?.archived).toBe(true);
+    // His «Sí» counts once: the same card does nothing more, and is told how the first one went (D-89).
+    const version = t.store.version();
+    const again = await t.host.agent(1).confirm(t.r.run, card.id, "personal");
+    expect(again).toEqual(yes);
+    expect(t.store.version()).toBe(version);
+    expect(t.lines.filter((l) => / turn \S+ on /.test(l))).toEqual([
+      `agent 1: turn ${t.r.run} on new`,
+    ]);
+    expect(yes.replies.map((x) => x.component)).toEqual(["text"]);
+    expect(
+      t.store.journal
+        .steps(t.r.run)
+        .filter((x) => x.kind === "call")
+        .map((x) => [x.step, x.decision, x.rule]),
+    ).toEqual([
+      ["d", "confirm", "P5"],
+      ["d", "confirmed", "P5"],
+    ]);
   });
   it("AU-263 · a page's button with «Hace: Acción» goes through `turnRoute` as any turn: what it binds carries the page's label, so the same row changes with the same rule on both engines, one a model wrote is decided alike, and one that deletes shows the same card", async () => {
     // As `actionTurn` (buttons.ts) makes it: its one call over what it binds, every value with the page's label.
@@ -3833,7 +3786,6 @@ describe("every turn on the new engine (F16, task 184)", () => {
         "tool files.read: tool",
         // AU-142: what starts one of his automations, or a flow of before, ends the turn's plan when that one waits.
         "tool automations.run: tool",
-        "tool flows.run: tool",
       ].sort(),
     );
     // Every other action of the list a turn may call runs there (AU-260): none is left for a reason of its own.
@@ -3936,7 +3888,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
     });
     expect(saved.automation.steps.some((x) => x.type === BRANCH_END_TYPE)).toBe(false);
   });
-  it("AU-262 · `checkPlan` refuses in a turn the readers only code binds (fill, read_message, review_reading), and the planner is not offered them; a saved flow keeps them", () => {
+  it("AU-262 · `checkPlan` refuses in a turn the readers only code binds (fill, read_message, review_reading), and the planner is not offered them; an automation's step keeps them", () => {
     const registry = serverRegistry();
     const with_ = (reader: string) =>
       plan({
@@ -3955,14 +3907,6 @@ describe("every turn on the new engine (F16, task 184)", () => {
       expect(checkPlan(with_(r), registry, TURN, [], true).ok, r).toBe(true);
       const back = { kind: "background", trust: "ambient" } as Origin;
       expect(checkPlan(with_(r), registry, back, []).ok, r).toBe(true);
-      // A flow he starts by hand has the origin of a turn, and is none.
-      const def = {
-        flow: null,
-        name: "Revisar",
-        trigger: { manual: true as const },
-        plan: with_(r),
-      };
-      expect(checkFlowDef(def, registry, null).ok, r).toBe(true);
     }
     const offered = JSON.stringify(planSchema([]));
     for (const r of READERS) expect(offered.includes(`"${r}"`), r).toBe(!CODE_READERS.includes(r));
@@ -4083,9 +4027,5 @@ describe("every turn on the new engine (F16, task 184)", () => {
     expect([all.status, all.error, all.replies.length]).toEqual(["done", null, 78]);
     expect(largest.took[0]?.[0]).toBe("new");
     expect(turnEngines(store, 0, Date.now() + 1)).toMatchObject({ turns: 1, onNew: 1, before: {} });
-    // The way back, whole: the setting takes a rehearsal to the old engine too.
-    const back = await hostTurn("before", p, "Hazlo");
-    expect(back.r.pending).toMatchObject({ kind: "ask", control: "rehearsal" });
-    expect(back.lines.filter((l) => / turn \S+ on /.test(l))).toEqual([]);
   });
 });

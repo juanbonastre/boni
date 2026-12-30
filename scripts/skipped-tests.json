@@ -10,46 +10,6 @@
       "why": "By hand only: it reads a folder of real notes (BONI_NOTES_DIR), never in CI"
     },
     {
-      "file": "apps/server/src/automations/boni.test.ts",
-      "kind": "todo",
-      "title": "AU-221 · the four that were flows are automations with Boni as the author of its versions; the person's changes are their own versions, «Volver al de Boni» publishes Boni's last one, and none can be deleted",
-      "task": 130,
-      "since": "2026-11-17",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "apps/server/src/automations/boni.test.ts",
-      "kind": "todo",
-      "title": "AU-221 · the version of Boni's that ships with the phase is drawn by hand in the new format and, on invented mail, asks for the same as the old flow did",
-      "task": 130,
-      "since": "2026-11-17",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "apps/server/src/automations/boni.test.ts",
-      "kind": "todo",
-      "title": "AU-220 · none of Boni's triggers starts a run through the old scheduler: `FlowScheduler` is gone (AU-152)",
-      "task": 187,
-      "since": "2026-12-04",
-      "why": "It runs when the engine of before goes (AU-152), once the owner says the converted ones are good"
-    },
-    {
-      "file": "apps/server/src/automations/convert.test.ts",
-      "kind": "todo",
-      "title": "AU-228 · no id has at once a flow that runs and an automation that is on, and the files already moved import nothing of the old engine",
-      "task": 130,
-      "since": "2026-11-17",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "apps/server/src/automations/convert.test.ts",
-      "kind": "todo",
-      "title": "AU-152 · after the removal nothing imports the old engine or the old editor, and nothing that runs reads the archived flow tables",
-      "task": 130,
-      "since": "2026-11-17",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
       "file": "apps/server/src/automations/proposal.test.ts",
       "kind": "todo",
       "title": "AU-204 · a scheduled run that would write a value a model wrote: what a step of IA saves is F15's (AU-167's third row points there since F15's design)",
@@ -87,22 +47,6 @@
       "title": "AU-71 AU-20 · with a test of 3,000 rows, opening a step, asking for more rows and «Probar paso» answer within their time (A-15), and typing in an expression at a person's pace asks the server for nothing",
       "task": 126,
       "since": "2026-11-15",
-      "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "e2e-boni-desktop/automations.spec.ts",
-      "kind": "fixme",
-      "title": "AU-151 · over the real server a flow of before is still in the list, opens the editor of before, and runs as it did; «Nueva» makes an automation of the new format beside it",
-      "task": 126,
-      "since": "2026-11-15",
-      "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "e2e-boni/automations-before.spec.ts",
-      "kind": "fixme",
-      "title": "AU-152 · no flow of the old format is left: the list, the map and every link open the new canvas, and the old editor's route is gone",
-      "task": 130,
-      "since": "2026-11-17",
       "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
     },
     {

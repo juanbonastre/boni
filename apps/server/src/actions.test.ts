@@ -137,7 +137,6 @@ describe("one list of actions (D-41, F10)", () => {
       "connectors.mail_guide",
       "connectors.mail_suggestion",
       "extensions.enable",
-      "flows.enable",
       "inbox.accept",
       "inbox.correct",
       "inbox.reject",
@@ -186,12 +185,8 @@ describe("the actions inside: routes and tools through the policy, Undo and icon
       .filter((t) => t.actions?.length)
       .filter((t) => mcpDecision(t, "laptop-ejemplo", {}, () => null)?.rule !== "P0");
     expect(refused).toEqual([]);
-    // Only proposing an automation is a proposal (P19; `flows_propose` is its alias for one more version, AU-144);
-    // nothing else may run on one.
-    expect(tools.filter((t) => t.proposes).map((t) => t.name)).toEqual([
-      "automations_propose",
-      "flows_propose",
-    ]);
+    // Only proposing an automation is a proposal (P19); nothing else may run on one.
+    expect(tools.filter((t) => t.proposes).map((t) => t.name)).toEqual(["automations_propose"]);
   });
 
   it("every action that changes something says how it is undone, and every Undo route is computed from them", () => {

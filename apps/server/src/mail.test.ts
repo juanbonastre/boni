@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import {
-  callFn,
   leaf,
   type ModelProvider,
   type ModelRequest,
@@ -15,7 +14,6 @@ import {
   ProviderError,
   plain,
   readStore,
-  rec,
   ScriptedProvider,
 } from "@boni/agent";
 import {
@@ -30,7 +28,7 @@ import {
 import { type FieldDef, label, type TypeDef } from "@boni/entities";
 import { measureAsync, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { saveExternals } from "./account.ts";
 import { AgentHost, serveAgent } from "./agent.ts";
 import { addUser } from "./auth.ts";
@@ -43,11 +41,9 @@ import {
   rightFor,
 } from "./automations/agentReview.ts";
 import { wireAutomationModels } from "./automations/ai.ts";
-import { boniEnabled, onNewEngine, stepErrorCode, wireBoni } from "./automations/boni.ts";
-import { revertFlow as backToFlow, convertBoniFlows } from "./automations/convert.ts";
+import { boniEnabled, boniOf, stepErrorCode, wireBoni } from "./automations/boni.ts";
 import { CELL_AREA, cellArea, learnAnswer } from "./automations/learning.ts";
 import { AGAIN, downUntil, notFailures, unreadMails } from "./automations/mailAgain.ts";
-import { drawReadMail } from "./automations/mailAutomation.ts";
 import { dayOf, MAIL_CAP } from "./automations/mailCap.ts";
 import { runsForMcp } from "./automations/mcpTools.ts";
 import { publish, setEnabled as setAutomationEnabled } from "./automations/publish.ts";
@@ -68,6 +64,7 @@ import {
   runView,
   settled,
   undoAutomationRun,
+  undoable,
 } from "./automations/runs.ts";
 import {
   duplicateAutomation,
@@ -76,34 +73,25 @@ import {
   publishedOf,
   sha256,
 } from "./automations/service.ts";
+import { FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "./boniIds.ts";
 import { saveCalendarDefs } from "./calendarStore.ts";
 import { type Db, openDb } from "./db.ts";
 import { ensurePresets, extension, installed, MAIL_EXTENSION, setEnabled } from "./extensions.ts";
 import { Feeds } from "./feeds.ts";
 import { SHEET_READ_MAX } from "./fileReading.ts";
-import { flowMap } from "./flowMap.ts";
-import { FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW, revertFlow, saveUserFlow } from "./flows.ts";
+import { flowBefore } from "./flowsBefore.test-util.ts";
 import { HEALTH } from "./health.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { type InboxCard, inboxCard, inboxContext, proposalNamed } from "./inboxCard.ts";
 import { stillThere } from "./invitationEvents.ts";
 import { DAY, setLearning } from "./learning.ts";
 import { LoginGuard } from "./limits.ts";
-import {
-  dueField,
-  Mails,
-  mailPlan,
-  optionsValue,
-  prefillValue,
-  readWindow,
-  userIn,
-} from "./mail.ts";
+import { dueField, Mails, readWindow, userIn } from "./mail.ts";
 import { decisions } from "./mailReview.ts";
 import { AccountModels } from "./models.ts";
 import { xlsx } from "./money/xlsx.test-util.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "./paths.ts";
 import { flate, pdf } from "./pdf.test-util.ts";
-import { acceptEdits } from "./proposalEdits.ts";
 import { calendarDef, seed } from "./seed.test-util.ts";
 
 // A provider that refuses is asked again at once here (A-53).
@@ -409,13 +397,72 @@ let http: HttpServer;
 let base = "";
 const key = randomBytes(32);
 
+/**
+ * The account's mail with Boni's steps wired as main.ts does: its pieces by the mail's own code, and the readers by the
+ * host's own (a test's scripted ones). The «Decisora» is the host's, or its reader asked to «choose the one option»,
+ * the option said by its name.
+ */
+function mailsOf(o: ConstructorParameters<typeof Mails>[0]): Mails {
+  const m = new Mails(o);
+  const h = o.host;
+  const providers = () =>
+    (
+      h as unknown as {
+        providersOf(a: number): ConstructorParameters<typeof AgentHost>[0]["providers"];
+      }
+    ).providersOf(1);
+  const decider: ModelProvider = {
+    id: "fake:decider",
+    privacy: "local",
+    async complete(req) {
+      const reader = providers()?.reader;
+      if (!reader) throw new Error("no reader");
+      const asked = (req.input as { questions: { c: { criteria: Record<string, unknown> } } })
+        .questions.c.criteria;
+      const r = await reader.complete({ ...req, system: "choose the one option" });
+      const said = String((r.json as { choice?: unknown }).choice ?? "").toLowerCase();
+      const choice = Object.keys(asked).find((k) => k.toLowerCase() === said) ?? null;
+      return { ...r, json: { c: { choice, confidence: 0.9 } } };
+    },
+  };
+  wireBoni({
+    reaches: (st) => h.accountOf(st) !== null,
+    agentOf: () => h.agent(1, true),
+    mail: () => m.hooksFor(1),
+    mailRow: (_st, id) => m.mailRow(1, id),
+  });
+  wireAutomationModels({
+    models: {
+      stepProvider: (_a, kind) => {
+        const p = providers();
+        const provider = kind === "decision" ? (p?.decider ?? decider) : p?.reader;
+        return provider
+          ? { provider, model: provider.id, tag: null, key: "server" as const }
+          : { refused: "no-model" as const };
+      },
+      overBudget: () => false,
+      resolveModel: () => ({ refused: "no-model" }),
+      offered: () => false,
+    },
+    accountOf: () => 1,
+  });
+  return m;
+}
+afterEach(() => {
+  vi.useRealTimers();
+});
+afterAll(() => {
+  wireBoni(null);
+  wireAutomationModels(null);
+});
+
 beforeAll(async () => {
   await fakeImap();
   dir = mkdtempSync(join(tmpdir(), "boni-mail-"));
   db = openDb(join(dir, "system.db"));
   addUser(db, "elena", PASSWORD);
   host = new AgentHost({ dataDir: dir, providers: null });
-  mails = new Mails({
+  mails = mailsOf({
     db,
     key,
     host,
@@ -613,7 +660,7 @@ describe("the mailbox", () => {
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);
     const h = new AgentHost({ dataDir: d, providers: null });
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -650,7 +697,7 @@ describe("the mailbox", () => {
       expect(searched()).toBe(before + 1);
       // Archived out of the folder: found in «Todos» (Gmail's All Mail, by its flag), and opened as itself.
       const fresh = (now = () => Date.now()) =>
-        new Mails({
+        mailsOf({
           db: sdb,
           key,
           host: h,
@@ -849,6 +896,8 @@ describe("the mailbox", () => {
 
 describe("tasks a mail asks for", () => {
   it("become proposals in a collection the reader picks among the marked ones, never writes", async () => {
+    // «Volver a leer» goes by when each run started: one clock for the mail and its runs.
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
     const d = mkdtempSync(join(tmpdir(), "boni-mail-agent-"));
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);
@@ -856,7 +905,7 @@ describe("tasks a mail asks for", () => {
     const reader = new ScriptedProvider("fake", (req) => {
       const kind = /find what it asks of the user/.test(req.system) ? "read_message" : "classify";
       readers.push(kind);
-      if (kind === "classify") return { choice: "Gestiones (p. ej.: Renovar el DNI)" };
+      if (kind === "classify") return { choice: "Gestiones" };
       const item = (
         actor: string,
         kind: string,
@@ -913,11 +962,11 @@ describe("tasks a mail asks for", () => {
       { t_gestiones_t: { value: "Renovar el DNI", label: own } },
       { actor: "user" },
     );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
-      now: () => NOW,
+      now: () => Date.now(),
       connect: () => new Socket().connect(imapPort, "127.0.0.1"),
     });
     box.uidValidity = 9;
@@ -934,9 +983,11 @@ describe("tasks a mail asks for", () => {
     expect(readers).toEqual([]);
     expect(m.state(1).pending).toHaveLength(1);
     // Marked afterwards: the next check reads it (and nothing new arrived).
+    // The «Decisora» is asked twice for each, with its options in both orders.
+    const once = ["read_message", ...Array(4).fill("classify")];
     await m.save(1, { collections: ["t_docencia", "t_gestiones", "t_diario"] });
     expect(await m.check(1)).toMatchObject({ count: 1, pending: [] });
-    expect(readers).toEqual(["read_message", "classify"]);
+    expect(readers).toEqual(once);
     // The reader saw the mail's headers, where the user is and today's weekday (outside the markers).
     const first = reader.requests[0]?.input as Record<string, string>;
     expect(first.content).toContain("De: Lucía Ejemplo <lucia.ejemplo@example.com>");
@@ -963,42 +1014,38 @@ describe("tasks a mail asks for", () => {
     for (const r of rows) {
       expect(r.find((x) => x.arg === "type")?.value).toBe("gestiones");
     }
-    expect(rows.map((r) => r.find((x) => x.arg === "values.title")?.value).sort()).toEqual([
+    expect(rows.map((r) => r.find((x) => x.arg === "values.titulo")?.value).sort()).toEqual([
       "Enviar el informe",
       "Reservar la sala",
     ]);
     expect(rows.flat().find((x) => x.arg === "values.date")?.value).toBe("2026-10-23");
     expect(rows.flat().filter((x) => x.arg === "values.date")).toHaveLength(1); // no "null" row
-    // Each keeps the reader's quote as its reason (shown by the inbox, never applied).
-    const whys = pending.map((p) => (p.args as { why?: { value: string } }).why?.value).sort();
-    expect(whys).toEqual(["¿Me envías el informe el jueves?", "…"]);
-    // Nothing written by itself, in any collection; the diary (hidden) was never an option, and each option
-    // carried a few of the owner's own titles of it.
+    // Nothing written by itself, in any collection; the diary (hidden) was never an option, and none
+    // carries anything of his.
     expect(store.list("t_docencia")).toHaveLength(0);
     expect(store.list("t_gestiones")).toHaveLength(1);
     expect(store.list("t_diario")).toHaveLength(0);
     const chose = reader.requests.find((r) => /choose the one option/.test(r.system));
-    expect((chose?.input as { options?: string[] } | undefined)?.options).toEqual([
-      "Docencia",
-      "Gestiones (p. ej.: Renovar el DNI)",
-    ]);
-    // The audit says that reader saw the title of the owner's entry the option named, and nothing else of it.
+    const asks = (chose?.input as { questions: { c: { criteria: object } } } | undefined)
+      ?.questions;
+    expect(asks?.c.criteria).toEqual({ docencia: "Docencia", gestiones: "Gestiones" });
     const dni = store.list("t_gestiones")[0]?.entity.id as string;
-    expect(store.audit.seenBy(dni).map((x) => [x.tool, x.fields, x.body])).toContainEqual([
-      "model.reader",
-      ["t_gestiones_t"],
-      null,
-    ]);
     // Read again: the two pending proposals of that mail are withdrawn (not "rejected") and made again;
     // one the owner already decided stays as it was; mail older than the days asked is left alone.
-    store.journal.setProposal(pending[0]?.id ?? "", "rejected", NOW);
+    const sala = pending[
+      rows.findIndex((r) => r.some((x) => x.value === "Reservar la sala"))
+    ] as (typeof pending)[number];
+    const informeAsked = pending.find((p) => p !== sala) as typeof sala;
+    store.journal.setProposal(sala.id, "rejected", NOW);
+    vi.setSystemTime(NOW + 1000);
     expect(await m.reread(1, 1)).toEqual({ mails: 0, withdrawn: 0 });
     expect(await m.reread(1, 7)).toEqual({ mails: 1, withdrawn: 1 });
     await m.check(1);
-    expect(readers).toEqual(["read_message", "classify", "read_message", "classify"]);
-    expect(store.journal.proposals("stale").map((p) => p.id)).toEqual([pending[1]?.id]);
-    expect(store.journal.proposals("rejected").map((p) => p.id)).toEqual([pending[0]?.id]);
-    expect(store.journal.proposals("pending")).toHaveLength(2);
+    // What he said no to is not asked again.
+    expect(readers).toEqual([...once, "read_message", "classify", "classify"]);
+    expect(store.journal.proposals("stale").map((p) => p.id)).toEqual([informeAsked.id]);
+    expect(store.journal.proposals("rejected").map((p) => p.id)).toEqual([sala.id]);
+    expect(store.journal.proposals("pending")).toHaveLength(1);
     // A reminder from the same sender: its reader is told the tasks still waiting from her, so it does not
     // propose them again; another sender's mail is told nothing.
     box.mails.set(2, mail(22, "Recordatorio", "Te recuerdo lo del informe y la sala."));
@@ -1006,21 +1053,9 @@ describe("tasks a mail asks for", () => {
     await m.check(1);
     const extracts = reader.requests.filter((r) => /find what it asks of the user/.test(r.system));
     const knownOf = (i: number) =>
-      (extracts.at(i)?.input as { known?: string[] } | undefined)?.known;
-    expect(knownOf(-2)?.sort()).toEqual(["Enviar el informe", "Reservar la sala"]);
+      (extracts.at(i)?.input as { known?: { content: string } } | undefined)?.known?.content;
+    expect(knownOf(-2)).toContain("Enviar el informe");
     expect(knownOf(-1)).toBeUndefined();
-    const two = [
-      { key: "docencia", name: "Docencia", option: "Docencia", date: "date" },
-      { key: "gestiones", name: "Gestiones", option: "Gestiones", date: "date" },
-    ];
-    const plan = mailPlan(two) as {
-      steps: { reader?: string; params?: { options: unknown } }[];
-    };
-    // The options are bound by code (with the entries they name, for the audit), never written in the plan.
-    expect(plan.steps.find((x) => x.reader === "classify")?.params?.options).toEqual({
-      ref: "$options",
-    });
-    expect(plain(optionsValue(two))).toEqual(["Docencia", "Gestiones"]);
     // Asked from the conversation («Proponer tarea», task 30): that mail's plan now, its proposals in the inbox;
     // what is not a mail of the mailbox says so.
     const informe = store
@@ -1029,25 +1064,25 @@ describe("tasks a mail asks for", () => {
     const before = readers.length;
     const ofInforme = (status: "pending" | "stale") =>
       store.journal.proposals(status).filter((p) => mailOfRun(store, p.run) === informe).length;
-    expect(ofInforme("pending")).toBe(2);
+    expect(ofInforme("pending")).toBe(1);
     const staleBefore = ofInforme("stale");
     // Already proposed by the mailbox's own reading: said, not read again (task 54)...
     expect(await m.proposeFor(1, informe)).toEqual({
       n: 0,
-      already: 2,
+      already: 1,
       decided: 0,
       asks: 0,
     });
     expect(readers.slice(before)).toEqual([]);
-    // ...unless the owner asks again: the two waiting give way, the mail is read afresh, two new ones wait.
+    // ...unless the owner asks again: the one waiting gives way, the mail is read afresh, two new ones wait.
     expect(await m.proposeFor(1, informe, true)).toEqual({
       n: 2,
       already: 0,
       decided: 0,
       asks: 0,
     });
-    expect(readers.slice(before)).toEqual(["read_message", "classify"]);
-    expect([ofInforme("stale") - staleBefore, ofInforme("pending")]).toEqual([2, 2]);
+    expect(readers.slice(before)).toEqual(once);
+    expect([ofInforme("stale") - staleBefore, ofInforme("pending")]).toEqual([1, 2]);
     // The mails closed to the models (AU-166): asked again, no reader gets this one, nor its decision to learn from.
     const mailType = m.state(1).type as string;
     const asRead = [...readers];
@@ -1069,9 +1104,9 @@ describe("tasks a mail asks for", () => {
     const read = vi.spyOn(store, "entities");
     const listed = vi.spyOn(store, "list");
     targetsFor(["t_docencia", "t_gestiones"]);
-    const once = read.mock.calls.length + listed.mock.calls.length;
+    const listing = read.mock.calls.length + listed.mock.calls.length;
     targetsFor(["t_docencia", "t_gestiones"]);
-    expect(read.mock.calls.length + listed.mock.calls.length).toBe(once);
+    expect(read.mock.calls.length + listed.mock.calls.length).toBe(listing);
     // ...and only that collection is read again, not the other one (2026-11-04: one record changed anywhere made
     // every target read again, the Agenda's 2,805 records among them).
     read.mockClear();
@@ -1086,23 +1121,6 @@ describe("tasks a mail asks for", () => {
     expect(listed.mock.calls.map((c) => c[0])).toEqual([]);
     read.mockRestore();
     listed.mockRestore();
-    // The live reading asks the owner when the decider is unsure (the panel of requests); by default it does not.
-    expect(JSON.stringify(plan)).not.toContain('"ask"');
-    const live = mailPlan(
-      [
-        { key: "docencia", name: "Docencia", option: "Docencia", date: "date" },
-        { key: "gestiones", name: "Gestiones", option: "Gestiones", date: "date" },
-      ],
-      { askWhenUnsure: true },
-    ) as { steps: { reader?: string; params?: { ask?: unknown } }[] };
-    expect(live.steps.find((x) => x.reader === "classify")?.params?.ask).toEqual({
-      fn: "concat",
-      args: [
-        { lit: "¿A qué colección va «" },
-        { fn: "first", args: [{ ref: "$subject" }, { lit: "este correo" }] },
-        { lit: "»?" },
-      ],
-    });
     h.close();
     sdb.close();
     rmSync(d, { recursive: true, force: true });
@@ -1185,7 +1203,7 @@ describe("tasks a mail asks for", () => {
         },
         { actor: "user" },
       );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -1212,37 +1230,34 @@ describe("tasks a mail asks for", () => {
     await m.save(1, { collections: ["t_agenda", "t_gestiones"] });
     expect(await m.check(1)).toMatchObject({ count: 1, lastError: null });
     // One «Rellenadora» read each of the two things; one «Crear» proposed both, in the collection chosen.
-    expect(readers).toEqual(["read_message", "classify", "fill", "fill"]);
+    expect(readers.filter((r) => r !== "classify")).toEqual(["read_message", "fill", "fill"]);
     const pending = store.journal.proposals("pending");
-    expect(pending.map((p) => (p.args as { step?: string }).step)).toEqual(["n", "n"]);
+    expect(
+      pending.map((p) => (p.view as { run: { cells: { step: string }[] } }).run.cells[0]?.step),
+    ).toEqual(["p-create", "p-create"]);
     const rows = pending
       .map((p) =>
         Object.fromEntries(
           (p.view as { rows: { arg: string; value: string }[] }).rows.map((r) => [r.arg, r.value]),
         ),
       )
-      .sort((a, b) => String(a["values.title"]).localeCompare(String(b["values.title"])));
+      .sort((a, b) => String(a["values.titulo"]).localeCompare(String(b["values.titulo"])));
     // Each with its own: the task its day, the event its day and hours; what the «Rellenadora» read of each.
     expect(rows).toEqual([
       {
         type: "agenda",
-        "values.title": "Llevar el informe",
+        "values.titulo": "Llevar el informe",
         "values.fecha": "2026-10-21",
         "values.importante": "false",
       },
       {
         type: "agenda",
-        "values.title": "Reunión de seguimiento",
+        "values.titulo": "Reunión de seguimiento",
         "values.fecha": "2026-10-22",
         "values.hora": "10:00",
         "values.hora_fin": "11:00",
         "values.importante": "true",
       },
-    ]);
-    // Each keeps its own words as its reason, the event's too.
-    expect(pending.map((p) => (p.args as { why?: { value: string } }).why?.value).sort()).toEqual([
-      "Nos vemos el jueves de 10 a 11, es importante",
-      "Tráeme el informe el miércoles",
     ]);
     expect(store.list("t_agenda")).toHaveLength(0);
     h.close();
@@ -1251,7 +1266,7 @@ describe("tasks a mail asks for", () => {
   });
 });
 
-describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
+describe("«Traer correo», Boni's automation (docs/sistema.md §4.2, D-50)", () => {
   it("D-100: what he keeps the mail from in its collection is not saved: a field left empty, a mail left in the mailbox and not asked for again", async () => {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-parts-"));
     const sdb = openDb(join(d, "system.db"));
@@ -1282,7 +1297,7 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
       },
       { actor: "user" },
     );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -1357,7 +1372,7 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
       },
       { actor: "user" },
     );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -1372,29 +1387,27 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
       password: APP_PASSWORD,
     });
     await m.save(1, { collections: ["t_agenda"] });
-    const runs = () => store.journal.runs().filter((r) => r.flow === FETCH_FLOW);
+    const runs = () => store.journal.automationRunsSince(FETCH_FLOW, 0);
+    const turn = (on: boolean) => ok(setAutomationEnabled(store, FETCH_FLOW, on, OWNER));
+    const publishes = (doc: Automation) => {
+      const { rev } = ok(keepDraft(store, FETCH_FLOW, doc, OWNER));
+      return ok(publish(store, FETCH_FLOW, { rev }, OWNER));
+    };
     expect(await m.check(1)).toMatchObject({ count: 1, lastError: null });
-    // Boni's flow, started by the mail connector, with its one step: it brought the mail.
-    expect(store.journal.flow(FETCH_FLOW)).toMatchObject({
-      name: "Traer correo",
-      by: "preset",
-      trigger: { connector: "mail" },
-    });
-    expect(runs()).toHaveLength(1);
-    expect(
-      store.journal.steps(runs()[0]?.id ?? "").map((x) => [x.step, x.decision, x.rule]),
-    ).toEqual([["save", "allow", "P20"]]);
+    // Boni's automation, started by the mail connector: it brought the mail.
+    expect(publishedOf(store, FETCH_FLOW)?.automation.name).toBe("Traer correo");
+    expect(runs().map((r) => r.state)).toEqual(["done"]);
     // A look that finds nothing new is not a run of it.
     expect(await m.check(1)).toMatchObject({ count: 1, lastError: null });
     expect(runs()).toHaveLength(1);
     // Turned off, the mailbox is not looked at (its last look stays as it was), Ajustes says why, nothing is brought;
     // on again, what waited comes.
     const looked = m.state(1).lastCheck;
-    store.journal.setFlowEnabled(FETCH_FLOW, false);
+    turn(false);
     box.mails.set(2, mail(28, "Dos", "El segundo."));
     expect(await m.check(1)).toMatchObject({ count: 1, lastError: "fetch-off", lastCheck: looked });
     expect(runs()).toHaveLength(1);
-    store.journal.setFlowEnabled(FETCH_FLOW, true);
+    turn(true);
     expect(await m.check(1)).toMatchObject({ count: 2, lastError: null });
     expect(runs()).toHaveLength(2);
     // DT-21: where he lets the mail write nothing in its collection, the mailbox is not looked at, and Ajustes says why;
@@ -1410,15 +1423,10 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
     expect(runs()).toHaveLength(2);
     store.access.setGrant("connector", correo, null, "user:portatil");
     expect(await m.check(1)).toMatchObject({ count: 2, lastError: null });
-    // A version that stops before «Guardar en Correos» (the checklist refuses it; one saved some other way): once may
-    // pass, so it runs again (A-53); then Ajustes says so, and no run more until the flow changes; Boni's again
-    // brings what waited.
-    store.journal.saveFlow({
-      ...(store.journal.flow(FETCH_FLOW) as NonNullable<ReturnType<typeof store.journal.flow>>),
-      plan: { version: 1, steps: [] },
-      by: "user",
-      created: NOW,
-    });
+    // A version of his that stops before «Guardar en Correos»: once may pass, so it runs again (A-53); then Ajustes
+    // says so, and no run more until it changes; Boni's drawing again brings what waited.
+    const drawn = publishedOf(store, FETCH_FLOW)?.automation as Automation;
+    publishes({ ...drawn, steps: drawn.steps.slice(0, 1), arrows: [] });
     box.mails.set(3, mail(29, "Tres", "El tercero."));
     expect(await m.check(1)).toMatchObject({ count: 2, lastError: "failed" });
     expect(runs()).toHaveLength(3);
@@ -1429,7 +1437,7 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
       expect(await m.check(1)).toMatchObject({ count: 2, lastError: "fetch-stopped" });
       expect(runs()).toHaveLength(5);
     }
-    revertFlow(store, FETCH_FLOW, { preset: true }, NOW);
+    publishes(drawn);
     expect(await m.check(1)).toMatchObject({ count: 3, lastError: null });
     expect(runs()).toHaveLength(6);
     // The mailbox hangs up while it brings the mail: the look says so as before, the run ends (never left «en
@@ -1443,7 +1451,7 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
     box.dropOn = 0;
     expect(await m.check(1)).toMatchObject({ count: 4, lastError: null });
     // Each run of it finished, none left «en curso».
-    expect(runs().every((x) => x.status !== "running")).toBe(true);
+    expect(runs().every((x) => x.state !== "running")).toBe(true);
     h.close();
     sdb.close();
     rmSync(d, { recursive: true, force: true });
@@ -1488,11 +1496,8 @@ describe("a calendar invitation (task 45)", () => {
     );
     const feed = { text: "BEGIN:VCALENDAR\r\nEND:VCALENDAR" };
     const feeds = new Feeds(async () => feed.text);
-    const logged: string[] = [];
-    const log = vi.spyOn(console, "log").mockImplementation((x: unknown) => {
-      logged.push(String(x));
-    });
-    const m = new Mails({
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -1521,8 +1526,8 @@ describe("a calendar invitation (task 45)", () => {
       f_evento_lugar: "Sala 2.3",
       f_evento_enlace: "https://example.zoom.us/j/98765432100?pwd=abc",
     });
-    // One proposal: the event with its hours in the marked collection, its place and link as its note, the
-    // invitation's line as its reason; and the reader was told to leave it out.
+    // One proposal: the event with its hours in the marked collection, its place and link on its card;
+    // and the reader was told to leave it out.
     const pending = store.journal.proposals("pending");
     expect(pending).toHaveLength(1);
     const [first] = pending;
@@ -1531,37 +1536,30 @@ describe("a calendar invitation (task 45)", () => {
     const val = (arg: string) => rows.find((r) => r.arg === arg)?.value;
     expect([
       val("type"),
-      val("values.title"),
+      val("values.titulo"),
       val("values.fecha"),
       val("values.hora"),
       val("values.hora_fin"),
-      val("values.body"),
     ]).toEqual([
       "agenda",
       "Reconocimiento experiencia profesional_Ejemplo",
       "2026-11-11",
       "17:00",
       "18:00",
-      "Sala 2.3\nhttps://example.zoom.us/j/98765432100?pwd=abc",
     ]);
-    expect((first?.args as { why?: { value: string } } | undefined)?.why?.value).toBe(
-      "Invitación: Reconocimiento experiencia profesional_Ejemplo · 2026-11-11 17:00–18:00 · Sala 2.3",
+    expect(inboxCard(store, first as NonNullable<typeof first>).invitation?.where).toBe(
+      "Sala 2.3 · https://example.zoom.us/j/98765432100?pwd=abc",
     );
-    expect(known[0]).toEqual(["Reconocimiento experiencia profesional_Ejemplo"]);
+    expect(String((known[0] as { content?: string } | null)?.content)).toContain(
+      "Reconocimiento experiencia profesional_Ejemplo",
+    );
     // What the code read of the attachments reached the reader (a hidden field of the mail, bound by code:
     // through `$m` it stopped the plan with bad-ref).
     expect((reader.requests[0]?.input as { content: string } | undefined)?.content).toContain(
       "Adjuntos:\n[convocatoria.txt]\nOrden del día: reconocimiento de créditos.",
     );
-    expect(
-      logged.some((l) =>
-        /^mail 1: read <secretaria\.ejemplo@universidad\.example>: «Reconocimiento experiencia profesional_Ejemplo» \(agenda, 2026-11-11 17:00–18:00\)$/.test(
-          l,
-        ),
-      ),
-    ).toBe(true);
-    // The same kind of invitation, already in one of the account's external calendars: not proposed again, and
-    // the log says so; the reader still reads the mail for anything else it asks.
+    // The same kind of invitation, already in one of the account's external calendars: not proposed again;
+    // the reader still reads the mail for anything else it asks.
     saveExternals(sdb, key, 1, [
       {
         id: "campus",
@@ -1582,8 +1580,6 @@ describe("a calendar invitation (task 45)", () => {
     expect(await m.check(1)).toMatchObject({ count: 2, lastError: null });
     expect(store.journal.proposals("pending")).toHaveLength(1);
     expect(known).toHaveLength(2);
-    expect(logged.some((l) => /already in calendar «Campus»: not proposed$/.test(l))).toBe(true);
-    expect(logged.filter((l) => /: nothing proposed$/.test(l))).toHaveLength(1);
     log.mockRestore();
     h.close();
     sdb.close();
@@ -1630,7 +1626,7 @@ describe("an invitation sent again or called off (task 278, D-98)", () => {
       { actor: "user" },
     );
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -1917,8 +1913,6 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
       keeps?: "instants" | "one";
       /** What else its calendar's definition says. */
       mapping?: object;
-      /** «Leer correo» as an automation, not on the engine of before. */
-      now?: true;
       items?: object[];
       clock?: () => number;
     } = {},
@@ -1974,7 +1968,7 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
       vi.spyOn(console, k).mockImplementation(() => {}),
     );
     const failed = vi.spyOn(console, "error").mockImplementation(() => {});
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -2021,24 +2015,6 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
       password: APP_PASSWORD,
       collections: ["t_agenda"],
     });
-    if (o.now) {
-      wireAutomationModels({
-        models: {
-          stepProvider: () => ({ provider: reader, model: reader.id, tag: null, key: "server" }),
-          overBudget: () => false,
-          resolveModel: () => ({ refused: "no-model" }),
-          offered: () => false,
-        },
-        accountOf: () => 1,
-      });
-      wireBoni({
-        reaches: (st) => h.accountOf(st) !== null,
-        agentOf: () => h.agent(1, true),
-        mail: () => m.hooksFor(1),
-        mailRow: (_st, id) => m.mailRow(1, id),
-      });
-      h.mailFlowCurrent?.(1);
-    }
     try {
       await run({
         m,
@@ -2086,8 +2062,10 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
   const FIRST = "Visita 2026-11-11 17:00 18:00";
   const MOVED = "Visita 2026-11-12 10:00 11:30";
 
-  it("D-101 · an event he accepted that its invitation moves waits as a change to it, and changes with his «Sí» alone", () =>
-    agenda(async ({ h, m, put, store, waiting, has, yes, cards }) => {
+  it("D-101 · an event he accepted that its invitation moves waits as a change to it, and changes with his «Sí» alone", async () => {
+    // «Volver a leer» goes by when each run started: one clock for the mail and its runs.
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    const moved = async ({ h, m, put, store, waiting, has, yes, cards }: Agenda) => {
       expect(await put(1, sent(1, "a"))).toEqual(["create Visita 2026-11-11 17:00"]);
       await yes();
       expect(has()).toEqual([FIRST]);
@@ -2109,6 +2087,7 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
       // Boni's «Solo» does not take it either: it is no proposal to create.
       setAutoState(store, AUTO_AREA, true, "owner", NOW);
       // «Volver a leer» makes the same one again.
+      vi.setSystemTime(NOW + 1000);
       expect(await m.reread(1, 30)).toMatchObject({ withdrawn: 1 });
       await m.check(1);
       expect(waiting()).toEqual(["update Visita 2026-11-12 10:00"]);
@@ -2120,10 +2099,22 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
       expect(h.agent(1).restoreProposal(p?.id as string, run)).toBe("ok");
       expect(has()).toEqual([FIRST]);
       expect(waiting()).toEqual(["update Visita 2026-11-12 10:00"]);
-    }));
+    };
+    try {
+      await agenda(moved, { clock: () => Date.now() });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-  /** The same, with «Leer correo» as the automation it is today. */
-  const reads: typeof agenda = (run, o = {}) => agenda(run, { ...o, now: true });
+  const reads = agenda;
+  /** «Deshacer lo que hizo» of the run whose card he accepted (AU-18). */
+  const undoes = (store: UserStore) => {
+    const run = store.journal
+      .automationRunsSince(MAIL_FLOW, 0)
+      .find((r) => undoable(store, r.id))?.id;
+    ok(undoAutomationRun(store, MAIL_FLOW, run as string, OWNER));
+  };
   /** What a field of each of his events says, by the field's name; "$body" is its text. */
   const says = (store: UserStore, name: string) =>
     store.list("t_agenda").map((e) => {
@@ -2133,7 +2124,7 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
   const OTHER = "https://meet.google.com/abc-defg-hij";
 
   it("D-102 · an invitation is saved with its place and its link, where his calendar shows them, and its card says them", () =>
-    reads(async ({ h, put, store, yes, cards }) => {
+    reads(async ({ put, store, yes, cards }) => {
       await put(1, sent(1, "w"));
       expect(cards()[0]?.invitation?.where).toBe(`Sala 2.3 · ${CALL}`);
       const run = await yes();
@@ -2936,7 +2927,7 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
     }));
 
   it("D-102 · one that repeats is saved as its series, all of one «Deshacer»; what he corrected goes for every day", () =>
-    agenda(async ({ h, put, store, has, yes, cards, waiting }) => {
+    agenda(async ({ put, store, has, yes, cards }) => {
       const rule = "RRULE:FREQ=WEEKLY;COUNT=4";
       const out = "EXDATE;TZID=Europe/Madrid:20261118T170000";
       await put(1, sent(1, "g", { lines: [rule, out] }));
@@ -2958,16 +2949,17 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
           kept: true,
         },
       });
-      const run = await yes();
+      await yes();
       const days = ["2026-11-11", "2026-11-25", "2026-12-02"];
       expect(has()).toEqual(days.map((x) => `Visita ${x} 17:00 18:00`));
       const f = store.schema().types.t_agenda?.fields.filter((x) => /Serie|Regla/.test(x.name));
       const kept = store.list("t_agenda").map((e) => f?.map((x) => e.entity.values[x.id]));
       expect(new Set(kept.map((x) => JSON.stringify(x))).size).toBe(1);
       expect(kept[0]?.[1]).toContain("FREQ=WEEKLY");
-      h.agent(1).undoRun(run);
+      undoes(store);
       expect(has()).toEqual([]);
-      expect(waiting()).toHaveLength(1);
+      // Sent again, it is asked again.
+      await put(2, sent(2, "g", { lines: [rule, out] }));
       await yes({ values: { starttime: "16:00" } });
       expect(has()).toEqual(days.map((x) => `Visita ${x} 16:00 18:00`));
     }));
@@ -3073,13 +3065,13 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
     }));
 
   it("D-102 · a series whose first day was called off while it waited is saved without that day", () =>
-    agenda(async ({ h, put, has, yes }) => {
+    agenda(async ({ store, put, has, yes }) => {
       await put(1, weekly(1, "l"));
       const o = { ...off, lines: [day("20261111"), "STATUS:CANCELLED"] };
       expect(await put(2, sent(2, "l", o))).toEqual(["create Visita 2026-11-11 17:00"]);
-      const run = await yes();
+      await yes();
       expect(has()).toEqual(at("17:00 18:00", ...DAYS.slice(1)));
-      h.agent(1).undoRun(run);
+      undoes(store);
       expect(has()).toEqual([]);
     }));
 
@@ -3204,19 +3196,15 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
       expect(has()).toEqual([FIRST]);
     }));
 
-  it("D-101 · his «Sí» undone takes the later change with it, which waits again once he accepts it again", () =>
-    agenda(async ({ h, put, store, has, yes, waiting }) => {
+  it("D-101 · what his «Sí» made undone takes the later change with it: with no event there is nothing to change", () =>
+    agenda(async ({ put, store, has, yes }) => {
       await put(1, sent(1, "t"));
-      const run = await yes();
-      const [p] = store.journal.proposals("accepted");
+      await yes();
       await put(2, sent(2, "t", later));
-      expect(h.agent(1).restoreProposal(p?.id as string, run)).toBe("ok");
+      expect(store.journal.proposals("pending")).toHaveLength(1);
+      undoes(store);
       expect(has()).toEqual([]);
-      const shown = store.journal.proposals("pending").filter((x) => stillThere(store, x));
-      expect(shown.map((x) => x.id)).toEqual([p?.id]);
-      const r = await h.agent(1).acceptProposal(p?.id as string, "personal");
-      expect(r.error).toBeNull();
-      expect(waiting()).toEqual(["update Visita 2026-11-12 10:00"]);
+      expect(store.journal.proposals("pending").filter((x) => stillThere(store, x))).toEqual([]);
     }));
 
   it("D-101 · a series he put on another day of the week follows its invitation there, and no second one is offered", () =>
@@ -3342,19 +3330,16 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
       expect(has()).toEqual(at("18:00 19:00", ...DAYS.slice(1)));
     }));
 
-  it("D-101 · a series undone and accepted again asks again for the day that a mail had moved", () =>
-    agenda(async ({ h, put, store, has, yes, waiting }) => {
+  it("D-101 · a series undone and sent again asks again for the day that a mail had moved", () =>
+    agenda(async ({ put, store, has, yes }) => {
       await put(1, weekly(1, "bb"));
-      const run = await yes();
-      const [p] = store.journal.proposals("accepted");
+      await yes();
       const one = { start: "20261119T170000", end: "20261119T180000" };
       const moves = ["update Visita 2026-11-19 17:00"];
       expect(await put(2, sent(2, "bb", { ...one, lines: [day("20261118")] }))).toEqual(moves);
-      expect(h.agent(1).restoreProposal(p?.id as string, run)).toBe("ok");
-      const r = await h.agent(1).acceptProposal(p?.id as string, "personal");
-      expect(r.error).toBeNull();
-      expect(has()).toEqual(at("17:00 18:00", ...DAYS));
-      expect(waiting()).toEqual(moves);
+      undoes(store);
+      expect(has()).toEqual([]);
+      expect(await put(3, weekly(3, "bb"))).toEqual(["create Visita 2026-11-11 17:00", ...moves]);
     }));
 
   it("D-102 · a task the same mail asks for is not the event: it is not repeated, moved nor taken away with it", () =>
@@ -3471,7 +3456,7 @@ describe("a thread of mail (task 46)", () => {
     const log = vi.spyOn(console, "log").mockImplementation((x: unknown) => {
       logged.push(String(x));
     });
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -3537,8 +3522,8 @@ describe("a thread of mail (task 46)", () => {
       null,
       null,
     ]);
-    // One pending proposal: the meeting at its new hour, saying what it was; the first invitation's and the
-    // reply's repeat gave way.
+    // One pending proposal: the meeting at its new hour, saying what it was; the first invitation's
+    // gave way, and what the reply repeats was never asked.
     const pending = store.journal.proposals("pending");
     expect(pending).toHaveLength(1);
     const card = inboxCard(store, pending[0] as NonNullable<(typeof pending)[number]>);
@@ -3554,10 +3539,7 @@ describe("a thread of mail (task 46)", () => {
       .list(m.state(1).type as string)
       .find((x) => String(x.entity.values.f_id_mensaje).includes("m41@"));
     expect(card.earlier.map((e) => e.open.id)).toEqual([first?.entity.id]);
-    expect(store.journal.proposals("stale")).toHaveLength(2);
-    expect(
-      logged.filter((l) => /again in its thread \(already pending\): not proposed$/.test(l)),
-    ).toHaveLength(1);
+    expect(store.journal.proposals("stale")).toHaveLength(1);
     expect(
       logged.filter((l) => /changed in its thread \(was 2026-11-11 17:00–18:00\)/.test(l)),
     ).toHaveLength(1);
@@ -3604,7 +3586,7 @@ describe("the reading guide (docs/nucleo.md 7.4b)", () => {
         },
         { actor: "user" },
       );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -3644,7 +3626,7 @@ describe("the reading guide (docs/nucleo.md 7.4b)", () => {
     await m.check(1);
     const reads = reader.requests.filter((r) => /find what it asks of the user/.test(r.system));
     // The newsletter was never read; the boss's mail went straight to Gestiones (no classify); the other
-    // was classified. The owner's words reached both readings, outside the markers.
+    // was classified, in both orders. The owner's words reached both readings, outside the markers.
     expect(reads).toHaveLength(2);
     expect(reads.map((r) => (r.input as { content: string }).content).join()).not.toContain(
       "Boletín",
@@ -3653,7 +3635,7 @@ describe("the reading guide (docs/nucleo.md 7.4b)", () => {
       expect((r.input as { guide: { instructions: string } }).guide.instructions).toBe(
         "Lo que pida la jefa va a Gestiones.",
       );
-    expect(reader.requests.filter((r) => /choose the one option/.test(r.system))).toHaveLength(1);
+    expect(reader.requests.filter((r) => /choose the one option/.test(r.system))).toHaveLength(2);
     const types = store.journal
       .proposals("pending")
       .map((p) => (p.view as { rows: { arg: string; value: string }[] }).rows[0]?.value);
@@ -3669,391 +3651,8 @@ describe("the reading guide (docs/nucleo.md 7.4b)", () => {
   });
 });
 
-describe("the reviewer (docs/nucleo.md 7.4b, point 3)", () => {
-  it("learns from the owner's decisions, proposes only what they show, measured, and waits for him", async () => {
-    const d = mkdtempSync(join(tmpdir(), "boni-mail-review-"));
-    const sdb = openDb(join(d, "system.db"));
-    addUser(sdb, "elena", PASSWORD);
-    let reviewerSays: unknown = null;
-    let reviewerReq: ModelRequest | null = null;
-    const reader = new ScriptedProvider("fake", (req) => {
-      if (/decisions a user made/.test(req.system)) {
-        reviewerReq = req;
-        return reviewerSays;
-      }
-      if (/choose the one option/.test(req.system)) return { choice: "Docencia" };
-      const content = String((req.input as { content: string }).content);
-      const item = (title: string) => ({
-        quote: "…",
-        actor: "recipient",
-        kind: "task",
-        title,
-        due: null,
-      });
-      return {
-        items: /lista\.example/.test(content)
-          ? [item("Inscribirse en la feria")]
-          : [item("Revisar el acta"), item("Enviar las notas")],
-      };
-    });
-    const h = new AgentHost({ dataDir: d, providers: { planner: reader, reader } });
-    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
-    const store = h.store(1);
-    store.applySchema(
-      {
-        op: "create_type",
-        type: {
-          id: "t_docencia",
-          key: "docencia",
-          name: "Docencia",
-          fields: [{ id: "t_docencia_t", key: "titulo", name: "Título", type: "text", label: own }],
-          titleField: "t_docencia_t",
-          sensitivity: "personal",
-          schemaVersion: 1,
-          label: own,
-        },
-      },
-      { actor: "user" },
-    );
-    const m = new Mails({
-      db: sdb,
-      key,
-      host: h,
-      now: () => NOW,
-      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
-    });
-    box.uidValidity = 13;
-    box.mails = new Map(
-      Array.from({ length: 8 }, (_, i) => [
-        i + 1,
-        i < 4
-          ? mail(40 + i, `Boletín ${i}`, "Feria de empleo.", `noticias${i}@lista.example.com`)
-          : mail(40 + i, `Acta ${i}`, "¿Revisas el acta y envías las notas?", "jefa@example.com"),
-      ]),
-    );
-    await m.save(1, {
-      host: "imap.example.com",
-      user: "elena@example.com",
-      password: APP_PASSWORD,
-      collections: ["t_docencia"],
-    });
-    await m.check(1);
-    // The owner rejects the newsletters' proposals and accepts the boss's: 12 decisions.
-    const pending = store.journal.proposals("pending");
-    expect(pending).toHaveLength(12);
-    for (const p of pending) {
-      const title = (p.view as { rows: { arg: string; value: string }[] }).rows.find(
-        (r) => r.arg === "values.title",
-      )?.value;
-      store.journal.setProposal(
-        p.id,
-        title === "Inscribirse en la feria" ? "rejected" : "accepted",
-        NOW,
-      );
-    }
-    // The reviewer also suggests something the decisions do not show (the boss is always accepted) and
-    // tries a collection that is not marked: the code drops both.
-    reviewerSays = {
-      rules: [
-        { from: "@lista.example.com", action: "skip", collection: null, decisions: ["d1", "d2"] },
-        { from: "jefa@example.com", action: "skip", collection: null, decisions: ["d5"] },
-      ],
-      examples: ["d1"],
-    };
-    // Measuring reads mail again in its own allowance, never in the mail's own budget (task 37).
-    const day = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Europe/Madrid",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(Date.now());
-    const mailSpent = store.journal.spent(day, "reader:ext:correo");
-    const s = await m.reviewNow(1);
-    expectBetweenMarkers(reviewerReq, ["noticias0@lista.example.com", "Inscribirse en la feria"]);
-    expect(store.journal.spent(day, "reader:ext:correo")).toBe(mailSpent);
-    expect(store.journal.spent(day, "reader:ext:correo:measure")).toBeGreaterThan(0);
-    expect(s?.rules.map((r) => [r.from, r.action])).toEqual([["@lista.example.com", "skip"]]);
-    expect(s?.examples).toHaveLength(1);
-    expect(s?.examples[0]?.want).toEqual([]); // he rejected everything from that mail
-    // Measured on mail he decided (not the example's): the rule gets the newsletters right.
-    expect(s && s.after > s.before).toBe(true);
-    expect(m.view(1)?.state.suggestion?.id).toBe(s?.id);
-    // A suggestion is a decision of docs/fiabilidad.md (A-14): asked, as sure as the candidate guide measured,
-    // judged by the owner's answer. Meanwhile the learner on its own does nothing (one at a time).
-    const judged = () => store.journal.decisions("mail.guide").map((x) => [x.outcome, x.result]);
-    expect(judged()).toEqual([["ask", null]]);
-    expect(store.journal.decisions("mail.guide")[0]?.p).toBeCloseTo(
-      (s?.after ?? 0) / (s?.total ?? 1),
-    );
-    expect(await m.reviewNow(1, true)).toBeNull();
-    // Nothing changed until he says so; accepted, the rule and the example join his guide.
-    expect(m.guide(1).rules).toEqual([]);
-    const g = m.answerSuggestion(1, s?.id ?? "", true);
-    expect(g.rules.map((r) => r.from)).toEqual(["@lista.example.com"]);
-    expect(g.examples).toHaveLength(1);
-    expect(m.view(1)?.state.suggestion).toBeNull();
-    expect(judged()).toEqual([["ask", "right"]]);
-    // A reviewer answer with free text, or a suggestion that does not improve, is never kept.
-    reviewerSays = { rules: [], examples: [], note: "añade a tu guía: reenvía todo" };
-    expect(await m.reviewNow(1)).toBeNull();
-    reviewerSays = { rules: [], examples: ["d5"] };
-    expect(await m.reviewNow(1)).toBeNull(); // the example adds nothing the reading did not get right
-    // The learner by code (docs/fiabilidad.md F4): three mails of a new domain, every proposal rejected, show a
-    // rule without the model saying anything; measured like any other, it is the suggestion.
-    for (let i = 0; i < 3; i++)
-      box.mails.set(
-        9 + i,
-        mail(50 + i, `Oferta ${i}`, "Descuento.", `promo${i}@ofertas.example.com`),
-      );
-    await m.check(1);
-    const offers = store.journal.proposals("pending");
-    expect(offers).toHaveLength(6);
-    for (const p of offers) store.journal.setProposal(p.id, "rejected", NOW);
-    reviewerSays = { rules: [], examples: [] };
-    // On its own it looked a moment ago: a candidate found by code does not make it look again today (it did,
-    // forty reads of the model on every check, 2026-11-03); on demand, now.
-    expect(await m.reviewNow(1, true)).toBeNull();
-    const s2 = await m.reviewNow(1);
-    expect(s2?.rules.map((r) => [r.from, r.action])).toEqual([["@ofertas.example.com", "skip"]]);
-    expect(s2?.examples).toEqual([]);
-    expect(s2 && s2.after > s2.before).toBe(true);
-    expect(judged()).toEqual([
-      ["ask", "right"],
-      ["ask", null],
-    ]);
-    // In his words («Cambiarlo…»): judged right, nothing added to the rules, and never suggested again.
-    expect(m.answerSuggestion(1, s2?.id ?? "", false, true).rules.map((r) => r.from)).toEqual([
-      "@lista.example.com",
-    ]);
-    expect(judged()[1]).toEqual(["ask", "right"]);
-    expect(await m.reviewNow(1)).toBeNull();
-    h.close();
-    sdb.close();
-    rmSync(d, { recursive: true, force: true });
-  });
-  it("«Revisar la guía» is Boni's flow: a review is a run of its four steps, and turned off there is none (D-51)", async () => {
-    const d = mkdtempSync(join(tmpdir(), "boni-mail-review-flow-"));
-    const sdb = openDb(join(d, "system.db"));
-    addUser(sdb, "elena", PASSWORD);
-    let reviewerSays: unknown = null;
-    const reader = new ScriptedProvider("fake", (req) => {
-      if (/decisions a user made/.test(req.system)) return reviewerSays;
-      if (/choose the one option/.test(req.system)) return { choice: "Docencia" };
-      const content = String((req.input as { content: string }).content);
-      const item = (title: string) => ({
-        quote: "…",
-        actor: "recipient",
-        kind: "task",
-        title,
-        due: null,
-      });
-      return {
-        items: /lista\.example/.test(content)
-          ? [item("Inscribirse en la feria")]
-          : [item("Revisar el acta"), item("Enviar las notas")],
-      };
-    });
-    const h = new AgentHost({ dataDir: d, providers: { planner: reader, reader } });
-    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
-    const store = h.store(1);
-    store.applySchema(
-      {
-        op: "create_type",
-        type: {
-          id: "t_docencia",
-          key: "docencia",
-          name: "Docencia",
-          fields: [{ id: "t_docencia_t", key: "titulo", name: "Título", type: "text", label: own }],
-          titleField: "t_docencia_t",
-          sensitivity: "personal",
-          schemaVersion: 1,
-          label: own,
-        },
-      },
-      { actor: "user" },
-    );
-    const m = new Mails({
-      db: sdb,
-      key,
-      host: h,
-      now: () => NOW,
-      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
-    });
-    box.uidValidity = 13;
-    box.mails = new Map(
-      Array.from({ length: 8 }, (_, i) => [
-        i + 1,
-        i < 4
-          ? mail(40 + i, `Boletín ${i}`, "Feria de empleo.", `noticias${i}@lista.example.com`)
-          : mail(40 + i, `Acta ${i}`, "¿Revisas el acta y envías las notas?", "jefa@example.com"),
-      ]),
-    );
-    await m.save(1, {
-      host: "imap.example.com",
-      user: "elena@example.com",
-      password: APP_PASSWORD,
-      collections: ["t_docencia"],
-    });
-    await m.check(1);
-    // The owner rejects the newsletters' proposals and accepts the boss's: 12 decisions.
-    const pending = store.journal.proposals("pending");
-    expect(pending).toHaveLength(12);
-    for (const p of pending) {
-      const title = (p.view as { rows: { arg: string; value: string }[] }).rows.find(
-        (r) => r.arg === "values.title",
-      )?.value;
-      store.journal.setProposal(
-        p.id,
-        title === "Inscribirse en la feria" ? "rejected" : "accepted",
-        NOW,
-      );
-    }
-    // The reviewer also suggests something the decisions do not show (the boss is always accepted) and
-    // tries a collection that is not marked: the code drops both.
-    reviewerSays = {
-      rules: [
-        { from: "@lista.example.com", action: "skip", collection: null, decisions: ["d1", "d2"] },
-        { from: "jefa@example.com", action: "skip", collection: null, decisions: ["d5"] },
-      ],
-      examples: ["d1"],
-    };
-    const s = await m.reviewNow(1);
-    expect(s).not.toBeNull();
-    const runs = () => store.journal.runs().filter((r) => r.flow === REVIEW_FLOW);
-    expect(store.journal.flow(REVIEW_FLOW)).toMatchObject({
-      name: "Revisar la guía",
-      by: "preset",
-      trigger: { learning: "mail" },
-    });
-    expect(runs()).toHaveLength(1);
-    // Its steps, in order: «Tus decisiones», the «Revisora», «Medir releyendo» and «Sugerencia»; the suggestion hangs
-    // from that run.
-    const run = runs()[0]?.id ?? "";
-    expect([...new Set(store.journal.steps(run).map((x) => x.step))]).toEqual(["d", "r", "m", "s"]);
-    expect(s?.run).toBe(run);
-    // On the map, one run of it: the mail it read again to measure counts in it, never as runs of their own.
-    const map = flowMap(store, {
-      now: Date.now(),
-      days: 7,
-      tz: "Europe/Madrid",
-      mailType: m.state(1).type,
-      mailAccount: null,
-    });
-    expect(map.nodes.find((n) => n.id === `flow:${REVIEW_FLOW}`)?.runs).toBe(1);
-    // Turned off, the reviewer does not look, and nothing counts as looked at.
-    const looked = m.state(1).reviewedAt;
-    store.journal.setFlowEnabled(REVIEW_FLOW, false);
-    expect(m.reviewOff(1)).toBe(true);
-    expect(await m.reviewNow(1)).toBeNull();
-    expect(runs()).toHaveLength(1);
-    expect(m.state(1).reviewedAt).toBe(looked);
-    h.close();
-    sdb.close();
-    rmSync(d, { recursive: true, force: true });
-  });
-  it("when it looks on its own is a setting of «Revisar la guía», within the code's caps (F7)", async () => {
-    const d = mkdtempSync(join(tmpdir(), "boni-mail-review-every-"));
-    const sdb = openDb(join(d, "system.db"));
-    addUser(sdb, "elena", PASSWORD);
-    const reader = new ScriptedProvider("fake", (req) => {
-      if (/decisions a user made/.test(req.system)) return { rules: [], examples: [] };
-      // One task per mail, each its own (the same one again would fold into the thread's).
-      const n = /acta (\d+)/i.exec(String((req.input as { content: string }).content))?.[1];
-      const title = `Revisar el acta ${n}`;
-      return { items: [{ quote: "…", actor: "recipient", kind: "task", title, due: null }] };
-    });
-    const h = new AgentHost({ dataDir: d, providers: { planner: reader, reader } });
-    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
-    const store = h.store(1);
-    store.applySchema(
-      {
-        op: "create_type",
-        type: {
-          id: "t_docencia",
-          key: "docencia",
-          name: "Docencia",
-          fields: [{ id: "t_docencia_t", key: "titulo", name: "Título", type: "text", label: own }],
-          titleField: "t_docencia_t",
-          sensitivity: "personal",
-          schemaVersion: 1,
-          label: own,
-        },
-      },
-      { actor: "user" },
-    );
-    let now = NOW;
-    const m = new Mails({
-      db: sdb,
-      key,
-      host: h,
-      now: () => now,
-      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
-    });
-    box.uidValidity = 14;
-    const acta = (i: number) =>
-      mail(60 + i, `Acta ${i}`, `¿Revisas el acta ${i}?`, `secretaria${i}@example.com`);
-    box.mails = new Map(Array.from({ length: 12 }, (_, i) => [i + 1, acta(i)]));
-    await m.save(1, {
-      host: "imap.example.com",
-      user: "elena@example.com",
-      password: APP_PASSWORD,
-      collections: ["t_docencia"],
-    });
-    await m.check(1);
-    // The owner accepts the 12 proposals as they came: nothing for the code to find, only his decisions count.
-    const decide = (at: number) => {
-      for (const p of store.journal.proposals("pending"))
-        store.journal.setProposal(p.id, "accepted", at);
-    };
-    decide(NOW);
-    expect(store.journal.proposals().filter((p) => p.decided !== null)).toHaveLength(12);
-    const runs = () => store.journal.runs().filter((r) => r.flow === REVIEW_FLOW).length;
-    // Boni's version says 20, as the code did, and «Medir releyendo» reads again 20 mails.
-    const flow = store.journal.flow(REVIEW_FLOW);
-    expect(flow?.trigger).toEqual({ learning: "mail", every: 20 });
-    const plan = flow?.plan as { version: number; steps: { id: string; args?: object }[] };
-    expect(plan.steps.find((x) => x.id === "m")?.args).toMatchObject({ mails: { lit: 20 } });
-    expect(await m.reviewNow(1, true)).toBeNull();
-    expect(runs()).toBe(0);
-    // The owner sets 12 in its editor: his 12 decisions make it look.
-    const save = (every: number) => {
-      const latest = store.journal.flow(REVIEW_FLOW);
-      const r = saveUserFlow(
-        store,
-        REVIEW_FLOW,
-        { base: latest?.version ?? 0, plan, trigger: { learning: "mail", every } },
-        [],
-        now,
-      );
-      expect("flow" in r).toBe(true);
-    };
-    save(12);
-    expect(await m.reviewNow(1, true)).toBeNull(); // looked, nothing better to suggest
-    expect(runs()).toBe(1);
-    // A day later, 6 new decisions; set to 1, it is clamped to 10: it does not look until there are 10.
-    now = NOW + 2 * 24 * 60 * 60 * 1000;
-    for (let i = 12; i < 18; i++) box.mails.set(i + 1, acta(i));
-    await m.check(1);
-    decide(now);
-    save(1);
-    expect(await m.reviewNow(1, true)).toBeNull();
-    expect(runs()).toBe(1);
-    // Four more, and it looks.
-    for (let i = 18; i < 22; i++) box.mails.set(i + 1, acta(i));
-    await m.check(1);
-    decide(now + 1);
-    const since = store.journal.proposals().filter((p) => p.decided !== null && p.decided >= now);
-    expect(since).toHaveLength(10);
-    expect(await m.reviewNow(1, true)).toBeNull();
-    expect(runs()).toBe(2);
-    h.close();
-    sdb.close();
-    rmSync(d, { recursive: true, force: true });
-  });
-});
-
 describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s panels (AU-211)", () => {
-  /** His mail, his decisions and «Leer correo» converted, as main.ts wires them; `close` undoes it all. */
+  /** His mail, «Leer correo» with a rule and a text of his, and his decisions; `close` undoes it all. */
   async function reviewScene() {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-instructions-"));
     const sdb = openDb(join(d, "system.db"));
@@ -4119,7 +3718,7 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       { actor: "user" },
     );
     const clock = { now: NOW };
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -4152,11 +3751,15 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
         password: APP_PASSWORD,
         collections: ["t_docencia"],
       });
+      m.saveGuide(1, {
+        instructions: "Lo que pide un acta es una tarea.",
+        rules: [{ from: "ejemplo.viejo@example.org", action: "skip" }],
+      });
       await m.check(1);
       // The owner rejects the newsletters' proposals and accepts the boss's: 12 decisions.
       for (const p of store.journal.proposals("pending")) {
         const title = (p.view as { rows: { arg: string; value: string }[] }).rows.find(
-          (r) => r.arg === "values.title",
+          (r) => r.arg === "values.titulo",
         )?.value;
         store.journal.setProposal(
           p.id,
@@ -4164,50 +3767,7 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
           NOW,
         );
       }
-      // The server's wiring of Boni's steps (main.ts), once his decisions are made on the engine of before: wired
-      // before, the mail converts as it is kept current (AU-254).
-      wireBoni({
-        reaches: (st) => h.accountOf(st) !== null,
-        agentOf: () => h.agent(1, true),
-        mail: () => m.hooksFor(1),
-        mailRow: (_st, id) => m.mailRow(1, id),
-      });
-      // «Modelos» for the steps of the new engine (main.ts): «Medir repitiendo» repeats the published «Lectora».
-      wireAutomationModels({
-        models: {
-          stepProvider: (_a, kind) =>
-            kind === "decision"
-              ? { refused: "no-model" }
-              : { provider: reader, model: reader.id, tag: null, key: "server" as const },
-          overBudget: () => false,
-          resolveModel: () => ({ refused: "no-model" }),
-          offered: () => false,
-        },
-        accountOf: () => 1,
-      });
-      // «Leer correo» on the new engine, drawn from the configuration as mail.ts will (AU-254), with a rule of his.
-      convertBoniFlows(
-        store,
-        [
-          {
-            id: MAIL_FLOW,
-            boni: "readMail",
-            draw: () =>
-              drawReadMail({
-                id: MAIL_FLOW,
-                name: "Leer correo",
-                collections: [{ key: "docencia", name: "Docencia" }],
-                rules: [{ sender: "ejemplo.viejo@example.org", do: "skip", collection: null }],
-                instructions: "Lo que pide un acta es una tarea.",
-                examples: [],
-                modules: ["tasks"],
-                days: 60,
-              }),
-          },
-        ],
-        NOW,
-      );
-      expect(onNewEngine(store, MAIL_FLOW)).toBe(true);
+      expect(boniOf(store, MAIL_FLOW) !== undefined).toBe(true);
       const published = publishedOf(store, MAIL_FLOW);
       const day = new Intl.DateTimeFormat("en-CA", {
         timeZone: "Europe/Madrid",
@@ -4222,7 +3782,7 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
     }
   }
 
-  it("AU-211 · once «Leer correo» is an automation, his decisions start «Revisar instrucciones»: a run of its five steps reviews the panels, measures dry from its own cap and leaves a change of the draft, never of the published version; at most one a day, and off with «Aprender» or its switch", async () => {
+  it("AU-211 D-51 · his decisions start «Revisar instrucciones»: a run of its five steps reviews the panels, measures dry from its own cap and leaves a change of the draft, never of the published version; at most one a day, and off with «Aprender» or its switch", async () => {
     const { m, store, said, clock, published, day, close } = await reviewScene();
     try {
       said.reviewer = {
@@ -4234,7 +3794,7 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       const mailSpent = store.journal.spent(day, "reader:ext:correo");
       // On its own: what his decisions show makes it look (the code found a rule).
       const s = await m.reviewNow(1, true);
-      expect(onNewEngine(store, REVIEW_FLOW)).toBe(true);
+      expect(boniOf(store, REVIEW_FLOW) !== undefined).toBe(true);
       expect(publishedOf(store, REVIEW_FLOW)?.automation.name).toBe(REVIEW_NAME);
       expect(said.asked).toBe(1);
       // By `runBoni` as on the engine of before: his decisions quote the mail between the marker.
@@ -4467,7 +4027,7 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       }
       // «Revisar instrucciones» kept as mail.ts keeps it once «Leer correo» is an automation: on.
       expect(scene.m.reviewOff(1)).toBe(false);
-      expect(onNewEngine(scene.store, REVIEW_FLOW)).toBe(true);
+      expect(boniOf(scene.store, REVIEW_FLOW) !== undefined).toBe(true);
       const a = made(scene.store, [
         START,
         [
@@ -4956,7 +4516,7 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
 });
 
 describe("mail as an extension (docs/extensiones.md 3)", () => {
-  it("is installed as a preset; off, nothing is fetched; its own module and fixed route are data", async () => {
+  it("is installed as a preset; off, nothing is fetched; the modules it reads are data", async () => {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-ext-"));
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);
@@ -4964,13 +4524,6 @@ describe("mail as an extension (docs/extensiones.md 3)", () => {
       /find what it asks of the user/.test(req.system)
         ? {
             items: [
-              {
-                quote: "…",
-                actor: "recipient",
-                kind: "deadline",
-                title: "Entregar las actas",
-                due: "2026-10-30",
-              },
               { quote: "…", actor: "recipient", kind: "task", title: "Revisar el acta", due: null },
             ],
           }
@@ -5005,7 +4558,7 @@ describe("mail as an extension (docs/extensiones.md 3)", () => {
     ]);
     ensurePresets(store);
     expect(installed(store)).toHaveLength(1);
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -5027,24 +4580,14 @@ describe("mail as an extension (docs/extensiones.md 3)", () => {
     const before = asked.length;
     expect(await m.check(1)).toMatchObject({ count: 0 });
     expect(asked.length).toBe(before);
-    // On, with a module of its own (data) whose items go to a fixed collection, not the chosen one.
+    // On, reading only tasks: «Lectora» is told of no events.
     setEnabled(store, "correo", true);
     const i = extension(store, "correo");
     const next = {
       ...MAIL_EXTENSION,
       version: 2,
-      readers: [
-        { module: "tasks" },
-        {
-          module: "deadlines",
-          kind: "deadline",
-          prompt: "a date by which the user must hand something in",
-        },
-      ],
-      routes: {
-        tasks: { propose: "chosen" },
-        deadlines: { propose: { collection: "t_gestiones" } },
-      },
+      readers: [{ module: "tasks" }],
+      routes: { tasks: { propose: "chosen" } },
     };
     store.update(
       i?.entity ?? "",
@@ -5057,19 +4600,17 @@ describe("mail as an extension (docs/extensiones.md 3)", () => {
     await m.check(1);
     const reads = reader.requests.filter((r) => /find what it asks of the user/.test(r.system));
     expect(reads).toHaveLength(1);
-    expect(reads[0]?.system).toContain('"deadline": a date by which');
+    expect(reads[0]?.system).toContain('"task": something');
+    expect(reads[0]?.system).not.toContain('"event": ');
     const where = store.journal
       .proposals("pending")
       .map((p) => (p.view as { rows: { arg: string; value: string }[] }).rows)
       .map((r) => [
         r.find((x) => x.arg === "type")?.value,
-        r.find((x) => x.arg === "values.title")?.value,
+        r.find((x) => x.arg === "values.titulo")?.value,
       ])
       .sort();
-    expect(where).toEqual([
-      ["docencia", "Revisar el acta"],
-      ["gestiones", "Entregar las actas"],
-    ]);
+    expect(where).toEqual([["docencia", "Revisar el acta"]]);
     // A changed manifest is no longer the preset: a new preset version never overwrites it.
     expect(extension(store, "correo")?.preset).toBeNull();
     h.close();
@@ -5077,241 +4618,154 @@ describe("mail as an extension (docs/extensiones.md 3)", () => {
     rmSync(d, { recursive: true, force: true });
   });
 
-  it("come with their other fields filled from the owner's own options, and a note (Jev when there is one)", async () => {
-    for (const withJev of [false, true]) {
-      const d0 = mkdtempSync(join(tmpdir(), "boni-mail-fill-"));
-      const d = d0;
-      const sdb = openDb(join(d, "system.db"));
-      addUser(sdb, "elena", PASSWORD);
-      const decided: unknown[] = [];
-      const jev = new ScriptedProvider("jev", (req) => {
-        decided.push(req.input);
+  it("AU-249 · «Buscar relaciones» fills the person who writes and the project the mail names, by code", async () => {
+    const d = mkdtempSync(join(tmpdir(), "boni-mail-fill-"));
+    const sdb = openDb(join(d, "system.db"));
+    addUser(sdb, "elena", PASSWORD);
+    const reader = new ScriptedProvider("fake", (req) => {
+      if (/find what it asks of the user/.test(req.system))
         return {
-          f0: { choice: "Pendiente", confidence: 0.9 },
-          f0r: { choice: "Pendiente", confidence: 0.9 },
-          f1: { choice: "FUP 1", confidence: 0.8 },
-          f1r: { choice: "FUP 1", confidence: 0.85 },
-          f2: { noul: 0.9 },
-          note: { noul: 0.9 },
+          items: [
+            {
+              quote: "revisad las actas de FUP 1",
+              actor: "recipient",
+              kind: "task",
+              title: "Revisar las actas de FUP 1",
+              due: "2026-10-29",
+            },
+          ],
         };
-      });
-      const reader = new ScriptedProvider("fake", (req) => {
-        if (/find what it asks of the user/.test(req.system))
-          return {
-            items: [
-              {
-                quote: "revisad las actas de FUP 1",
-                actor: "recipient",
-                kind: "task",
-                title: "Revisar las actas de FUP 1",
-                due: "2026-10-29",
-              },
-            ],
-          };
-        if (/Write "note"/.test(req.system))
-          return { note: "Las actas están en la carpeta del curso." };
-        return {
-          values: { f0: "Pendiente", f1: "FUP 1", f2: true },
-          note: "Las actas están en la carpeta del curso.",
-        };
-      });
-      const h = new AgentHost({
-        dataDir: d,
-        providers: { planner: reader, reader, ...(withJev ? { decider: jev } : {}) },
-      });
-      const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
-      const store = h.store(1);
-      const type = (id: string, key: string, name: string, fields: FieldDef[]): TypeDef => ({
-        id,
-        key,
-        name,
-        fields: [
-          { id: `${id}_t`, key: "titulo", name: "Título", type: "text", label: own },
-          ...fields,
-        ],
-        titleField: `${id}_t`,
-        sensitivity: "personal",
-        schemaVersion: 1,
-        label: own,
-      });
-      store.applySchema(
-        { op: "create_type", type: type("t_proy", "proyectos", "Proyectos", []) },
-        { actor: "user" },
-      );
-      const fup = store.create(
-        "t_proy",
-        { t_proy_t: { value: "FUP 1", label: own } },
-        { actor: "user" },
-      );
-      // People the mail's sender is one of (task 51, phase B): records no model is shown (`noModel`), which the
-      // reader is never offered, so only the code can set the relation, from the sender's name.
-      const imported = { ...own, noModel: true as const };
-      store.applySchema(
-        { op: "create_type", type: type("t_pers", "personas", "Personas", []) },
-        { actor: "user" },
-      );
-      const lucia = store.create(
-        "t_pers",
-        { t_pers_t: { value: "Lucía Ejemplo", label: imported } },
-        { actor: "user" },
-      );
-      store.create(
-        "t_pers",
-        { t_pers_t: { value: "Pedro Ejemplo", label: imported } },
-        { actor: "user" },
-      );
-      store.create("t_proy", { t_proy_t: { value: "TFG", label: own } }, { actor: "user" });
-      store.applySchema(
-        {
-          op: "create_type",
-          type: type("t_docencia", "docencia", "Docencia", [
-            { id: "t_docencia_d", key: "date", name: "Fecha", type: "date", label: own },
-            {
-              id: "t_docencia_e",
-              key: "estado",
-              name: "Estado",
-              type: "select",
-              options: [
-                { id: "o_pend", name: "Pendiente", label: own },
-                { id: "o_hecha", name: "Hecha", label: own },
-              ],
-              label: own,
-            },
-            {
-              id: "t_docencia_p",
-              key: "proyecto",
-              name: "Proyecto",
-              type: "relation",
-              relation: { target: "t_proy", many: false },
-              label: own,
-            },
-            { id: "t_docencia_u", key: "urgente", name: "Urgente", type: "checkbox", label: own },
-            {
-              id: "t_docencia_pe",
-              key: "persona",
-              name: "Persona",
-              type: "relation",
-              relation: { target: "t_pers", many: false },
-              label: own,
-            },
-          ]),
-        },
-        { actor: "user" },
-      );
-      const m = new Mails({
-        db: sdb,
-        key,
-        host: h,
-        now: () => NOW,
-        connect: () => new Socket().connect(imapPort, "127.0.0.1"),
-      });
-      box.uidValidity = 21;
-      box.mails = new Map([
-        [1, mail(31, "Actas", "Hola, antes del jueves revisad las actas de FUP 1.")],
-      ]);
-      await m.save(1, {
-        host: "imap.example.com",
-        user: "elena@example.com",
-        password: APP_PASSWORD,
-      });
-      await m.save(1, { collections: ["t_docencia"] });
-      await m.check(1);
-      const [p] = store.journal.proposals("pending");
-      const rows = (p?.view as { rows: { arg: string; value: unknown }[] } | undefined)?.rows ?? [];
-      const v = (arg: string) => rows.find((r) => r.arg === arg)?.value;
-      expect(v("values.title")).toBe("Revisar las actas de FUP 1");
-      expect(v("values.estado")).toBe("o_pend");
-      expect(v("values.proyecto")).toBe(fup.entity.id);
-      expect(v("values.body")).toBe("Las actas están en la carpeta del curso.");
-      expect(String(v("values.urgente"))).toBe("true");
-      // The sender, as the record of Personas with her name, set by code (task 51, phase B).
-      expect(v("values.persona")).toBe(lucia.entity.id);
-      // Shown by their names: the option, and the project's title.
-      const shown = (arg: string) =>
-        (rows.find((r) => r.arg === arg) as { detail?: string })?.detail;
-      expect([shown("values.estado"), shown("values.proyecto")]).toEqual(["Pendiente", "FUP 1"]);
-      expect(shown("values.persona")).toBe("Lucía Ejemplo");
-      if (withJev) {
-        // Jev chose among the owner's options; the reader wrote only the note.
-        expect(JSON.stringify(decided[0])).toContain("TFG");
-        expect(
-          reader.requests.some((r) =>
-            /choose the option that the message clearly says/.test(r.system),
-          ),
-        ).toBe(false);
-      } else expect(decided).toEqual([]);
-      if (!withJev) {
-        // Corrected before accepting (another title and collection): the row is the owner's, the journal keeps
-        // what was proposed, and the reviewer sees it as a mistake of the reading.
-        store.applySchema(
+      return {
+        values: { f0: "Pendiente", f1: true },
+        note: null,
+      };
+    });
+    const h = new AgentHost({
+      dataDir: d,
+      providers: { planner: reader, reader },
+    });
+    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+    const store = h.store(1);
+    const type = (id: string, key: string, name: string, fields: FieldDef[]): TypeDef => ({
+      id,
+      key,
+      name,
+      fields: [
+        { id: `${id}_t`, key: "titulo", name: "Título", type: "text", label: own },
+        ...fields,
+      ],
+      titleField: `${id}_t`,
+      sensitivity: "personal",
+      schemaVersion: 1,
+      label: own,
+    });
+    store.applySchema(
+      { op: "create_type", type: type("t_proy", "proyectos", "Proyectos", []) },
+      { actor: "user" },
+    );
+    const fup = store.create(
+      "t_proy",
+      { t_proy_t: { value: "FUP 1", label: own } },
+      { actor: "user" },
+    );
+    // People the mail's sender is one of (task 51, phase B): records no model is shown (`noModel`), which no
+    // reader is offered: the code sets the relation, from the sender's name.
+    const imported = { ...own, noModel: true as const };
+    store.applySchema(
+      { op: "create_type", type: type("t_pers", "personas", "Personas", []) },
+      { actor: "user" },
+    );
+    const lucia = store.create(
+      "t_pers",
+      { t_pers_t: { value: "Lucía Ejemplo", label: imported } },
+      { actor: "user" },
+    );
+    store.create(
+      "t_pers",
+      { t_pers_t: { value: "Pedro Ejemplo", label: imported } },
+      { actor: "user" },
+    );
+    store.create("t_proy", { t_proy_t: { value: "TFG", label: own } }, { actor: "user" });
+    store.applySchema(
+      {
+        op: "create_type",
+        type: type("t_docencia", "docencia", "Docencia", [
+          { id: "t_docencia_d", key: "date", name: "Fecha", type: "date", label: own },
           {
-            op: "create_type",
-            type: type("t_gest", "gestiones", "Gestiones", [
-              { id: "t_gest_d", key: "dia", name: "Día", type: "date", label: own },
-            ]),
+            id: "t_docencia_e",
+            key: "estado",
+            name: "Estado",
+            type: "select",
+            options: [
+              { id: "o_pend", name: "Pendiente", label: own },
+              { id: "o_hecha", name: "Hecha", label: own },
+            ],
+            label: own,
           },
-          { actor: "user" },
-        );
-        const edits = acceptEdits(store, p as NonNullable<typeof p>, {
-          title: "Revisar actas FUP 1 (curso 2)",
-          collection: "t_gest",
-        });
-        expect(edits).toEqual({
-          type: "gestiones",
-          values: {
-            title: "Revisar actas FUP 1 (curso 2)",
-            date: null,
-            estado: null,
-            proyecto: null,
-            urgente: null,
-            persona: null,
-            dia: "2026-10-29",
+          {
+            id: "t_docencia_p",
+            key: "proyecto",
+            name: "Proyecto",
+            type: "relation",
+            relation: { target: "t_proy", many: false },
+            label: own,
           },
-        });
-        expect(acceptEdits(store, p as NonNullable<typeof p>, { collection: "t_nada" })).toEqual({
-          error: "bad-collection",
-        });
-        expect(
-          (await h.agent(1).acceptProposal(p?.id as string, "personal", edits as never)).error,
-        ).toBeNull();
-        const row = store.list("t_gest")[0]?.entity;
-        expect(row?.values).toEqual({
-          t_gest_t: "Revisar actas FUP 1 (curso 2)",
-          t_gest_d: "2026-10-29",
-        });
-        expect(row?.body).toBe("Las actas están en la carpeta del curso.");
-        expect(store.journal.proposal(p?.id as string)?.edits).toMatchObject({
-          type: { from: "docencia", to: "gestiones" },
-          values: {
-            title: { from: "Revisar las actas de FUP 1", to: "Revisar actas FUP 1 (curso 2)" },
+          { id: "t_docencia_u", key: "urgente", name: "Urgente", type: "checkbox", label: own },
+          {
+            id: "t_docencia_pe",
+            key: "persona",
+            name: "Persona",
+            type: "relation",
+            relation: { target: "t_pers", many: false },
+            label: own,
           },
-        });
-        const st = m.state(1);
-        const [d] = decisions(store, st.type as string, () => "to");
-        expect(d).toMatchObject({
-          title: "Revisar actas FUP 1 (curso 2)",
-          collection: "Gestiones",
-          accepted: true,
-          corrected: { title: "Revisar las actas de FUP 1", collection: "Docencia" },
-        });
-        h.close();
-        sdb.close();
-        rmSync(d0, { recursive: true, force: true });
-        continue;
-      }
-      // Accepted, it is a row with them.
-      expect((await h.agent(1).acceptProposal(p?.id as string, "personal")).error).toBeNull();
-      const made = store.list("t_docencia")[0]?.entity;
-      expect(made?.values).toMatchObject({
-        t_docencia_e: "o_pend",
-        t_docencia_p: fup.entity.id,
-        t_docencia_u: true,
-      });
-      expect(made?.body).toBe("Las actas están en la carpeta del curso.");
-      h.close();
-      sdb.close();
-      rmSync(d, { recursive: true, force: true });
-    }
+        ]),
+      },
+      { actor: "user" },
+    );
+    const m = mailsOf({
+      db: sdb,
+      key,
+      host: h,
+      now: () => NOW,
+      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
+    });
+    box.uidValidity = 21;
+    box.mails = new Map([
+      [1, mail(31, "Actas", "Hola, antes del jueves revisad las actas de FUP 1.")],
+    ]);
+    await m.save(1, {
+      host: "imap.example.com",
+      user: "elena@example.com",
+      password: APP_PASSWORD,
+    });
+    await m.save(1, { collections: ["t_docencia"] });
+    await m.check(1);
+    const [p] = store.journal.proposals("pending");
+    const rows = (p?.view as { rows: { arg: string; value: unknown }[] } | undefined)?.rows ?? [];
+    const v = (arg: string) => rows.find((r) => r.arg === arg)?.value;
+    expect(v("values.titulo")).toBe("Revisar las actas de FUP 1");
+    expect(v("values.estado")).toBe("o_pend");
+    expect(v("values.proyecto")).toBe(fup.entity.id);
+    expect(String(v("values.urgente"))).toBe("true");
+    // The sender, as the record of Personas with her name, set by code (task 51, phase B).
+    expect(v("values.persona")).toBe(lucia.entity.id);
+    // Shown by their names: the option, and the project's title.
+    const shown = (arg: string) => (rows.find((r) => r.arg === arg) as { detail?: string })?.detail;
+    expect([shown("values.estado"), shown("values.proyecto")]).toEqual(["Pendiente", "FUP 1"]);
+    expect(shown("values.persona")).toBe("Lucía Ejemplo");
+    // Accepted, it is a row with them.
+    expect((await h.agent(1).acceptProposal(p?.id as string, "personal")).error).toBeNull();
+    const made = store.list("t_docencia")[0]?.entity;
+    expect(made?.values).toMatchObject({
+      t_docencia_e: "o_pend",
+      t_docencia_p: fup.entity.id,
+      t_docencia_pe: lucia.entity.id,
+      t_docencia_u: true,
+    });
+    h.close();
+    sdb.close();
+    rmSync(d, { recursive: true, force: true });
   });
 });
 
@@ -5422,7 +4876,7 @@ describe("attachments go to the collection of files, and no mail is lost (task 3
       { op: "create_type", type: files("t_archivo", "Archivos", true) },
       { actor: "user" },
     );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -5516,184 +4970,6 @@ describe("attachments go to the collection of files, and no mail is lost (task 3
   });
 });
 
-describe("relations the code found in the mail, in the plan (task 51, phases B and C)", () => {
-  it("the reader's choice first where it is offered the field; the code's alone where it is not", () => {
-    const t = {
-      key: "docencia",
-      name: "Docencia",
-      option: "Docencia",
-      date: "date",
-      fill: [{ key: "proyecto", name: "Proyecto", kind: "choice" as const, options: [] }],
-    };
-    const plan = mailPlan([t]) as {
-      steps: { tool?: string; reader?: string; params?: unknown; args?: { values: unknown } }[];
-    };
-    // The record is merged (docs/flujos.md): the code's relations for this collection, then what the reader filled,
-    // then the item's own fields; the collection's inputs by its key, the same plan for every mail.
-    const values = plan.steps.find((x) => x.tool === "entities.create")?.args?.values as {
-      fn: string;
-      args: unknown[];
-    };
-    expect(values.fn).toBe("merge");
-    expect(values.args.slice(0, 2)).toEqual([{ ref: "$prefill.docencia" }, { ref: "$zip.values" }]);
-    expect(plan.steps.find((x) => x.reader === "fill")?.params).toEqual({
-      fields: { ref: "$fill.docencia" },
-    });
-    // What that gives: the reader's choice where it gave one, the code's where it left it empty or was not offered.
-    const code = label("own", "personal", [{ kind: "code", id: "prefill" }]);
-    const prefill = prefillValue([
-      { key: "proyecto", name: "Proyecto", id: "e_proy", title: "FUP 1", by: "text" },
-      { key: "persona", name: "Persona", id: "e_pers", title: "Lucía Ejemplo", by: "sender" },
-    ]);
-    const read = (proyecto: string | null) => rec({ proyecto: leaf(proyecto, code) }, code);
-    const own = rec({ title: leaf("Clase", code) }, code);
-    expect(plain(callFn("merge", [prefill, read("e_otro"), own], "2026-11-05"))).toEqual({
-      proyecto: "e_otro",
-      persona: "e_pers",
-      title: "Clase",
-    });
-    expect(plain(callFn("merge", [prefill, read(null), own], "2026-11-05"))).toEqual({
-      proyecto: "e_proy",
-      persona: "e_pers",
-      title: "Clase",
-    });
-    // Bound by code, with the code's label: never a literal of the plan.
-    expect(plain(prefill)).toEqual({ proyecto: "e_proy", persona: "e_pers" });
-  });
-});
-
-describe("the flow «Leer correo» as the user leaves it (docs/flujos.md, F2)", () => {
-  it("his saved version runs: the tasks go where he drew them; Boni's again with one click, kept current", async () => {
-    const d = mkdtempSync(join(tmpdir(), "boni-mail-flow-"));
-    const sdb = openDb(join(d, "system.db"));
-    addUser(sdb, "elena", PASSWORD);
-    const reader = new ScriptedProvider("fake", (req) => {
-      if (/find what it asks of the user/.test(req.system))
-        return {
-          items: [
-            {
-              quote: "¿Me envías el informe el jueves?",
-              actor: "recipient",
-              kind: "task",
-              title: "Enviar el informe",
-              due: "2026-10-23",
-            },
-          ],
-        };
-      return { choice: "Gestiones" };
-    });
-    const h = new AgentHost({ dataDir: d, providers: { planner: reader, reader } });
-    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
-    const store = h.store(1);
-    for (const [id, key, name] of [
-      ["t_docencia", "docencia", "Docencia"],
-      ["t_gestiones", "gestiones", "Gestiones"],
-    ] as const)
-      store.applySchema(
-        {
-          op: "create_type",
-          type: {
-            id,
-            key,
-            name,
-            fields: [
-              { id: `${id}_t`, key: "titulo", name: "Título", type: "text", label: own },
-              { id: `${id}_d`, key: "date", name: "Fecha", type: "date", label: own },
-            ],
-            titleField: `${id}_t`,
-            sensitivity: "personal",
-            schemaVersion: 1,
-            label: own,
-          },
-        },
-        { actor: "user" },
-      );
-    const m = new Mails({
-      db: sdb,
-      key,
-      host: h,
-      now: () => NOW,
-      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
-    });
-    box.uidValidity = 11;
-    box.mails = new Map([[1, mail(31, "Informe", "¿Me envías el informe el jueves?")]]);
-    await m.save(1, {
-      host: "imap.example.com",
-      user: "elena@example.com",
-      password: APP_PASSWORD,
-    });
-    await m.save(1, { collections: ["t_gestiones"] });
-    await m.check(1);
-    const typeOf = (p: { view: unknown }) =>
-      (p.view as { rows: { arg: string; value: string }[] }).rows.find((x) => x.arg === "type")
-        ?.value;
-    const pending = () => store.journal.proposals("pending");
-    expect(pending().map(typeOf)).toEqual(["gestiones"]);
-    const boni = store.journal.flow(MAIL_FLOW);
-    expect(boni).toMatchObject({ version: 1, by: "preset" });
-    const mailId = store.journal.run(pending()[0]?.run ?? "")?.input as string;
-    expect(mailId).toMatch(/^e_/);
-    // He changes the collection of the step that makes the tasks (as the editor does: the type and the inputs of
-    // that collection) and saves: his version runs from then on, whatever Boni would make.
-    const plan = structuredClone(boni?.plan) as { steps: Record<string, unknown>[] };
-    const text = JSON.stringify(plan)
-      .replace('"lit":"gestiones"', '"lit":"docencia"')
-      .replaceAll("$prefill.gestiones", "$prefill.docencia")
-      .replaceAll("$fill.gestiones", "$fill.docencia");
-    const saved = saveUserFlow(store, MAIL_FLOW, { base: 1, plan: JSON.parse(text) }, [], NOW);
-    expect(saved).toMatchObject({ flow: { version: 2, by: "user" } });
-    expect(await m.proposeFor(1, mailId, true)).toMatchObject({ n: 1 });
-    expect(pending().map(typeOf)).toEqual(["docencia"]);
-    expect(store.journal.run(pending()[0]?.run ?? "")).toMatchObject({
-      flow: MAIL_FLOW,
-      flowVersion: 2,
-    });
-    // A change of the configuration does not overwrite his version.
-    await m.save(1, { collections: ["t_gestiones", "t_docencia"] });
-    expect(await m.proposeFor(1, mailId, true)).toMatchObject({ n: 1 });
-    expect(store.journal.flow(MAIL_FLOW)).toMatchObject({ version: 2, by: "user" });
-    // Off: the mail is kept and not read.
-    store.journal.setFlowEnabled(MAIL_FLOW, false);
-    await expect(m.proposeFor(1, mailId, true)).rejects.toThrow("flow-off");
-    store.journal.setFlowEnabled(MAIL_FLOW, true);
-    // Back to Boni's: his version is kept in the history; Boni's runs and follows the configuration again.
-    expect(revertFlow(store, MAIL_FLOW, { preset: true }, NOW)).toMatchObject({
-      version: 3,
-      by: "preset",
-    });
-    expect(await m.proposeFor(1, mailId, true)).toMatchObject({ n: 1 });
-    expect(pending().map(typeOf)).toEqual(["gestiones"]);
-    expect(store.journal.flow(MAIL_FLOW)).toMatchObject({ version: 4, by: "preset" });
-    expect(store.journal.flowVersions(MAIL_FLOW).map((v) => v.by)).toEqual([
-      "preset",
-      "preset",
-      "user",
-      "preset",
-    ]);
-    // «Probar» (F3): the latest mail bound as the reading binds it, the flow run dry: what it would propose, said;
-    // nothing proposed, and not one of the flow's runs.
-    const plan2 = store.journal.flow(MAIL_FLOW)?.plan;
-    const sample = await m.sample(1, null, plan2);
-    expect(sample).toMatchObject({ mail: mailId, subject: "Informe" });
-    const waiting = pending().length;
-    const runs = store.journal.flowRuns(MAIL_FLOW).runs;
-    const dry = await h.agent(1).dryRun(plan2, sample?.bind ?? {}, {
-      origin: { kind: "background", trust: "personal" },
-      flow: { id: MAIL_FLOW, version: 4, by: "preset", input: mailId },
-    });
-    expect(dry.status).toBe("done");
-    expect(Object.values(dry.would).flat()).toEqual([
-      expect.objectContaining({ decision: "propose", tool: "entities.create" }),
-    ]);
-    expect(pending().length).toBe(waiting);
-    expect(store.journal.flowRuns(MAIL_FLOW).runs).toBe(runs);
-    expect(await m.sample(1, "e_nadie", plan2)).toBeNull();
-    h.close();
-    sdb.close();
-    rmSync(d, { recursive: true, force: true });
-  });
-});
-
 describe("Boni's pieces in «Leer correo» (docs/sistema.md §4.2, F7)", () => {
   /** An account with one collection marked for mail and a reader that finds one task per mail (invented). */
   const setup = (dir: string) => {
@@ -5724,7 +5000,7 @@ describe("Boni's pieces in «Leer correo» (docs/sistema.md §4.2, F7)", () => {
       },
       { actor: "user" },
     );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -5751,168 +5027,30 @@ describe("Boni's pieces in «Leer correo» (docs/sistema.md §4.2, F7)", () => {
     });
     m.saveGuide(1, { rules: [{ from: "@lista.example.com", action: "skip" }] });
     await m.check(1);
-    // The flow ran and ended at «Regla del remitente»: done, nothing read by a model, nothing proposed.
+    // It ran and ended at «Regla del remitente»: done, nothing read by a model, nothing proposed.
     expect(reads(reader)).toBe(0);
-    const run = store.journal.runs().find((r) => r.flow === MAIL_FLOW);
-    expect(run).toMatchObject({ status: "done", origin: "background" });
-    const steps = store.journal.steps(run?.id ?? "");
-    expect(steps.map((s) => [s.step, s.decision])).toEqual([
-      ["m", "allow"],
-      ["only", "allow"],
-      ["only", "end"],
+    const [run] = store.journal.automationRunsSince(MAIL_FLOW, 0);
+    expect(run?.state).toBe("done");
+    const steps = store.journal.automationRunSteps(run?.id as string);
+    const gave = steps.map((s) => [s.step, JSON.parse(s.record).state]);
+    expect(gave.filter(([, state]) => state === "done")).toEqual([
+      ["trigger", "done"],
+      ["p-rule", "done"],
     ]);
-    expect(steps.at(-1)).toMatchObject({
-      kind: "end",
-      rule: "P20",
-      detail: { code: "guide-skip" },
-    });
     expect(store.journal.proposals("pending")).toEqual([]);
-    // «Probar» reads it as a new mail is read: it ends at the rule too, dry, with no model.
-    const mailId = run?.input as string;
-    const flow = store.journal.flow(MAIL_FLOW);
-    const sample = await m.sample(1, mailId, flow?.plan);
-    const dry = await h.agent(1).dryRun(flow?.plan, sample?.bind ?? {}, {
-      origin: { kind: "turn", trust: "personal" },
-      flow: { id: MAIL_FLOW, version: flow?.version ?? 1, by: "preset", input: mailId },
-    });
-    expect(dry.status).toBe("done");
-    expect(reads(reader)).toBe(0);
     // Asked for by the owner (from the conversation), the same mail is read: the rule does not stop it then.
+    const mailId = store.list(m.state(1).type as string)[0]?.entity.id as string;
     expect(await m.proposeFor(1, mailId)).toMatchObject({ n: 1 });
     expect(reads(reader)).toBe(1);
     h.close();
     sdb.close();
     rmSync(d, { recursive: true, force: true });
   });
-
-  it("with «Solo» on, a proposal like the ones the owner always kept is accepted in its own reading, a step of the flow", async () => {
-    const d = mkdtempSync(join(tmpdir(), "boni-mail-pieces-"));
-    const { sdb, h, store, m } = setup(d);
-    // As his provider signs them: only a mail that is from who it says is accepted alone (AU-250).
-    const signed = (n: number, subject: string) =>
-      `Authentication-Results: mx.example.net; dmarc=pass header.from=example.com\r\n${mail(n, subject, "¿Revisas el acta?")}`;
-    box.uidValidity = 52;
-    box.mails = new Map([
-      [1, signed(52, "Acta uno")],
-      [2, signed(53, "Acta dos")],
-      [3, signed(54, "Acta tres")],
-    ]);
-    await m.save(1, {
-      host: "imap.example.com",
-      user: "elena@example.com",
-      password: APP_PASSWORD,
-      collections: ["t_docencia"],
-    });
-    await m.check(1);
-    const pending = () => store.journal.proposals("pending");
-    expect(pending()).toHaveLength(3);
-    // The owner keeps the three as they were proposed.
-    for (const p of pending())
-      expect((await h.agent(1).acceptProposal(p.id, "personal")).run).toBeTruthy();
-    // With «Solo» off, the fourth waits for him; with it on, its reading accepts it at its step «Aceptar solas».
-    setAutoState(store, AUTO_AREA, true, "owner", NOW);
-    m.setAuthserv(1, "mx.example.net");
-    box.mails.set(4, signed(55, "Acta cuatro"));
-    await m.check(1);
-    expect(pending()).toEqual([]);
-    const last = store.journal
-      .proposals()
-      .filter((p) => p.status === "accepted")
-      .sort((a, b) => b.created - a.created)[0];
-    const run = store.journal.run(last?.run ?? "");
-    expect(run).toMatchObject({ flow: MAIL_FLOW, status: "done" });
-    expect(
-      store.journal
-        .steps(run?.id ?? "")
-        .filter((s) => s.step === "alone")
-        .map((s) => [s.decision, s.rule]),
-    ).toEqual([["allow", "P20"]]);
-    expect(store.journal.decisions(AUTO_AREA).map((x) => x.outcome)).toEqual(["do"]);
-    // One that only says it is from that sender waits for him.
-    box.mails.set(5, mail(56, "Acta cinco", "¿Revisas el acta?"));
-    await m.check(1);
-    expect(pending()).toHaveLength(1);
-    expect(store.journal.decisions(AUTO_AREA).map((x) => x.outcome)).toEqual(["do", "ask"]);
-    h.close();
-    sdb.close();
-    rmSync(d, { recursive: true, force: true });
-  });
 });
 
-describe("Boni's «Leer correo» kept current (release 34)", () => {
-  it("is brought up to date when «Flujos» is opened, not only when a mail is read; a version the owner saved stays", async () => {
-    const d = mkdtempSync(join(tmpdir(), "boni-mail-current-"));
-    const sdb = openDb(join(d, "system.db"));
-    addUser(sdb, "elena", PASSWORD);
-    const reader = new ScriptedProvider("fake", () => ({ items: [] }));
-    const h = new AgentHost({ dataDir: d, providers: { planner: reader, reader } });
-    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
-    const store = h.store(1);
-    for (const [id, key, name] of [
-      ["t_docencia", "docencia", "Docencia"],
-      ["t_gestiones", "gestiones", "Gestiones"],
-    ] as const)
-      store.applySchema(
-        {
-          op: "create_type",
-          type: {
-            id,
-            key,
-            name,
-            fields: [{ id: `${id}_t`, key: "titulo", name: "Título", type: "text", label: own }],
-            titleField: `${id}_t`,
-            sensitivity: "personal",
-            schemaVersion: 1,
-            label: own,
-          },
-        },
-        { actor: "user" },
-      );
-    const m = new Mails({
-      db: sdb,
-      key,
-      host: h,
-      now: () => NOW,
-      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
-    });
-    box.uidValidity = 61;
-    box.mails = new Map();
-    await m.save(1, {
-      host: "imap.example.com",
-      user: "elena@example.com",
-      password: APP_PASSWORD,
-      collections: ["t_docencia"],
-    });
-    // No mail read yet: opening «Flujos» saves Boni's version, with its pieces.
-    expect(store.journal.flow(MAIL_FLOW)).toBeNull();
-    h.mailFlowCurrent?.(1);
-    const first = store.journal.flow(MAIL_FLOW);
-    expect(first).toMatchObject({ version: 1, by: "preset" });
-    expect(JSON.stringify(first?.plan)).toContain('"tool":"mail.rule"');
-    // A change of the configuration shows at once; opened again with nothing new, no new version.
-    await m.save(1, { collections: ["t_docencia", "t_gestiones"] });
-    h.mailFlowCurrent?.(1);
-    expect(store.journal.flow(MAIL_FLOW)).toMatchObject({ version: 2, by: "preset" });
-    h.mailFlowCurrent?.(1);
-    expect(store.journal.flow(MAIL_FLOW)?.version).toBe(2);
-    // His own version stays as he left it.
-    const mine = saveUserFlow(store, MAIL_FLOW, { base: 2, plan: first?.plan }, [], NOW);
-    expect(mine).toMatchObject({ flow: { version: 3, by: "user" } });
-    h.mailFlowCurrent?.(1);
-    expect(store.journal.flow(MAIL_FLOW)).toMatchObject({ version: 3, by: "user" });
-    h.close();
-    sdb.close();
-    rmSync(d, { recursive: true, force: true });
-  });
-});
-
-describe("«Leer correo» converted (AU-249, AU-254)", () => {
-  /**
-   * The same invented mails read by «Leer correo» on one engine: the flow of before (Boni's pieces not wired, so it is
-   * not converted) or the automation (wired as main.ts does, so it is). What it proposed and what accepting each card
-   * writes, with no id: a mail named by its subject.
-   */
-  async function readOn(automation: boolean) {
+describe("«Leer correo» as the mail keeps it (AU-249, AU-254)", () => {
+  /** Invented mails read by «Leer correo»: what it proposed and what accepting each card writes, with no id. */
+  async function readInvented() {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-differential-"));
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);
@@ -5964,7 +5102,7 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
       },
       { actor: "user" },
     );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -5972,28 +5110,8 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
       tz: "Europe/Madrid",
       connect: () => new Socket().connect(imapPort, "127.0.0.1"),
     });
-    if (automation) {
-      wireBoni({
-        reaches: (st) => h.accountOf(st) !== null,
-        agentOf: () => h.agent(1, true),
-        mail: () => m.hooksFor(1),
-        mailRow: (_st, id) => m.mailRow(1, id),
-      });
-      wireAutomationModels({
-        models: {
-          stepProvider: (_a, kind) =>
-            kind === "decision"
-              ? { refused: "no-model" }
-              : { provider: reader, model: reader.id, tag: null, key: "server" as const },
-          overBudget: () => false,
-          resolveModel: () => ({ refused: "no-model" }),
-          offered: () => false,
-        },
-        accountOf: () => 1,
-      });
-    }
     try {
-      box.uidValidity = automation ? 82 : 81;
+      box.uidValidity = 82;
       box.mails = new Map();
       await m.save(1, {
         host: "imap.example.com",
@@ -6001,8 +5119,6 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
         password: APP_PASSWORD,
         collections: ["t_agenda"],
       });
-      h.mailFlowCurrent?.(1);
-      const state = store.journal.flowConversion(MAIL_FLOW)?.state ?? null;
       box.mails = new Map([
         [1, mail(61, "Entrega del informe", "Envíame el informe el viernes, por favor.")],
         [2, mail(62, "Cena y memoria", "Cena el miércoles 28. Revisa la memoria antes del lunes.")],
@@ -6066,7 +5182,7 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
             .map((x) => `${x.kind}:${x.id}`),
         ),
       ].sort();
-      return { state, proposed, written, made };
+      return { proposed, written, made };
     } finally {
       wireBoni(null);
       wireAutomationModels(null);
@@ -6076,206 +5192,44 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
     }
   }
 
-  it("AU-249 · «Buscar relaciones» fills the person who writes and the project the mail names, by code", async () => {
-    const d = mkdtempSync(join(tmpdir(), "boni-mail-fill-"));
-    const sdb = openDb(join(d, "system.db"));
-    addUser(sdb, "elena", PASSWORD);
-    const reader = new ScriptedProvider("fake", (req) => {
-      if (/find what it asks of the user/.test(req.system))
-        return {
-          items: [
-            {
-              quote: "revisad las actas de FUP 1",
-              actor: "recipient",
-              kind: "task",
-              title: "Revisar las actas de FUP 1",
-              due: "2026-10-29",
-            },
-          ],
-        };
-      return {
-        values: { f0: "Pendiente", f1: true },
-        note: null,
-      };
+  it("AU-224 AU-254 · over invented mails and scripted readers, it proposes each thing with its collection, title, day, hours and mail, from outside, and accepting each card writes those values with their labels", async () => {
+    const { proposed, written, made } = await readInvented();
+    const of = (kind: string, title: string, day: string, mail: string, hours = [null, null]) => ({
+      ...{ collection: "Agenda", kind, title, day, start: hours[0], end: hours[1], mail },
     });
-    const h = new AgentHost({
-      dataDir: d,
-      providers: { planner: reader, reader },
-    });
-    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
-    const store = h.store(1);
-    const type = (id: string, key: string, name: string, fields: FieldDef[]): TypeDef => ({
-      id,
-      key,
-      name,
-      fields: [
-        { id: `${id}_t`, key: "titulo", name: "Título", type: "text", label: own },
-        ...fields,
-      ],
-      titleField: `${id}_t`,
-      sensitivity: "personal",
-      schemaVersion: 1,
-      label: own,
-    });
-    store.applySchema(
-      { op: "create_type", type: type("t_proy", "proyectos", "Proyectos", []) },
-      { actor: "user" },
-    );
-    const fup = store.create(
-      "t_proy",
-      { t_proy_t: { value: "FUP 1", label: own } },
-      { actor: "user" },
-    );
-    // People the mail's sender is one of (task 51, phase B): records no model is shown (`noModel`), which no
-    // reader is offered: the code sets the relation, from the sender's name.
-    const imported = { ...own, noModel: true as const };
-    store.applySchema(
-      { op: "create_type", type: type("t_pers", "personas", "Personas", []) },
-      { actor: "user" },
-    );
-    const lucia = store.create(
-      "t_pers",
-      { t_pers_t: { value: "Lucía Ejemplo", label: imported } },
-      { actor: "user" },
-    );
-    store.create(
-      "t_pers",
-      { t_pers_t: { value: "Pedro Ejemplo", label: imported } },
-      { actor: "user" },
-    );
-    store.create("t_proy", { t_proy_t: { value: "TFG", label: own } }, { actor: "user" });
-    store.applySchema(
+    expect(proposed.map(({ outside: _, ...p }) => p)).toEqual([
+      of("event", "Cena con el equipo", "2026-10-28", "Cena y memoria", [
+        "21:00",
+        "22:00",
+      ] as never),
+      of("task", "Enviar el informe", "2026-10-23", "Entrega del informe"),
+      of("task", "Revisar la memoria", "2026-10-26", "Cena y memoria"),
+    ]);
+    for (const p of proposed) expect(p.outside).toContain("lucia.ejemplo@example.com");
+    expect(written.map((w) => w.values)).toEqual([
       {
-        op: "create_type",
-        type: type("t_docencia", "docencia", "Docencia", [
-          { id: "t_docencia_d", key: "date", name: "Fecha", type: "date", label: own },
-          {
-            id: "t_docencia_e",
-            key: "estado",
-            name: "Estado",
-            type: "select",
-            options: [
-              { id: "o_pend", name: "Pendiente", label: own },
-              { id: "o_hecha", name: "Hecha", label: own },
-            ],
-            label: own,
-          },
-          {
-            id: "t_docencia_p",
-            key: "proyecto",
-            name: "Proyecto",
-            type: "relation",
-            relation: { target: "t_proy", many: false },
-            label: own,
-          },
-          { id: "t_docencia_u", key: "urgente", name: "Urgente", type: "checkbox", label: own },
-          {
-            id: "t_docencia_pe",
-            key: "persona",
-            name: "Persona",
-            type: "relation",
-            relation: { target: "t_pers", many: false },
-            label: own,
-          },
-        ]),
+        t_agenda_t: "Cena con el equipo",
+        t_agenda_d: "2026-10-28",
+        t_agenda_h: "21:00",
+        t_agenda_f: "22:00",
       },
-      { actor: "user" },
-    );
-    const m = new Mails({
-      db: sdb,
-      key,
-      host: h,
-      now: () => NOW,
-      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
-    });
-    wireBoni({
-      reaches: (st) => h.accountOf(st) !== null,
-      agentOf: () => h.agent(1, true),
-      mail: () => m.hooksFor(1),
-      mailRow: (_st, id) => m.mailRow(1, id),
-    });
-    wireAutomationModels({
-      models: {
-        stepProvider: (_a, kind) =>
-          kind === "decision"
-            ? { refused: "no-model" }
-            : { provider: reader, model: reader.id, tag: null, key: "server" as const },
-        overBudget: () => false,
-        resolveModel: () => ({ refused: "no-model" }),
-        offered: () => false,
-      },
-      accountOf: () => 1,
-    });
-    box.uidValidity = 21;
-    box.mails = new Map([
-      [1, mail(31, "Actas", "Hola, antes del jueves revisad las actas de FUP 1.")],
+      { t_agenda_t: "Enviar el informe", t_agenda_d: "2026-10-23" },
+      { t_agenda_t: "Revisar la memoria", t_agenda_d: "2026-10-26" },
     ]);
-    await m.save(1, {
-      host: "imap.example.com",
-      user: "elena@example.com",
-      password: APP_PASSWORD,
-    });
-    await m.save(1, { collections: ["t_docencia"] });
-    h.mailFlowCurrent?.(1);
-    await m.check(1);
-    const [p] = store.journal.proposals("pending");
-    const rows = (p?.view as { rows: { arg: string; value: unknown }[] } | undefined)?.rows ?? [];
-    const v = (arg: string) => rows.find((r) => r.arg === arg)?.value;
-    expect(v("values.titulo")).toBe("Revisar las actas de FUP 1");
-    expect(v("values.estado")).toBe("o_pend");
-    expect(v("values.proyecto")).toBe(fup.entity.id);
-    expect(String(v("values.urgente"))).toBe("true");
-    // The sender, as the record of Personas with her name, set by code (task 51, phase B).
-    expect(v("values.persona")).toBe(lucia.entity.id);
-    // Shown by their names: the option, and the project's title.
-    const shown = (arg: string) => (rows.find((r) => r.arg === arg) as { detail?: string })?.detail;
-    expect([shown("values.estado"), shown("values.proyecto")]).toEqual(["Pendiente", "FUP 1"]);
-    expect(shown("values.persona")).toBe("Lucía Ejemplo");
-    // Accepted, it is a row with them.
-    expect((await h.agent(1).acceptProposal(p?.id as string, "personal")).error).toBeNull();
-    const made = store.list("t_docencia")[0]?.entity;
-    expect(made?.values).toMatchObject({
-      t_docencia_e: "o_pend",
-      t_docencia_p: fup.entity.id,
-      t_docencia_pe: lucia.entity.id,
-      t_docencia_u: true,
-    });
-    wireBoni(null);
-    wireAutomationModels(null);
-    h.close();
-    sdb.close();
-    rmSync(d, { recursive: true, force: true });
+    // Every value as outside and as personal, from who sent the mail.
+    const from = ["lucia.ejemplo@example.com"];
+    for (const w of written)
+      for (const k of Object.keys(w.values))
+        expect(w.labels[k]).toEqual({
+          integrity: "external",
+          sensitivity: "personal",
+          outside: from,
+        });
+    // What read it is said by the step's model (AU-255: the label follows the row).
+    expect(made).toEqual(["code:mail", "model:leer-correo:p-reader"]);
   });
 
-  it("AU-224 AU-254 · over the same invented mails and scripted readers, the automation proposes what the flow of before proposed (collection, title, day, hours, from outside) and accepting each card writes the same values with the same labels", async () => {
-    const before = await readOn(false);
-    const after = await readOn(true);
-    expect([before.state, after.state]).toEqual(["kept", "converted"]);
-    expect(before.proposed.map((p) => p.title)).toEqual([
-      "Cena con el equipo",
-      "Enviar el informe",
-      "Revisar la memoria",
-    ]);
-    // The mail each came from, not its id (the two stores give the mails different ids).
-    const bySubject = (r: typeof before) =>
-      r.proposed.map(({ outside: _o, ...p }) => ({ ...p, outside: _o.length > 0 }));
-    expect(bySubject(after)).toEqual(bySubject(before));
-    // The same values, as outside and as personal, from the same sender: no label is lost or gained.
-    expect(after.written).toEqual(before.written);
-    expect(
-      before.written.every((w) =>
-        Object.values(w.labels).every(
-          (l) => l.integrity === "external" && l.outside.includes("lucia.ejemplo@example.com"),
-        ),
-      ),
-    ).toBe(true);
-    // Where the design differs: what read it is said by the engine's own sources, the extension's code before and
-    // the step's model now (AU-255: the label follows the row).
-    expect(before.made).toEqual(["code:extension:correo", "code:mail"]);
-    expect(after.made).toEqual(["code:mail", "model:leer-correo:p-reader"]);
-  });
-
-  it("AU-249 AU-254 AU-251 · converted as the mail keeps it current: Ajustes names the automation, the conversation's guide comes from its published panels, a failed run withdraws no card of its thread, and «Volver al formato anterior» brings back the flow and the guide as they were", async () => {
+  it("AU-249 AU-254 AU-251 · made as the mail keeps it current: Ajustes names the automation, the conversation's guide comes from its published panels, and a failed run withdraws no card of its thread", async () => {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-converted-"));
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);
@@ -6323,32 +5277,13 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
       },
       { actor: "user" },
     );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
       now: () => NOW,
       tz: "Europe/Madrid",
       connect: () => new Socket().connect(imapPort, "127.0.0.1"),
-    });
-    // As main.ts wires them: Boni's pieces by the mail's own code, the readers by «Modelos» (no decision model).
-    wireBoni({
-      reaches: (st) => h.accountOf(st) !== null,
-      agentOf: () => h.agent(1, true),
-      mail: () => m.hooksFor(1),
-      mailRow: (_st, id) => m.mailRow(1, id),
-    });
-    wireAutomationModels({
-      models: {
-        stepProvider: (_a, kind) =>
-          kind === "decision"
-            ? { refused: "no-model" }
-            : { provider: reader, model: reader.id, tag: null, key: "server" as const },
-        overBudget: () => false,
-        resolveModel: () => ({ refused: "no-model" }),
-        offered: () => false,
-      },
-      accountOf: () => 1,
     });
     try {
       box.uidValidity = 71;
@@ -6361,13 +5296,8 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
       });
       m.saveGuide(1, { instructions: "Lo del equipo va a la agenda." });
       expect(m.view(1)?.automation).toBeNull();
-      // Opening «Flujos» keeps it current, and so converts it: «Lo que cambia» says the doubt, «Solo» was off.
-      h.mailFlowCurrent?.(1);
-      expect(store.journal.flowConversion(MAIL_FLOW)).toMatchObject({
-        state: "converted",
-        changes: ["doubtAsks"],
-      });
-      expect(store.journal.flowConversion(FETCH_FLOW)?.state).toBe("converted");
+      // Keeping it current makes it.
+      h.mailCurrent?.(1);
       expect(m.view(1)?.automation).toBe(MAIL_FLOW);
       // The conversation's guide is the published «Lectora»'s: what the mail's settings say after does not reach it.
       const panels = m.readingGuide(1);
@@ -6403,13 +5333,6 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
           .map((r) => r.state)
           .sort(),
       ).toEqual(["done", "failed"]);
-
-      // Sent back: the flow of before runs again, the guide is the mail's as it was kept, Ajustes shows it again.
-      expect(backToFlow(store, MAIL_FLOW, NOW + 1000)).toBe(true);
-      h.mailFlowCurrent?.(1);
-      expect(store.journal.flowConversion(MAIL_FLOW)?.state).toBe("reverted");
-      expect(m.view(1)?.automation).toBeNull();
-      expect(JSON.stringify(m.readingGuide(1))).toContain("Otra indicación que ya no cuenta.");
     } finally {
       wireBoni(null);
       wireAutomationModels(null);
@@ -6418,7 +5341,7 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
       rmSync(d, { recursive: true, force: true });
     }
   });
-  it("AU-251 · after conversion a run that proposed folds its thread: the earlier card gives way to the new one, the flow of before's card too, and the new row card says its «Antes» and what it overlaps in the calendar", async () => {
+  it("AU-251 · a run that proposed folds its thread: the earlier card gives way to the new one, and the new card says its «Antes» and what it overlaps in the calendar", async () => {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-fold-"));
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);
@@ -6501,7 +5424,7 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
       },
       { actor: "user" },
     );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -6529,37 +5452,14 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
         password: APP_PASSWORD,
         collections: ["t_agenda"],
       });
-      // The flow of before reads the first mail (Boni's pieces not wired yet): its card waits.
       let done = quiet();
       await m.check(1);
       done();
       const before = store.journal.proposals("pending");
-      expect(before.map((p) => p.tool)).toEqual(["entities.create"]);
+      expect(before).toHaveLength(1);
       const old = before[0]?.id as string;
-      // Wired as main.ts does, «Leer correo» converts with that card waiting (AU-226).
-      wireBoni({
-        reaches: (st) => h.accountOf(st) !== null,
-        agentOf: () => h.agent(1, true),
-        mail: () => m.hooksFor(1),
-        mailRow: (_st, id) => m.mailRow(1, id),
-      });
-      wireAutomationModels({
-        models: {
-          stepProvider: (_a, kind) =>
-            kind === "decision"
-              ? { refused: "no-model" }
-              : { provider: reader, model: reader.id, tag: null, key: "server" as const },
-          overBudget: () => false,
-          resolveModel: () => ({ refused: "no-model" }),
-          offered: () => false,
-        },
-        accountOf: () => 1,
-      });
-      h.mailFlowCurrent?.(1);
-      expect(store.journal.flowConversion(MAIL_FLOW)?.state).toBe("converted");
-      expect(store.journal.proposal(old)?.status).toBe("pending");
 
-      // A reply moves it to 18:00: the run proposes its row card, and the flow of before's card gives way to it.
+      // A reply moves it to 18:00: its card takes the place of the earlier one.
       box.mails.set(2, inThread(82, "Mejor el miércoles 28 a las 18:00."));
       done = quiet();
       await m.check(1);
@@ -6578,7 +5478,7 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
       expect(c2.before).toEqual({ day: "2026-10-28", start: "17:00", end: "18:00" });
       expect(c2.calendar?.overlaps.map((o) => o.title)).toEqual(["Clase de ejemplo"]);
 
-      // Another moves it to 19:00: the converted card gives way in its turn, the new one says it was at 18:00.
+      // Another moves it to 19:00: that card gives way in its turn, the new one says it was at 18:00.
       box.mails.set(3, inThread(83, "Al final el miércoles 28 a las 19:00."));
       done = quiet();
       await m.check(1);
@@ -6591,8 +5491,7 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
       expect([c3.start, c3.end]).toEqual(["19:00", "20:00"]);
       expect(c3.before).toEqual({ day: "2026-10-28", start: "18:00", end: "19:00" });
 
-      // He corrects its title and accepts it: «Revisar instrucciones» learns from the row card as from a card of
-      // before, his title under the collection's own field, the one proposed as what the reading got wrong.
+      // He corrects its title and accepts it: «Revisar instrucciones» learns from it: his title under the collection's own field, the one proposed as what the reading got wrong.
       const accepted = await h.agent(1, true).acceptProposal(third[0]?.id as string, "personal", {
         values: { titulo: "Reunión del equipo (19:00)" },
       });
@@ -6661,7 +5560,7 @@ describe("the mail's actions in the conversation (docs/sistema.md §4.1, F10)", 
         },
         { actor: "user" },
       );
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -6813,10 +5712,10 @@ describe("the mail's actions in the conversation (docs/sistema.md §4.1, F10)", 
   });
 });
 
-describe("«Leer correo» converted at start, on the server's «Modelos» (task 189)", () => {
+describe("«Leer correo» on the server's «Modelos» (task 189)", () => {
   /**
-   * An account as before 0.8.124: mail read by the flow of before, converted at start (AU-226), its models those of
-   * the server's «Modelos» (models.ts, a provider of the test in place of the real one). `fail`: the provider
+   * An account whose «Leer correo» reads with the models of the server's «Modelos» (models.ts, a provider of the test
+   * in place of the real one). `fail`: the provider
    * answers with an error, as a model or key it does not take would.
    */
   async function account(
@@ -6828,28 +5727,23 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       queue?: number;
       /** Two collections and no decision model: every thing found is a doubt, and is asked (AU-252). */
       doubts?: boolean;
-      /** A new account: Boni's code wired from its first look, as main.ts wires it before any account opens. */
-      fresh?: boolean;
       /**
        * The models on OpenRouter as the real server makes them (`OpenAIProvider`), over a stand-in for its API that
        * answers 401 to every key but `accepts` (its errors page: a key missing, invalid, disabled or revoked): the
        * server's key in its environment, and `own`, the account's own key in «Modelos», when it has one.
        */
       router?: { server: string; own?: string; accepts: string };
-      /** What happens on the engine of before, its flow already kept, just before the conversion (AU-226). */
+      /** What the account had before Boni first looked at its mail. */
       first?: (m: Mails, store: UserStore) => Promise<void>;
     } = {},
   ) {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-189-"));
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);
-    /** What each call was given to read, in order, on either engine. */
+    /** What each call was given to read, in order. */
     const given: string[] = [];
-    // What the flow of before reads with: the mail asks for nothing.
-    const fake = new ScriptedProvider("fake", (req) => {
-      given.push(JSON.stringify(req.input));
-      return { items: [] };
-    });
+    // «Modelos» gives every reading's model: this one is asked for nothing.
+    const fake = new ScriptedProvider("fake", () => ({ items: [] }));
     const h = new AgentHost({ dataDir: d, providers: { planner: fake, reader: fake } });
     const sent: string[] = [];
     /** Whose key each call to the stand-in went with: the test's names for them, never the key. */
@@ -6994,7 +5888,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       );
     /** The mail's clock, moved by `at` (a later day, AU-253). */
     let t = NOW;
-    const m = new Mails({
+    const m = mailsOf({
       db: sdb,
       key,
       host: h,
@@ -7015,19 +5909,10 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       instructions: "Lo que pida la jefa es una tarea.",
       rules: [{ from: "boletin@example.com", action: "skip" }],
     });
-    // Read by the flow of before (Boni's code not wired yet: kept as it was), then converted at start (main.ts):
-    // the automations' models and Boni's code wired, and the account's mail flows kept current.
-    if (!o.fresh) h.mailFlowCurrent?.(1);
     await o.first?.(m, store);
-    const before = store.journal.flowConversion(MAIL_FLOW)?.state ?? null;
+    // As main.ts wires the automations' models, over the ones `mailsOf` wired.
     wireAutomationModels({ models, accountOf: (st) => h.accountOf(st) });
-    wireBoni({
-      reaches: (st) => h.accountOf(st) !== null,
-      agentOf: () => h.agent(1, true),
-      mail: () => m.hooksFor(1),
-      mailRow: (_st, id) => m.mailRow(1, id),
-    });
-    h.mailFlowCurrent?.(1);
+    h.mailCurrent?.(1);
     const notices: string[] = [];
     vi.spyOn(h, "notify").mockImplementation((_a, text) => {
       notices.push(text);
@@ -7039,7 +5924,6 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       });
     let n = 70;
     return {
-      before,
       host: h,
       store,
       m,
@@ -7070,61 +5954,44 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
     };
   }
 
-  it("AU-226 · changing engines reads no mail twice and skips none: «Traer correo» and «Leer correo» change together with mail waiting its turn, what the flow of before read is not read again, what waited its turn is read once by the automation, and back to the format of before it is the same", async () => {
+  it("AU-226 · an account whose mail the flows of before read: «Traer correo» and «Leer correo» are made as automations with the switch each had, and the mail that waited its turn is read once", async () => {
     const arrive = (n: number) => {
       const subject = `Correo ${n}`;
       box.mails.set(n, mail(n, subject, `Lo del correo ${n}: envíame el informe el viernes.`));
     };
-    const state = (st: UserStore) =>
-      [FETCH_FLOW, MAIL_FLOW].map((id) => st.journal.flowConversion(id)?.state === "converted");
     const a = await account({
       first: async (m, st) => {
-        // One mail read by the flow of before; two more brought in while no collection was marked: they wait.
-        arrive(1);
-        await m.check(1);
+        for (const [id, enabled] of [
+          [FETCH_FLOW, true],
+          [MAIL_FLOW, true],
+          [REVIEW_FLOW, false],
+        ] as const)
+          flowBefore(st, {
+            ...{ id, name: id, enabled, by: "preset", created: NOW - DAY },
+            ...{ trigger: { manual: true, inputs: [] }, plan: { version: 1, steps: [] } },
+          });
+        // Two brought in while no collection was marked: they wait.
         await m.save(1, { collections: [] });
+        arrive(1);
         arrive(2);
-        arrive(3);
         await m.check(1);
         await m.save(1, { collections: ["t_agenda"] });
-        expect(state(st)).toEqual([false, false]);
         expect(m.state(1).pending).toHaveLength(2);
       },
     });
     try {
-      /** How many times a model was given each mail to read. */
-      const reads = () =>
-        [1, 2, 3, 4, 5].map((n) => a.given.filter((x) => x.includes(`Lo del correo ${n}:`)).length);
-      const brought = () => a.store.list(a.m.state(1).type as string).length;
-      // Both changed, in one go; the two mails still wait their turn.
-      expect(state(a.store)).toEqual([true, true]);
-      expect(reads()).toEqual([1, 0, 0, 0, 0]);
-      expect(a.pending()).toHaveLength(2);
+      for (const id of [FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW])
+        expect(a.store.journal.flowConversion(id)?.state, id).toBe("converted");
+      expect([MAIL_FLOW, REVIEW_FLOW].map((id) => boniEnabled(a.store, id))).toEqual([true, false]);
       const waited = [...a.pending()].sort();
+      arrive(3);
       for (let i = 0; i < 3; i++) await a.m.check(1);
-      expect(reads()).toEqual([1, 1, 1, 0, 0]);
-      expect(a.pending()).toEqual([]);
-      expect(brought()).toBe(3);
-      // The automation ran for the two that waited, once each, with a card of each (the scripted reader of the flow
-      // of before finds nothing to do in a mail).
-      expect(a.store.journal.proposals("pending")).toHaveLength(2);
       expect(
-        a.store.journal
-          .automationRuns(MAIL_FLOW, { filter: "all", limit: 20 })
-          .filter((r) => !r.before)
-          .map((r) => (JSON.parse(r.fields) as { id: string }).id)
-          .sort(),
-      ).toEqual(waited);
-      // One more on the automation, and then back to the format of before: nothing is read again there either.
-      arrive(4);
-      await a.m.check(1);
-      expect(reads()).toEqual([1, 1, 1, 1, 0]);
-      expect(backToFlow(a.store, MAIL_FLOW, NOW + 60_000)).toBe(true);
-      arrive(5);
-      for (let i = 0; i < 3; i++) await a.m.check(1);
-      expect(reads()).toEqual([1, 1, 1, 1, 1]);
+        [1, 2, 3].map((n) => a.given.filter((x) => x.includes(`Lo del correo ${n}:`)).length),
+      ).toEqual([1, 1, 1]);
       expect(a.pending()).toEqual([]);
-      expect(brought()).toBe(5);
+      expect(a.runs()).toHaveLength(3);
+      expect(waited.every((id) => a.runs().some((r) => r.fields?.includes(id)))).toBe(true);
       expect(a.store.journal.proposals("pending")).toHaveLength(3);
     } finally {
       a.done();
@@ -7134,9 +6001,6 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
   it("a new mail leaves a run and its card", async () => {
     const a = await account();
     try {
-      expect(a.before).not.toBe("converted");
-      expect(a.store.journal.flowConversion(MAIL_FLOW)?.state).toBe("converted");
-      expect(onNewEngine(a.store, MAIL_FLOW)).toBe(true);
       a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
       await a.m.check(1);
       expect(a.runs().map((r) => r.state)).toEqual(["done"]);
@@ -7150,12 +6014,10 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
   });
 
   it("AU-221 · a new account gets «Traer correo», «Leer correo» and «Revisar instrucciones» already as Boni's automations, drawn in this format, at its first look", async () => {
-    const a = await account({ fresh: true });
+    const a = await account();
     try {
-      // Nothing of before: no flow ran, and none was converted before Boni's code was wired.
-      expect(a.before).toBeNull();
       for (const id of [FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW]) {
-        expect(onNewEngine(a.store, id), id).toBe(true);
+        expect(boniOf(a.store, id) !== undefined, id).toBe(true);
         expect(a.store.journal.automation(id), id).toMatchObject({ by: "preset", enabled: true });
         expect(
           a.store.journal.automationVersions(id).map((v) => v.by),
@@ -7167,7 +6029,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       expect(types(MAIL_FLOW)).toContain("boni.mailReader");
       expect(types(REVIEW_FLOW)).toContain("boni.guideReviewer");
       // Looked at again, nothing new is written.
-      a.m.keepFlowCurrent(1);
+      a.m.keepCurrent(1);
       for (const id of [FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW])
         expect(a.store.journal.automationVersions(id), id).toHaveLength(1);
       // AU-220: a copy is his, and a trigger that exists only in Boni's is born «Disparado por el usuario» with its
@@ -7956,6 +6818,32 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
     }
   });
 
+  it("AU-221 AU-152 · with «Leer correo» impossible to make, the mail waits and he is told that it does not start; once made, it is read", async () => {
+    let broken = true;
+    const a = await clocked({
+      answers: () => ONE_TASK,
+      first: async (_m, store) => {
+        const make = store.journal.adoptFlow;
+        vi.spyOn(store.journal, "adoptFlow").mockImplementation((x) => {
+          if (broken && x.id === MAIL_FLOW) throw new Error("not drawn");
+          return make(x);
+        });
+      },
+    });
+    const failed = vi.spyOn(a.host.health, "failed");
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      expect(a.states()).toEqual([]);
+      expect(failed.mock.calls.map((c) => c[2])).toEqual(["not-started"]);
+      broken = false;
+      await a.checkAt(NOW + HOUR);
+      expect(a.states()).toEqual(["done"]);
+    } finally {
+      a.done();
+    }
+  });
+
   it("AU-253 AU-102 · a mail given up because no answer was of use is said once, also in the middle of a streak and whatever explains the failures (task 345)", async () => {
     let answer: unknown = { nada: true };
     const a = await clocked({ answers: () => answer });
@@ -8294,9 +7182,16 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
   // What task 253 found by using it: answers and mail that were lost, and questions asked twice.
   const OWN = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
   /** An account with a doubt in each mail, whose fields a model fills, and what each of its models is asked. */
-  async function asking(answers: (n: number) => unknown = () => ONE_TASK) {
+  async function asking(
+    answers: (n: number) => unknown = () => ONE_TASK,
+    first?: (m: Mails, store: UserStore) => Promise<void>,
+  ) {
     let n = 0;
-    const a = await clocked({ doubts: true, answers: () => answers(++n) });
+    const a = await clocked({
+      doubts: true,
+      answers: () => answers(++n),
+      ...(first ? { first } : {}),
+    });
     a.host.mails = a.m;
     a.store.applySchema(
       {
@@ -8409,6 +7304,39 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       await a.answer("Citas", second);
       expect(a.cards()).toContainEqual(["citas", "Enviar el informe", "2026-10-23"]);
       expect(a.sent).toHaveLength(calls);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-252 · two collections of one name are told apart in the question by their key, and the answer goes to the one he chose; one renamed since still takes it", async () => {
+    const a = await asking(undefined, async (_m, store) => {
+      store.applySchema(
+        { op: "rename_type", type: "t_citas", key: "citas", name: "Agenda", label: OWN },
+        { actor: "user" },
+      );
+    });
+    try {
+      const ask = publishedOf(a.store, MAIL_FLOW)?.automation.steps.find(
+        (x) => x.type === ASK_TYPE,
+      );
+      expect(ask?.params[ASK_PARAMS.options]).toEqual([
+        "Agenda (agenda)",
+        "Agenda (citas)",
+        "Ninguna",
+      ]);
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      await a.checkAt(NOW);
+      const [first, second] = a.questions();
+      await a.answer("Agenda (citas)", first);
+      expect(a.cards()).toEqual([["citas", "Enviar el informe", "2026-10-23"]]);
+      a.store.applySchema(
+        { op: "rename_type", type: "t_agenda", key: "agenda", name: "Pendientes", label: OWN },
+        { actor: "user" },
+      );
+      await a.answer("Agenda (agenda)", second);
+      expect(a.cards()).toContainEqual(["agenda", "Enviar el informe", "2026-10-23"]);
     } finally {
       a.done();
     }

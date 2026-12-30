@@ -31,9 +31,9 @@ import {
 } from "./audit.ts";
 import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts";
 import { type BodyPart, bodySender } from "./bodyPart.ts";
-import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
 import { formatLanguage } from "./format.ts";
 import { type DropRow, type NewRow, sentBefore } from "./made.ts";
+import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./mapLayout.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
 import { parseRecorded, parseSeries } from "./observations.ts";
 import { startOnce } from "./once.ts";
@@ -235,15 +235,7 @@ export interface ConversationSummary {
   /** A page's chat it is answered in (D-61): its flow; "" for an ordinary conversation. */
   flow: string;
 }
-/** The actions a page's chat may be given (the server's CHAT_ACTIONS, @boni/agent chat.ts). */
-export const CHAT_ACTIONS = [
-  "pages.figures",
-  "entities.query",
-  "entities.aggregate",
-  "pages.set_value",
-  "pages.add_block",
-] as const;
-/** A page's chat (D-61): its flow, its page, what it says and what it may do. */
+/** A page's chat (D-61, AU-137): the automation it is, its page and what it says. */
 export interface PageChat {
   flow: string;
   version: number;
@@ -251,12 +243,7 @@ export interface PageChat {
   page: string;
   welcome: string;
   buttons: { label: string; text: string }[];
-  instructions: string;
-  actions: string[];
-  defaults: { instructions: string; actions: string[] };
   enabled: boolean;
-  /** An automation now (AU-137): changed in «Automatizaciones», never in its block's panel. */
-  automation?: boolean;
 }
 /** A turn of a conversation as the server keeps it. */
 export interface TurnView extends TurnResult {
@@ -343,8 +330,6 @@ export interface Proposal {
   madeBy?: string | null;
   /** What the inbox shows of it, made by the server's code (apps/server/src/inboxCard.ts). */
   card: InboxCard | null;
-  /** A flow a model proposed (docs/flujos.md F5): drawn by the server, with what it changes. */
-  flow?: FlowProposalView;
   /** An automation a model proposed (AU-140): its name, its steps in words and «Lo que podrá hacer». */
   automation?: AutomationProposalView;
   /** What a run of an automation asked (AU-193): painted by the app's code from the server's `RunProposalView`. */
@@ -582,15 +567,6 @@ export function parseUsage(b: unknown): DataUsage {
   for (const [type, u] of Object.entries(b.types))
     if (isObj(u)) out.types[type] = { reads: whos(u.reads), writes: whos(u.writes) };
   return out;
-}
-/** A flow a model proposed, as the inbox draws it (apps/server/src/flows.ts `flowProposalView`). */
-export interface FlowProposalView {
-  name: string;
-  /** The flow it changes, or null: a new one. */
-  changes: { id: string; name: string; version: number } | null;
-  trigger: Record<string, unknown>;
-  inputs: { id: string; what: string }[];
-  nodes: (FlowStepNode & { change: "new" | "changed" | "same" | "removed" })[];
 }
 /** The inbox card (decided 2026-10-22): what it does, where it came from, its day and the days around it. */
 export interface InboxCard {
@@ -1047,7 +1023,7 @@ function parseReached(v: unknown): Reached[] {
 /** One step of a run as the owner's Registro shows it (`GET api/agent/runs/:id`). */
 export interface RunStep {
   id: string;
-  /** call, read, ask or reply; and a tool's title («Crear»), as the flow editor names its nodes. */
+  /** call, read, ask or reply; and a tool's title («Crear»). */
   op: string;
   title: string | null;
   what: string;
@@ -1085,7 +1061,7 @@ export interface RunDetail {
   started: number;
   finished: number | null;
   request: string | null;
-  /** The flow and version it ran (docs/flujos.md), when it is one; what the plan took from outside its steps. */
+  /** The flow of before and the version it ran (docs/flujos.md), when it is one of it; what the plan took from outside its steps. */
   flow: string | null;
   flowVersion: number | null;
   inputs: string[];
@@ -1118,10 +1094,8 @@ export interface RunDetail {
    * «Probar» told none, nor did an «Avisar» its tool refused). Never worked out here from the steps' decisions.
    */
   told: { step: string; n: number }[];
-  /** The node of the map it belongs to (`flow:…`, `boni:chat`, `boni:review`, `boni:inbox`); null: none. */
+  /** The node of the map it belongs to (`auto:…`, `boni:chat`, `boni:review`, `boni:inbox`); null: none. */
   owner: string | null;
-  /** Its flow as it ran, when that is not the flow's latest version: the map draws the run over these boxes. */
-  drawn?: { version: number | null; plan: FlowPlan; steps: FlowStepNode[] } | null;
   decisions: { area: string; p: number; outcome: string; result: string | null }[];
   models: {
     role: string;
@@ -1291,15 +1265,6 @@ export interface AreaAccuracy {
   judged: number;
   right: number;
   levels: { from: number; to: number; judged: number; right: number }[];
-  /** Whether it has a «Solo» switch; an area decided inside a proposal the owner decides has none. */
-  switchable: boolean;
-  auto: boolean;
-  /** Who turned the switch last, and when: the owner, or Boni backing off. */
-  autoBy: "owner" | "boni" | null;
-  autoAt: number | null;
-  earned: boolean;
-  /** What earns «Solo»: this many judged decisions, this share right (an older server does not say). */
-  earnsWith: { decisions: number; accuracy: number } | null;
 }
 export interface RunChange {
   action: "create" | "update" | "delete" | "restore";
@@ -1822,7 +1787,7 @@ export interface ModelParts {
 
 /** Boni's map (docs/sistema.md §4.4, F8; the server's `flowMap`): what brings, starts, reads and writes the data. */
 export interface MapNode extends MapNodeLike {
-  /** A collection's, a flow's, a page's or an assistant's own name; null for Boni's own (named by `code`). */
+  /** A collection's, an automation's, a page's or an assistant's own name; null for Boni's own (named by `code`). */
   name: string | null;
   code: string | null;
   icon: string;
@@ -1842,12 +1807,9 @@ export interface MapNode extends MapNodeLike {
   key: string | null;
   rows: number | null;
   parent: string | null;
-  trigger: Record<string, unknown> | null;
   on: boolean;
-  by: string | null;
-  boni: boolean;
-  plan: FlowPlan | null;
-  steps: FlowStepNode[];
+  /** An automation: one of Boni's own, whose name the app says in its language. */
+  boni?: boolean;
   pack: string | null;
   /** The devices: how many notices they were told in the period. */
   notices: number;
@@ -1870,7 +1832,6 @@ export interface MapView {
 const MAP_KINDS: readonly MapKind[] = [
   "connector",
   "collection",
-  "flow",
   "boni",
   "actor",
   "page",
@@ -1961,7 +1922,6 @@ export function parseMap(b: unknown): MapView | null {
     if (!kind) continue;
     const strs = (v: unknown, max: number) =>
       Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, max) : [];
-    const plan = isObj(n.plan) ? planOf(n.plan) : null;
     const graph = kind === "automation" ? graphIn(n.graph) : undefined;
     nodes.push({
       id: n.id,
@@ -1984,18 +1944,12 @@ export function parseMap(b: unknown): MapView | null {
       rows: typeof n.rows === "number" ? n.rows : null,
       parent: typeof n.parent === "string" && MAP_ID.test(n.parent) ? n.parent : null,
       page: typeof n.page === "string" && MAP_ID.test(n.page) ? n.page : null,
-      trigger: isObj(n.trigger) ? n.trigger : null,
       on: n.on !== false,
-      by: strOf(n.by, 20),
-      boni: n.boni === true,
-      plan,
-      steps: Array.isArray(n.steps)
-        ? n.steps.map(parseFlowNode).filter((x): x is FlowStepNode => x !== null)
-        : [],
       pack: strOf(n.pack, 40),
       notices: numOf(n.notices),
       ...(kind === "automation"
         ? {
+            boni: n.boni === true,
             version: typeof n.version === "number" ? n.version : null,
             // What starts it, as its published version says: each trigger step's type (AU-47).
             starts: (Array.isArray(n.trigger) ? n.trigger : [])
@@ -2048,23 +2002,6 @@ export function parseMap(b: unknown): MapView | null {
   return { days: numOf(b.days, 7), nodes, edges, packs };
 }
 
-/** A flow (docs/flujos.md): a plan with a trigger kept as data, as the list shows it. */
-export interface FlowSummary {
-  id: string;
-  name: string;
-  version: number;
-  trigger: Record<string, unknown>;
-  by: string;
-  enabled: boolean;
-  /**
-   * Off because the conversion cannot make it an automation (AU-150), whatever its switch says: why, by what of the
-   * plan and its reason's key. Null when it is not.
-   */
-  off: OffReason[] | null;
-  steps: number;
-  runs: number;
-  last: number | null;
-}
 /** Why a flow could not be converted: what of its plan (`tool:entities.update`) and the reason's key (AU-225). */
 export interface OffReason {
   what: string;
@@ -2080,417 +2017,8 @@ export function offOf(v: unknown): OffReason[] | null {
     .slice(0, 20)
     .map((x) => ({ what: x.what.slice(0, 120), reason: x.reason.slice(0, 40) }));
 }
-export interface FlowStepNode {
-  id: string;
-  op: string;
-  what: string;
-  title: string | null;
-  detail: string | null;
-  when: boolean;
-  each: boolean;
-  args: string[];
-  deps: string[];
-  ran: Record<string, number>;
-  /** «Crear en la elegida»: the collections it chooses among, by name. */
-  into?: string[];
-  /** Its model calls of the period and their cost (US dollars), when it asks a model. */
-  calls?: number;
-  cost?: number;
-}
-export interface FlowDetailView extends FlowSummary {
-  inputs: { id: string; what: string }[];
-  nodes: FlowStepNode[];
-  days: number;
-  versions: { version: number; by: string; created: number }[];
-  /** The plan itself: what the editor changes (its canvas lays itself out). */
-  plan: FlowPlan;
-  /** Boni's own version of it, when it has one («Volver al de Boni»). */
-  preset: number | null;
-  /** The key of the collection the mail's connector brings records to (a trigger on it «viene del conector Correo»),
-   * or null; servers before 0.8.114 say none. */
-  mailKey?: string | null;
-  /** What the editor changed and has not saved as a version (task 80), or null; servers before it say none. */
-  draft: FlowDraftView | null;
-  /** Whether its name may change (Boni's own keep theirs); servers before task 80 say nothing: as the list did. */
-  renamable: boolean;
-}
-/** A flow's draft (docs/flujos.md §6, decision 6): the version it started from, its trigger and plan. */
-export interface FlowDraftView {
-  base: number;
-  trigger: Record<string, unknown>;
-  plan: FlowPlan;
-  updated: number;
-}
-export function parseFlowDraft(v: unknown): FlowDraftView | null {
-  if (!isObj(v) || typeof v.base !== "number" || !isObj(v.trigger)) return null;
-  return { base: v.base, trigger: v.trigger, plan: planOf(v.plan), updated: numOf(v.updated) };
-}
-/** A flow's plan as the editor holds it (docs/flujos.md: the plan language, `packages/agent` plan.ts). */
-export interface FlowPlan {
-  version: 1;
-  steps: FlowStep[];
-}
-export type FlowStep = { id: string; op: string } & Record<string, unknown>;
-/** The editor's catalog of nodes (the server's `flowCatalog`): tools, readers, the rest of the plan language. */
-export interface FlowCatalog {
-  tools: {
-    name: string;
-    title: string;
-    effect: string;
-    args: { name: string; role: string; required: boolean }[];
-    /** A piece of Boni that works on the record that started the flow (docs/sistema.md §4.2). */
-    record?: boolean;
-    /** A piece that changes the inbox. */
-    changes?: boolean;
-    /** Its definition's icon (a lucide-react icon's name, docs/sistema.md §4.1): «Añadir paso» shows it. */
-    icon?: string;
-  }[];
-  readers: Record<string, { params: string[]; required: string[]; out: string[] }>;
-  asks: string[];
-  replies: Record<string, string[]>;
-  fns: Record<string, [number, number]>;
-  limits: { steps: number; each: number; nesting: number };
-  /** The active extensions' functions a «Función» step may name, with their code and their tests' names (task 93);
-   * servers before 0.8.114 send none. */
-  functions: { id: string; name: string; code: string; tests: string[] }[];
-  collections: {
-    /** Its id (a guide's rule names a collection by it); servers before 0.8.114 send none. */
-    id?: string;
-    key: string;
-    name: string;
-    parent: string | null;
-    fields: { key: string; name: string; type: string; roles: string[]; relation: string | null }[];
-  }[];
-  modules: string[];
-}
-/** «Probar» (docs/flujos.md F3): what each step did in a dry run, and what it would have done. */
-export type TestOut =
-  | { t: "list"; n: number }
-  | { t: "text"; text: string }
-  | { t: "number"; value: number }
-  | { t: "record"; text: string | null; n: number | null }
-  | { t: "none" };
-/** What one of Boni's pieces found in a test (the server's `PieceSaid`), for its line on the canvas. */
-export type PieceSaid =
-  | { piece: "mail.rule"; to: string | null }
-  | { piece: "mail.known"; n: number }
-  | {
-      piece: "mail.invitation";
-      title: string | null;
-      day: string | null;
-      start: string | null;
-      held: boolean;
-    }
-  | { piece: "mail.relations"; found: { field: string; title: string }[] }
-  | { piece: "inbox.fold"; n: number }
-  | { piece: "inbox.accept_alone"; n: number }
-  | { piece: "mail.save"; n: number }
-  | { piece: "guide.decisions"; n: number; found: number }
-  | {
-      piece: "guide.measure";
-      rules: number;
-      examples: number;
-      /** In «Probar»: how much mail it would read again; the measure itself otherwise. */
-      would: number | null;
-      before: number | null;
-      after: number | null;
-      total: number | null;
-    }
-  | { piece: "guide.suggest"; n: number };
-function parsePiece(v: unknown): PieceSaid | undefined {
-  if (!isObj(v)) return undefined;
-  switch (v.piece) {
-    case "mail.rule":
-      return { piece: v.piece, to: strOf(v.to, 120) };
-    case "mail.known":
-    case "inbox.fold":
-    case "inbox.accept_alone":
-    case "mail.save":
-    case "guide.suggest":
-      return { piece: v.piece, n: numOf(v.n) };
-    case "guide.decisions":
-      return { piece: v.piece, n: numOf(v.n), found: numOf(v.found) };
-    case "guide.measure": {
-      const maybe = (x: unknown) => (typeof x === "number" ? x : null);
-      return {
-        piece: v.piece,
-        rules: numOf(v.rules),
-        examples: numOf(v.examples),
-        would: maybe(v.would),
-        before: maybe(v.before),
-        after: maybe(v.after),
-        total: maybe(v.total),
-      };
-    }
-    case "mail.invitation":
-      return {
-        piece: v.piece,
-        title: strOf(v.title, 200),
-        day: strOf(v.day, 20),
-        start: strOf(v.start, 10),
-        held: v.held === true,
-      };
-    case "mail.relations":
-      return {
-        piece: v.piece,
-        found: (Array.isArray(v.found) ? v.found : [])
-          .filter(isObj)
-          .slice(0, 6)
-          .map((f) => ({ field: strOf(f.field, 80) ?? "", title: strOf(f.title, 160) ?? "" })),
-      };
-    default:
-      return undefined;
-  }
-}
-export interface TestStepView {
-  decision: string | null;
-  rule: string | null;
-  error: string | null;
-  out: TestOut;
-  /** One of Boni's pieces: what it found. */
-  piece?: PieceSaid;
-  would: {
-    decision: string;
-    rule: string | null;
-    tool: string | null;
-    title: string | null;
-    type: string | null;
-    text: string | null;
-  }[];
-}
-export interface FlowTestView {
-  run: string;
-  status: string;
-  error: string | null;
-  sample: { mail: string; subject: string } | null;
-  steps: Record<string, TestStepView>;
-}
-function parseOut(v: unknown): TestOut {
-  if (!isObj(v)) return { t: "none" };
-  if (v.t === "list") return { t: "list", n: numOf(v.n) };
-  if (v.t === "number") return { t: "number", value: numOf(v.value) };
-  if (v.t === "text") return { t: "text", text: strOf(v.text, 200) ?? "" };
-  if (v.t === "record")
-    return { t: "record", text: strOf(v.text, 200), n: typeof v.n === "number" ? v.n : null };
-  return { t: "none" };
-}
-export function parseFlowTest(b: unknown): FlowTestView | null {
-  if (!isObj(b) || typeof b.run !== "string" || !isObj(b.steps)) return null;
-  const steps: Record<string, TestStepView> = {};
-  for (const [k, v] of Object.entries(b.steps)) {
-    if (!isObj(v) || !ID_RE.test(k)) continue;
-    steps[k] = {
-      decision: strOf(v.decision, 20),
-      rule: strOf(v.rule, 20),
-      error: strOf(v.error, 80),
-      out: parseOut(v.out),
-      ...(parsePiece(v.piece) ? { piece: parsePiece(v.piece) as PieceSaid } : {}),
-      would: (Array.isArray(v.would) ? v.would : []).filter(isObj).map((w) => ({
-        decision: strOf(w.decision, 20) ?? "",
-        rule: strOf(w.rule, 20),
-        tool: strOf(w.tool, 60),
-        title: strOf(w.title, 80),
-        type: strOf(w.type, 120),
-        text: strOf(w.text, 200),
-      })),
-    };
-  }
-  return {
-    run: b.run,
-    status: strOf(b.status, 40) ?? "",
-    error: strOf(b.error, 80),
-    sample:
-      isObj(b.sample) && typeof b.sample.mail === "string"
-        ? { mail: b.sample.mail, subject: strOf(b.sample.subject, 200) ?? "" }
-        : null,
-    steps,
-  };
-}
-/** The checklist and the values each step may take (the server's `checkFlow`). */
-export interface FlowProblem {
-  step: string | null;
-  at: string | null;
-  code: string;
-}
-export interface FlowCheck {
-  problems: FlowProblem[];
-  refs: Record<string, { ref: string; t: string }[]>;
-  /** What each step gives (its panel's «Sale»; task 70): itself and its fields. */
-  outs: Record<string, { ref: string; t: string }[]>;
-}
 const strOf = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
-export function parseFlowCatalog(b: unknown): FlowCatalog | null {
-  if (!isObj(b) || !Array.isArray(b.tools) || !isObj(b.readers)) return null;
-  const strs = (v: unknown) =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  return {
-    tools: b.tools.filter(isObj).flatMap((t) =>
-      typeof t.name === "string"
-        ? [
-            {
-              name: t.name,
-              title: strOf(t.title, 80) ?? t.name,
-              effect: strOf(t.effect, 40) ?? "",
-              args: (Array.isArray(t.args) ? t.args : []).filter(isObj).map((a) => ({
-                name: strOf(a.name, 40) ?? "",
-                role: strOf(a.role, 40) ?? "",
-                required: a.required === true,
-              })),
-              ...(t.record === true ? { record: true } : {}),
-              ...(t.changes === true ? { changes: true } : {}),
-              ...(iconOf(t.icon) ? { icon: iconOf(t.icon) as string } : {}),
-            },
-          ]
-        : [],
-    ),
-    readers: Object.fromEntries(
-      Object.entries(b.readers)
-        .filter(([, r]) => isObj(r))
-        .map(([k, r]) => {
-          const x = r as Record<string, unknown>;
-          return [k, { params: strs(x.params), required: strs(x.required), out: strs(x.out) }];
-        }),
-    ),
-    asks: strs(b.asks),
-    replies: isObj(b.replies)
-      ? Object.fromEntries(Object.entries(b.replies).map(([k, v]) => [k, strs(v)]))
-      : {},
-    fns: isObj(b.fns)
-      ? Object.fromEntries(
-          Object.entries(b.fns).flatMap(([k, v]) =>
-            Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number"
-              ? [[k, [v[0], v[1]] as [number, number]]]
-              : [],
-          ),
-        )
-      : {},
-    limits: isObj(b.limits)
-      ? {
-          steps: numOf(b.limits.steps, 40),
-          each: numOf(b.limits.each, 50),
-          nesting: numOf(b.limits.nesting, 3),
-        }
-      : { steps: 40, each: 50, nesting: 3 },
-    functions: (Array.isArray(b.functions) ? b.functions : []).filter(isObj).flatMap((f) =>
-      typeof f.id === "string"
-        ? [
-            {
-              id: f.id.slice(0, 120),
-              name: strOf(f.name, 160) ?? f.id,
-              code: strOf(f.code, 200_000) ?? "",
-              tests: (Array.isArray(f.tests) ? f.tests : [])
-                .slice(0, 100)
-                .flatMap((x) => (typeof x === "string" ? [x.slice(0, 200)] : [])),
-            },
-          ]
-        : [],
-    ),
-    collections: (Array.isArray(b.collections) ? b.collections : []).filter(isObj).flatMap((c) =>
-      typeof c.key === "string"
-        ? [
-            {
-              ...(typeof c.id === "string" ? { id: c.id.slice(0, 80) } : {}),
-              key: c.key,
-              name: strOf(c.name, 120) ?? c.key,
-              parent: strOf(c.parent, 80),
-              fields: (Array.isArray(c.fields) ? c.fields : []).filter(isObj).map((f) => ({
-                key: strOf(f.key, 80) ?? "",
-                name: strOf(f.name, 120) ?? "",
-                type: strOf(f.type, 40) ?? "text",
-                roles: strs(f.roles),
-                relation: strOf(f.relation, 80),
-              })),
-            },
-          ]
-        : [],
-    ),
-    modules: strs(b.modules),
-  };
-}
-export function parseFlowCheck(b: unknown): FlowCheck {
-  if (!isObj(b)) return { problems: [], refs: {}, outs: {} };
-  const problems = (Array.isArray(b.problems) ? b.problems : []).filter(isObj).map((p) => ({
-    step: strOf(p.step, 80),
-    at: strOf(p.at, 120),
-    code: strOf(p.code, 60) ?? "bad-plan",
-  }));
-  const byStep = (x: unknown): FlowCheck["refs"] => {
-    const out: FlowCheck["refs"] = {};
-    if (isObj(x))
-      for (const [k, v] of Object.entries(x))
-        if (Array.isArray(v))
-          out[k] = v
-            .filter(isObj)
-            .flatMap((r) =>
-              typeof r.ref === "string" ? [{ ref: r.ref, t: strOf(r.t, 20) ?? "value" }] : [],
-            );
-    return out;
-  };
-  // A server before task 70 says nothing of what each step gives.
-  return { problems, refs: byStep(b.refs), outs: byStep(b.outs) };
-}
-const planOf = (v: unknown): FlowPlan =>
-  isObj(v) && Array.isArray(v.steps)
-    ? {
-        version: 1,
-        steps: v.steps.filter(
-          (s): s is FlowStep => isObj(s) && typeof s.id === "string" && typeof s.op === "string",
-        ),
-      }
-    : { version: 1, steps: [] };
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
-function parseFlowSummary(v: unknown): FlowSummary | null {
-  if (!isObj(v) || typeof v.id !== "string" || !ID_RE.test(v.id) || typeof v.name !== "string")
-    return null;
-  return {
-    id: v.id,
-    name: v.name.slice(0, 120),
-    version: numOf(v.version, 1),
-    trigger: isObj(v.trigger) ? v.trigger : {},
-    by: typeof v.by === "string" ? v.by.slice(0, 40) : "",
-    enabled: v.enabled !== false,
-    off: offOf(v.off),
-    steps: numOf(v.steps),
-    runs: numOf(v.runs),
-    last: typeof v.last === "number" ? v.last : null,
-  };
-}
-export function parseFlows(b: unknown): FlowSummary[] {
-  if (!isObj(b) || !Array.isArray(b.flows)) return [];
-  return b.flows.map(parseFlowSummary).filter((f): f is FlowSummary => f !== null);
-}
-const strsOf = (v: unknown, max: number) =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, max) : [];
-/** A step as the server draws it (`nodesOf`); null when it is not one. */
-function parseFlowNode(n: unknown): FlowStepNode | null {
-  if (!isObj(n) || typeof n.id !== "string" || !ID_RE.test(n.id)) return null;
-  const ran: Record<string, number> = {};
-  if (isObj(n.ran))
-    for (const [k, x] of Object.entries(n.ran)) if (/^[a-z]+$/.test(k)) ran[k] = numOf(x);
-  return {
-    id: n.id,
-    op: typeof n.op === "string" ? n.op : "",
-    what: typeof n.what === "string" ? n.what.slice(0, 80) : "",
-    title: typeof n.title === "string" ? n.title.slice(0, 80) : null,
-    detail: typeof n.detail === "string" ? n.detail.slice(0, 120) : null,
-    when: n.when === true,
-    each: n.each === true,
-    args: strsOf(n.args, 40).map((a) => a.slice(0, 300)),
-    deps: strsOf(n.deps, 40),
-    ran,
-    ...(Array.isArray(n.into) ? { into: strsOf(n.into, 20).map((x) => x.slice(0, 80)) } : {}),
-    ...(typeof n.calls === "number" ? { calls: numOf(n.calls), cost: numOf(n.cost) } : {}),
-  };
-}
-const parseInputs = (v: unknown) =>
-  Array.isArray(v)
-    ? v
-        .filter((i): i is { id: string; what: string } => isObj(i) && typeof i.id === "string")
-        .map((i) => ({
-          id: i.id.slice(0, 40),
-          what: typeof i.what === "string" ? i.what : "value",
-        }))
-    : [];
 /**
  * An automation a model proposed (apps/server/src/automations/assistant.ts `AutomationProposalView`, AU-140): every
  * word in it a model wrote, painted as plain text.
@@ -2537,63 +2065,6 @@ export function parseAutomationProposal(v: unknown): AutomationProposalView | un
     stale: v.stale === true,
   };
 }
-const CHANGES = ["new", "changed", "same", "removed"] as const;
-export function parseFlowProposal(v: unknown): FlowProposalView | undefined {
-  if (!isObj(v) || typeof v.name !== "string" || !Array.isArray(v.nodes)) return undefined;
-  const c = isObj(v.changes) ? v.changes : null;
-  return {
-    name: v.name.slice(0, 120),
-    changes:
-      c && typeof c.id === "string" && typeof c.name === "string"
-        ? { id: c.id, name: c.name.slice(0, 120), version: numOf(c.version, 1) }
-        : null,
-    trigger: isObj(v.trigger) ? v.trigger : {},
-    inputs: parseInputs(v.inputs),
-    nodes: v.nodes.flatMap((n) => {
-      const node = parseFlowNode(n);
-      const change = isObj(n) ? (n.change as string) : "same";
-      return node
-        ? [
-            {
-              ...node,
-              change: (CHANGES as readonly string[]).includes(change)
-                ? (change as (typeof CHANGES)[number])
-                : "same",
-            },
-          ]
-        : [];
-    }),
-  };
-}
-export function parseFlowDetail(b: unknown): FlowDetailView | null {
-  const s = parseFlowSummary(b);
-  if (!s || !isObj(b) || !Array.isArray(b.nodes)) return null;
-  const nodes = b.nodes.map(parseFlowNode).filter((n): n is FlowStepNode => n !== null);
-  const inputs = parseInputs(b.inputs);
-  const versions = Array.isArray(b.versions)
-    ? b.versions.filter(isObj).map((v) => ({
-        version: numOf(v.version),
-        by: typeof v.by === "string" ? v.by : "",
-        created: numOf(v.created),
-      }))
-    : [];
-  return {
-    ...s,
-    inputs,
-    nodes,
-    days: numOf(b.days, 7),
-    versions,
-    plan: planOf(b.plan),
-    preset: typeof b.preset === "number" ? b.preset : null,
-    mailKey: strOf(b.mailKey, 80),
-    draft: parseFlowDraft(b.draft),
-    renamable:
-      typeof b.renamable === "boolean"
-        ? b.renamable
-        : typeof b.preset !== "number" && s.by !== "preset",
-  };
-}
-
 export function parseModels(b: unknown): ModelsView | null {
   if (!isObj(b)) return null;
   const roles = (Array.isArray(b.roles) ? b.roles : []).filter(isObj).flatMap((r) => {
@@ -2939,7 +2410,6 @@ function parseAreas(b: unknown): AreaAccuracy[] {
       judged: count(l.judged),
       right: count(l.right),
     }));
-    const e = isObj(a.earnsWith) ? a.earnsWith : null;
     return [
       {
         area,
@@ -2951,13 +2421,6 @@ function parseAreas(b: unknown): AreaAccuracy[] {
         judged: count(a.judged),
         right: count(a.right),
         levels,
-        switchable: a.switchable === true,
-        auto: a.auto === true,
-        // By shape: a value written before task 193 named the owner; anything but «boni» is the owner.
-        autoBy: a.autoBy === "boni" ? "boni" : a.autoBy ? "owner" : null,
-        autoAt: typeof a.autoAt === "number" ? a.autoAt : null,
-        earned: a.earned === true,
-        earnsWith: e ? { decisions: count(e.decisions), accuracy: Number(e.accuracy) || 0 } : null,
       },
     ];
   });
@@ -3185,17 +2648,12 @@ function parseConversation(v: unknown): ConversationSummary | null {
     flow: typeof v.flow === "string" ? v.flow.slice(0, 80) : "",
   };
 }
-const texts = (v: unknown, max: number, n: number): string[] =>
-  (Array.isArray(v) ? v : [])
-    .slice(0, n)
-    .flatMap((x) => (typeof x === "string" ? [x.slice(0, max)] : []));
 /** A page's chat as the server sends it, or null. */
 function parsePageChat(v: unknown): PageChat | null {
   if (!isObj(v)) return null;
   const flow = str(v.flow, 80);
   const page = str(v.page, 80);
   if (!flow || !page || typeof v.version !== "number") return null;
-  const d = isObj(v.defaults) ? v.defaults : {};
   return {
     flow,
     version: v.version,
@@ -3209,14 +2667,7 @@ function parsePageChat(v: unknown): PageChat | null {
           ? [{ label: b.label.slice(0, 40), text: b.text.slice(0, 300) }]
           : [],
       ),
-    instructions: typeof v.instructions === "string" ? v.instructions.slice(0, 2000) : "",
-    actions: texts(v.actions, 40, 10),
-    defaults: {
-      instructions: typeof d.instructions === "string" ? d.instructions.slice(0, 2000) : "",
-      actions: texts(d.actions, 40, 10),
-    },
     enabled: v.enabled !== false,
-    ...(v.automation === true ? { automation: true } : {}),
   };
 }
 
@@ -3686,7 +3137,7 @@ export interface MailView {
   on: boolean;
   /**
    * «Leer correo» as an automation (AU-249): its id, and then what it reads, where it creates and its guide are
-   * changed in its steps, not here. Null (or absent, from an older server) while it runs on the engine of before.
+   * changed in its steps, not here. Null (or absent, from an older server) while there is none yet.
    */
   automation?: string | null;
   /** `type`: the "Correos" collection's id (null before the first check). */
@@ -4790,19 +4241,6 @@ export class AgentApi {
     const b = await this.call("GET", `chats/${encodeURIComponent(flow)}`);
     return isObj(b) ? parsePageChat(b.chat) : null;
   }
-  async savePageChat(
-    flow: string,
-    edit: {
-      base: number;
-      welcome?: string;
-      buttons?: { label: string; text: string }[];
-      instructions?: string;
-      actions?: string[];
-    },
-  ): Promise<PageChat | null> {
-    const b = await this.call("PUT", `chats/${encodeURIComponent(flow)}`, edit);
-    return isObj(b) ? parsePageChat(b.chat) : null;
-  }
   /** To the trash. How many questions of an automation that waits in it went to the Bandeja (AU-222). */
   deleteConversation = async (id: string): Promise<number> => {
     const b = await this.call("DELETE", `conversations/${encodeURIComponent(id)}`);
@@ -4859,9 +4297,6 @@ export class AgentApi {
           run: str(p.run, 80),
           madeBy: str(p.madeBy, 80),
           card: parseCard(p.card),
-          ...(p.tool === "flows.save" && parseFlowProposal(p.flow)
-            ? { flow: parseFlowProposal(p.flow) }
-            : {}),
           ...(parseAutomationProposal(p.automation)
             ? { automation: parseAutomationProposal(p.automation) }
             : {}),
@@ -4995,48 +4430,12 @@ export class AgentApi {
   /** Boni's map with its numbers of the last `days` (docs/sistema.md §4.4, F8). */
   map = async (days: number) =>
     parseMap(await this.call("GET", `map?days=${Math.max(1, Math.round(days))}`));
-  /** The account's flows (docs/flujos.md), and one of them drawn with the last `days`' numbers. */
-  flows = async () => parseFlows(await this.call("GET", "flows"));
-  /** The flow editor (docs/flujos.md, F2): its catalog, its checklist, and the user's changes. */
-  flowCatalog = async () => parseFlowCatalog(await this.call("GET", "flows/catalog"));
-  checkFlow = async (trigger: unknown, plan: FlowPlan) =>
-    parseFlowCheck(await this.call("POST", "flows/check", { trigger, plan }));
-  createFlow = async (name: string, from?: string) =>
-    parseFlowDetail(await this.call("POST", "flows", { name, ...(from ? { from } : {}) }));
-  saveFlow = async (
-    id: string,
-    body: {
-      base: number;
-      name?: string;
-      trigger: unknown;
-      plan: FlowPlan;
-    },
-  ) => parseFlowDetail(await this.call("PUT", `flows/${encodeURIComponent(id)}`, body));
-  /** Keeps the editor's changes as the flow's draft (task 80): the draft as the server keeps it (null: none). */
-  keepFlowDraft = async (id: string, body: { base: number; trigger: unknown; plan: FlowPlan }) => {
-    const r = await this.call("PUT", `flows/${encodeURIComponent(id)}/draft`, body);
-    return parseFlowDraft(isObj(r) ? r.draft : null);
-  };
   /**
    * A call to «Automatizaciones» (docs/automatizaciones.md §7): `path` under `automations/`, empty for the
    * collection itself. automations/client.ts reads the answers.
    */
   automations = (method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown) =>
     this.call(method, path ? `automations/${path}` : "automations", body);
-  /** «Descartar»: the draft dropped; the flow as it was saved. */
-  discardFlowDraft = async (id: string) =>
-    parseFlowDetail(await this.call("DELETE", `flows/${encodeURIComponent(id)}/draft`));
-  setFlowEnabled = async (id: string, enabled: boolean) =>
-    parseFlowDetail(await this.call("PUT", `flows/${encodeURIComponent(id)}/enabled`, { enabled }));
-  revertFlow = async (id: string, to: { version: number } | { preset: true }) =>
-    parseFlowDetail(await this.call("POST", `flows/${encodeURIComponent(id)}/revert`, to));
-  deleteFlow = async (id: string) =>
-    void (await this.call("DELETE", `flows/${encodeURIComponent(id)}`));
-  /** «Probar»: the draft dry, with a sample (the latest mail, or the form's values). */
-  testFlow = async (
-    id: string,
-    body: { plan: FlowPlan; trigger: unknown; mail?: string; inputs?: Record<string, string> },
-  ) => parseFlowTest(await this.call("POST", `flows/${encodeURIComponent(id)}/test`, body));
   /** A page's button (D-60): the server runs what the saved page's button names, with what it passes. */
   press = async (page: string, block: string, as?: string, conversation?: string, live?: string) =>
     parseTurn(
@@ -5128,27 +4527,6 @@ export class AgentApi {
       undefined,
       "api/pages",
     ));
-  /** A flow by hand, as a turn of the conversation (its replies, questions and confirmations there). */
-  runFlow = async (
-    id: string,
-    inputs: Record<string, string>,
-    conversation?: string,
-    live?: string,
-  ) =>
-    parseTurn(
-      await this.call("POST", `flows/${encodeURIComponent(id)}/run`, {
-        inputs,
-        ...(conversation ? { conversation } : {}),
-        ...(live ? { live } : {}),
-      }),
-    );
-  flowDetail = async (id: string, days: number) =>
-    parseFlowDetail(
-      await this.call(
-        "GET",
-        `flows/${encodeURIComponent(id)}?days=${Math.max(1, Math.round(days))}`,
-      ),
-    );
   catalogue = async () => parseCatalogue(await this.call("GET", "models/catalogue"));
   /** «Modelos» without uses (§5.16): the list, asked once when the page opens, and each of its changes. */
   modelsList = async () => parseModelsList(await this.call("GET", "models/list"));
@@ -5206,15 +4584,9 @@ export class AgentApi {
     parseModels(await this.call("PUT", "models/budget", b));
   dismissRequest = async (id: string) =>
     void (await this.call("POST", `requests/${encodeURIComponent(id)}/dismiss`));
-  /** Boni's decisions counted per area, with each area's «Solo» (an older server: none). */
+  /** Boni's decisions counted per area (an older server: none). */
   async decisions(): Promise<DecisionsView> {
     return parseDecisions(await this.call("GET", "decisions"));
-  }
-  /** The owner turns an area's «Solo» (docs/fiabilidad.md §3.4): the areas as they are after it. */
-  async setDecisionAuto(area: string, auto: boolean): Promise<DecisionsView> {
-    return parseDecisions(
-      await this.call("PUT", `decisions/${encodeURIComponent(area)}`, { auto }),
-    );
   }
   /** The owner turns «Aprender» (docs/preferencias.md §5): off, no learner suggests anything on its own. */
   async setLearning(on: boolean): Promise<DecisionsView> {
@@ -6262,14 +5634,6 @@ export class AgentApi {
         (x) => x.step && x.n > 0,
       ),
       owner: typeof b.owner === "string" && MAP_ID.test(b.owner) ? b.owner : null,
-      drawn:
-        isObj(b.drawn) && isObj(b.drawn.plan) && Array.isArray(b.drawn.steps)
-          ? {
-              version: typeof b.drawn.version === "number" ? b.drawn.version : null,
-              plan: planOf(b.drawn.plan),
-              steps: b.drawn.steps.map(parseFlowNode).filter((x): x is FlowStepNode => x !== null),
-            }
-          : null,
       decisions: list(b.decisions, (x) => ({
         area: str(x.area, 40) ?? "",
         p: num(x.p),

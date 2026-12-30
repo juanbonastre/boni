@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { AutomationRan, TurnAutomations } from "../src/agent.ts";
 import { createConversation, turnViews } from "../src/conversations.ts";
 import { fakePlanner } from "../src/providers.ts";
-import { ensureSystemTypes, ToolRegistry } from "../src/tools.ts";
+import { ensureSystemTypes } from "../src/tools.ts";
 import { codeLabel, deepLabel, leaf, plain, type Val } from "../src/values.ts";
 import { type Env, makeEnv, PERSONAL, testRegistry } from "./fixture.ts";
 
@@ -15,25 +15,6 @@ let env: Env;
 afterEach(() => env?.close());
 const lit = (v: string | number | boolean | null) => ({ lit: v });
 
-/** The tool as the server registers it: with no hand's service it only starts what the core lets. */
-function registry() {
-  const r = new ToolRegistry();
-  for (const t of testRegistry().all()) r.register(t);
-  r.register({
-    name: "automations.run",
-    effect: "flow",
-    area: "flows",
-    service: "automations",
-    title: "Ejecutar automatización",
-    describe: "Run an automation",
-    args: {
-      id: { role: "option", required: true, describe: "its id" },
-      fields: { role: "content", describe: "its fields" },
-    },
-    run: (c, a) => c.flows.start(a.id as Val, a.fields),
-  });
-  return r;
-}
 const text = (words: string) => ({
   component: "text",
   data: { template: leaf("{a}", codeLabel("prueba")), a: leaf(words, codeLabel("prueba")) },
@@ -107,13 +88,13 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     env = makeEnv();
     const { automations, started } = port();
     const planner = fakePlanner([plan()]);
-    const agent = env.agent(planner, undefined, { automations, registry: registry() });
+    const agent = env.agent(planner, undefined, { automations, registry: testRegistry() });
     const asked = await agent.turn(ASK);
     expect(planner.requests[0]?.input).toMatchObject({
       automations: [{ id: "cierre", starts: ["hand", "assistant"] }, { id: "copia" }],
     });
     // With no flow of before left, there is no tool for them.
-    expect(JSON.stringify(planner.requests[0]?.input)).not.toContain('"flows.run"');
+    expect(JSON.stringify(planner.requests[0]?.input)).not.toContain('"flows"');
     expect(asked).toMatchObject({ status: "waiting", pending: { kind: "confirm" } });
     expect((asked.pending as { view: { rows: unknown } }).view.rows).toMatchObject([
       { arg: "id", detail: "Cerrar el mes" },
@@ -143,7 +124,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
       { version: 1, steps: [LIST, { ...run, each: { ref: "$q.items" } }] },
       plan(),
     ]);
-    const agent = env.agent(planner, undefined, { automations, registry: registry() });
+    const agent = env.agent(planner, undefined, { automations, registry: testRegistry() });
     expect(await agent.turn(ASK)).toMatchObject({ status: "stopped", error: "plan-invalid" });
     expect(JSON.stringify(planner.requests[1]?.input)).toContain("automation-not-last");
     expect(started).toEqual([]);
@@ -156,7 +137,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     const { automations, started } = port();
     const agent = env.agent(fakePlanner([plan(), plan(), plan()]), undefined, {
       automations,
-      registry: registry(),
+      registry: testRegistry(),
     });
     const no = await agent.turn(ASK);
     agent.decline(no.run, idOf(no));
@@ -174,7 +155,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     const { automations, started } = port({ hold: new Promise<void>((r) => (free = r)) });
     const agent = env.agent(fakePlanner([plan(), plan(), plan()]), undefined, {
       automations,
-      registry: registry(),
+      registry: testRegistry(),
       now: () => now,
     });
     const long = await agent.turn(ASK);
@@ -200,7 +181,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     const { automations, started } = port({ check: () => why });
     const agent = env.agent(fakePlanner([plan(), plan()]), undefined, {
       automations,
-      registry: registry(),
+      registry: testRegistry(),
     });
     expect(await agent.turn(ASK)).toMatchObject({
       status: "stopped",
@@ -234,7 +215,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
         plan([], { fields: { fn: "obj", args: [lit("mes"), lit("diciembre")] } }),
       ]),
       undefined,
-      { automations, registry: registry() },
+      { automations, registry: testRegistry() },
     );
     for (let i = 0; i < 2; i++) {
       const r = await agent.turn(ASK);
@@ -252,7 +233,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     let version = "1";
     const { automations, started } = port({ version: () => version });
     const server = () =>
-      env.agent(fakePlanner([plan()]), undefined, { automations, registry: registry() });
+      env.agent(fakePlanner([plan()]), undefined, { automations, registry: testRegistry() });
     const first = await server().turn(ASK);
     version = "2";
     // Said to a server started since (A-62), as after an update: its card says that it changed.
@@ -282,7 +263,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     const { automations } = port({ ran: { state: "waiting", replies: [], ask: view as never } });
     const agent = env.agent(fakePlanner([plan()]), undefined, {
       automations,
-      registry: registry(),
+      registry: testRegistry(),
     });
     ensureSystemTypes(env.store);
     const conversation = createConversation(env.store, { now: Date.now() });
@@ -316,7 +297,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     };
     const agent = env.agent(fakePlanner([plan([make])]), undefined, {
       automations,
-      registry: registry(),
+      registry: testRegistry(),
     });
     const asked = await agent.turn(ASK);
     const r = await agent.confirm(asked.run, idOf(asked), "personal");
@@ -340,73 +321,10 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     };
     const agent = env.agent(fakePlanner([plan([tasks], {}, { when: { ref: "$t" } })]), undefined, {
       automations,
-      registry: registry(),
+      registry: testRegistry(),
     });
     const asked = await agent.turn(ASK);
     await agent.confirm(asked.run, idOf(asked), "personal");
     expect(started[0]?.control).toMatchObject({ integrity: expect.any(String) });
-  });
-
-  it("AU-142 · the planner is offered the actions of the flows of before only while one is left, and their runs a month more (task 300)", async () => {
-    env = makeEnv();
-    const names = ["flows.run", "flows.enable", "flows.delete", "flows.test", "flows.runs"];
-    const all = registry();
-    for (const name of names.slice(1))
-      all.register({
-        name,
-        effect: "read",
-        area: "flows",
-        title: name,
-        describe: name,
-        args: {},
-        run: () => leaf(null, codeLabel("prueba")),
-      });
-    const offered = async () => {
-      const planner = fakePlanner([plan()]);
-      await env
-        .agent(planner, undefined, { automations: port().automations, registry: all })
-        .turn(ASK);
-      const input = planner.requests[0]?.input as { tools: { name: string }[] };
-      return names.filter((n) => input.tools.some((t) => t.name === n));
-    };
-    const now = Date.UTC(2026, 9, 20, 10);
-    const convert = (id: string, at: number) =>
-      env.store.journal.adoptFlow({
-        id,
-        by: "user",
-        created: 0,
-        at,
-        draft: { name: id, trigger: "manual", doc: "{}", device: null, updated: 1 },
-        versions: [{ flow: 1, doc: "{}", hash: "h", at: 0, by: "user", names: "{}" }],
-        enabled: true,
-        schedule: null,
-        since: 0,
-        skipped: 0,
-        changes: [],
-      });
-    const flow = (id: string, enabled: boolean) =>
-      env.store.journal.saveFlow({
-        id,
-        name: id,
-        trigger: { manual: true },
-        inputs: [],
-        plan: { version: 1, steps: [] },
-        layout: null,
-        by: "user",
-        enabled,
-        created: 0,
-      });
-    expect(await offered()).toEqual([]);
-    flow("una", true);
-    flow("otra", false);
-    expect(await offered()).toEqual(names);
-    // One that is off can still be turned on, tried or deleted.
-    convert("una", now - 40 * 24 * 60 * 60_000);
-    expect(await offered()).toEqual(names.slice(1));
-    convert("otra", now - 40 * 24 * 60 * 60_000);
-    expect(await offered()).toEqual([]);
-    flow("nueva", true);
-    convert("nueva", now - 24 * 60 * 60_000);
-    expect(await offered()).toEqual(["flows.runs"]);
   });
 });

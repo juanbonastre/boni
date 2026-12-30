@@ -11,7 +11,6 @@ import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
-import { ensureFlow } from "./flows.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { createPage, updatePage } from "./pages.ts";
@@ -116,32 +115,6 @@ beforeAll(async () => {
     },
   ]);
   store.create(CAT, { f_cat_nombre: { value: "Cafés", label: own } }, { actor: "user" }, CAFE);
-  ensureFlow(
-    store,
-    {
-      id: "resumen-del-mes-3fa9c1",
-      name: "Resumen del mes",
-      trigger: { manual: true, inputs: [{ name: "mes" }, { name: "categoria" }, { name: "nota" }] },
-      plan: {
-        version: 1,
-        steps: [
-          {
-            id: "r",
-            op: "reply",
-            component: "text",
-            data: {
-              template: { lit: "{a} · {b} · {c}" },
-              a: { ref: "$mes" },
-              b: { ref: "$categoria" },
-              c: { ref: "$nota" },
-            },
-          },
-        ],
-      },
-      by: "user",
-    },
-    Date.now(),
-  );
 });
 
 afterAll(async () => {
@@ -168,14 +141,6 @@ const controls = (cat?: string, month?: string) => [
   { id: "b_mes", type: "control", name: "Mes", kind: "month", ...(month ? { value: month } : {}) },
 ];
 const buttons = [
-  {
-    id: "b_resumen",
-    type: "action",
-    label: "Resumir",
-    does: "flow",
-    flow: "resumen-del-mes-3fa9c1",
-    inputs: { mes: "$b_mes", categoria: "$b_cat", nota: "desde la página" },
-  },
   {
     id: "b_cafe",
     type: "action",
@@ -212,60 +177,6 @@ const spec = (cat?: string, month?: string) => ({
 });
 
 describe("a page's buttons (D-60)", () => {
-  it("a flow's button runs it by hand with the page's values, the run the owner's and in the list", async () => {
-    const page = createPage(
-      host.store(1),
-      { title: "Gastos", spec: spec(CAFE, "2026-11") },
-      "movil-ejemplo",
-    );
-    const r = await press(page.id, "b_resumen");
-    expect(r.status).toBe(200);
-    expect(r.body.status).toBe("done");
-    // What a control holds reaches the flow's form as a person would type it: the month, the record's title.
-    expect(r.body.replies[0]?.data).toMatchObject({
-      a: { value: "2026-11", integrity: "user" },
-      b: { value: "Cafés", integrity: "user" },
-      c: { value: "desde la página", integrity: "user" },
-    });
-    expect(planned).toBe(0);
-    const run = host.store(1).journal.run(r.body.run);
-    expect(run).toMatchObject({ flow: "resumen-del-mes-3fa9c1", origin: "turn" });
-  });
-
-  it("the title of a record he keeps from the models reaches none through a flow of before either (AU-166, task 252)", async () => {
-    const store = host.store(1);
-    ensureFlow(
-      store,
-      {
-        id: "resumir-categoria-3fa9c1",
-        name: "Resumir la categoría",
-        trigger: { manual: true, inputs: [{ name: "categoria" }] },
-        plan: {
-          version: 1,
-          steps: [{ id: "s", op: "read", reader: "summarize", input: { ref: "$categoria" } }],
-        },
-        by: "user",
-      },
-      Date.now(),
-    );
-    const blocks = [
-      ...controls(CAFE),
-      { ...buttons[0], flow: "resumir-categoria-3fa9c1", inputs: { categoria: "$b_cat" } },
-    ];
-    const page = createPage(store, { title: "Cerrada", spec: { version: 1, blocks } });
-    // The open one asks the model; the count is put back for the tests that hold that a press asks none.
-    store.setAiAccess(CAT, "opaque", "movil-ejemplo");
-    try {
-      await press(page.id, "b_resumen");
-      expect(planned).toBe(0);
-    } finally {
-      store.setAiAccess(CAT, "visible", "movil-ejemplo");
-    }
-    await press(page.id, "b_resumen");
-    expect(planned).toBeGreaterThan(0);
-    planned = 0;
-  });
-
   it("an action's button makes a record with a value of the page, and Undo takes it back", async () => {
     const store = host.store(1);
     const page = createPage(store, { title: "Café", spec: spec(CAFE) }, "movil-ejemplo");
@@ -374,7 +285,7 @@ describe("a page's buttons (D-60)", () => {
     expect((await post("/api/agent/press", { page: page.id })).status).toBe(400);
   });
 
-  it("a page a model's run wrote last passes its values with the model's label", async () => {
+  it("a page a model's run wrote last writes its values with the model's label, never the owner's word", async () => {
     const store = host.store(1);
     const page = createPage(
       store,
@@ -391,10 +302,6 @@ describe("a page's buttons (D-60)", () => {
         label: model,
       },
     );
-    const r = await press(page.id, "b_resumen");
-    expect(r.body.replies[0]?.data.a).toMatchObject({ value: "2026-10", integrity: "model" });
-    expect(r.body.replies[0]?.data.c).toMatchObject({ integrity: "model" });
-    // An action's button on that page writes with the model's label too: what it passes is never the owner's word.
     const made = await press(page.id, "b_cafe");
     expect(made.body.status).toBe("done");
     const row = store

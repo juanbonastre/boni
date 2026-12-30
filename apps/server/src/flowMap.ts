@@ -1,16 +1,16 @@
 /**
  * Boni's map (docs/sistema.md §4.4, F8): everything that brings, starts, reads and writes the account's data, as one
  * graph computed from what is saved and what happened, never declared by hand (it replaces the «Modelos» canvas of
- * task 59b and its hand-made `pipeline.ts`). The nodes: the mail connector, the collections, the flows (each with its
- * steps, for the app to unfold), the Bandeja (what is proposed waits there until it is accepted), Boni's own work
- * that is not a flow yet (the conversation, the guide's reviewer), the user, the assistants by the MCP, the pages (and
- * the blocks of each that paint a collection, with the values that control them, and those that use an automation) and
- * the account's devices (where what Boni tells arrives).
- * The arrows: what the flows' saved plans name (a step's collection is a literal: D-48; an «Avisar» tells the
- * devices), what the journal says the runs proposed, told, what was accepted and what they changed, and what the
- * audit says each one wrote in the period. Each
- * node and arrow carries its numbers of the last days; the app words Boni's own nodes and the arrows (i18n), a
- * collection, a flow and a page by their own names.
+ * task 59b and its hand-made `pipeline.ts`). The nodes: the mail connector, the collections, the automations (each with
+ * its steps, for the app to unfold), the Bandeja (what is proposed waits there until it is accepted), Boni's own work
+ * that is no automation (the conversation), the user, the assistants by the MCP, the pages (and the blocks of each that
+ * paint a collection, with the values that control them, and those that use an automation) and the account's devices
+ * (where what Boni tells arrives).
+ * The arrows: what the automations' published versions do (an «Avisar» tells the devices), what the journal says the
+ * runs proposed, told, what was accepted and what they changed, and what the audit says each one wrote in the period.
+ * Each node and arrow carries its numbers of the last days; the app words Boni's own nodes and the arrows (i18n), a
+ * collection, an automation and a page by their own names. A run of the engine of before (AU-152) counts as its
+ * automation's, which keeps its flow's id.
  */
 import {
   abilities,
@@ -39,16 +39,8 @@ import { boniOf } from "./automations/boni.ts";
 import { hearsOf } from "./automations/calls.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { packageBy, packageNames, packageOf } from "./automations/packages.ts";
+import { FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "./boniIds.ts";
 import { userTypes } from "./data.ts";
-import {
-  FETCH_FLOW,
-  type FlowNode,
-  MAIL_FLOW,
-  nodesOf,
-  REVIEW_FLOW,
-  stepsOf,
-  typeKeysOf,
-} from "./flows.ts";
 import { getPage, listPages } from "./pages.ts";
 import { timed } from "./perf.ts";
 import { whatOf } from "./runInfo.ts";
@@ -57,8 +49,7 @@ import { recentActivity, runsOf, SYSTEM_DAYS } from "./systemCollections.ts";
 export type MapKind =
   | "connector"
   | "collection"
-  | "flow"
-  /** An automation of the new format, as its published version is (docs/automatizaciones.md AU-47). */
+  /** An automation, as its published version is (docs/automatizaciones.md AU-47). */
   | "automation"
   | "boni"
   | "actor"
@@ -72,7 +63,7 @@ export type MapEdgeKind =
   | "starts"
   | "reads"
   | "writes"
-  /** Into the Bandeja: what a flow in the background or the conversation proposes waits there. */
+  /** Into the Bandeja: what an automation or the conversation proposes waits there. */
   | "proposes"
   /** Out of the Bandeja: what was accepted into a collection. */
   | "accepts"
@@ -86,20 +77,20 @@ export type MapEdgeKind =
   | "controls"
   /** An automation's «Abrir página» (docs/automatizaciones.md AU-134). */
   | "opens"
-  /** Out to the account's devices: what a flow's «Avisar» or a turn of the conversation told them. */
+  /** Out to the account's devices: what an automation's «Avisar» or a turn of the conversation told them. */
   | "tells";
 
 export interface MapNode {
   id: string;
   kind: MapKind;
-  /** A collection's, a flow's, a page's or an assistant's own name; null for Boni's own nodes (the app names them by
+  /** A collection's, an automation's, a page's or an assistant's own name; null for Boni's own nodes (the app names them by
    * `code`). */
   name: string | null;
   /** Boni's own nodes by what they are: `mail` (connector), `chat`, `review` and `inbox` (Boni's), `user`, `import`,
    * `assistant` (actors), `devices` (the account's devices). */
   code: string | null;
   icon?: string;
-  /** In the period: runs (a flow, Boni's work), when the last was, model calls and their cost (US dollars). */
+  /** In the period: runs (an automation, Boni's work), when the last was, model calls and their cost (US dollars). */
   runs?: number;
   last?: number | null;
   calls?: number;
@@ -121,15 +112,11 @@ export interface MapNode {
   key?: string;
   rows?: number;
   parent?: string | null;
-  /** A flow: what starts it, whether it is on, whose version runs, Boni's own; its plan and its steps as the editor
-   * names them, with how each ran in the period. An automation: its published version's trigger steps
-   * (`{ step, type }[]`) and whether it is on. */
+  /** An automation: its published version's trigger steps (`{ step, type }[]`), whether it is on and whether it is one of
+   * Boni's own (the app says its name in its language). */
   trigger?: unknown;
   on?: boolean;
-  by?: string;
   boni?: boolean;
-  plan?: unknown;
-  steps?: FlowNode[];
   /** What it came with (the package, docs/sistema.md §4.5): `correo` for the mail's connector, collection and
    * automations; else an installed package's id, whose name `packs` says (AU-145). */
   pack?: string | null;
@@ -147,9 +134,9 @@ export interface MapEdge {
   from: string;
   to: string;
   kind: MapEdgeKind;
-  /** How many went along it in the period; null where nothing counts it (a plan's read, a page's block). */
+  /** How many went along it in the period; null where nothing counts it (a step's read, a page's block). */
   n: number | null;
-  /** The steps of the flow at either end that make this arrow (when the flow is drawn with its steps). */
+  /** The steps of the automation at either end that make this arrow (when it is drawn with its steps). */
   steps?: string[];
   /** It carries what came from outside (a mail's text): docs/nucleo.md §4.2. */
   outside: boolean;
@@ -157,7 +144,7 @@ export interface MapEdge {
    * how many went to each in the period (with a collection in the centre, its number is that one's). */
   into?: string[];
   per?: Record<string, number>;
-  /** «tus decisiones»: the flows whose proposals' decisions teach the reviewer (the lens crosses the Bandeja to it
+  /** «tus decisiones»: the automations whose proposals' decisions teach the reviewer (the lens crosses the Bandeja to it
    * only from them). */
   via?: string[];
 }
@@ -172,22 +159,15 @@ export interface MapView {
   packs: Record<string, string>;
 }
 
-/** The automations of Boni's that are the mail's, by id (they keep their flows'). */
+/** The automations of Boni's that are the mail's, by id. */
 const MAIL_AUTOMATIONS: ReadonlySet<string> = new Set([MAIL_FLOW, FETCH_FLOW, REVIEW_FLOW]);
 const DAY = 24 * 60 * 60_000;
 /** The Bandeja's node. */
 const INBOX = "boni:inbox";
 /** The account's devices: where what Boni tells arrives (its phone and its computers, A-17). */
 const DEVICES = "dev:all";
-/** The effect of a tool that tells the devices, and a step that does: the tool «Avisar». */
+/** The effect of a tool that tells the devices («Avisar» of a turn). */
 const TELLS = "notify";
-const tellsStep = (s: Record<string, unknown>) => s.op === "call" && s.tool === "notify";
-const READS = new Set(["entities.query", "entities.search", "entities.aggregate", "entities.get"]);
-const WRITES = new Set(["entities.create", "entities.update", "entities.delete"]);
-/** The role a reader's model plays (packages/agent models.ts). */
-const roleOf = (reader: string) =>
-  reader === "classify" ? "decider" : reader === "review_reading" ? "reviewer" : "reader";
-
 /** The collection one block paints: a number's, a bar list's or a chart's, a table's; null for any other. */
 function blockCollectionOf(b: PageBlock): string | null {
   if (b.type === "number" || b.type === "bars" || b.type === "graph") return b.collection;
@@ -220,26 +200,27 @@ function collectionsOfSpec(spec: unknown, out = new Set<string>()): Set<string> 
 }
 
 /**
- * The node of the map a run belongs to: its flow, the conversation, the guide's reviewer, the Bandeja (an
- * «Aceptar»), «Leer correo» for a reading from before flows; null for what the map does not draw (a dry run).
+ * The node of the map a run belongs to: its automation (one of the engine of before too), the conversation, the guide's
+ * reviewer, the Bandeja (an «Aceptar»), «Leer correo» for a reading from before flows; null for what the map does not
+ * draw (a dry run).
  */
 export function mapOwnerOf(
   store: UserStore,
   r: RunRow,
   mailAccount: string | null,
-  /** Whether the account has «Revisar la guía» (asked once by a caller that asks for many runs). */
-  hasReview: boolean = !!store.journal.flow(REVIEW_FLOW),
+  /** Whether the account has «Revisar instrucciones» (asked once by a caller that asks for many runs). */
+  hasReview: boolean = !!store.journal.automation(REVIEW_FLOW),
 ): string | null {
   // A dry run («Probar») is no run of anything: it wrote nothing and counts nowhere.
   if (r.origin === "test") return null;
-  if (r.flow) return `flow:${r.flow}`;
+  if (r.flow) return `auto:${r.flow}`;
   if (r.turn) return "boni:chat";
   const kind = whatOf(store, r, mailAccount).kind;
   if (kind === "accepted") return INBOX;
-  // The reviewer's work: Boni's «Revisar la guía» when the account has it (D-51), its own box before.
+  // The reviewer's work: Boni's «Revisar instrucciones» when the account has it (D-51), its own box before.
   if (kind === "review" || kind === "measure")
-    return hasReview ? `flow:${REVIEW_FLOW}` : "boni:review";
-  if (kind === "mail") return `flow:${MAIL_FLOW}`;
+    return hasReview ? `auto:${REVIEW_FLOW}` : "boni:review";
+  if (kind === "mail") return `auto:${MAIL_FLOW}`;
   return null;
 }
 
@@ -252,8 +233,6 @@ export function flowMap(
     /** The mail's collection (its id), when a mailbox is configured. */
     mailType: string | null;
     mailAccount: string | null;
-    /** A tool's title from the registry («Crear»), for a step's name. */
-    titleOf?: (tool: string) => string | null;
     /** The model that would answer a role's calls now (`AccountModels.answerOf`); null: none answers. */
     answerOf?: (role: string) => string | null;
   },
@@ -283,7 +262,6 @@ function makeMap(
     tz: string;
     mailType: string | null;
     mailAccount: string | null;
-    titleOf?: (tool: string) => string | null;
   },
 ): MapView {
   const to = o.now;
@@ -309,10 +287,10 @@ function makeMap(
 
   /** Something told the devices: its arrow, with how many notices in the period; the devices' node with their sum. */
   let notices = 0;
-  const tells = (who: string, n: number, steps: string[] | null, outside: boolean) => {
+  const tells = (who: string, n: number) => {
     notices += n;
     node({ id: DEVICES, kind: "device", name: null, code: "devices", notices });
-    edge({ from: who, to: DEVICES, kind: "tells", n, ...(steps ? { steps } : {}), outside });
+    edge({ from: who, to: DEVICES, kind: "tells", n, outside: false });
   };
 
   const packs = packageNames(store);
@@ -337,7 +315,7 @@ function makeMap(
     !!typeId && nodes.has(colId(typeId));
   const mailCol = known(o.mailType) ? o.mailType : null;
 
-  // The runs of the period: by flow, the conversation's turns, Boni's own work.
+  // The runs of the period: by automation, the conversation's turns, Boni's own work.
   // The runs Boni keeps per account (`runsOf`, lean: their gists, never their plans), so the map reads only the runs
   // that started or finished since it or «Ejecuciones» was last made (task 173, A-49: a year of runs read on each map).
   // Asked over the whole window it keeps, never a shorter one: a shorter one would let the older runs go.
@@ -345,9 +323,9 @@ function makeMap(
     (r) => r.started >= from && r.started < to,
   );
   const runOf = new Map<string, RunRow>(runs.map((r) => [r.id, r]));
-  /** The node a run counts at: its flow, the conversation, the reviewer; an «Aceptar» counts nowhere (the Bandeja
+  /** The node a run counts at: its automation, the conversation, the reviewer; an «Aceptar» counts nowhere (the Bandeja
    * says what it accepted). */
-  const hasReview = !!j.flow(REVIEW_FLOW);
+  const hasReview = !!j.automation(REVIEW_FLOW);
   const ownerOf = (r: RunRow): string | null => {
     const at = mapOwnerOf(store, r, o.mailAccount, hasReview);
     return at === INBOX ? null : at;
@@ -355,7 +333,7 @@ function makeMap(
   const owner = new Map<string, string | null>();
   for (const r of runs) owner.set(r.id, ownerOf(r));
   // What the period's runs told the devices, by whose run it was: the journal's own lines (each says its tool's
-  // effect: neither the name of an «Avisar» nor the version of its flow matters), in one query for the whole map. What
+  // effect), in one query for the whole map. What
   // the tool refused afterwards and what a «Probar» would have told are no notices.
   const told = new Map<string, number>();
   for (const c of j.callsDone(TELLS, { from, to })) {
@@ -378,8 +356,6 @@ function makeMap(
     const id = owner.get(r.id);
     if (!id) continue;
     const s = statOf(id);
-    // A reading «Medir releyendo» starts is part of its review: its calls count there, never as a run of its own.
-    if (id === `flow:${REVIEW_FLOW}` && r.flow !== REVIEW_FLOW) continue;
     s.runs++;
     s.last = Math.max(s.last ?? 0, r.started);
   }
@@ -413,7 +389,7 @@ function makeMap(
     proposed.set(k, x);
   };
   for (const p of j.proposalsByRun(from, to)) {
-    // Whose: the owner of its run, as the runs are counted (a reading before F1, with no flow, is «Leer correo»'s).
+    // Whose: the owner of its run, as the runs are counted (a reading of before, with no flow, is «Leer correo»'s).
     const who = owner.get(p.run) ?? null;
     const type = p.type ? byKey.get(p.type) : undefined;
     if (!who) continue;
@@ -436,7 +412,7 @@ function makeMap(
       add(`|${type}`, p.status, p.n);
     }
   }
-  /** The collections each one's proposals went to (or its plan says they would), and those a mail's words reach. */
+  /** The collections each one's proposals went to (or its steps say they would), and those a mail's words reach. */
   const into = new Map<string, Set<string>>();
   const intoOf = (who: string) => {
     let x = into.get(who);
@@ -463,161 +439,18 @@ function makeMap(
         .filter((a) => a.by.startsWith("connector") && a.type === mailCol)
         .reduce((n, a) => n + a.writes, 0)
     : 0;
-  const fetches = !!j.flow(FETCH_FLOW) || !!j.automation(FETCH_FLOW)?.published;
+  const fetches = !!j.automation(FETCH_FLOW)?.published;
   if (mailCol) {
     node({ id: "conn:mail", kind: "connector", name: null, code: "mail", pack: "correo" });
     if (!fetches)
       edge({ from: "conn:mail", to: colId(mailCol), kind: "brings", n: brought, outside: true });
   }
 
-  // The flows: what starts each, what its steps read and write, and how it ran.
-  const flows = j.flows();
-  for (const f of flows) {
-    const id = `flow:${f.id}`;
-    const on = (f.trigger ?? {}) as Record<string, unknown>;
-    const background =
-      typeof on.created === "string" ||
-      !!on.schedule ||
-      !!on.connector ||
-      !!on.learning ||
-      !!on.spending;
-    const counts = j.stepCountsOf(f.id, from, to);
-    const steps = nodesOf(
-      f.plan,
-      f.trigger,
-      (tool) => o.titleOf?.(tool) ?? null,
-      (key) => {
-        const t = byKey.get(key);
-        return t ? (nodes.get(colId(t))?.name ?? null) : null;
-      },
-      counts,
-      j.callsByStep(f.id, from, to),
-    );
-    const p = proposed.get(`${id}|`);
-    const starts =
-      typeof on.created === "string"
-        ? (byKey.get(on.created) ?? (on.created === "correo" ? mailCol : null))
-        : null;
-    node({
-      id,
-      kind: "flow",
-      name: f.name,
-      code: null,
-      ...numbers(id),
-      roles: [
-        ...new Set(
-          stepsOf(f.plan)
-            .filter((s) => s.op === "read")
-            .map((s) => roleOf(String(s.reader ?? ""))),
-        ),
-      ],
-      proposals: p?.made ?? 0,
-      accepted: p?.accepted ?? 0,
-      trigger: f.trigger,
-      on: f.enabled,
-      by: f.by,
-      boni: j.flowVersions(f.id).some((v) => v.by === "preset"),
-      plan: f.plan,
-      steps,
-      pack:
-        f.id === MAIL_FLOW ||
-        f.id === FETCH_FLOW ||
-        f.id === REVIEW_FLOW ||
-        (!!starts && starts === mailCol)
-          ? "correo"
-          : null,
-    });
-    // «Traer correo»: the connector brings to it what it found, and its «Guardar en Correos» keeps it in Correos.
-    if (f.id === FETCH_FLOW && on.connector === "mail" && mailCol) {
-      edge({ from: "conn:mail", to: id, kind: "brings", n: brought, outside: true });
-      edge({
-        from: id,
-        to: colId(mailCol),
-        kind: "writes",
-        n: brought,
-        steps: stepsOf(f.plan)
-          .filter((s) => s.op === "call" && s.tool === "mail.save")
-          .map((s) => s.id),
-        outside: true,
-      });
-    }
-    if (known(starts)) {
-      // The steps that read the record that started it take it from the trigger.
-      edge({
-        from: colId(starts),
-        to: id,
-        kind: "starts",
-        n: numbers(id).runs,
-        outside: starts === mailCol,
-      });
-    }
-    // One arrow per collection and verb, with the steps that make it: several steps creating in Tarea (a task, an
-    // event, an invitation) are one «propone» whose number is the flow's proposals in Tarea, counted once.
-    const named = new Map<string, { type: string; kind: MapEdgeKind; steps: string[] }>();
-    for (const s of stepsOf(f.plan)) {
-      if (s.op !== "call" || typeof s.tool !== "string") continue;
-      const kind: MapEdgeKind | null = READS.has(s.tool)
-        ? "reads"
-        : WRITES.has(s.tool)
-          ? background
-            ? "proposes"
-            : "writes"
-          : null;
-      if (!kind) continue;
-      // Its collection, or each of those it chooses among («Crear en la elegida»: one of a literal list, D-48).
-      for (const key of typeKeysOf((s.args as Record<string, unknown> | undefined)?.type)) {
-        const type = byKey.get(key);
-        if (!known(type)) continue;
-        const k = `${type}|${kind}`;
-        const was = named.get(k);
-        if (was) was.steps.push(s.id);
-        else named.set(k, { type, kind, steps: [s.id] });
-      }
-    }
-    // What a flow a mail starts writes carries the mail's words.
-    const outside = !!starts && starts === mailCol;
-    // What its «Avisar» steps tell goes to the devices: the arrow from its plan, its number what its runs told in the
-    // period, whichever version each ran. A flow that tells no more keeps the arrow while notices of its are left.
-    const telling = stepsOf(f.plan)
-      .filter(tellsStep)
-      .map((s) => s.id);
-    const toldN = told.get(id) ?? 0;
-    if (telling.length || toldN > 0) tells(id, toldN, telling.length ? telling : null, outside);
-    // Each proposing step once: one that chooses among collections is named once for each («Crear en la elegida»).
-    const proposing = new Set<string>();
-    for (const { type, kind, steps } of named.values()) {
-      if (kind === "reads")
-        edge({ from: colId(type), to: id, kind, n: null, steps, outside: false });
-      else if (kind === "proposes") {
-        // Into the Bandeja: one arrow with every step that proposes, and where each proposal goes.
-        intoOf(id).add(type);
-        for (const x of steps) proposing.add(x);
-      } else edge({ from: id, to: colId(type), kind, n: null, steps, outside });
-    }
-    // The steps in the order they run.
-    const at = new Map(stepsOf(f.plan).map((x, i) => [x.id, i]));
-    const ordered = [...proposing].sort((a, b) => (at.get(a) ?? 0) - (at.get(b) ?? 0));
-    const goes = into.get(id);
-    if (goes?.size) {
-      edge({
-        from: id,
-        to: INBOX,
-        kind: "proposes",
-        n: p?.made ?? 0,
-        ...(ordered.length ? { steps: ordered } : {}),
-        outside,
-        into: [...goes].map(colId).sort(),
-        per: perOf(id, goes),
-      });
-      if (outside) for (const t of goes) outsideInto.add(t);
-    }
-  }
-
-  // The automations of the new format (AU-47): each published one as its published version says, never its draft,
+  // The automations (AU-47): each published one as its published version says, never its draft,
   // which does not move the map until it is published; what it reads and writes by `abilities` (the function that
   // writes «Lo que podrá hacer»), and its real runs of the period counted by the index, tests and missed hours left out.
   const named = collectionNamed(store);
-  /** Boni's of the mail are of «Correo», as their flows were; another, of the package it came in while it is installed. */
+  /** Boni's of the mail are of «Correo»; another, of the package it came in while it is installed. */
   const packOf = (a: { id: string; by: string }): string | null => {
     if (boniOf(store, a.id)) return MAIL_AUTOMATIONS.has(a.id) ? "correo" : null;
     const pack = packageBy(a.by);
@@ -647,6 +480,7 @@ function makeMap(
       code: null,
       runs: j.automationRunsIn(a.id, from, to),
       on: a.enabled,
+      ...(boniOf(store, a.id) ? { boni: true } : {}),
       version: a.published,
       // What starts it, as its published version says: each trigger step, by id and kind.
       trigger: doc.steps.filter(isTrigger).map((s) => ({ step: s.id, type: s.type })),
@@ -655,7 +489,7 @@ function makeMap(
       accepted: asked?.accepted ?? 0,
       graph: graphOf(doc),
     });
-    // The mail, as the flows had it: what a mail starts, by its collection; and «Traer correo», which the connector
+    // The mail: what a mail starts, by its collection; and «Traer correo», which the connector
     // brings the mail to and which keeps it there.
     for (const s of doc.steps) {
       if (!mailCol) break;
@@ -689,9 +523,8 @@ function makeMap(
     }
     for (const act of pageActsOf(doc))
       actsIn.set(act.page, [...(actsIn.get(act.page) ?? []), { ...act, from: id }]);
-    // Its «Avisar» steps that notify the devices («Por dónde»: `notification`, AU-246): the arrow to the devices, as a
-    // flow's «Avisar» drew it, so Boni's flows converted keep it (AU-221). Without its number: the period's notices
-    // are counted from the old engine's runs only, and an arrow with no number says none was counted.
+    // Its «Avisar» steps that notify the devices («Por dónde»: `notification`, AU-246): the arrow to the devices, with
+    // no number, which says none was counted.
     const telling = doc.steps
       .filter(
         (s) =>
@@ -745,7 +578,7 @@ function makeMap(
         outside: !!l.outside,
       });
     }
-    // What it saves by itself goes straight in; what it asks, through the Bandeja, as a flow's (task 311).
+    // What it saves by itself goes straight in; what it asks, through the Bandeja (task 311).
     const asking = new Set<string>();
     for (const w of writesByMode(doc, { collectionNamed: named })) {
       const t = byKey.get(w.collection);
@@ -782,7 +615,7 @@ function makeMap(
       if (outside) for (const t of goes) outsideInto.add(t);
     }
   }
-  // Boni's own work that is not a flow yet (docs/sistema.md §4.2): the conversation and the guide's reviewer.
+  // Boni's own work that is no automation (docs/sistema.md §4.2): the conversation.
   const chat = proposed.get("boni:chat|");
   node({
     id: "boni:chat",
@@ -828,7 +661,7 @@ function makeMap(
   }
   // What the conversation's turns told the devices (the planner's «Avisar»).
   const chatTold = told.get("boni:chat") ?? 0;
-  if (chatTold) tells("boni:chat", chatTold, null, false);
+  if (chatTold) tells("boni:chat", chatTold);
   // The Bandeja (docs/sistema.md §4.4: «Leer correo → Bandeja → el dueño acepta → Tarea y Evento»): what is proposed
   // waits in it; out of it, what was accepted into each collection; the user's decisions in it teach the reviewer.
   const all = proposed.get("|");
@@ -844,9 +677,9 @@ function makeMap(
     if (owner.has(run)) return owner.get(run) ?? null;
     if (!ranBefore.has(run)) {
       const r = j.run(run);
-      // What an automation asked is by its run (AU-193): the mail's teach the reviewer as its flow's did.
+      // What an automation asked is by its run (AU-193): the mail's teach the reviewer.
       const a = r ? null : j.automationRun(run);
-      ranBefore.set(run, r ? ownerOf(r) : a ? `flow:${a.automation}` : null);
+      ranBefore.set(run, r ? ownerOf(r) : a ? `auto:${a.automation}` : null);
     }
     return ranBefore.get(run) ?? null;
   };
@@ -855,7 +688,7 @@ function makeMap(
   for (const d of j.proposalsDecidedByRun(from, to)) {
     if (d.status !== "accepted" && d.status !== "rejected") continue;
     decisions += d.n;
-    if (whose(d.run) === `flow:${MAIL_FLOW}`) mailDecisions += d.n;
+    if (whose(d.run) === `auto:${MAIL_FLOW}`) mailDecisions += d.n;
   }
   decisions = Math.max(0, decisions - alone);
   mailDecisions = Math.max(0, mailDecisions - alone);
@@ -884,11 +717,9 @@ function makeMap(
       });
     edge({ from: "actor:user", to: INBOX, kind: "decides", n: decisions, outside: false });
   }
-  // The guide's reviewer: Boni's «Revisar la guía» when the account has it (D-51; drawn with the flows, or with the
-  // automations once it is one), else its own box.
-  const drawnAs = (flow: string) => (nodes.has(`auto:${flow}`) ? `auto:${flow}` : `flow:${flow}`);
-  const reviewer = j.flow(REVIEW_FLOW) ? drawnAs(REVIEW_FLOW) : "boni:review";
-  const reader = drawnAs(MAIL_FLOW);
+  // The guide's reviewer: Boni's «Revisar instrucciones» when the account has it (D-51), else its own box.
+  const reviewer = hasReview ? `auto:${REVIEW_FLOW}` : "boni:review";
+  const reader = `auto:${MAIL_FLOW}`;
   if (mailCol || (stats.get(reviewer)?.runs ?? 0) > 0) {
     if (reviewer === "boni:review")
       node({
@@ -914,7 +745,7 @@ function makeMap(
           from: reviewer,
           to: reader,
           kind: "improves",
-          n: numbers(`flow:${REVIEW_FLOW}`).runs || (nodes.get(reviewer)?.runs ?? 0),
+          n: nodes.get(reviewer)?.runs ?? 0,
           outside: false,
         });
     }
