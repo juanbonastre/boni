@@ -3,6 +3,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import "../../../packages/faults/src/realModels.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 /** How long a start may take on a loaded machine (it takes about 2 s; a busy one has been seen ten times slower). */

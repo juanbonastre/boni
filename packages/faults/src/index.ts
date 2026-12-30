@@ -3,6 +3,7 @@
  * elsewhere would pass over it. Every Playwright configuration loads this file: whatever a test opens, in Chrome or in a
  * desktop app, is listened to, and a fault that it did not say it expected fails it.
  */
+import "./realModels.ts";
 import { _electron, type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 
 /** What both apps start it with (`tellFault`, components/Part.tsx). */
