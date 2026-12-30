@@ -752,12 +752,21 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **A collection inside a page is its list** here too (task 221): a table there has room for its titles alone. Its
     filter, its order and «Nuevo» stay in its head, 48 px high; its columns are changed on a wider screen.
   - **Sheets from below** for menus and choices: a grabber, a 22 px title and a close button; a tap outside or Back
-    closes them, and saves first what is being written in one («Propiedades»); Back does the same with a title or a cell. Forms and editors stay full-screen sheets with their buttons fixed at the bottom; optional fields fold
+    closes them, as the tap ends, so that nothing under the sheet is pressed (task 354), and saves first what is being written in one («Propiedades»); Back does the same with a title or a cell. Forms and editors stay full-screen sheets with their buttons fixed at the bottom; optional fields fold
     under «Más detalles».
   - **A record or a page reads first:** its properties as chips under its title, each with its field's name in
     `--muted` («Importe −106,46 €», a day with its hour as «24 dic, 9:30», never as it is stored; a ticked box is a tick
     and its name, one not ticked has no chip; one just made also shows its empty days, «Terminado: Vacío», and opens on
-    its name), a tap on one opens the sheet at that property, and «Propiedades» opens them all to edit: its name and
+    its name). **A tap on a chip changes that property alone** (task 354), never by way of the others: a box is ticked
+    or unticked at once; an option, a relation or several days open their own list; a day or an hour, the phone's
+    calendar or clock over a sheet with only its field, and what is chosen there is taken at once (on Android, whose
+    calendar gives it whole; elsewhere, as a number); a number or an amount, that sheet with its field ready to write
+    (leaving the field saves and closes it: Enter, Back, Tab or a tap elsewhere; Esc does not save). Each says «Has cambiado
+    «Hecha»» with «Deshacer», but where several are chosen in a list, which stays open to take one back; and a chip that was there stays
+    while the record is open, also unticked (an empty box and its name) or emptied («Estado: Vacío», dashed), so the same
+    tap puts it back. One nobody can change opens its value, to read, a relation's names to open them (the records of one
+    that can be changed open from «Propiedades»). «Propiedades», the last chip,
+    opens them all to edit: its name and
     «Ocultar» or «Mostrar» in words on one line, its value below with the whole width, 16 px and at least 48 px high; a
     list opens as a sheet over it, and Back leaves only the value or the list on top (a value is saved, Esc lets go of
     it; tasks 219 and 221). A phone number, a mail or a link is a chip that calls, writes or opens («Llamar», «Escribir

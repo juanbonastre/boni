@@ -405,7 +405,9 @@ test.describe("on the phone", () => {
     const day = page.locator(".m-row-chips .m-chip", { hasText: "Terminado: Vacío" });
     await expect(day).toBeVisible();
     await day.tap();
-    await expect(prop(page, "Terminado")).toBeFocused();
+    // Its own field, and nothing else of the record (task 354).
+    await expect(sheet(page).locator(".row-prop")).toHaveCount(1);
+    await expect(sheet(page).getByLabel("Terminado", { exact: true }).last()).toBeFocused();
   });
 
   test("problem 326 · a file's record shows its picture, never its code", async ({ page }) => {

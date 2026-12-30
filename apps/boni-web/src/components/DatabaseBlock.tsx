@@ -2971,6 +2971,9 @@ const pointRow = (t: T, type: DataType, r: DataRow) => {
 
 // ---------------------------------------------------------------- a cell, edited in place
 
+/** A value drawn as a chip: its button's class and what it says. */
+type ChipLook = { className: string; label: ReactNode };
+
 export function Cell({
   type,
   field,
@@ -2982,6 +2985,8 @@ export function Cell({
   onProblem,
   onOpen = onSave ? undefined : openBeside,
   whole = false,
+  chip,
+  onWritten,
 }: {
   type: DataType;
   field: DataField;
@@ -2999,6 +3004,10 @@ export function Cell({
   onSave?: (v: DataValue, from?: DataValue) => void;
   /** What was typed and not taken, told instead of said in a toast (`TextCell`). */
   onProblem?: (why: string | null, open: boolean) => void;
+  /** Drawn as this in place of its value: what opens its list (RowChips.tsx). */
+  chip?: ChipLook;
+  /** Alone in a sheet: written at once, and told when it is left (RowChips.tsx). */
+  onWritten?: () => void;
 }) {
   const t = useStore((s) => s.t);
   const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
@@ -3045,6 +3054,7 @@ export function Cell({
           type={type}
           field={field}
           picked={typeof value === "string" ? [value] : []}
+          chip={chip}
           onPick={(ids) => save(ids[0] ?? null)}
         />
       );
@@ -3055,6 +3065,7 @@ export function Cell({
           field={field}
           many
           picked={Array.isArray(value) ? value : []}
+          chip={chip}
           onPick={(ids) => save(ids.length ? ids : null)}
         />
       );
@@ -3068,6 +3079,7 @@ export function Cell({
           titles={titles}
           onOpen={onOpen}
           whole={whole}
+          chip={chip}
           onNamed={(named) => knowTitles(type.id, named)}
           onPick={(next) =>
             save(field.relation?.many ? (next.length ? next : null) : (next[0] ?? null))
@@ -3095,7 +3107,7 @@ export function Cell({
       );
     }
     case "dates":
-      return <DatesCell field={field} value={value} onSave={save} />;
+      return <DatesCell field={field} value={value} chip={chip} onSave={save} />;
     default:
       return (
         <TextCell
@@ -3106,6 +3118,8 @@ export function Cell({
           empty={empty}
           onSave={save}
           onProblem={onProblem}
+          startEditing={!!onWritten}
+          onDone={onWritten}
         />
       );
   }
@@ -3223,6 +3237,12 @@ function TextCell({
   const left = useRef(false);
   /** The first frame of a rename: a focus lost then is the menu's going away. */
   const settling = useRef(false);
+  /**
+   * A day or an hour asked for alone on Android, whose calendar and clock give it once, whole: with no key pressed, it is
+   * taken at once. Any other gives each click or turn of a wheel, an hour before its minutes.
+   */
+  const picks = !!startEditing && field.type in INPUT_TYPES && /Android/.test(navigator.userAgent);
+  const keyed = useRef(false);
   /** `over`: the letter typed on the value, which it replaces. */
   const open = (over?: string) => {
     const opens = first();
@@ -3245,7 +3265,15 @@ function TextCell({
     }
     // A rename starts with the whole name chosen, as a file's (typing replaces it): at once, and again a frame later,
     // when the menu that asked is gone, if it has taken the focus with it. What is typed or moved to meanwhile stays.
+    ref.current?.focus();
     ref.current?.select();
+    // Asked for alone, a day or an hour opens the phone's own calendar or clock with the same tap.
+    if (picks)
+      try {
+        ref.current?.showPicker();
+      } catch {
+        // None here, or no tap of his behind it: its field is written.
+      }
     settling.current = true;
     const frame = requestAnimationFrame(() => {
       settling.current = false;
@@ -3313,16 +3341,16 @@ function TextCell({
     });
   };
   /** `entered`: with Enter, which also saves what it opened with, untouched, when that is not its value. */
-  const commit = (entered: boolean) => {
+  const commit = (entered: boolean, said = text) => {
     if (left.current) return;
     const unreadable = !!ref.current?.validity.badInput;
-    const same = text === raw && !(typed.current && withCentury(text) !== text);
+    const same = said === raw && !(typed.current && withCentury(said) !== said);
     const untouched = !entered && !typed.current && !problem;
     if ((same || untouched) && !unreadable) {
       leave();
       return onProblem?.(null, false);
     }
-    const read = readCell(field, text, { lang, unreadable, was: value });
+    const read = readCell(field, said, { lang, unreadable, was: value });
     if (read.ok) {
       leave();
       if (read.value !== value) onSave(read.value);
@@ -3348,9 +3376,11 @@ function TextCell({
       typed.current = true;
       setProblem(null);
       setText(e.target.value);
+      if (picks && !keyed.current) commit(true, e.target.value);
     },
     onBlur: () => settling.current || commit(false),
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      keyed.current = true;
       if (e.key === "Enter") {
         if (lines && (e.shiftKey || e.nativeEvent.isComposing)) return;
         // The key ends here: the value that takes the focus back is a button, which it would press.
@@ -3426,10 +3456,12 @@ export const decimalsOf = (values: readonly (DataValue | undefined)[]): number =
 function DatesCell({
   field,
   value: now,
+  chip,
   onSave,
 }: {
   field: DataField;
   value: DataValue;
+  chip?: ChipLook;
   onSave: (v: DataValue, from?: DataValue) => void;
 }) {
   const t = useStore((s) => s.t);
@@ -3462,7 +3494,7 @@ function DatesCell({
   const one = (day = "") => ({ n: count.current++, day });
   return (
     <PopButton
-      className="db-cell"
+      className={chip?.className ?? "db-cell"}
       title={field.name}
       name={cellName(t, field, said)}
       align="start"
@@ -3473,7 +3505,7 @@ function DatesCell({
         typed.current.clear();
         setDraft(open ? (days.length ? days.map(one) : [one()]) : null);
       }}
-      label={said ? <span className="db-rel">{said}</span> : <Blank />}
+      label={chip?.label ?? (said ? <span className="db-rel">{said}</span> : <Blank />)}
     >
       {() => (
         <div className="menu-list scroll">
@@ -3639,10 +3671,12 @@ function RelationPicker({
   titles,
   onOpen,
   whole = false,
+  chip,
   onNamed,
   onPick,
 }: {
   field: DataField;
+  chip?: ChipLook;
   onOpen?: OpenLinked;
   whole?: boolean;
   /** The row whose relation it is. */
@@ -3769,10 +3803,10 @@ function RelationPicker({
       many ? (picked.includes(r.id) ? kept.filter((x) => x !== r.id) : [...kept, r.id]) : [r.id],
     );
   };
-  const links = !!onOpen && picked.length > 0;
+  const links = !!onOpen && !chip && picked.length > 0;
   const change = (
     <PopButton
-      className="db-cell"
+      className={chip?.className ?? "db-cell"}
       title={links ? t("db.rel.change", { name: field.name }) : field.name}
       name={cellName(t, field, picked.map(titleOf).join(", "))}
       onTyped={setQ}
@@ -3788,7 +3822,9 @@ function RelationPicker({
         }
       }}
       label={
-        links ? (
+        chip ? (
+          chip.label
+        ) : links ? (
           <Pencil size={13} strokeWidth={1.8} aria-hidden="true" />
         ) : picked.length ? (
           <span className="db-rel">{picked.map(titleOf).join(", ")}</span>
@@ -3917,12 +3953,14 @@ function OptionPicker({
   field,
   picked,
   many,
+  chip,
   onPick,
 }: {
   type: DataType;
   field: DataField;
   picked: string[];
   many?: boolean;
+  chip?: ChipLook;
   onPick: (ids: string[]) => void;
 }) {
   const t = useStore((s) => s.t);
@@ -3950,7 +3988,7 @@ function OptionPicker({
   };
   return (
     <PopButton
-      className="db-cell"
+      className={chip?.className ?? "db-cell"}
       title={field.name}
       name={cellName(t, field, picked.map((id) => optionOf(field, id)?.name ?? id).join(", "))}
       onTyped={columnsEditable(type) ? setQ : undefined}
@@ -3958,7 +3996,9 @@ function OptionPicker({
       width={220}
       sheet
       onOpenChange={() => setQ("")}
-      label={picked.length ? <OptionPills field={field} ids={picked} /> : <Blank />}
+      label={
+        chip?.label ?? (picked.length ? <OptionPills field={field} ids={picked} /> : <Blank />)
+      }
     >
       {(close) => (
         <div className="menu-list scroll" role="menu">

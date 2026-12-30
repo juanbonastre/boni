@@ -276,7 +276,7 @@ test.describe("on a phone, in English", () => {
     await page.getByRole("button", { name: /Libros/ }).tap();
     await page.getByText("Rayuela", { exact: true }).first().click();
     await expect(title(page)).toHaveValue("Rayuela");
-    await page.locator(".m-row-chips").getByRole("button", { name: "Ficciones" }).tap();
+    await page.locator(".m-row-chips").getByRole("button", { name: "Properties" }).tap();
     const sheet = page.locator(".m-bottom-sheet");
     const at = sheet.locator('[data-prop="f_relacionado"]');
     const link = at.getByRole("button", { name: "Open Ficciones · Relacionado" });

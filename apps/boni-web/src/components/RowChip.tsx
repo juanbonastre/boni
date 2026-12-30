@@ -1,10 +1,10 @@
 // What a chip under a record's title says on the phone (docs/design-guide.md, «El móvil»): which field, and its value.
 import { currencyOf } from "@boni/views";
-import { Check } from "lucide-react";
+import { Check, Square } from "lucide-react";
 import type { DataField, DataType, DataValue } from "../core/agent.ts";
 import { moneyText } from "../core/recordLine.ts";
 
-/** `text`: its value in words; a box says only its name, with its tick (an unticked one has no chip). */
+/** `text`: its value in words; a box says only its name, with its tick (or an empty box, once unticked here). */
 export function RowChip({
   type,
   field,
@@ -21,7 +21,11 @@ export function RowChip({
   if (field.type === "checkbox")
     return (
       <>
-        <Check size={14} strokeWidth={2.4} aria-hidden="true" />
+        {values[field.id] === true ? (
+          <Check size={14} strokeWidth={2.4} aria-hidden="true" />
+        ) : (
+          <Square size={14} strokeWidth={2} aria-hidden="true" />
+        )}
         {text}
       </>
     );

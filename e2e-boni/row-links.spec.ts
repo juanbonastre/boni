@@ -200,8 +200,8 @@ test.describe("on the phone, in English", () => {
     await page.locator(".m-tabs").getByRole("button", { name: "Pages" }).tap();
     await page.getByRole("button", { name: /Libros/ }).tap();
     await page.getByText("Rayuela", { exact: true }).first().click();
+    // Its chip opens its list at once (task 354).
     await page.locator(".m-row-chips .m-chip").filter({ hasText: "Ficciones" }).click();
-    await page.locator('[data-prop="f_relacionado"] .db-cell > svg').tap();
     await expect(choices(page).filter({ hasText: "Ana Ejemplo (now in Personas)" })).toBeVisible();
     const twins = choices(page).filter({ hasText: "Ficciones" });
     await expect(twins).toHaveCount(2);

@@ -78,6 +78,27 @@ export function Tick({ on, toggle, label }: { on: boolean; toggle: () => void; l
 }
 
 /**
+ * What closes a sheet from its scrim: a tap that starts and ends outside the sheet, as it ends. Closed as it starts, the
+ * rest of the tap would press what was under it (task 354).
+ */
+export function useTapOutside(close: () => void) {
+  const started = useRef(false);
+  const outside = (e: React.SyntheticEvent) => e.target === e.currentTarget;
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      started.current = outside(e);
+    },
+    // What is being written is left by `close`, not by the press, which would take the scrim away under the tap.
+    onMouseDown: (e: React.MouseEvent) => {
+      if (outside(e)) e.preventDefault();
+    },
+    onClick: (e: React.MouseEvent) => {
+      if (started.current && outside(e)) close();
+    },
+  };
+}
+
+/**
  * A sheet from below (Material 3's modal bottom sheet): its grabber, a title and a close button; a tap outside or
  * Back (Esc, Android's button) closes it. It covers the whole app, wherever it is opened from. What is being written in
  * it is left first, so it is saved: a field taken off the screen is never told it was left (task 211).
@@ -104,6 +125,7 @@ export function BottomSheet({
     if (el instanceof HTMLElement && box.current?.contains(el)) el.blur();
     how();
   };
+  const tapOutside = useTapOutside(() => shut(close));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -118,7 +140,7 @@ export function BottomSheet({
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   return createPortal(
-    <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && shut(close)}>
+    <div className="m-scrim" {...tapOutside}>
       <div ref={box} className="m-bottom-sheet" role="dialog" aria-modal="true" aria-label={title}>
         <div className="m-grabber" aria-hidden="true" />
         <div className="m-sheet-head">
