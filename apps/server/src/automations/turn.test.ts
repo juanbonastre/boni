@@ -17,6 +17,7 @@ import {
   type AskView,
   CODE_READERS,
   checkPlan,
+  createConversation,
   type Decision,
   deepLabel,
   ensureSystemTypes,
@@ -51,6 +52,7 @@ import { serverRegistry } from "../actions.ts";
 import { AgentHost } from "../agent.ts";
 import { diagnose } from "../diagnose.ts";
 import { TURN_MEASURE_DAYS, turnEngines } from "../measures.ts";
+import { pendingFacts } from "../origin.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { turnPolicy } from "./policy.ts";
 import { folder, OUTSIDE, seeded, ZONE } from "./run.test-util.ts";
@@ -117,12 +119,15 @@ function engine(
   store: UserStore,
   plans: Plan[],
   limits?: ConstructorParameters<typeof Agent>[0]["limits"],
+  /** What the account's Bandeja has, for a turn that asks. */
+  origin?: ConstructorParameters<typeof Agent>[0]["origin"],
 ) {
   const decided: Asked[] = [];
   const took: [string, string | null][] = [];
   const reads: string[] = [];
   const agent = new Agent({
     ...(limits ? { limits } : {}),
+    ...(origin ? { origin } : {}),
     store,
     registry: serverRegistry(),
     // As the server gives it while nothing has failed (A-53).
@@ -2571,6 +2576,162 @@ describe("a turn on the new engine (F16)", () => {
       const button = { plan: opens, bind: {}, lit: HIS_PAGE };
       const press = await agent.turn({ text: "«Abrir»", origin: TURN, button });
       expect([isNew, press.status, seen() === null]).toEqual([isNew, "done", false]);
+    }
+  });
+
+  it("D-133, P31 · on the new engine too, what a record only known to exist holds takes no turn another way that the next one is told of, and what waits for it is not said to wait", async () => {
+    const PRODUCTO = typeId("producto");
+    const name = (s: UserStore) =>
+      s
+        .schema()
+        .types[PRODUCTO]?.fields.find((f) => f.id === s.schema().types[PRODUCTO]?.titleField)
+        ?.key as string;
+    const two = fn("eq", ref("$q[0].nota"), lit("segundo"));
+    const say = (id: string, text: string, when?: unknown) => ({
+      id,
+      op: "reply",
+      component: "text",
+      data: { template: lit(text) },
+      ...(when ? { when } : {}),
+    });
+    const call = (id: string, tool: string, args: object, when?: unknown) => ({
+      id,
+      op: "call",
+      tool,
+      args,
+      ...(when ? { when } : {}),
+    });
+    const q = (equals?: string) =>
+      call("q", "entities.query", {
+        type: lit("pedido"),
+        ...(equals ? { field: lit("nota"), equals: lit(equals) } : {}),
+      });
+    /** What the turn after `steps` is given, in an account whose one order says `nota`. */
+    const told = async (nota: string, steps: (s: UserStore) => unknown[]) => {
+      const s = files.store();
+      ensureSystemTypes(s);
+      const dos = firstOf(s, "Dos").entity.id;
+      for (const x of s.list(PEDIDO))
+        if (x.entity.id !== dos) s.remove(x.entity.id, { actor: "user" });
+      s.update(
+        dos,
+        { f_nota: { value: nota, label: s.get(dos)?.labels.f_nota as Label } },
+        { actor: "user" },
+      );
+      s.setAiAccess(PEDIDO, "opaque", "portatil");
+      const { agent, took } = engine(
+        true,
+        s,
+        [
+          plan(...steps(s)),
+          plan(
+            call("p", "inbox.pending", {}),
+            say("n", "Nada", fn("eq", fn("count", ref("$p")), lit(0))),
+          ),
+          plan(say("z", "Vale")),
+        ],
+        undefined,
+        {
+          of: () => null,
+          pending: () => pendingFacts(s, { mailAccount: null }),
+        },
+      );
+      const inputs: unknown[] = [];
+      const seen = agent as unknown as { plannerInput(st: unknown): unknown };
+      const real = seen.plannerInput.bind(agent);
+      seen.plannerInput = (st) => {
+        const x = real(st);
+        inputs.push(x);
+        return x;
+      };
+      const conversation = createConversation(s, { now: 1 });
+      const products = () => s.list(PRODUCTO).length;
+      const before = products();
+      const turns = [];
+      // The second one looks at the Bandeja, and says so only if nothing waits there.
+      for (const text of ["mira mis pedidos", "¿qué hay?", "vale"])
+        turns.push(await agent.turn({ text, origin: TURN, conversation }));
+      return { inputs: inputs.slice(1), turns, took, made: products() - before };
+    };
+    const cases: [string, (s: UserStore) => unknown[]][] = [
+      ["a condition", () => [q(), say("a", "Sí", two), say("b", "No", fn("not", two))]],
+      ["a filter", () => [q("segundo"), say("a", "Hay", fn("gt", fn("count", ref("$q")), lit(0)))]],
+      ["one answer each", () => [q("segundo"), { ...say("a", "Uno"), each: ref("$q") }]],
+      [
+        "a row not found",
+        () => [
+          q("segundo"),
+          { ...say("a", "Es {a}"), data: { template: lit("Es {a}"), a: ref("$q[0].nota") } },
+          say("b", "Ya"),
+        ],
+      ],
+      [
+        "the list itself",
+        () => [q(), { id: "a", op: "reply", component: "list", data: { items: ref("$q") } }],
+      ],
+      [
+        "a write",
+        (s) => [
+          q(),
+          call(
+            "w",
+            "entities.create",
+            { type: lit("producto"), values: fn("obj", lit(name(s)), lit("Nuevo")) },
+            two,
+          ),
+        ],
+      ],
+      [
+        "a write after it may have stopped",
+        (s) => [
+          q("segundo"),
+          call("g", "entities.get", { id: ref("$q[0].id") }),
+          call("w", "entities.create", {
+            type: lit("producto"),
+            values: fn("obj", lit(name(s)), lit("Nuevo")),
+          }),
+        ],
+      ],
+      [
+        "a word not found",
+        () => [
+          call("q", "entities.search", { type: lit("pedido"), text: lit("segundo") }),
+          say("a", "No", fn("eq", fn("count", ref("$q")), lit(0))),
+        ],
+      ],
+      [
+        "what a filter finds, listed",
+        () => [
+          q("segundo"),
+          {
+            id: "a",
+            op: "reply",
+            component: "list",
+            data: { items: ref("$q"), fields: lit("nota") },
+          },
+        ],
+      ],
+      [
+        "a question with it",
+        () => [
+          q("segundo"),
+          { id: "a", op: "ask", control: "choice", prompt: lit("¿Cuál?"), options: ref("$q") },
+        ],
+      ],
+      [
+        "something to remember",
+        () => [q(), call("m", "memory.save", { text: lit("Va por el segundo") }, two)],
+      ],
+    ];
+    for (const [what, steps] of cases) {
+      const [a, b] = [await told("segundo", steps), await told("tercera nota", steps)];
+      expect(a.took[0], what).toEqual([
+        "new",
+        what.includes("list") ? expect.not.stringMatching("closed") : "closed",
+      ]);
+      expect(a.inputs, what).toHaveLength(2);
+      expect(a.inputs, what).toEqual(b.inputs);
+      expect([a.made, b.made], what).toEqual([0, 0]);
     }
   });
 
