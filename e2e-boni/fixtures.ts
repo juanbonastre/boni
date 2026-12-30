@@ -392,6 +392,8 @@ export interface Options {
   left?: (Record<string, unknown> & { id: string; day: string; time: string | null })[];
   /** Its notice of each day (`/api/data/left-notice`, task 331), kept as it is changed; null: a server before it. */
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
+  /** «Cuándo estás libre» (`/api/data/free`, task 372): what only he is told, and his calendars; null: a server before it. */
+  free?: { aside?: string[]; calendars?: { id: string; name: string }[] } | null;
   /** How many were left undone, the ones the server leaves out too. */
   leftTotal?: number;
   /**
@@ -1097,6 +1099,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const memoryUndos = new Map<number, Memory[]>();
       // «Hoy» as apps/server/src/leftUndone.ts changes it; each change's «Deshacer» is what there was before it.
       let left = structuredClone(opts.left ?? null);
+      let freePrefs = {
+        start: "09:00",
+        end: "21:00",
+        days: [0, 1, 2, 3, 4, 5, 6],
+        min: 60,
+        without: [] as string[],
+      };
       let leftNotice: { on: boolean; at: string; next: number; zone: string } | null = null;
       let movedToday: unknown[] = [];
       const leftUndos = new Map<number, () => void>();
@@ -3694,6 +3703,40 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             leftNotice.next = next.getTime();
           }
           return [200, JSON.stringify(leftNotice)];
+        }
+        // «Cuándo estás libre» (the server's free.ts): the days and hours asked for, said as the server says them; what
+        // it works them out from is the server's own test.
+        if (p === "api/data/free") {
+          if (opts.free === null) return [404, '{"error":"not-found"}'];
+          const b = (body ?? {}) as Record<string, unknown>;
+          if (method === "PUT") {
+            const next = { ...freePrefs, ...b };
+            const hour = (h: unknown) =>
+              typeof h === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
+            const bad =
+              !Object.keys(b).length ||
+              Object.keys(b).some((k) => !(k in freePrefs)) ||
+              !hour(next.start) ||
+              !hour(next.end) ||
+              (next.end !== "00:00" && next.end <= next.start) ||
+              !next.days.length;
+            if (bad) return [400, '{"error":"bad-request"}'];
+            freePrefs = next;
+            return [200, "{}"];
+          }
+          const asked = new URLSearchParams(path.split("?")[1] ?? "");
+          const [from, to] = [asked.get("from") ?? "", asked.get("to") ?? ""];
+          if (to < from || to < today || Date.parse(to) - Date.parse(from) > 30 * 86_400_000)
+            return [400, '{"error":"bad-request"}'];
+          return [
+            200,
+            JSON.stringify({
+              text: `Puedo quedar:\n- ${from}: de ${freePrefs.start} a 12:00\n- ${to}: de 16:00 a ${freePrefs.end}`,
+              aside: opts.free?.aside ?? [],
+              prefs: freePrefs,
+              calendars: opts.free?.calendars ?? [],
+            }),
+          ];
         }
         if (p === "api/data/today")
           return opts.today === null

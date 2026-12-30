@@ -37,6 +37,10 @@ const RUNS_TEST =
 /** The flow «Revisar la guía»'s pieces, all three in one review (D-51). */
 const REVIEW_TEST =
   "«Revisar la guía» is Boni's flow: a review is a run of its four steps, and turned off there is none (D-51)";
+/** The text with his free hours, closed to every model (task 372). */
+const FREE = "apps/server/src/free.test.ts";
+const FREE_TEST =
+  "DT-55 · in the conversation he gets the same text, and no model does: not the one that asked, nor a reader, nor the next turn";
 /** The list of actions in the conversation (F10): pages, their blocks and views, the Bandeja's cards. */
 const ACTIONS = "apps/server/src/pageActions.test.ts";
 const PAGE_TEST =
@@ -80,6 +84,7 @@ const EXT_TEST =
 const MAIL_ACTIONS_TEST =
   "«lee también Gestiones, y escribe en la guía…»: the owner's touch on the mail's settings and guide, the mail brought and read again from his turn, and Undo of the run";
 const SCENARIOS: Record<string, { file: string; test: string }[]> = {
+  "calendar.free": [{ file: FREE, test: FREE_TEST }],
   "calendars.list": [
     { file: CAL_ACTIONS, test: CAL_TEST },
     { file: CAL_ACTIONS, test: CAL_MCP_TEST },

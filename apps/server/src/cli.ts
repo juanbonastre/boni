@@ -19,8 +19,10 @@ import {
   endSessions,
   importAccounts,
   issueSession,
+  keepsServer,
   SCOPES,
   type Scope,
+  setKeepsServer,
   setPassword,
   wrappedKeysIn,
 } from "@boni/identity";
@@ -43,7 +45,9 @@ import { V1Store } from "./v1/store.ts";
  * Administration (accounts are never created by sign-up). Same commands as before; they now work on
  * the single account's system.db (next to BONI_DB, see startup.ts):
  *   node src/cli.ts add-user <name>                  asks for the password (or BONI_PASSWORD)
- *   node src/cli.ts users
+ *   node src/cli.ts users                            the accounts, and which ones do not keep the server
+ *   node src/cli.ts keeps-server <name> on|off       whether an account sees and starts the server's update and calls
+ *       models with the server's keys (D-125); the first account made does, one made after it does not
  *   node src/cli.ts devices <name>                   the devices of an account, their trust and sessions
  *   node src/cli.ts revoke <name> [device]           ends the sessions of one device, or all of them
  *       (one that is not there is an error, never «0 sessions ended»)
@@ -140,7 +144,14 @@ try {
     const u = addUser(db, name, password);
     console.log(`User ${u.name} (${u.id})`);
   } else if (cmd === "users") {
-    for (const u of listUsers(db)) console.log(`${u.name}\t${u.id}`);
+    for (const u of listUsers(db))
+      console.log(`${u.name}\t${u.id}${keepsServer(db, u.id) ? "" : "\tdoes not keep the server"}`);
+  } else if (cmd === "keeps-server") {
+    const [name, on] = args;
+    if (!name || (on !== "on" && on !== "off"))
+      throw new Error("Usage: keeps-server <name> on|off");
+    setKeepsServer(db, name, on === "on");
+    console.log(`${name} ${on === "on" ? "keeps" : "does not keep"} the server`);
   } else if (cmd === "devices") {
     const [name] = args;
     if (!name) throw new Error("Usage: devices <name>");

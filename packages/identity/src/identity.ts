@@ -94,6 +94,10 @@ const MIGRATIONS = [
   `ALTER TABLE push ADD COLUMN kind TEXT NOT NULL DEFAULT 'reminders';
    ALTER TABLE push ADD COLUMN p256dh TEXT;
    ALTER TABLE push ADD COLUMN auth TEXT;`,
+  // Whether the account keeps the server (task 372, D-125). Every account there was before goes on as it was: which of
+  // them is its owner's cannot be told from here, and taking the update from him would be worse.
+  `ALTER TABLE accounts ADD COLUMN keeps_server INTEGER NOT NULL DEFAULT 0;
+   UPDATE accounts SET keeps_server = 1;`,
 ];
 
 export function openSystemDb(path: string): SystemDb {
@@ -160,8 +164,11 @@ export function addAccount(
   if (!NAME.test(name)) throw new Error("A name is 2-32 letters, digits, . _ -");
   if (password.length < MIN_PASSWORD)
     throw new Error(`The password needs at least ${MIN_PASSWORD} characters`);
+  // The first account keeps the server; one made after it is somebody else's until the administrator says otherwise.
   const r = db
-    .prepare("INSERT INTO accounts (name, pass, vault, created) VALUES (?, ?, ?, ?)")
+    .prepare(
+      "INSERT INTO accounts (name, pass, vault, created, keeps_server) VALUES (?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM accounts))",
+    )
     .run(name, hashPassword(password), opts.vault ?? null, Date.now());
   return { id: Number(r.lastInsertRowid), name, vault: opts.vault ?? null };
 }
@@ -186,6 +193,30 @@ export function listAccounts(db: SystemDb): (Account & { sessions: number; disab
     sessions: r.sessions,
     disabled: !!r.disabled,
   }));
+}
+
+/**
+ * Whether an account keeps the server (D-125): it sees and starts the server's update, reads what the whole server took
+ * its time on and calls models with the server's own keys. Any other has its own data and nothing of the machine's.
+ */
+export function keepsServer(db: SystemDb, id: number): boolean {
+  const r = db.prepare("SELECT keeps_server FROM accounts WHERE id = ?").get(id) as
+    | { keeps_server: number }
+    | undefined;
+  return !!r?.keeps_server;
+}
+
+/** Only the administrator's command sets it (`cli.ts keeps-server`); one account at least always keeps it. */
+export function setKeepsServer(db: SystemDb, name: string, keeps: boolean): void {
+  const a = accountByName(db, name);
+  if (!a) throw new Error(`No account "${name}"`);
+  const others = db
+    .prepare(
+      "SELECT count(*) AS n FROM accounts WHERE keeps_server = 1 AND disabled IS NULL AND id <> ?",
+    )
+    .get(a.id) as { n: number };
+  if (!keeps && !others.n) throw new Error(`${name} is the only account that keeps the server`);
+  db.prepare("UPDATE accounts SET keeps_server = ? WHERE id = ?").run(keeps ? 1 : 0, a.id);
 }
 
 const accountByName = (db: SystemDb, name: string) =>

@@ -3236,6 +3236,22 @@ export interface LeftTask {
   /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
   doneField: string | null;
 }
+/** What «Cuándo estás libre» goes by, kept in the account: hours of the day, days of the week (Sunday 0), minutes. */
+export interface FreePrefs {
+  start: string;
+  end: string;
+  days: number[];
+  min: number;
+  /** The calendars that say nothing of his time, by their id. */
+  without: string[];
+}
+export interface FreeTimeView {
+  /** What he sends, and what only he is told. */
+  text: string;
+  aside: string[];
+  prefs: FreePrefs;
+  calendars: { id: string; name: string }[];
+}
 /** «Avisarme de lo que quedó sin hacer»: its switch, its hour ("HH:MM", in `zone`) and when the next one is. */
 export interface LeftNotice {
   on: boolean;
@@ -5722,6 +5738,32 @@ export class AgentApi {
       throw new ApiError(502, "bad-answer", "bad-answer");
     return { on: b.on === true, at: b.at, next: b.next, zone: str(b.zone, 80) ?? "" };
   };
+  /** «Cuándo estás libre» (the server's free.ts) for some days of this device's zone, and what it goes by. */
+  free = async (q: { from: string; to: string; tz: string }): Promise<FreeTimeView> => {
+    const b = await this.call("GET", `?${new URLSearchParams(q)}`, undefined, "api/data/free");
+    const p = isObj(b) ? b.prefs : null;
+    if (!isObj(b) || typeof b.text !== "string" || !isObj(p) || typeof p.start !== "string")
+      throw new ApiError(502, "bad-answer", "bad-answer");
+    const texts = (v: unknown) =>
+      Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    return {
+      text: b.text,
+      aside: texts(b.aside),
+      prefs: {
+        start: p.start,
+        end: str(p.end, 5) ?? "",
+        days: Array.isArray(p.days) ? p.days.filter((d) => typeof d === "number") : [],
+        min: typeof p.min === "number" ? p.min : 0,
+        without: texts(p.without),
+      },
+      calendars: (Array.isArray(b.calendars) ? b.calendars : []).flatMap((c) =>
+        isObj(c) && typeof c.id === "string" ? [{ id: c.id, name: str(c.name, 200) ?? "" }] : [],
+      ),
+    };
+  };
+  /** A change of what it goes by, each thing alone. */
+  setFree = async (change: Partial<FreePrefs>) =>
+    void (await this.call("PUT", "", change, "api/data/free", true));
   // The user's collections as databases (plan PR 19).
   dataTypes = async (): Promise<DataType[]> => {
     const b = await this.call("GET", "", undefined, "api/data/types");

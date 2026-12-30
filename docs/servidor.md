@@ -62,6 +62,10 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 - Cuentas: `node apps/server/src/cli.ts add-user <nombre> <carpeta del vault>` (pide la contrasena, 12 caracteres o mas),
   `users`, `devices <nombre>`, `revoke <nombre> [dispositivo]` (cierra las sesiones de ese dispositivo o todas, por ejemplo
   si se pierde un movil).
+- Quien lleva el servidor (D-125): la primera cuenta, y no las que se hacen después. Solo ella ve y empieza la
+  actualización, y solo sus llamadas van con las claves de modelos del entorno. `keeps-server <nombre> on|off` lo cambia;
+  `users` dice cuáles no lo llevan. Las cuentas que ya había al llegar esta versión lo llevan todas: si una es de otra
+  persona, `keeps-server <nombre> off`.
 - **Contraseña olvidada, o que otro conoce:** `cli.ts password <nombre>` pide una nueva (12 caracteres o mas) y cierra todas
   las sesiones: hay que volver a entrar en cada dispositivo. Lo que un dispositivo tuviera sin enviar espera en el y sale al
   entrar. No hace falta saber la anterior ni reiniciar el servidor.
@@ -378,7 +382,8 @@ Con la app de escritorio de Boni abierta, las copias selladas de la cuenta se tr
 
 - **Qué viaja**: `GET /api/backups` dice las copias de la cuenta (nombre, tamaño, instante y si se abrieron bien) y `GET
   /api/backups/part?name=&from=` da una parte de una, de 4 MB como mucho, con el sha256 de lo que leyó el disco. Solo a un
-  dispositivo personal de la cuenta, y nunca por la entrada pública. Todo va sellado: `secret.key` no está en `backups/`, no viaja
+  dispositivo personal de la cuenta, y nunca por la entrada pública. La copia de `system.db`, que es de todas las cuentas, solo a
+  la que lleva el servidor (DT-54). Todo va sellado: `secret.key` no está en `backups/`, no viaja
   y no se guarda en el ordenador, así que **hay que tenerla en otro sitio**: sin ella esa carpeta no se abre.
 - **Cada cosa una vez**: un fichero que ya está, con su tamaño y su instante, no se vuelve a pedir. Un día nuevo trae el
   almacén de ese día y los adjuntos nuevos. Un adjunto no cambia bajo su nombre: el que está solo se cambia por uno más

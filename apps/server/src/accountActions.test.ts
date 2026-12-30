@@ -546,6 +546,7 @@ describe("the general chat reaches what an assistant does (D-113)", () => {
     const registry = serverRegistry();
     const wide = registry.all().filter((t) => t.wide);
     expect(wide.map((t) => t.name).sort()).toEqual([
+      "calendar.free",
       "entities.changes",
       "entities.dated",
       "pages.read",

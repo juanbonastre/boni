@@ -17,7 +17,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { label } from "@boni/entities";
-import { issueSession, wrappedKeysIn } from "@boni/identity";
+import { issueSession, keepsServer, wrappedKeysIn } from "@boni/identity";
 import { timeouts } from "@boni/pace";
 import { openUserStore, type UserStore, wrappedKeyProvider } from "@boni/store";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -121,7 +121,14 @@ beforeAll(async () => {
   for (const n of readdirSync(backups)) if (/^user-.*sealed$/.test(n)) seen.put(n, "whole");
   const keys = wrappedKeyProvider(master, wrappedKeysIn(db));
   const opts = { db, agent: host, key: master, feeds: new Feeds(async () => "") };
-  app = makeApp({ ...opts, copies: new CopiesOut(seen, (a) => keys.dataKey(String(a))) });
+  app = makeApp({
+    ...opts,
+    copies: new CopiesOut(
+      seen,
+      (a) => keys.dataKey(String(a)),
+      (a) => keepsServer(db, a),
+    ),
+  });
   tailnet = await listen("tailnet");
   pub = await listen("public");
 });
@@ -179,6 +186,15 @@ it("D-115 · sealed once a day, again when that day's copy is made again, and go
   expect(sealSystemCopy(folder, o.master, third)).toBe(`${third}.sealed`);
 });
 
+it("D-125 DT-54 D-115 · another account has its own copies, and not the one of system.db, which is everybody's", async () => {
+  const other = issueSession(db, "otra", "portatil-de-otra", { listener: "tailnet" })?.token;
+  const list = await (await get("api/backups", other)).json();
+  expect(list).toMatchObject({ copies: [{ name: sealedOf(2) }], system: [], keeps: false });
+  expect((await part(sealedOf(2), 0, other)).status).toBe(200);
+  expect((await part(`${plain()}.sealed`, 0, other)).status).toBe(404);
+  expect((await part(`${plain()}.sealed`)).status).toBe(200);
+});
+
 it("D-115 · only the account's own, from a personal device, and never on the public entry", async () => {
   const list = (await (await get("api/backups")).json()) as {
     copies: { name: string }[];
@@ -218,7 +234,11 @@ it("D-115 · only the account's own, from a personal device, and never on the pu
   for (const from of [-1, 1.5, Number.NaN])
     expect((await part(sealedOf(1), from)).status).toBe(404);
   // A few at once: the parts nobody has read yet are in the server's memory.
-  const copies = new CopiesOut(seen, () => Buffer.alloc(32));
+  const copies = new CopiesOut(
+    seen,
+    () => Buffer.alloc(32),
+    () => true,
+  );
   const rooms = Array.from({ length: 8 }, () => copies.enter());
   expect(copies.enter()).toBeNull();
   rooms[0]?.();
