@@ -1062,14 +1062,15 @@ export class AgentHost {
   async notifyOne(
     account: number,
     text: string,
-    opens: "today",
+    opens: "today" | null,
     one: { id: string; ttl: number },
   ): Promise<boolean> {
+    const place = opens ? { opens } : {};
     if (this.phones?.(account)) {
-      const taken = await this.pushNotice?.(account, text, { opens, one, again: true });
+      const taken = await this.pushNotice?.(account, text, { ...place, one, again: true });
       if (taken) return true;
     }
-    return this.emitToOne(account, "notify", { text, integrity: "own", opens });
+    return this.emitToOne(account, "notify", { text, integrity: "own", ...place });
   }
   /** Whether it has a phone that shows Boni's notices (`Push.shows`); set by the server. */
   phones: ((account: number) => boolean) | null = null;

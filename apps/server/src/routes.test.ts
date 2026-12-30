@@ -133,7 +133,8 @@ describe("A-03 · the server's two entries", () => {
     // The agent's, none of them public either.
     // The agent's and «Modelos»' (served under /api/agent/models from models.ts).
     // «Automatizaciones»' are served from http.ts, each as its action (automations/actions.ts).
-    const ag = ["./agent.ts", "./models.ts", "./http.ts"]
+    // The banks', from bankRoutes.ts.
+    const ag = ["./agent.ts", "./models.ts", "./http.ts", "./bankRoutes.ts"]
       .map((f) => readFileSync(new URL(f, import.meta.url), "utf8"))
       .join("\n");
     const agRoutes = [...ag.matchAll(/case "((?:GET|POST|PUT|DELETE) \/api\/agent\/[^"]*)"/g)].map(

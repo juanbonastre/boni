@@ -1200,22 +1200,41 @@ ${preview.join("\n")}`
     const noted = currencyCode(n.fm.currency);
     return !/^[A-Z]{3}$/.test(noted) || noted === currencyCode(ln.currency);
   };
+  var accountOf = (name) => asciiLow(name).trim();
+  function apart(ln, n) {
+    const acc = accountOf(n.fm.account);
+    if (acc !== "" && acc !== accountOf(ln.account)) return null;
+    const amt = toFloat(n.fm.amount);
+    if (amt === null || Math.abs(amt - ln.amount) > 5e-3) return null;
+    try {
+      const gap = minutesApart(ln.date, ln.time, String(n.fm.date ?? ""), String(n.fm.time ?? ""));
+      return gap > MATCH_DAYS * 1440 ? null : gap;
+    } catch {
+      return null;
+    }
+  }
+  var joinable = (ln, n) => sameCurrency(ln, n) && apart(ln, n) !== null;
+  function byAmount(notes) {
+    const at = /* @__PURE__ */ new Map();
+    const cents = (x) => Math.round(x * 100);
+    for (const n of notes) {
+      const amount = toFloat(n.fm.amount);
+      if (amount === null) continue;
+      const k = cents(amount);
+      const list = at.get(k);
+      if (list) list.push(n);
+      else at.set(k, [n]);
+    }
+    return (amount) => [-1, 0, 1].flatMap((d) => at.get(cents(amount) + d) ?? []);
+  }
   function joinCandidates(lines, notes) {
     const pairs = [];
     const other = /* @__PURE__ */ new Map();
+    const near = byAmount(notes);
     lines.forEach((ln, i) => {
-      for (const n of notes) {
-        const acc = String(n.fm.account ?? "");
-        if (acc !== "" && acc !== ln.account) continue;
-        const amt = toFloat(n.fm.amount);
-        if (amt === null || Math.abs(amt - ln.amount) > 5e-3) continue;
-        let gap;
-        try {
-          gap = minutesApart(ln.date, ln.time, String(n.fm.date ?? ""), String(n.fm.time ?? ""));
-        } catch {
-          continue;
-        }
-        if (gap > MATCH_DAYS * 1440) continue;
+      for (const n of near(ln.amount)) {
+        const gap = apart(ln, n);
+        if (gap === null) continue;
         if (sameCurrency(ln, n)) pairs.push([gap, i, n.id]);
         else other.set(i, [...other.get(i) ?? [], n.id]);
       }
@@ -1258,8 +1277,44 @@ ${preview.join("\n")}`
       }
     return { joined, unclear, other };
   }
+  var READ_REF = "eb-";
+  var readByBoni = (n) => String(n.fm.bank_ref ?? "").startsWith(READ_REF);
+  function sameElsewhere(lines, notes) {
+    const keyed = (account, amount, currency) => `${accountOf(account)}|${fmt(amount)}|${currencyCode(currency)}`;
+    const groups = /* @__PURE__ */ new Map();
+    lines.forEach((ln, i) => {
+      const k = keyed(ln.account, ln.amount, ln.currency);
+      const g = groups.get(k) ?? { lines: [], notes: [] };
+      groups.set(k, g);
+      g.lines.push([ln.date, i]);
+    });
+    for (const n of notes) {
+      const amount = toFloat(n.fm.amount);
+      const day = String(n.fm.date ?? "");
+      if (amount === null || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) continue;
+      groups.get(keyed(n.fm.account, amount, n.fm.currency))?.notes.push([day, n.id]);
+    }
+    const same = /* @__PURE__ */ new Map();
+    for (const g of groups.values()) {
+      g.lines.sort((a, b) => a[0] !== b[0] ? a[0] < b[0] ? -1 : 1 : a[1] - b[1]);
+      g.notes.sort((a, b) => a[0] !== b[0] ? a[0] < b[0] ? -1 : 1 : a[1] < b[1] ? -1 : 1);
+      for (let i = 0, j = 0; i < g.lines.length && j < g.notes.length; ) {
+        const [ld, line] = g.lines[i];
+        const [nd, note] = g.notes[j];
+        if (minutesApart(ld, "", nd, "") <= MATCH_DAYS * 1440) {
+          same.set(line, note);
+          i++;
+          j++;
+        } else if (nd < ld) j++;
+        else i++;
+      }
+    }
+    return same;
+  }
+  var ruleOf = (rules, ln) => matchRule(rules, ln.text) ?? (ln.party ? matchRule(rules, ln.party) : null);
+  var merchantOf = (ln, rule) => rule?.[1] || prettyMerchant(ln.party || ln.text);
   function newMovement(ln, rule, created) {
-    const merchant = rule?.[1] || prettyMerchant(ln.text) || "Movimiento";
+    const merchant = merchantOf(ln, rule) || "Movimiento";
     const category = rule?.[2] || UNKNOWN;
     const values = {
       date: ln.date,
@@ -1282,15 +1337,21 @@ ${preview.join("\n")}`
     };
     return { category, movement };
   }
+  var openNotes = (notes) => notes.filter((n) => !n.fm.bank_ref && n.fm.status === "pendiente" && n.fm.account !== "efectivo");
+  function joinedProps(note, ln, rule) {
+    const props = { bank_ref: ln.ref, bank_text: ln.text };
+    if (!note.fm.account) props.account = ln.account;
+    if (!note.fm.merchant) props.merchant = merchantOf(ln, rule);
+    if (!note.fm.time && ln.time) props.time = ln.time;
+    return props;
+  }
   function planImport(book, files, o) {
     const out = logger();
     const all = book.movements();
     const known = new Set(
       all.map((n) => n.fm.bank_ref).filter(Boolean).map(String)
     );
-    const openApp = all.filter(
-      (n) => !n.fm.bank_ref && n.fm.status === "pendiente" && n.fm.account !== "efectivo"
-    );
+    const openApp = openNotes(all);
     if (!files.length) {
       out("No hay extractos");
       return {
@@ -1314,7 +1375,7 @@ ${preview.join("\n")}`
         out(`ERROR ${f.name}: ${e.message}`);
       }
     }
-    const fresh = [];
+    let fresh = [];
     const seen = /* @__PURE__ */ new Set();
     let already = 0;
     for (const ln of lines) {
@@ -1324,25 +1385,47 @@ ${preview.join("\n")}`
         fresh.push(ln);
       }
     }
+    const twice = sameElsewhere(fresh, all.filter(readByBoni));
+    const alone = fresh.filter((ln, i) => {
+      const read = twice.has(i) ? null : o.readBy?.(ln);
+      return !!read && ln.date >= read.from && ln.date <= read.upTo;
+    });
+    if (twice.size || alone.length) {
+      const left = new Set(alone);
+      fresh = fresh.filter((ln, i) => !twice.has(i) && !left.has(ln));
+    }
     fresh.sort(
       (a, b) => a.date !== b.date ? a.date < b.date ? -1 : 1 : a.time !== b.time ? a.time < b.time ? -1 : 1 : a.ref < b.ref ? -1 : 1
     );
     const { joined, unclear, other } = joinCandidates(fresh, openApp);
+    const calledSo = new Set(
+      all.filter((n) => n.fm.bank_ref && !readByBoni(n)).map((n) => accountOf(n.fm.account))
+    );
+    const elsewhere = byAmount(
+      all.filter((n) => readByBoni(n) && !calledSo.has(accountOf(n.fm.account)))
+    );
+    fresh.forEach((ln, i) => {
+      if (joined.has(i) || unclear.has(i) || calledSo.has(accountOf(ln.account))) return;
+      const same = elsewhere(ln.amount).filter(
+        (n) => joinable({ ...ln, account: String(n.fm.account) }, n)
+      );
+      if (same.length)
+        unclear.set(
+          i,
+          same.map((n) => n.id)
+        );
+    });
     const byId = new Map(openApp.map((n) => [n.id, n]));
     const edits = /* @__PURE__ */ new Map();
     const creates = [];
     let byRule = 0;
     let unknown = 0;
     fresh.forEach((ln, i) => {
-      const rule = matchRule(o.rules, ln.text);
+      const rule = ruleOf(o.rules, ln);
       const p = joined.get(i);
       if (p !== void 0) {
         const note = byId.get(p);
-        const props = { bank_ref: ln.ref, bank_text: ln.text };
-        if (!note.fm.account) props.account = ln.account;
-        if (!note.fm.merchant) props.merchant = rule?.[1] || prettyMerchant(ln.text);
-        if (!note.fm.time && ln.time) props.time = ln.time;
-        edits.set(p, { note, props, file: ln.file });
+        edits.set(p, { note, props: joinedProps(note, ln, rule), file: ln.file });
       } else if (!unclear.has(i)) {
         const { category, movement } = newMovement(ln, rule, o.today);
         creates.push({ movement, file: ln.file });
@@ -1376,6 +1459,11 @@ ${preview.join("\n")}`
       out(
         "  (las dudosas no se importan: en la nota correcta pon bank_ref y vuelve a importar, o pon 'separadas')"
       );
+    if (twice.size) out(`Ya traidas del banco por Boni: ${twice.size}`);
+    for (const ln of alone)
+      out(
+        `  SOLO EN EL EXTRACTO  ${ln.date} ${fmt(ln.amount)} ${ln.text}  (Boni lee esa cuenta esos dias: no se importa; mira si esta en Banco)`
+      );
     const doubtful = [...unclear.entries()].sort((a, b) => a[0] - b[0]);
     return {
       edits: [...edits.entries()].map(([id, e]) => ({ id, props: e.props, file: e.file })),
@@ -1390,7 +1478,11 @@ ${preview.join("\n")}`
     };
   }
   var byName = (category) => category.startsWith("ingreso/") ? "ingreso" : NOT_EXPENSE.some((p) => category.startsWith(p)) ? "otro" : "gasto";
-  function movementProblems(fm, id, cats, debtsByMovement, targets, kindOf = byName, nameOf = (x) => x) {
+  var LINED = /* @__PURE__ */ new Map([
+    ["revolut", ""],
+    ["ing", ""]
+  ]);
+  function movementProblems(fm, id, cats, debtsByMovement, targets, kindOf = byName, nameOf = (x) => x, banked = LINED) {
     const isSpending = (c) => kindOf(c) === "gasto";
     const probs = [];
     const cat = String(fm.category ?? "");
@@ -1398,7 +1490,8 @@ ${preview.join("\n")}`
     if (!cat || cat === UNKNOWN) probs.push("sin categoria");
     else if (cats.length && !cats.includes(cat))
       probs.push(`categoria '${cat}' no esta en las categorias`);
-    if ((fm.account === "revolut" || fm.account === "ing") && !fm.bank_ref)
+    const lined = banked.get(accountOf(fm.account));
+    if (lined !== void 0 && String(fm.date ?? "") >= lined && !fm.bank_ref)
       probs.push("sin linea del banco (no esta en los extractos importados)");
     const invited = new Set(ids(fm.invited));
     const owing = ids(fm.people).filter((x) => !invited.has(x));
@@ -1427,6 +1520,10 @@ ${preview.join("\n")}`
       const k = ids(d.fm.movement)[0] ?? "";
       debtsByMovement.set(k, [...debtsByMovement.get(k) ?? [], d.fm]);
     }
+    const banked = new Map([
+      ...[...o.banked ?? []].map(([a, d]) => [accountOf(a), d]),
+      ...LINED
+    ]);
     const targets = new Set([...notes, ...debts].map((n) => n.id));
     const nameOf = (id) => book.title(id) || id;
     const pending = notes.filter(
@@ -1436,7 +1533,16 @@ ${preview.join("\n")}`
     const blocked = [];
     const noRule = /* @__PURE__ */ new Set();
     for (const n of pending) {
-      const probs = movementProblems(n.fm, n.id, o.cats, debtsByMovement, targets, o.kindOf, nameOf);
+      const probs = movementProblems(
+        n.fm,
+        n.id,
+        o.cats,
+        debtsByMovement,
+        targets,
+        o.kindOf,
+        nameOf,
+        banked
+      );
       if (probs.length) blocked.push([n, probs]);
       else ready.push(n);
       if (n.fm.bank_text && !probs.length && !matchRule(o.rules, n.fm.bank_text))
@@ -1505,7 +1611,7 @@ ${preview.join("\n")}`
     otro: "otro",
     "ni gasto ni ingreso": "otro"
   };
-  function accountOf(input) {
+  function accountOf2(input) {
     const list = (k) => input.rows?.[k] ?? [];
     const titles = /* @__PURE__ */ new Map();
     for (const rows of Object.values(input.rows ?? {}))
@@ -1611,7 +1717,7 @@ ${preview.join("\n")}`
     });
   }
   function importar(input, ctx) {
-    const a = accountOf(input);
+    const a = accountOf2(input);
     const files = filesOf(input.data);
     const plan = planImport(a.book, files, { rules: a.rules, today: ctx.day });
     const asks = plan.unclear.map(
@@ -1645,7 +1751,7 @@ ${preview.join("\n")}`
     if (m !== void 0 && m !== null && (typeof m !== "string" || !/^\d{4}-\d{2}$/.test(m)))
       throw new Error("data.month: un mes como 2026-09");
     const month = typeof m === "string" ? m : null;
-    const a = accountOf(input);
+    const a = accountOf2(input);
     const plan = planClose(a.book, month, { cats: a.cats, rules: a.rules, kindOf: a.kindOf });
     return {
       summary: `${month ?? "Todos los meses"}: ${plan.ready.length} para conciliar, ${count(plan.result.blocked.length, "sigue pendiente", "siguen pendientes")}`,

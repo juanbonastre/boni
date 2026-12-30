@@ -97,6 +97,7 @@ import { applyChangeSet, callFunction, decideApply, dryRun, runTests } from "./f
 import { type InboxCard, type InboxContext, inboxCard, inboxContext } from "./inboxCard.ts";
 import { fitArgs, unknownIn } from "./mcpArgs.ts";
 import { modelMeasures, type StoreMeasures } from "./measures.ts";
+import { bankFeed } from "./money/bankState.ts";
 import { BOOK, CATEGORIES } from "./money/book.ts";
 import { RULES } from "./money/collections.ts";
 import { type MoneyFiles, reconcileClose, reconcileImport } from "./money/service.ts";
@@ -919,12 +920,17 @@ function moneyOpen(c: Ctx, apply: boolean): void {
     const def = c.store.schema().types[t];
     if (def && apply) mustDo(c, def);
   }
+  const banco = bankFeed(c.base)?.type;
+  if (banco && (closedToAi(levels[banco]) || levels[banco] === "opaque"))
+    throw new ToolFail(
+      "the collection with what the bank gives is kept from the models (Privacidad)",
+    );
   // What the owner lets this one do, in all it goes through: what is inside them, the names and rules it goes by, the
   // statements (DT-20).
   const schema = c.store.schema();
   for (const [root, writes] of [
     ...BOOK.map((t) => [t, apply] as const),
-    ...[CATEGORIES, RULES, FILES].map((t) => [t, false] as const),
+    ...[CATEGORIES, RULES, FILES, ...(banco ? [banco] : [])].map((t) => [t, false] as const),
   ])
     for (const id of schema.types[root] ? branch(schema, root) : []) {
       const parts = c.base.access.limits([whoOf(c)], id);
@@ -2304,7 +2310,7 @@ const TOOLS: Tool[] = [
     name: "finanzas_import",
     actions: ["entities.create"],
     description:
-      "Monthly reconciliation, step 2 (its procedure is a note: search «conciliación»): reads the bank statements (Revolut, ING) kept in Archivos in the folder registros/finanzas/extractos (added with upload_file), joins each new line with the movement the owner noted in the app or creates a pending movement, and applies the collection Reglas. Dry run unless dry_run is false; `output` is the report for the owner. Unclear lines are listed, never imported.",
+      "Monthly reconciliation, step 2 (its procedure is a note: search «conciliación»): reads the bank statements (Revolut, ING) kept in Archivos in the folder registros/finanzas/extractos (added with upload_file), and the lines Boni reads from the bank by itself (the collection Banco, when he connected one), joins each new line with the movement the owner noted in the app or creates a pending movement, and applies the collection Reglas. Nothing comes twice from the two. Dry run unless dry_run is false; `output` is the report for the owner. Unclear lines are listed, never imported (the bank's own he settles in Ajustes > Bancos).",
     inputSchema: obj({ dry_run: { type: "boolean", default: true }, reason: { type: "string" } }),
     call(c, a) {
       const apply = a.dry_run === false;

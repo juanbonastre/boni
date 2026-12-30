@@ -4886,6 +4886,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             .replace(/\/chats\/[^/]+$/, "/chats/:id")
             .replace(/\/flows\/(?!catalog$|check$)[^/]+$/, "/flows/:id")
             .replace(/\/flows\/[^/]+\/(enabled|revert|run|test|draft)$/, "/flows/:id/$1")
+            .replace(/\/banks\/(accounts|lines)\/[^/]+$/, "/banks/$1/:id")
+            .replace(/\/banks\/c\d+$/, "/banks/:id")
             .replace(/\/mail\/webmail\/[^/]+$/, "/mail/webmail/:id")}`;
           // «Modelo»'s choices by kind of call (§5.16): `GET api/agent/models/choices?kind=reading` when a test gives
           // that kind its own answers, else the same for every kind.
