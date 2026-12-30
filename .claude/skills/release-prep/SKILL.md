@@ -1,12 +1,12 @@
 ---
 name: release-prep
-description: Prepare the release of a batch for Boni (versions, the CHANGELOG entry, the packages and the desktop e2e) as one PR. Never the deploy, never anything on the owner's machines. Use only when the owner asks for a release.
-disable-model-invocation: true
+description: Prepare the release of a batch for Boni (versions, the CHANGELOG entry, the packages and the desktop e2e) as one PR. Never the deploy, never anything on the owner's machines. Use when a batch is in main with its checks green, or when the owner asks for a release.
 ---
 
 # Preparing a release
 
-A release per batch, at the end of a day or when the owner asks: `AGENTS.md`, «How a change is made», items 5 and 6.
+One release per batch, at the end of a day or when the owner asks, and nothing in between. Publishing it needs no go-ahead;
+installing it does.
 What an entry says and where each app's version lives is the head of `CHANGELOG.md`; the versions rule is I-05 in
 `docs/principios.md`. This skill prepares the PR; the deploy and anything on the owner's machines are not in it.
 
@@ -23,7 +23,7 @@ What an entry says and where each app's version lives is the head of `CHANGELOG.
    released yet» if the file still has it, and removes them (T-20: the release's branch fails while one is left,
    one merged meanwhile included). Then by hand: under «Needs:» what each app needs and in what order (a store
    migration, a backup by hand before it, going back), and «What it brings:» read as the owner will: what he can try,
-   what was not verified. A list for him to try only for what changes his data or whose shape is in doubt (item 4).
+   what was not verified. A list for him to try only for what changes his data or whose shape is in doubt.
    `collect` ends by saying whether there is a newer Node image: if so, `node scripts/node-image.mjs --write` puts it in
    the release (T-24); build both images once with it where Docker is, or say that they were not built.
 4. `make package-boni` (and `make package` if Boni Calendar changed), then `make e2e-boni-desktop` (and
@@ -31,10 +31,9 @@ What an entry says and where each app's version lives is the head of `CHANGELOG.
 5. The cycle as any change (the `change-cycle` skill): `make check`, the PR with the versions table and the runs with
    their exit codes, auto-merge and Auto-fix.
 
-## Mistakes already made
+## Before the PR
 
-- A day of five desktop versions and six deploys (2026-11-03): one release per batch, nothing in between.
-- Merges reported «en main» from each PR's checks while `main` was red (2026-11-12): before the release, read
-  `main`'s own `ci` run on its last commit (`gh run list --branch main --workflow ci`).
-- No fragment names an app's version (T-20 refuses it): the release writes the versions, once, in the heading, where
-  I-05 reads them.
+- `main`'s own `ci` run on its last commit is green (`gh run list --branch main --workflow ci`): each PR's checks do not
+  show it.
+- No fragment names an app's version (T-20 refuses it): the release writes them once, in the heading, where I-05 reads
+  them.

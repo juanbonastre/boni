@@ -2,7 +2,7 @@
 
 Task 199 (2026-12-04): the serial pass of `make check` was 9.7 of its 11.7 minutes on the laptop, most of it tests
 that bounded no time but shared a file with one that did. This page is the criterion a session follows when it writes
-a test. It extends what exists, and cites it instead of restating it: `AGENTS.md` item 10 (the owner's use, shape and
+a test. It extends what exists, and cites it instead of restating it: `AGENTS.md`, «How a change is made» (the owner's use, shape and
 volume; nothing outside CI counts), T-08 and T-09 (one test queue), T-11 (`@boni/pace`), T-12 (the two passes), T-15
 (every commit passed the whole check), T-16 (counts that only go down), T-18 (Playwright only through `make`), A-15
 (time what is asked often with his volume), and the method's M-15, M-16, M-19 and M-20. Each rule says why, and what
@@ -32,7 +32,7 @@ checks it: a test in `make check`, or the review (`docs/agents/conformance.md`).
    leans on a neighbour of the other pass fails); the rest is review.
 4. **Data shaped like the owner's, and of his volume where the code runs often.** Generated ids, his collections' keys
    and names, invented values (`ejemplo.*@example.*`); thousands of records and a year of runs for anything the apps ask
-   every second or on every request (A-15, `AGENTS.md` item 10). From `apps/server/src/seed.test-util.ts` and
+   every second or on every request (A-15, `AGENTS.md`). From `apps/server/src/seed.test-util.ts` and
    `e2e/server-data.ts`, extended there, never a private copy in one test. *Why:* a feature tested with three records
    read all 2,805 of his every second. *Checks:* A-15's tests for what is asked often; the rest is review.
 5. **Time only through `@boni/pace` (T-11), and no waiting by the clock.** A time bound reads `clock()` or `cpu()` and
@@ -50,6 +50,6 @@ checks it: a test in `make check`, or the review (`docs/agents/conformance.md`).
    line in `scripts/skipped-tests.json` naming a task of the queue (T-16) and opens that task; a failed CI run is not
    rerun (`AGENTS.md`). No runner retries a test. *Why:* a rerun hides the one failure in six that is a real bug, and a
    skip with no task is never fixed. *Checks:* T-16 (a skip without its line fails); T-23 (no `retry` in any config).
-8. **What does not run in CI is not a test** (`AGENTS.md` item 10, M-16): a script run by hand, a spec only some
+8. **What does not run in CI is not a test** (M-16): a script run by hand, a spec only some
    machine runs, an evaluation with real models (run by hand with a budget, never in CI). Say what you verified that
    way as verified by hand, not as tested. *Checks:* T-16 and the review.

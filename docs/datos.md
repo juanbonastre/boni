@@ -77,7 +77,7 @@ condicionado por lo que hay. Tras las medidas: «Diseñarlo», usando más recur
 
 Ideas, no código. Las referencias vienen del informe de búsqueda del 30-11 (tarea 177), de lo que buscó la medida
 178 (`docs/rendimiento.md`) y de lo que añade este documento; **ninguna se releyó al escribirlo**. La sesión que abra
-cada fase relee las de su fila y lo dice en su PR (`AGENTS.md`, punto 9).
+cada fase relee las de su fila y lo dice en su PR (skill `change-cycle`, paso 3).
 
 | Pieza | De dónde | Qué se toma | Trampas |
 |---|---|---|---|
