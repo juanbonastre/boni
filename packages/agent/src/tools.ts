@@ -479,8 +479,9 @@ export class EndRun extends Error {
 
 export class ToolError extends Error {
   code: string;
-  constructor(code: string) {
-    super(code);
+  /** `cause`: the error of the area's own code it says, with what that one tells besides its code. */
+  constructor(code: string, options?: ErrorOptions) {
+    super(code, options);
     this.code = code;
   }
 }

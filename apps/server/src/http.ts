@@ -74,6 +74,7 @@ import {
   storedCalendarDefs,
   windowsOf,
 } from "./calendarStore.ts";
+import type { MailService } from "./connectorActions.ts";
 import type { CopiesOut } from "./copiesOut.ts";
 import { COPY_CAN, copyAsked } from "./copy.ts";
 import {
@@ -86,19 +87,14 @@ import {
   createCollection,
   createRow,
   DataError,
-  deleteCollection,
   fileInline,
   getRow,
   inTrash,
   listRows,
   madeOf,
-  moveCollection,
-  moveRow,
   myDataRowOf,
   RowChanged,
-  removeColumn,
   removeRow,
-  renameCollection,
   restoreColumn,
   setProtection,
   setRowUi,
@@ -152,7 +148,6 @@ import {
   listPages,
   listTrash,
   PageError,
-  removePage,
   restorePage,
   seedFromV1,
   seedTemplates,
@@ -1419,17 +1414,56 @@ export function makeApp(opts: ServerOptions): App {
         }
         if (route === "POST /api/data/types")
           return send(res, 200, createCollection(store, await bodyOf(req), s.device));
+        // A route that runs its action as the owner's hand (`ROUTE_RUNS`): its answer, or null once refused by the policy.
+        // What its area's code refuses is said whole, as that code says it (below); a code of the action's own, by `said`.
+        const hand = async (
+          name: string,
+          args: (n: ReturnType<typeof argNames>) => Record<string, unknown>,
+          said: Readonly<Record<string, string>> = {
+            "unknown-type": "not-found",
+            "unknown-field": "not-found",
+            "bad-argument": "bad-body",
+          },
+        ): Promise<unknown> => {
+          const names = argNames(store);
+          const r = await runAction(name, args(names), {
+            store,
+            trust: s.trust,
+            device: s.device,
+            ...(opts.actions ? { registry: opts.actions } : {}),
+          });
+          if ("refused" in r) {
+            send(res, 403, { error: "policy", rule: r.refused });
+            return null;
+          }
+          if (!("error" in r)) return r.out;
+          if (r.cause instanceof DataError) throw r.cause;
+          throw new DataError(said[r.error] ?? r.error);
+        };
         if (route === "DELETE /api/data/types/:type") {
-          deleteCollection(store, params.type ?? "", s.device);
-          return send(res, 200, {});
+          const done = await hand("schema.delete_type", (n) => ({
+            type: n.type(params.type ?? ""),
+          }));
+          return done === null ? undefined : send(res, 200, {});
         }
         if (route === "PUT /api/data/types/:type/parent") {
-          moveCollection(store, params.type ?? "", await bodyOf(req), s.device);
-          return send(res, 200, {});
+          const { parent } = await bodyOf(req);
+          const known = (id: unknown) => typeof id === "string" && argNames(store).type(id) === id;
+          if (known(params.type) && parent !== null && !known(parent))
+            throw new DataError("bad-body");
+          const done = await hand("schema.move_type", (n) => ({
+            type: n.type(params.type ?? ""),
+            parent,
+          }));
+          return done === null ? undefined : send(res, 200, {});
         }
         if (route === "PUT /api/data/types/:type/name") {
-          renameCollection(store, params.type ?? "", await bodyOf(req), s.device);
-          return send(res, 200, {});
+          const { name } = await bodyOf(req);
+          const done = await hand("schema.rename_type", (n) => ({
+            type: n.type(params.type ?? ""),
+            name,
+          }));
+          return done === null ? undefined : send(res, 200, {});
         }
         // A collection's columns, as Notion's properties (task 40).
         if (route === "POST /api/data/types/:type/fields")
@@ -1441,8 +1475,11 @@ export function makeApp(opts: ServerOptions): App {
             changeColumn(store, params.type ?? "", params.field ?? "", await bodyOf(req), s.device),
           );
         if (route === "DELETE /api/data/types/:type/fields/:field") {
-          removeColumn(store, params.type ?? "", params.field ?? "", s.device);
-          return send(res, 200, {});
+          const done = await hand("schema.remove_field", (n) => ({
+            type: n.type(params.type ?? ""),
+            field: n.field(params.type, params.field ?? ""),
+          }));
+          return done === null ? undefined : send(res, 200, {});
         }
         if (route === "POST /api/data/types/:type/fields/:field/restore") {
           const b = await bodyOf(req);
@@ -1453,27 +1490,24 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "GET /api/data/fields-trash")
           return send(res, 200, { fields: trashedColumns(store) });
         if (route === "PUT /api/data/rows/:id/type") {
-          return send(res, 200, moveRow(store, params.id ?? "", await bodyOf(req), s.device));
+          const { type } = await bodyOf(req);
+          const done = await hand(
+            "entities.move",
+            (n) => ({ id: params.id, type: typeof type === "string" ? n.type(type) : type }),
+            { "unknown-type": "bad-body", "bad-argument": "bad-body" },
+          );
+          if (done === null) return;
+          const { left } = done as { left?: string[] };
+          return send(res, 200, left ? { left } : {});
         }
         if (route === "PUT /api/data/types/:type/tree") {
           const b = await bodyOf(req);
           if (typeof b.notes !== "boolean") return send(res, 400, { error: "bad-request" });
-          const r = await runAction(
-            "schema.set_tree",
-            { type: argNames(store).type(params.type ?? ""), on: b.notes },
-            {
-              store,
-              trust: s.trust,
-              device: s.device,
-              ...(opts.actions ? { registry: opts.actions } : {}),
-            },
-          );
-          if ("refused" in r) return send(res, 403, { error: "policy", rule: r.refused });
-          if ("error" in r)
-            return send(res, r.error === "unknown-type" || r.error === "not-found" ? 404 : 400, {
-              error: r.error === "unknown-type" ? "not-found" : r.error,
-            });
-          return send(res, 200, {});
+          const done = await hand("schema.set_tree", (n) => ({
+            type: n.type(params.type ?? ""),
+            on: b.notes,
+          }));
+          return done === null ? undefined : send(res, 200, {});
         }
         if (route === "PUT /api/data/types/:type/roles") {
           // {roles: {role: field id | null}}: the page's controls name fields by id, the action by name.
@@ -1481,28 +1515,20 @@ export function makeApp(opts: ServerOptions): App {
           const raw = b.roles;
           if (!raw || typeof raw !== "object" || Array.isArray(raw))
             return send(res, 400, { error: "bad-request" });
-          const names = argNames(store);
-          const roles: Record<string, string | null> = {};
-          for (const [r, f] of Object.entries(raw as Record<string, unknown>)) {
-            if (f !== null && typeof f !== "string")
-              return send(res, 400, { error: "bad-request" });
-            roles[r] = f === null ? null : names.field(params.type, f);
-          }
-          const r = await runAction(
+          const fields = Object.entries(raw as Record<string, unknown>);
+          if (fields.some(([, f]) => f !== null && typeof f !== "string"))
+            return send(res, 400, { error: "bad-request" });
+          const done = await hand(
             "schema.set_roles",
-            { type: names.type(params.type ?? ""), roles },
-            {
-              store,
-              trust: s.trust,
-              device: s.device,
-              ...(opts.actions ? { registry: opts.actions } : {}),
-            },
+            (n) => ({
+              type: n.type(params.type ?? ""),
+              roles: Object.fromEntries(
+                fields.map(([r, f]) => [r, f === null ? null : n.field(params.type, String(f))]),
+              ),
+            }),
+            { "unknown-type": "not-found" },
           );
-          if ("refused" in r) return send(res, 403, { error: "policy", rule: r.refused });
-          if ("error" in r)
-            return send(res, r.error === "unknown-type" || r.error === "not-found" ? 404 : 400, {
-              error: r.error === "unknown-type" ? "not-found" : r.error,
-            });
+          if (done === null) return;
           return send(res, 200, { roles: rolesOf(store.schema(), params.type ?? "") });
         }
         if (route === "GET /api/data/types") {
@@ -2000,7 +2026,18 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "POST /api/pages/:id/copy")
           return send(res, 200, { ids: copyPage(store, id, s.device) });
         if (route === "DELETE /api/pages/:id") {
-          removePage(store, id, s.device);
+          const r = await runAction(
+            "pages.delete",
+            { page: id },
+            {
+              store,
+              trust: s.trust,
+              device: s.device,
+              ...(opts.actions ? { registry: opts.actions } : {}),
+            },
+          );
+          if ("refused" in r) return send(res, 403, { error: "policy", rule: r.refused });
+          if ("error" in r) throw r.cause ?? new PageError("not-found");
           return send(res, 200, { seq: store.version() });
         }
       } catch (e) {
@@ -2052,10 +2089,29 @@ export function makeApp(opts: ServerOptions): App {
         mails.forget(id);
         return send(res, 200, { mail: null });
       }
+      // A route that runs its action as the owner's hand (`ROUTE_RUNS`): what it answers, or null once refused, with the
+      // status each code always had here.
+      const account = opts.agent.store(id);
+      const hand = async (
+        name: string,
+        args: Record<string, unknown> = {},
+        statuses: Readonly<Record<string, number>> = { "not-configured": 404 },
+      ): Promise<unknown> => {
+        const r = await runAction(name, args, {
+          store: account,
+          trust: s.trust,
+          device: s.device,
+          service: { mails, account: id, run: "", inFlow: false } satisfies Partial<MailService>,
+          ...(opts.actions ? { registry: opts.actions } : {}),
+        });
+        if ("out" in r) return r.out;
+        if ("refused" in r) send(res, 403, { error: "policy", rule: r.refused });
+        else send(res, statuses[r.error] ?? 409, { error: r.error });
+        return null;
+      };
       if (route === "POST /api/mail/check") {
-        if (!mails.view(id)) return send(res, 404, { error: "not-configured" });
-        await mails.check(id);
-        return send(res, 200, { mail: mails.view(id) });
+        const done = await hand("connectors.mail_check");
+        return done === null ? undefined : send(res, 200, { mail: mails.view(id) });
       }
       if (route === "GET /api/mail/guide") return send(res, 200, { guide: mails.guide(id) });
       // «Autenticación» (AU-250): the servers his mail shows, and the one he trusts; only his hand sets it.
@@ -2087,11 +2143,8 @@ export function makeApp(opts: ServerOptions): App {
         }
       }
       if (route === "POST /api/mail/review") {
-        if (!mails.view(id)) return send(res, 404, { error: "not-configured" });
-        // «Revisar la guía» off, or no models: Ajustes says so (D-51).
-        if (mails.reviewOff(id)) return send(res, 409, { error: "review-off" });
-        await mails.reviewNow(id);
-        return send(res, 200, { mail: mails.view(id) });
+        const done = await hand("connectors.mail_review");
+        return done === null ? undefined : send(res, 200, { mail: mails.view(id) });
       }
       if (route === "POST /api/mail/suggestion") {
         const b = await bodyOf(req);
@@ -2111,26 +2164,21 @@ export function makeApp(opts: ServerOptions): App {
       }
       if (route === "POST /api/mail/propose") {
         const b = await bodyOf(req);
-        try {
-          // Task 54: what happened («proposals» made; «already» waiting; «decided» taken), and again on demand.
-          const r = await mails.proposeFor(id, String(b.id ?? ""), b.again === true);
-          return send(res, 200, {
-            proposals: r.n,
-            already: r.already,
-            decided: r.decided,
-            ...(r.asks ? { asks: r.asks } : {}),
-          });
-        } catch (e) {
-          if (!(e instanceof MailError)) throw e;
-          const status = e.code === "not-found" ? 404 : e.code === "agent-off" ? 503 : 409;
-          return send(res, status, { error: e.code });
-        }
+        // Task 54: what happened («proposals» made; «already» waiting; «decided» taken), and again on demand.
+        const done = await hand(
+          "connectors.mail_propose",
+          { id: String(b.id ?? ""), again: b.again === true },
+          { "not-found": 404, "agent-off": 503 },
+        );
+        return done === null ? undefined : send(res, 200, done);
       }
       if (route === "POST /api/mail/reread") {
-        if (!mails.view(id)) return send(res, 404, { error: "not-configured" });
         const b = await bodyOf(req);
-        const days = typeof b.days === "number" && Number.isFinite(b.days) ? b.days : 7;
-        return send(res, 200, await mails.reread(id, days));
+        const said = typeof b.days === "number" && Number.isFinite(b.days) ? b.days : 7;
+        // As many as the app offers and the action takes.
+        const days = Math.max(1, Math.min(Math.round(said), 30));
+        const done = await hand("connectors.mail_reread", { days });
+        return done === null ? undefined : send(res, 200, done);
       }
       try {
         const b = await bodyOf(req);
