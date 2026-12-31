@@ -48,6 +48,13 @@ describe("«Ajustes → Bancos» read from the server", () => {
     expect(parseBanks({ banks: { money: true } })?.closes).toBe(false);
   });
 
+  it("D-169: the collections his money could go in, none with a server from before", () => {
+    const places = [{ id: "t_a", name: "Casa" }, { name: "sin id" }];
+    const v = parseBanks({ banks: { places, place: "t_a" } });
+    expect([v?.places, v?.place]).toEqual([[{ id: "t_a", name: "Casa" }], "t_a"]);
+    expect(parseBanks({ banks: {} })).toMatchObject({ places: [], place: null });
+  });
+
   it("an error it has no words for is said as one", () => {
     expect(bankError("setup")).toBe("banks.error.setup");
     expect(bankError("http_500")).toBe("banks.error.failed");

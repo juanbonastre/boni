@@ -444,7 +444,7 @@ export function splitChoices(schema: Schema, type: string): { id: string; name: 
 
 /** A text that only links: `[[name]]`. */
 const LINK = /^\s*\[\[([^\]]+)\]\]\s*$/;
-const isEmptyValue = (v: unknown) =>
+export const isEmptyValue = (v: unknown) =>
   v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -949,7 +949,7 @@ export function withRoles(
 }
 
 /** Whether a record's field holds what a condition asks: the value (a relation may hold several), or nothing. */
-function matches(e: { values: Record<string, unknown> }, w: Where): boolean {
+export function matches(e: { values: Record<string, unknown> }, w: Where): boolean {
   const v = e.values[w.field];
   if (isEmptyValue(v)) return !!w.orEmpty;
   return Array.isArray(v) ? v.includes(w.value) : v === w.value;

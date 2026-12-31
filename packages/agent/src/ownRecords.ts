@@ -15,7 +15,7 @@ import {
 } from "@boni/store";
 
 /** Not there at all: nobody can tell which of their words are of something hidden. */
-const UNTOLD: ReadonlySet<string> = new Set(["conversation", "turn", "extension"]);
+const UNTOLD: ReadonlySet<string> = new Set(["conversation", "turn", "extension", "view"]);
 const PAGE = "page";
 const SPEC = "f_spec";
 

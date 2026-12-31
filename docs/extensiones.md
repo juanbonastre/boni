@@ -289,6 +289,9 @@ especificación que lo pintó. Es lo que permite el asistente de la sección 8 s
 **La extensión de correo** usa el Lienzo así: sus propuestas son tarjetas en el panel de la derecha, sus ajustes son
 una especificación, y la sugerencia de la revisora es una tarjeta "aceptar un cambio con su medida".
 
+Lo que el dueño construye hablando con Boni, con estas mismas piezas y huecos que cada colección llena, está en
+`docs/vistas.md` (tarea 418).
+
 ## 7. Boni se conoce a sí mismo
 
 Para que Boni sepa qué puede cambiar cuando el dueño se lo pide, necesita un **mapa de sí mismo** que no dependa de leer el

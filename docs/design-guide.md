@@ -988,6 +988,16 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the text stays, to go with the next letter; a note over the limit says so in the panel; with no network the row says
   it could not be opened, with the table still there, or what is typed waits and goes later; a row deleted elsewhere says
   so, with «Restaurar» and «Descartar».
+- **A view of his own** (task 418, D-170; docs/vistas.md): a row drawn from Boni's own pieces, as cards or as wide rows,
+  with the look the gallery already has: the same tokens, the same values written in place, the title that opens the row.
+  Stars and a bar only show, and say their number to a screen reader. **In the conversation** Boni shows it as a card
+  («Vista nueva: «…»») with the first four real rows, «Huecos» folded under them (which column fills each) and «Aún no se ha
+  guardado. Para cambiar algo, dilo.», with one accent button, «Guardar vista»; a change of one saved says in how many places
+  it is used, with «Guardar cambios» and, quieter, «Guardar como otra»; one he has, for another collection, only «Usar en …».
+  Saved, the card says where and opens it. **Everywhere else** it is one more layout: «Tus vistas», by their names, under
+  the usual ones in the layout's list, and «Huecos» («3 de 4») among the view's settings, where a slot offers only the columns
+  that fit. An empty slot or value leaves no gap; a missing image keeps its background, so the cards stay level. One deleted,
+  unread or of a newer Boni is a gallery with a line that says so. On the phone, one or two cards a line by their size, and a collection's list has «Tus vistas» beside its filter (a sheet: his views, and the slots of the one open).
 - **Boni's main window** is laid out as this app: the sidebar, the main area and the right side panel. The sidebar
   (decided 2026-10-28; docs/clases.md §2.7): Buscar, «Hoy», the conversation, «Mis datos» and «Automatizaciones» at the top,
   always in view (only what is under them scrolls: task 225); then two
@@ -2438,7 +2448,7 @@ AU-222). Who answers it or puts it away is what the server
   until the consent is seen by itself. With a bank, in this order: whether an account is the one his movements call
   otherwise («Sí, es esa»); what waits, «Abrir «Banco»» and «Apuntar N» (a toast with «Deshacer»), «Ver cuáles» closed,
   «Dudosos» and «Repetidos» open, each line with its words, day, account, amount on the right and its buttons under it;
-  «Apuntar solo»; «Cerrar un mes» with «Cerrar noviembre» (the last whole month; also with no bank, for whoever keeps
+  «Apuntar solo»; with several collections of money, «Dónde va tu dinero», a select of them (D-169; also with no bank); «Cerrar un mes» with «Cerrar noviembre» (the last whole month; also with no bank, for whoever keeps
   statements), which closes Ajustes and asks for it in a new conversation (D-152); each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
   accounts, each with its switch, its last reading (and how many movements were not understood) or why there was none, and
   «Cómo se apunta» closed; «Leer ahora»; «Conectar otro banco» and «Aplicación y clave», closed. «Cambiar la clave», in the

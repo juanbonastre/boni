@@ -7828,6 +7828,229 @@ textarea.db-input {
   cursor: default;
   min-height: 110px;
 }
+/* A view of his own (docs/vistas.md): its cards, by their size, or a line each across the whole width. */
+.own-cards {
+  --own: 220px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--own), 100%), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.own-cards.s {
+  --own: 150px;
+}
+.own-cards.l {
+  --own: 320px;
+}
+.own-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.own-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.own-rows > .own-item {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+.own-item.menu-open {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+.own-item.beside {
+  border-color: var(--accent);
+  background: linear-gradient(var(--beside), var(--beside)) var(--surface);
+}
+.own-beside {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.own-title {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+button.own-title {
+  padding: 4px 0;
+  text-align: left;
+}
+/* Its value starts where the pieces do. */
+.own-item .db-card-title .db-cell,
+.own-item .own-value .db-cell,
+.own-item .own-value .db-ro {
+  padding-inline: 0;
+}
+.own-item .db-card-name {
+  padding-left: 0;
+}
+.own-value.strong .db-cell,
+.own-value.strong .db-ro {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.own-value.small .db-cell,
+.own-value.small .db-ro {
+  color: var(--muted);
+  font-size: 12px;
+}
+.own-image {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 120px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--hover);
+}
+.own-image.s {
+  height: 72px;
+}
+.own-image.l {
+  height: 200px;
+}
+.own-rows .own-image {
+  width: 72px;
+  height: 72px;
+}
+.own-rows .own-image.s {
+  width: 48px;
+  height: 48px;
+}
+.own-rows .own-image.l {
+  width: 112px;
+  height: 112px;
+}
+.own-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.own-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.own-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.own-row > .own-bar {
+  flex: 1 1 80px;
+}
+.own-stars {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  color: var(--line-strong);
+}
+.own-stars .on {
+  color: var(--opt-yellow);
+  fill: currentColor;
+}
+.own-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.own-bar-line {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--hover);
+}
+.own-bar-line > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+.own-bar-says {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.own-note {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.own-note.strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.own-note.small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.own-line {
+  display: block;
+  height: 1px;
+  background: var(--line);
+}
+.own-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.own-slots {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+}
+.own-slots label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+/* The one Boni draws in the conversation, not saved yet. */
+.draft-view {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.draft-view h4,
+.draft-view p {
+  margin: 0;
+}
+.draft-view .own-cards {
+  --own: 150px;
+}
+.draft-slots summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.draft-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.draft-why {
+  color: var(--bad);
+  font-size: 13px;
+}
 .db-list {
   display: flex;
   flex-direction: column;

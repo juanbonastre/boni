@@ -12,6 +12,7 @@ import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "rea
 import type { DataRow } from "../core/agent.ts";
 import { eventsBy, phoneBox } from "../core/listBox.ts";
 import { foundRows, type PhoneSection, phoneSections } from "../core/phoneList.ts";
+import { ownDrawn, useOwnViews } from "../ownViews.ts";
 import {
   chosenShow,
   listFilters,
@@ -31,8 +32,8 @@ import {
   watchRows,
 } from "../store.ts";
 import { BoniFilterBar, useBoniFilter } from "./BoniFilterBar.tsx";
-import { filterRows, RowsLeftLine } from "./DatabaseBlock.tsx";
-import { ViewBar } from "./DatabaseHead.tsx";
+import { filterRows, NOT_DRAWN, OwnCards, RowsLeftLine } from "./DatabaseBlock.tsx";
+import { PhoneOwnViews, ViewBar } from "./DatabaseHead.tsx";
 import { ListShown } from "./ListShown.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { LargeTitle } from "./MobileParts.tsx";
@@ -197,6 +198,9 @@ export function MobileList({ type }: { type: string }) {
   const data = useStore((s) => s.rows[type]);
   const { view, onView, control: views } = useViews(type, TABLE);
   const [filtering, setFiltering] = useState(false);
+  const ownKnown = useOwnViews(view.layout === "own");
+  const drawn = view.layout === "own" ? ownDrawn(ownKnown, view.own) : null;
+  const [shownHere, setShownHere] = useState(50);
   const chosen = !!view.sort || !!view.filter?.length;
   const [, setFilter] = useState<ListShow>();
   // The box its view says (D-168), the same list as on the computer; one that does not say, its collection's.
@@ -321,6 +325,7 @@ export function MobileList({ type }: { type: string }) {
           >
             <ListFilter size={20} strokeWidth={1.8} />
           </button>
+          <PhoneOwnViews type={def} view={view} onView={onView} views={views} />
         </div>
       )}
       {/* Kept in the view, its rows stay the ones that were here, to do or done. */}
@@ -346,8 +351,33 @@ export function MobileList({ type }: { type: string }) {
         </div>
       )}
       {boxed && <ListShown show={filter} onShow={filterBy} />}
+      {typeof drawn === "string" && drawn !== "waiting" && (
+        <p className="m-hint">{t(NOT_DRAWN[drawn])}</p>
+      )}
       {none ? (
         <p className="m-hint">{t(looking || boni ? "find.none" : "mobile.rowsEmpty")}</p>
+      ) : drawn && typeof drawn === "object" && view.own ? (
+        // A view of his own (docs/vistas.md): its cards, in the order the list has them, the first ones as it goes.
+        <>
+          <OwnCards
+            type={def}
+            rows={sections.flatMap((s) => s.rows).slice(0, shownHere)}
+            spec={drawn.spec}
+            slots={view.own.slots}
+            titles={titles}
+          />
+          {sections.reduce((n, s) => n + s.rows.length, 0) > shownHere && (
+            <button
+              type="button"
+              className="db-add-row"
+              onClick={() => setShownHere((n) => n + 100)}
+            >
+              {t("db.loadMore", {
+                n: sections.reduce((n, s) => n + s.rows.length, 0) - shownHere,
+              })}
+            </button>
+          )}
+        </>
       ) : (
         <PhoneRows
           def={def}

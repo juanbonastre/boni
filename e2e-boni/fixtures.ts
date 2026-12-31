@@ -9,6 +9,7 @@ import type { TypeDef } from "../packages/entities/src/schema.ts";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
 import { type MoneyEdits, moneyEngine, moneyTypes } from "./money-records.ts";
+import type { FakeOwnView } from "./own-views.ts";
 import type { Held } from "./server-rules.ts";
 import type { SharedSeed, SharesSeed } from "./shared-rules.ts";
 
@@ -196,6 +197,8 @@ export interface Options {
     /** In «Páginas» too, to be opened from there. */
     inTree?: boolean;
   }[];
+  /** The views he built with Boni (docs/vistas.md), as `GET api/views` gives them. */
+  ownViews?: FakeOwnView[];
   /** Files on the device (store), by name. */
   files?: Record<string, string>;
   /**
@@ -635,8 +638,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
   await page.addInitScript(
     ({ examples, opts, pages, boni, money }) => {
       const w = window as unknown as Record<string, unknown>;
-      const { refusal, sameName, nameWith, nameKey, kept, textMark, placeOf, sharedServer } =
-        w.__serverRules as typeof import("./server-rules.ts");
+      const {
+        refusal,
+        sameName,
+        nameWith,
+        nameKey,
+        kept,
+        textMark,
+        placeOf,
+        sharedServer,
+        ownViewsServer,
+      } = w.__serverRules as typeof import("./server-rules.ts");
       const record = (key: string, v: string) => {
         const list = (w[key] as string[] | undefined) ?? [];
         list.push(v);
@@ -1313,6 +1325,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(opts.filesInTree || opts.archive ? [archivos] : []),
         ...madeCols,
       ];
+      const ownViewsAnswer = ownViewsServer(
+        structuredClone(opts.ownViews ?? []),
+        () => [...userCols(), ...(opts.collections ?? []).map((c) => c.type)] as never,
+      );
       /** The kind each column of a part's conditions had when it was set (`filterReads`). */
       const askedOf = new Map<string, (string | undefined)[]>();
       type Rule = { id: string; filter: { field: string }[]; level: string; holds?: string };
@@ -4946,6 +4962,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const feeding = /^api\/pages\/([^/]+)\/feed$/.exec(p);
         if (feeding && method === "POST") return feedAnswer(feeding[1] as string);
         if (p === "api/pages" || p.startsWith("api/pages/")) return pageAnswer(method, p, body);
+        if (p === "api/views" || p.startsWith("api/views/")) return ownViewsAnswer(method, p, body);
         const started =
           p === "api/agent/press" && method === "POST" ? pressedAutomation(body) : null;
         if (started) return started;

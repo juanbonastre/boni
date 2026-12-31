@@ -44,6 +44,7 @@ import {
   closedToAi,
   filterReads,
   kindOf,
+  languageOf,
   levelRank,
   type OpMeta,
   reaches,
@@ -188,6 +189,15 @@ export function rowUiOf(store: UserStore, typeId: string): RowUi {
  * they were made from in `was`. Boni's own tables keep
  * only their widths and their views (their rows neither open nor fold).
  */
+/** A collection's tabs as the app shows them: with none kept, its table, which a new one goes beside. */
+export function tabsOf(store: UserStore, typeId: string): SavedView[] {
+  const { views } = rowUiOf(store, typeId);
+  if (views.length) return views;
+  // The app's own id for it (store.ts, `FIRST_VIEW`).
+  const name = languageOf(store) === "en" ? "Table" : "Tabla";
+  return [{ id: "v_inicio", name, layout: "table" }];
+}
+
 export function setRowUi(
   store: UserStore,
   typeId: string,

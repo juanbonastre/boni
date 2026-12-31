@@ -117,6 +117,7 @@ export function BankSettings() {
     return (
       <>
         <Register view={view} act={act} busy={busy} />
+        <MoneyPlace view={view} act={act} busy={busy} />
         {/* With the statements he keeps, a month is closed with no bank connected. */}
         {view.closes && <CloseMonth />}
       </>
@@ -143,6 +144,7 @@ export function BankSettings() {
             a.on && a.called && <Called key={a.key} a={a} name={a.called} act={act} busy={busy} />,
         )}
       {view.connections.length > 0 && <WaitingLines view={view} act={act} busy={busy} />}
+      <MoneyPlace view={view} act={act} busy={busy} />
       {view.closes && <CloseMonth />}
       {view.connections.map((c) => (
         <Bank key={c.id} c={c} act={act} busy={busy} renew={go} />
@@ -714,7 +716,40 @@ function CloseMonth() {
   );
 }
 
-/** What the bank gave and is not in Movimientos yet. */
+/** Which of his collections keeps his money, where several could: with one, there is nothing to choose. */
+function MoneyPlace({ view, act, busy }: { view: BanksView; act: Act; busy: boolean }) {
+  const t = useStore((s) => s.t);
+  const help = useId();
+  if (view.places.length < 2) return null;
+  return (
+    <div className="setting">
+      <div className="setting-label">
+        <span>{t("banks.place")}</span>
+        <span className="muted small" id={help}>
+          {t("banks.place.help")}
+        </span>
+      </div>
+      <div className="setting-control">
+        <select
+          className="input auto-width"
+          aria-label={t("banks.place")}
+          aria-describedby={help}
+          value={view.place ?? ""}
+          disabled={busy}
+          onChange={(e) => void act("PUT", "/money", { type: e.target.value })}
+        >
+          {view.places.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+/** What the bank gave and is not among his movements yet. */
 function WaitingLines({ view, act, busy }: { view: BanksView; act: Act; busy: boolean }) {
   const t = useStore((s) => s.t);
   const w = view.waiting;
