@@ -10,16 +10,15 @@ import { closedToAi, languageOf, type UserStore } from "@boni/store";
 import { currencyCode, EURO } from "@boni/views";
 import { fieldNamed } from "../byName.ts";
 import { dec, share } from "../v1/decimal.ts";
-import { hasMoney } from "./bankLines.ts";
 import { bankFeed, bankState } from "./bankState.ts";
-import { BOOK, storeNotes, titleOf } from "./book.ts";
+import { moneyNotes, titleOf, withState } from "./book.ts";
 import { categoryIds } from "./collections.ts";
+import { bookOf, moneyIn } from "./places.ts";
 import { accountOf, type MoneyNote, type Need, owingOf, UNKNOWN } from "./reconcile.ts";
 import { kindsOf, planBring, planCloseOf, type ToBring } from "./service.ts";
 import type { BankLine } from "./statements.ts";
 import { storeFiles } from "./storeFiles.ts";
 
-const [MOVEMENTS, DEBTS] = BOOK;
 /** The answers offered for one question. */
 const MOST_ANSWERS = 8;
 /** The categories offered: as many as the chat's card takes, since one left out can only be made again there. */
@@ -34,21 +33,22 @@ export function moneyKept(store: UserStore): "money" | "bank" | null {
   const levels = store.aiAccess();
   const kept = (t: string | null | undefined) =>
     !!t && (closedToAi(levels[t]) || levels[t] === "opaque");
-  if (BOOK.some(kept)) return "money";
+  if (bookOf(store).some(kept)) return "money";
   return kept(bankFeed(store)?.type) ? "bank" : null;
 }
 /** The collections of the people he shares with: a movement's and a debt's. */
 export function peopleTypes(store: UserStore): string[] {
-  const of = (type: string, name: string) => {
-    const f = fieldNamed(store.schema().types[type]?.fields ?? [], name);
+  const { movements, debts } = moneyIn(store);
+  const of = (type: string | null, name: string) => {
+    const f = fieldNamed(store.schema().types[type ?? ""]?.fields ?? [], name);
     const target = f?.type === "relation" ? f.relation?.target : undefined;
     return target ? [target] : [];
   };
-  return [...new Set([...of(MOVEMENTS, "people"), ...of(DEBTS, "person")])];
+  return [...new Set([...of(movements, "people"), ...of(debts, "person")])];
 }
 /** Whether a month can be closed by talking here: he has his movements in Boni, and the models may see them. */
 export const closesMonths = (store: UserStore): boolean =>
-  hasMoney(store) && !!store.schema().types[DEBTS] && !moneyKept(store);
+  moneyIn(store).debts !== null && !moneyKept(store);
 
 /** Why something said of a month cannot be done; the chat's words for each are the app's. */
 export class MonthError extends Error {
@@ -225,9 +225,9 @@ const mine = (text: string): Said => ({ text, label: CODE });
 /** The movements and debts by id, each said in a line. */
 export function reader(store: UserStore) {
   const lang: Locale = languageOf(store) === "en" ? "en" : "es";
-  const notes = storeNotes(store, { deleted: false });
-  const movements = notes(MOVEMENTS);
-  const debts = notes(DEBTS);
+  const notes = moneyNotes(store, { deleted: false });
+  const movements = withState(notes.movements());
+  const debts = notes.debts();
   const byId = new Map([...movements, ...debts].map((n) => [n.id, n]));
   /** What it is: his own words for it, or the shop's when the bank brought it. */
   const nameOf = (n: MoneyNote) =>
@@ -460,7 +460,7 @@ function categoryIdeas(store: UserStore, r: Reader): (n: MoneyNote) => string[] 
     return [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([c]) => c);
   };
   /** An income in one of spending pays something back, which is another question. */
-  const fits = (spent: boolean) => (c: string) => spent || kindOf(c) !== "gasto";
+  const fits = (spent: boolean) => (c: string) => spent || kindOf(c, 1) !== "gasto";
   const shopOf = (n: MoneyNote) => String(n.fm.merchant ?? "").trim();
   const usual = new Map(
     [true, false].map((spent) => [
@@ -469,7 +469,7 @@ function categoryIdeas(store: UserStore, r: Reader): (n: MoneyNote) => string[] 
         ...most(r.movements.filter((n) => amountOf(n) < 0 === spent)).filter(fits(spent)),
         // An account that has hardly any movement yet still has its categories.
         ...[...byName.keys()].filter(
-          (c) => c !== UNKNOWN && kindOf(c) === (spent ? "gasto" : "ingreso"),
+          (c) => c !== UNKNOWN && kindOf(c, spent ? -1 : 1) === (spent ? "gasto" : "ingreso"),
         ),
       ],
     ]),
@@ -493,13 +493,15 @@ function returnable(store: UserStore, r: Reader, n: MoneyNote): string[] {
   const same = (a: number) => Math.abs(Math.abs(a) - amountOf(n)) < 0.005;
   const euros = currencyCode(n.fm.currency) === EURO || !n.fm.currency;
   // A column that points to one collection alone takes no record of another.
-  const settles = fieldNamed(store.schema().types[MOVEMENTS]?.fields ?? [], "settles");
+  const places = moneyIn(store);
+  const settles = fieldNamed(store.schema().types[places.movements ?? ""]?.fields ?? [], "settles");
   const to = settles?.type === "relation" ? settles.relation?.target : undefined;
-  const takes = (type: string) => !to || branch(store.schema(), to).includes(type);
+  const takes = (type: string | null) =>
+    !!type && (!to || branch(store.schema(), to).includes(type));
   const owed = r.debts.filter(
     (d) =>
       euros &&
-      takes(DEBTS) &&
+      takes(places.debts) &&
       d.fm.status === "pendiente" &&
       (d.fm.direction ?? "me-deben") === "me-deben" &&
       same(amountOf(d)),
@@ -510,7 +512,7 @@ function returnable(store: UserStore, r: Reader, n: MoneyNote): string[] {
   const bought = r.movements.filter((x) => {
     const d = isoToDay(String(x.fm.date ?? ""));
     return (
-      takes(MOVEMENTS) &&
+      takes(places.movements) &&
       amountOf(x) < 0 &&
       same(amountOf(x)) &&
       currencyCode(x.fm.currency) === currencyCode(n.fm.currency) &&
@@ -527,6 +529,8 @@ function returnable(store: UserStore, r: Reader, n: MoneyNote): string[] {
   return [...owed, ...bought.sort(latest)].slice(0, MOST_ANSWERS - 1).map((x) => x.id);
 }
 
+const moneyHas = (store: UserStore, name: string) =>
+  !!fieldNamed(store.schema().types[moneyIn(store).movements ?? ""]?.fields ?? [], name);
 /** How a shared purchase may be split: as he noted it, equally, or all on him. */
 function shares(store: UserStore, r: Reader, n: MoneyNote): Answer[] {
   const w = wordsOf(store);
@@ -537,8 +541,7 @@ function shares(store: UserStore, r: Reader, n: MoneyNote): Answer[] {
   if (s.noted !== null) out.push({ id: "noted", title: mine(w.noted(say(s.all - s.noted))) });
   else if (s.equal !== null) out.push({ id: "equal", title: mine(w.equal(say(s.equal))) });
   // What they owe is noted already: he did not pay it all himself.
-  if (!s.known && fieldNamed(store.schema().types[MOVEMENTS]?.fields ?? [], "invited"))
-    out.push({ id: "invite", title: mine(w.invite) });
+  if (!s.known && moneyHas(store, "invited")) out.push({ id: "invite", title: mine(w.invite) });
   return out;
 }
 /**

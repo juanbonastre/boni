@@ -1,7 +1,8 @@
-import { addDays } from "@boni/views";
+import { sameName } from "@boni/entities";
+import { accountName, addDays } from "@boni/views";
 import { cmp, type Dec, dec, parseDec, share } from "./decimal.ts";
 import type { MovementDraft } from "./movement.ts";
-import type { MoneyLink } from "./storeMoney.ts";
+import type { MoneyAsks, MoneyLink } from "./storeMoney.ts";
 
 /**
  * "Apuntar gasto": the form the clients render, its validation and the movement draft, ported from the
@@ -11,7 +12,6 @@ import type { MoneyLink } from "./storeMoney.ts";
 export const ACTION = "expenses.capture";
 export const SCREEN_ID = "capture-expense";
 const opt = (value: string, label: string) => ({ value, label, hint: null });
-export const ACCOUNTS = [opt("efectivo", "Efectivo"), opt("revolut", "Revolut"), opt("ing", "ING")];
 const KINDS = [opt("gasto", "Gasto"), opt("ingreso", "Ingreso")];
 const MAX_AMOUNT = dec("100000");
 
@@ -62,11 +62,36 @@ const text = (id: string, label: string, extra: Record<string, unknown>) => ({
 
 /** Where a relation's records are asked for (`GET /api/v1/options/<source>`). */
 export const LINK_SOURCE = "link-";
+/** What a device noted down before the column for it went: said, never saved without it in silence. */
+const GONE = "Ese campo ya no está en el formulario";
 /** How a column's id starts: none of the form's own fields does. */
 const FIELD_ID = "f_";
 
-/** `links`: the movements' other relations, each a list to choose from, by the name the owner gave it. */
-export function captureScreen(lastAccount: string | null, links: readonly MoneyLink[] = []) {
+/** An account with no money in Boni: the form it would have, which says so when it is sent. */
+const ALL: MoneyAsks = {
+  accounts: [{ value: "efectivo", label: "Efectivo" }],
+  anyAccount: true,
+  category: true,
+  merchant: true,
+  people: true,
+  share: true,
+  invited: true,
+};
+
+/**
+ * `links`: the movements' other relations, each a list to choose from, by the name the owner gave it. `asks`: what his
+ * collection has a column for; the form asks for nothing it could not keep.
+ */
+export function captureScreen(
+  lastAccount: string | null,
+  links: readonly MoneyLink[] = [],
+  asks: MoneyAsks = ALL,
+) {
+  const accounts = asks.accounts?.map((a) => opt(a.value, a.label)) ?? [];
+  // One used on this device and in no movement any more is offered still.
+  if (lastAccount && asks.anyAccount && !accounts.some((a) => sameName(a.value, lastAccount)))
+    accounts.push(opt(lastAccount, accountName(lastAccount)));
+  const last = accounts.find((a) => sameName(a.value, lastAccount ?? "")) ?? accounts[0];
   const shared = { field: "shared", equals: true };
   return {
     api_version: "1",
@@ -79,31 +104,49 @@ export function captureScreen(lastAccount: string | null, links: readonly MoneyL
         fields: [
           choice("kind", "Tipo", { required: true, options: KINDS, default: "gasto" }),
           amount("amount", "Importe", { required: true, max: 100000.0 }),
-          choice("account", "Cuenta", {
-            required: true,
-            options: ACCOUNTS,
-            default: lastAccount || "efectivo",
-          }),
-          choice("category", "Categoría", {
-            required: true,
-            source: "categories",
-            searchable: true,
-            style: "dropdown",
-          }),
+          ...(last
+            ? [
+                choice("account", "Cuenta", {
+                  required: true,
+                  options: accounts,
+                  default: last.value,
+                }),
+              ]
+            : []),
+          ...(asks.category
+            ? [
+                choice("category", "Categoría", {
+                  required: true,
+                  source: "categories",
+                  searchable: true,
+                  style: "dropdown",
+                }),
+              ]
+            : []),
           text("concept", "Concepto", { placeholder: "Qué fue", max_length: 200 }),
-          text("merchant", "Comercio", { max_length: 120 }),
-          multi("people", "Con quién", { source: "people", searchable: true }),
-          { ...base("shared", "Pagué yo por otros"), type: "toggle", default: false },
-          multi("invited", "A quién he invitado", {
-            source: "people",
-            searchable: true,
-            help: "No te devuelven nada",
-            visible_when: shared,
-          }),
-          amount("my_share", "Mi parte", {
-            visible_when: shared,
-            help: "Vacio: se calcula (importe x (1 + invitados) / (personas + 1))",
-          }),
+          ...(asks.merchant ? [text("merchant", "Comercio", { max_length: 120 })] : []),
+          ...(asks.people
+            ? [multi("people", "Con quién", { source: "people", searchable: true })]
+            : []),
+          ...(asks.share
+            ? [
+                { ...base("shared", "Pagué yo por otros"), type: "toggle", default: false },
+                ...(asks.invited
+                  ? [
+                      multi("invited", "A quién he invitado", {
+                        source: "people",
+                        searchable: true,
+                        help: "No te devuelven nada",
+                        visible_when: shared,
+                      }),
+                    ]
+                  : []),
+                amount("my_share", "Mi parte", {
+                  visible_when: shared,
+                  help: "Vacio: se calcula (importe x (1 + invitados) / (personas + 1))",
+                }),
+              ]
+            : []),
           ...links.map((l) => {
             const list = { source: `${LINK_SOURCE}${l.id}`, searchable: true };
             return l.many
@@ -157,6 +200,8 @@ export interface CaptureContext {
   people: ReadonlyMap<string, string> | null;
   /** The movements' other relations with the ids each may name; none, as null, when they could not be read. */
   links?: readonly (MoneyLink & { ids: ReadonlySet<string> })[] | null;
+  /** What his collection has a column for (`captureScreen`); all of it when it could not be read. */
+  asks?: MoneyAsks | null;
   /** When the user saved, as civil date and "HH:MM" in the server's zone; null if the app did not say. */
   createdAt: { date: string; time: string } | null;
   today: string;
@@ -172,18 +217,27 @@ export function validateCapture(
   const amt = decimal(values.amount);
   if (amt === null || cmp(amt, dec("0")) <= 0) errors.amount = "Pon un importe mayor que 0";
   else if (cmp(amt, MAX_AMOUNT) > 0) errors.amount = "Importe demasiado alto";
-  const account = pyTruthy(values.account) ? pyStr(values.account) : "";
-  if (!ACCOUNTS.some((o) => o.value === account)) errors.account = "Elige una cuenta";
+  const asks = c.asks ?? ALL;
+  const said = (pyTruthy(values.account) ? pyStr(values.account) : "").trim();
+  // Said another way («efectivo», «Efectivo»), it is that one.
+  const known = asks.accounts?.find((o) => sameName(o.value, said));
+  const account = known?.value ?? said;
+  if (asks.accounts?.length && !known && !(asks.anyAccount && account && len(account) <= 60))
+    errors.account = "Elige una cuenta";
   const category = (pyTruthy(values.category) ? pyStr(values.category) : "").trim();
-  if (!category) errors.category = "Elige una categoria";
-  else if (c.categories !== null && !c.categories.includes(category))
+  if (!category && asks.category) errors.category = "Elige una categoria";
+  else if (category && !asks.category) errors.category = GONE;
+  else if (category && c.categories !== null && !c.categories.includes(category))
     errors.category = "Esa categoria no esta en la lista";
   const concept = (pyTruthy(values.concept) ? pyStr(values.concept) : "").trim();
   const merchant = (pyTruthy(values.merchant) ? pyStr(values.merchant) : "").trim();
   if (len(concept) > 200) errors.concept = "Demasiado largo";
   if (len(merchant) > 120) errors.merchant = "Demasiado largo";
+  else if (merchant && !asks.merchant) errors.merchant = GONE;
   const who = dedupe(strList(values.people));
+  if (who.length && !asks.people) errors.people = GONE;
   const shared = pyTruthy(values.shared);
+  if (shared && !asks.share) errors.my_share = GONE;
   const invited = shared ? dedupe(strList(values.invited)) : [];
   for (const p of invited) if (!who.includes(p)) who.push(p); // like the app: invited people are also people
   if (c.people !== null) {
@@ -218,7 +272,7 @@ export function validateCapture(
   if (c.links)
     for (const [id, v] of Object.entries(values))
       if (id.startsWith(FIELD_ID) && strList(v).length && !c.links.some((l) => l.id === id))
-        errors[id] = "Ese campo ya no está en el formulario";
+        errors[id] = GONE;
   if (Object.keys(errors).length) return { draft: null, errors };
   d = d as string;
   const time = c.createdAt && c.createdAt.date === d ? c.createdAt.time : null;

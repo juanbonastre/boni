@@ -1,9 +1,10 @@
 import { branch, type FieldDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import { type CategoryKind, type Debt, fold, type Movement } from "@boni/views";
+import { accountName, type CategoryKind, type Debt, fold, type Movement } from "@boni/views";
 import { madeOf } from "../data.ts";
-import { CATEGORIES, type MoneyReads, storeNotes } from "../money/book.ts";
-import { categoryKinds, categoryRows } from "../money/collections.ts";
+import { categoryNameField, type MoneyReads, moneyNotes, storeNotes } from "../money/book.ts";
+import { categoryKinds, categoryRows, kindsSaid } from "../money/collections.ts";
+import { type MoneyPlaces, moneyColumn, moneyIn } from "../money/places.ts";
 import { type Person, parseDebt, parseMovement } from "./finanzas.ts";
 
 /**
@@ -18,6 +19,21 @@ export interface MoneyLink {
   many: boolean;
 }
 
+/** What «Apuntar gasto» asks for, by the columns the collection it writes in has. */
+export interface MoneyAsks {
+  /** The accounts to choose from; null when it has no column for one. */
+  accounts: { value: string; label: string }[] | null;
+  /** Whether another account than those is taken too: the column is a text, where they are the ones written before. */
+  anyAccount: boolean;
+  /** Whether it has a column for the category, with some to choose from. */
+  category: boolean;
+  merchant: boolean;
+  people: boolean;
+  /** Whether part of it may be others': a column for his share, and one for whom he invited. */
+  share: boolean;
+  invited: boolean;
+}
+
 /** What the API v1 reads of an account's money (`StoreMoney`). */
 export interface MoneySource {
   movements(): Movement[];
@@ -25,6 +41,10 @@ export interface MoneySource {
   categories(): string[];
   /** What each category is (spending, income, neither), when the account keeps it (Categorías). */
   categoryKinds?(): Map<string, CategoryKind>;
+  /** Whether the categories say what is spending: where they do not, the sign does. */
+  kindsSaid?(): boolean;
+  /** What the form asks for; all of it when it is not said. */
+  asks?(): MoneyAsks;
   /** Changes when a category does; and the name now of each of `names` that a category had and none has any more. */
   categoriesStamp?(): string;
   renamedCategories?(names: readonly string[]): Map<string, string>;
@@ -43,9 +63,8 @@ export interface MoneySource {
   madeOf?(): { version: number; reads: string[] };
 }
 
-/** The collection the money's form writes in (the money's code still names it: the transition, AGENTS.md). */
-export const MOVEMENTS = "t_movimiento";
-const DEBTS = "t_deuda";
+/** An account no bank has: money in hand. */
+const CASH = "efectivo";
 /** What the money itself keeps of a movement by name: the form has its own control for each, or none on purpose. */
 const OWN_LINKS = new Set(
   "people invited settles category account merchant concept date time amount currency my_share status source created".split(
@@ -74,6 +93,7 @@ export const inGroup = (name: string, group: string) =>
   fold(name) === fold(group) || fold(name).startsWith(`${fold(group)}/`);
 const ENTITY = /^e_[0-9a-z]{26}$/;
 const UNTITLED = "Sin título";
+const MOST_ACCOUNTS = 20;
 interface Named {
   name: string;
   id: string | null;
@@ -94,6 +114,19 @@ export class StoreMoney implements MoneySource {
   private store: MoneyReads & Partial<Pick<UserStore, "stamp" | "log" | "version">>;
   constructor(store: MoneyReads & Partial<Pick<UserStore, "stamp" | "log" | "version">>) {
     this.store = store;
+  }
+
+  private get places(): MoneyPlaces {
+    return moneyIn(this.store);
+  }
+  /** The movements, the debts and the categories: the collections its numbers are made of. */
+  private get made(): string[] {
+    const { movements, debts, categories } = this.places;
+    return [movements, debts, categories].filter((t): t is string => t !== null);
+  }
+  private column(name: string): FieldDef | undefined {
+    const { movements } = this.places;
+    return movements ? moneyColumn(this.store.schema(), movements, name) : undefined;
   }
 
   private typeOf(key: string): string | null {
@@ -128,7 +161,8 @@ export class StoreMoney implements MoneySource {
   /** The movements' relations to the owner's other collections; files are kept with a movement, not chosen in a form. */
   private linkFields(): FieldDef[] {
     const { types } = this.store.schema();
-    return (types[MOVEMENTS]?.fields ?? []).filter((f) => {
+    const { movements, made } = { movements: this.places.movements, made: this.made };
+    return (types[movements ?? ""]?.fields ?? []).filter((f) => {
       const to = f.type === "relation" ? types[f.relation?.target ?? ""] : undefined;
       return (
         !!to &&
@@ -136,7 +170,7 @@ export class StoreMoney implements MoneySource {
         !f.hidden &&
         !to.archived &&
         !to.system &&
-        ![MOVEMENTS, DEBTS, CATEGORIES].includes(to.id) &&
+        !made.includes(to.id) &&
         !OWN_LINKS.has(f.name) &&
         !OWN_LINKS.has(f.key) &&
         !to.fields.some((x) => x.type === "file" && !x.archived)
@@ -177,12 +211,15 @@ export class StoreMoney implements MoneySource {
    */
   private wasDebt(id: string): boolean {
     const e = this.store.get(id, { body: false })?.entity;
-    return e?.deleted !== undefined && branch(this.store.schema(), DEBTS).includes(e.type);
+    return (
+      e?.deleted !== undefined &&
+      branch(this.store.schema(), this.places.debts ?? "").includes(e.type)
+    );
   }
 
   movements(): Movement[] {
     const links = this.linkFields().filter((f) => f.name !== "related");
-    return byDate(storeNotes(this.store)(MOVEMENTS))
+    return byDate(moneyNotes(this.store).movements())
       .map((n): Movement | null => {
         const people = this.named(n.fm.people);
         const invited = this.named(n.fm.invited);
@@ -208,7 +245,7 @@ export class StoreMoney implements MoneySource {
   }
 
   debts(): Debt[] {
-    return byDate(storeNotes(this.store)(DEBTS))
+    return byDate(moneyNotes(this.store).debts())
       .map((n) => parseDebt({ ...n.fm, id: n.id }))
       .filter((d): d is Debt & { date: string | null } => d !== null);
   }
@@ -222,6 +259,48 @@ export class StoreMoney implements MoneySource {
     return categoryKinds(this.store);
   }
 
+  kindsSaid(): boolean {
+    return kindsSaid(this.store);
+  }
+
+  asks(): MoneyAsks {
+    const account = this.column("account");
+    const relates = (name: string) => this.column(name)?.type === "relation";
+    const category = this.column("category");
+    const list = account?.type === "select";
+    return {
+      accounts: !account
+        ? null
+        : list
+          ? (account.options ?? []).map((o) => ({ value: o.name, label: accountName(o.name) }))
+          : this.accountsUsed().map((value) => ({ value, label: accountName(value) })),
+      anyAccount: !list,
+      category:
+        !!category &&
+        ((categoryRows(this.store)?.length ?? 0) > 0 ||
+          // With the categories of the first Boni still to come, it says that it has none to choose from.
+          category.type === "text"),
+      merchant: !!this.column("merchant"),
+      people: relates("people"),
+      share: relates("people") && !!this.column("my_share"),
+      invited: relates("invited"),
+    };
+  }
+
+  /** The accounts his movements name, the most used first, after the money in hand. */
+  private accountsUsed(): string[] {
+    const count = new Map<string, number>();
+    for (const n of moneyNotes(this.store).movements()) {
+      const name = String(n.fm.account ?? "").trim();
+      if (name) count.set(name, (count.get(name) ?? 0) + 1);
+    }
+    count.delete(CASH);
+    return [
+      CASH,
+      ...[...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([x]) => x),
+    ].slice(0, MOST_ACCOUNTS);
+  }
+
   private stamps(types: readonly string[]): string {
     const schema = this.store.schema();
     return types
@@ -233,8 +312,13 @@ export class StoreMoney implements MoneySource {
       .join("|");
   }
 
+  private get categoryTypes(): string[] {
+    const { categories } = this.places;
+    return categories ? [categories] : [];
+  }
+
   categoriesStamp(): string {
-    return this.stamps([CATEGORIES]);
+    return this.stamps(this.categoryTypes);
   }
 
   /** From each category's own history: only when a name is missing, so its few changes are read, never the log. */
@@ -242,12 +326,21 @@ export class StoreMoney implements MoneySource {
     const { store } = this;
     if (!store.log) return new Map();
     const now = new Map<string, Set<string>>();
-    for (const e of branch(store.schema(), CATEGORIES).flatMap((t) => store.entities(t)))
+    for (const e of this.categoryTypes
+      .flatMap((t) => branch(store.schema(), t))
+      .flatMap((t) => store.entities(t)))
       for (const op of store.log({ target: e.id })) {
-        const was = (op.before as { values?: Record<string, unknown> } | null)?.values?.f_nombre;
+        const was = (op.before as { values?: Record<string, unknown> } | null)?.values?.[
+          categoryNameField(store.schema(), e.type)
+        ];
         const name = typeof was === "string" ? was.trim() : "";
         if (names.includes(name))
-          now.set(name, (now.get(name) ?? new Set()).add(String(e.values.f_nombre ?? "").trim()));
+          now.set(
+            name,
+            (now.get(name) ?? new Set()).add(
+              String(e.values[categoryNameField(store.schema(), e.type)] ?? "").trim(),
+            ),
+          );
       }
     // A name two of them had says neither.
     return new Map(
@@ -269,19 +362,21 @@ export class StoreMoney implements MoneySource {
     const out = new Map<string, string>();
     if (!store.log || !groups.length) return out;
     const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-    const all = branch(store.schema(), CATEGORIES)
+    const all = this.categoryTypes
+      .flatMap((t) => branch(store.schema(), t))
       .flatMap((t) => store.list(t, { includeDeleted: true, body: false }))
       .map(({ entity: e }) => {
         const ops = store.log?.({ target: e.id }) ?? [];
+        const named = categoryNameField(store.schema(), e.type);
         // Each name it had, and the operation that took it away.
         const had = ops.flatMap((op) => {
           const was = text(
-            (op.before as { values?: Record<string, unknown> } | null)?.values?.f_nombre,
+            (op.before as { values?: Record<string, unknown> } | null)?.values?.[named],
           );
           return was ? [{ name: was, seq: op.seq }] : [];
         });
         const since = Math.max(ops[0]?.seq ?? 0, ...had.map((x) => x.seq));
-        const name = text(e.values.f_nombre);
+        const name = text(e.values[named]);
         const first = ops[0]?.seq ?? 0;
         /** What it was called when that operation came; nothing before it was made. */
         const at = (seq: number) =>
@@ -322,7 +417,8 @@ export class StoreMoney implements MoneySource {
   }
 
   people(): Person[] {
-    const type = this.typeOf("persona");
+    const f = this.column("people");
+    const type = (f?.type === "relation" && f.relation?.target) || this.typeOf("persona");
     if (!type) return [];
     return storeNotes(this.store)(type)
       .filter((n) => n.title.trim())
@@ -339,7 +435,7 @@ export class StoreMoney implements MoneySource {
    * theirs too, asked after each change of the store: counted by the store without reading them (task 43: reading them all held the NAS up to 0.7 s).
    */
   fingerprint(): string {
-    return this.stamps([MOVEMENTS, DEBTS, CATEGORIES]);
+    return this.stamps(this.made);
   }
 
   version(): number | undefined {
@@ -348,6 +444,6 @@ export class StoreMoney implements MoneySource {
 
   /** The same three, as `fingerprint`: a person's or a project's own record is not the money's (task 279). */
   madeOf() {
-    return madeOf(this.store as UserStore, [MOVEMENTS, DEBTS, CATEGORIES]);
+    return madeOf(this.store as UserStore, this.made);
   }
 }

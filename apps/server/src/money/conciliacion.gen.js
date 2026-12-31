@@ -1500,10 +1500,10 @@ ${preview.join("\n")}`
     ["ing", ""]
   ]);
   function movementNeeds(fm, id, cats, debtsByMovement, targets, kindOf = byName, nameOf = (x) => x, banked = LINED) {
-    const isSpending = (c) => kindOf(c) === "gasto";
     const needs = [];
     const cat = String(fm.category ?? "");
     const amount = toFloat(fm.amount) ?? 0;
+    const isSpending = (c) => kindOf(c, amount) === "gasto";
     if (!cat || cat === UNKNOWN) needs.push({ what: "category", text: "sin categoria" });
     else if (cats.length && !cats.includes(cat))
       needs.push({ what: "category", text: `categoria '${cat}' no esta en las categorias` });

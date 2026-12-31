@@ -772,6 +772,7 @@ function screenReader(
     const reads: MoneyReads = {
       // The whole schema: what the money needs is asked for by name, and refused here when it is closed.
       schema: () => store.schema(),
+      setting: (key) => store.setting(key),
       get: (id) => {
         const s = view.get(id);
         const got = s && open(s.entity.type) ? seen(s) : null;

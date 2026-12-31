@@ -234,6 +234,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/agent/banks/callback": "tailnet",
   "POST /api/agent/banks/sync": "tailnet",
   "PUT /api/agent/banks/alone": "tailnet",
+  "PUT /api/agent/banks/money": "tailnet",
   "POST /api/agent/banks/enter": "tailnet",
   "POST /api/agent/banks/lines/:id": "tailnet",
   "POST /api/agent/banks/undo": "tailnet",

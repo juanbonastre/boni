@@ -1,7 +1,16 @@
-import { branch, type Entity, type FieldDef, label, type TypeDef } from "@boni/entities";
+import {
+  branch,
+  type Entity,
+  type FieldDef,
+  label,
+  rolesOf,
+  type Schema,
+  type TypeDef,
+} from "@boni/entities";
 import { type By, closedToAi, type StoredEntity, type UserStore } from "@boni/store";
 import { type CategoryKind, kindByName } from "@boni/views";
 import { createByName, fieldNamed, propWrites } from "../byName.ts";
+import { bankColumns, MONEY_ROLES, moneyIn } from "./places.ts";
 import type { Book, MoneyNote, NewMovement, PropValue } from "./reconcile.ts";
 
 /**
@@ -10,27 +19,27 @@ import type { Book, MoneyNote, NewMovement, PropValue } from "./reconcile.ts";
  * from its properties, a change by property name. Records are known by their id, never by a path (D-17). What
  * comes from a statement is `imported` with the statement as its source; the close's marks are the code's.
  */
-const MOVEMENTS = "t_movimiento";
-const DEBTS = "t_deuda";
-/** What the reconciliation writes in; it reads the categories, the rules and the statements too. */
-export const BOOK = [MOVEMENTS, DEBTS] as const;
-/** The account's "Categorías" (collections.ts): a movement's category is read as the row's name. */
-export const CATEGORIES = "t_categoria";
 const EXTRACTS = "extractos";
 
 /**
  * What the money reads of a store: its schema and its records. The whole store, or what the models may see of it
  * (a chart pointed at on the screen, apps/server/src/screen.ts): the same code gives both.
  */
-export type MoneyReads = Pick<UserStore, "schema" | "get" | "list" | "entities">;
+export type MoneyReads = Pick<UserStore, "schema" | "get" | "list" | "entities"> &
+  Partial<Pick<UserStore, "setting">>;
 
 /** The kinds of Categorías, each an option of its `f_tipo`. */
 const KINDS: CategoryKind[] = ["gasto", "ingreso", "otro"];
 const kindOption = (k: CategoryKind) => `o_${k}`;
 
+/** The column a category's name is in: one of its own beside the title, where it has it, else the title. */
+export const categoryNameField = (schema: Schema, type: string): string => {
+  const t = schema.types[type];
+  return t?.fields.some((f) => f.id === "f_nombre") ? "f_nombre" : (t?.titleField ?? "f_nombre");
+};
 /** A category as the money counts it: its name and its kind (by its name, when it says none). */
-export function categoryOf(e: Entity): { name: string; kind: CategoryKind } {
-  const name = String(e.values.f_nombre ?? "").trim();
+export function categoryOf(schema: Schema, e: Entity): { name: string; kind: CategoryKind } {
+  const name = String(e.values[categoryNameField(schema, e.type)] ?? "").trim();
   const kind = KINDS.find((k) => kindOption(k) === e.values.f_tipo) ?? kindByName(name);
   return { name, kind };
 }
@@ -61,6 +70,11 @@ function namesOf(t: TypeDef, f: FieldDef): string[] {
   const known = f.key.replace(/-/g, "_");
   return known !== f.name && fieldNamed(t.fields, known) === f ? [f.name, known] : [f.name];
 }
+/** The columns read by the name of the role they play, whatever they are called («Importe» is the amount). */
+const byRole = (schema: Schema, t: TypeDef): [string, string][] => {
+  const roles = rolesOf(schema, t.id);
+  return MONEY_ROLES.flatMap((r): [string, string][] => (roles[r] ? [[r, roles[r]]] : []));
+};
 
 /**
  * Boni's records of a type with their properties by name (an option by its name, a category by its name, any
@@ -81,10 +95,11 @@ export function storeNotes(
   // One in the trash goes on naming its movements, as their table does: without it, deleting «transferencia/ahorro»
   // made every transfer of it spending (task 257).
   let names = new Map<string, string | null>();
+  let categories: string | null = null;
   const categoryName = (id: string): string | null => {
     if (!names.has(id)) {
       const e = store.get(id, { body: false })?.entity;
-      const cat = e && categoryOf(e);
+      const cat = e && categoryOf(store.schema(), e);
       const gone = e?.deleted !== undefined;
       if (!cat || (gone && o.deleted === false)) names.set(id, null);
       else names.set(id, !gone || "stamp" in store ? cat.name || null : UNSAID[cat.kind]);
@@ -101,7 +116,7 @@ export function storeNotes(
           (x) => f.options?.find((o) => o.id === x)?.name ?? x,
         );
       case "relation": {
-        if (f.relation?.target === CATEGORIES) {
+        if (categories && f.relation?.target === categories) {
           const one = Array.isArray(v) ? v[0] : v;
           return typeof one === "string" ? categoryName(one) : null;
         }
@@ -116,26 +131,51 @@ export function storeNotes(
     t.fields
       .filter((f) => !f.archived && !f.hidden && f.id !== t.titleField)
       .map((f) => ({ f, names: namesOf(t, f) }));
-  const asNote = (s: StoredEntity, t: TypeDef, cols: ReturnType<typeof columns>): MoneyNote => {
+  const asNote = (
+    s: StoredEntity,
+    t: TypeDef,
+    cols: ReturnType<typeof columns>,
+    played: [string, FieldDef][],
+  ): MoneyNote => {
     const fm: Record<string, unknown> = {};
     for (const { f, names } of cols) {
       const v = prop(f, s.entity.values[f.id]);
       for (const n of names) fm[n] = v;
     }
+    // Last, over another column that is called so.
+    for (const [name, f] of played) fm[name] = prop(f, s.entity.values[f.id]);
     return { id: s.entity.id, title: String(s.entity.values[t.titleField] ?? ""), fm };
   };
   return (typeId: string) => {
     names = new Map();
+    categories = moneyIn(store).categories;
     // Those of the collections inside it too, as its table shows them (D-18): a movement moved to one is still money.
     return branch(store.schema(), typeId).flatMap((id) => {
       const t = types()[id];
       if (!t || (id !== typeId && (t.archived || o.inner?.(id) === false))) return [];
       const cols = columns(t);
+      const played = byRole(store.schema(), t).flatMap(([name, id]): [string, FieldDef][] => {
+        const f = cols.find((c) => c.f.id === id)?.f;
+        return f ? [[name, f]] : [];
+      });
       // Their values alone: a movement's text is not read (task 173, A-49).
-      return store.list(id, { body: false }).map((s) => asNote(s, t, cols));
+      return store.list(id, { body: false }).map((s) => asNote(s, t, cols, played));
     });
   };
 }
+
+/** The account's movements and debts, none where it keeps none. */
+export function moneyNotes(store: MoneyReads, o: Parameters<typeof storeNotes>[1] = {}) {
+  const { movements, debts } = moneyIn(store);
+  const notes = storeNotes(store, o);
+  return {
+    movements: (): MoneyNote[] => (movements ? notes(movements) : []),
+    debts: (): MoneyNote[] => (debts ? notes(debts) : []),
+  };
+}
+/** The movements as the bank's lines and the close of a month see them: one that says no state is still to be closed. */
+export const withState = (notes: MoneyNote[]): MoneyNote[] =>
+  notes.map((n) => (n.fm.status ? n : { ...n, fm: { ...n.fm, status: "pendiente" } }));
 
 export function storeBook(
   store: UserStore,
@@ -147,29 +187,36 @@ export function storeBook(
   // An assistant starts the reconciliation and reads its report: what the owner keeps from them inside Movimientos is
   // neither told nor changed, and a movement whose category is in the trash has none to say (task 257).
   const levels = store.aiAccess();
-  const notes = storeNotes(store, {
+  const notes = moneyNotes(store, {
     inner: (id) => !closedToAi(levels[id]) && levels[id] !== "opaque",
     deleted: false,
   });
+  const type = () => moneyIn(store).movements as string;
   const from = (statement: string) => ({
     integrity: "imported" as const,
     source: { kind: "file" as const, id: `${EXTRACTS}/${statement}` },
   });
   return {
-    movements: () => notes(MOVEMENTS),
-    debts: () => notes(DEBTS),
+    movements: () => withState(notes.movements()),
+    debts: notes.debts,
     title: (id) => titleOf(store, id),
     create(m: NewMovement, statement: string) {
-      return createByName(store, MOVEMENTS, m, device, { from: from(statement), ...run });
+      const meta = { actor: "import" as const, device, ...run };
+      const values = bankColumns(store, type(), m.values, meta);
+      return createByName(store, type(), { ...m, values }, device, {
+        from: from(statement),
+        ...run,
+      });
     },
     update(id, props, statement) {
-      const t = types()[MOVEMENTS] as TypeDef;
+      const t = types()[type()] as TypeDef;
       const l = (f: FieldDef | null) =>
         label(statement ? "imported" : "own", f?.sensitivity ?? t.sensitivity, [
           statement ? from(statement).source : { kind: "code", id: "conciliacion" },
         ]);
       const meta = { actor: statement ? ("import" as const) : ("agent" as const), device, ...run };
-      const writes = propWrites(store, MOVEMENTS, props as Record<string, PropValue>, l, meta);
+      const values = bankColumns(store, t.id, props as Record<string, PropValue>, meta);
+      const writes = propWrites(store, t.id, values, l, meta);
       if (Object.keys(writes).length) store.update(id, writes, meta);
     },
   };

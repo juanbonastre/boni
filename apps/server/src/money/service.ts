@@ -3,7 +3,8 @@ import { type KindOf, kindFrom } from "@boni/views";
 import { enterLines, type LinesPlan, planLines, storedLines } from "./bankLines.ts";
 import { bankFeed } from "./bankState.ts";
 import { storeBook } from "./book.ts";
-import { categoryRows, ruleRows } from "./collections.ts";
+import { categoryRows, kindsSaid, ruleRows } from "./collections.ts";
+import { moneyIn } from "./places.ts";
 import {
   type ClosePlan,
   type CloseResult,
@@ -31,8 +32,8 @@ export interface MoneyFiles {
 }
 
 function ensureMovements(store: UserStore) {
-  if (!store.schema().types.t_movimiento)
-    throw new Error("esta cuenta no tiene movimientos en Boni (la coleccion Movimiento)");
+  if (!moneyIn(store).movements)
+    throw new Error("esta cuenta no tiene movimientos en Boni (ninguna coleccion con «Dinero»)");
 }
 export const rulesOf = (store: UserStore) => ruleRows(store) ?? [];
 const categoriesOf = (store: UserStore): string[] => (categoryRows(store) ?? []).map((c) => c.name);
@@ -153,7 +154,7 @@ function closeOptions(store: UserStore) {
 }
 /** What each category of the account is: spending, income, or neither. */
 export const kindsOf = (store: UserStore): KindOf =>
-  kindFrom(new Map((categoryRows(store) ?? []).map((c) => [c.name, c.kind])));
+  kindFrom(new Map((categoryRows(store) ?? []).map((c) => [c.name, c.kind])), kindsSaid(store));
 
 /** A month's pending movements: which are ready and what each of the others needs, nothing written. */
 export function planCloseOf(store: UserStore, month: string): ClosePlan {

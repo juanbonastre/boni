@@ -39,6 +39,7 @@ export const ELSEWHERE: Record<string, { test: string } | { why: string } | { no
   },
   "DELETE /api/agent/banks/app": { test: BANKS },
   "PUT /api/agent/banks/alone": { test: BANKS },
+  "PUT /api/agent/banks/money": { test: "banks-settings.spec.ts › refused, it stays as it was" },
   "PUT /api/agent/banks/accounts/:key": {
     test: "banks-settings.spec.ts › one refused stays to be mended",
   },

@@ -631,14 +631,14 @@ export function movementNeeds(
   cats: string[],
   debtsByMovement: Map<string, Record<string, unknown>[]>,
   targets: Set<string>,
-  kindOf: (category: string) => CategoryKind = byName,
+  kindOf: (category: string, amount?: number) => CategoryKind = byName,
   nameOf: (id: string) => string = (x) => x,
   banked: ReadonlyMap<string, string> = LINED,
 ): Need[] {
-  const isSpending = (c: string) => kindOf(c) === "gasto";
   const needs: Need[] = [];
   const cat = String(fm.category ?? "");
   const amount = toFloat(fm.amount) ?? 0;
+  const isSpending = (c: string) => kindOf(c, amount) === "gasto";
   if (!cat || cat === UNKNOWN) needs.push({ what: "category", text: "sin categoria" });
   else if (cats.length && !cats.includes(cat))
     needs.push({ what: "category", text: `categoria '${cat}' no esta en las categorias` });

@@ -135,6 +135,7 @@ import { ServerMeasures } from "./measuring.ts";
 import { changeMemory, forgetMemory, memoriesView } from "./memories.ts";
 import { memory } from "./memory.ts";
 import { categoryCalled } from "./money/collections.ts";
+import { moneyIn, toColumns } from "./money/places.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
 import { Analysis, AnalysisFailed, limitsFrom } from "./observations/analysis.ts";
 import { Keeper } from "./observations/keeper.ts";
@@ -626,26 +627,28 @@ export function makeApp(opts: ServerOptions): App {
     };
   }
   const v1store = new V1Store(db);
-  /** The account's store when it keeps its movements in Boni (the collection Movimiento). */
+  /** The account's store when it keeps its movements in Boni. */
   const moneyStore = (account: number) => {
     if (!opts.agent?.hasData) return null;
     const store = opts.agent.store(account);
-    return store.schema().types.t_movimiento ? store : null;
+    return moneyIn(store).movements ? store : null;
   };
   const v1 = new V1Service({
     store: v1store,
     tz,
     writable,
-    // "Apuntar gasto": the movement goes into Boni as a record of Movimiento.
+    // "Apuntar gasto": the movement goes into Boni as a record of the collection of his money.
     intoBoni: (account, movement, device, id) => {
       const store = moneyStore(account);
-      if (!store) return null;
+      const type = store && moneyIn(store).movements;
+      if (!store || !type) return null;
       if (id && store.get(id, { body: false })) return id;
-      const values = { ...sharedKind(store, "t_movimiento"), ...movement.values };
+      const values = { ...sharedKind(store, type), ...movement.values };
       const { category } = values;
       if (typeof category === "string")
         values.category = categoryCalled(store, category) ?? category;
-      return createByName(store, "t_movimiento", { ...movement, values }, device, id ? { id } : {});
+      const kept = toColumns(store, type, values);
+      return createByName(store, type, { ...movement, values: kept }, device, id ? { id } : {});
     },
     outOfBoni: (account, record, device) => {
       const store = moneyStore(account);
@@ -670,7 +673,7 @@ export function makeApp(opts: ServerOptions): App {
     },
     rowsOf: (account, ids, device) => {
       const store = moneyStore(account);
-      const def = store?.schema().types.t_movimiento;
+      const def = store?.schema().types[moneyIn(store).movements ?? ""];
       if (!store || !def) return null;
       const rows = ids.flatMap((id) => store.get(id)?.entity ?? []);
       const { date, amount, category } = rolesOf(store.schema(), def.id);
@@ -683,8 +686,13 @@ export function makeApp(opts: ServerOptions): App {
   if (opts.agent)
     opts.agent.savedChart = (account, id) => {
       const spec = v1.savedChart(account, id);
+      const money = spec && opts.agent && moneyIn(opts.agent.store(account)).movements;
       return spec
-        ? { spec, collection: "t_movimiento", over: (money) => v1.computeOver(money, spec) }
+        ? {
+            spec,
+            collection: money ?? "",
+            over: (money) => v1.computeOver(money, spec),
+          }
         : null;
     };
   const hasMoney = () => listUsers(db).some((u) => moneyStore(u.id) !== null);
