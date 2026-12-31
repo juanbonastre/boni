@@ -5121,7 +5121,9 @@ export async function addFieldOption(
   const options = def.options ?? [];
   const had = options.find((o) => o.name.toLocaleLowerCase() === name.toLocaleLowerCase());
   if (had) return had.name;
-  return (await changeColumn(home.id, field, { options: [...options, { name }] })) ? name : null;
+  return (await changeColumn(home.id, field, { options: [...options, { name }], was: options }))
+    ? name
+    : null;
 }
 /**
  * A value typed in a list's cell that the list does not have: added to it, and its id to put in the cell; null when
@@ -5138,7 +5140,9 @@ export async function addFieldValue(
   const def = get()
     .dataTypes?.find((x) => x.id === type)
     ?.fields.find((f) => f.id === field);
-  return def?.options?.find((o) => o.name === name)?.id ?? null;
+  // Another window may have added it meanwhile, written another way: that one it is.
+  const is = (o: { name: string }) => o.name.toLocaleLowerCase() === name.toLocaleLowerCase();
+  return (def?.options?.find((o) => o.name === name) ?? def?.options?.find(is))?.id ?? null;
 }
 /** A row made from a question (§3.4, «Nueva…» among rows), with what the owner wrote as its title: its id, or null. */
 export async function addOptionRow(type: string, title: string): Promise<string | null> {
@@ -7999,6 +8003,8 @@ export async function changeColumn(
     name?: string;
     type?: string;
     options?: { id?: string; name: string; color?: string }[];
+    /** The options those were made from (D-150). */
+    was?: { id?: string; name: string; color?: string }[];
   },
 ): Promise<boolean> {
   try {
@@ -8038,11 +8044,12 @@ export async function removeOption(
   field: string,
   name: string,
   options: { id?: string; name: string; color?: string }[],
+  was: { id?: string; name: string; color?: string }[],
 ) {
   const place = placeNow();
   // The server says in how many rows it is, and takes it out when told that number.
   const send = (empty?: number) =>
-    agent.changeColumn(type, field, { options, ...(empty ? { empty } : {}) });
+    agent.changeColumn(type, field, { options, was, ...(empty ? { empty } : {}) });
   try {
     const { undo, emptied } = await send().catch((e) => {
       if (e instanceof ApiError && e.code === "would-empty" && isCount(e.body))
@@ -13453,6 +13460,8 @@ function titlesCame(type: string, titles: Record<string, string>) {
 let listsAt: number | null = null;
 /** The mark of what the automations show in the pages, as that answer said it (AU-134). */
 let shownMark: string | undefined;
+/** The mark of how his collections look (views, widths, what is hidden), which is not in the version either (D-150). */
+let looksMark: string | undefined;
 /** Some of the lists could not be read since then: the next time reads them all again, whatever the version says. */
 let listsMissed = false;
 let catchingUp = false;
@@ -13480,6 +13489,7 @@ async function learnVersion() {
   const got = await agent.dataChanges([], Number.MAX_SAFE_INTEGER).catch(() => null);
   listsAt = got?.version ?? null;
   shownMark = got?.shown;
+  looksMark = got?.looks;
   sharedMark = got?.shared;
 }
 
@@ -13503,11 +13513,20 @@ async function catchUp() {
       shownIn(got);
       sharedIn(got);
     }
-    if (!got || (got.version === listsAt && !listsMissed)) return;
+    if (!got) return;
+    if (got.version === listsAt && !listsMissed) {
+      // Only how his collections look: a view made in another window (D-150).
+      if (got.looks === looksMark || typingInCell()) return;
+      looksMark = got.looks;
+      await Promise.all([loadTree(), loadDataTypes()]);
+      return;
+    }
     listsAt = got.version;
     listsMissed = false;
     flushPage();
     const typing = typingInCell();
+    // Not read under a cell being typed in: the next time.
+    if (!typing) looksMark = got.looks;
     await Promise.all([loadPages(), loadTree(), typing ? undefined : loadDataTypes()]);
     await recentAgain(got);
     const v = get().view;

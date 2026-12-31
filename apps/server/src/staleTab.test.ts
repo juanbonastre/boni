@@ -154,7 +154,12 @@ describe("a tab that is behind (task 211)", () => {
     const b = await newRow({ f_titulo: "Dos" });
     const { version } = (await call("GET", "data/types/t_tarea/rows")).body;
     const since = (v?: number) => call("GET", `data/changes?since=${v}&types=t_tarea`);
-    expect((await since(version)).body).toEqual({ version, names: 0, types: {} });
+    expect((await since(version)).body).toEqual({
+      version,
+      names: 0,
+      types: {},
+      looks: expect.any(String),
+    });
     await call("PUT", `data/rows/${a}`, { values: { f_titulo: "Uno A" } });
     await call("DELETE", `data/rows/${b}`);
     // A page made meanwhile is none of the collection's.
@@ -195,7 +200,12 @@ describe("a tab that is behind (task 211)", () => {
       reads: ["t_tarea"],
     });
     const since = async (v: number) => (await call("GET", `data/changes?since=${v}&types=`)).body;
-    expect(await since(version)).toEqual({ version, names: 0, types: {} });
+    expect(await since(version)).toEqual({
+      version,
+      names: 0,
+      types: {},
+      looks: expect.any(String),
+    });
     // A page made is no collection's: nothing asks again for it.
     await call("POST", "pages", { title: "Otra más" });
     const quiet = await since(version);
@@ -242,4 +252,25 @@ describe("a tab that is behind (task 211)", () => {
       under(ms, 300, "cpu");
     },
   );
+
+  it("D-150 · how a collection looks is not in the version: the question says it changed with a mark of its own", async () => {
+    const { version } = (await call("GET", "data/types/t_tarea/rows")).body;
+    const asked = async () =>
+      (await call("GET", `data/changes?since=${version}&types=`)).body as Answer & {
+        looks?: string;
+      };
+    const before = await asked();
+    const marks = [before.looks];
+    for (const body of [
+      { views: [{ id: "v_1", name: "Lista", layout: "list" }] },
+      { widths: { f_titulo: 300 } },
+      { hidden: ["f_minutos"] },
+    ]) {
+      expect((await call("PUT", "data/types/t_tarea/row-ui", body)).status).toBe(200);
+      marks.push((await asked()).looks);
+    }
+    expect(new Set(marks).size).toBe(4);
+    expect(await asked()).toMatchObject({ version, types: {}, looks: marks[3] });
+    await call("PUT", "data/types/t_tarea/row-ui", { hidden: [] });
+  });
 });

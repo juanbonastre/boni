@@ -3632,6 +3632,8 @@ export interface RowChanges {
   names?: number;
   /** Another one when what the automations show in the pages changed (AU-134); none with nothing shown. */
   shown?: string;
+  /** Another one when how his collections look changed: views, widths, what is hidden (D-150); none from a server before it. */
+  looks?: string;
   /** Another one when what others share with this account changed (D-139); none with nothing shared. */
   shared?: string;
   /** Every collection with a record changed, and its last change (task 279); none from a server before it. */
@@ -5461,7 +5463,8 @@ export class AgentApi {
     return isObj(b) && typeof b.id === "string" ? b.id : "";
   };
   /**
-   * A column changed: its name, its kind or a list's options (each by its id when kept). A change of kind answers its
+   * A column changed: its name, its kind or a list's options (each by its id when kept; `was`, those they were made
+   * from, so what another window changed in them since stays, D-150). A change of kind answers its
    * operation, for `restoreColumn` to take back, and how many values it emptied; `empty`: how many values not valid in
    * the new kind may be left empty, the number shown (without it, or another number by now, the server refuses with
    * how many, «would-empty»).
@@ -5474,6 +5477,7 @@ export class AgentApi {
       type?: string;
       empty?: number;
       options?: { id?: string; name: string; color?: string }[];
+      was?: { id?: string; name: string; color?: string }[];
     },
   ): Promise<{ undo?: number; emptied?: number }> => {
     const b = await this.call(
@@ -5712,6 +5716,7 @@ export class AgentApi {
       version,
       ...(names === undefined ? {} : { names }),
       ...(typeof b.shown === "string" ? { shown: b.shown } : {}),
+      ...(typeof b.looks === "string" ? { looks: b.looks } : {}),
       ...(typeof b.shared === "string" ? { shared: b.shared } : {}),
       ...(isObj(b.touched)
         ? {

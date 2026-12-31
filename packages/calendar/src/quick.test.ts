@@ -127,7 +127,7 @@ describe("parseQuickEvent: written dates", () => {
 
   it("a date that does not exist does not hide one that does", () => {
     expect(parseQuickEvent("sala 12/25 el 28/12", spanish)).toMatchObject({
-      title: "sala 12/25 el",
+      title: "sala 12/25",
       day: daysFromCivil(2026, 12, 28),
     });
     expect(parseQuickEvent("sala 12/25 mañana", spanish)).toMatchObject({
@@ -287,7 +287,7 @@ describe("parseQuickEvent: how an hour is said (199, 200)", () => {
     ["Reunión a las 10 menos cuarto", 0, 585, 645],
     ["Reunión a las cinco y cuarto de la tarde", 0, 1035, 1095],
     ["Reunión a la una de la tarde", 0, 780, 840],
-    ["Reunión a las 12 de la noche", 0, 0, 60],
+    ["Reunión a las 12 de la noche", 1, 0, 60],
     ["Reunión 9 de la noche", 0, 1260, 1320],
     ["Reunión de 9 a 10 de la mañana", 0, 540, 600],
     ["Reunión de 9 a 10 de la noche", 0, 1260, 1320],
@@ -415,6 +415,107 @@ describe("parseQuickEvent: repeated (202)", () => {
       title: "Meeting every friday",
       recurrence: null,
       hasDate: false,
+    });
+  });
+});
+
+describe("parseQuickEvent: what the invented lines found (D-151)", () => {
+  it.each([
+    // The half of the day, said apart from the hour.
+    ["Cena esta noche a las 9", ["Cena", 0, 1260, 1320]],
+    ["Cena esta noche 9:30", ["Cena", 0, 1290, 1350]],
+    ["Café esta tarde a las cinco", ["Café", 0, 1020, 1080]],
+    ["Reunión mañana por la tarde a las 5", ["Reunión", 1, 1020, 1080]],
+    ["Reunión mañana por la tarde de 5 a 7", ["Reunión", 1, 1020, 1140]],
+    ["Reunión a las 9 mañana por la noche", ["Reunión", 1, 1260, 1320]],
+    ["Reunión mañana por la mañana a las 9", ["Reunión", 1, 540, 600]],
+    ["Reunión a las 5 mañana de la tarde", ["Reunión", 1, 1020, 1080]],
+    ["Cena esta noche con Ana a las 9", ["Cena esta noche con Ana", 0, 1260, 1320]],
+    ["Médico mañana por la tarde, a las 5", ["Médico", 1, 1020, 1080]],
+    ["Guardia esta noche 22-7", ["Guardia", 0, 1320, 1860]],
+    ["Guardia esta noche de 10 a 8", ["Guardia", 0, 1320, 1920]],
+    ["Comida esta tarde de 11 a 1", ["Comida", 0, 660, 780]],
+    ["Fiesta esta noche a las 12:30", ["Fiesta", 1, 30, 90]],
+    ["Fiesta esta noche a la 1 de la madrugada", ["Fiesta", 1, 60, 120]],
+    // One that is of something else changes no hour and loses no word.
+    ["Turno de la noche 22-7", ["Turno de la noche", 0, 1320, 1860]],
+    ["Llamar a las 10 al turno de la tarde", ["Llamar al turno de la tarde", 0, 600, 660]],
+    [
+      "Reunión a las 10 para la cena de esta noche",
+      ["Reunión para la cena de esta noche", 0, 600, 660],
+    ],
+    ["Reunión 9:30, por la noche cena", ["Reunión, por la noche cena", 0, 570, 630]],
+    ["Reunión a las 9 y por la tarde médico", ["Reunión y por la tarde médico", 0, 540, 600]],
+    ["Fiesta esta noche a las 2", ["Fiesta", 1, 120, 180]],
+    ["Fiesta esta noche de 10 a 2", ["Fiesta", 0, 1320, 1560]],
+    ["Dinner tonight at 9", ["Dinner", 0, 1260, 1320]],
+    // «p. m.», with its points.
+    ["Reunión a las 9 p. m.", ["Reunión", 0, 1260, 1320]],
+    ["Reunión 9:30 p.m.", ["Reunión", 0, 1290, 1350]],
+    ["Reunión viernes 10 p. m.", ["Reunión", 4, 1320, 1380]],
+    // Twelve.
+    ["Reunión a las 12 de la mañana", ["Reunión", 0, 720, 780]],
+    ["Reunión a las 12 menos cuarto de la noche", ["Reunión", 0, 1425, 1485]],
+    ["Reunión mañana a las 12 de la noche", ["Reunión", 2, 0, 60]],
+    ["Reunión de 12 a 2 de la noche", ["Reunión", 1, 0, 120]],
+    ["Reunión a las 0 menos cuarto", ["Reunión", 0, 1425, 1485]],
+    ["Reunión a las 12:30 de la noche", ["Reunión", 1, 30, 90]],
+    ["Reunión de 10 a 12:30 de la noche", ["Reunión", 0, 1320, 1470]],
+    // The minutes said after the hour.
+    ["Reunión a las 9 y diez", ["Reunión", 0, 550, 610]],
+    ["Reunión a las nueve menos veinte", ["Reunión", 0, 520, 580]],
+    ["Reunión a las 9 y 20 de la noche", ["Reunión", 0, 1280, 1340]],
+    ["Visita a las 10 y 12", ["Visita y 12", 0, 600, 660]],
+    ["Cena a las 9 y cinco personas", ["Cena y cinco personas", 0, 540, 600]],
+    ["Reunión 9h", ["Reunión", 0, 540, 600]],
+    ["Dentista mañana 9h30", ["Dentista", 1, 570, 630]],
+    ["Reunión a las 21 horas", ["Reunión", 0, 1260, 1320]],
+    // A number of the title, or how long it lasts, is not when it starts.
+    ["Mesa para 4 a las 21:00", ["Mesa para 4", 0, 1260, 1320]],
+    ["Mesa para 4 21h", ["Mesa para 4", 0, 1260, 1320]],
+    ["Estudiar tema 3 todos los lunes", ["Estudiar tema 3", 0, null, null]],
+    ["Estudiar 2h mañana a las 9", ["Estudiar", 1, 540, 660]],
+    ["Reunión de 2h a las 9", ["Reunión", 0, 540, 660]],
+    ["Turno de 12h mañana a las 8", ["Turno", 1, 480, 1200]],
+    ["9h reunión 14h comida", ["reunión comida", 0, 540, 1380]],
+    ["Party tonight at 9-11", ["Party", 0, 1260, 1380]],
+    ["Estudiar 2h a las 9", ["Estudiar", 0, 540, 660]],
+    ["Estudiar a las 9 1 hora y media", ["Estudiar", 0, 540, 630]],
+    // The signs that close a phrase.
+    ["Reunión mañana, a las 9", ["Reunión", 1, 540, 600]],
+    ["Reunión mañana a las 9, con Ana", ["Reunión, con Ana", 1, 540, 600]],
+    ["Reunión, el lunes a las 9.", ["Reunión", 7, 540, 600]],
+    ["¿Reunión mañana?", ["¿Reunión?", 1, null, null]],
+    ["Reunión  a  las 9", ["Reunión", 0, 540, 600]],
+    // The words that lead to a date go with it.
+    ["Reunión el 28/12", ["Reunión", 7, null, null]],
+    ["Reunión el lunes 28/12", ["Reunión", 7, null, null]],
+    ["Reunión el día 28 de diciembre", ["Reunión", 7, null, null]],
+    ["Reunión el lunes que viene", ["Reunión", 7, null, null]],
+    ["Informe para el próximo viernes", ["Informe", 4, null, null]],
+    ["Entregar antes del viernes", ["Entregar antes del", 4, null, null]],
+    ["Cena (viernes a las 9)", ["Cena (viernes a las 9)", 0, null, null]],
+    // Several days are not one of them, nor hours.
+    ["Viaje del 3 al 5 de marzo", ["Viaje del 3 al 5 de marzo", 0, null, null]],
+    ["Partido el 9 y el 10 de enero", ["Partido el 9 y el 10 de enero", 0, null, null]],
+    ["Viaje 3-5 de marzo", ["Viaje 3-5 de marzo", 0, null, null]],
+    ["Cena mañana, llevar vino", ["Cena, llevar vino", 1, null, null]],
+    ["Finish this tomorrow", ["Finish this", 1, null, null]],
+    ["Finish it this friday", ["Finish it", 4, null, null]],
+    // The sea is no Tuesday, and a year has four figures.
+    ["Viaje al mar", ["Viaje al mar", 0, null, null]],
+    ["Paseo por el mar mañana", ["Paseo por el mar", 1, null, null]],
+    ["Watch the sun", ["Watch the sun", 0, null, null]],
+    ["Reunión 31/12/202", ["Reunión 31/12/202", 0, null, null]],
+    // A letter that is two when taken apart does not move what is cut.
+    ["한국 mañana a las 10", ["한국", 1, 600, 660]],
+  ])("«%s»", (text, is) => expect(read(text)).toEqual(is));
+
+  it("a calendar's name takes no sign that closes the phrase", () => {
+    expect(parseQuickEvent("Clase #docencia, mañana", monday)).toMatchObject({
+      title: "Clase",
+      calendarId: "teaching",
+      day: monday.today + 1,
     });
   });
 });
