@@ -15,6 +15,7 @@ import {
   type Connection,
   cellsOfStep,
   connectionUses,
+  PAGE_TEXT_CHARS,
   readWrites,
   type Step,
   stepChanges,
@@ -474,7 +475,11 @@ export function aiCost(t: T, ai: AiRecord | undefined, ms: number, locale: strin
   parts.push(
     `${((ai?.ms ?? ms) / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`,
   );
-  if (ai?.cut) parts.push(t(counted("auto.did.cut", ai.cut), { n: num(ai.cut) }));
+  const pages = ai?.pages ?? 0;
+  if (pages)
+    parts.push(t(counted("auto.did.pages", pages), { n: num(pages), max: num(PAGE_TEXT_CHARS) }));
+  const cut = (ai?.cut ?? 0) - pages;
+  if (cut > 0) parts.push(t(counted("auto.did.cut", cut), { n: num(cut) }));
   return parts;
 }
 

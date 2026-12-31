@@ -55,7 +55,13 @@ export function dayInWords(text: string, lang: string, now = today()): string | 
     defaultDuration: 60,
     locale: lang === "en" ? "en" : "es",
   });
-  const only = read.hasDate && read.start === null && !read.allDay && !read.title.trim();
+  // «Del 3 al 5 de marzo» is not one day.
+  const only =
+    read.hasDate &&
+    read.endDay === read.day &&
+    read.start === null &&
+    !read.allDay &&
+    !read.title.trim();
   return only ? dayToIso(read.day) : null;
 }
 

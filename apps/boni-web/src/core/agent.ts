@@ -1875,6 +1875,8 @@ export interface ModelsList {
 export interface ModelChoices {
   kind: ModelKind;
   account: { value: string | null; answers: string | null };
+  /** The model «El de la cuenta» is for the «Revisora», who may have her own (AU-245); absent: the server does not say. */
+  reviewer?: string | null;
   tags: {
     id: string;
     name: string;
@@ -1917,6 +1919,8 @@ export interface MapNode extends MapNodeLike {
   cost: number;
   models: string[];
   roles: string[];
+  /** The models that would answer it now, by their ids: what is read of a node with no roles (AU-245). */
+  answers?: string[];
   proposals: number;
   accepted: number;
   /** The Bandeja: rejected in the period, and waiting now. */
@@ -2054,6 +2058,7 @@ export function parseMap(b: unknown): MapView | null {
       cost: numOf(n.cost),
       models: strs(n.models, 8).map((m) => m.slice(0, 80)),
       roles: strs(n.roles, 8).filter((r) => /^[a-z]{1,20}$/.test(r)),
+      answers: strs(n.answers, 8).map((m) => m.slice(0, 200)),
       proposals: numOf(n.proposals),
       accepted: numOf(n.accepted),
       rejected: numOf(n.rejected),
@@ -2408,6 +2413,7 @@ export function parseModelChoices(b: unknown): ModelChoices | null {
   return {
     kind,
     account: { value: nullStr(a.value), answers: nullStr(a.answers) },
+    ...("reviewer" in b ? { reviewer: nullStr(b.reviewer) } : {}),
     tags: tagsIn(b.tags).flatMap((t) => {
       const id = nullStr(t.id, 40);
       return id
@@ -2752,7 +2758,7 @@ function parseInstead(v: unknown): { of: string; why: string } | undefined {
 }
 
 export function parseTurn(v: unknown): TurnResult {
-  if (!isObj(v)) throw new ApiError(0, "bad-answer", "bad answer");
+  if (!isObj(v)) throw new ApiError(0, "bad-answer", "bad-answer");
   const replies: Reply[] = [];
   for (const r of Array.isArray(v.replies) ? v.replies.slice(0, 20) : []) {
     if (!isObj(r) || !COMPONENTS.has(r.component as string) || !isObj(r.data)) continue;
@@ -4581,7 +4587,7 @@ export class AgentApi {
   async newConversation(o: { flow?: string; first?: string } = {}): Promise<ConversationSummary> {
     const b = await this.call("POST", "conversations", o);
     const c = isObj(b) ? parseConversation(b.conversation) : null;
-    if (!c) throw new ApiError(0, "bad-answer", "bad answer");
+    if (!c) throw new ApiError(0, "bad-answer", "bad-answer");
     return c;
   }
   async conversation(
@@ -4589,7 +4595,7 @@ export class AgentApi {
   ): Promise<{ conversation: ConversationSummary; turns: TurnView[]; version?: number }> {
     const b = await this.call("GET", `conversations/${encodeURIComponent(id)}`);
     const c = isObj(b) ? parseConversation(b.conversation) : null;
-    if (!c || !isObj(b)) throw new ApiError(0, "bad-answer", "bad answer");
+    if (!c || !isObj(b)) throw new ApiError(0, "bad-answer", "bad-answer");
     return {
       conversation: c,
       turns: parseTurns(b.turns),
@@ -4607,7 +4613,7 @@ export class AgentApi {
   async newPageChat(page: string): Promise<PageChat> {
     const b = await this.call("POST", "chats", { page });
     const c = isObj(b) ? parsePageChat(b.chat) : null;
-    if (!c) throw new ApiError(0, "bad-answer", "bad answer");
+    if (!c) throw new ApiError(0, "bad-answer", "bad-answer");
     return c;
   }
   async pageChat(flow: string): Promise<PageChat | null> {
@@ -4618,7 +4624,7 @@ export class AgentApi {
   async savePageChat(flow: string, version: number, change: PageChatEdit): Promise<PageChat> {
     const b = await this.call("PUT", `chats/${encodeURIComponent(flow)}`, { version, ...change });
     const c = isObj(b) ? parsePageChat(b.chat) : null;
-    if (!c) throw new ApiError(0, "bad-answer", "bad answer");
+    if (!c) throw new ApiError(0, "bad-answer", "bad-answer");
     return c;
   }
   /** To the trash. How many questions of an automation that waits in it went to the Bandeja (AU-222). */
@@ -5086,7 +5092,7 @@ export class AgentApi {
   copyPage = async (id: string): Promise<{ page: string; ids: string[] }> => {
     const b = await this.call("POST", `/${encodeURIComponent(id)}/copy`, {}, "api/pages");
     const ids = isObj(b) && Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === "string") : [];
-    if (!ids[0]) throw new Error("bad answer");
+    if (!ids[0]) throw new ApiError(0, "bad-answer", "bad-answer");
     return { page: ids[0], ids };
   };
   /** «Papelera» (apps/server/src/trash.ts): what was deleted, the latest first, a page at a time from `before`. */
@@ -6329,7 +6335,7 @@ export class AgentApi {
   serverMeasures = async (): Promise<ServerMeasuresView> => {
     const b = await this.call("GET", "/measures", undefined, "api/data/server");
     if (!isObj(b) || !isObj(b.size) || !isObj(b.turns))
-      throw new ApiError(0, "bad-answer", "bad answer");
+      throw new ApiError(0, "bad-answer", "bad-answer");
     return b as unknown as ServerMeasuresView;
   };
   lookServerUpdate = async () => void (await this.call("POST", "/look", {}, "api/data/server"));

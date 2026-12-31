@@ -1523,6 +1523,14 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
         {r?.status === "waiting" && !r.pending && !live && (
           <p className="turn-stopped">{t(entry.working ? "chat.thinking" : "chat.runWaits")}</p>
         )}
+        {/* That it found nothing is its answer, and reads as one, also aloud (D-161). */}
+        {r?.notices
+          .filter((n) => NOTHING.has(n.code))
+          .map((n) => (
+            <p key={n.code} className="reply-text">
+              {t(`notice.${n.code}`)}
+            </p>
+          ))}
         {r && <Notices t={t} result={r} />}
         {!live && <Aloud entry={entry} />}
         {/* Done with nothing to say, as an automation that answers nothing (AU-142): never an empty turn. */}
@@ -1609,8 +1617,11 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
   );
 }
 
+/** The notices that stand for an answer that was not said. */
+const NOTHING: ReadonlySet<string> = new Set(["nothing-found", "part-not-found", "nothing-to-do"]);
+
 function Notices({ t, result }: { t: T; result: NonNullable<ChatEntry["result"]> }) {
-  const shown = result.notices.filter((n) => n.code !== "denied");
+  const shown = result.notices.filter((n) => n.code !== "denied" && !NOTHING.has(n.code));
   const others = result.instead ?? [];
   if (!shown.length && !others.length) return null;
   return (

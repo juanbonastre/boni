@@ -137,6 +137,9 @@ describe("what is typed in a cell", () => {
     expect(say("on dec 30", "en")).toBe("2026-12-30");
     expect(say("this friday", "en")).toBe("2026-12-25");
     expect(say("el mar")).toBeNull();
+    // Several days are not one (D-162).
+    expect(say("del 28 de diciembre al 3 de enero")).toBeNull();
+    expect(say("del lunes al viernes")).toBeNull();
     for (const more of ["dentista mañana", "mañana a las 10", "mañana 9-10", "pronto", "202", ""])
       expect(say(more), more).toBeNull();
     expect(read("date", "mañana").ok).toBe(true);

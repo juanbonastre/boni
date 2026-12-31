@@ -124,6 +124,60 @@ function someDay(r: Random, today: CivilDay, es: boolean): Said<CivilDay> {
   ]);
 }
 
+/** Several days, from today to ten months on, as people write them; most of the long ones go over a year's end. */
+function someSpan(r: Random, today: CivilDay, es: boolean): Said<[CivilDay, CivilDay]> {
+  const lang = es ? "es" : "en";
+  const first = today + r.int(300);
+  const last = first + 1 + r.int(r.pick([6, 25, 60]));
+  const [a, b] = [civilFromDays(first), civilFromDays(last)];
+  const month = (c: typeof a, whole = r.int(3) > 0) => {
+    const word = MONTHS[lang].split(" ")[c.m - 1] as string;
+    return whole ? word : word.slice(0, 3);
+  };
+  const figures = (c: typeof a) => (es ? `${c.d}/${c.m}` : `${c.m}/${c.d}`);
+  const iso = (c: typeof a) => `${c.y}-${two(c.m)}-${two(c.d)}`;
+  const name = (day: CivilDay) => DAYS[lang].split(" ")[weekday(day)] as string;
+  const [from, to] = es
+    ? r.pick([
+        ["del ", " al "],
+        ["", " al "],
+        ["desde el ", " hasta el "],
+      ] as [string, string][])
+    : r.pick([
+        ["from ", " to "],
+        ["", " to "],
+        ["", " - "],
+        ["from ", " until "],
+      ] as [string, string][]);
+  const both = (x: string, y: string) => `${from}${x}${to}${y}`;
+  const forms = [
+    both(figures(a), figures(b)),
+    `${figures(a)}-${figures(b)}`,
+    `${figures(a)} - ${figures(b)}`,
+    both(`${figures(a)}/${a.y}`, `${figures(b)}/${b.y}`),
+    both(figures(a), `${figures(b)}/${b.y}`),
+    both(`${figures(a)}/${a.y}`, figures(b)),
+    both(iso(a), iso(b)),
+    both(`${name(first)} ${figures(a)}`, `${name(last)} ${figures(b)}`),
+  ];
+  const of = es ? " de " : " ";
+  forms.push(both(`${a.d}${of}${month(a)}`, `${b.d}${of}${month(b)}`));
+  if (!es) forms.push(both(`${month(a)} ${a.d}`, `${month(b)} ${b.d}`));
+  // «Del 28 al 3 de enero»: the month is said once. In «tema 3 - 5 de enero» the number may be the title's.
+  if (last - first < (a.m === b.m ? 28 : 22) && to !== " - ") {
+    forms.push(both(`${a.d}`, `${b.d}${of}${month(b, true)}`));
+    forms.push(both(`${a.d}`, `${b.d}${of}${month(b, true)}${es ? " de" : ""} ${b.y}`));
+    if (a.m === b.m) forms.push(`${a.d}-${b.d}${of}${month(b, true)}`);
+  }
+  if (es && last - first < 7 && first - today < 28)
+    forms.push(
+      both(`${name(first)} ${a.d}`, `${name(last)} ${b.d}`).replace(/^(?=\p{L}+ \d)/u, "del "),
+    );
+  if (es && first > today && first - today < 8 && last - first < 7)
+    forms.push(`del ${name(first)} al ${name(last)}`);
+  return { text: r.pick(forms), is: [first, last] };
+}
+
 /** A day that is repeated, from its first one on. */
 function someDays(r: Random, today: CivilDay, es: boolean) {
   const names = DAYS[es ? "es" : "en"].split(" ");
@@ -241,6 +295,19 @@ const LENGTHS: Said<number>[] = [
 const LENGTHS_ES: Said<number>[] = [
   { text: "durante 3 horas", is: 180 },
   { text: "1 hora y media", is: 90 },
+  { text: "media hora", is: 30 },
+  { text: "una hora", is: 60 },
+  { text: "durante dos horas y cuarto", is: 135 },
+  { text: "tres cuartos de hora", is: 45 },
+  { text: "1/2 hora", is: 30 },
+  { text: "veinte minutos", is: 20 },
+  { text: "2 horas y 10 minutos", is: 130 },
+];
+const LENGTHS_EN: Said<number>[] = [
+  { text: "half an hour", is: 30 },
+  { text: "for an hour and a half", is: 90 },
+  { text: "two hours", is: 120 },
+  { text: "for forty-five minutes", is: 45 },
 ];
 
 const same = (s: string) => s;
@@ -259,12 +326,14 @@ function line(r: Random): Line {
   const today = daysFromCivil(2024 + r.int(8), 1 + r.int(12), 1 + r.int(28));
   const title = r.pick(es ? TITLES.es : TITLES.en);
   const days = r.int(8) ? null : someDays(r, today, es);
-  const day = days ?? (r.int(4) ? someDay(r, today, es) : null);
-  const hours = r.int(4) ? someHours(r, es) : null;
+  const span = days || r.int(5) ? null : someSpan(r, today, es);
+  const one = days ?? (r.int(4) ? someDay(r, today, es) : null);
+  const day = span ? { text: span.text, is: span.is[0] } : one;
+  const hours = !span && r.int(4) ? someHours(r, es) : null;
   // «En 2 días a las 9 2h»: how long, only where the end is not said.
   const length =
     hours && hours.is.end === null && !r.int(4)
-      ? r.pick(es ? [...LENGTHS, ...LENGTHS_ES] : LENGTHS)
+      ? r.pick([...LENGTHS, ...(es ? LENGTHS_ES : LENGTHS_EN)])
       : null;
   const calendar = !r.int(5);
   const when = [hours && [hours.text, length?.text].filter(Boolean).join(" "), day?.text].filter(
@@ -303,6 +372,7 @@ function line(r: Random): Line {
     is: {
       title: typed(title),
       day: (day?.is ?? today) + (over ? 1 : 0),
+      endDay: span?.is[1] ?? (day?.is ?? today) + (over ? 1 : 0),
       start: start === null ? null : start - over,
       end: end === null ? null : end - over,
       calendarId: calendar ? "teaching" : null,
@@ -313,8 +383,11 @@ function line(r: Random): Line {
 }
 
 const read = (text: string, ctx: QuickContext) => {
-  const { title, day, start, end, calendarId, hasDate, recurrence } = parseQuickEvent(text, ctx);
-  return { title, day, start, end, calendarId, hasDate, recurrence };
+  const { title, day, endDay, start, end, calendarId, hasDate, recurrence } = parseQuickEvent(
+    text,
+    ctx,
+  );
+  return { title, day, endDay, start, end, calendarId, hasDate, recurrence };
 };
 
 describe("D-151 · quick create, with invented lines", () => {
@@ -334,7 +407,7 @@ describe("D-151 · quick create, with invented lines", () => {
     const r = rng(SEED);
     const plain = ["casa", "Ana", "niño", "x", "한국", "İzmir", "🎂", "Œuvre", "km"];
     const near =
-      "a al la las el de del en y o por para at on in the to from for next this cada every todos los hace dentro menos media cuarto punto durante - – : . , / # #docencia #otro ( ) ? h am pm p. m. a.m. horas min días semanas mañana tarde noche madrugada pasado hoy ayer mar sun may dec lunes viernes enero 3 mar. mediodía medianoche todo día 31/02 29/2 12/25 2026-13-01 25:00 24:00 24 0 00 12 9 10 9:75 7h30 9:30 10-12 1.234,5 31/12/202 99h -5 1e9 una dos nueve veinte".split(
+      "a al la las el de del en y o por para at on in the to from for next this cada every todos los hace dentro menos media cuarto punto durante - – : . , / # #docencia #otro ( ) ? h am pm p. m. a.m. horas min días semanas media hora y 28/12 al 3/1 - mañana tarde noche madrugada pasado hoy ayer mar sun may dec lunes viernes enero 3 mar. mediodía medianoche todo día 31/02 29/2 12/25 2026-13-01 25:00 24:00 24 0 00 12 9 10 9:75 7h30 9:30 10-12 1.234,5 31/12/202 99h -5 1e9 una dos nueve veinte".split(
         " ",
       );
     for (let i = 0; i < LINES; i++) {
@@ -359,6 +432,7 @@ describe("D-151 · quick create, with invented lines", () => {
         expect(q.start >= 0 && q.start < 1440, why).toBe(true);
         expect((q.end ?? 0) > q.start, why).toBe(true);
       }
+      expect(q.endDay === q.day || (q.endDay > q.day && q.start === null), why).toBe(true);
       if (!q.hasDate) expect([0, 1], why).toContain(q.day - ctx.today);
       const when = ({ title: _, ...rest }: typeof q) => rest;
       for (const other of [text.toUpperCase(), apart(text), words.join("  \u00a0")])

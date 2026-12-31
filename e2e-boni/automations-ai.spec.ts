@@ -1628,7 +1628,7 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     expect(await answersOf(page)).toEqual([]);
     await fault(page, { on: "POST api/agent/automations/", status: 503, error: "disk" });
     await give(page, choose, "Extracto.pdf");
-    await expect(page.locator(".toast")).toContainText("disk");
+    await expect(page.locator(".toast")).toContainText("el servidor de Boni ha fallado");
     await expect(q.locator(".auto-ask-done")).toHaveCount(0);
     await fault(page, null);
     await give(page, choose, "Extracto.pdf");

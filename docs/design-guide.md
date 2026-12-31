@@ -173,7 +173,10 @@ slate `#94a3b8`.
   (task 218; every form in `quick.test.ts`). The half of the day may be said apart («esta noche a las 9», «mañana por la
   tarde a las 5»), twelve at night is the next day's 00:00 and «las 12 de la mañana» noon; a comma or a point after a
   word changes nothing, the words that lead to a date («para el lunes») go with it, and a number of the title («mesa
-  para 4 a las 21:00») stays in it (D-151). Opened to look for something (the lens, `Ctrl+K`, `/`), the events found come
+  para 4 a las 21:00») stays in it (D-151). How long is read in words too («media hora», «una hora y cuarto») beside an
+  hour, and «del 28/12 al 3/1» or «del lunes al viernes» is one all-day event of all those days, over the year's end
+  too, which the preview gives as «Lun 28 dic – Dom 3 ene 2027»; an hour said with several days stays in the title. What
+  can be read in two ways («de lunes a viernes», «cada media hora», «de 3 a 5 de marzo») stays whole in it (D-162). Opened to look for something (the lens, `Ctrl+K`, `/`), the events found come
   before «Crear evento», so `Enter` opens one instead of making another; opened with `N`, to make one, «Crear evento» is
   first. The sidebar's pencil makes the event at once, as the phone's «+» does (task 375), in the days in sight: today
   when it is one of them, else the first (task 384).
@@ -638,6 +641,9 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     for, answered or not, and waits as any other change («1 cambio por enviar»). On a device with no copy nothing is
     made and a toast says it: «Sin conexión: no se ha hecho nada». A form's lists (an expense's categories) are kept on
     the device, so it can be filled in with the app opened without network.
+  - **When the server fails or refuses** and gives no words for a person, the app has them: «No se ha podido: el servidor de
+    Boni ha fallado» or «…no lo ha aceptado», never a code nor a piece of a proxy's page. What was saved or deleted is
+    shown done though the list could not be read again after it (D-159).
 - **A part that failed** (task 330, I-50; `components/Part.tsx` of each app). A fault in the code that draws a part
   takes only that part: a page's block, a table, a row's panel and each of its properties, a field of a form, an
   editor, a card of the Bandeja, a dialog, the calendar's view, its detail and each property of it. In its place, a
@@ -2585,6 +2591,11 @@ AU-222). Who answers it or puts it away is what the server
   part that needs another change says «Incompleta: falta otro cambio en «…»» in `--bad` over the buttons, and «Aceptar» is off. A draft
   changed meanwhile: «Caducada: el borrador cambió después» in `--bad`, the boxes off, and «Pedir otra vez» in the place of
   «Aceptar».
+- **What a web gives** (task 413, D-165; `docs/internet.md` IN-33). «Qué trae» is a select of the step's panel under its
+  «Permiso»: «Datos (JSON, CSV o texto)» or «El texto de una página». With a page, «Una fila por cada…» and «Campos
+  necesarios» are not there (what they held goes, with the notice «Se quitó: … · Deshacer» of a changed action), and the step's summary says «El texto de una página» after the site. «Lo que consultó» adds
+  «la página entera» or «solo el principio: la página es muy larga» to its line, and an «Extraer» that cut one says how much
+  it read, in the line of what its model did. A server without it offers no select.
 - **«Escribir con IA»** (F19, task 89, `AutomationWrite.tsx`; AU-39). A text button with `Sparkles` under the code of a «Código»
   and under a value in its expression mode. It opens in its place, never a window: a field of two lines, «Cancelar» and «Pedir»; then the
   code proposed as text in a box of its own and, for a «Código», «Lo que podrá hacer» with it, over the buttons «Descartar», «Pedir otra
@@ -3123,7 +3134,7 @@ AU-222). Who answers it or puts it away is what the server
   under it in `--bad`), one row per input (name, type, a remove icon button), «Añadir entrada», its code in the same
   editor and «Borrar»; «Añadir herramienta» under the list, up to 8, and «Añadir de «Funciones»» when he has any (AU-147): one of those says «Funciones» in its line, opens to be read and is only taken away here. «Modelo» is a closed select, the same in an «Agente» and in the readers, asked by the
   step's kind of call (§5.16, AU-238): first «El de la cuenta · claude-…» (the account's row of that kind, by the
-  model's name without the provider), then an optgroup «Etiquetas» (each «Barato · m-ejemplo», or disabled with
+  model's name without the provider; in the «Revisora», the one that reviews, AU-245), then an optgroup «Etiquetas» (each «Barato · m-ejemplo», or disabled with
   «Sin modelo» or «Caducada», AU-241) and an optgroup «Modelos» (the models offered for that kind); a choice no
   longer offered reads «… · no disponible». «Conexiones» is the «Código»'s table with «Leer» a select «No / Sí», each cell's limits under
   its select in 12 px `--muted` («hasta 20», «1 campo · hasta 5»), and «Conectar» (ghost, small, a menu of the

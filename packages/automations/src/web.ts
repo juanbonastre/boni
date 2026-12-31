@@ -19,11 +19,22 @@ export const WEB_PARAMS = {
   address: "address",
   /** The address the owner allowed, as `webPrint` writes it: another address has no permission, whoever changed it. */
   allowed: "allowed",
+  /** «Qué trae» (`WEB_READS`). */
+  read: "read",
   /** «Una fila por cada…»: a list of the JSON, as `pathText` writes it. Without it, one row. */
   list: "list",
   /** The fields every row must bring (IN-09). */
   required: "required",
 } as const;
+
+/**
+ * «Qué trae» (IN-33, D-165): data, or the text of a page, for an «Extraer» after it. The owner says which, and neither
+ * takes the other: a site of data that one day answers with a page of its own («en mantenimiento») is a failure, never
+ * a row without its fields.
+ */
+export const WEB_READS = ["data", "page"] as const;
+export const readsPage = (step: Pick<Step, "params">): boolean =>
+  step.params[WEB_PARAMS.read] === "page";
 
 /** The limits of asking a web (IN-10). Reasoned, not measured against real webs. */
 export const WEB_LIMITS = {
@@ -218,6 +229,9 @@ export const WEB_FAILURES = [
   "web.certificate",
   "web.large", // detail: max
   "web.type", // it is not JSON, CSV nor text. detail: type
+  "web.page", // it is a page, and the step waits for data
+  "web.notPage", // the step waits for a page, and it is something else. detail: type
+  "web.noText", // a page with nothing to read until a browser puts it together
   "web.list", // the list chosen is not in the answer
   "web.empty", // the list has nothing
   "web.many", // detail: max
@@ -265,6 +279,8 @@ export interface WebRecord {
   /** How many rows it gave, when the run keeps fewer. */
   rows?: number;
   lists?: WebList[];
+  /** It read a page: its text whole, or only the start of a longer one. */
+  page?: "whole" | "start";
   /** What its rows were read with (`readWith`): an assistant's test takes them only while it is the same. */
   with?: string;
 }
@@ -289,6 +305,7 @@ export const readWith = (step: Pick<Step, "params">): string =>
     addressOf(step),
     step.params[WEB_PARAMS.list] ?? null,
     requiredOf(step.params[WEB_PARAMS.required]),
+    ...(readsPage(step) ? ["page"] : []),
   ]);
 
 // ---------------------------------------------------------------- the answer (IN-09)
@@ -305,7 +322,9 @@ export const pathKeys = (path: string): string[] =>
 export type WebRead =
   | { kind: "json"; value: Cell }
   | { kind: "csv"; rows: Record<string, Cell>[] }
-  | { kind: "text"; text: string };
+  | { kind: "text"; text: string }
+  /** Read by the server, which is who takes a page's text out of its marks. */
+  | { kind: "page"; title: string; text: string };
 
 /** Whether a JSON text nests deeper than `max`, read once and without building anything. */
 function deeper(text: string, max: number): boolean {
@@ -401,8 +420,8 @@ function csvRows(text: string): Record<string, Cell>[] {
 }
 
 /**
- * What an answer is, by what it says it is and by what it holds (IN-09): JSON, CSV or text. Anything else fails by its
- * name: an image, or a page, which is for people and not for a step.
+ * What an answer of data is, by what it says it is and by what it holds (IN-09): JSON, CSV or text. Anything else fails
+ * by its name: an image, or a page, which a step only takes when it is the one that reads pages.
  */
 export function readAnswer(type: string, body: Uint8Array): WebRead {
   const [name = "", ...rest] = type.toLowerCase().split(";");
@@ -417,6 +436,7 @@ export function readAnswer(type: string, body: Uint8Array): WebRead {
     new WebFault("web.type", {
       type: /^[a-z0-9.+-]{1,40}\/[a-z0-9.+-]{1,60}$/.test(mime) ? mime : "?",
     });
+  if (mime === "text/html" || mime === "application/xhtml+xml") throw new WebFault("web.page");
   const json = mime.endsWith("/json") || mime.endsWith("+json");
   const csv = mime === "text/csv" || mime === "application/csv";
   const plain = ["", "text/plain", "application/octet-stream", "text/json"].includes(mime);
@@ -429,8 +449,9 @@ export function readAnswer(type: string, body: Uint8Array): WebRead {
     if (read) return { kind: "json", ...read };
     if (json) throw refused();
   }
+  // A page that says it is plain text, or CSV, is still a page.
+  if (/^\s*<(?:!doctype\s+html|html|head|body)\b/i.test(text)) throw new WebFault("web.page");
   if (csv) return { kind: "csv", rows: csvRows(text) };
-  // A page that says it is plain text is still a page.
   if (start === "<") throw refused();
   return { kind: "text", text };
 }
@@ -488,6 +509,7 @@ const missing = (v: Cell | undefined) => v === undefined || v === null || v === 
 export function webRows(read: WebRead, step: Pick<Step, "params">): Record<string, Cell>[] {
   const list = step.params[WEB_PARAMS.list];
   let rows: Record<string, Cell>[];
+  if (read.kind === "page") return [{ title: read.title, text: read.text }];
   if (read.kind === "text") rows = [{ text: read.text }];
   else if (read.kind === "csv") rows = read.rows;
   else if (typeof list !== "string" || !list)

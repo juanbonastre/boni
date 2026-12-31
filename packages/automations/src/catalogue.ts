@@ -92,7 +92,7 @@ import {
   REPLY_TYPE,
   VIA_BORN,
 } from "./people.ts";
-import { WEB_PARAMS, WEB_TYPE } from "./web.ts";
+import { WEB_PARAMS, WEB_READS, WEB_TYPE } from "./web.ts";
 
 export const CATEGORIES = ["trigger", "data", "transform", "logic"] as const;
 
@@ -2009,10 +2009,26 @@ const WEB_STEP: StepTypeSpec = {
         // Missing, `webProblems` says it: a proposal may come without one (IN-07).
         { key: WEB_PARAMS.address, control: "value", of: "address", place: "shown", shape: true },
         { key: WEB_PARAMS.allowed, control: "value", of: "text", place: "hidden", shape: true },
-        { key: WEB_PARAMS.list, control: "value", of: "text", place: "shown", shape: true },
+        {
+          key: WEB_PARAMS.read,
+          control: "choice",
+          options: WEB_READS,
+          place: "shown",
+          shape: true,
+          default: "data",
+        },
+        {
+          key: WEB_PARAMS.list,
+          control: "value",
+          of: "text",
+          place: "shown",
+          shape: true,
+          when: { param: WEB_PARAMS.read, in: ["data"] },
+        },
         {
           key: WEB_PARAMS.required,
           control: "list",
+          when: { param: WEB_PARAMS.read, in: ["data"] },
           place: "option",
           shape: true,
           columns: [
