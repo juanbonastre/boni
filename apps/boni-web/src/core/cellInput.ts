@@ -93,7 +93,7 @@ export function bareAmount(text: string, currency: string): string {
   return out;
 }
 
-const isAmount = (v: DataValue): v is { amount: number; currency: string } =>
+export const isAmount = (v: DataValue): v is { amount: number; currency: string } =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A value as its editor opens with it: it reads back as the same one. */

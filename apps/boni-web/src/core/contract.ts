@@ -225,6 +225,10 @@ export interface ChartSpec {
   color: string | null;
   /** How it looks (Notion's style settings); empty = the defaults. */
   style: ChartStyle;
+  /** The user's collection it counts (D-178), its columns named by their ids; "": not chosen yet. None: the money's. */
+  collection?: string | null;
+  /** Which of its days counts, when it is not its collection's own. */
+  date?: string | null;
 }
 
 export interface FieldInfo {
@@ -235,6 +239,9 @@ export interface FieldInfo {
   ops: string[];
   source?: string | null;
   can_group?: boolean;
+  /** Of a collection's column (core/anyChart.ts): its kind there, and its options when they are its own. */
+  type?: string;
+  inline?: Option[];
 }
 
 export interface CatalogItem {
@@ -250,6 +257,10 @@ export interface ChartCatalog {
   granularities: CatalogItem[];
   periods: CatalogItem[];
   compares: CatalogItem[];
+  /** The server draws a chart of any collection (D-178); one from before, or a shared device: the money's alone. */
+  any?: boolean;
+  /** The collection of the money, whose own charts know what spending is; none, no such charts are offered. */
+  money?: string | null;
 }
 
 export interface Widget {
@@ -352,6 +363,8 @@ export function parseSpec(raw: unknown): ChartSpec {
     home: o.home === undefined ? true : Boolean(o.home),
     color: typeof o.color === "string" && /^#[0-9a-f]{6}$/.test(o.color) ? o.color : null,
     style: chartStyle(o.style) ?? {},
+    collection: typeof o.collection === "string" ? o.collection : null,
+    ...(typeof o.date === "string" ? { date: o.date } : {}),
   };
 }
 

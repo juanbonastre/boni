@@ -666,20 +666,20 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/data/calls/:id/answer": "an automation's question, answered aloud in a call",
   "PUT /api/account/prefs":
     "how Boni Calendar shows itself on his devices (a screen's own, docs/sistema.md §4.7)",
-  // Boni's first screens (v1, the transition): their charts, shortcuts and widgets are how the money screen is laid
-  // out; the AI draws a chart on a page (pages.add_block).
-  "POST /api/v1/charts": "the money screen's layout (v1); the AI's charts go on pages",
-  "POST /api/v1/charts/restore": "the money screen's layout (v1); the AI's charts go on pages",
-  "PUT /api/v1/charts/order": "the money screen's layout (v1); the AI's charts go on pages",
-  "PUT /api/v1/charts/:id": "the money screen's layout (v1); the AI's charts go on pages",
-  "DELETE /api/v1/charts/:id": "the money screen's layout (v1); the AI's charts go on pages",
-  "POST /api/v1/shortcuts": "the money screen's layout (v1)",
-  "PUT /api/v1/shortcuts/order": "the money screen's layout (v1)",
-  "PUT /api/v1/shortcuts/:id": "the money screen's layout (v1)",
-  "DELETE /api/v1/shortcuts/:id": "the money screen's layout (v1)",
-  "POST /api/v1/widgets": "the money screen's layout (v1)",
-  "PUT /api/v1/widgets/:id": "the money screen's layout (v1)",
-  "DELETE /api/v1/widgets/:id": "the money screen's layout (v1)",
+  // What he puts on Inicio and in his widgets (v1): saved charts of any collection (D-178), shortcuts and the widgets
+  // themselves are how his screens are laid out; the AI draws a chart on a page (pages.add_block).
+  "POST /api/v1/charts": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "POST /api/v1/charts/restore": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "PUT /api/v1/charts/order": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "PUT /api/v1/charts/:id": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "DELETE /api/v1/charts/:id": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "POST /api/v1/shortcuts": "how his Inicio is laid out (v1)",
+  "PUT /api/v1/shortcuts/order": "how his Inicio is laid out (v1)",
+  "PUT /api/v1/shortcuts/:id": "how his Inicio is laid out (v1)",
+  "DELETE /api/v1/shortcuts/:id": "how his Inicio is laid out (v1)",
+  "POST /api/v1/widgets": "how his Inicio is laid out (v1)",
+  "PUT /api/v1/widgets/:id": "how his Inicio is laid out (v1)",
+  "DELETE /api/v1/widgets/:id": "how his Inicio is laid out (v1)",
 };
 
 /**

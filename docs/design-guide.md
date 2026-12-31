@@ -790,7 +790,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     external calendars among them, task 386, below; at midnight it changes with the date on top, and a list of another day never shows, task 220), «Sin hacer de días anteriores» when there is any (task 323, below: each
     with its box, its day under its name and «Pasar a hoy» in `--accent`, 48 px high) and the charts kept on Inicio (each with its
     total; its menu takes it off or puts it back; those off it wait folded under «Fuera de Inicio (2)», each with a
-    pin that brings it back).
+    pin that brings it back; with none at all, «Todavía no tienes ninguna gráfica.»).
   - **Lists for a thumb:** grouped lists (16 px radius, `--surface`, a hairline between rows); each row two lines
     (its title on one line, cut with «…»; its date and its first choice below in `--muted`), at least 56 px high. A
     collection that keeps tasks (its calendar says which box) shows the box in the row and chips to see what is to do,
@@ -1854,12 +1854,20 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   both, none), axis names, data labels, colour (one from the palette, painted by its name's token, `--tone-amber`: the
   light theme has darker tones, 3 to 1 at least, and the picker shows them; or "Colorido", one per bar), running total
   ("Acumulado"), zero values left out, and the average as the reference line. The **settings** (the side panel) are
-  laid out as Notion's view settings: name, the chart type as five icons (bar, horizontal bar, line, donut, number;
+  laid out as Notion's view settings: name, «Colección» (D-178, below), the chart type as five icons (bar, horizontal bar, line, donut, number;
   the rest under a chevron), then sections of rows with the name on the left and the value (a menu) or a switch on
   the right: Eje X (what to show, by, sort, the N largest, omit zero values, detail on click), Eje Y (what to show,
   series, cumulative, compare, reference line), Periodo, Filtros, Estilo (colour swatches; "Más opciones de estilo":
   height, grid, axis names, data labels). Every change shows at once on the chart. What is wrong is said beside its
   field («Falta el título», «Entre 1 y 60», «Faltan las fechas») and «Guardar» waits until it is right.
+  **Of any collection** (D-178, task 417; `core/anyChart.ts`): a new one has no collection chosen, as a page's blocks (D-138):
+  its card and the field say «Elige una colección», and what depends on it (axes, period, filters) is not there until then.
+  The list has every collection, and first «Gastos e ingresos (Movimientos)» while there is one of the money. Its columns are
+  then the rows' choices: «Cuántas filas», «Suma de Páginas», «Media de Páginas»; «Fecha que cuenta» only with more than one
+  day; no «Periodo» nor «Comparar» with none. Another collection starts its settings again but for the name, the kind and
+  the style. A column that went reads «Ya no está», and its card says what is missing, never its last numbers. A point opens
+  «Lo que cuenta» at once, with no «ver su detalle» to switch on. A change is green or red only in the money's: of anything
+  else it has the text's colour. In a page's «/», «Gráfica para Inicio y widgets…» makes one, apart from the block «Gráfica».
   **By the keyboard** (task 219): a chart takes the focus with Tab, the arrows, Home and End go through its values as
   the pointer does, each heard with its name and its amount, and Enter opens its detail. In a detail, a point opens
   «Lo que cuenta» with its movements; on the phone the one «Volver», in the header, goes back a step at a time (task 223).

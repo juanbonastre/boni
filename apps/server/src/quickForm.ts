@@ -4,16 +4,9 @@
  * and says how it is called there and which columns it asks for. The collection of the money keeps the form of an
  * expense, whose sign it asks for (D-144); it is one more, switched on as the rest.
  */
-import {
-  branch,
-  checkValue,
-  type FieldDef,
-  type FieldType,
-  rolesOf,
-  type TypeDef,
-} from "@boni/entities";
+import { checkValue, type FieldDef, type FieldType, rolesOf, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import { createRow, DataError, moveLooks, rowUiOf, userTypes } from "./data.ts";
+import { createRow, DataError, moveLooks, recordsNamed, rowUiOf, userTypes } from "./data.ts";
 import { bankState } from "./money/bankState.ts";
 import { firstBoni, moneyIn } from "./money/places.ts";
 import { amount, base, choice, GONE, isoDate, multi, opt, SCREEN_ID, text } from "./v1/capture.ts";
@@ -288,18 +281,7 @@ export class QuickForms {
       : [];
     const def = this.def(type);
     const f = def && askable(this.store, def).find((x) => x.id === field);
-    const target = f?.relation?.target;
-    if (!target) return null;
-    const schema = this.store.schema();
-    return branch(schema, target)
-      .flatMap((id) => {
-        const title = schema.types[id]?.titleField ?? "";
-        return this.store
-          .entities(id)
-          .map((e) => ({ id: e.id, label: String(e.values[title] ?? "").trim() }));
-      })
-      .filter((x) => x.label)
-      .sort((a, b) => a.label.toLowerCase().localeCompare(b.label.toLowerCase()));
+    return f?.relation ? recordsNamed(this.store, f.relation.target) : null;
   }
 
   /** Whether an action is one of a collection's form. */

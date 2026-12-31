@@ -56,7 +56,7 @@ import { useBackLayer } from "../core/back.ts";
 import { blocksFor } from "../core/blockSearch.ts";
 import { catalogueOf, isDataBlock } from "../core/blocks.ts";
 import { focusAtEnd, leavesDown } from "../core/caret.ts";
-import { isCategoryKind, newSpec } from "../core/chartBuilder.ts";
+import { isCategoryKind } from "../core/chartBuilder.ts";
 import { emptyState } from "../core/charts.ts";
 import { copyText } from "../core/copyText.ts";
 import { inRun, isText, type TextBlock } from "../core/docModel.ts";
@@ -111,6 +111,7 @@ import {
   loadDataTypes,
   loadTrashedPages,
   nameCollection,
+  newChart,
   newChartForPage,
   newChatBlock,
   newPage,
@@ -1992,7 +1993,7 @@ function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) 
     case "new-chart":
       out.splice(index, 1, { ...block, text: "" });
       setPageBlocks(out);
-      newChartForPage(newSpec(t("charts.newTitle")), block.id);
+      newChartForPage(newChart(), block.id);
       return;
     case "page":
       emptied();

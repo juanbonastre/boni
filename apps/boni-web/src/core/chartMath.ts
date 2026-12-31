@@ -1,4 +1,5 @@
 import { durationText } from "./answers.ts";
+import type { ChartData } from "./contract.ts";
 import * as F from "./format.ts";
 
 /** Pure helpers for axes and number formats, in the app's language (`core/format.ts`). */
@@ -41,6 +42,17 @@ const minutes = (value: number) => {
 /** A value in the chart's unit: money (its currency), a time in minutes ("min") or a plain count (""). */
 export const format = (value: number, unit = "EUR", decimals = true) =>
   isMoney(unit) ? amount(value, unit, decimals) : unit === "min" ? minutes(value) : number(value);
+
+/**
+ * Whether its change is good news: spending more is not, earning more is. Of anything else (how many, or a sum of one of
+ * the user's columns) only the user knows: null.
+ */
+export function goodNews(data: Pick<ChartData, "measure" | "delta_pct">): boolean | null {
+  const delta = data.delta_pct;
+  if (delta == null) return null;
+  if (data.measure === "income") return delta > 0;
+  return data.measure === "spending" || data.measure === "average" ? delta < 0 : null;
+}
 
 /** Best format for a label in the chart's unit: money has no decimals from 100 up. */
 export const formatAuto = (value: number, unit = "EUR") =>

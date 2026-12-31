@@ -13,6 +13,8 @@ import { Feeds } from "../feeds.ts";
 import { type App, makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
 import { MOVEMENT_COLUMNS, seed } from "../seed.test-util.ts";
+import { withFirstCharts } from "./firstCharts.test-util.ts";
+import { V1Store } from "./store.ts";
 
 /** The Boni API v1 over HTTP, as the Boni apps call it, on invented money in the account's store. */
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -54,6 +56,8 @@ beforeAll(async () => {
   db = openDb(":memory:");
   addUser(db, "elena", PASSWORD);
   addUser(db, "sindatos", PASSWORD);
+  // Accounts from before D-178 were born with charts of the money.
+  for (const account of [1, 2]) withFirstCharts(new V1Store(db), account);
   host = new AgentHost({ dataDir: dir, providers: null });
   store = host.store(1);
   // The money as it came into Boni (never real notes), and a private collection the charts never count.
@@ -253,6 +257,39 @@ describe("the Boni API v1", () => {
     trust("shared");
     expect((await json("GET", path)).status).toBe(403);
     trust("personal");
+  });
+
+  it("D-178 · a chart of any collection: an app from before that changes one leaves it of its collection, and what went is said by its code", async () => {
+    expect((await json("GET", "/api/v1/charts/catalog")).body).toMatchObject({
+      any: true,
+      money: "t_movimiento",
+    });
+    const sent = {
+      title: "Personas",
+      kind: "number",
+      collection: "t_persona",
+      period: { kind: "all" },
+    };
+    const { status, body: made } = await json("POST", "/api/v1/charts", sent);
+    expect([status, made]).toMatchObject([201, { collection: "t_persona", measure: "rows" }]);
+    const path = `/api/v1/charts/${made.id}`;
+    const data = (await json("GET", `${path}/data`)).body;
+    expect(data).toMatchObject({ total: 1, reads: ["t_persona"], measure: "rows", unit: "" });
+    expect((await json("GET", `${path}/rows`)).body.rows).toHaveLength(1);
+    // What such an app does not know of it, it does not send.
+    const { collection: _c, ...known } = made;
+    const put = await json("PUT", path, { ...known, home: false });
+    expect(put.body).toEqual({ ...made, home: false });
+    const tried = await json("POST", "/api/v1/charts/preview", { spec: known });
+    expect(tried.body).toMatchObject({ total: 1 });
+    // Nor does it make one of the money of its copy.
+    const copy = await json("POST", "/api/v1/charts", { ...known, id: "" });
+    expect([copy.status, copy.body.error.code]).toEqual([422, "bad_request"]);
+    const gone = async (more: object) =>
+      (await json("POST", "/api/v1/charts/preview", { spec: { ...sent, ...more } })).body.error;
+    expect(await gone({ collection: "t_nada" })).toMatchObject({ code: "collection_gone" });
+    expect(await gone({ measure: "sum:f_nada" })).toMatchObject({ code: "column_gone" });
+    expect((await json("DELETE", path)).status).toBe(200);
   });
 
   it("creates, orders and deletes charts; widgets follow their chart", async () => {

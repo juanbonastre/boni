@@ -1163,6 +1163,17 @@ export function limitCases(automation: string): LimitCase[] {
   v1("a chart taken back that is not one", "POST", "v1/charts/restore", {
     chart: { title: "Uno", kind: "radar" },
   });
+  v1("a chart of a collection not chosen yet", "POST", "v1/charts", {
+    title: "Uno",
+    kind: "bar",
+    period: { kind: "all" },
+    collection: "",
+  });
+  add("POST", "v1/charts")(
+    "a chart of a collection that is not there",
+    { title: "Uno", kind: "number", period: { kind: "all" }, collection: "t_ninguna" },
+    [422, { error: { code: "collection_gone" } }],
+  );
   add("POST", "v1/charts")(
     "a chart with nothing on its axis",
     { title: "Uno", kind: "bar", period: { kind: "all" } },

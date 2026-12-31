@@ -472,3 +472,59 @@ test("D-177 · a form switched on in the computer is in the phone's «+» at onc
   await expect(row(w.one, "Pedro Páramo")).toHaveCount(0);
   if (size) await w.two.setViewportSize(size);
 });
+
+test("D-178 · a chart of a collection made in the computer is on the phone's Inicio; a row written elsewhere moves both, and with its column gone both say so until it is back", async () => {
+  await pageInBoth("Estantería", "Mis libros.");
+  const count = async (): Promise<number> =>
+    (await w.api("GET", "data/types")).types.find((t: { id: string }) => t.id === "t_libro").count;
+  await w.one.locator(".doc-tail").click();
+  await w.one.keyboard.type("/gráfica para", { delay: 20 });
+  await expect(w.one.locator(".slash-menu")).toBeVisible();
+  await w.one.keyboard.press("Enter");
+  const panel = w.one.locator(".side-panel");
+  await panel.getByLabel("Colección").selectOption({ label: "Libros" });
+  await panel.getByLabel("Título").fill("Libros por estado");
+  await panel.getByRole("radio", { name: "Barras horizontales" }).click();
+  // It has no day: neither a period to choose nor one that leaves a row out.
+  await expect(panel.getByText("Periodo", { exact: true })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Crear gráfica" }).click();
+  await expect(toast(w.one)).toContainText("Gráfica guardada");
+  const card = (p: Page) => p.locator(".chart-card", { hasText: "Libros por estado" });
+  const total = (n: number) => expect(card(w.one).locator(".card-total-value")).toHaveText(`${n}`);
+  const before = await count();
+  await total(before);
+
+  const size = w.two.viewportSize();
+  await w.two.setViewportSize({ width: 412, height: 860 });
+  // A plain browser reads which charts there are as it opens; the apps hear of a new one.
+  await reload(w.two);
+  const inicio = w.two.locator(".m-tabs").getByRole("button", { name: /^Inicio/ });
+  await inicio.click();
+  const line = w.two.locator(".m-chart-row", { hasText: "Libros por estado" });
+  await expect(line.locator(".m-chart-row-value")).toHaveText(`${before}`);
+
+  const estado = (await typeOf("t_libro")).fields.find(
+    (f: { name: string }) => f.name === "estado",
+  );
+  await w.api("POST", "data/types/t_libro/rows", {
+    values: {
+      [(await typeOf("t_libro")).titleField]: "Pedro Páramo",
+      [estado.id]: estado.options[0].id,
+    },
+  });
+  await lookAt(w.one);
+  await total(before + 1);
+  await lookAt(w.two);
+  await expect(line.locator(".m-chart-row-value")).toHaveText(`${before + 1}`);
+  // A bar opens the rows it counts, one of them the new one.
+  await card(w.one).locator(".chart svg").getByText("Pendiente").click();
+  await expect(panel.locator(".rows-panel-row", { hasText: "Pedro Páramo" })).toBeVisible();
+
+  await w.api("DELETE", `data/types/t_libro/fields/${estado.id}`);
+  await lookAt(w.one);
+  await expect(card(w.one).locator(".card-empty")).toContainText("Falta una columna");
+  await w.api("POST", `data/types/t_libro/fields/${estado.id}/restore`);
+  await reload(w.one);
+  await total(before + 1);
+  if (size) await w.two.setViewportSize(size);
+});

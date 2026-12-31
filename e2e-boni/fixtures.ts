@@ -8,6 +8,7 @@ import type { CallSettings } from "../apps/boni-web/src/core/agent.ts";
 import type { TypeDef } from "../packages/entities/src/schema.ts";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
+import { chartEngine } from "./chart-engine.ts";
 import { type MoneyEdits, moneyEngine, moneyTypes } from "./money-records.ts";
 import type { Held } from "./server-rules.ts";
 import type { SharedSeed, SharesSeed } from "./shared-rules.ts";
@@ -146,6 +147,10 @@ export interface Options {
   quick?: Record<string, { on: boolean; label?: string; skip?: string[] }>;
   /** Nothing is noted down in with a form, as an account that begins: not even an expense. */
   noForms?: boolean;
+  /** The account's own charts in place of the usual three, kept as they are made and changed (D-178); `[]`, a new one. */
+  charts?: Record<string, unknown>[];
+  /** A server from before D-178: its charts are the money's alone. */
+  noAnyCharts?: boolean;
   /** Captures the server said it kept and refused since (GET actions/refused), with why. */
   refusedCaptures?: {
     request: { client_id: string } & Record<string, unknown>;
@@ -1314,6 +1319,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const skip = own.skip ?? c.rowUi?.hidden ?? [];
         return { ...col, quick: { ...said, asks: may.filter((id) => !skip.includes(id)), may } };
       };
+      let ownCharts = opts.charts as ({ id: string } & Record<string, unknown>)[] | undefined;
       const quickable = () =>
         [...userCols(), ...(opts.collections ?? []).map((c) => c.type)].map(
           (c) =>
@@ -5235,9 +5241,20 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             .slice(0, Number(asked.get("limit") ?? 50));
           return [200, JSON.stringify({ ...given, options })];
         }
-        if (p.endsWith("/charts/catalog")) return ok("chart-catalog.json");
+        // A chart of any collection too (D-178), unless the server is one from before (`noAnyCharts`).
+        if (p.endsWith("/charts/catalog"))
+          return [
+            200,
+            JSON.stringify({
+              ...JSON.parse(examples["chart-catalog.json"]!),
+              ...(opts.noAnyCharts
+                ? {}
+                : { any: true, money: opts.money ? "t_01m6mov4k2v9q" : null }),
+            }),
+          ];
         if (p.endsWith("/charts/preview")) return ok("chart-preview-split.json");
-        if (p.endsWith("/charts") && method === "GET") return ok("charts.json");
+        if (p.endsWith("/charts") && method === "GET")
+          return ownCharts ? [200, JSON.stringify({ charts: ownCharts })] : ok("charts.json");
         if (p.endsWith("/charts/order")) return ok("charts.json");
         // What one point of a chart's detail counts: none, unless a test gives them.
         if (/\/charts\/[^/]+\/rows$/.test(p))
@@ -5299,11 +5316,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           );
         }
         // a saved chart comes back as it was sent (a new one gets an id)
-        if (p.includes("/charts") && body !== undefined)
-          return [
-            200,
-            JSON.stringify({ ...(body as object), id: (body as { id?: string }).id || "nueva" }),
-          ];
+        if (p.includes("/charts") && body !== undefined) {
+          const chart = { ...(body as object), id: (body as { id?: string }).id || "nueva" };
+          if (ownCharts)
+            ownCharts = ownCharts.some((c) => c.id === chart.id)
+              ? ownCharts.map((c) => (c.id === chart.id ? chart : c))
+              : [...ownCharts, chart];
+          return [200, JSON.stringify(chart)];
+        }
         return [404, examples["error.json"]!];
       };
       // Boni's own collections (boni-records.ts): counted in Node with the real engine, as the server would; a block
@@ -5355,6 +5375,41 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           } else edits[id] = { ...edits[id], ...(body as { values: object }).values };
           const list = (await spend("list", "t_01m6mov4k2v9q")) as { rows: { id: string }[] };
           return [200, JSON.stringify({ row: list.rows.find((r) => r.id === id) })];
+        }
+        // A chart of a collection, its preview and the rows of a point: counted in Node with the server's own engine over
+        // the rows this server gives of that collection (D-178).
+        const of = /^api\/v1\/charts\/(?:preview|([^/]+)\/(data|rows))$/.exec(p);
+        // One saved is looked at the same way first: what it names has to be there.
+        const saved =
+          (method === "POST" && p === "api/v1/charts") ||
+          (method === "PUT" && /^api\/v1\/charts\/(?!order$)[^/]+$/.test(p));
+        const spec = (
+          saved
+            ? body
+            : of?.[1]
+              ? ownCharts?.find((c) => c.id === of[1])
+              : (body as { spec?: unknown })?.spec
+        ) as { collection?: string } | undefined;
+        if ((of || saved) && spec?.collection) {
+          const types = JSON.parse(answer("GET", "api/data/types")?.[1] ?? "{}").types;
+          const get = `api/data/types/${spec.collection}/rows`;
+          const all = (await engine("GET", get)) ?? answer("GET", get);
+          const got = JSON.parse(all?.[0] === 200 ? all[1] : "{}");
+          const point = new URLSearchParams(path.split("?")[1] ?? "").get("point");
+          const made = await (
+            w.__chartEngine as (b: unknown, t: string) => Promise<{ status: number; body: unknown }>
+          )(
+            {
+              spec,
+              types,
+              rows: got.rows ?? [],
+              titles: got.titles ?? {},
+              ...(of?.[2] === "rows" ? { point } : {}),
+            },
+            day(),
+          );
+          if (saved && made.status === 200) return null;
+          return [made.status, JSON.stringify(made.body)];
         }
         if (p === "api/data/blocks/rows") {
           const b = (body ?? {}) as { block?: Record<string, unknown>; drill?: string };
@@ -5689,6 +5744,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
     engined.add(page);
     await page.exposeFunction("__boniEngine", boniEngine);
     await page.exposeFunction("__moneyEngine", moneyEngine);
+    await page.exposeFunction("__chartEngine", chartEngine);
   }
   await page.goto(url);
 }

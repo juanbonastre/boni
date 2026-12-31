@@ -41,7 +41,7 @@ import {
   withPassed,
   writeMarkdown,
 } from "@boni/views";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { automationsClient } from "./automations/client.ts";
 import { refusalFailure } from "./automations/failure.ts";
@@ -134,6 +134,7 @@ import {
   wholeTexts,
 } from "./core/agent.ts";
 import { inAppLanguage } from "./core/agentWords.ts";
+import { catalogOf, hasPeriods } from "./core/anyChart.ts";
 import {
   ApiError,
   BoniApi,
@@ -157,8 +158,8 @@ import {
   WINDOW_FILE,
   type WindowMode,
 } from "./core/boniWindow.ts";
-import { normalize } from "./core/chartBuilder.ts";
-import { ChartRepository, type ChartState } from "./core/charts.ts";
+import { newOfAny, newSpec, normalize } from "./core/chartBuilder.ts";
+import { ChartRepository, type ChartState, isChartGone } from "./core/charts.ts";
 import { deviceZone, newId, nowIso, today } from "./core/clock.ts";
 import {
   type ActionRequest,
@@ -1374,6 +1375,7 @@ export function errorText(t: T, e: unknown): string {
   if (e instanceof NotConfiguredError) return t("error.notConfigured");
   if (e instanceof ApiError) {
     if (e.status === 401) return t("error.session");
+    if (isChartGone(e.code)) return t(`chart.${e.code}`);
     // A route the server does not have (its own errors carry a code): it is older than this app.
     if (e.status === 404 && e.code === "http_404") return t("error.serverOld");
     // Only a code came, no words for a person: it is never shown (D-159). 0: an answer that was not Boni's.
@@ -2781,7 +2783,12 @@ export async function inPages(open: () => unknown) {
 }
 export const openEditor = (spec: ChartSpec, isNew = false) => {
   sideGivesWay();
-  set({ panel: { kind: "edit", spec: normalize(spec), isNew }, ...FRESH_PANEL });
+  set({ panel: { kind: "edit", spec: normalized(spec), isNew }, ...FRESH_PANEL });
+};
+/** «Nueva gráfica»: of a collection still to choose, or of the money with a server that draws no other (D-178). */
+export const newChart = (): ChartSpec => {
+  const title = get().t("charts.newTitle");
+  return get().catalog?.any ? newOfAny(title) : newSpec(title);
 };
 export const closePanel = () => {
   if (get().side) void flushRowBody();
@@ -3483,6 +3490,34 @@ export async function loadCatalog(force = false): Promise<ChartCatalog> {
   return catalog;
 }
 
+/** What a chart may show: the money's, as the server says it, or its collection's columns; null while they come. */
+export const useCatalogOf = (spec: Pick<ChartSpec, "collection" | "date">) => {
+  const t = useStore((s) => s.t);
+  const catalog = useStore((s) => s.catalog);
+  const dataTypes = useStore((s) => s.dataTypes);
+  const { collection, date } = spec;
+  return useMemo(
+    () => catalogOf(t, catalog, dataTypes, { collection, date }),
+    [t, catalog, dataTypes, collection, date],
+  );
+};
+let typesAsked: Promise<unknown> | null = null;
+/** Whether a chart's periods are offered: its collection's columns are asked for when only they know. */
+export const useHasPeriods = (spec: ChartSpec): boolean => {
+  const has = hasPeriods(spec, useCatalogOf(spec));
+  useEffect(() => {
+    if (has === null && !get().dataTypes)
+      typesAsked ??= loadDataTypes().finally(() => {
+        typesAsked = null;
+      });
+  }, [has]);
+  return has === true;
+};
+/** The same outside a component. */
+export const catalogFor = (spec: Pick<ChartSpec, "collection" | "date">) =>
+  catalogOf(get().t, get().catalog, get().dataTypes, spec);
+const normalized = (spec: ChartSpec) => normalize(spec, catalogFor(spec));
+
 export const preview = (spec: ChartSpec, drill?: string | null) =>
   api.preview(spec, drill, get().settings.language);
 
@@ -3507,7 +3542,7 @@ export async function changeChart(next: ChartSpec, label?: string) {
   const t = get().t;
   const before = get().chartSpecs.find((c) => c.id === next.id);
   if (!before) return;
-  const spec = normalize(next);
+  const spec = normalized(next);
   set((s) => ({ chartSpecs: s.chartSpecs.map((c) => (c.id === spec.id ? spec : c)) }));
   try {
     await api.updateChart(spec);

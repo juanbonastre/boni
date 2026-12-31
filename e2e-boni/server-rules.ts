@@ -856,7 +856,9 @@ const uuid = (v: unknown) =>
 function askedV1(route: string, b: Rec): Answer | null {
   const chart = (raw: unknown) => {
     try {
-      validate(moneyProfile, normalizeSpec(raw));
+      const spec = normalizeSpec(raw);
+      // Of a collection (D-178), whether its columns are there is for the engine that draws it (chart-engine.ts).
+      if (spec.collection === undefined) validate(moneyProfile, spec);
       return null;
     } catch (e) {
       if (e instanceof Invalid) return v1("bad_request", e.message);

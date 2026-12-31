@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { fromLocal } from "@boni/calendar";
 import { chartLang } from "@boni/views";
+import { Gone } from "../anyCharts.ts";
 import { login, logout, sessionApp, sessionUser, standing } from "../auth.ts";
 import type { Db } from "../db.ts";
 import { clientAddress, type LoginGuard } from "../limits.ts";
@@ -125,6 +126,17 @@ function specOf(raw: unknown) {
     if (e instanceof Invalid) throw new BadRequest(e.message);
     throw e;
   }
+}
+
+/**
+ * A chart changed by an app from before D-178 comes without the collection it is of, which it was told and does not
+ * know: it goes on being of that one.
+ */
+function ofItsOwn(svc: V1Service, c: Caller, raw: unknown, id?: string): unknown {
+  if (!isObj(raw) || "collection" in raw) return raw;
+  const at = id ?? raw.id;
+  const was = svc.charts(c).find((s) => s.id === at);
+  return was?.collection ? { ...raw, collection: was.collection, date: was.date } : raw;
 }
 
 /** What deleting a chart answered, sent back to take it back. */
@@ -298,26 +310,32 @@ export async function serveV1(
         );
       }
       case "GET /api/v1/charts":
-        return send(res, 200, { charts: svc.store.charts(c.account) });
+        return send(res, 200, { charts: svc.charts(c) });
       case "POST /api/v1/charts":
         return send(res, 201, svc.createChart(c, specOf(await body(req))));
       case "GET /api/v1/charts/catalog":
-        return send(res, 200, svc.catalog());
+        return send(res, 200, svc.catalog(c));
       case "POST /api/v1/charts/preview": {
         const b = await body(req);
         const drill = b.drill === undefined || b.drill === null ? null : str(b, "drill");
-        return send(res, 200, svc.compute(c, specOf(b.spec), drill, chartLang(b.lang)));
+        return send(
+          res,
+          200,
+          svc.compute(c, specOf(ofItsOwn(svc, c, b.spec)), drill, chartLang(b.lang)),
+        );
       }
       case "PUT /api/v1/charts/order":
         svc.orderCharts(c, ids(await body(req)));
-        return send(res, 200, { charts: svc.store.charts(c.account) });
+        return send(res, 200, { charts: svc.charts(c) });
       case "GET /api/v1/charts/:id": {
-        const spec = svc.store.chart(c.account, id);
-        if (!spec) throw new NotFound(id);
-        return send(res, 200, spec);
+        return send(res, 200, svc.chart(c, id));
       }
       case "PUT /api/v1/charts/:id":
-        return send(res, 200, svc.updateChart(c, id, specOf(await body(req))));
+        return send(
+          res,
+          200,
+          svc.updateChart(c, id, specOf(ofItsOwn(svc, c, await body(req), id))),
+        );
       case "DELETE /api/v1/charts/:id":
         return send(res, 200, svc.deleteChart(c, id));
       case "POST /api/v1/charts/restore":
@@ -372,6 +390,7 @@ export async function serveV1(
     }
   } catch (e) {
     if (e instanceof NotFound) return err(res, 404, "not_found", `No existe: ${e.message}`);
+    if (e instanceof Gone) return err(res, 422, `${e.what}_gone`, e.message);
     if (e instanceof Unavailable) {
       console.warn(`v1: money unavailable: ${e.message}`);
       return err(res, 503, "source_unavailable", "No se puede llegar a los datos ahora mismo");

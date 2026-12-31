@@ -103,6 +103,7 @@ import {
   submit,
   toast,
   toggleChatList,
+  useHasPeriods,
   useStore,
 } from "./store.ts";
 
@@ -533,16 +534,42 @@ function TabBar() {
 const samePeriod = (a: ChartSpec["period"], b: { kind: string; months?: number }) =>
   a.kind === b.kind && (a.kind !== "last_months" || a.months === b.months);
 
-function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void }) {
+/** The usual periods, one tap away; none for a chart of a collection that has no day. */
+function Periods({ spec }: { spec: ChartSpec }) {
   const t = useStore((s) => s.t);
-  const spec = useStore((s) => s.chartSpecs.find((c) => c.id === id));
+  const offered = useHasPeriods(spec);
   const periods = useRef<HTMLDivElement>(null);
   // The chosen period in view (a long list scrolls sideways).
   useLayoutEffect(() => {
     const on = periods.current?.querySelector<HTMLElement>(".m-chip.on");
     const box = periods.current;
     if (on && box) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
-  }, [id, spec?.period.kind, spec?.period.months]);
+  }, [spec.id, spec.period.kind, spec.period.months, offered]);
+  if (!offered) return null;
+  return (
+    <div ref={periods} className="m-periods" role="radiogroup" aria-label={t("controls.period")}>
+      {QUICK_PERIODS.map((p) => {
+        const on = samePeriod(spec.period, p);
+        return (
+          <button
+            key={`${p.kind}${"months" in p ? p.months : ""}`}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            className={`m-chip${on ? " on" : ""}`}
+            onClick={() => !on && void changeChart({ ...spec, period: { ...p } })}
+          >
+            {B.periodLabel(t, p)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void }) {
+  const t = useStore((s) => s.t);
+  const spec = useStore((s) => s.chartSpecs.find((c) => c.id === id));
   if (!spec) return null;
   const menu: Menu = {
     title: spec.title,
@@ -618,23 +645,7 @@ function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void
           <MoreVertical size={22} strokeWidth={1.8} />
         </button>
       </header>
-      <div ref={periods} className="m-periods" role="radiogroup" aria-label={t("controls.period")}>
-        {QUICK_PERIODS.map((p) => {
-          const on = samePeriod(spec.period, p);
-          return (
-            <button
-              key={`${p.kind}${"months" in p ? p.months : ""}`}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              className={`m-chip${on ? " on" : ""}`}
-              onClick={() => !on && void changeChart({ ...spec, period: { ...p } })}
-            >
-              {B.periodLabel(t, p)}
-            </button>
-          );
-        })}
-      </div>
+      <Periods spec={spec} />
       <div className="m-chart-body">
         <Part key={id}>
           <ChartCard chartId={id} focused bare className="focus" />

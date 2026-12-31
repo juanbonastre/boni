@@ -302,8 +302,8 @@ con Deshacer.
   la política decide antes cada acción de la ruta (ver abajo). Ya no hay lista de pendientes: una ruta nueva que cambia algo sin decir cuál de
   las cuatro es no pasa el CI. No son acciones las conversaciones (una nueva es donde el dueño pregunta; su nombre y su
   modelo son de la conversación misma; borrarla es solo suyo), cómo se ve Boni Calendar en cada dispositivo (de la
-  pantalla, §4.7) y las primeras pantallas del dinero (v1: sus gráficas, atajos y widgets; las gráficas de la IA van
-  en páginas).
+  pantalla, §4.7) y lo que pone en Inicio y en sus widgets (v1: las gráficas guardadas, de cualquier colección desde D-178, los
+  atajos y los widgets; las gráficas de la IA van en páginas).
 - **App:** cada control dice su acción (`data-boni-action`): el nombre por el que Boni sobre la pantalla lo señala
   (la app manda los que están a la vista y el servidor los nombra; §4.7, décima parte), también en Boni Calendar (sus calendarios, su color, «Separar por», sus
   avisos); «Buscar» (`Ctrl+K`) ofrece las acciones que no tienen otro sitio («Nueva página», «Abrir la Bandeja»,

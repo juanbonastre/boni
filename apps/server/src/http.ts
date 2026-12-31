@@ -36,6 +36,7 @@ import {
 } from "./account.ts";
 import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
 import { type AgentHost, serveAgent } from "./agent.ts";
+import { AnyCharts } from "./anyCharts.ts";
 import {
   auditAction,
   auditActions,
@@ -209,6 +210,7 @@ import { typesShown } from "./typeList.ts";
 import { undoBy, undoByActors } from "./undoBy.ts";
 import { ServerUpdate, UpdateError } from "./update.ts";
 import { usageOf } from "./usage.ts";
+import { isOfCollection } from "./v1/contract.ts";
 import { serveV1 } from "./v1/http.ts";
 import { V1Service } from "./v1/service.ts";
 import { V1Store } from "./v1/store.ts";
@@ -627,7 +629,17 @@ export function makeApp(opts: ServerOptions): App {
       if (name !== undefined) agentHost.health.failed(account, { ...thing, name }, code);
     };
   }
-  const v1store = new V1Store(db);
+  /** The account's charts of its collections (D-178); null when it has no data in Boni. */
+  const chartsOf = (account: number) => {
+    if (!opts.agent?.hasData) return null;
+    const at = (opts.now ?? Date.now)();
+    return new AnyCharts(opts.agent.store(account), {
+      today: dayToIso(todayIn(tz, at)),
+      zone: tz,
+      now: at,
+    });
+  };
+  const v1store = new V1Store(db, chartsOf);
   /** The account's store when it keeps its movements in Boni. */
   const moneyStore = (account: number) => {
     if (!opts.agent?.hasData) return null;
@@ -674,6 +686,7 @@ export function makeApp(opts: ServerOptions): App {
             moneyOnly,
           )
         : null,
+    chartsOf,
     hasView: (account, type, id) =>
       !!opts.agent?.hasData && savedView(opts.agent.store(account), type, id) !== null,
     versionOf: (account) => {
@@ -700,6 +713,7 @@ export function makeApp(opts: ServerOptions): App {
       return spec
         ? {
             spec,
+            ...(isOfCollection(spec) ? { of: spec } : {}),
             collection: money ?? "",
             over: (money) => v1.computeOver(money, spec),
           }

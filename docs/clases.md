@@ -343,6 +343,37 @@ el «+» de todas las cuentas, tuvieran o no dónde apuntarlo. Ahora es una opci
   una columna.
 - **Móvil:** el formulario ocupa la pantalla con sus botones abajo; el nombre y las columnas se eligen en el ordenador.
 
+**Hecho, paso 3e (2026-12-31, tarea 417; D-178): una gráfica guardada es de cualquier colección.** Las de Inicio, las que se
+ponen en varias páginas y las de los widgets solo contaban movimientos, y una cuenta nueva nacía con tres del dinero. Ahora:
+- **«Nueva gráfica» pregunta primero la colección** y ofrece lo que sus columnas permiten: se agrupa y se separa por opciones,
+  listas, casillas, relaciones, textos o su día; se mide cuántas filas hay, o la suma o la media de una columna de número,
+  importe o duración; se filtra por cualquiera de ellas (`core/anyChart.ts` en la app, `collectionChart.ts` en el motor).
+- **El día** es el de la colección; si tiene varias columnas de día, se elige cuál cuenta. Sin ninguna no hay periodo ni
+  comparación: cuenta todo.
+- **«Gastos e ingresos»** está en la misma lista mientras haya una colección del dinero (D-169). Es la gráfica de siempre, que
+  sabe qué es un gasto, un traspaso o un reembolso. Las que ya había siguen iguales, sin migrar nada.
+- **Una cuenta nueva empieza sin gráficas.**
+- **Cuenta con el motor de los bloques de una página**, así que las dos dan el mismo número, y con las hijas de la colección.
+  Tocar un punto abre las filas que cuenta. Que un número suba no es bueno ni malo: solo el dinero lleva verde o rojo.
+- **Dónde se guardan:** en el almacén del dueño (el ajuste `ui/charts`), no en `system.db` (D-02). El orden es uno solo
+  para todas.
+- **Al cambiar lo que cuenta,** la gráfica abierta y los widgets se actualizan solos (A-63).
+- **Los modelos** leen de ella lo que podrían leer de su colección (A-22).
+- **Desde un aparato que no es solo suyo** se ven las del dinero, como hasta ahora, y ninguna de otra colección.
+- **Una app de antes** las dibuja; si cambia su título o su color, la gráfica sigue siendo de su colección.
+- **Fuera:** una gráfica que junte dos colecciones, y los registros de Boni.
+
+**Cuando falla (3e).**
+- **Límites:** los del editor (título de 80 letras, 60 meses, 731 días). Solo se guarda cuando se ha elegido colección.
+- **Errores:** si la colección, una columna o la única opción por la que filtra ya no están, la tarjeta lo dice y no enseña los
+  últimos números. En el editor, lo que falta pone «Ya no está» y se elige otra cosa; también se puede renombrar, quitar de
+  Inicio o borrar tal como está. Si vuelve la columna, vuelve la gráfica: nada de lo que nombraba se cambia solo, tampoco su
+  día. Si le falta su día y queda otro, se elige en «Fecha que cuenta»; si no queda ninguno, el editor pide «Todo».
+- **Sin conexión:** los últimos números, diciendo de cuándo son, como las demás.
+- **Conflicto:** dos aparatos que cambian la misma gráfica: queda el último, como hasta ahora.
+- **Vacío:** «Todavía no tienes ninguna gráfica»; una sin filas en su periodo lo dice.
+- **Móvil:** el mismo editor en una hoja, con la gráfica encima.
+
 ## 7. Orden
 
 Cada paso es un PR con sus pruebas, y se despliega al cerrarse:
