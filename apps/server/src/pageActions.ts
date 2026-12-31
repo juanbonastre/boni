@@ -35,6 +35,7 @@ import {
   fillSlots,
   filterErrors,
   heldValue,
+  keepSlots,
   type OwnUse,
   type OwnViewSpec,
   ownColumns,
@@ -569,12 +570,12 @@ export function slotsFrom(
   if (wrong) throw new UnfitError("bad-view", wrong);
   // What was not named stays as it was, also what this model cannot judge: a column closed to it, or of what it points to.
   if (had)
-    return {
+    return keepSlots(spec, had, {
       ...Object.fromEntries(
         Object.entries(had).filter(([k]) => !none.has(k) && spec.slots.some((s) => s.id === k)),
       ),
       ...said,
-    };
+    });
   const left = spec.slots.filter((s) => !none.has(s.id));
   return fillSlots(left, columns, said);
 }

@@ -2083,9 +2083,10 @@ export function readStore(
   type Snap = Access;
   const asSeen = (s: StoredEntity | null, v: Snap = snapshot()): StoredEntity | null => {
     if (!s) return null;
-    // A view of his (docs/vistas.md) says, by its name and its slots, what the collection it was made for is like.
-    const made = s.entity.type === "view" ? String(s.entity.values.f_for ?? "") : "";
-    if (v.types[made] && !typeShown(made, v)) return null;
+    // A view of his (docs/vistas.md) says, by its name and its slots, what the collection it was made for is like
+    // (each of them, when it was made from another).
+    const made = s.entity.type === "view" ? String(s.entity.values.f_for ?? "").split(" ") : [];
+    if (made.some((m) => v.types[m] && !typeShown(m, v))) return null;
     const level = levelOf(s, v);
     if (closedToAi(level)) return null;
     if (level === "visible") return saidClosed(v.own.told(s));

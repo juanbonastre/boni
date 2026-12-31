@@ -64,6 +64,7 @@ export const nobody = (): Partial<State> => ({
   pageFocus: null,
   chartForPage: null,
   movingPage: null,
+  yourViews: null,
   findOpen: false,
   trash: null,
   trashNext: null,
