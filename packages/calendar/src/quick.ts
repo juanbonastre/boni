@@ -42,6 +42,9 @@ export interface QuickEvent {
 }
 
 const norm = (s: string): string => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+/** `norm`, a letter for a letter: what is found in it is cut from the text at the same place. */
+const flat = (s: string): string =>
+  s.replace(/[^ -~]|[A-Z]/g, (c) => (norm(c).length === c.length ? norm(c) : c));
 
 const WEEKDAYS: Record<string, number> = {
   domingo: 0,
@@ -142,12 +145,45 @@ const HALF = 720;
 /** The part of the day said after an hour («las 5 de la tarde»); in Spanish without accents too. */
 const PART =
   "(?:de|por|en) la (?:ma[ñn]ana|tarde|noche|madrugada)|del mediod[ií]a|in the (?:morning|afternoon|evening)|at night";
+/** Where something was cut: what was on its two sides is not read as said together («2h mañana a las 9»). */
+const GONE = "\uE000";
+/** A word ends here: before a space, or the sign that closes a phrase («mañana, a las 9.»). */
+const END = "(?=[,;.:!?]*\\s)";
 /** What is added to an hour («las 9 y media»). */
 const MORE = "y (?:media|cuarto)|menos cuarto|en punto";
-const PIECE = `(\\d{1,2})(?:[:.h](\\d{2}))?\\s*(am|pm)?h?(?:\\s+(${MORE}))?(?:\\s+(${PART}))?`;
-/** «2h», «2 horas», «1,5 h», «1h30», «90 min»: how long, when the text says also when. */
-const LENGTH =
-  "(?:durante\\s+|for\\s+)?(?:(\\d{1,2}(?:[.,]\\d)?)\\s*(?:horas?|hours?|hrs?|h)(?:\\s*(\\d{1,2})\\s*(?:minutos?|minutes?|mins?|m)?)?|(\\d{1,3})\\s*(?:minutos?|minutes?|mins?))";
+/** After «a las» and in a range, the minutes too («las 9 y diez»), not «las 9 y diez personas»; in figures, only where nothing else can follow. */
+const MINUTES_MORE = `${MORE}|(?:y|menos) (?:(?:cinco|diez|veinte|veinticinco)(?!\\s+(?!las\\s|los\\s)[^\\s\\d]{3,}s\\s)|(?:0?5|[1-5][05])(?=\\s+(?:${PART})|[,;.:!?\\s${GONE}]*$))`;
+/** «pm», «p. m.», and the «h» or «horas» after an hour in figures. */
+const HALVES = "(am|pm|[ap]\\.\\s?m\\.?)";
+const HOURS = "(?:horas?|hours?|hrs?|h)";
+const PIECE = `(\\d{1,2})(?:[:.h](\\d{2}))?(?:\\s*${HALVES})?(?:\\s*${HOURS})?(?:\\s+(${MINUTES_MORE}))?(?:\\s+(${PART}))?`;
+/** «2h», «2 horas», «1,5 h», «1h30», «1 hora y media», «90 min»: how long, when the text says also when. */
+const LENGTH = `(?:durante\\s+|de\\s+|for\\s+)?(?:(\\d{1,2}(?:[.,]\\d)?)\\s*${HOURS}(?:\\s*(\\d{1,2})(?:\\s*(?:minutos?|minutes?|mins?|m))?|\\s+y (media|cuarto))?|(\\d{1,3})\\s*(?:minutos?|minutes?|mins?))`;
+/** «Antes del lunes»: what goes before the «de» says something of its own, and stays whole. */
+const OWN = "(?<!\\s(?:antes|después|despues|partir|luego))";
+/** The words that led to a day («para mañana»), which say nothing without it. */
+const LEADS = new RegExp(`\\s(?:para|for)\\s*$|${OWN}\\sde\\s*$`, "iu");
+/** Those of a date or a day of the week too («para el lunes», "this friday"); "finish this today" keeps its own. */
+const DATE_LEADS = new RegExp(
+  `(?:${OWN}\\sdel|\\s(?:el|on|(?:el\\s+)?pr[oó]ximo))(?:\\s+d[ií]a)?\\s*$`,
+  "iu",
+);
+const WEEKDAY_LEADS = /\s(?:este|this)\s*$/iu;
+/** «Del 3 al 5 de marzo» is several days, which one line does not make: it stays whole, not as its last one. */
+const DAYS_BEFORE = /\s\d{1,2}\s+(?:al|y|e|and)(?:\s+el)?$/;
+/** The afternoon or the night said apart from the hour, before it («esta noche con Ana a las 9») or beside it. */
+const THIS_PART = "esta (?:tarde|noche)|tonight|this (?:afternoon|evening)";
+/** And only beside the hour or the day («mañana por la tarde a las 5»): elsewhere it is of something else. */
+const BESIDE = `${THIS_PART}|por la (?:manana|tarde|noche)|in the (?:morning|afternoon|evening)`;
+const TOUCHES = `[,\\s]*${GONE}`;
+const MORE_MINUTES: Record<string, number> = {
+  media: 30,
+  cuarto: 15,
+  cinco: 5,
+  diez: 10,
+  veinte: 20,
+  veinticinco: 25,
+};
 
 interface Hour {
   /** Its minute of the day, as written. */
@@ -164,32 +200,35 @@ function readHour(
   more?: string,
   part?: string,
 ): Hour | null {
-  let hh = HOUR_WORDS[norm(h ?? "")] ?? Number(h);
+  const said = HOUR_WORDS[norm(h ?? "")] ?? Number(h);
+  let hh = said;
   const mm = Number(m ?? 0);
-  const half = (suffix ?? "").toLowerCase() || partOf(hh, part);
+  const half = suffix ? (/^p/i.test(suffix) ? "pm" : "am") : partOf(hh, part);
   if (half === "pm" && hh < 12) hh += 12;
-  if (half === "am" && hh === 12) hh = 0;
-  if (hh > 24 || mm > 59 || (hh === 24 && mm > 0)) return null;
-  const extra = !more
-    ? 0
-    : /media/.test(more)
-      ? 30
-      : /menos/.test(more)
-        ? -15
-        : /cuarto/.test(more)
-          ? 15
-          : 0;
+  // «Las 12 de la noche» end the day, as «medianoche» does.
+  if (half === "am" && hh === 12) hh = !suffix && atNight(part) ? 24 : 0;
+  if (hh > 24 || mm > 59 || (said === 24 && mm > 0)) return null;
+  const [sign, added] = norm(more ?? "").split(/\s+/);
+  const minutes = sign === "en" ? 0 : (MORE_MINUTES[added ?? ""] ?? Number(added ?? 0));
+  if (minutes > 59) return null;
+  const extra = sign === "menos" ? -minutes : minutes;
   // «01:00» is written as a clock shows it: it is one in the morning.
-  const loose = !half && Number(h) >= 1 && Number(h) <= 12 && !/^0\d/.test(h ?? "");
-  return { at: hh * 60 + mm + extra, loose };
+  const loose = !half && said >= 1 && said <= 12 && !/^0\d/.test(h ?? "");
+  const at = hh * 60 + mm + extra;
+  // «Las 0 menos cuarto» are the day's last.
+  return { at: at < 0 ? at + DAY : at, loose };
 }
+
+const atNight = (part: string | undefined) => /noche|night/.test(norm(part ?? ""));
 
 /** The half of the day a part of it means for an hour: «las 2 de la noche» is before dawn, «las 9» is not. */
 function partOf(hh: number, part: string | undefined): "am" | "pm" | "" {
   if (!part) return "";
   const p = norm(part);
+  // «Las 12 de la mañana» are noon.
+  if (/manana/.test(p) && hh === 12) return "pm";
   if (/manana|madrugada|morning/.test(p)) return "am";
-  if (/noche|night/.test(p)) return hh === 12 || hh < 6 ? "am" : "pm";
+  if (atNight(p)) return hh === 12 || hh < 6 ? "am" : "pm";
   return "pm";
 }
 
@@ -205,21 +244,32 @@ function nextAfter(from: number, h: Hour): number {
  * and anything with a colon, an h suffix or am/pm. A bare number in the title stays in the title.
  */
 export function parseQuickEvent(input: string, ctx: QuickContext): QuickEvent {
-  let text = ` ${input.normalize("NFC").trim()} `;
+  let text = ` ${input.normalize("NFC").replaceAll(GONE, " ").replace(/\s+/g, " ").trim()} `;
   const matched: string[] = [];
   const cut = (m: RegExpMatchArray, label: string | null = m[0].trim()) => {
     if (m.index === undefined) return;
-    text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
+    text = `${text.slice(0, m.index)} ${GONE}${text.slice(m.index + m[0].length)}`;
     if (label !== null) matched.push(label);
   };
-  const lower = () => norm(text);
+  /** Cuts a day with the words that led to it, which stay out of what it is called. */
+  const cutDate = (m: RegExpMatchArray, ...leads: RegExp[]) => {
+    cut(m);
+    let at = (m.index ?? 0) + 1;
+    for (const words of [...leads, LEADS]) {
+      const lead = text.slice(0, at).match(words);
+      if (lead?.index === undefined) continue;
+      text = `${text.slice(0, lead.index)} ${text.slice(at)}`;
+      at = lead.index + 1;
+    }
+  };
+  const lower = () => flat(text);
   const find = (words: string): RegExpMatchArray | null =>
-    lower().match(new RegExp(`\\s(?:${words})(?=\\s)`));
+    lower().match(new RegExp(`\\s(?:${words})${END}`));
 
   // Calendar: #name (accent and case insensitive prefix match).
   let calendarId: string | null = null;
   let unknownCalendar: string | null = null;
-  const tag = text.match(/\s#([^\s#]+)/);
+  const tag = text.match(/\s#([^\s#]*[^\s#,;.:!?])/);
   if (tag?.[1]) {
     const q = norm(tag[1]);
     const hit =
@@ -231,7 +281,7 @@ export function parseQuickEvent(input: string, ctx: QuickContext): QuickEvent {
     } else unknownCalendar = tag[1];
   }
 
-  const whole = text.match(/\s(todo el dia|todo el día|all day|all-day)(?=\s)/i);
+  const whole = text.match(new RegExp(`\\s(todo el dia|todo el día|all day|all-day)${END}`, "i"));
   if (whole) cut(whole, "todo el dia");
   const allDay = whole !== null;
 
@@ -239,14 +289,18 @@ export function parseQuickEvent(input: string, ctx: QuickContext): QuickEvent {
   let day = ctx.today;
   let hasDate = false;
   let recurrence: Recurrence | null = null;
-  const take = (words: string, on: (m: RegExpMatchArray) => CivilDay | null): boolean => {
+  const take = (
+    words: string,
+    on: (m: RegExpMatchArray) => CivilDay | null,
+    ...leads: RegExp[]
+  ): boolean => {
     if (hasDate) return false;
     const m = find(words);
     const to = m && on(m);
     if (m === null || to === null) return false;
     day = to;
     hasDate = true;
-    cut(m);
+    cutDate(m, ...leads);
     return true;
   };
 
@@ -286,58 +340,77 @@ export function parseQuickEvent(input: string, ctx: QuickContext): QuickEvent {
   take("hoy|today", () => ctx.today);
   if (!hasDate) {
     const months = Object.keys(EN_MONTHS).join("|");
-    const wd = `(?:(?:el\\s+)?(?:${Object.keys(WEEKDAYS).join("|")}),?\\s+)?`;
+    // «Al mar» and "the sun" are no days, nor is the one of «sol y mar»; «el mar» is one only with its date.
+    const noDay = (more = "") =>
+      `(?<!\\s(?:al|del|de|un|la|y|the|a|and|in${more})\\s+(?:mar|sun|sat))`;
+    const wd = `(?:(?:${Object.keys(WEEKDAYS).join("|")})${noDay()},?\\s+)?`;
     const year = "(?:\\s+(?:del?\\s+)?((?:19|20)\\d{2}))?";
     const named = (y: Num, month: Num, dayOfMonth: Num) =>
       y ? civilDate(y, month, dayOfMonth) : comingDate(ctx.today, month, dayOfMonth);
     const written =
-      firstDate(text, /\s(\d{4})-(\d{2})-(\d{2})(?=\s)/g, (m) => civilDate(m[1], m[2], m[3])) ??
-      firstDate(text, /\s(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?=\s)/g, (m) => {
-        const [month, dayOfMonth] = ctx.locale === "en" ? [m[1], m[2]] : [m[2], m[1]];
-        if (!m[3]) return comingDate(ctx.today, month, dayOfMonth);
-        return civilDate(m[3].length === 2 ? 2000 + Number(m[3]) : m[3], month, dayOfMonth);
-      }) ??
+      firstDate(lower(), new RegExp(`\\s${wd}([1-9]\\d{3})-(\\d{2})-(\\d{2})${END}`, "g"), (m) =>
+        civilDate(m[1], m[2], m[3]),
+      ) ??
+      // A year has four figures, or the last two: «31/12/202» is one half written.
+      firstDate(
+        lower(),
+        new RegExp(`\\s${wd}(\\d{1,2})/(\\d{1,2})(?:/([1-9]\\d{3}|\\d{2}))?${END}`, "g"),
+        (m) => {
+          const [month, dayOfMonth] = ctx.locale === "en" ? [m[1], m[2]] : [m[2], m[1]];
+          if (!m[3]) return comingDate(ctx.today, month, dayOfMonth);
+          return civilDate(m[3].length === 2 ? 2000 + Number(m[3]) : m[3], month, dayOfMonth);
+        },
+      ) ??
       // «3 mar» is 3 March; in «a las 3 mar» the number is an hour, and «mar» the day.
       firstDate(
         lower(),
         new RegExp(
-          `(?<!\\sa las?)\\s${wd}(\\d{1,2})\\s+(?:de\\s+)?(${months})\\.?${year}(?=\\s)`,
+          `(?<!\\s(?:a las?|at))\\s${wd}(\\d{1,2})\\s+(?:de\\s+)?(${months})\\.?${year}${END}`,
           "g",
         ),
         (m) =>
           // In «10 a 12 mar» both numbers are hours too.
           m[2] === "mar" && /\d\s*(?:-|–|a|to|hasta)(?:\s+las?)?$/.test(lower().slice(0, m.index))
             ? null
-            : named(m[3], EN_MONTHS[m[2] ?? ""], m[1]),
+            : DAYS_BEFORE.test(lower().slice(0, m.index))
+              ? null
+              : named(m[3], EN_MONTHS[m[2] ?? ""], m[1]),
       ) ??
       // "dec 30", in English only; in "dec 10 am" and "dec 10 - 12" the number is a time.
       (ctx.locale === "en"
         ? firstDate(
             lower(),
-            /(?<!\s\d{1,2})\s(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:,?\s+((?:19|20)\d{2}))?(?=\s)(?!\s*(?:am|pm|(?:-|–|to)\s*\d))/g,
+            /(?<!(?<!\sat)\s\d{1,2})\s(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:,?\s+((?:19|20)\d{2}))?(?=[,;.:!?]*\s)(?!\s*(?:[ap]\.?\s?m\b|(?:-|–|to)\s*\d))/g,
             (m) => named(m[3], EN_MONTHS[m[1] ?? ""], m[2]),
           )
         : null);
     if (written) {
       day = written.day;
       hasDate = true;
-      cut(written.match);
+      cutDate(written.match, DATE_LEADS);
     } else if (!repeated) {
-      const names = `(?:el\\s+|on\\s+|next\\s+|proximo\\s+)?(${Object.keys(WEEKDAYS).join("|")})`;
+      const names = `(?:next\\s+)?(${Object.keys(WEEKDAYS).join("|")})`;
       // «viernes 13»: the next one there is, today included; in «viernes 10-12» and «viernes 10 2h» it is an hour.
       take(
-        `${names}\\s+(\\d{1,2})(?=\\s)(?!\\s*(?:am|pm|(?:-|–|a|to|hasta)\\s*\\d)|\\s+(?:${LENGTH})\\s|\\s+(?:${norm(MORE)}|(?:de|por|en) la )|\\s+h\\s)`,
+        `${names}${noDay()}\\s+(\\d{1,2})${END}(?!\\s*(?:[ap]\\.?\\s?m\\b|(?:-|–|a|to|hasta)\\s*\\d)|\\s+(?:${LENGTH})${END}|\\s+(?:${norm(MORE)}|${norm(PART)}|(?:de|por|en) la )|\\s+${HOURS}${END})`,
         (m) => {
           const w = WEEKDAYS[m[1] ?? ""];
           for (let d = ctx.today; d < ctx.today + 800; d++)
             if (weekday(d) === w && civilFromDays(d).d === Number(m[2])) return d;
           return null;
         },
+        WEEKDAY_LEADS,
+        DATE_LEADS,
       );
-      take(names, (m) => {
-        const target = WEEKDAYS[m[1] ?? ""] ?? 0;
-        return ctx.today + ((target - weekday(ctx.today) + 6) % 7) + 1; // strictly after today
-      });
+      take(
+        `${names}${noDay("|el")}(?:\\s+(?:que viene|proximo))?`,
+        (m) => {
+          const target = WEEKDAYS[m[1] ?? ""] ?? 0;
+          return ctx.today + ((target - weekday(ctx.today) + 6) % 7) + 1; // strictly after today
+        },
+        WEEKDAY_LEADS,
+        DATE_LEADS,
+      );
     }
   }
 
@@ -360,6 +433,32 @@ export function parseQuickEvent(input: string, ctx: QuickContext): QuickEvent {
     }
     return false;
   };
+  /** The part of the day said apart from the hour whose place is `at` in `line`, and whether it touches what was cut. */
+  const partApart = (line: string, at: number) => {
+    const beside =
+      line.match(new RegExp(`\\s(${BESIDE})(?=${TOUCHES})`)) ??
+      line.match(new RegExp(`(?<=${GONE}\\s*)\\s(${BESIDE}|de la (?:tarde|noche))${END}`));
+    const before = beside ?? line.match(new RegExp(`\\s(${THIS_PART})${END}`));
+    if (!before || (!beside && (before.index ?? 0) > at)) return null;
+    const night = /noche|night/.test(before[0]);
+    const half = night ? "at night" : /tarde|noon|evening/.test(before[0]) ? "in the evening" : "";
+    return { half, night, cut: beside };
+  };
+  /** An hour that starts something, with what the line says of it elsewhere: «esta noche a las 9», «a la 1». */
+  const startOf = (m: RegExpMatchArray, own: Hour | null, again: (part: string) => Hour | null) => {
+    if (!own) return null;
+    const from = m.index ?? 0;
+    const apart = partApart(
+      flat(`${text.slice(0, from)} ${GONE}${text.slice(from + m[0].length)}`),
+      from,
+    );
+    let at = own.at;
+    // «Esta tarde de 11 a 1» starts before noon.
+    if (own.loose && apart?.half && (apart.night || at < 600 || at >= HALF))
+      at = again(apart.half)?.at ?? at;
+    // The hours before dawn of a night belong to the day after.
+    return { at: apart?.night && at < 6 * 60 ? at + DAY : at };
+  };
   const readRange = (m: RegExpMatchArray): [number, number] | null => {
     const [, h1, m1, s1, more1, part1, h2, m2, s2, more2, part2] = m;
     const a = readHour(h1, m1, s1, more1, part1);
@@ -370,43 +469,72 @@ export function parseQuickEvent(input: string, ctx: QuickContext): QuickEvent {
     const later = (a.at + HALF) % DAY;
     const near =
       a.loose && (s2 || part2) && nextAfter(later, b) - later < nextAfter(a.at, b) - a.at;
-    const from = near ? later : a.at;
-    return [from, nextAfter(from, b)];
+    // «De 12 a 2 de la noche» starts as the day ends.
+    const nearest = near ? later || (atNight(part2) ? DAY : 0) : a.at;
+    const from = startOf(m, { at: nearest, loose: a.loose && !s2 && !part2 }, (part) =>
+      readHour(h1, m1, s1, more1, part),
+    );
+    return from && [from.at, nextAfter(from.at, b)];
   };
-  const readSingle = ([, h, m, s, more, part]: RegExpMatchArray): [number, null] | null => {
-    const hour = readHour(h, m, s, more, part);
-    return hour && [hour.at, null];
+  const readSingle = (match: RegExpMatchArray): [number, null] | null => {
+    const [, h, m, s, more, part] = match;
+    const from = startOf(match, readHour(h, m, s, more, part), (half) =>
+      readHour(h, m, s, more, half),
+    );
+    return from && [from.at, null];
   };
   const hours = Object.keys(HOUR_WORDS).join("|");
-  const extra = `(?:\\s+(${MORE}))?(?:\\s+(${PART}))?`;
-  const single = (re: string) => takeTime(new RegExp(`\\s${re}(?=\\s)`, "gi"), readSingle);
+  const extra = `(?:\\s+(${MINUTES_MORE}))?(?:\\s+(${PART}))?`;
+  const single = (re: string) => takeTime(new RegExp(`\\s${re}${END}`, "gi"), readSingle);
+  // A number that nothing says is an hour goes with what is before it, «tema 3 a las 10», and one that says how long
+  // is not when it starts: «reunión de 2h a las 9».
+  const toHour = "\\s+(?:a\\s+las?|at)\\s";
+  const long = `[1-6]\\s?${HOURS}\\s?\\d{0,2}(?:\\s+y\\s+\\S+)?${toHour}`;
+  const lead = `(?!(?:de\\s+)?${long})(?:(?:de|desde|from|at)\\s+(?:las?\\s+)?|(?:a\\s+)?las?\\s+|(?!\\d{1,2}${toHour}))`;
+  const withH = (hour: string) =>
+    takeTime(new RegExp(`\\s(${hour})\\s?h(\\d{2})?${END}`, "gi"), readSingle);
   const found =
     takeTime(
       new RegExp(
-        `\\s(?:de\\s+|from\\s+|a\\s+(?=las?\\s))?(?:las?\\s+)?${PIECE}\\s*(?:-|–|a|to|hasta)\\s*(?:las?\\s+)?${PIECE}(?=\\s)`,
+        `\\s${lead}${PIECE}\\s*(?:-|–|a|to|hasta)\\s*(?:las?\\s+)?${PIECE}${END}(?!\\s+de\\s+(?:${Object.keys(MONTHS).join("|")})\\b)`,
         "gi",
       ),
       readRange,
     ) ||
-    single(`(?:a las|a la|at|@)\\s*(\\d{1,2})(?:[:.h](\\d{2}))?\\s*(am|pm)?h?${extra}`) ||
+    single(
+      `(?:a las|a la|at|@)\\s*(\\d{1,2})(?:[:.h](\\d{2}))?(?:\\s*${HALVES})?(?:\\s*${HOURS})?${extra}`,
+    ) ||
     single(`(?:a las|a la)\\s+(${hours})()()${extra}`) ||
-    single(`(\\d{1,2})[:.](\\d{2})\\s*(am|pm)?h?${extra}`) ||
-    single(`(\\d{1,2})()\\s*(am|pm)`) ||
+    single(`(\\d{1,2})[:.](\\d{2})(?:\\s*${HALVES})?(?:\\s*${HOURS})?${extra}`) ||
+    single(`(\\d{1,2})()\\s*${HALVES}`) ||
     single(`(\\d{1,2})()()()\\s+(${PART})`) ||
     single(`(\\d{1,2})()()\\s+(${MORE})(?:\\s+(${PART}))?`) ||
-    takeTime(/\s(?:al? |at )?(mediod[ií]a|noon)(?=\s)/gi, () => [HALF, null]) ||
-    takeTime(/\s(?:a (?:la )?|at )?(medianoche|midnight)(?=\s)/gi, () => [DAY, null]) ||
+    takeTime(new RegExp(`\\s(?:al? |at )?(mediod[ií]a|noon)${END}`, "gi"), () => [HALF, null]) ||
+    takeTime(new RegExp(`\\s(?:a (?:la )?|at )?(medianoche|midnight)${END}`, "gi"), () => [
+      DAY,
+      null,
+    ]) ||
+    // «Mesa para 4 21h»: nothing lasts so long.
+    withH("(?<=\\s\\d{1,2}\\s)(?:1[3-9]|2\\d)") ||
     // «reunión 10 2h», and «todos los lunes 10»: a bare number is an hour only next to one of these.
-    takeTime(new RegExp(`\\s(\\d{1,2})(?=\\s+(?:${LENGTH})\\s)`, "gi"), (m) =>
-      readSingle([m[0], m[1] ?? ""]),
+    takeTime(new RegExp(`\\s(\\d{1,2})(?=\\s+(?:${LENGTH})${END})`, "gi"), (m) =>
+      readSingle(Object.assign([m[0], m[1] ?? ""] as [string, string], { index: m.index })),
     ) ||
-    (recurrence !== null && single("(\\d{1,2})(?=\\s*$)")) ||
-    // «18h» is an hour; «2h», a length with nothing to start from, stays in the title.
-    takeTime(/\s(\d{1,2})\s?h(\d{2})?(?=\s)/gi, (m) => (Number(m[1]) < 7 ? null : readSingle(m)));
+    (recurrence !== null &&
+      takeTime(
+        new RegExp(`(?<=${GONE}\\s*)\\s(\\d{1,2})(?=[,;.:!?\\s${GONE}]*$)`, "g"),
+        readSingle,
+      )) ||
+    // «9h» is an hour; «2h», a length with nothing to start from, stays in the title.
+    withH("0?[7-9]|[12]\\d");
+  // Beside the hour or the day it was read with them; elsewhere it stays in the title.
+  const told = found && partApart(lower(), text.length)?.cut;
+  if (told) cutDate(told);
   if (found && start !== null && end === null) {
-    const m = text.match(new RegExp(`\\s${LENGTH}(?=\\s)`, "i"));
+    const m = text.match(new RegExp(`\\s${LENGTH}${END}`, "i"));
     const length = m
-      ? Math.round(Number((m[1] ?? "0").replace(",", ".")) * 60) + Number(m[2] ?? m[3] ?? 0)
+      ? Math.round(Number((m[1] ?? "0").replace(",", ".")) * 60) +
+        (m[3] ? (MORE_MINUTES[m[3].toLowerCase()] ?? 0) : Number(m[2] ?? m[4] ?? 0))
       : 0;
     if (m && length > 0) cut(m);
     end = start + (length || ctx.defaultDuration);
@@ -418,7 +546,7 @@ export function parseQuickEvent(input: string, ctx: QuickContext): QuickEvent {
     end -= DAY;
   }
 
-  const title = text.replace(/\s+/g, " ").trim();
+  const title = titleLeft(text);
   return {
     title,
     day,
@@ -431,6 +559,24 @@ export function parseQuickEvent(input: string, ctx: QuickContext): QuickEvent {
     hasDate,
     matched,
   };
+}
+
+/** What is left of the text once the rest was read, without the signs that only closed what was cut. */
+function titleLeft(text: string): string {
+  if (!text.includes(GONE)) return text.replace(/\s+/g, " ").trim();
+  const [first = "", ...rest] = text.split(GONE).map((s) => s.replace(/\s+/g, " "));
+  let out = first.trim();
+  for (const piece of rest) {
+    const signs = /^[,;.:!?]*/.exec(piece)?.[0] ?? "";
+    const more = piece.slice(signs.length).trim();
+    // «Cena mañana, llevar vino» keeps its comma; one that closes nothing goes.
+    const kept = more && out && !/[,;.:!?]$/.test(out) ? signs : signs.replace(/[,;.:]/g, "");
+    out = `${out}${kept} ${more}`.trim();
+  }
+  let [from, to] = [0, out.length];
+  while (from < to && ",;:!? ".includes(out.charAt(from))) from++;
+  while (to > from && ",;: ".includes(out.charAt(to - 1))) to--;
+  return out.slice(from, to);
 }
 
 /** «lunes», «sábados», "fridays". */
