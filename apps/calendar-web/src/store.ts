@@ -118,6 +118,7 @@ import { serverProblem } from "./problems.ts";
 import {
   applyChanges,
   type CalendarCandidates,
+  type DoneEdit,
   type Following,
   forgetSnapshot,
   type LeftOut,
@@ -532,10 +533,12 @@ export interface AppState {
   /** The collections of tasks not to be offered as a calendar on this device (task 236, problem 61). */
   notOffered: string[];
   stopOffering: (type: string) => void;
-  addCalendar: (type: string) => Promise<void>;
+  addCalendar: (type: string, day?: string) => Promise<void>;
   removeCalendar: (calendarId: string) => Promise<void>;
   /** «Separar por»: the definition split by a field or whole again; and a colour kept in the definition (D-24). */
   setSplit: (calendarId: string, field: string | null) => Promise<void>;
+  /** What marks its entries done, which ones and how a done one looks (D-173). */
+  setDone: (calendarId: string, edit: DoneEdit) => Promise<void>;
   setCalendarColor: (calendarId: string, color: string) => Promise<void>;
   /** An event's own reminders (`null`: its calendar's). Adds the column for them to the definition if needed. */
   setEventReminders: (id: string, list: Reminder[] | null) => Promise<void>;
@@ -2486,10 +2489,10 @@ export const useApp = create<AppState>((set, get) => {
       }
     },
 
-    addCalendar: async (type) => {
+    addCalendar: async (type, day) => {
       if (get().source !== "server" || !server.remote) return;
       try {
-        await server.remote.addCalendar(type);
+        await server.remote.addCalendar(type, day);
         // The account's first: read now, not when the stream says so.
         if (get().remote.status === "undated") void server.refresh?.();
       } catch (e) {
@@ -2520,6 +2523,15 @@ export const useApp = create<AppState>((set, get) => {
       if (get().source !== "server" || !server.remote) return;
       try {
         await nextLoad((await server.remote.setSplit(calendarId, field)).version);
+      } catch (e) {
+        writeFailed(e);
+      }
+    },
+
+    setDone: async (calendarId, edit) => {
+      if (get().source !== "server" || !server.remote) return;
+      try {
+        await nextLoad((await server.remote.setDone(calendarId, edit)).version);
       } catch (e) {
         writeFailed(e);
       }

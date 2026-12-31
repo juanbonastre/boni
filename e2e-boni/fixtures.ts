@@ -3637,20 +3637,53 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const rolesFor = /^api\/data\/types\/([^/]+)\/roles$/.exec(p);
         if (rolesFor && method === "PUT") {
           const col = userCols().find((c) => c.id === rolesFor[1]) as
-            | { roles?: Record<string, string>; calendar?: boolean; done?: string }
+            | {
+                roles?: Record<string, string>;
+                calendar?: boolean;
+                done?: string;
+                fields: Record<string, unknown>[];
+                events?: boolean;
+                doneLook?: string;
+                ticks?: { all?: boolean; look?: string };
+              }
             | undefined;
           if (!col) return [404, '{"error":"not-found"}'];
-          const want = ((body ?? {}) as { roles?: Record<string, string | null> }).roles ?? {};
+          const { roles: want = {}, ticks } = (body ?? {}) as {
+            roles?: Record<string, string | null | { new: string }>;
+            ticks?: Record<string, string | boolean | null>;
+          };
           const next = { ...(col.roles ?? {}) };
           for (const [r, f] of Object.entries(want))
             if (f === null) delete next[r];
-            else next[r] = f;
+            else if (typeof f === "string") next[r] = f;
+            else {
+              // The box made with the role: a column of the collection.
+              next[r] = `f_${nameKey(f.new)}`;
+              col.fields.push({ id: next[r], name: f.new, type: "checkbox" });
+            }
           col.roles = next;
+          if (ticks) {
+            const kept = Object.entries({ ...col.ticks, ...ticks }).filter(([, v]) => v !== null);
+            col.ticks = kept.length ? Object.fromEntries(kept) : undefined;
+            col.doneLook = col.ticks?.look === "strike" ? undefined : col.ticks?.look;
+          }
+          // Which are tasks, as he says; while he does not, those of «Eventos» are events until their box is touched.
+          col.events =
+            next.done && !(col.ticks?.all ?? rolesFor[1] !== "t_eventos") ? true : undefined;
           // Its done box, which the phone's list ticks and filters by.
           col.done = next.done;
           if (["t_tareas", "t_eventos"].includes(rolesFor[1] ?? ""))
             col.calendar = !!(next.date || next.start);
           return [200, JSON.stringify({ roles: next })];
+        }
+        const out = /^api\/data\/types\/([^/]+)\/fields\/([^/]+)$/.exec(p);
+        if (out && out[1] !== "t_libro" && method === "DELETE") {
+          const col = userCols().find((c) => c.id === out[1]) as
+            | { fields: { id: string }[] }
+            | undefined;
+          if (!col?.fields.some((f) => f.id === out[2])) return [404, '{"error":"not-found"}'];
+          col.fields = col.fields.filter((f) => f.id !== out[2]);
+          return [200, "{}"];
         }
         const device = /^api\/data\/devices(?:\/([^/]+))?$/.exec(p);
         if (device && method === (device[1] ? "DELETE" : "GET")) {

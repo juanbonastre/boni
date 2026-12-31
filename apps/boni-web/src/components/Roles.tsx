@@ -1,7 +1,8 @@
 // A collection's roles on its page (docs/clases.md §6): what it can do as tags (Calendario, Tareas, Dinero, Lugar,
-// Personas), each one a control that gives it or takes it away, asking in place which field plays which part.
+// Personas), each one a control that gives it or takes it away, asking in place which field plays which part; and, of
+// the box of its tasks, which records have it and how a done one looks (D-173).
 import { useState } from "react";
-import type { DataField, DataType } from "../core/agent.ts";
+import type { DataField, DataType, RolesEdit } from "../core/agent.ts";
 import { setRoles, useStore } from "../store.ts";
 import { BackRow, MenuRow, MenuSep, NextRow, PopButton } from "./Popover.tsx";
 
@@ -67,7 +68,8 @@ const active = (iface: Iface, r: Record<string, string>) => ACTIVE[iface](r);
 /** Whether a collection without a tag has the fields for it: not one that nearly every collection would have. */
 const OFFERED: Record<Iface, (type: DataType) => boolean> = {
   calendar: (type) => fitting(type, "day").length > 0,
-  tasks: (type) => fitting(type, "done").length > 0,
+  // One with a day too: what it keeps may be things to do, and the box is made here (D-173).
+  tasks: (type) => fitting(type, "done").length > 0 || fitting(type, "day").length > 0,
   money: (type) => fitting(type, "amount").length > 0 && fitting(type, "day").length > 0,
   place: (type) => {
     const taken = new Set(Object.values(type.roles ?? {}));
@@ -88,6 +90,10 @@ function choose(part: Part, field: DataField | null): Record<string, string | nu
     : { start: field.id, date: null, time: null, endTime: null, endDate: null };
 }
 
+/** What is chosen of the box of its tasks, each in its own list (D-173). */
+type Choice = "all" | "look";
+const LOOKS = ["strike", "dim", "plain"] as const;
+
 /** The tags of what a collection can do, with the fields it has for them: one control each. */
 export function RolesTags({ type, mother }: { type: DataType; mother?: DataType }) {
   const roles = type.roles ?? {};
@@ -105,6 +111,7 @@ export function RolesTags({ type, mother }: { type: DataType; mother?: DataType 
 function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother?: DataType }) {
   const t = useStore((s) => s.t);
   const [panel, setPanel] = useState<Part | null>(null);
+  const [choice, setChoice] = useState<Choice | null>(null);
   /** Half a place, a latitude or a longitude: it is kept with its other half, which is asked next. */
   const [half, setHalf] = useState<Record<string, string>>({});
   const roles = type.roles ?? {};
@@ -143,12 +150,21 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
       onOpenChange={(open) => {
         if (open) return;
         setPanel(null);
+        setChoice(null);
         setHalf({});
       }}
       label={<span>{name}</span>}
     >
       {(close) =>
-        panel ? (
+        choice ? (
+          <ChoiceList
+            type={type}
+            choice={choice}
+            back={name}
+            onBack={() => setChoice(null)}
+            close={close}
+          />
+        ) : panel ? (
           <div className="menu-list scroll" role="menu">
             <BackRow label={t(`roles.part.${panel}`)} back={name} onClick={() => setPanel(null)} />
             {OPTIONAL.includes(panel) && (
@@ -158,7 +174,7 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
                 boniAction="schema.set_roles"
                 onClick={() => {
                   close();
-                  if (roles[panel]) void setRoles(type, choose(panel, null));
+                  if (roles[panel]) void setRoles(type, { roles: choose(panel, null) });
                 }}
               />
             )}
@@ -188,10 +204,21 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
                     }
                     close();
                     if (roles[roleOf(panel)] !== f.id)
-                      void setRoles(type, { ...half, ...choose(panel, f) });
+                      void setRoles(type, { roles: { ...half, ...choose(panel, f) } });
                   }}
                 />
               ))}
+            {/* None that serves: one is made, as a column of the collection (D-173). */}
+            {panel === "done" && (
+              <MenuRow
+                label={t("roles.newBox")}
+                boniAction="schema.set_roles"
+                onClick={() => {
+                  close();
+                  void setRoles(type, { roles: { done: { new: t("roles.boxName") } } });
+                }}
+              />
+            )}
             {/* Another field here moves its records in Boni Calendar: said before the click. */}
             {type.calendar &&
               (iface === "calendar" || iface === "tasks") &&
@@ -221,6 +248,20 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
                 />
               );
             })}
+            {on && iface === "tasks" && !type.readOnly && (
+              <>
+                <NextRow
+                  label={t("roles.ticks.all")}
+                  value={t(type.events ? "roles.ticks.some" : "roles.ticks.every")}
+                  onClick={() => setChoice("all")}
+                />
+                <NextRow
+                  label={t("roles.ticks.look")}
+                  value={t(`roles.look.${type.doneLook ?? "strike"}`)}
+                  onClick={() => setChoice("look")}
+                />
+              </>
+            )}
             {on && mine.length > 0 && (
               <>
                 <MenuSep />
@@ -230,7 +271,7 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
                   boniAction="schema.set_roles"
                   onClick={() => {
                     close();
-                    void setRoles(type, Object.fromEntries(mine.map((r) => [r, null])));
+                    void setRoles(type, { roles: Object.fromEntries(mine.map((r) => [r, null])) });
                   }}
                 />
                 {effect && <p className="protect-help role-effect">{effect}</p>}
@@ -240,5 +281,51 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
         )
       }
     </PopButton>
+  );
+}
+
+/** Which records are tasks, or how a done one looks: a list with what is in force chosen, whoever decided it. */
+function ChoiceList({
+  type,
+  choice,
+  back,
+  onBack,
+  close,
+}: {
+  type: DataType;
+  choice: Choice;
+  back: string;
+  onBack: () => void;
+  close: () => void;
+}) {
+  const t = useStore((s) => s.t);
+  const row = (label: string, on: boolean, ticks: NonNullable<RolesEdit["ticks"]>) => (
+    <MenuRow
+      key={label}
+      label={label}
+      on={on}
+      boniAction="schema.set_roles"
+      onClick={() => {
+        close();
+        if (!on) void setRoles(type, { ticks });
+      }}
+    />
+  );
+  return (
+    <div className="menu-list" role="menu">
+      <BackRow label={t(`roles.ticks.${choice}`)} back={back} onClick={onBack} />
+      {choice === "all" ? (
+        <>
+          {row(t("roles.ticks.every"), !type.events, { all: true })}
+          <p className="protect-help role-effect">{t("roles.ticks.everyHelp")}</p>
+          {row(t("roles.ticks.some"), !!type.events, { all: false })}
+          <p className="protect-help role-effect">{t("roles.ticks.someHelp")}</p>
+        </>
+      ) : (
+        LOOKS.map((look) =>
+          row(t(`roles.look.${look}`), (type.doneLook ?? "strike") === look, { look }),
+        )
+      )}
+    </div>
   );
 }
