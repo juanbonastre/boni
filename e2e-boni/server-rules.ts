@@ -15,6 +15,7 @@ import {
   ROLES as USES,
 } from "../packages/agent/src/models.ts";
 import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
+import { REPLY_LIMITS } from "../packages/agent/src/replyLimits.ts";
 import {
   DRAFT_MAX,
   FormatError,
@@ -640,6 +641,9 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
     str(b.text, 8000) &&
     (b.conversation === undefined || str(b.conversation, 80)) &&
     (b.screen === undefined || screenRefs(b.screen) !== null),
+  // «Preparar respuesta» on a mail (D-146): which one, and what he says.
+  "POST replies": (b) =>
+    str(b.mail, 80) && b.mail !== "" && str(b.say, REPLY_LIMITS.say) && String(b.say).trim() !== "",
   "POST answer": (b) => str(b.run, 80) && str(b.ask, 80) && isAnswer(b),
   // `query`: a search's phrase as he left it on its card (D-121).
   "POST confirm": (b) =>

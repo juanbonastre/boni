@@ -7308,7 +7308,69 @@ textarea.db-input {
   overflow-wrap: anywhere;
 }
 .mail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0 0 12px;
+}
+.mail-answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Answering a mail (ReplyCard.tsx): what he wants to say, and its card with whom it goes to and the text to correct. */
+.reply-ask,
+.mail-view .reply-card {
+  margin: 0 0 16px;
+  padding: 12px;
+}
+.reply-ask label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.input.area.reply-say,
+.input.area.reply-words {
+  width: 100%;
+  height: auto;
+  min-height: 64px;
+  max-height: 50vh;
+  line-height: 1.5;
+  field-sizing: content;
+}
+.input.area.reply-words {
+  min-height: 120px;
+}
+.reply-card .reply-head {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.reply-head .mail-line dt {
+  flex-basis: 4rem;
+}
+.reply-name {
+  margin-right: 6px;
+  font-weight: 600;
+}
+/* Whole on its own line where it fits: it is what he says yes to. */
+.reply-address {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--muted);
+}
+.reply-warnings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.reply-warnings:empty {
+  display: none;
 }
 .mail-webmail {
   display: inline-flex;

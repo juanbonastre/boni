@@ -355,6 +355,10 @@ export interface Options {
    * files stay across its reloads.
    */
   sharedPages?: boolean;
+  /** The card that «Preparar respuesta» on a mail leaves (D-146), as `GET proposals` has it. */
+  reply?: object;
+  /** Another device is leaving it as it is pressed here (`no-such-proposal`): how long until that one could not. */
+  leftElsewhere?: number;
   /** Pending proposals of Libros drawn as ghost rows (`{ id, proposal, values }`); deciding one takes it out. */
   ghosts?: { id: string; proposal: string; values: Record<string, unknown>; updated: number }[];
   /** The desktop apps installed here (A-52), and how an update goes as the page opens; none: a shell without it. */
@@ -4815,7 +4819,20 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const answered = /^api\/agent\/requests\/([^/]+)\//.exec(p);
         if (answered && asked) asked = asked.filter((x) => x.id !== answered[1]);
         const decided = /^api\/agent\/proposals\/([^/]+)\/(accept|reject)$/.exec(p);
-        if (decided && inbox) inbox = inbox.filter((x) => x.id !== decided[1]);
+        // «Preparar respuesta» on a mail (D-146): its card waits with the others.
+        if (p === "api/agent/replies" && method === "POST" && opts.reply) {
+          const made = opts.reply as { id: string; run?: string };
+          inbox = [...(inbox ?? []).filter((x) => x.id !== made.id), made];
+          return [
+            200,
+            JSON.stringify({
+              run: made.run ?? "run_reply",
+              status: "done",
+              proposals: [made.id],
+              error: null,
+            }),
+          ];
+        }
         if (decided) {
           // The run whose proposal it is moves with it (AU-193), unless the answer given is an error.
           const key = `POST api/agent/proposals/:id/${decided[2]}`;
@@ -4823,6 +4840,39 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           const item = list?.[Math.min(agentCalls[key] ?? 0, list.length - 1)] as
             | { __status?: unknown; error?: unknown }
             | undefined;
+          // An answer that could not be left in his drafts still waits; cut half way, it says that it may be there.
+          const left = String(item?.error ?? "").startsWith("tool-reply-") || !!opts.leftElsewhere;
+          if (inbox && opts.leftElsewhere) {
+            const is = (reply: object) =>
+              (inbox ?? []).map((x) => (x.id === decided[1] ? { ...x, reply } : x));
+            inbox = is({ leaving: true, text: "Lo del otro" });
+            setTimeout(() => {
+              inbox = is({ text: "Lo del otro" });
+            }, opts.leftElsewhere);
+          }
+          if (inbox && !left) inbox = inbox.filter((x) => x.id !== decided[1]);
+          if (inbox && left && !opts.leftElsewhere && decided[2] === "accept") {
+            const said = (body as { edits?: { values?: { text?: string } } } | undefined)?.edits
+              ?.values?.text;
+            const next = (x: { id: string }) =>
+              x.id !== decided[1]
+                ? x
+                : {
+                    ...x,
+                    reply: {
+                      ...(item?.error === "tool-reply-unsure" ? { unsure: true } : {}),
+                      ...(said ? { text: said } : {}),
+                    },
+                  };
+            // While it is being left it does not wait: it comes back when it could not be.
+            const all = inbox.map(next);
+            if (opts.acceptMs) {
+              inbox = all.filter((x) => x.id !== decided[1]);
+              setTimeout(() => {
+                inbox = all;
+              }, opts.acceptMs - 100);
+            } else inbox = all;
+          }
           runProposalDecided(
             decided[1] as string,
             decided[2] as "accept" | "reject",

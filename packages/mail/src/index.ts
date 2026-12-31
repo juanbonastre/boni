@@ -1,12 +1,11 @@
 export { type AuthResult, type AuthResults, authenticated, parseAuthResults } from "./auth.ts";
+export { ImapError, type ImapOptions, quote } from "./connection.ts";
+export { ImapDrafts } from "./drafts.ts";
 export { decodeEntities, htmlToText } from "./html.ts";
 export {
   gmailThreadUrl,
-  ImapError,
-  type ImapOptions,
   ImapReader,
   imapDate,
-  quote,
 } from "./imap.ts";
 export {
   type Address,
@@ -16,3 +15,4 @@ export {
   parseAddresses,
   parseMessage,
 } from "./mime.ts";
+export { plainAddress, type ReplyMail, replyMail, replySubject } from "./reply.ts";

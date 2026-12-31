@@ -35,6 +35,11 @@ El servidor lee el buzón por IMAP sin tocarlo: no marca como leído, no mueve, 
 minutos, cada correo nuevo es un registro de «Correos». Todos sus valores son `external`: es texto de otra persona, y
 cualquier cosa que nazca de él se propone, nunca se escribe sola (P4, P7).
 
+Lo único que Boni añade al buzón es un borrador, cuando el dueño lo deja con su toque: la respuesta a un correo
+(`docs/internet.md` §5, D-146). Lo hace otra entrada, con su propia lista de órdenes; la que lee sigue sin tocar nada, y
+ninguna sabe enviar. Para eso cada correo guarda, en campos ocultos, a qué dirección pide que se le conteste (`Reply-To`),
+si llegó por una lista y a qué direcciones fue; de los de antes de la tarea 393 no se sabe, y la tarjeta lo dice.
+
 ### 1.2 La lectura en segundo plano (cada correo nuevo)
 
 (Con la F16 esto se rehace como una automatización: §8.)

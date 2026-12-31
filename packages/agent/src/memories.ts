@@ -37,14 +37,19 @@ export interface Memory {
  * record the owner has closed to them since, also once that record is deleted (`closedNow`).
  */
 export function closedToModels(p: Pick<ProposalRow, "args">, store?: UserStore): boolean {
-  const { values, origins } = p.args as { values?: Record<string, unknown>; origins?: From[] };
+  const { values, origins, read } = p.args as {
+    values?: Record<string, unknown>;
+    origins?: From[];
+    /** Of the answer to a mail: the mails it was written from. */
+    read?: string[];
+  };
   const closed = (v: unknown) => {
     const l = (v as Val | null)?.t ? (deepLabel(v as Val) as Label | undefined) : undefined;
     return !!l && !modelMaySee(l);
   };
   if (Object.values(values ?? {}).some(closed)) return true;
-  if (!store || !origins?.length) return false;
-  return closedNow(store).any(origins.map((o) => o.e));
+  const from = [...(origins ?? []).map((o) => o.e), ...(read ?? [])];
+  return !!store && from.length > 0 && closedNow(store).any(from);
 }
 
 /** The question whose «Sí» made this memory, or null: it was the owner's own words, or it is older than the question. */

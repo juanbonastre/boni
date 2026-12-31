@@ -22,6 +22,8 @@ import {
   NOT_LET,
   ProviderError,
   plain,
+  REPLY_LIMITS,
+  REPLY_TOOL,
   ROLES,
   type Role,
   SEARCH_LIMITS,
@@ -142,6 +144,7 @@ import {
 } from "./invitationEvents.ts";
 import { learningOn, setLearning } from "./learning.ts";
 import type { Mails } from "./mail.ts";
+import { leavingNow, reopenCutReplies, replyNow } from "./mailReplies.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { type AccountModels, type PlannerChoice, serveModels } from "./models.ts";
 import type { Dated } from "./observations/timeline.ts";
@@ -196,6 +199,8 @@ import { countSearch, searchesLeft, searchOn, searchView, setSearchOn } from "./
  *   POST /api/agent/confirm  { run, confirmation, live?, query? } (query: a search's phrase as he left it on its card)
  *   POST /api/agent/decline  { run, confirmation }
  *   GET  /api/agent/proposals                -> { proposals } pending, with the view painted by the code
+ *   POST /api/agent/replies  { mail, say }   -> { run, status, error, proposals } the answer to a mail prepared from what
+ *                                               he says (D-146; a personal device only): its card waits with the proposals
  *   GET  /api/agent/requests                 -> { requests } questions and notices of his automations waiting for the owner
  *                                               (the panel of requests; expired ones end first)
  *   POST /api/agent/requests/:id/answer      { choice | text } -> TurnResult (the run goes on, as background work)
@@ -566,6 +571,7 @@ export class AgentHost {
       const opening = (this.o.now ?? Date.now)();
       for (const [what, step] of [
         ["waits of before", endFlowWaits],
+        ["answers to mails", reopenCutReplies],
         ["conversion", convertFlows],
         ["converted lists", repairConvertedLists],
         ["converted buttons", openToButtons],
@@ -640,6 +646,7 @@ export class AgentHost {
           left: () => searchesLeft(this.store(account), this.now(), this.tz),
           asked: () => countSearch(this.store(account), this.now(), this.tz),
         },
+        replies: () => this.mails?.replies(account) ?? null,
         overBudget: (asking) => this.overBudget?.(account, asking) ?? false,
         unwanted: (run) => this.unwanted(run),
         // A reader of mail in the conversation reads with the owner's guide, as the background reading does.
@@ -695,6 +702,8 @@ export class AgentHost {
         idle: () => [
           ...(this.health.past.any(account) ? [] : [FAILURES]),
           ...(searchOn(this.store(account)) && this.searcher(account) ? [] : [SEARCH_TOOL.name]),
+          // Nor answering a mail with no mailbox to leave it in (D-146).
+          ...(this.mails?.replies(account) ? [] : [REPLY_TOOL.name]),
         ],
         // A turn's automations.create or automations.edit (AU-140): the document the server makes, checks, tries
         // dry and keeps with every «Sí» lowered, or why not; never the model's words as they came (assistant.ts).
@@ -1856,8 +1865,8 @@ async function answerAgent(
       const mailAccount = host.mailAccountOf?.(who.account) ?? null;
       const acceptedOf = acceptedReader(store);
       return send(res, 200, {
-        proposals: store.journal
-          .proposals("pending")
+        proposals: [...store.journal.proposals("pending"), ...leavingNow(store)]
+          .sort((a, b) => a.created - b.created)
           .filter((p) => (!off || isRunProposal(store, p)) && stillThere(store, p))
           .map((p) => {
             let card: InboxCard | null = null;
@@ -1885,6 +1894,8 @@ async function answerAgent(
               ...(p.tool === "memory.save"
                 ? { memory: { part: "fact", closed: closedToModels(p, store) } }
                 : {}),
+              // The answer to a mail (D-146): what its card says besides, as it is now.
+              ...(p.tool === REPLY_TOOL.name ? { reply: replyNow(store, p) } : {}),
               // An automation a model proposed (AU-140): its name, its steps in words and «Lo que podrá hacer».
               ...(isAutomationProposal(p) ? { automation: automationProposalView(store, p) } : {}),
             };
@@ -1990,6 +2001,16 @@ async function answerAgent(
         return send(res, 200, { dismissed });
       }
       return send(res, 200, { dismissed: false });
+    }
+    // «Preparar respuesta» on a mail (D-146): what he wrote there goes to who writes it; it leaves a card, and nothing else.
+    case "POST /api/agent/replies": {
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const b = await bodyOf(req);
+      const mail = str(b.mail, 80);
+      const say = str(b.say, REPLY_LIMITS.say)?.trim();
+      if (!mail || !say) return bad();
+      const r = await agent.prepareReply(mail, say, { trust: who.trust, device: who.device });
+      return send(res, 200, after(r));
     }
     case "POST /api/agent/proposals/:id/accept": {
       if (
@@ -2353,6 +2374,8 @@ export async function acceptCorrected(
   const p = store.journal.proposal(id);
   // An automation's proposal is opened by his hand alone, by its route (AU-140): never by a tool (inbox.accept).
   if (isAutomationProposal(p)) return { error: "automation-by-hand" };
+  // The answer to a mail is left from its own card, with the whole text there (D-146): never by a tool either.
+  if (p?.tool === REPLY_TOOL.name && seen === undefined) return { error: "proposal-by-hand" };
   // A card is checked again before acting (docs/conversacion.md): one whose word changed since the owner saw it («Ya
   // pasó», «Ya está en el calendario», «Ya hecho») is not accepted without his seeing it.
   if (p?.status === "pending") {

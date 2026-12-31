@@ -5,6 +5,7 @@ import {
   fieldName,
   leaf,
   plain,
+  REPLY_TOOL,
   type ReadStore,
   SEARCH_TOOL,
   type ToolDef,
@@ -100,6 +101,8 @@ export function serverRegistry(): ToolRegistry {
   for (const t of all.all()) out.register(withKept(t));
   // Asking the internet from the chat (D-121): in the owner's own turn only, whoever plans it.
   out.register(SEARCH_TOOL);
+  // Answering a mail, to his drafts (D-146): prepared in his turn or by his hand, left by his touch on its card.
+  out.register(REPLY_TOOL);
   return out;
 }
 
@@ -605,6 +608,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
 export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/agent/turn":
     "the conversation: how the planner is asked (a corrected message takes its turn back, as its «Deshacer»)",
+  "POST /api/agent/replies":
+    "how his hand asks for the answer to a mail (D-146): the policy decides `mail.reply` inside (P32), and it only leaves its card",
   "POST /api/agent/answer": "the conversation: the owner answers a question of a turn",
   "POST /api/agent/confirm": "the conversation: the owner's touch on a card",
   "POST /api/agent/decline": "the conversation: the owner's touch on a card",
@@ -675,6 +680,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
     why: "The owner's touch on a turn of his own conversation (P21): an assistant's turns are its own chat's",
   },
   "server.failures": "server_failures",
+  "mail.reply": {
+    why: "only the owner's own turn or hand prepares an answer, with his words, and only his touch leaves it (D-146, P24)",
+  },
   "web.search": {
     why: "only the owner's own turn asks the internet, with his key and his day's limit (D-121); an assistant has its own search",
   },

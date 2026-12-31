@@ -34,6 +34,7 @@ import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts
 import { type BodyPart, bodySender } from "./bodyPart.ts";
 import { formatLanguage } from "./format.ts";
 import { type DropRow, type NewRow, sentBefore, versionNames } from "./made.ts";
+import { type MailReply, parseMailReply } from "./mailReply.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./mapLayout.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
 import { parseRecorded, parseSeries } from "./observations.ts";
@@ -365,6 +366,8 @@ export interface Proposal {
    * from something he keeps from the models, so it is kept and none of them has it. Missing from an older server.
    */
   memory?: { closed: boolean };
+  /** The answer to a mail that waits to be left in his drafts (D-146). */
+  reply?: MailReply;
   /** A deletion made without network of something that changed afterwards: which device made it (docs/datos.md §11.6). */
   drop?: { who: string };
   /** A value that did not stay, a person and an automation or an assistant having written the same field at once (DT-16). */
@@ -394,6 +397,12 @@ const clashCard = (view: unknown): Pick<Proposal, "clash" | "drop"> => {
   const clash = parseClash(view);
   const who = isObj(view) && isObj(view.drop) ? str(view.drop.who, 200) : null;
   return { ...(clash ? { clash } : {}), ...(who ? { drop: { who } } : {}) };
+};
+
+/** The answer to a mail (D-146), as its card shows it. */
+const replyCard = (p: Record<string, unknown>): Pick<Proposal, "reply"> => {
+  const reply = p.tool === "mail.reply" ? parseMailReply(p.view, p.reply) : null;
+  return reply ? { reply } : {};
 };
 
 /** The tool of a run's proposal (apps/server/src/automations/proposal.ts `ACCEPT_RUN`). */
@@ -4619,6 +4628,7 @@ export class AgentApi {
             : {}),
           ...runCard(p.tool, p.view, p.accepted),
           ...clashCard(p.view),
+          ...replyCard(p),
           ...(p.tool === "memory.save" && isObj(p.memory)
             ? { memory: { closed: p.memory.closed === true } }
             : {}),
@@ -6136,6 +6146,9 @@ export class AgentApi {
   ) => this.call(method, path, body, "api/agent/banks", quiet);
   forgetMail = async () => void (await this.call("POST", "/forget", {}, "api/mail"));
   /** Where a mail of the collection opens in its webmail (task 68): Gmail's own address of it, or null. */
+  /** «Preparar respuesta» on a mail (D-146): from what he says there, a card that waits; nothing is left nor sent. */
+  prepareReply = async (mail: string, say: string) =>
+    parseTurn(await this.call("POST", "replies", { mail, say }));
   mailWebmail = async (id: string): Promise<string | null> => {
     const b = await this.call("GET", `/webmail/${encodeURIComponent(id)}`, undefined, "api/mail");
     const url = isObj(b) && typeof b.url === "string" ? b.url : null;

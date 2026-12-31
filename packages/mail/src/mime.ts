@@ -27,6 +27,14 @@ export interface Message {
   from: Address[];
   to: Address[];
   cc: Address[];
+  /** Whom it asks to answer (Reply-To); none when it says nothing, null when what it says cannot be read whole. */
+  replyTo: Address[] | null;
+  /**
+   * It came through a mailing list, or says it is one of many (List-Id, Precedence): the address that writes to all of it
+   * (List-Post) and its identifier (List-Id, which is that address with a dot for its @), the ones it says, with a space
+   * between, or "" when it says neither. Null: no list.
+   */
+  list: string | null;
   /** ISO 8601, or null when the header is missing or unreadable. */
   date: string | null;
   subject: string;
@@ -122,6 +130,8 @@ interface Part {
   headers: Map<string, string>;
   /** Every Authentication-Results header, in order (there may be several, unlike the others kept once). */
   auth: string[];
+  /** The headers it has more than once: only the first is read. */
+  twice: Set<string>;
   body: string; // bytes as a binary string (one char per byte)
 }
 
@@ -131,15 +141,17 @@ function splitHead(raw: string): Part {
   const body = m ? raw.slice(m.index + m[0].length) : "";
   const headers = new Map<string, string>();
   const auth: string[] = [];
+  const twice = new Set<string>();
   for (const line of head.replace(/\r?\n[ \t]+/g, " ").split(/\r?\n/)) {
     const i = line.indexOf(":");
     if (i <= 0) continue;
     const k = line.slice(0, i).trim().toLowerCase();
     const value = line.slice(i + 1).trim();
     if (k === "authentication-results") auth.push(value.slice(0, AUTH_MAX));
-    if (!headers.has(k)) headers.set(k, utf8IfValid(value));
+    if (headers.has(k)) twice.add(k);
+    else headers.set(k, utf8IfValid(value));
   }
-  return { headers, auth, body };
+  return { headers, auth, twice, body };
 }
 
 /** Splits at each `mark` with an even number of quotes after it (outside a quoted string, when all are closed). */
@@ -195,8 +207,46 @@ function decodeBody(part: Part): Uint8Array {
 /** "Ana <ana@example.com>, \"Ruiz, Luis\" <luis@example.com>" -> addresses. */
 export function parseAddresses(v: string | undefined): Address[] {
   if (!v) return [];
+  // An encoded word is one piece, whatever is written in it: read once it is apart, so an encoded name with a comma or a
+  // «<» is still one name, never another address.
+  const words: string[] = [];
+  const said = v
+    .replace(/[\ue000\ue001]/g, " ")
+    .replace(/=\?[^?]+\?[BbQq]\?[^?]*\?=/g, (word) => `\ue000${words.push(word) - 1}\ue001`);
+  const out = addressesIn(said, (name) =>
+    decodeWords(name.replace(/\ue000(\d+)\ue001/g, (_m, i: string) => words[Number(i)] ?? "")),
+  );
+  if (out.length || !words.length) return out;
+  // One encoded whole, address and all, as some senders write it: read only when it is one and no more.
+  const whole = addressesIn(decodeWords(v), (name) => name);
+  return whole.length === 1 ? whole : [];
+}
+
+/** Its Reply-To: null when some of what it says is no address this reads. */
+function replyToOf(v: string | undefined): Address[] | null {
+  if (!v?.trim()) return [];
+  const out = parseAddresses(v);
+  // A comment or a group («Cobros: a@example.com;») may say another one.
+  const pieces = splitOutside(v.replace(/=\?[^?]+\?[BbQq]\?[^?]*\?=/g, "x"), ",");
+  return out.length && out.length === pieces.filter((x) => x.trim()).length ? out : null;
+}
+
+/** The list it came through, as `Message.list` says. */
+function listOf(h: (k: string) => string | undefined): string | null {
+  const post = /<mailto:([^\s<>?]{1,300}@[^\s<>?]{1,300})[^<>]{0,300}>/i.exec(
+    (h("list-post") ?? "").slice(0, 2000),
+  )?.[1];
+  const said = (h("list-id") ?? "").slice(0, 2000).replace(/\([^()]*\)/g, " ");
+  // Between «<» and «>», after its name; or alone, as some write it.
+  const id = [...said.matchAll(/<([^\s<>]{1,300})>/g)].at(-1)?.[1] ?? said.trim();
+  const known = [post, /^[^\s<>]{1,300}$/.test(id) ? id : ""].filter(Boolean).join(" ");
+  if (known || h("list-id") || h("list-post")) return known.toLowerCase();
+  return /^\s*(?:bulk|list|junk)\b/i.test(h("precedence") ?? "") ? "" : null;
+}
+
+function addressesIn(v: string, read: (name: string) => string): Address[] {
   const out: Address[] = [];
-  for (const one of splitOutside(decodeWords(v), ",")) {
+  for (const one of splitOutside(v, ",")) {
     const s = one.trim();
     if (!s) continue;
     // "Name <address>": the last «<», with nothing but the address up to the «>» that ends it.
@@ -207,9 +257,12 @@ export function parseAddresses(v: string | undefined): Address[] {
       !inside.includes(">") &&
       !/[\r\n\u2028\u2029]/.test(s.slice(0, last).trimEnd());
     const address = (named ? inside : s).trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+$/.test(address)) continue;
+    if (!/^[^\s@]+@[^\s@]+$/.test(address) || /[\ue000\ue001]/.test(address)) continue;
     out.push({
-      name: (named ? s.slice(0, last).trimEnd() : "").replace(/^"|"$/g, "").trim(),
+      name: read(named ? s.slice(0, last).trimEnd() : "")
+        .replace(/^"|"$/g, "")
+        .replace(/[\r\n\u2028\u2029]+/g, " ")
+        .trim(),
       address,
     });
   }
@@ -367,6 +420,8 @@ export function parseMessage(raw: Uint8Array, partial = false, o: { keep?: numbe
     from: parseAddresses(h("from")),
     to: parseAddresses(h("to")),
     cc: parseAddresses(h("cc")),
+    replyTo: top.twice.has("reply-to") ? null : replyToOf(h("reply-to")),
+    list: listOf(h),
     date: Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : null,
     // Some senders put HTML entities in the subject ("&#8220;Tu investigación&#8221;"): read as the characters.
     subject: decodeEntities(decodeWords(h("subject") ?? "")).slice(0, 500),

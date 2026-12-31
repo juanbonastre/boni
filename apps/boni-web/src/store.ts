@@ -332,6 +332,7 @@ import { filterBack, movedTo, withoutField } from "./core/viewColumns.ts";
 import { type ViewOf, viewFile, viewOf } from "./core/viewWidget.ts";
 import { withSaid } from "./core/voice.ts";
 import { type Waiting, type Waits, waitingIn } from "./core/waits.ts";
+import { webmailOf } from "./core/webmail.ts";
 import { withItsEnd } from "./core/when.ts";
 import {
   type AppsState,
@@ -3829,6 +3830,8 @@ export const modelSilent = (code: string): boolean =>
   );
 
 /** Why a run stopped, in words: a fixed code from the server, never its data. */
+const REPLY_ERROR =
+  /^tool-reply-(not-a-mail|closed|no-sender|no-reply|gone|changed|left-day|other-box|other-text|unsure|auth|no-drafts|refused|mailbox|off|say|turn|day|text|gap)$/;
 export function agentErrorText(t: T, code: string): string {
   if (code === "agent-off") return t("agent.error.off");
   if (code === "page-changed") return t("button.start.page-changed");
@@ -3897,6 +3900,9 @@ export function agentErrorText(t: T, code: string): string {
   if (search) return t(`agent.error.search.${search}`);
   const notSearched = /^P33-(external-search|kept-from-models)$/.exec(code)?.[1];
   if (notSearched) return t(`agent.error.search.${notSearched}`);
+  // The answer to a mail that could not be prepared or left in his drafts (D-146).
+  const reply = REPLY_ERROR.exec(code)?.[1];
+  if (reply) return t(`agent.error.reply.${reply}`);
   // The mail's collections or guide asked for in the chat, once «Leer correo» holds them in its panels (task 287).
   if (code === "tool-mail-automation") return t("agent.error.mailAutomation");
   if (code === "automation-failed") return t("agent.error.automation.failed");
@@ -5643,15 +5649,27 @@ export async function loadInbox() {
     const fresh = inboxSeen !== null && ids.some((id) => !inboxSeen?.has(id));
     inboxSeen = new Set([...(inboxSeen ?? []), ...ids]);
     // A card whose decision failed stays, saying why, until the owner takes it out (the server no longer lists it).
-    const errors = get().decideErrors;
-    const kept = get().inbox.filter((p) => errors[p.id] && !inbox.some((x) => x.id === p.id));
-    const keptAsked = get().requests.filter(
-      (r) => errors[r.id] && !requests.some((x) => x.id === r.id),
+    // One taken for decided that the server has waiting again (it could not be left from another device) is not.
+    const errors = Object.fromEntries(
+      Object.entries(get().decideErrors).filter(
+        ([id, e]) => e.code !== "no-such-proposal" || !inbox.some((p) => p.id === id),
+      ),
     );
-    keepCorrections([...kept, ...inbox].map((p) => p.id));
+    // One being decided right now stays too, where it was and with what he corrected: it may come back to wait.
+    const under = get().deciding;
+    const stay = <T extends { id: string }>(had: T[], now: T[]): T[] => {
+      const gone = had.filter((p) => !now.some((x) => x.id === p.id));
+      const out = [...gone.filter((p) => errors[p.id]), ...now];
+      for (const p of gone)
+        if (under[p.id] && !errors[p.id]) out.splice(Math.min(had.indexOf(p), out.length), 0, p);
+      return out;
+    };
+    const cards = stay(get().inbox, inbox);
+    keepCorrections(cards.map((p) => p.id));
     set({
-      inbox: [...kept, ...inbox],
-      requests: [...keptAsked, ...requests],
+      inbox: cards,
+      decideErrors: errors,
+      requests: stay(get().requests, requests),
       cellNotices,
       instructionNotices,
       ...(fresh && !ownWindow ? { inboxOpen: true } : {}),
@@ -5663,6 +5681,28 @@ export async function loadInbox() {
   }
 }
 let inboxSeen: Set<string> | null = null;
+/** Read once, where nothing has yet (a mail in a window of its own). */
+export const firstInbox = () => {
+  if (!inboxSeen) void loadInbox();
+};
+/**
+ * «Preparar respuesta» on a mail (D-146): from what he says, a card that waits on the mail and in the Bandeja, which
+ * does not come out for it: he has it in front. Why it could not be, in words, or null.
+ */
+export async function prepareReply(mail: string, say: string): Promise<string | null> {
+  const t = get().t;
+  try {
+    const r = await agent.prepareReply(mail, say);
+    if (r.error) return agentErrorText(t, r.error);
+    for (const id of r.proposals) inboxSeen?.add(id);
+    await loadInbox();
+    return get().inbox.some((p) => r.proposals.includes(p.id)) ? null : t("mail.reply.inInbox");
+  } catch (e) {
+    if (e instanceof ApiError && SHARED_REFUSALS.has(e.code))
+      return t("mail.error.personal-device-only");
+    return errorText(t, e);
+  }
+}
 /** A pause lifted or a suggestion answered (AU-209, AU-210): its card goes. */
 export const dropLearning = (c: { automation: string } & CellName) =>
   set({
@@ -5815,7 +5855,18 @@ export function acceptProposal(
           view: { kind: "chat" },
         }));
       } else if (r.error) decideFailed(id, r.error);
-      else if (asked) {
+      else if (card?.reply) {
+        // It is in his mailbox: nothing here takes it back, so there is no «Deshacer» (IN-26), only the way to it.
+        const { mail } = card.reply;
+        dropProposal(id);
+        const host = await mailboxHost();
+        toast(
+          t("mail.reply.left"),
+          host && webmailOf(host) === "gmail"
+            ? { label: t("mail.inWebmail", { name: "Gmail" }), run: () => void openWebmail(mail) }
+            : undefined,
+        );
+      } else if (asked) {
         // What a run asked (AU-193) has no «Deshacer» of its own: it is undone with its run, which the toast opens.
         dropProposal(id);
         toast(
@@ -5979,12 +6030,20 @@ export async function openWebmail(id: string) {
 export function rejectProposal(id: string) {
   return decide(id, "reject", async () => {
     try {
-      const memory = get().inbox.find((p) => p.id === id)?.tool === "memory.save";
+      const asked = get().inbox.find((p) => p.id === id);
+      const memory = asked?.tool === "memory.save";
       await agent.reject(id);
       const his = memoryWords(id);
       dropProposal(id);
-      decidedToast(get().t(memory ? "inbox.memory.refused" : "inbox.rejected"), () =>
-        restoreProposal(id, undefined, his),
+      decidedToast(
+        get().t(
+          memory
+            ? "inbox.memory.refused"
+            : asked?.reply
+              ? "mail.reply.discarded"
+              : "inbox.rejected",
+        ),
+        () => restoreProposal(id, undefined, his),
       );
     } catch (e) {
       // Accepted meanwhile on another device: what it made stays, and it says so.
@@ -6001,9 +6060,11 @@ export function decidedToast(text: string, undo: () => unknown): () => void {
   return forget;
 }
 
-/** What he wrote in a «¿Lo recuerdo?» as it is decided: «Deshacer» brings it back with the question (task 157). */
-const memoryWords = (id: string): Correction | null =>
-  get().inbox.find((p) => p.id === id)?.tool === "memory.save" ? correctionNow(id) : null;
+/** What he wrote in a «¿Lo recuerdo?», or in the answer to a mail, as it is decided: «Deshacer» brings it back with the question (task 157). */
+const memoryWords = (id: string): Correction | null => {
+  const p = get().inbox.find((x) => x.id === id);
+  return p?.tool === "memory.save" || p?.reply ? correctionNow(id) : null;
+};
 
 /** A decision taken back: the proposal waits again (its acceptance undone), the inbox reloads and it is said. */
 async function restoreProposal(id: string, run?: string, his: Correction | null = null) {
@@ -6150,8 +6211,13 @@ export async function changeExtension(id: string, enabled: boolean): Promise<boo
 /** The mailbox's host, asked once per session (a mail's webmail link needs it, task 55); null without a mailbox. */
 let mailboxView: Promise<MailView | null | undefined> | null = null;
 export function mailboxHost(): Promise<string | null> {
-  mailboxView ??= loadMail();
-  return mailboxView.then((m) => m?.host ?? null);
+  const asked = mailboxView ?? loadMail();
+  mailboxView = asked;
+  return asked.then((m) => {
+    // What could not be read is no answer: it is asked again the next time.
+    if (m === undefined && mailboxView === asked) mailboxView = null;
+    return m?.host ?? null;
+  });
 }
 
 /** The account's mailbox: null when none is connected, undefined when it cannot be read (offline, shared device). */

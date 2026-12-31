@@ -13,6 +13,8 @@ export interface Mailbox {
   cert: string;
   /** A new mail in the box, from an invented person. */
   arrive(subject: string, body: string): void;
+  /** What was left in its drafts (D-146), each as it came. */
+  drafts: string[];
   close(): void;
 }
 
@@ -30,6 +32,8 @@ function answer(mails: readonly string[], tag: string, command: string): string 
     const found = uids.filter((u) => u >= Number(from[1]));
     return `* SEARCH ${(found.length ? found : uids.slice(-1)).join(" ")}\r\n${ok}`;
   }
+  if (command.startsWith("LIST"))
+    return `* LIST (\\HasNoChildren) "/" INBOX\r\n* LIST (\\Drafts) "/" Borradores\r\n${ok}`;
   if (command.startsWith("UID SEARCH SINCE")) return `* SEARCH ${uids.join(" ")}\r\n${ok}`;
   if (command.startsWith("UID SEARCH")) return `* SEARCH\r\n${ok}`;
   const uid = Number(/^UID FETCH (\d+)/.exec(command)?.[1] ?? 0);
@@ -52,6 +56,7 @@ export async function startMailbox(dir: string): Promise<Mailbox> {
     { stdio: "ignore" },
   );
   const mails: string[] = [];
+  const drafts: string[] = [];
   const open = new Set<TLSSocket>();
   const server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (s) => {
     open.add(s);
@@ -59,11 +64,26 @@ export async function startMailbox(dir: string): Promise<Mailbox> {
     s.on("close", () => open.delete(s));
     s.write("* OK listo\r\n");
     let read = "";
+    /** The draft that is coming: its tag, and how many bytes. */
+    let coming: { tag: string; size: number } | null = null;
     s.on("data", (d) => {
       read += d.toString("latin1");
+      if (coming && read.length >= coming.size + 2) {
+        drafts.push(Buffer.from(read.slice(0, coming.size), "latin1").toString("utf8"));
+        read = read.slice(coming.size + 2);
+        s.write(`${coming.tag} OK\r\n`);
+        coming = null;
+      }
+      if (coming) return;
       for (let i = read.indexOf("\r\n"); i >= 0; i = read.indexOf("\r\n")) {
         const [tag = "", ...rest] = read.slice(0, i).split(" ");
         read = read.slice(i + 2);
+        const size = /^APPEND .*\{(\d+)\}$/.exec(rest.join(" "))?.[1];
+        if (size) {
+          coming = { tag, size: Number(size) };
+          s.write("+ listo\r\n");
+          return;
+        }
         s.write(answer(mails, tag, rest.join(" ")));
       }
     });
@@ -72,6 +92,7 @@ export async function startMailbox(dir: string): Promise<Mailbox> {
   return {
     port: (server.address() as AddressInfo).port,
     cert,
+    drafts,
     arrive(subject, body) {
       mails.push(
         [

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { domainToASCII } from "node:url";
 import type { NewColumn } from "@boni/entities";
+import type { ReplyCard } from "./reply.ts";
 import type { ProposalWord, ReadStore, RunAsks, ToolDef } from "./tools.ts";
 import { deepLabel, type From, type Json, leaf, originsOf, plain, type Val } from "./values.ts";
 
@@ -39,6 +40,8 @@ export interface ConfirmView {
   tool: string;
   title: string;
   rows: ConfirmRow[];
+  /** The answer to a mail, as its card shows it (`mail.reply`): what he says yes to. */
+  reply?: ReplyCard;
 }
 
 /** Code points that do not show, or that turn the text around (written as numbers on purpose). */

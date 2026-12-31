@@ -8,6 +8,7 @@ import {
   list,
   plain,
   type ReadingGuide,
+  type Replies,
   readMessagePrompt,
   rec,
   resolveModules,
@@ -127,6 +128,7 @@ import {
   TRIED_FOR,
 } from "./learning.ts";
 import { readMail } from "./mailReading.ts";
+import { repliesOf } from "./mailReplies.ts";
 import {
   type Decision,
   decisions,
@@ -595,6 +597,12 @@ const THREAD_FIELDS: FieldDef[] = (
     ["en_respuesta_a", "En respuesta a", "text"],
     // Gmail's own thread id (task 68), so «Gmail» opens the mail and not a search.
     ["gmail_hilo", "Hilo de Gmail", "text"],
+    // For the answer to it (docs/internet.md IN-21, IN-22): whom it asks to answer (its Reply-To, else its sender; absent,
+    // it came before this was kept or could not be read), the list it came through («-»: one that does not say its
+    // address), and every address it went to, without the names, where anybody writes what they like.
+    ["responder_a", "Responder a", "text"],
+    ["lista", "De una lista", "text"],
+    ["destinatarios", "Destinatarios", "text"],
   ] as const
 ).map(([key, name, type]) => ({ id: `f_${key}`, key, name, type, hidden: true, label: CODE }));
 
@@ -701,6 +709,8 @@ export interface MailsOptions {
 
 /** The most mails that wait for «Leer correo» at once. */
 const QUEUE = 500;
+/** The subject of a mail that had none. */
+const UNTITLED = "(sin asunto)";
 /** How long a Gmail thread not found is not looked for again (`Mails.webmail`). */
 const MISS_TTL = 10 * 60_000;
 
@@ -1889,7 +1899,7 @@ export class Mails {
     );
     const w = (v: unknown) => ({ value: v, label: l });
     const values: Record<string, { value: unknown; label: typeof l }> = {
-      f_asunto: w(m.subject || "(sin asunto)"),
+      f_asunto: w(m.subject || UNTITLED),
       f_id_mensaje: w(m.messageId),
     };
     if (from && /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(from.address))
@@ -1902,6 +1912,19 @@ export class Mails {
       );
     if (original?.gmailThread && def.fields.some((f) => f.id === "f_gmail_hilo"))
       values.f_gmail_hilo = w(original.gmailThread);
+    if (from && m.replyTo && def.fields.some((f) => f.id === "f_responder_a"))
+      values.f_responder_a = w(
+        (m.replyTo.length ? m.replyTo : [from])
+          .map((a) => a.address)
+          .join(", ")
+          .slice(0, 1000),
+      );
+    if (m.list !== null && def.fields.some((f) => f.id === "f_lista"))
+      values.f_lista = w(m.list || "-");
+    if (def.fields.some((f) => f.id === "f_destinatarios")) {
+      const all = [...new Set([...m.to, ...m.cc].map((a) => a.address))].slice(0, 200).join(" ");
+      if (all) values.f_destinatarios = w(all);
+    }
     if (from?.name) values.f_de_nombre = w(from.name.slice(0, 200));
     if (m.authentication?.length && def.fields.some((f) => f.id === "f_autenticacion"))
       values.f_autenticacion = w(JSON.stringify(m.authentication));
@@ -2414,6 +2437,28 @@ export class Mails {
       examples: c.guide.examples.map((e) => ({ mail: e.mail, want: JSON.stringify(e.want) })),
       modules: moduleIds(c.m).filter((m) => (BONI_MODULES as readonly string[]).includes(m)),
       days: FOLD_DAYS,
+    });
+  }
+
+  /** What answers his mails (mailReplies.ts), or null without a mailbox. */
+  replies(account: number): Replies | null {
+    const s = this.settings(account);
+    const { type } = this.state(account);
+    if (!s || !type || !this.o.host.hasData) return null;
+    return repliesOf({
+      store: this.o.host.store(account),
+      box: {
+        type,
+        host: s.host,
+        port: s.port,
+        user: s.user,
+        password: s.password,
+        trustedAuthserv: s.trustedAuthserv?.trim() || null,
+        untitled: UNTITLED,
+      },
+      now: () => this.now(),
+      zone: this.tz,
+      ...(this.o.connect ? { connect: this.o.connect } : {}),
     });
   }
 

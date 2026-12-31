@@ -2280,7 +2280,7 @@ AU-222). Who answers it or puts it away is what the server
   which a mail app opens whole: task 26) and the text as it came, paragraphs
   kept, never as markup; after it the mail's own images (its files as `data:` addresses, never anything from the
   net) and a reply's quoted part folded behind a «···» pill (`--muted`, `--line` border) that opens it in place, as
-  Gmail and Apple Mail do (task 48); nothing
+  Gmail and Apple Mail do (task 48); its one action is «Preparar respuesta» (D-146, below); nothing
   on it edits, and nothing says so (no explanations in the app, §5); the mail's collection is read only in every
   table and page (its cells plain text). Its ⤢ button opens the **proposal's page** (decided 2026-10-23), read only, like a row's page:
   the "Propuesta" tag and what it does, the title large, then sections (small upper-case labels): Propiedades (every
@@ -2693,6 +2693,22 @@ AU-222). Who answers it or puts it away is what the server
   control with the part of «Memoria» it goes to, «Sobre ti» or «Hechos», on «Hechos» unless he picks the other (task 241); «Deshacer» brings back
   what he picked. What comes from a collection he closed to the models says under it that it will be kept and not used.
   A server from before the parts shows neither.
+- **The answer to a mail** (task 393, `ReplyCard.tsx`; docs/internet.md §5, D-146). On a mail, beside «En Gmail», the
+  button «Preparar respuesta», only with a mailbox connected; it opens a box in its place, «¿Qué quieres decirle?», with
+  «Preparar» (`Ctrl+Enter` too) and «Cancelar» (`Esc`, which closes the box and never the mail; his words are there when
+  he opens it again, also after going elsewhere in the app). What comes of it is one card, the same on the mail, in the Bandeja and under the turn where he
+  asked for it; asked on the mail, the Bandeja counts it and does not come out. The card: «Respuesta a un correo» with the
+  reply arrow on its small line; «Para», the name in bold and the whole address, on a line of its own where both do not
+  fit, never cut; «Asunto»; the text in a box, always open to be corrected, that grows with it. What is odd goes in 12 px
+  lines, in `--bad` what he should look at (nobody proved who sent it, the mail was changed here since it came, the mail asked for another address, addresses in the
+  text that nobody gave, a gap, a list that is itself the sender, that it may be in the drafts already) and muted what he should only know (a list, a mail from before the other address was kept,
+  a later mail of the conversation, what the mail asks for that he did not say): what is about whom it goes to over the text, what is about the text under it.
+  «Dejar en Borradores» (primary), «Copiar», «Descartar», under the text also on the phone. With a gap («[falta: la
+  hora]») the first one leaves nothing and selects the gap. What could not be left says why under the buttons, the text
+  stays, the one he had corrected on any device, and the first button is «Otra vez». While it is being left the card stays where
+  it was, on every device: busy, with nothing to press, until it is known. Left, the card goes and the toast says «Está en tus Borradores. Envíala desde
+  tu correo.» with «En Gmail» where there is one, and no «Deshacer»: it is deleted in the mail. Discarded, «Deshacer»
+  brings it back with what he wrote.
 - **«Memoria»** (task 241, `MemoryView.tsx`; docs/preferencias.md §8): what Boni remembers, a page as «Hoy» is, opened
   from the pills over the conversation (on the phone, from the foot of its list) and from «Buscar»; no row of the
   sidebar. Under its title, one muted line says what it is for and how to have something remembered. Then its groups,

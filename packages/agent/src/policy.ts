@@ -263,6 +263,25 @@ function bySearch(call: Call, tool: ToolDef, origin: Origin): Decision {
     ? allow("P33")
     : confirm("P33");
 }
+/**
+ * The answer to a mail (P32, docs/internet.md IN-21, D-146): it goes to that mail's sender, whom the code takes and no
+ * argument says, so what is judged is who asks and with whose words. The owner's turn or his hand on a personal device
+ * only prepare it, on a card; leaving it in his drafts is his yes to that card, there too. Nothing else does either: an
+ * automation, an assistant, a page's chat, another device.
+ */
+function byDraft(call: Call, origin: Origin): Decision {
+  if (origin.trust !== "personal") return deny("P32", "draft-device");
+  if (origin.kind === "accepted") return allow("P32");
+  if ((origin.kind !== "turn" && origin.kind !== "hand") || call.flow || call.scope)
+    return deny("P32", "draft-outside-turn");
+  // The text he says yes to is the card's: no plan brings one written.
+  if (Object.keys(call.args).some((k) => call.tool?.args[k]?.acceptedOnly))
+    return deny("P32", "draft-written");
+  const say = call.args.say;
+  if (!say || !(origin.kind === "turn" ? saidNow(say) : told(say)))
+    return deny("P32", "not-his-words");
+  return propose("P32");
+}
 const ambientTurn = (l: Label) => l.integrity === "ambient";
 
 /** Why P29 denies (AU-205): every reason but `private-collection` is told to the model that asked (AU-198). */
@@ -475,6 +494,8 @@ function ruled(call: Call, origin: Origin, counters: RunCounters, limits: Limits
 
   const personal = origin.trust === "personal";
   if (tool.search) return bySearch(call, tool, origin);
+  if (tool.effect === "draft" && origin.kind !== "assistant" && origin.kind !== "automation")
+    return byDraft(call, origin);
   if (origin.kind === "hand") return byHand(tool);
   if (origin.kind === "assistant")
     return byAssistant(tool, personal, externalArgs || controlExternal);

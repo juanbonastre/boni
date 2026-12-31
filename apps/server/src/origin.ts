@@ -7,6 +7,7 @@
 import {
   closedToModels,
   type PendingProposal,
+  REPLY_TOOL,
   type RecordOrigin,
   type RunAsks,
   readStore,
@@ -71,7 +72,10 @@ const text = (v: unknown, max = 120): string =>
   typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 /** A proposal's title as the Bandeja shows it (its view's title row, or its collection's title field's), as text. */
-function proposedTitle(p: ProposalRow, def?: TypeDef): string {
+function proposedTitle(p: ProposalRow, language: "es" | "en", def?: TypeDef): string {
+  // The answer to a mail (D-146): its words and whom it goes to are in its card, never in a title.
+  if (p.tool === REPLY_TOOL.name)
+    return language === "en" ? "Reply to an email" : "Respuesta a un correo";
   const taken = takenTitle(p);
   if (taken !== null) return text(taken);
   const v = (p.view ?? {}) as { rows?: { arg?: unknown; value?: unknown }[]; title?: unknown };
@@ -85,6 +89,9 @@ function proposedTitle(p: ProposalRow, def?: TypeDef): string {
   if (words !== undefined) return text(words, Number.POSITIVE_INFINITY);
   return text(row?.value ?? v.title);
 }
+
+/** The proposals that say what is in the records they come from. */
+const WORDS_OF: ReadonlySet<string> = new Set(["memory.save", REPLY_TOOL.name]);
 
 /** At most this many of the rows a run asked to change are named on the card that asks his yes to it. */
 const ASKED_ROWS = 3;
@@ -194,7 +201,7 @@ export function recordOrigin(
   const cardTitle = (p: ProposalRow): string => {
     if (taken.length > 1 || runOf(p)?.row === undefined) return "";
     const type = now ? store.schema().types[now.entity.type] : undefined;
-    const said = proposedTitle(p, type);
+    const said = proposedTitle(p, languageOf(store), type);
     return said === (p.view as { title?: unknown }).title ? "" : said;
   };
   const input = (() => {
@@ -240,7 +247,7 @@ export function recordOrigin(
     input,
     proposal: proposal
       ? {
-          title: auto ? cardTitle(proposal) : proposedTitle(proposal),
+          title: auto ? cardTitle(proposal) : proposedTitle(proposal, languageOf(store)),
           created: proposal.created,
           decided: proposal.decided,
           alone,
@@ -368,7 +375,7 @@ export function pendingFacts(
       const hidden = !!asks?.counts.some((c) => c.collection !== "" && !seen.has(c.collection));
       return {
         id: p.id,
-        title: asks ? asksTitle(asks, language) : proposedTitle(p, type),
+        title: asks ? asksTitle(asks, language) : proposedTitle(p, language, type),
         ...(asks ? { asks } : {}),
         type: type?.id ?? null,
         ...(when.day ? { day: when.day } : {}),
@@ -383,9 +390,10 @@ export function pendingFacts(
         input: ran?.input ?? null,
         // The run its card hangs from draws nothing: the automation's own is on the map.
         run: asked ? null : (run?.id ?? null),
-        // Of a memory, also what was closed since it was asked: its title is its words, whole.
+        // Of a memory, also what was closed since it was asked: its title is its words, whole. And of the answer to a
+        // mail: that it waits tells of the mail.
         ...(decided ? { decided: true as const } : {}),
-        ...(hidden || decided || closedToModels(p, p.tool === "memory.save" ? store : undefined)
+        ...(hidden || decided || closedToModels(p, WORDS_OF.has(p.tool) ? store : undefined)
           ? { closed: true as const }
           : {}),
       };

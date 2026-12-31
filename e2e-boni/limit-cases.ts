@@ -9,6 +9,7 @@ import { CHAT_LIMITS } from "../packages/agent/src/chat.ts";
 import { CHAT_SETTINGS } from "../packages/agent/src/chatChange.ts";
 import { TAG_NAME_MAX } from "../packages/agent/src/models.ts";
 import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
+import { REPLY_LIMITS } from "../packages/agent/src/replyLimits.ts";
 import { DRAFT_MAX } from "../packages/automations/src/format.ts";
 import { PACKAGE_LIMITS } from "../packages/automations/src/packages.ts";
 import { FUNCTION_LIMITS } from "../packages/automations/src/savedFunctions.ts";
@@ -773,6 +774,15 @@ export function limitCases(automation: string): LimitCase[] {
     );
   add("POST", "agent/decline")("a card declined with no run", {}, no("bad-request"));
   add("POST", "agent/chats")("a chat of no page", {}, no("bad-request"));
+  add("POST", "agent/replies")(
+    "a mail answered with nothing said",
+    { mail: "m1", say: " " },
+    no("bad-request"),
+  )("no mail to answer", { say: "Sí" }, no("bad-request"))(
+    "more said than a request takes",
+    { mail: "m1", say: x(REPLY_LIMITS.say + 1) },
+    no("bad-request"),
+  );
   // Whether the chat is there is asked after what is asked of it.
   add("PUT", "agent/chats/nadie")(
     "a chat changed with no version",

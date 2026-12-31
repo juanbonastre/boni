@@ -2,8 +2,9 @@ import { createServer, type Server, Socket } from "node:net";
 import { cpu, TIMED, under } from "@boni/pace";
 import { afterEach, describe, expect, it } from "vitest";
 import { authenticated, authResultsOf, parseAuthResults } from "./auth.ts";
+import { ImapError, quote } from "./connection.ts";
 import { htmlToText } from "./html.ts";
-import { gmailThreadUrl, ImapError, ImapReader, imapDate, quote } from "./imap.ts";
+import { gmailThreadUrl, ImapReader, imapDate } from "./imap.ts";
 import { decodeWords, parseAddresses, parseMessage } from "./mime.ts";
 
 const CRLF = (s: string) => s.replace(/\r?\n/g, "\r\n");
@@ -272,6 +273,22 @@ Yo puedo ese día.
     expect(htmlToText("<p>a <b>b</p> <div style='display:none'>c").text).toBe("a b");
     expect(decodeWords("=?utf-8?B?not base64!!?=")).toBeTypeOf("string");
     expect(parseAddresses("no address here, <bad>")).toEqual([]);
+    // An encoded name is a name: what it holds adds no address, nor takes the place of the real one.
+    expect(
+      parseAddresses(
+        "=?UTF-8?Q?banco=40example.org=2C_=3Cx=40example.org=3E=2C?= <ana@example.com>",
+      ),
+    ).toEqual([{ name: "banco@example.org, <x@example.org>,", address: "ana@example.com" }]);
+    // As some senders write them, against the standard: a comma or a space inside the word, or all of it in one.
+    expect(parseAddresses("=?UTF-8?Q?Ruiz, Ana?= <ana@example.com>, b@example.com")).toEqual([
+      { name: "Ruiz, Ana", address: "ana@example.com" },
+      { name: "", address: "b@example.com" },
+    ]);
+    const whole = (v: string) => `=?UTF-8?B?${Buffer.from(v).toString("base64")}?=`;
+    expect(parseAddresses(whole("Peña <ana@example.com>"))).toEqual([
+      { name: "Peña", address: "ana@example.com" },
+    ]);
+    expect(parseAddresses(whole("a@example.com, b@example.com"))).toEqual([]);
   });
 });
 

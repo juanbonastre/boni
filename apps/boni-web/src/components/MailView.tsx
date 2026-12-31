@@ -8,11 +8,13 @@ import { IMAGE_FILE, splitQuote, withoutImagePlaceholders } from "../core/mailTe
 import { webmailOf } from "../core/webmail.ts";
 import { agentApi, fileInline, mailboxHost, openFile, openWebmail, useStore } from "../store.ts";
 import { GmailMark } from "./MailIcons.tsx";
+import { Part } from "./Part.tsx";
+import { MailActions } from "./ReplyCard.tsx";
 
 /**
  * The row of a mail's collection opened as a mail, not as a page: its header (from, to, cc, when), the subject, the
- * attachments by name and the text as it came, all painted as text (it is outside text: never markup). Nothing
- * here edits: the collection is read only (D-22), and nothing says so (decided 2026-11-02: no explanations in the app).
+ * attachments by name and the text as it came, all painted as text (it is outside text: never markup). Its one action
+ * is preparing an answer (D-146). Nothing here edits: the collection is read only (D-22), and nothing says so (decided 2026-11-02: no explanations in the app).
  */
 export function MailView({
   type,
@@ -104,18 +106,20 @@ export function MailView({
   return (
     <article className="mail-view" aria-label={t("mail.view")}>
       <h1 className="mail-subject">{byKey("asunto") || t("page.untitled")}</h1>
-      {gmail && (
-        <p className="mail-actions">
-          <button
-            type="button"
-            className="btn ghost small mail-webmail"
-            onClick={() => void openWebmail(row.id)}
-          >
-            <GmailMark />
-            {t("mail.inWebmail", { name: "Gmail" })}
-          </button>
-        </p>
-      )}
+      <Part key={row.id}>
+        <MailActions mail={row.id}>
+          {gmail && (
+            <button
+              type="button"
+              className="btn ghost small mail-webmail"
+              onClick={() => void openWebmail(row.id)}
+            >
+              <GmailMark />
+              {t("mail.inWebmail", { name: "Gmail" })}
+            </button>
+          )}
+        </MailActions>
+      </Part>
       <dl className="mail-head">
         {line("from", name && from ? `${name} <${from}>` : name || from)}
         {line("to", byKey("para"))}
