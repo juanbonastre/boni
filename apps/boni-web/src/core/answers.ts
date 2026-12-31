@@ -53,15 +53,23 @@ const finite = (s: string) => {
   return Number.isFinite(n) && Math.abs(n) <= 1e15 ? n : null;
 };
 
+/** «1.5e-7» in figures, every one of them. */
+function noExponent(s: string): string {
+  const [, sign = "", one = "", more = "", power = "0"] =
+    /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(s) ?? [];
+  const zeros = "0".repeat(
+    Math.max(0, Math.abs(Number(power)) - (Number(power) < 0 ? 1 : more.length)),
+  );
+  return Number(power) < 0 ? `${sign}0.${zeros}${one}${more}` : `${sign}${one}${more}${zeros}`;
+}
+
 /**
  * `n` as a cell shows it and opens it to edit: the language's decimal sign and no thousands, so it reads back the same.
  * `decimals`: at least that many, with zeros («-118,80» in a column that has «-120,96»); none of its own is cut.
  */
 export function numberText(n: number, lang: string, decimals = 0): string {
   const s = String(n);
-  const plain = s.includes("e")
-    ? new Intl.NumberFormat("en", { useGrouping: false, maximumFractionDigits: 20 }).format(n)
-    : s;
+  const plain = s.includes("e") ? noExponent(s) : s;
   const own = plain.split(".")[1]?.length ?? 0;
   const even = own < decimals ? `${plain}${own ? "" : "."}${"0".repeat(decimals - own)}` : plain;
   return lang === "en" ? even : even.replace(".", ",");
