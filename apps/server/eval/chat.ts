@@ -9,6 +9,8 @@
  * `--max-cost=<dollars>` (0.3 without it): once spent, no call starts. The conversations run at once, so each may have one
  * under way then, paid all the same: with a dear model, a few at a time (`--only`). `--only=<name,name>` runs those conversations, `--times=<n>`
  * each n times, `--effort=low|medium|high|off` says how much the planner reasons (none: as the server asks).
+ * `--doing=<name>` has him in that situation in every conversation, with the chat let know (D-180); its median of words says
+ * whether the answers are shorter for it.
  * `--looks` asks with the chat that looks before it answers (D-176, as the server does unless he turns it off).
  * `--json=<file>` keeps everything it saw. Start the code's box first (`node apps/sandbox/src/main.ts`, with
  * BONI_SANDBOX_SOCKET set for both), as the server has it.
@@ -28,6 +30,7 @@ import {
 } from "@boni/agent";
 import { capped, maxCostFlag, newSpend } from "@boni/agent/evals";
 import { AgentHost } from "../src/agent.ts";
+import { addSituation, SITUATIONS, sayByHand, setChatKnows } from "../src/situations.ts";
 import { CHATS, type Chat, lifeOf, type Said } from "./lib/chats.ts";
 import { LIFE_NOW, seedLife } from "./lib/life.ts";
 
@@ -45,6 +48,7 @@ const only = flag("only")?.split(",");
 const times = Number(flag("times")) || 1;
 const effort = flag("effort");
 const looks = process.argv.includes("--looks");
+const doing = flag("doing");
 const maxCost = maxCostFlag(process.argv, 0.3);
 const spend = newSpend();
 
@@ -206,6 +210,14 @@ async function run(chat: Chat): Promise<void> {
   try {
     const store = host.store(1);
     seedLife(store);
+    const now = chat.doing ?? doing;
+    if (now) {
+      SITUATIONS.on = true;
+      const s = addSituation(store, { id: "d_ejemplo", name: "Móvil" }, { name: now });
+      if (typeof s === "string") throw new Error(s);
+      sayByHand(store, s.id, { on: true }, LIFE_NOW - 1_800_000);
+      setChatKnows(store, { chat: true }, LIFE_NOW - 1_800_000);
+    }
     const agent = host.agent(1);
     const conversation = createConversation(store, { now: LIFE_NOW });
     for (const turn of chat.turns) {
@@ -319,7 +331,7 @@ const waited = sum((t) => t.totalMs);
 const inModel = (role: string) =>
   sum((t) => t.calls.filter((c) => c.role === role).reduce((n, c) => n + c.ms, 0));
 console.log(
-  `\n${plannerModel}${effort ? ` (${effort})` : ""}: ${seen.filter((t) => t.ok).length}/${seen.length} turns as asked; first shown ${(mid(seen.map((t) => t.firstMs)) / 1000).toFixed(1)} s, ended ${(mid(seen.map((t) => t.totalMs)) / 1000).toFixed(1)} s (medians), slowest ${(Math.max(0, ...seen.map((t) => t.totalMs)) / 1000).toFixed(1)} s`,
+  `\n${plannerModel}${effort ? ` (${effort})` : ""}: ${seen.filter((t) => t.ok).length}/${seen.length} turns as asked; first shown ${(mid(seen.map((t) => t.firstMs)) / 1000).toFixed(1)} s, ended ${(mid(seen.map((t) => t.totalMs)) / 1000).toFixed(1)} s (medians), ${mid(seen.map((t) => t.shown.trim().split(/\s+/).length))} words, slowest ${(Math.max(0, ...seen.map((t) => t.totalMs)) / 1000).toFixed(1)} s`,
 );
 console.log(
   `of the wait: planner ${Math.round((100 * inModel("planner")) / waited)} %, readers ${Math.round((100 * inModel("reader")) / waited)} %, Boni's own code the rest; spent $${spend.cost.toFixed(4)} in ${spend.calls} calls`,

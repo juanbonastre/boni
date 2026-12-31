@@ -86,6 +86,7 @@ test.describe("adding a step", () => {
       "Programada",
       "Cuando cambia una colección",
       "Al subir un archivo",
+      "Cuando empieza o acaba una situación",
       "Falla una automatización",
       "Llega un correo",
     ]);

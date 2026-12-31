@@ -128,6 +128,7 @@ import { automationPolicy, stillYes } from "./policy.ts";
 import { publishedOf } from "./published.ts";
 import { keepTestRun, type PinView, pinnedRecords, pinsView } from "./record.ts";
 import { cancelWaits } from "./runs.ts";
+import { situationPort } from "./situationPort.ts";
 import { peoplePort } from "./waits.ts";
 import { askingPort, testedPort } from "./web.ts";
 import { entering, PACKAGE_BY, PACKAGE_COPY_BY, rowLabelled, wordsOfPackage } from "./words.ts";
@@ -196,6 +197,8 @@ export interface StepTestView {
   /** What a «Leer valores» read in the controls of a page, and what a «Poner valor» would put, or put, in one. */
   pageRead?: KeptRecord["pageRead"];
   pageSet?: KeptRecord["pageSet"];
+  /** What an «Empezar o acabar una situación» would say, or said (D-180). */
+  situationSet?: KeptRecord["situationSet"];
   /** What a «Llamar automatización» called (AU-112), until when an «Esperar» would wait (AU-119), a «Por tandas»'s groups. */
   called?: KeptRecord["called"];
   wait?: KeptRecord["wait"];
@@ -499,6 +502,7 @@ function views(
       ...(k.shown ? { shown: { ...k.shown, content: said(k.shown.content) } } : {}),
       ...(k.pageRead ? { pageRead: k.pageRead } : {}),
       ...(k.pageSet ? { pageSet: k.pageSet } : {}),
+      ...(k.situationSet ? { situationSet: k.situationSet } : {}),
       ...(k.called ? { called: k.called } : {}),
       ...(k.wait ? { wait: k.wait } : {}),
       ...(k.batch ? { batch: k.batch } : {}),
@@ -941,6 +945,7 @@ export function runDeps(
     ...(boni ? { boni } : {}),
     // «Avisar» and «Preguntar» (AU-201, AU-203): a test's never notifies, and its waits are not counted.
     people: peoplePort(store, id, own, run ?? null),
+    situations: situationPort(store, run ?? null, hand.trust === "personal"),
     // «Mostrar en un bloque» (AU-134): a test's shows nothing.
     pages: pagesPort(seen, id, run ?? null, doc, hand.device, actors),
     collections: storeCollections(seen, {

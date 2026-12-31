@@ -1,7 +1,7 @@
 /**
  * Whether Boni may interrupt him, as Ajustes shows it (docs/situaciones.md §5, D-171): in «Avisos», his word for now («No
  * me interrumpas», «Ahora sí») and «Lo que no sonó», with why; and in each situation, what sounds while it lasts. The
- * server decides; nothing of this is shown with one that has no situations, nor on a device that is not his alone.
+ * server decides; in «Privacidad», whether the chat knows what he is doing (D-180). Nothing of this is shown with one that has no situations, nor on a device that is not his alone.
  */
 import { useEffect, useRef, useState } from "react";
 import {
@@ -18,6 +18,7 @@ import type { T } from "../i18n.ts";
 import { agentApi, navigate, openSettings, useStore } from "../store.ts";
 import { Loading } from "./Disclosure.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { Switch } from "./Switch.tsx";
 import { UntilForm } from "./UntilForm.tsx";
 import { useKept } from "./useKept.ts";
 
@@ -269,6 +270,29 @@ export function WhileItLasts(p: { of: SituationView; intention: ReturnType<typeo
           {t("while.see")}
         </button>
       )}
+    </div>
+  );
+}
+
+/** In Ajustes › Privacidad: whether the model of the chat is told what he is doing, closed until he opens it. */
+export function ChatKnows() {
+  const here = useStore((s) => s.pageLinks?.knows.includes("situations") === true);
+  return here ? <ChatKnowsSwitch /> : null;
+}
+function ChatKnowsSwitch() {
+  const t = useStore((s) => s.t);
+  const { value, failed, again, change } = useIntention();
+  if (failed) return <LoadFailed failed={failed} again={again} />;
+  if (!value) return null;
+  return (
+    <div className="access">
+      <Switch
+        name={t("situations.chat")}
+        help={t("situations.chat.help")}
+        on={value.chat}
+        disabled={false}
+        turn={(chat) => void change({ chat }, { ...value, chat })}
+      />
     </div>
   );
 }

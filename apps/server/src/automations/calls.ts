@@ -35,6 +35,7 @@ import {
   RETURN_TYPE,
   ROW_FIELD,
   type Row,
+  readOutside,
   returnedRows,
   type Step,
   type StepRecord,
@@ -93,6 +94,8 @@ export interface CallStart {
   label: Label;
   fields: Record<string, FieldLabel>;
   path: Label | null;
+  /** The caller had read something from outside that it had not kept yet (D-180, `Call.outside`). */
+  outside?: true;
   /**
    * Its chain began with a message of a page's chat, or has an answer said to a locked phone (D-127): everything it
    * writes asks, as there (A-46).
@@ -136,6 +139,10 @@ export interface ChangeStart {
   chain: string[];
   /** One of them was started by the failure of another: no failure of this one is heard (AU-118). */
   afterFailure?: true;
+  /** The runs that made those changes, for who asks whether something from outside had a say in it (D-180). */
+  runs?: string[];
+  /** One of them was made neither by his hand nor by an automation: an assistant, the chat's model, somebody else. */
+  others?: true;
 }
 
 const partOf = <T>(text: string | null | undefined, key: string): T | null => {
@@ -428,7 +435,7 @@ export function didSomething(store: UserStore, run: string): boolean {
         !!store.journal.automationRun(id)?.proposal ||
         store.journal.automationRunSteps(id).some((s) => {
           const r = JSON.parse(s.record) as Partial<StepRecord>;
-          return !!r.ask || !!r.notices?.notices.length;
+          return !!r.ask || !!r.notices?.notices.length || !!r.situationSet?.set;
         }),
     )
   );
@@ -478,6 +485,22 @@ export function answerOf(
     return Promise.resolve({ kind: "waiting", run, until: Math.max(until, now) + AFTER });
   }
   throw callFault(r.state === "cancelled" ? "call.cancelled" : "call.failed", { run });
+}
+/**
+ * Whether a run had read something from outside (D-180), by the rows of its steps; `way`: or a model, or a shared device,
+ * decided the way of any of them.
+ */
+export function ranOutside(store: UserStore, run: string, way: boolean): boolean {
+  return store.journal.automationRunSteps(run).some((s) => {
+    const r = JSON.parse(s.record) as Omit<StepRecord, "out"> & { out: Record<string, number> };
+    const out = Object.fromEntries(
+      Object.entries(r.out).map(([name, n]) => [
+        name,
+        store.journal.automationRunRows(run, s.step, name, 0, n) as Row[],
+      ]),
+    );
+    return readOutside({ [s.step]: { ...r, out } }, null, way);
+  });
 }
 const returning = (doc: Pick<Automation, "steps">) =>
   doc.steps.filter((s) => s.type === RETURN_TYPE).map((s) => s.id);

@@ -716,7 +716,11 @@ export function limitCases(automation: string): LimitCase[] {
     "a rule there is not",
     { situation: "s_nada", rule: { calls: "silent" } },
     no("bad-request"),
-  )("a situation left as it was", { situation: "s_nada", rule: {} }, no("bad-request"));
+  )("a situation left as it was", { situation: "s_nada", rule: {} }, no("bad-request"))(
+    "an answer to something that Boni does not propose",
+    { situation: "s_nada", habit: "always", yes: true },
+    no("bad-request"),
+  )("the chat, neither open nor closed", { chat: 1 }, no("bad-request"));
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»

@@ -12,6 +12,7 @@ import {
   PAGE_SET_TYPE,
 } from "./pageControls.ts";
 import { doesAlone } from "./pageEvents.ts";
+import { onlyReads } from "./pageFeed.ts";
 import { type BlockShow, PAGE_SHOW_TYPE, type PagesPort } from "./pageShow.ts";
 import { clock, deps, OUTSIDE, OWN, store } from "./run.test-util.ts";
 import { validate } from "./validate.ts";
@@ -269,6 +270,14 @@ describe("what a page may not start by itself without his word (F17)", () => {
     // What the other one does is its own: calling one always needs his word.
     expect(does(["Llamar", "call", {}])).toEqual(["writes", "ai", "tells"]);
     expect(does(["Esperar", "wait", {}], ["Tandas", "batch", {}])).toEqual([]);
+    // What he is doing decides who may interrupt him (D-180): no block feeds from one that says it either.
+    const says = flow([
+      "Situación",
+      "situationSet",
+      { situation: "s_1", when: "began" },
+    ]).automation;
+    expect(doesAlone(says, none)).toEqual(["writes"]);
+    expect(onlyReads(says, none)).toBe(false);
     // One it does not know may do anything.
     expect(does(["Nuevo", "loQueVenga", {}])).toEqual(["writes", "ai"]);
   });

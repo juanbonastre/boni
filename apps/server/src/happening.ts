@@ -25,6 +25,8 @@ export interface HappeningSource {
   ) => { events: readonly CalEvent[]; missing: { id: string }[] };
   /** The collections that others write in too. */
   shared: ReadonlySet<string>;
+  /** Whether others wrote what one of his events says in these columns (hands.ts): in a calendar of his alone too. */
+  others: (event: string, columns: readonly string[]) => boolean;
   tz: string;
 }
 
@@ -44,6 +46,26 @@ export async function happening(
     ...s.external.map((c) => c.id),
     ...snap.views.filter((v) => s.shared.has(v.collectionId)).map((v) => v.id),
   ]);
+  // Whose an event is, by the columns that say what it is called, when, and that it is not done: read only of those that a
+  // sign looks at.
+  const columns = new Map(
+    snap.views.map(({ id, mapping: m }) => [
+      id,
+      [
+        m.title,
+        ...Object.values(m.when),
+        m.recurrence ?? "",
+        m.series?.rule ?? "",
+        m.task?.column ?? "",
+      ],
+    ]),
+  );
+  const whose = new Map<string, boolean>();
+  const byOthers = (e: { id: string; calendar: string }) => {
+    const had = whose.get(e.id) ?? s.others(e.id, columns.get(e.calendar) ?? []);
+    whose.set(e.id, had);
+    return had;
+  };
   const days = daysAround(toLocal(from, s.tz).day, toLocal(to, s.tz).day);
   const all = expandAll(events.filter(counts), ...days).flatMap((e) => {
     // A task done is over, whatever its hour; one its calendar leaves free is still going on.
@@ -57,6 +79,7 @@ export async function happening(
     const title = normalizeTitle(e.title);
     return [
       {
+        id: e.seriesId ?? e.id,
         calendar: e.calendarId,
         title,
         kind: w.kind === "timed" ? "timed" : "allDay",
@@ -77,7 +100,10 @@ export async function happening(
           (x.lasts === "both" || x.lasts === e.kind) &&
           e.title.includes(title),
       );
-      return [x.id, mine.map((e) => ({ from: e.from, to: e.to, outside: e.outside }))];
+      return [
+        x.id,
+        mine.map((e) => ({ from: e.from, to: e.to, outside: e.outside || byOthers(e) })),
+      ];
     }),
   );
 }

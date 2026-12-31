@@ -209,6 +209,11 @@ export interface AskRecord {
    * its rows came through after: a label can be lost with the rows, or be joined with a lower one; this cannot.
    */
   overheard?: true;
+  /**
+   * One of its questions was answered, or put away, on a device that is not his alone: what follows is no hand of his for
+   * who may interrupt him (D-180). Written by the server into the run it keeps.
+   */
+  shared?: true;
   /** How it ended, once it did: answered, or left by «sin respuesta». Absent while it waits. */
   ended?: "answered" | "noAnswer";
   /**
@@ -371,6 +376,10 @@ export const PEOPLE_FAILURES = [
   "set.value", // the value is none of the control's kind. `param` is `value`
   "set.outside", // a text from outside, for a control of text. `param` is `value`
   "set.closed", // a value of what the owner keeps from the models. `param` is `value`
+  // «Empezar o acabar una situación» (situationSet.ts, D-180)
+  "situation.none", // no port: nothing reaches his situations here
+  "situation.gone", // he deleted it while the run ran. `param` is `situation`
+  "situation.outside", // the run read something from outside, or was started by it
 ] as const;
 export type PeopleFailureCode = (typeof PEOPLE_FAILURES)[number];
 export interface PeopleFailure {

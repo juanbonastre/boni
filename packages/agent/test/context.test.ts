@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { label } from "@boni/entities";
 import { afterEach, describe, expect, it } from "vitest";
+import { DOING_HOW, PLANNER_PROMPT } from "../src/agent.ts";
 import { fakePlanner } from "../src/providers.ts";
 import { type Env, makeEnv, OWNER, PERSONAL } from "./fixture.ts";
 
@@ -29,6 +30,28 @@ describe("what the planner sees (A-12)", () => {
     const doc = readFileSync(new URL("../../../docs/preferencias.md", import.meta.url), "utf8");
     for (const s of SOURCES)
       expect(doc, `docs/preferencias.md names \`${s}\``).toContain(`\`${s}\``);
+  });
+
+  it("D-180 · what he is doing is one more only when the server gives it, in a turn of his from a device of his alone", async () => {
+    env = makeEnv();
+    const plan = {
+      version: 1,
+      steps: [{ id: "r", op: "reply", component: "text", data: { template: { lit: "Hola" } } }],
+    };
+    const now = [{ name: "En el coche", since: "2026-12-31 08:12" }];
+    const planner = fakePlanner([plan, plan, plan]);
+    const agent = env.agent(planner, undefined, { doing: { now: () => now, closed: () => false } });
+    await agent.turn({ text: "Hola", origin: PERSONAL });
+    for (const trust of ["shared", "ambient"] as const)
+      await agent.turn({ text: "Hola", origin: { ...PERSONAL, trust } });
+    const [his, ...others] = planner.requests.map((r) => r.input as Record<string, unknown>);
+    expect(Object.keys(his ?? {}).sort()).toEqual([...SOURCES, "doing"].sort());
+    expect(his?.doing).toEqual({ now, how: DOING_HOW });
+    expect(others.map((o) => "doing" in o)).toEqual([false, false]);
+    // Who has it closed has no word of it in the prompt either.
+    expect(PLANNER_PROMPT).not.toContain("doing");
+    const doc = readFileSync(new URL("../../../docs/preferencias.md", import.meta.url), "utf8");
+    expect(doc).toContain("`doing`");
   });
 
   it("each collection says what goes in it when the owner wrote it; what a model wrote waits for him (A-11)", async () => {

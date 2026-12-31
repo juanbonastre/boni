@@ -25,6 +25,7 @@ import {
   useStore,
 } from "../store.ts";
 import { AccessList } from "./AccessList.tsx";
+import { ChatKnows } from "./Intention.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 import { RecordedSection } from "./Recorded.tsx";
@@ -113,6 +114,7 @@ export function AiLevels() {
         />
       )}
       <WakeSection />
+      <ChatKnows />
       {access.failed && !failed && <LoadFailed failed={access.failed} again={access.again} />}
       {failed ? (
         // Both, or the list, which came to nothing with it, would not hear that the connection is back.

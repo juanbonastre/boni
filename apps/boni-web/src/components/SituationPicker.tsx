@@ -1,6 +1,7 @@
 /**
  * Situations of his, chosen by their names in a step: the one that a «Cuando empieza o acaba una situación» waits for
- * (D-127), or that has to go on too (`none`, D-179), or where to make one; and the several that a call may ring in (D-171).
+ * (D-127), that an «Empezar o acabar una situación» says (D-180), or that has to go on too (`none`, D-179), or where to make
+ * one; and the several that a call may ring in (D-171).
  */
 import { useEffect } from "react";
 import { loadPageLinks } from "../automations/pagePress.ts";

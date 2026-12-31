@@ -58,7 +58,9 @@ Y lo planeado o propuesto:
 **Lo que recibe el planificador en cada turno**, y nada más: `request` (la petición), `today` (el día), `tools` (las
 herramientas que puede usar), `schema` (las colecciones con sus campos y, desde el 2026-11-01, la descripción de las que
 escribió el dueño), `history` (los últimos 10 turnos) y `memories` (Memoria, sin lo que escribió un modelo y el dueño no
-confirmó). Una fuente nueva rompe una prueba hasta que se apunta aquí (A-12).
+confirmó). Si él lo abre en Ajustes → Privacidad, también `doing` (D-180): el nombre de las situaciones en curso y desde
+cuándo, solo en un turno que él inicia desde un dispositivo personal; nunca la señal, el aparato ni el sitio
+(`docs/situaciones.md` §7). Una fuente nueva rompe una prueba hasta que se apunta aquí (A-12).
 
 ## 2. Dónde se solapan
 

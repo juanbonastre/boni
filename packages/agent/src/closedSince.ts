@@ -161,8 +161,14 @@ export function historyNow(
   id: string,
   n = 10,
   ranClosed?: (run: string) => boolean,
+  /** That run was told what he was doing, which he has closed since (D-180): what it said is not told again. */
+  toldDoing?: (run: string) => boolean,
 ): HistoryTurn[] {
-  const turns = history(store, id, n);
+  const turns = history(store, id, n).map((t) =>
+    t.run && toldDoing?.(t.run)
+      ? { ...t, replies: t.replies.map((r) => ({ ...r, closed: true as const })) }
+      : t,
+  );
   const closed = closedNow(store);
   if (!closed.some) return turns;
   // A total closed since was in the history the turns after it were planned with, and nothing says who used it.

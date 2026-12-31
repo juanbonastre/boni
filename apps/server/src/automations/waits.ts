@@ -36,6 +36,7 @@ import {
 } from "@boni/automations";
 import type { Integrity, Label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
+import type { Turn } from "../situations.ts";
 import { noticeDecision } from "./policy.ts";
 import { leaving } from "./words.ts";
 
@@ -67,7 +68,9 @@ export type PeopleEvent =
       after: boolean;
       /** «Llamar también durante…»: the situations it may ring in whatever they say (docs/situaciones.md §5). */
       during?: string[];
-    };
+    }
+  /** An automation of his began or ended some of his situations (situationPort.ts): what waits for that starts. */
+  | { kind: "situation"; turns: Turn[]; now: number };
 
 const channels = new WeakMap<UserStore, EventEmitter>();
 function channelOf(store: UserStore): EventEmitter {

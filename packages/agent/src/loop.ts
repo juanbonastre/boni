@@ -88,6 +88,11 @@ export interface LoopState {
   at: number;
   /** The memories it was told, by their id: one he takes out while it waits for him stops it too. */
   memories: string[];
+  /**
+   * What it was told that he was doing, as it stands in its first message (D-180): closed while it waits for him, it stops
+   * too, though by then it is empty: neither the journal nor a turn that waits keeps it (`withoutDoing`).
+   */
+  doing?: string;
   /** The conversation's own model answers, not the account's: after a restart it is asked for again. */
   chosen: boolean;
   /** What came from outside and decided how a call ended (an error the model was told of): the acts after it go by it. */
@@ -273,6 +278,8 @@ export function openingMessages(o: {
   history: readonly { request: string; corrected?: boolean; replies: readonly Told[] }[];
   lately: Record<string, Json>;
   today: string;
+  /** What he is doing, if he lets the models know it (D-180). */
+  doing?: Json;
   screen?: Json;
   /** The views he built, as the planner is told them (docs/vistas.md). */
   views?: Json;
@@ -290,9 +297,22 @@ export function openingMessages(o: {
     ...(Object.keys(o.lately).length ? { still_at_hand: o.lately } : {}),
     ...(o.views !== undefined ? { his_views: o.views } : {}),
     ...(o.screen !== undefined ? { on_his_screen: unshaped(o.screen) } : {}),
+    ...(o.doing !== undefined ? { doing: o.doing } : {}),
   };
   return [{ role: "user", text: `[Boni's code: ${JSON.stringify(beside)}]\n\n${o.request}` }];
 }
+
+/**
+ * The messages without what he was doing: kept with the day of each call, it would be a history of his days (D-180). It is
+ * JSON in JSON's place, so no words of his can be taken for it.
+ */
+export const withoutDoing = (
+  messages: readonly ChatMessage[],
+  doing: string | undefined,
+): ChatMessage[] =>
+  messages.map((m, i) =>
+    doing && i === 0 && m.role === "user" ? { ...m, text: m.text.replace(doing, () => "") } : m,
+  );
 
 export const systemOf = (about: Record<string, unknown>): string =>
   `${LOOP_PROMPT}\n\nWhat is there (JSON): his collections, what you know of him and his automations.\n${JSON.stringify(about)}`;

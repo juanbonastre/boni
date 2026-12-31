@@ -93,6 +93,7 @@ export const nobody = (): Partial<State> => ({
   requests: [],
   cellNotices: [],
   instructionNotices: [],
+  habitNotices: [],
   inboxOpen: false,
   boniWindow: "closed",
   chosenRows: {},

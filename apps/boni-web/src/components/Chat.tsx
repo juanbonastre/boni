@@ -141,6 +141,7 @@ import {
   useWoken,
 } from "./Dictation.tsx";
 import { DraftView } from "./DraftView.tsx";
+import { HabitCard } from "./HabitCard.tsx";
 import {
   InboxEmpty,
   learningKey,
@@ -2897,6 +2898,7 @@ export function InboxView() {
   const queue = useInboxQueue();
   const learning = useStore((s) => s.cellNotices);
   const instructions = useStore((s) => s.instructionNotices);
+  const habits = useStore((s) => s.habitNotices);
   const list = useRef<HTMLDivElement>(null);
   const focus = useCardFocus(list);
   useEffect(() => {
@@ -2905,7 +2907,7 @@ export function InboxView() {
   return (
     <div className="agent-page" ref={list} {...focus}>
       <p className="muted small">{t("inbox.help")}</p>
-      {queue.length + learning.length + instructions.length === 0 && <InboxEmpty />}
+      {queue.length + learning.length + instructions.length + habits.length === 0 && <InboxEmpty />}
       {queue.map((x) =>
         "p" in x ? (
           <ProposalCard key={x.p.id} p={x.p} wide />
@@ -2921,6 +2923,11 @@ export function InboxView() {
       {learning.map((c) => (
         <Part key={learningKey(c)} on={c}>
           <LearningCard c={c} />
+        </Part>
+      ))}
+      {habits.map((c) => (
+        <Part key={c.situation} on={c}>
+          <HabitCard c={c} />
         </Part>
       ))}
     </div>

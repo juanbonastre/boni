@@ -72,6 +72,7 @@ import { textMark } from "@boni/views";
 import { keyOf, optionIn } from "./byName.ts";
 import { offerClashes } from "./clashes.ts";
 import { ghostRows, writesOf } from "./data.ts";
+import type { Decides } from "./hands.ts";
 import { type KeptRules, keepRules } from "./olderApps.ts";
 import { timed } from "./perf.ts";
 
@@ -1711,6 +1712,11 @@ export interface CalendarSource {
    * saying where it comes from (`from`). Its record's id; null for a calendar that is not there or takes none.
    */
   promote(calendarId: string, e: Promoted, from: Label, device: string): Promise<string | null>;
+  /**
+   * What decides that an event is in its calendar and what these columns say of it: the fields they show, with those that
+   * pick the calendar's records (`Where`), and its series. No field, of one that is in no calendar.
+   */
+  decides(event: string, columns: readonly string[]): Decides;
   /** Reads the store now, after a route ran a calendar's action on it: its devices hear at once. The version it is at. */
   changed(): number;
   /**
@@ -1927,6 +1933,32 @@ export class StoreCalendar implements CalendarSource {
   private placedOf(e: { type: string; values: Record<string, unknown> }) {
     const schema = this.store.schema();
     return this.placed.find((p) => inCalendar(schema, p, e));
+  }
+
+  decides(event: string, columns: readonly string[]): Decides {
+    const e = this.store.get(event, { body: false })?.entity;
+    const p = e && this.placedOf(e);
+    if (!p) return { fields: [], like: () => [] };
+    const all = this.fieldsOf(p, e.type);
+    const shown = all.flatMap((x) => (columns.includes(x.prop) ? x.field.id : []));
+    const picks = p.where ? [p.where, ...(p.where.also ?? [])].map((w) => w.field) : [];
+    const by = p.def.mapping.series?.id ?? "";
+    const mine = this.rows.get(event)?.values;
+    const like = (field: string) => {
+      const prop = all.find((x) => x.field.id === field)?.prop ?? "";
+      if (!isSet(mine?.[by])) return [];
+      return [...this.rows.values()]
+        .filter(
+          (r) =>
+            r.id !== event &&
+            r.collectionId === p.def.id &&
+            r.values[by] === mine?.[by] &&
+            same(r.values[prop], mine?.[prop]),
+        )
+        .sort((a, b) => a.created - b.created)
+        .map((r) => r.id);
+    };
+    return { fields: [...new Set([...shown, ...picks])], like };
   }
 
   /** The records a calendar takes, each once (the first calendar that takes it wins). */

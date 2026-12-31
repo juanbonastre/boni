@@ -70,7 +70,13 @@ import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
-import { byHand, forgetBegun, startedByIt, toldSign } from "./automations/situation.ts";
+import {
+  byHand,
+  forgetBegun,
+  type ReadCalendar,
+  startedByIt,
+  toldSign,
+} from "./automations/situation.ts";
 import {
   deleteAutomationRow,
   deletedAutomationRows,
@@ -128,6 +134,7 @@ import { ExternalItems, recordsOf } from "./externalItems.ts";
 import { failuresShown } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
 import { busyNow, type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
+import { othersWrote } from "./hands.ts";
 import { happening } from "./happening.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { intentionView, noteMissed, setIntention, tidyIntention } from "./intention.ts";
@@ -220,11 +227,14 @@ import { addSample, samplesOf } from "./samples.ts";
 import type { SecretKey } from "./secret.ts";
 import { changeSeries, writtenIn } from "./seriesEdit.ts";
 import { ownShares, sharedMark, sharing } from "./shared.ts";
+import { answerHabit, habitCounts, tidyHabits } from "./situationHabits.ts";
 import {
   addSituation,
   changeSituation,
+  chatKnows,
   removeSituation,
   SITUATIONS,
+  setChatKnows,
   situationsView,
 } from "./situations.ts";
 import { staticFiles } from "./staticFiles.ts";
@@ -304,9 +314,10 @@ const COPY_IDLE_MS = 120_000;
  *   GET · POST /api/data/situations · PUT · DELETE /api/data/situations/:id: his situations; PUT { now: { on, until } },
  *        by his hand · POST /api/data/situations/signs { sign, state, ago, still }: one of his devices tells of what it
  *        noticed, or repeats how it is (situations.ts, D-127)
- *   GET · PUT /api/data/intention -> { now, rules, missed }: whether Boni may interrupt him, by his word for now
+ *   GET · PUT /api/data/intention -> { now, rules, missed, chat }: whether Boni may interrupt him, by his word for now
  *        (PUT { now: { mode, until } | null }) and in each situation (PUT { situation, rule }), and what did not sound
- *        (intention.ts, D-171; a personal device, to see it too)
+ *        (intention.ts, D-171; a personal device, to see it too); his answer to what Boni proposes of it (PUT { situation,
+ *        habit, yes }) and whether the chat knows what he is doing (PUT { chat }; D-180)
  *   GET · POST /api/data/places · PUT · DELETE /api/data/places/:id: the places he gave a name to (places.ts, D-179; a
  *        personal device)
  *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
@@ -636,12 +647,17 @@ export function makeApp(opts: ServerOptions): App {
       const source = freeSource(account, agentHost.tz);
       return source && freeOf(source, asked);
     };
+    agentHost.sharedDevice = (account, device) =>
+      db
+        .prepare("SELECT 1 FROM devices WHERE account_id = ? AND name = ? AND trust <> 'personal'")
+        .get(account, device) !== undefined;
     agentHost.happening = async (account, signs, from, to) => {
       const { externals } = readAccount(db, key, account);
       const store = agentHost.store(account);
+      const calendar = calendarOf({ id: account });
       return happening(
         {
-          calendar: calendarOf({ id: account }),
+          calendar,
           external: externals,
           merged: (own, ids) =>
             external.merged(
@@ -652,6 +668,8 @@ export function makeApp(opts: ServerOptions): App {
           shared: new Set(
             ownShares(db, store, account).shares.flatMap((x) => branch(store.schema(), x.type)),
           ),
+          others: (event, columns) =>
+            !calendar || othersWrote(store, event, calendar.decides(event, columns)),
           tz: agentHost.tz,
         },
         signs,
@@ -1568,7 +1586,11 @@ export function makeApp(opts: ServerOptions): App {
           if (!device || !SITUATIONS.on) return send(res, 404, { error: "not-found" });
           if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
           if (route === "POST /api/data/situations/signs") {
-            const o = { now: now(), zone: opts.agent.tz };
+            const { tz: zone, happening: has } = opts.agent;
+            const read: ReadCalendar | undefined = has
+              ? (...of) => has(s.user.id, ...of)
+              : undefined;
+            const o = { now: now(), zone, ...(read ? { read } : {}) };
             const r = await toldSign(store, device, await bodyOf(req), o);
             return r === "bad" ? send(res, 400, { error: "bad-request" }) : send(res, 200, r);
           }
@@ -1590,6 +1612,7 @@ export function makeApp(opts: ServerOptions): App {
           if (req.method === "DELETE" && did === "ok") {
             forgetBegun(store, now());
             tidyIntention(store, now());
+            if (tidyHabits(store, now())) opts.agent.emit(s.user.id, "requests", {});
           }
           if (did === "bad") return send(res, 400, { error: "bad-request" });
           if (did === "gone") return send(res, 404, { error: "not-found" });
@@ -1602,6 +1625,7 @@ export function makeApp(opts: ServerOptions): App {
               now: now(),
               signedIn: (d) => signed.has(d),
               starts: (of) => startedByIt(store, of),
+              calls: habitCounts(store),
             }),
           });
         }
@@ -1610,13 +1634,22 @@ export function makeApp(opts: ServerOptions): App {
           if (!SITUATIONS.on) return send(res, 404, { error: "not-found" });
           if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
           if (req.method === "PUT") {
-            const set = setIntention(store, await bodyOf(req), now());
+            const body = await bodyOf(req);
+            const has = (key: string) => !!body && typeof body === "object" && key in body;
+            // His answer to what Boni proposes of it (situationHabits.ts, D-180), whether the chat knows it, or what he sets.
+            const answers = has("habit");
+            const set = (answers ? answerHabit : has("chat") ? setChatKnows : setIntention)(
+              store,
+              body,
+              now(),
+            );
             if (set === "bad") return send(res, 400, { error: "bad-request" });
             if (set === "gone") return send(res, 404, { error: "not-found" });
+            if (answers) opts.agent.emit(s.user.id, "requests", {});
             // What waited for this goes at once.
             void opts.agent.door.tick([s.user.id]);
           }
-          return send(res, 200, intentionView(store, now()));
+          return send(res, 200, { ...intentionView(store, now()), chat: chatKnows(store) });
         }
         // His phone ringing to ask him something (calls.ts, D-127): each by the very device of the session.
         if (url.pathname === "/api/data/calls" || url.pathname.startsWith("/api/data/calls/")) {

@@ -7,7 +7,7 @@ import { localeOf, moment } from "../core/format.ts";
 import { host, type WakeState } from "../host.ts";
 import { useStore } from "../store.ts";
 import { Disclosure } from "./Disclosure.tsx";
-import { Switch } from "./Recorded.tsx";
+import { Switch } from "./Switch.tsx";
 
 /** The last ones, enough to see whether it wakes by itself. */
 const SHOWN = 5;

@@ -36,6 +36,7 @@ const situation = (n: number, name: string) => ({
   until: null,
   waits: false,
   starts: [],
+  calls: null,
   signs: [],
 });
 const STUDY = [situation(1, "Estudiando"), situation(2, "En el gimnasio")];

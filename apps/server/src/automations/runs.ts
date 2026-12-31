@@ -84,7 +84,7 @@ import { isFileRow } from "../fileActions.ts";
 import { automationLabel, handLabel } from "../ownerLabels.ts";
 import { getPage } from "../pages.ts";
 import { sha256 } from "../sha256.ts";
-import { beganRun, repeatedRun } from "../situations.ts";
+import { type Began, beganRun, repeatedRun } from "../situations.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { asksInTurn, keepRan, turnRunEnded } from "./assistantRuns.ts";
 import { boniTestRow } from "./boni.ts";
@@ -820,7 +820,7 @@ interface Asked {
   startedBy: StartedBy;
   slot?: number;
   /** Which situation of his starts it: kept apart from the run, to be forgotten (situations.ts). */
-  situation?: { id: string; at: number };
+  situation?: Omit<Began, "run">;
   /** Boni's code starts it (`runBoni`), and is told when it has ended. */
   boni?: BoniStart;
   /** A page's chat's message starts it (`runChat`), which is told what the run did. */
@@ -917,7 +917,7 @@ function keepRun(
   });
   if (o.turn?.run) keepRan(store, o.turn.run, run);
   // When it happened, not when it was told: a stretch of then that he deletes takes this with it.
-  if (o.situation) beganRun(store, { run, situation: o.situation.id, at: o.situation.at });
+  if (o.situation) beganRun(store, { ...o.situation, run });
   else if (o.retryOf && o.startedBy === SITUATION_TYPE) repeatedRun(store, run, o.retryOf);
   return run;
 }
@@ -1051,13 +1051,19 @@ export function startBySituation(
   id: string,
   trigger: string,
   at: number,
-  o: { situation: string; zone: string; now: number; late: boolean; box?: Box },
+  o: {
+    situation: Omit<Began, "run" | "at">;
+    zone: string;
+    now: number;
+    late: boolean;
+    box?: Box;
+  },
 ): Promise<unknown> | null {
   const request = { trigger, fields: { date: at } };
   const { box } = o;
   const asked: Asked = {
     startedBy: SITUATION_TYPE,
-    situation: { id: o.situation, at },
+    situation: { ...o.situation, at },
     alone: true,
     ...(box ? { box } : {}),
   };
@@ -1262,6 +1268,7 @@ async function callInside(
     label: c.fields.label,
     fields: c.fields.fields,
     path: c.path,
+    ...(c.outside ? { outside: true as const } : {}),
     ...(inChat || hand.overheard ? { chat: true as const } : {}),
   };
   const request = { trigger, fields: c.fields.json };
@@ -1395,6 +1402,8 @@ function finish(
 
 /** By the «Preguntar»'s step, by the question's place: its answer, or null for none (put away). */
 type KeptAnswers = Record<string, Record<string, GivenAnswer | null>>;
+/** Beside a step's answers: one of them, or that it was put away, came from a device that is not his alone (D-180). */
+const SHARED = "shared";
 
 const keptAnswers = (text: string): KeptAnswers => {
   try {
@@ -1468,6 +1477,7 @@ async function carryOn(
   for (const [step, ask] of waitingAsks(kept)) {
     const got = given[step];
     if (got && ask.questions.every((_, i) => String(i) in got)) {
+      if (SHARED in got) ask.shared = true;
       answers[step] = ask.questions.map((_, i) => got[String(i)] ?? null);
     }
   }
@@ -1736,6 +1746,7 @@ function answerPlace(
           by: answerLabel(hand),
           ...(hand.overheard ? { overheard: true as const } : {}),
         };
+  if (hand.trust !== "personal") step[SHARED] = null;
   answers[place.step] = step;
   const whole = ask.questions.every((_, i) => String(i) in step);
   store.journal.setAutomationWaitAnswers(place.run, JSON.stringify(answers), whole);

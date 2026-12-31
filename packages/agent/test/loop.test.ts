@@ -157,6 +157,33 @@ describe("a turn as a loop (D-176)", () => {
     }
   });
 
+  it("D-180 · what he is doing is told in a turn of his, and closed while the turn waits for him nothing more goes out", async () => {
+    const env = open();
+    const now = [{ name: "En el coche", since: "2026-12-31 08:12" }];
+    let closed = false;
+    const card = calls(["entities_delete", { id: "e_pan" }]);
+    const m = model([says("Vale."), says("Vale."), card, says("Hecho.")]);
+    const agent = env.agent(m, undefined, {
+      doing: { now: () => (closed ? [] : now), closed: () => closed },
+    });
+    await turn(agent, "hola");
+    expect(told(m.requests[0])[0]).toMatchObject({ text: expect.stringContaining("En el coche") });
+    await agent.turn({ text: "hola", origin: { ...PERSONAL, trust: "shared" }, looks: true });
+    expect(JSON.stringify(m.requests[1])).not.toContain("coche");
+    const r = await turn(agent, "borra lo del pan");
+    expect(r.status).toBe("waiting");
+    // Told and not kept: with the hour of each call, it would be a history of his days. Nor while it waits.
+    const db = JSON.stringify([
+      ...env.store.journal.modelCalls(r.run),
+      env.store.journal.runState(r.run),
+    ]);
+    expect([db.includes("borra lo del pan"), db.includes("coche")]).toEqual([true, false]);
+    closed = true;
+    const then = await agent.confirm(r.run, r.pending?.id as string, "personal");
+    expect(then).toMatchObject({ status: "stopped", error: "R3-kept-from-models" });
+    expect(m.requests).toHaveLength(3);
+  });
+
   it("a turn that waits for his card goes on after a restart, with what the model had seen", async () => {
     const env = open();
     const ask = [

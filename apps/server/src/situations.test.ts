@@ -34,6 +34,7 @@ import {
   placesInUse,
   SITUATION_LIMITS,
   SITUATIONS,
+  sayByAutomation,
   situationNames,
   situationsView,
 } from "./situations.ts";
@@ -59,8 +60,8 @@ const WORKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday"];
 const HOURS = { kind: "hours", days: WORKDAYS, from: "09:00", to: "14:00" };
 const LESSONS = { kind: "event", calendars: ["cal_clases"], lasts: "timed" };
 
-function world() {
-  const store = files.store();
+/** `store`: one of before, as a server that starts again finds it. */
+function world(store = files.store()) {
   const at = (now: number) => {
     vi.setSystemTime(now);
     return { now, zone: ZONE };
@@ -90,9 +91,13 @@ function world() {
       store.observations.putPlace(newPlace(name, lat, 0)).id as string,
     on: (id: string, now?: number) => view(now).find((s) => s.id === id)?.on,
     async told(sign: string | undefined, state: string, t: number, ago = 0, more: object = {}) {
-      const r = await toldSign(store, PHONE, { sign, state, ago, ...more }, at(t));
+      const r = await toldSign(store, PHONE, { sign, state, ago, ...more }, { ...at(t), read });
       await settled(store);
       return r;
+    },
+    /** What his calendar has, not looked at yet. */
+    has(now: Stretch[] | null) {
+      events = now;
     },
     async tick(t: number, has?: Stretch[] | null) {
       if (has !== undefined) events = has;
@@ -509,6 +514,31 @@ describe("the hours and the calendar (D-179)", () => {
     expect(w.view()[0]?.since).toBe(TEN + 2 * HOUR);
     await w.tick(TEN + 3 * HOUR, [lesson]);
     expect(began()).toBe(1);
+  });
+
+  it("D-179 · the server back as an event has begun, neither what his phone tells at once nor an automation of his ends it", async () => {
+    const before = world();
+    const lesson = { from: TEN + 45 * MINUTE, to: TEN + 90 * MINUTE };
+    const s = before.make("Dando clase", [CAR, LESSONS]);
+    const auto = before.make("Concentrado", [LESSONS]);
+    for (const { id } of [s, auto]) before.waits(id, { when: "ended" });
+    await before.told(s.signs[0], "ended", TEN);
+    await before.tick(TEN, [lesson]);
+    await before.told(s.signs[0], "began", TEN + 40 * MINUTE);
+    sayByAutomation(before.store, auto.id, { when: "began", until: null, test: false }, TEN);
+    for (const has of [[lesson], []]) {
+      const on = has.length > 0;
+      // Both before the server's first look; where the calendar has nothing any more, both are over.
+      const w = world(files.copy(before.store));
+      w.has(has);
+      const now = TEN + 46 * MINUTE;
+      vi.setSystemTime(now);
+      const said = { when: "ended", until: null, test: false } as const;
+      expect(sayByAutomation(w.store, auto.id, said, now)).toEqual({ did: true, turns: [] });
+      await w.told(s.signs[0], "ended", now + 1000);
+      await w.tick(now + 20_000);
+      expect([w.on(s.id), w.on(auto.id), w.runs().length]).toEqual([on, on, on ? 0 : 2]);
+    }
   });
 
   it("D-179 · an event going on in his calendar begins it and ends it; two in a row are one; what cannot be read changes nothing", async () => {

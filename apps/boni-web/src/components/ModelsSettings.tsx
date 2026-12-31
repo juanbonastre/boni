@@ -9,7 +9,7 @@ import { Kpi } from "./Dash.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { AccountRows, AddPanel, Budget, Connections, ModelPanel, ModelRows } from "./Models.tsx";
 import { PlanSettings } from "./PlanSettings.tsx";
-import { Switch } from "./Recorded.tsx";
+import { Switch } from "./Switch.tsx";
 
 /**
  * Ajustes → Modelos (docs/automatizaciones.md §5.16, AU-232): one list of loaded models with their tags, no uses;

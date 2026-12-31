@@ -2035,6 +2035,16 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   has «Llamar también durante»: his situations as boxes, and a line that says what it passes over and what it never does.
 - **A notice with no sound** (D-171): on Android, a channel of its own, «Avisos sin sonido», of low importance: in the
   phone's list, never over the screen. On the desktop, a notification without sound and of low urgency.
+- **What he is doing, in «Hoy»** (task 426, D-180; `GoingOn.tsx`): under the date, and on the phone's Inicio over «Seguir
+  con», a line for each situation that goes on: «Ahora: En el coche», «Desde: Hoy, 14:03» in `--muted`, and at the right the
+  one button that corrects it, «No es así», or «Acabar» for one he began. Nothing at all with none, not even its room. As
+  its line goes, the focus stays in the screen.
+- **What Boni proposes of a situation** (D-180; `HabitCard.tsx`): a card of the Bandeja like the other suggestions, with the
+  lightbulb and «Sugerencia»; its title says what he did and asks («Has aplazado las cuatro últimas llamadas durante «En el
+  coche». ¿Espero a que acabe para llamarte?»), a line where to change it, and [Sí] (primary) [No]; of its signs, [Revisar]
+  (primary) opens Ajustes › Situaciones. In that section a line under each one says how he took its last calls.
+- **«El chat sabe qué estás haciendo»** (D-180; `Intention.tsx`): one switch in Ajustes › Privacidad, off until he turns it on,
+  with a line of what the model gets and what it never does.
 - **«Sitios»** (D-179; `SituationPlaces.tsx`): folded under the situations, his places by name with «Cambiar el nombre»
   (a box in the row's place; Enter keeps it, Esc leaves it, and the focus goes back to the button) and «Olvidar», pressed twice, which says that there is no undo
   and whether a situation uses it. No coordinates and no map are shown. On deleting a stretch of «Dónde has estado», the

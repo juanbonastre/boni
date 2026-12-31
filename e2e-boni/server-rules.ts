@@ -1016,6 +1016,7 @@ const askedPlace = (b: Rec, made: boolean) => {
     (!made || (at(b.lat, 90) && at(b.lon, 180)))
   );
 };
+
 /** «Formulario rápido» (`setQuick`, apps/server/src/quickForm.ts; the route's own reading, http.ts). */
 function changedQuick(type: Collection | undefined, b: Rec): Answer | null {
   const names = Array.isArray(b.skip) && b.skip.every((x) => typeof x === "string");
@@ -1060,7 +1061,10 @@ const saidByHand = (x: unknown) => {
   return on && ahead > 0 && ahead <= 31 * 24 * 60 * 60_000;
 };
 
-/** Whether Boni may interrupt him (intention.ts): his word for now, until a day later at most, or a situation's rule. */
+/**
+ * Whether Boni may interrupt him (intention.ts): his word for now, until a day later at most, or a situation's rule; his
+ * answer to what it proposes of one (situationHabits.ts); and whether the chat knows what he is doing.
+ */
 const askedIntention = (b: Rec) => {
   const keys = Object.keys(b).sort().join();
   if (keys === "now") {
@@ -1070,6 +1074,13 @@ const askedIntention = (b: Rec) => {
     const known = (mode === "quiet" || mode === "open") && !Object.keys(more).length;
     return known && ahead > 0 && ahead <= 25 * 60 * 60_000;
   }
+  if (keys === "chat") return typeof b.chat === "boolean";
+  if (keys === "habit,situation,yes")
+    return (
+      typeof b.situation === "string" &&
+      ["later", "notice", "signs"].includes(b.habit as string) &&
+      typeof b.yes === "boolean"
+    );
   const said: Rec = {
     calls: ["later", "notice", "no", null],
     notices: ["silent", "later", "no", null],

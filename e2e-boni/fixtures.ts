@@ -737,6 +737,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           | { instructions?: { id: string }[] }
           | undefined
       )?.instructions;
+      // What it proposes of his situations (situationHabits.ts): his «Sí» or his «No» takes it out.
+      let habits = (
+        opts.agent?.["GET api/agent/requests"]?.[0] as
+          | { habits?: { situation: string; habit: string }[] }
+          | undefined
+      )?.habits;
       // The pages as the server keeps them (apps/server/src/pages.ts), with its trash for Undo.
       const pageList = (pages ?? []).map((x, i) => ({
         icon: "",
@@ -2325,7 +2331,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               ["create", "update", "delete"].includes(
                 String((s as { params?: { action?: string } }).params?.action),
               ),
-          )
+          ) || is("situationSet")
             ? ["writes"]
             : []),
           ...(is("agent", "extract", "classify", "summarize", "write") ? ["ai"] : []),
@@ -3928,6 +3934,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 restless: false,
                 every: !!b.every,
                 starts: [],
+                calls: null,
                 signs,
               },
             ];
@@ -3945,7 +3952,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                           since: now.on && s.on ? s.since : Date.now(),
                           by: "hand",
                           until: now.until ?? null,
-                          waits: !now.on && s.by === "sign",
+                          waits: !now.on && s.signs.length > 0 && s.by !== "hand",
                         }
                       : {}),
                   }
@@ -3961,15 +3968,35 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (p === "api/data/intention") {
           if (!opts.situations) return [404, '{"error":"not-found"}'];
           if (opts.intention === null) return [403, '{"error":"personal-device-only"}'];
-          intention ??= { now: null, rules: {}, missed: [], ...opts.intention };
+          intention ??= { now: null, rules: {}, missed: [], chat: false, ...opts.intention };
           if (method === "PUT") {
-            const b = body as { now?: Intention["now"]; situation: string; rule: object };
+            const b = body as {
+              now?: Intention["now"];
+              chat?: boolean;
+              situation: string;
+              rule: object;
+              habit?: string;
+              yes?: boolean;
+            };
             const { situation: id } = b;
             if (b.now !== undefined) intention = { ...intention, now: b.now };
+            else if (b.chat !== undefined) intention = { ...intention, chat: b.chat };
             else if (!(situations ?? opts.situations).some((s) => s.id === id))
               return [404, '{"error":"not-found"}'];
             else {
-              const is = Object.entries({ ...intention.rules[id], ...b.rule }).filter(([, v]) => v);
+              // His «Sí» to what Boni proposes (situationHabits.ts) is a rule like the ones he sets.
+              if (b.habit) {
+                const left = habits?.filter((h) => h.situation !== id || h.habit !== b.habit);
+                // Answered already, on another device.
+                if (left?.length === habits?.length) return [404, '{"error":"not-found"}'];
+                habits = left;
+              }
+              const rule = !b.habit
+                ? b.rule
+                : b.yes && b.habit !== "signs"
+                  ? { calls: b.habit }
+                  : {};
+              const is = Object.entries({ ...intention.rules[id], ...rule }).filter(([, v]) => v);
               const rules = { ...intention.rules, [id]: Object.fromEntries(is) };
               intention = { ...intention, rules };
             }
@@ -5255,6 +5282,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               requests: asked,
               ...(learned ? { learning: learned } : {}),
               ...(suggested ? { instructions: suggested } : {}),
+              ...(habits ? { habits } : {}),
             }),
           ];
         if (opts.live && p.startsWith("api/agent/live/") && method === "GET") {

@@ -99,6 +99,7 @@ import {
   type RunEvent,
   tellLearned,
 } from "./automations/runs.ts";
+import { turnsStart } from "./automations/situation.ts";
 import { triggerMail } from "./automations/triggerMail.ts";
 import { turnEngineFor } from "./automations/turn.ts";
 import {
@@ -126,6 +127,7 @@ import { failureFacts } from "./failures.ts";
 import { filesService, imageOf } from "./fileActions.ts";
 import type { FreeAnswer, FreeAsked, FreeService } from "./free.ts";
 import type { Runner } from "./functions.ts";
+import { onShared } from "./hands.ts";
 import { Health, watched } from "./health.ts";
 import type { InboxService } from "./inboxActions.ts";
 import {
@@ -185,6 +187,8 @@ import {
   screenRefs,
 } from "./screen.ts";
 import type { EventSign, Stretch } from "./signTimes.ts";
+import { habitCards } from "./situationHabits.ts";
+import { doingNow, SITUATIONS, toldBefore } from "./situations.ts";
 import { openStream } from "./streams.ts";
 import type { LeftItem } from "./today.ts";
 import { purged } from "./trash.ts";
@@ -349,6 +353,8 @@ export class AgentHost {
         to: number,
       ) => Promise<ReadonlyMap<string, readonly Stretch[] | null>>)
     | null = null;
+  /** Whether a device of the account is not his alone, by its name (hands.ts); set by the server. */
+  sharedDevice: ((account: number, device: string) => boolean) | null = null;
   /** The devices of the account that can still ask in its name, by name (accessList.ts); set by the server. */
   devicesOf: ((account: number) => ReadonlySet<string>) | null = null;
   /** The accounts' mailboxes (mail.ts), for the actions of «Conectores» (connectorActions.ts); set by the server. */
@@ -563,12 +569,20 @@ export class AgentHost {
         this.calls?.ran(account, s as UserStore, e);
       });
       // A value that did not stay (DT-16) waits in the Bandeja: its devices ask for it again.
+      onShared(s, (device) => this.sharedDevice?.(account, device) ?? false);
       onClash(s, () => this.emit(account, "proposals", {}));
       // A run's «Avisar» goes where its «Dónde» says, among his own devices (AU-201): the app's stream (the desktop
       // app and any app open), the phone, or both; a «Preguntar» refreshes the Bandeja (AU-203; automations/waits.ts).
       onPeople(s, (e) => {
         if (e.kind === "asked") return this.emit(account, "requests", {});
         if (e.kind === "call") return this.calls?.asks(account, e);
+        // Out of the turn of the run that said it: what this starts waits for its own.
+        if (e.kind === "situation") {
+          Promise.all(turnsStart(s as UserStore, e.turns, { now: e.now, zone: this.tz }))
+            .then(() => this.door.tick([account]))
+            .catch((x) => console.error(`situations of account ${account}:`, x));
+          return;
+        }
         const n = e.notice;
         const text = noticeText(n);
         const about = e.run ? { automation: e.automation, run: e.run } : undefined;
@@ -712,6 +726,11 @@ export class AgentHost {
         }),
         // The views he built, for the one he asks for to be one of them when it can (docs/vistas.md).
         views: (said) => viewsTold(readStore(this.store(account), Date.now, this.tz), said),
+        // What he is doing, while he lets the chat know it (D-180).
+        doing: {
+          now: () => doingNow(this.store(account), this.now(), this.tz),
+          closed: (run) => toldBefore(this.store(account), run),
+        },
         // The steps «Función» and «Aplicar cambios» (task 93): this account's store, and the box.
         functions: (store, callers) => ({
           store: () => store,
@@ -2076,6 +2095,8 @@ async function answerAgent(
           ...n,
           mayDecide: who.trust === "personal",
         })),
+        // What he does with Boni's calls again and again (D-180): his situations are told to a device of his alone.
+        ...(who.trust === "personal" && SITUATIONS.on ? { habits: habitCards(store) } : {}),
         // What «Revisar instrucciones» suggests (AU-211): a change of a draft, which only a personal device takes.
         instructions: instructionsNotices(store, REVIEW_FLOW).map((n) => ({
           ...n,

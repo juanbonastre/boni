@@ -10,25 +10,28 @@ import {
   parseAutomation,
   SCHEDULE_DAYS,
   SITUATION_TYPE,
-  type SituationWhen,
   situationOf,
   situationStarts,
   situationsIn,
 } from "@boni/automations";
 import { fromLocal, MS_DAY, toLocal, weekday } from "@boni/calendar";
 import type { AutomationRunRow, UserStore } from "@boni/store";
-import { type EventSign, keepEvents, type Stretch } from "../signTimes.ts";
+import { type EventSign, eventsRead, keepEvents, type Stretch } from "../signTimes.ts";
+import { noteNotSo } from "../situationHabits.ts";
 import {
   type Device,
   endedByHour,
   eventSigns,
   forgetRuns,
   lookAtSigns,
+  madeByAutomation,
   noteSign,
   onOrJust,
+  saidByOthers,
   sayByHand,
   situationRings,
   type Turn,
+  whatBegan,
 } from "../situations.ts";
 import { publishedOf } from "./published.ts";
 import { startBySituation } from "./runs.ts";
@@ -48,13 +51,15 @@ export async function toldSign(
   store: UserStore,
   me: Device,
   body: unknown,
-  o: { now: number; zone: string },
+  { read, ...o }: { now: number; zone: string; read?: ReadCalendar },
 ): Promise<{ ok: true } | { gone: true } | "bad"> {
   const { sign, state, ago, still } = (body ?? {}) as Record<string, unknown>;
   if (still !== undefined && still !== true) return "bad";
   if (typeof sign !== "string" || (state !== "began" && state !== "ended")) return "bad";
   if (typeof ago !== "number" || !(ago >= 0 && ago <= (still ? STILL_AGO : MOST_AGO))) return "bad";
   const at = o.now - ago;
+  // A phone tells what it kept as soon as the server is back: what his calendars say then goes with it, not after.
+  if (read && !eventsRead(store)) await readCalendars(store, o.now, read);
   await Promise.all(endDue(store, o));
   const turns = noteSign(store, me, sign, state, { at, now: o.now, still: still === true });
   if (!turns) return { gone: true };
@@ -72,6 +77,7 @@ export async function byHand(
   await Promise.all(endDue(store, o));
   const r = sayByHand(store, id, said, o.now);
   if (typeof r === "string") return r;
+  if (r.notSo) noteNotSo(store, id);
   if (r.counts) await Promise.all(situationChanged(store, { ...o, id, when: r.counts, at: o.now }));
   return "ok";
 }
@@ -93,29 +99,37 @@ export function situationsTick(
   read?: ReadCalendar,
 ): Promise<unknown>[] {
   forgetBegun(store, o.now);
-  const signs = read ? eventSigns(store) : [];
-  if (!read || !signs.length) return endDue(store, o);
-  const [from, to] = [o.now - MS_DAY, o.now + MS_DAY];
-  const known = read(signs, from, to).then(
-    (of) => keepEvents(store, { from, to, of }),
-    // Not read this time: what was known of the next day still holds.
-    () => keepEvents(store, { from, to, of: new Map(signs.map((x) => [x.id, null])) }),
-  );
-  return [known.then(() => Promise.all(endDue(store, o)))];
+  if (!read || !eventSigns(store).length) return endDue(store, o);
+  return [readCalendars(store, o.now, read).then(() => Promise.all(endDue(store, o)))];
+}
+async function readCalendars(store: UserStore, now: number, read: ReadCalendar): Promise<void> {
+  const signs = eventSigns(store);
+  if (!signs.length) return;
+  const [from, to] = [now - MS_DAY, now + MS_DAY];
+  // Not read this time: what was known of the next day still holds.
+  const none = () => new Map(signs.map((x) => [x.id, null]));
+  keepEvents(store, { from, to, of: await read(signs, from, to).catch(none) });
 }
 const endDue = (store: UserStore, o: { now: number; zone: string; box?: Box }) =>
-  [
-    ...endedByHour(store, o.now).map((e): Turn => ({ ...e, when: "ended" })),
-    ...lookAtSigns(store, o.now),
-  ].flatMap((t) => situationChanged(store, { ...o, ...t }));
+  [...endedByHour(store, o.now), ...lookAtSigns(store, o.now)].flatMap((t) =>
+    situationChanged(store, { ...o, ...t }),
+  );
 
 /** Runs that began by a situation a month ago, or by one that is gone, no longer say so; one still open waits for its end. */
 export const forgetBegun = (store: UserStore, now: number): void =>
   forgetRuns(store, now, (run) => store.journal.forgetWhatStarted(run));
 
+/** What began or ended by an automation of his (situationPort.ts), once its step is over: what waits for that starts. */
+export const turnsStart = (
+  store: UserStore,
+  turns: readonly Turn[],
+  o: { now: number; zone: string; box?: Box },
+): Promise<unknown>[] => turns.flatMap((t) => situationChanged(store, { ...o, ...t }));
+
+/** One began or ended: each automation that waits for that starts. */
 function situationChanged(
   store: UserStore,
-  o: { id: string; when: SituationWhen; at: number; now: number; zone: string; box?: Box },
+  o: Turn & { now: number; zone: string; box?: Box },
 ): Promise<unknown>[] {
   const { at, zone } = o;
   const { day, minute } = toLocal(at, zone);
@@ -139,7 +153,11 @@ function situationChanged(
       return (
         startBySituation(store, a.id, s.id, at, {
           ...o,
-          situation: o.id,
+          situation: {
+            situation: o.id,
+            ...(o.auto || (only && madeByAutomation(store, only)) ? { auto: true } : {}),
+            ...(o.outside || (only && saidByOthers(store, only, at)) ? { outside: true } : {}),
+          },
           late: o.now - at > GRACE_MS,
         }) ?? []
       );
@@ -166,10 +184,14 @@ function triggerOf(store: UserStore, r: AutomationRunRow) {
   const v = r.version === null ? null : store.journal.automationVersion(r.automation, r.version);
   return (v && parseAutomation(JSON.parse(v.doc)).steps.find((s) => s.id === r.trigger)) || null;
 }
-/** Whether what started a run may still make his phone ring (D-127): his situations may have another sign since. */
+/**
+ * Whether what started a run may still make his phone ring (D-127): his situations may have another sign since. Never one
+ * that an automation had begun (D-180).
+ */
 export function runMayRing(store: UserStore, run: string): boolean {
   const r = store.journal.automationRun(run);
   if (r?.startedBy !== SITUATION_TYPE) return true;
   const step = triggerOf(store, r);
+  if (whatBegan(store, run)?.auto) return false;
   return !!step && situationsIn(step).every((id) => situationRings(store, id));
 }

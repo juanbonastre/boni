@@ -82,6 +82,7 @@ import {
   type FoundOutside,
   type Found as FoundRecord,
   fieldEditable,
+  type HabitCard,
   type InboxRequest,
   type InstructionsCard,
   isGone,
@@ -924,6 +925,8 @@ export interface State {
   requests: InboxRequest[];
   /** The pauses and the suggestions of the automations' cells that wait (AU-209, AU-210). */
   cellNotices: LearningCard[];
+  /** What Boni proposes of how he takes its calls while a situation of his goes on (D-180). */
+  habitNotices: HabitCard[];
   /** What «Revisar instrucciones» suggests, waiting (AU-211). */
   instructionNotices: InstructionsCard[];
   /** The inbox is being read for a proposal opened by its id (its page waits instead of saying it is gone). */
@@ -1534,6 +1537,7 @@ export const useStore = create<State>(() => ({
   inbox: [],
   requests: [],
   cellNotices: [],
+  habitNotices: [],
   instructionNotices: [],
   inboxLoading: false,
   deciding: {},
@@ -2727,7 +2731,11 @@ async function readPlace(v: View) {
  * so that none leaves out a card the others count.
  */
 export const inboxCount = (s: State): number =>
-  s.inbox.length + s.requests.length + s.cellNotices.length + s.instructionNotices.length;
+  s.inbox.length +
+  s.requests.length +
+  s.cellNotices.length +
+  s.instructionNotices.length +
+  s.habitNotices.length;
 
 /** On the computer, what is open over the screen, or a row beside its table, that Back closes first. */
 export const dialogsOpen = (s: State) =>
@@ -5897,6 +5905,7 @@ export async function loadInbox() {
     if (!worth()) return;
     const requests = asked?.requests ?? get().requests;
     const cellNotices = asked?.learning ?? get().cellNotices;
+    const habitNotices = asked?.habits ?? get().habitNotices;
     const instructionNotices = asked?.instructions ?? get().instructionNotices;
     // Something new since the last look (not the first one, when the window opens): the panel comes out.
     const ids = [
@@ -5929,6 +5938,7 @@ export async function loadInbox() {
       decideErrors: errors,
       requests: stay(get().requests, requests),
       cellNotices,
+      habitNotices,
       instructionNotices,
       ...(fresh && !ownWindow ? { inboxOpen: true } : {}),
     });
@@ -5974,6 +5984,27 @@ export const dropLearning = (c: { automation: string } & CellName) =>
         ),
     ),
   });
+/**
+ * His answer to what Boni proposes of a situation (D-180): its card goes. Gone already (answered from another device, or
+ * changed in Ajustes) it goes too, and that is said.
+ */
+export async function answerHabit(c: HabitCard, yes: boolean): Promise<boolean> {
+  const { t } = get();
+  try {
+    await agent.answerHabit(c, yes);
+  } catch (e) {
+    const gone = e instanceof ApiError && e.status === 404;
+    if (gone) await loadInbox();
+    toast(gone ? t("inbox.habit.gone") : errorText(t, e));
+    return false;
+  }
+  set({
+    habitNotices: get().habitNotices.filter(
+      (x) => x.situation !== c.situation || x.habit !== c.habit,
+    ),
+  });
+  return true;
+}
 /** A suggestion of «Revisar instrucciones» taken or turned down (AU-211): its card goes. */
 export const dropInstructions = (id: string) =>
   set({ instructionNotices: get().instructionNotices.filter((x) => x.id !== id) });

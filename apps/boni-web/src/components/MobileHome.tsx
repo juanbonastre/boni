@@ -39,6 +39,7 @@ import {
 } from "../store.ts";
 import { useChartData } from "./ChartCard.tsx";
 import { FreeButton } from "./FreeTime.tsx";
+import { GoingOn } from "./GoingOn.tsx";
 import { MobileLeft } from "./LeftUndone.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { LargeTitle, Tick } from "./MobileParts.tsx";
@@ -132,6 +133,9 @@ export function MobileHome() {
           <ChevronRight size={18} strokeWidth={1.8} />
         </button>
       )}
+      <Part>
+        <GoingOn />
+      </Part>
       <PhoneSamples />
       {recent.length > 0 && (
         <section>

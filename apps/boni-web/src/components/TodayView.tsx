@@ -13,8 +13,10 @@ import { host } from "../host.ts";
 import type { Lang } from "../i18n.ts";
 import { loadToday, openOutside, openRowHere, tickToday, useStore, watchDay } from "../store.ts";
 import { FreeButton } from "./FreeTime.tsx";
+import { GoingOn } from "./GoingOn.tsx";
 import { LeftUndone } from "./LeftUndone.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { Part } from "./Part.tsx";
 import { LargeHeading } from "./titleInView.tsx";
 
 /** While an external calendar has not come to the server, today is asked for again after so long, each time longer. */
@@ -150,6 +152,9 @@ export function TodayView() {
           </div>
         </div>
         <p className="today-day">{dayWords(day, lang)}</p>
+        <Part>
+          <GoingOn />
+        </Part>
         {items ? (
           <>
             {items.length ? (

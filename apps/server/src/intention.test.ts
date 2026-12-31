@@ -273,7 +273,7 @@ describe("while something says that he does not want it (D-171)", () => {
 
   it("D-171 · what others wrote may stop a call and silence a notice, and never hold a notice back or make his phone ring", async () => {
     const id = during("En clase", { notices: "no", calls: "later" });
-    const going = { id, name: "En clase", since: now };
+    const going = { id, name: "En clase", since: now, auto: false };
     const call = { now, tz: ZONE, from: 0, to: 24 * 60, busy: async () => false, during: [id] };
     expect(situations.goingOn(store, now)).toEqual([{ ...going, outside: false }]);
     expect(await mayCall(store, call)).toEqual({ say: "yes" });

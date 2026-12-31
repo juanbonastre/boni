@@ -1536,6 +1536,23 @@ export function learningCardOf(x: unknown): LearningCard[] {
   ];
 }
 
+/**
+ * What Boni proposes by how he takes its calls while a situation of his goes on (D-180): that they wait for its end, that
+ * they come as a notice, or that he looks at what tells of it. The app words it; `name` is his, painted as plain text.
+ */
+export const HABITS = ["later", "notice", "signs"] as const;
+export interface HabitCard {
+  situation: string;
+  name: string;
+  habit: (typeof HABITS)[number];
+}
+export function habitCardOf(x: unknown): HabitCard[] {
+  if (!isObj(x)) return [];
+  const situation = str(x.situation, 80);
+  const habit = HABITS.find((h) => h === x.habit);
+  return situation && habit ? [{ situation, name: plainName(x.name), habit }] : [];
+}
+
 /** What takes back an answer to a cell: his «No», or his «Quitar pausa». */
 export type CellUndo = "undecline" | "repause";
 export const cellUndoOf = (v: unknown): CellUndo | null =>
@@ -3068,8 +3085,11 @@ export interface Intention {
   now: { mode: "quiet" | "open"; until: number } | null;
   rules: Record<string, WhileRule>;
   missed: MissedNotice[];
+  /** The model of the chat is told what he is doing (D-180): his to open, in Ajustes › Privacidad. */
+  chat: boolean;
 }
 export type IntentionChange =
+  | { chat: boolean }
   | { now: Intention["now"] }
   | {
       situation: string;
@@ -3081,6 +3101,7 @@ function parseIntention(b: unknown): Intention {
   const n = isObj(b.now) ? b.now : null;
   const mode = (["quiet", "open"] as const).find((m) => m === n?.mode);
   return {
+    chat: b.chat === true,
     now: mode && typeof n?.until === "number" ? { mode, until: n.until } : null,
     rules: Object.fromEntries(
       Object.entries(b.rules).map(([id, r]) => {
@@ -5006,21 +5027,24 @@ export class AgentApi {
   }
   /**
    * `GET requests`: the questions that wait, the pauses and suggestions of the automations (AU-209, AU-210), and what
-   * «Revisar instrucciones» suggests (AU-211).
+   * «Revisar instrucciones» suggests (AU-211), and what it proposes of his situations (D-180).
    */
   async asks(): Promise<{
     requests: InboxRequest[];
     learning: LearningCard[];
     instructions: InstructionsCard[];
+    habits: HabitCard[];
   }> {
     const b = await this.call("GET", "requests");
     const list = isObj(b) && Array.isArray(b.requests) ? b.requests : [];
     const learning = isObj(b) && Array.isArray(b.learning) ? b.learning : [];
     const instructions = isObj(b) && Array.isArray(b.instructions) ? b.instructions : [];
+    const habits = isObj(b) && Array.isArray(b.habits) ? b.habits : [];
     return {
       requests: this.requestsOf(list),
       learning: learning.slice(0, 200).flatMap(learningCardOf),
       instructions: instructions.slice(0, 5).flatMap(instructionsCardOf),
+      habits: habits.slice(0, 200).flatMap(habitCardOf),
     };
   }
   private requestsOf(list: unknown[]): InboxRequest[] {
@@ -5857,6 +5881,10 @@ export class AgentApi {
   /** Whether Boni may interrupt him and what did not sound (D-171), and a change of one thing of it. */
   intention = async (change?: IntentionChange): Promise<Intention> =>
     parseIntention(await this.call(change ? "PUT" : "GET", "", change, "api/data/intention"));
+  /** His answer to what it proposes of one of his situations (D-180). */
+  answerHabit = async ({ situation, habit }: HabitCard, yes: boolean): Promise<void> => {
+    await this.call("PUT", "", { situation, habit, yes }, "api/data/intention");
+  };
   /** His situations (D-127); each change gives them as they are after it. */
   situations = async () => (await this.situationsAt("GET", "")).situations;
   addSituation = (what: SituationSent) => this.situationsAt("POST", "", what);

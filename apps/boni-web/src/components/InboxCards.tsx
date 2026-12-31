@@ -97,6 +97,7 @@ import { Cell } from "./DatabaseBlock.tsx";
 import { DecideButtons } from "./DecideButtons.tsx";
 import { useDayFormat } from "./dayFormat.ts";
 import { type OptionsLoader, SearchList } from "./FormView.tsx";
+import { HabitCard } from "./HabitCard.tsx";
 import { InstructionsCard } from "./InstructionsCard.tsx";
 import { useCardFocus } from "./inboxFocus.ts";
 import { LearningCard } from "./LearningCard.tsx";
@@ -137,7 +138,8 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
   const queue = useInboxQueue();
   const learning = useStore((s) => s.cellNotices);
   const instructions = useStore((s) => s.instructionNotices);
-  const waiting = queue.length + learning.length + instructions.length;
+  const habits = useStore((s) => s.habitNotices);
+  const waiting = queue.length + learning.length + instructions.length + habits.length;
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -202,6 +204,11 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
         {learning.map((c) => (
           <Part key={learningKey(c)} on={c}>
             <LearningCard c={c} />
+          </Part>
+        ))}
+        {habits.map((c) => (
+          <Part key={c.situation} on={c}>
+            <HabitCard c={c} />
           </Part>
         ))}
       </div>

@@ -139,6 +139,8 @@ export interface Call {
   path: Label | null;
   /** How long it may take with all it calls (ms): what is left to this one, since they go in one turn of the lane. */
   left: number;
+  /** This one, amid its groups, whose steps nobody has kept yet, has read something from outside (D-180). */
+  outside?: true;
 }
 export type CallAnswer =
   /** It ended well. `rows`: what reached its «Devolver»; null when it has none. */

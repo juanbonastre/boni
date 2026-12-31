@@ -22,6 +22,8 @@ export const STEP_ABOUT: Readonly<Record<string, string>> = {
     'Starts when a file is uploaded to a collection. Its row is the file\'s, plus "_kind" and "_text".',
   situation:
     'Starts when one of the user\'s situations ("in the car") begins or ends, the first time of each day. "situation": its id, which only the user can choose; "when": "began" or "ended"; "days": ["monday", …] (none: every day), "from" and "to": hours ("14:00"). Its one row has "date".',
+  situationSet:
+    'Says that one of the user\'s situations begins or is over. "situation": its id, which only the user can choose; "when": "began" or "ended"; "lasts": hours it goes on ("1", "2", "4", "8", "12", "24") or "open". Never after a mail, an uploaded file or a web.',
   failure:
     'Starts when another automation fails. Its row: "name", "step", "reason", "date", "automation", "run".',
   "boni.mail":

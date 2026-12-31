@@ -14,6 +14,8 @@ import {
   type ParamValue,
   paramsOf,
   SHOW_PARAMS,
+  SITUATION_SET_PARAMS,
+  SITUATION_SET_TYPE,
   SITUATION_TYPE,
   type Step,
 } from "@boni/automations";
@@ -37,7 +39,7 @@ import {
   failureFields,
   PAGE_FIELDS,
 } from "../automations/panel.ts";
-import { startedByWords } from "../automations/runWords.ts";
+import { fullWhen, startedByWords } from "../automations/runWords.ts";
 import type { Places } from "../automations/words.ts";
 import { ApiError } from "../core/api.ts";
 import { deviceZone } from "../core/clock.ts";
@@ -202,7 +204,7 @@ export function usePlaces(draft: Automation) {
   const situations = useStore((s) => s.pageLinks?.situations ?? null);
   const others = draft.steps.some(
     (s) =>
-      [CALL_TYPE, FAILURE_TYPE, SITUATION_TYPE].includes(s.type) ||
+      [CALL_TYPE, FAILURE_TYPE, SITUATION_TYPE, SITUATION_SET_TYPE].includes(s.type) ||
       ASK_PARAMS.callDuring in s.params,
   );
   useNaming(others);
@@ -284,6 +286,29 @@ export function PutOut({ step, test }: { step: Step; test: StepTest | undefined 
     <section className="auto-did auto-people" aria-label={title}>
       <h4 className="auto-did-title">{title}</h4>
       <p className="auto-did-head auto-people-reply">{put.said || t("auto.page.nothing")}</p>
+    </section>
+  );
+}
+
+/** What an «Empezar o acabar una situación» would say in a test, or said in its run (D-180). */
+export function SituationOut({ step, test }: { step: Step; test: StepTest | undefined }) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => (s.settings.language === "en" ? "en" : "es"));
+  const all = useStore((s) => s.pageLinks?.situations ?? null);
+  const said = test?.situationSet;
+  if (!said) return null;
+  const id = textOf(step.params[SITUATION_SET_PARAMS.situation]);
+  const name = all?.find((s) => s.id === id)?.name ?? (all ? t("situations.gone") : "…");
+  const how = said.nothing ? "same" : said.set ? "did" : "would";
+  const head = t(`auto.situation.${said.when}.${how}`, { name });
+  return (
+    <section className="auto-did auto-people" aria-label={head}>
+      <h4 className="auto-did-title">{head}</h4>
+      {said.until !== undefined && !said.nothing && (
+        <p className="auto-did-head auto-people-reply">
+          {t("auto.situation.until", { when: fullWhen(lang, deviceZone(), said.until) })}
+        </p>
+      )}
     </section>
   );
 }

@@ -44,9 +44,9 @@ export interface SituationView {
   name: string;
   on: boolean | null;
   since: number | null;
-  /** Who says so: his hand, which counts first, or its signs. */
-  by: "hand" | "sign" | null;
-  /** Begun by hand, when it ends by itself. */
+  /** Who says so: his hand, which counts first, an automation of his (D-180) or its signs. */
+  by: "hand" | "automation" | "sign" | null;
+  /** Begun by hand or by an automation, when it ends by itself. */
   until: number | null;
   /** He ended it while its signs go on: it begins again once they have gone and come back. */
   waits: boolean;
@@ -56,6 +56,8 @@ export interface SituationView {
   every: boolean;
   /** The names of the automations that it starts. */
   starts: string[];
+  /** How he took the last calls that came while it went on (D-180); null, none counted. */
+  calls: { taken: number; later: number; passed: number } | null;
   /** What tells of it, none when only his hand does. */
   signs: SituationSign[];
 }
@@ -117,6 +119,13 @@ function parseSign(x: unknown): SituationSign | null {
   }
 }
 
+function parseCalls(v: unknown): SituationView["calls"] {
+  if (!isObj(v)) return null;
+  const n = (x: unknown) => (typeof x === "number" && x > 0 ? Math.min(Math.floor(x), 1000) : 0);
+  const calls = { taken: n(v.taken), later: n(v.later), passed: n(v.passed) };
+  return calls.taken + calls.later + calls.passed ? calls : null;
+}
+
 /** `made`: the one that a request made. */
 export type Situations = { situations: SituationView[]; made: string | null };
 export function parseSituations(b: unknown): Situations {
@@ -131,12 +140,13 @@ export function parseSituations(b: unknown): Situations {
             name: text(s.name, 80),
             on: yesNo(s.on),
             since: time(s.since),
-            by: (["hand", "sign"] as const).find((x) => x === s.by) ?? null,
+            by: (["hand", "automation", "sign"] as const).find((x) => x === s.by) ?? null,
             until: time(s.until),
             waits: s.waits === true,
             restless: s.restless === true,
             every: s.every === true,
             starts: words(s.starts).map((x) => x.slice(0, 200)),
+            calls: parseCalls(s.calls),
             signs: list(s.signs).flatMap((x) => parseSign(x) ?? []),
           }
         : [],

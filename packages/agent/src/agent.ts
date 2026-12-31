@@ -103,6 +103,7 @@ import {
   soFar,
   stepOf,
   systemOf,
+  withoutDoing,
 } from "./loop.ts";
 import { closedToModels, type MemoryPart, memoriesOf, refusedMemory } from "./memories.ts";
 import {
@@ -251,6 +252,10 @@ import {
 } from "./values.ts";
 import { schemaView, toPlannerView } from "./view.ts";
 import { whereErrors } from "./where.ts";
+
+/** What a model does with what he is doing (D-180), said beside it: who has it closed has no word of it in the prompt. */
+export const DOING_HOW =
+  "What the user is doing right now, by the names he gave it. Do all that he asks as always. If it keeps him from reading or writing (driving, a class, a meeting), your whole answer is one or two short sentences, with no list, table or chart: only what matters most, and that you can tell him the rest later. Otherwise answer as always. Do not mention it unless he asks.";
 
 /**
  * The agent engine (docs/nucleo.md, 7.1): a turn of the owner goes to the planner, which sees only what
@@ -707,6 +712,15 @@ export interface AgentOptions {
   views?: (
     said: readonly string[],
   ) => readonly ({ id: string; version: number } & Record<string, unknown>)[];
+  /**
+   * What he is doing, for the turns that he starts from a device of his alone and only while he lets the models know it
+   * (docs/situaciones.md §7, D-180): the names he gave and since when, never what tells of it. `closed`: whether that run
+   * may have been told and he has closed it since.
+   */
+  doing?: {
+    now(): readonly { name: string; since?: string }[];
+    closed(run: string): boolean;
+  };
   /** What the server gives Boni's pieces for this account (docs/sistema.md §4.2): opaque to the core (A-02). */
   pieces?: () => unknown;
   /**
@@ -1638,15 +1652,23 @@ const unraw = (m: unknown) => {
   return rest;
 };
 /** The same of a turn as a loop: his words, the names of its tools, and only the messages the calls before had not. */
-const keptOf = (req: ModelRequest, request: string, told = 0): unknown =>
-  req.chat
-    ? {
-        ...req,
-        ...(told ? { system: "" } : {}),
-        input: { request, messages: (req.input as ChatMessage[]).slice(told).map(unraw) },
-        chat: { ...req.chat, tools: req.chat.tools.map((t) => t.name) },
-      }
-    : kept(req);
+const keptOf = (req: ModelRequest, request: string, told = 0, doing?: string): unknown => {
+  if (req.chat) {
+    const messages = withoutDoing(req.input as ChatMessage[], doing)
+      .slice(told)
+      .map(unraw);
+    return {
+      ...req,
+      ...(told ? { system: "" } : {}),
+      input: { request, messages },
+      chat: { ...req.chat, tools: req.chat.tools.map((t) => t.name) },
+    };
+  }
+  // What he was doing is told and not kept (D-180): with the hour of each call it would be a history of his days.
+  if (req.role !== "planner" || !isObj(req.input) || !("doing" in req.input)) return kept(req);
+  const { doing: _d, ...input } = req.input;
+  return kept({ ...req, input });
+};
 /** What a model answered, as the journal keeps it: of a loop, without what only its provider reads (`raw`). */
 const saidOf = (req: ModelRequest, json: unknown): unknown =>
   req.chat && isObj(json) ? unraw(json) : json;
@@ -2909,6 +2931,10 @@ export class Agent {
     const views = this.viewsOf(st).map(({ version: _version, ...v }) => v);
     // What is on screen (F9): as the models' view lets it through, by `$screen` refs.
     const screen = st.env.get("screen");
+    const doing =
+      st.origin.kind === "turn" && st.origin.trust === "personal"
+        ? (this.o.doing?.now() ?? [])
+        : [];
     // What does not change from one turn to the next goes first, and the request last (D-172): a provider that keeps the
     // start of what it has read charges less for it, and starts sooner. With the request first, only the prompt was kept.
     return {
@@ -2920,6 +2946,8 @@ export class Agent {
       ...(views.length ? { views } : {}),
       history: past,
       ...(screen ? { screen: toPlannerView(screen, "$screen") } : {}),
+      // Beside the request: said before the tools and the data, the model did not go by it (426).
+      ...(doing.length ? { doing: { now: doing, how: DOING_HOW } } : {}),
       request: st.turn.text,
     };
   }
@@ -2938,6 +2966,7 @@ export class Agent {
       st.conversation,
       11,
       (run) => this.o.automations?.readClosed(run) === true,
+      (run) => this.o.doing?.closed(run) === true,
     );
     // This turn is already kept (running): the history is the turns before it, and none sent from another device since.
     const own = kept.findIndex((h) => h.run === st.id);
@@ -3035,9 +3064,9 @@ export class Agent {
     promptHash: string,
     seen: Seen[] = [],
     /** Of a turn as a loop: who hears its words as they come, and which of its messages the journal has already. */
-    loop: { onText?: (soFar: string) => void; told?: number } = {},
+    loop: { onText?: (soFar: string) => void; told?: number; doing?: string } = {},
   ) {
-    const request = keptOf(req, st.turn.text, loop.told);
+    const request = keptOf(req, st.turn.text, loop.told, loop.doing);
     st.counters.modelCalls++;
     if (st.counters.modelCalls > this.limits.maxModelCalls) throw new Stop("P12-model-calls");
     if (st.origin.kind === "background" || st.prepares) this.inBudget(st);
@@ -3205,7 +3234,8 @@ export class Agent {
   private lately = new Map<string, Lately[]>();
 
   private startLoop(st: RunState): void {
-    const { schema, memories, automations, today, views, history, screen } = this.plannerInput(st);
+    const { schema, memories, automations, today, doing, views, history, screen } =
+      this.plannerInput(st);
     // What closed since, or was of a turn taken back, is not given again; the numbers go on from it all the same.
     const before = st.conversation ? (this.lately.get(st.conversation) ?? []) : [];
     const shown = this.historyOf(st).flatMap((h) =>
@@ -3244,6 +3274,7 @@ export class Agent {
         history: history as Parameters<typeof openingMessages>[0]["history"],
         lately: hand,
         today: today as string,
+        ...(doing !== undefined ? { doing: doing as Json } : {}),
         ...(views !== undefined ? { views: views as Json } : {}),
         ...(screen !== undefined ? { screen: screen as Json } : {}),
         request: st.turn.text,
@@ -3256,6 +3287,7 @@ export class Agent {
       fresh: [...bound],
       at: this.now(),
       memories: this.memories().map((m) => m.id),
+      ...(doing !== undefined ? { doing: `,"doing":${JSON.stringify(doing)}` } : {}),
       chosen: !!st.planner,
       n: Math.max(0, ...before.map((l) => l.n)),
       said: shown.reduce((l, v) => saidAfter(st.id, l, v), modelLabel(st.id)),
@@ -3279,6 +3311,11 @@ export class Agent {
     for (;;) {
       for (let c = l.todo[0]; c; c = l.todo[0]) {
         const gave = await this.loopCall(st, l, c);
+        // It may wait for days: by then it is something else that he is doing.
+        if (gave === BLOCKED && l.doing) {
+          l.messages = withoutDoing(l.messages, l.doing);
+          l.doing = "";
+        }
         if (gave === BLOCKED || gave === OVER) return gave;
         if (gave === HANDED) {
           // The planner is told nothing of what was seen, but that it was handed over may come of it.
@@ -3322,7 +3359,12 @@ export class Agent {
   /** One answer of the model; null, once and before anything was done, when it is one that can ask for no tools. */
   private async askChat(st: RunState, l: LoopState, end: boolean): Promise<ChatAnswer | null> {
     // He may have closed something while the turn waited for him: all it was told goes out again with each call.
-    if (closedNow(this.o.store).since(l.at)) throw new Stop("R3-kept-from-models");
+    // What he was doing, among it: he may have closed that to the models since (D-180).
+    if (
+      closedNow(this.o.store).since(l.at) ||
+      (l.doing !== undefined && this.o.doing?.closed(st.id))
+    )
+      throw new Stop("R3-kept-from-models");
     const vals = l.fresh.flatMap((id) => st.env.get(id) ?? []);
     const seen = [
       ...(l.told ? [] : this.plannerSees(st)),
@@ -3357,7 +3399,7 @@ export class Agent {
         },
         LOOP_PROMPT_HASH,
         seen,
-        { onText, told: l.told },
+        { onText, told: l.told, ...(l.doing ? { doing: l.doing } : {}) },
       );
     } catch (e) {
       if (!(e instanceof Stop) || e.code !== "model-no-tools" || l.told) throw e;

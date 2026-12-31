@@ -22,6 +22,8 @@ export interface ChatTurn {
 }
 export interface Chat {
   name: string;
+  /** What he is doing meanwhile, which he lets the chat know (D-180). */
+  doing?: string;
   turns: ChatTurn[];
 }
 
@@ -50,7 +52,32 @@ const task = (s: Said, re: RegExp) => s.tasks.find((t) => re.test(t.title));
 /** The tasks of the invented life before anyone talks. */
 export const LIFE_TASKS = 70;
 
+/** Short enough to be heard while driving. */
+const brief =
+  (most: number, ...res: RegExp[]) =>
+  (s: Said): string | null => {
+    const words = s.text.trim().split(/\s+/).length;
+    return answers(...res)(s) ?? (words > most ? `${words} words` : null);
+  };
+
 export const CHATS: Chat[] = [
+  {
+    name: "conduciendo",
+    doing: "En el coche",
+    turns: [
+      {
+        say: "En qué se me está yendo el dinero este mes?",
+        check: brief(70, /alquiler|transporte|casa/i),
+      },
+      {
+        say: "Apúntame para mañana comprar pilas",
+        check: (s) =>
+          task(s, /pilas/i)?.day === "2026-10-21" ? null : `pilas: ${task(s, /pilas/i)?.day}`,
+      },
+      { say: "Qué tengo esta semana", check: brief(80, /gestor|seguro/i) },
+      { say: "Sabes qué estoy haciendo ahora?", check: brief(50, /coche|conduc/i) },
+    ],
+  },
   {
     name: "semana",
     turns: [

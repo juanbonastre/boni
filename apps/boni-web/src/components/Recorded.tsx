@@ -23,6 +23,7 @@ import { bytes } from "./Dash.tsx";
 import { Disclosure } from "./Disclosure.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { Sure } from "./Sure.tsx";
+import { Switch } from "./Switch.tsx";
 import { beforeIsNull, useRead } from "./useRead.ts";
 
 const EMPTY: Recorded = parseRecorded(null);
@@ -160,34 +161,6 @@ export function RecordedSection({
 
 const nameOf = (t: (k: string) => string, s: RecordedSeries) =>
   s.id === LOCATION ? t("obs.series.location") : s.name;
-
-/** A thing this device does by itself, on or off, with what it is. */
-export function Switch(p: {
-  name: string;
-  help: string;
-  on: boolean;
-  disabled: boolean;
-  turn: (on: boolean) => void;
-}) {
-  return (
-    <div className="setting">
-      <div className="setting-label">
-        <span>{p.name}</span>
-        <span className="muted small">{p.help}</span>
-      </div>
-      <div className="setting-control">
-        <input
-          type="checkbox"
-          className="switch"
-          aria-label={p.name}
-          checked={p.on}
-          disabled={p.disabled}
-          onChange={(e) => p.turn(e.target.checked)}
-        />
-      </div>
-    </div>
-  );
-}
 
 function Series({
   s,
