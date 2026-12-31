@@ -3453,6 +3453,8 @@ AU-222). Who answers it or puts it away is what the server
   The password's window could not show (D-174, 2026-12-31): the sentence says that Boni asks again and to close any
   open menu if it is not seen; when it gives up, the error says that it never showed, or that the system has nothing to ask with, and
   that trying again downloads nothing. With Boni behind another program, a system notice says it too and opens this row.
+  A Boni that a version before 0.4.122 opened after its update cannot ask at all: pressed, the error says at once to close
+  it («Salir» in the tray) and open it, and nothing is downloaded.
   Installed, Boni starts again at once; with something typed that is saved nowhere, the sentence says so and the button is
   «Reiniciar ahora». Closing Ajustes does not stop it: opened again it shows the step, and closed, how it ended is a
   notice. A notice says once per version and window that there is one, with «Ver»; it never updates by itself, and there
