@@ -858,9 +858,9 @@ solo (A-10), el código de una función sigue en la caja (A-08) y nunca escribe 
 
 En el Mapa, «Por paquete» agrupa el conector, la colección y las tres automatizaciones del correo en «De Correo», y lo
 que trajo cada paquete instalado con su nombre; lo suyo y lo propuesto van sueltos, sin un grupo «Tuyos» ni «Propuestos».
-Un paquete que se comparte no lleva ajustes propios. Falta: que las funciones de una extensión pasen a las funciones guardadas,
-versiones de un paquete que se comparte, y la conciliación (E4b, C6), que espera a que se compruebe sobre una copia de
-los datos del dueño.
+Un paquete que se comparte no lleva ajustes propios. Faltan que las funciones de una extensión pasen a las funciones guardadas
+y las versiones de un paquete que se comparte. La conciliación (E4b, C6) no es un paquete: se cierra un mes hablando con Boni
+(D-152, `docs/bancos.md` §5), y queda comprobarlo sobre una copia de los datos del dueño.
 
 ### 4.6 Páginas conectadas
 

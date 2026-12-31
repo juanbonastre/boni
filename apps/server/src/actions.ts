@@ -41,6 +41,7 @@ import { withFreeActions } from "./free.ts";
 import { withFunctionSteps } from "./functionSteps.ts";
 import { withInboxActions } from "./inboxActions.ts";
 import { withInvitations } from "./invitationEvents.ts";
+import { withMoneyActions } from "./money/monthActions.ts";
 import { withPageActions } from "./pageActions.ts";
 import { withPieces } from "./pieces.ts";
 import { withKept } from "./runUndo.ts";
@@ -58,25 +59,29 @@ import { withTurnActions } from "./turnActions.ts";
 /** The server's registry: the planner's, «Acción de Boni»'s (D-41) and the MCP's. */
 export function serverRegistry(): ToolRegistry {
   const all = withFreeActions(
-    withInvitations(
-      withClashes(
-        withRunProposal(
-          withRunActions(
-            withConversionActions(
-              withPackageActions(
-                withAskActions(
-                  withFunctionActions(
-                    withPublishActions(
-                      withAutomationActions(
-                        withConnectorActions(
-                          withCalendarActions(
-                            withInboxActions(
-                              withFileActions(
-                                withFailureActions(
-                                  withTurnActions(
-                                    withDataActions(
-                                      withAccountActions(
-                                        withPageActions(withFunctionSteps(withPieces(coreTools()))),
+    withMoneyActions(
+      withInvitations(
+        withClashes(
+          withRunProposal(
+            withRunActions(
+              withConversionActions(
+                withPackageActions(
+                  withAskActions(
+                    withFunctionActions(
+                      withPublishActions(
+                        withAutomationActions(
+                          withConnectorActions(
+                            withCalendarActions(
+                              withInboxActions(
+                                withFileActions(
+                                  withFailureActions(
+                                    withTurnActions(
+                                      withDataActions(
+                                        withAccountActions(
+                                          withPageActions(
+                                            withFunctionSteps(withPieces(coreTools())),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -584,7 +589,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/agent/learning": "lo que Boni aprende solo (D-54)",
   "PUT /api/account/externals": "sus calendarios de fuera: su dirección es su clave (A-05)",
   "POST /api/mail/forget": "la cuenta de correo, su servidor y su contraseña (A-05)",
-  // The banks: a key, a consent at his bank, and what of it becomes his money. None of it is any model's to ask.
+  // The banks: a key, a consent at his bank, and what of it becomes his money. In the chat a model
+  // only prepares the card he touches to bring it in (`money.bring`, `money.line`, D-152).
   "PUT /api/agent/banks/app": "la clave con la que Boni lee sus bancos (A-05)",
   "DELETE /api/agent/banks/app": "la clave con la que Boni lee sus bancos (A-05)",
   "POST /api/agent/banks/link": "el permiso para leer un banco lo da él, en la web de su banco",
@@ -691,6 +697,14 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
     why: "The owner's touch on a turn of his own conversation (P21): an assistant's turns are its own chat's",
   },
   "server.failures": "server_failures",
+  // A month closed with the bank (D-152): an assistant has the reconciliation whole, with its own report.
+  "money.month": { why: "finanzas_import and finanzas_close say it to an assistant, tried dry" },
+  "money.bring": {
+    why: "The owner's touch: his card, in his app; an assistant has finanzas_import",
+  },
+  "money.line": { why: "The owner's touch: his card, in his app (P21)" },
+  "money.settle": { why: "an assistant writes a movement's properties with set_properties" },
+  "money.close": { why: "an assistant closes a month with finanzas_close" },
   "mail.reply": {
     why: "only the owner's own turn or hand prepares an answer, with his words, and only his touch leaves it (D-146, P24)",
   },

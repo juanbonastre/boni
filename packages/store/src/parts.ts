@@ -299,6 +299,7 @@ const WAYS: Record<keyof UserStore, "seen" | "same" | "shut"> = {
   retype: "seen",
   still: "same",
   batch: "same",
+  rehearse: "same",
   lastChange: "same",
   count: "seen",
   stamp: "seen",

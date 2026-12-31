@@ -436,6 +436,12 @@ export interface ToolDef<E extends Effect = Effect> {
    */
   sees?: boolean;
   /**
+   * What it gives joins values of its own code with texts from outside, each with its label (`money.month`: how many
+   * lines are left, and what the bank wrote on them), and the next steps go by the first. A turn's rows label an
+   * action's answer whole, so its plan runs step by step (`TURN_STEPS`, «tool»).
+   */
+  mixed?: boolean;
+  /**
    * It asks the internet through the account's own searcher (`web.search`, docs/internet.md IN-32): where it goes is the
    * code's and no argument, and P33 alone decides it.
    */
@@ -1830,6 +1836,8 @@ export const UNNAMED_READS: ReadonlySet<string> = new Set([
   "entities.dated",
   "entities.changes",
   "calendar.free",
+  "money.month",
+  "money.close",
 ]);
 
 /**

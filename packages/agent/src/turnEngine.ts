@@ -133,7 +133,8 @@ export const TURN_STEPS = [
   /**
    * An action whose values must say where they came from, which a turn's rows do not carry yet (AU-260, in part): one
    * over his screen (`effect: "screen"`: a target he sees, a run a tool found) or one that reads a file he shows
-   * (`sees`, P23). Also `entities.aggregate`: the new engine decides it as a query and labels a count with every row
+   * (`sees`, P23), or one that gives counts of its own code beside texts from outside (`mixed`), which a row would
+   * label alike. Also `entities.aggregate`: the new engine decides it as a query and labels a count with every row
    * it counted, where the old engine decided it as itself and gave a count with no filter the label of code (task 184,
    * T3 found it).
    */
@@ -321,6 +322,7 @@ function translated(
       tool.effect === "screen" ||
       tool.effect === "flow" ||
       tool.sees ||
+      tool.mixed ||
       tool.name === "entities.aggregate"
     )
       return not("tool", turnDetail(tool.name));

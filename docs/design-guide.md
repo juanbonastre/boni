@@ -2396,7 +2396,8 @@ AU-222). Who answers it or puts it away is what the server
   until the consent is seen by itself. With a bank, in this order: whether an account is the one his movements call
   otherwise («Sí, es esa»); what waits, «Abrir «Banco»» and «Apuntar N» (a toast with «Deshacer»), «Ver cuáles» closed,
   «Dudosos» and «Repetidos» open, each line with its words, day, account, amount on the right and its buttons under it;
-  «Apuntar solo»; each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
+  «Apuntar solo»; «Cerrar un mes» with «Cerrar noviembre» (the last whole month; also with no bank, for whoever keeps
+  statements), which closes Ajustes and asks for it in a new conversation (D-152); each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
   accounts, each with its switch, its last reading (and how many movements were not understood) or why there was none, and
   «Cómo se apunta» closed; «Leer ahora»; «Conectar otro banco» and «Aplicación y clave», closed. «Cambiar la clave», in the
   last, opens the key's file under it with the focus there, and keeps the banks. What cannot be taken back («Desconectar», «Quitar») asks once

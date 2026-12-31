@@ -19,6 +19,7 @@ import type { Label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { jsBox } from "../../../../packages/agent/test/convert.test-util.ts";
 import { serverRegistry } from "../actions.ts";
+import { MONEY_ACTIONS } from "../money/monthActions.ts";
 import { NOW, PEDIDO, ZONE } from "./run.test-util.ts";
 import { turnEngineFor } from "./turn.ts";
 
@@ -177,7 +178,7 @@ export async function lived(store: UserStore, c: Case, onNew: boolean, restarts 
       store,
       registry: serverRegistry(),
       // As the server gives it while nothing has failed (A-53).
-      idle: () => ["server.failures"],
+      idle: () => ["server.failures", ...MONEY_ACTIONS],
       planner: fakePlanner([c.plan]),
       reader,
       ...(c.unsure

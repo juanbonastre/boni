@@ -357,7 +357,10 @@ export interface ImportResult {
 export interface ImportPlan {
   edits: { id: string; props: Record<string, PropValue>; file: string }[];
   creates: { movement: NewMovement; file: string }[];
-  unclear: { line: BankLine; candidates: string[] }[];
+  unclear: { line: BankLine; candidates: string[]; file: string }[];
+  /** The statements it could not read, by name; and from which day to which each account's lines go in the others. */
+  unread: string[];
+  covers: Map<string, { from: string; upTo: string }>;
   result: ImportResult;
 }
 
@@ -406,10 +409,13 @@ export function planImport(
       edits: [],
       creates: [],
       unclear: [],
+      unread: [],
+      covers: new Map(),
       result: { created: [], joined: [], unclear: [], report: out.lines },
     };
   }
   const lines: (BankLine & { file: string })[] = [];
+  const unread: string[] = [];
   for (const f of files) {
     try {
       const st = parseStatement(readRows(f.bytes, f.name));
@@ -424,8 +430,17 @@ export function planImport(
       out(msg);
       lines.push(...st.lines.map((l) => ({ ...l, file: f.name })));
     } catch (e) {
+      unread.push(f.name);
       out(`ERROR ${f.name}: ${(e as Error).message}`);
     }
+  }
+  const covers: ImportPlan["covers"] = new Map();
+  for (const ln of lines) {
+    const has = covers.get(ln.account);
+    covers.set(ln.account, {
+      from: has && has.from < ln.date ? has.from : ln.date,
+      upTo: has && has.upTo > ln.date ? has.upTo : ln.date,
+    });
   }
   // The same line can come in two overlapping statements: one is kept.
   let fresh: (BankLine & { file: string })[] = [];
@@ -536,7 +551,12 @@ export function planImport(
   return {
     edits: [...edits.entries()].map(([id, e]) => ({ id, props: e.props, file: e.file })),
     creates,
-    unclear: doubtful.map(([i, candidates]) => ({ line: fresh[i] as BankLine, candidates })),
+    unclear: doubtful.map(([i, candidates]) => {
+      const line = fresh[i] as BankLine & { file: string };
+      return { line, candidates, file: line.file };
+    }),
+    unread,
+    covers,
     result: {
       created: creates.map((c) => c.movement.title),
       joined: [...edits.keys()].map(named),
@@ -594,11 +614,18 @@ const LINED: ReadonlyMap<string, string> = new Map([
   ["ing", ""],
 ]);
 
+/** What a pending movement lacks to be `conciliado`: which thing it is, whom it is about (their ids), and the report's words. */
+export interface Need {
+  what: "category" | "line" | "share" | "debts" | "repays" | "gone";
+  who?: string[];
+  text: string;
+}
+
 /**
- * Why a pending movement (its id and properties) cannot be `conciliado` yet (empty: ready). People, debts and
+ * What a pending movement (its id and properties) needs before it can be `conciliado` (empty: ready). People, debts and
  * what it settles are ids; `nameOf` names them in the report.
  */
-export function movementProblems(
+export function movementNeeds(
   fm: Record<string, unknown>,
   id: string,
   cats: string[],
@@ -607,35 +634,56 @@ export function movementProblems(
   kindOf: (category: string) => CategoryKind = byName,
   nameOf: (id: string) => string = (x) => x,
   banked: ReadonlyMap<string, string> = LINED,
-): string[] {
+): Need[] {
   const isSpending = (c: string) => kindOf(c) === "gasto";
-  const probs: string[] = [];
+  const needs: Need[] = [];
   const cat = String(fm.category ?? "");
   const amount = toFloat(fm.amount) ?? 0;
-  if (!cat || cat === UNKNOWN) probs.push("sin categoria");
+  if (!cat || cat === UNKNOWN) needs.push({ what: "category", text: "sin categoria" });
   else if (cats.length && !cats.includes(cat))
-    probs.push(`categoria '${cat}' no esta en las categorias`);
+    needs.push({ what: "category", text: `categoria '${cat}' no esta en las categorias` });
   const lined = banked.get(accountOf(fm.account));
   if (lined !== undefined && String(fm.date ?? "") >= lined && !fm.bank_ref)
-    probs.push("sin linea del banco (no esta en los extractos importados)");
-  const invited = new Set(ids(fm.invited));
-  const owing = ids(fm.people).filter((x) => !invited.has(x));
+    needs.push({
+      what: "line",
+      text: "sin linea del banco (no esta en los extractos importados)",
+    });
+  const owing = owingOf(fm);
   if (amount < 0 && owing.length && isSpending(cat)) {
     if (toFloat(fm.my_share) === null)
-      probs.push(`compartido sin my_share (${owing.map(nameOf).join(", ")})`);
+      needs.push({
+        what: "share",
+        who: owing,
+        text: `compartido sin my_share (${owing.map(nameOf).join(", ")})`,
+      });
     const have = new Set((debtsByMovement.get(id) ?? []).flatMap((d) => ids(d.person)));
     const missing = owing.filter((x) => !have.has(x));
-    if (missing.length) probs.push(`faltan deudas de: ${missing.map(nameOf).join(", ")}`);
+    if (missing.length)
+      needs.push({
+        what: "debts",
+        who: missing,
+        text: `faltan deudas de: ${missing.map(nameOf).join(", ")}`,
+      });
   }
   const settles = ids(fm.settles)[0];
   if (amount > 0 && isSpending(cat) && !settles)
-    probs.push(
-      "ingreso de una categoria de gasto sin settles (de que deuda o gasto es el reembolso?)",
-    );
+    needs.push({
+      what: "repays",
+      text: "ingreso de una categoria de gasto sin settles (de que deuda o gasto es el reembolso?)",
+    });
   if (settles && !targets.has(settles))
-    probs.push(`settles apunta a un registro que no existe: ${settles}`);
-  return probs;
+    needs.push({ what: "gone", text: `settles apunta a un registro que no existe: ${settles}` });
+  return needs;
 }
+/** Who owes him their part of an expense: the ones he was with and did not invite. */
+export function owingOf(fm: Record<string, unknown>): string[] {
+  const invited = new Set(ids(fm.invited));
+  return ids(fm.people).filter((x) => !invited.has(x));
+}
+
+/** The same in the report's words. */
+export const movementProblems = (...of: Parameters<typeof movementNeeds>): string[] =>
+  movementNeeds(...of).map((n) => n.text);
 
 export interface CloseResult {
   /** The titles of the movements marked (or to mark) `conciliado`. */
@@ -648,6 +696,11 @@ export interface CloseResult {
 /** What closing a month would do, nothing written: the ids of the movements ready to be `conciliado`, and the report. */
 export interface ClosePlan {
   ready: string[];
+  /** Those that stay pending, each with what it needs. */
+  blocked: { id: string; needs: Need[] }[];
+  /** Who owes him and whom he owes, with how much, by their names. */
+  owed: Map<string, number>;
+  owe: Map<string, number>;
   result: CloseResult;
 }
 
@@ -681,10 +734,10 @@ export function planClose(
     (n) => n.fm.status === "pendiente" && (!month || String(n.fm.date ?? "").startsWith(month)),
   );
   const ready: MoneyNote[] = [];
-  const blocked: [MoneyNote, string[]][] = [];
+  const blocked: [MoneyNote, Need[]][] = [];
   const noRule = new Set<string>();
   for (const n of pending) {
-    const probs = movementProblems(
+    const needs = movementNeeds(
       n.fm,
       n.id,
       o.cats,
@@ -694,9 +747,9 @@ export function planClose(
       nameOf,
       banked,
     );
-    if (probs.length) blocked.push([n, probs]);
+    if (needs.length) blocked.push([n, needs]);
     else ready.push(n);
-    if (n.fm.bank_text && !probs.length && !matchRule(o.rules, n.fm.bank_text))
+    if (n.fm.bank_text && !needs.length && !matchRule(o.rules, n.fm.bank_text))
       noRule.add(
         `${String(n.fm.bank_text)}  ->  ${String(n.fm.merchant ?? "")}, ${String(n.fm.category ?? "")}`,
       );
@@ -704,9 +757,10 @@ export function planClose(
   out(
     `Movimientos pendientes${month ? ` de ${month}` : ""}: ${pending.length}; listos para conciliar: ${ready.length}; siguen pendientes: ${blocked.length}`,
   );
-  for (const [n, probs] of blocked)
+  const said = (needs: Need[]) => needs.map((x) => x.text);
+  for (const [n, needs] of blocked)
     out(
-      `  PENDIENTE ${String(n.fm.date)} ${fmt(toFloat(n.fm.amount) ?? 0)} ${n.title}: ${probs.join("; ")}`,
+      `  PENDIENTE ${String(n.fm.date)} ${fmt(toFloat(n.fm.amount) ?? 0)} ${n.title}: ${said(needs).join("; ")}`,
     );
   if (noRule.size) {
     out("Textos del banco sin regla (candidatos para Reglas):");
@@ -729,9 +783,12 @@ export function planClose(
   if (owe.size) out(`Debes: ${sum(owe)}`);
   return {
     ready: ready.map((n) => n.id),
+    blocked: blocked.map(([n, needs]) => ({ id: n.id, needs })),
+    owed,
+    owe,
     result: {
       ready: ready.map((n) => n.title),
-      blocked: blocked.map(([n, p]) => [n.title, p]),
+      blocked: blocked.map(([n, needs]) => [n.title, said(needs)]),
       report: out.lines,
     },
   };
