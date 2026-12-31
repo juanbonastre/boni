@@ -24,6 +24,11 @@ export interface ModelRequest {
   /** false: the model answers with JSON text that the code checks (the planner: its schema is beyond
    * what the API's structured output accepts); otherwise the schema is enforced by the API. */
   structured?: boolean;
+  /**
+   * How much a model that reasons may do so before it answers (D-172): OpenRouter's, where each model has a default of
+   * its own and one spent 88 % of a turn's wait on it. Anthropic's own API goes by its provider's option.
+   */
+  effort?: "low" | "medium";
   maxTokens: number;
   /**
    * Images the reader is shown with its input (a photo or a scan the owner dropped, A-24), base64; only a reader's, only

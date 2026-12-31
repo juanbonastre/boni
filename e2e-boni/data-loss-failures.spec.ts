@@ -773,8 +773,19 @@ test("task 211 · an automation changed elsewhere: «Sobrescribir» refused, nev
     await expect(saved(page)).toContainText("Sin guardar");
     await expect(nameBox(page)).toHaveValue(mine);
     expect((await onServer()).automation.name).toBe("Libros de la otra pestaña");
-    await fault(page, null);
-    await saved(page).getByRole("button", { name: "Reintentar" }).click();
+    // Mended and pressed at once: the editor tries again by itself two seconds after a failure, and mended before the
+    // press, on a slow machine that one kept it and took the button away.
+    await expect
+      .poll(() =>
+        saved(page).evaluate((el) => {
+          const b = [...el.querySelectorAll("button")].find((x) => x.textContent === "Reintentar");
+          if (!b) return false;
+          (window as unknown as { __fault: unknown }).__fault = null;
+          b.click();
+          return true;
+        }),
+      )
+      .toBe(true);
     await expect(saved(page)).toHaveText("Guardado");
     expect((await onServer()).automation.name).toBe(mine);
   }
