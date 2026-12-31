@@ -4,7 +4,8 @@
  * another for itself (`DatabaseView.box`). What such a list leaves out is said as rules of a filter, the same for the
  * app, for a page's table, whose rows the server picks, and for a widget.
  */
-import { type DatabaseFilter, type DatabaseView, type FilterItem, filterRulesOf } from "./page.ts";
+import { type DatabaseFilter, type FilterItem, filterRulesOf } from "./filterShape.ts";
+import type { DatabaseView } from "./page.ts";
 
 /** What a list shows: what is to do, what is done, or all of it. */
 export const LIST_SHOWS = ["todo", "done", "all"] as const;
