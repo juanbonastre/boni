@@ -1,12 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { calibrate, historyConfidence, type Json, levelsOf, resolve } from "@boni/agent";
 import { EXAMPLE_SOURCE } from "@boni/automations";
-import { clockIn, fromLocal, isoToDay, likeTitle, occurrenceKey, todayIn } from "@boni/calendar";
+import {
+  clockIn,
+  fromLocal,
+  isoToDay,
+  isZone,
+  likeTitle,
+  occurrenceKey,
+  todayIn,
+} from "@boni/calendar";
 import { branch, isDay, rolesOf, type Schema, type TypeDef } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { decisionHistory, wouldAccept } from "./autoAccept.ts";
 import { runRowOf } from "./automations/acceptRunName.ts";
-import { calendarDefs, onlyTasks, taskDoneField, zoneField } from "./calendarStore.ts";
+import { calendarDefs, onlyTasks, ownHourFields, taskDoneField } from "./calendarStore.ts";
 import { DROP_ANYWAY, TAKE_OTHER, takenTitle } from "./clashes.ts";
 import type { ExternalItem } from "./externalItems.ts";
 import {
@@ -158,6 +166,14 @@ export interface SuggestedTime {
 export const TIME_AREA = "time";
 /** Asked from the first; set alone from 0.9 of his answers (calibrated), as a decision inside the proposal. */
 export const TIME_THRESHOLDS = { ask: 0, do: 0.9 } as const;
+/** What the earlier proposal of its thread said, by the clock its own card had; as it was kept, when it is gone. */
+function beforeOf(store: UserStore, p: ProposalRow): InboxCard["before"] {
+  if (!p.before) return null;
+  const was = store.journal.proposal(p.before.proposal);
+  const { day, start, end } = (was && proposedWhen(store, was)) ?? p.before;
+  return { day, start, end };
+}
+
 /** The earlier mails a proposal of a thread comes from (task 68): each earlier proposal's mail, back along `before`. */
 function earlierMails(
   store: UserStore,
@@ -440,7 +456,12 @@ interface ItemSpec {
   link?: string;
   /** The field of the event's own zone (D-141). */
   zone?: string;
+  /** The field ticked when it lasts the whole day, whatever hours it keeps. */
+  allDay?: string;
 }
+/** An end as its own day says it: what goes past midnight ends with that day, as an external one (`itemOn`). */
+const endThatDay = (start: string | null, end: string | null) =>
+  start && end && end < start ? "23:59" : end;
 interface ByDay {
   version: number;
   defs: unknown;
@@ -472,11 +493,12 @@ const itemOf = (
   if (typeof said !== "string") return null;
   const link = spec.link ? textOf(values[spec.link]) : "";
   // By the account's clock, as the calendar shows it (D-141, task 397).
-  const { day, start, end, over } = clockIn(
+  const whole = !!spec.allDay && values[spec.allDay] === true;
+  const { day, start, end } = clockIn(
     {
       day: said,
-      start: spec.start ? textOf(values[spec.start]) || null : null,
-      end: spec.end ? textOf(values[spec.end]) || null : null,
+      start: (!whole && spec.start && textOf(values[spec.start])) || null,
+      end: (!whole && spec.end && textOf(values[spec.end])) || null,
     },
     spec.zone && values[spec.zone],
     store.zone,
@@ -487,8 +509,7 @@ const itemOf = (
       id,
       title: textOf(values[spec.title]).slice(0, 120),
       start,
-      // What goes past midnight ends with its day, as an external one (`itemOn`).
-      end: over ? "23:59" : end,
+      end: endThatDay(start, end),
       ...(spec.done ? { done: values[spec.done] === true } : {}),
       ...(link ? { link } : {}),
     },
@@ -556,6 +577,7 @@ function calendarByDay(store: UserStore): Map<string, OwnItem[]> {
       startTime?: string;
       endTime?: string;
       timezone?: string;
+      allDay?: string;
     };
     if (!def || when.kind !== "split" || !when.date) continue;
     const date = fieldOfProp(def, p.def.columns, when.date);
@@ -563,6 +585,7 @@ function calendarByDay(store: UserStore): Map<string, OwnItem[]> {
     const end = when.endTime ? fieldOfProp(def, p.def.columns, when.endTime) : undefined;
     if (!date) continue;
     const zone = when.timezone ? fieldOfProp(def, p.def.columns, when.timezone) : undefined;
+    const allDay = when.allDay ? fieldOfProp(def, p.def.columns, when.allDay) : undefined;
     const { external } = p.def.mapping;
     const link = external ? fieldOfProp(def, p.def.columns, external) : undefined;
     const spec: ItemSpec = {
@@ -571,6 +594,7 @@ function calendarByDay(store: UserStore): Map<string, OwnItem[]> {
       ...(end ? { end: end.id } : {}),
       ...(link ? { link: link.id } : {}),
       ...(zone ? { zone: zone.id } : {}),
+      ...(allDay ? { allDay: allDay.id } : {}),
       title: def.titleField,
     };
     for (const t of p.where ? branch({ types: schema }, p.type) : [p.type]) {
@@ -748,7 +772,8 @@ export function recheck(
   if (c.start && TIME.test(c.start)) {
     const s = minutesOf(c.start);
     const e = c.end && TIME.test(c.end) ? minutesOf(c.end) : s + SLOT;
-    ends = fromLocal(day, Math.max(e, s + 1), tz);
+    // An end before its start is of the next day.
+    ends = e < s ? fromLocal(day + 1, e, tz) : fromLocal(day, Math.max(e, s + 1), tz);
   } else ends = fromLocal(day + 1, 0, tz);
   return { fromToday, state: now >= ends ? "past" : null };
 }
@@ -819,6 +844,67 @@ export function whenOf(
   return { day, times };
 }
 
+/** When a proposal would be, as the calendar will draw it. */
+export interface ProposedWhen {
+  day: string | null;
+  start: string | null;
+  end: string | null;
+  /** Whether it says an hour, as an event does. */
+  timed: boolean;
+  /** Ticked to last the whole day: no hour counts. */
+  whole: boolean;
+  /** The time zone it has of its own, when it is not the account's: its columns hold the hours of there. */
+  zone: string | null;
+}
+/**
+ * When a proposal would be, by the account's clock (D-141, task 397): what says a day or an hour of one asks here. One that
+ * changes a record says only what it changes, by the clock of the zone, the day and the hour the record has for the rest.
+ */
+export function proposedWhen(store: UserStore, p: ProposalRow): ProposedWhen {
+  const rows = rowsOf(p);
+  const value = (arg: string) => rows.find((r) => r.arg === arg)?.value;
+  const types = store.schema().types;
+  const key = textOf(value("type"));
+  const kept = p.tool === "entities.create" ? undefined : store.get(textOf(value("id")))?.entity;
+  const def =
+    Object.values(types).find((t) => t.key === key || t.id === key) ?? (kept && types[kept.type]);
+  const { day, times } = whenOf(p, def, clockRows(store, def, rows));
+  const said = { day, start: times[0] ?? null, end: times[1] ?? null };
+  const none = { ...said, timed: times.length > 0, whole: false, zone: null };
+  // A day and an hour in one field are an instant: it is told by the account's clock already.
+  const fields = def && ownHourFields(store, def.id);
+  if (!def || !fields) return none;
+  const says = (id: string | null) => {
+    const f = id ? def.fields.find((x) => x.id === id) : undefined;
+    return f && rows.find((r) => r.arg === `values.${f.key}` || r.arg === `values.${f.id}`);
+  };
+  const of = (id: string | null) => {
+    const row = says(id);
+    return row ? row.value : id ? kept?.values[id] : undefined;
+  };
+  if (of(fields.allDay) === true) return { ...none, start: null, end: null, whole: true };
+  const own = textOf(of(fields.zone)).trim();
+  if (!own || own === store.zone || !isZone(own)) return none;
+  const zoned = { ...none, zone: own };
+  if (!kept)
+    return said.day ? { ...zoned, ...clockIn({ ...said, day: said.day }, own, store.zone) } : zoned;
+  const on = day ?? textOf(of(fields.day));
+  if (!on) return zoned;
+  const at = clockIn(
+    { day: on, start: textOf(of(fields.start)) || null, end: textOf(of(fields.end)) || null },
+    own,
+    store.zone,
+  );
+  // As `whenOf` tells them: only the hours it changes, the first one first.
+  const hours = [says(fields.start) && at.start, says(fields.end) && at.end].filter((x) => !!x);
+  return {
+    ...zoned,
+    day: day && at.day,
+    start: hours[0] ?? null,
+    end: hours[1] ?? null,
+  };
+}
+
 /** What a proposal is about: its record's title, or what an extension's function would change (task 93). */
 const titleOf = (
   row: (arg: string) => { value?: unknown } | undefined,
@@ -864,11 +950,8 @@ export function proposalNamed(
 
 /** The record a proposal would make: its title, its day and its hour. */
 export function proposalSays(store: UserStore, p: ProposalRow) {
-  const rows = rowsOf(p);
-  const key = textOf(rows.find((r) => r.arg === "type")?.value);
-  const def = Object.values(store.schema().types).find((t) => t.key === key || t.id === key);
-  const { day, times } = whenOf(p, def, clockRows(store, def, rows));
-  return { title: proposalNamed(store, p).title, day, start: times[0] ?? null };
+  const { day, start } = proposedWhen(store, p);
+  return { title: proposalNamed(store, p).title, day, start };
 }
 
 export function inboxCard(
@@ -894,31 +977,37 @@ export function inboxCard(
         : p.tool === "entities.delete" || p.tool === DROP_ANYWAY || follow?.off
           ? "delete"
           : "other";
-  const { day: saidDay, times } = follow
+  const at: ProposedWhen = follow
     ? {
         day: follow.now.day || null,
-        times: [follow.now.start, follow.now.end].filter((x) => x !== null),
+        start: follow.now.start,
+        end: follow.now.end,
+        timed: !!(follow.now.start || follow.now.end),
+        whole: false,
+        zone: null,
       }
-    : whenOf(p, def, clockRows(store, def, rows));
-  const title = follow?.title ?? takenTitle(p) ?? titleOf(row, def);
-  // By the account's clock, as the calendar draws it while it waits; what it says itself is under it, with its zone.
-  const zone = def && action === "create" ? zoneField(store, def.id) : null;
-  const zoneKey = zone && def?.fields.find((f) => f.id === zone)?.key;
-  const said = { start: times[0] ?? null, end: times[1] ?? null };
-  const at = saidDay
-    ? clockIn({ day: saidDay, ...said }, zoneKey && row(`values.${zoneKey}`)?.value, store.zone)
-    : { day: null, ...said };
+    : proposedWhen(store, p);
   const { day } = at;
+  const title = follow?.title ?? takenTitle(p) ?? titleOf(row, def);
   /** On that day alone, to compare it with the rest of it. */
-  const here = { start: at.start, end: "over" in at ? "23:59" : at.end };
-  const kind: InboxCard["kind"] = times.length ? "event" : day ? "task" : "item";
+  const here = { start: at.start, end: endThatDay(at.start, at.end) };
+  const kind: InboxCard["kind"] = at.timed ? "event" : day ? "task" : "item";
   // An external event is an item only: its title and its hours.
   const dayItems = (d: string): Item[] =>
     ctx.day(d).map(({ external: _e, calendar: _c, ...i }) => i);
-  // A task with a day and no time, in a collection that keeps times: the first free hour, as a decision.
+  // A task with a day and no time, in a collection that keeps times: the first free hour, as a decision. Not of one that
+  // lasts the whole day, nor of one whose hours are another place's: the free hour is of here.
   let suggestedTime: SuggestedTime | null = null;
   const keys = def && action === "create" ? timeKeysOf(store.schema(), def) : null;
-  if (kind === "task" && day && keys?.startKey && p.status === "pending" && o.decide !== false) {
+  if (
+    kind === "task" &&
+    day &&
+    !at.whole &&
+    !at.zone &&
+    keys?.startKey &&
+    p.status === "pending" &&
+    o.decide !== false
+  ) {
     const slot = freeSlot(dayItems(day));
     if (slot) {
       const outcome = timeDecision(
@@ -1003,7 +1092,7 @@ export function inboxCard(
         }))
       : [],
     suggestedTime,
-    before: p.before ? { day: p.before.day, start: p.before.start, end: p.before.end } : null,
+    before: beforeOf(store, p),
     invitation:
       m && def && title && action === "create"
         ? invitationCard(store, m, { title, day, start: at.start }, def.id, ctx.tz, ctx.now)
@@ -1012,6 +1101,6 @@ export function inboxCard(
     earlier: earlierMails(store, p, mail),
     calendar,
     // The mail's own hours decide when it passes, not a time Boni suggested.
-    now: recheck({ action, day, ...here, calendar }, ctx.now, ctx.tz),
+    now: recheck({ action, day, start: at.start, end: at.end, calendar }, ctx.now, ctx.tz),
   };
 }

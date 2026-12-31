@@ -45,7 +45,8 @@ export interface FreeAsk {
 const STEP = 15;
 
 /** Whether an event takes its hours: not one that is done, nor one its calendar says leaves him free. */
-const takes = (e: CalEvent): boolean => !e.transparent && !(e.isTask && e.done);
+export const takesTime = (e: Pick<CalEvent, "transparent" | "isTask" | "done">): boolean =>
+  !e.transparent && !(e.isTask && e.done);
 
 /**
  * The free hours of each day asked for that has any, out of `events` (already one per day it falls on). What lasts all
@@ -60,7 +61,7 @@ export function freeTime(
   const busy = new Map<CivilDay, FreeSpan[]>();
   const allDay: { day: CivilDay; title: string }[] = [];
   for (const e of events) {
-    if (!takes(e)) continue;
+    if (!takesTime(e)) continue;
     const timed = e.when.kind === "timed";
     const [s, n] =
       e.when.kind === "timed"

@@ -53,7 +53,7 @@ async function openAndroid(
         autostart: false,
         layerAvailable: false,
       };
-      const answer = (method: string, path: string): [number, string] => {
+      const answer = (method: string, path: string, body?: string | null): [number, string] => {
         const p = path.split("?")[0]!;
         if (missing.some((m) => p.endsWith(m))) return [404, '{"detail":"Not Found"}'];
         const ok = (n: string): [number, string] => [200, examples[n]!];
@@ -111,6 +111,26 @@ async function openAndroid(
               ],
             }),
           ];
+        // Boni's calls (D-127): this phone is the one that rings once it is turned on.
+        if (p === "api/data/calls") {
+          const now = (w.__calls ?? {
+            on: false,
+            from: "09:00",
+            to: "21:00",
+            perDay: 3,
+            gapMin: 60,
+            zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            device: null,
+            here: false,
+            reached: false,
+            could: true,
+          }) as Record<string, unknown>;
+          const mine = { device: "pixel", here: true, reached: true };
+          const b = JSON.parse(body ?? "{}") as { on?: boolean };
+          if (b.on && w.__callsNoPhone) return [409, '{"error":"no-phone"}'];
+          w.__calls = { ...now, ...b, ...(b.on ? mine : {}) };
+          return [200, JSON.stringify(w.__calls)];
+        }
         if (p === "api/agent/visibility") return [200, '{"types":[]}'];
         if (p === "api/agent/access") return [200, '{"types":[]}'];
         if (p === "api/observations" || p === "api/observations/location") {
@@ -193,7 +213,7 @@ async function openAndroid(
               return { ok: true, status: 200, body: JSON.stringify(next) };
             }
             {
-              const [status, body] = answer(a[0] as string, a[1] as string);
+              const [status, body] = answer(a[0] as string, a[1] as string, a[2] as string | null);
               return { ok: true, status, body };
             }
           case "storeRead":
@@ -269,6 +289,14 @@ async function openAndroid(
               ...(method === "setWake" ? { on: a[0] } : {}),
             };
             return w.__wake;
+          // Boni's calls (D-127): what the phone lets it do, and one to try.
+          case "calls":
+          case "readyCalls":
+            w.__phoneCalls ??= { allowed: true, seen: true, screen: true, voices: true };
+            return w.__phoneCalls;
+          case "tryCall":
+            return w.__noCall ?? "";
+          case "callsScreen":
           case "wakeChoose":
           case "voiceMicrophone":
           case "voiceWarm":
@@ -284,6 +312,9 @@ async function openAndroid(
           case "voiceState":
           case "speechState":
             return { ready: true, bytes: 1, have: 1 };
+          case "voiceGet":
+          case "speechGet":
+            return "ready";
           case "voiceRecognise":
             return "Compra pilas.";
           case "pictureReady":
@@ -302,6 +333,7 @@ async function openAndroid(
         hasVoice: () => true,
         hasSpeech: () => true,
         hasWake: () => true,
+        hasCalls: () => true,
         call(id: string, method: string, args: string) {
           const a = JSON.parse(args) as unknown[];
           // A file's id, another each time, apart from what is recorded of it (task 315).
@@ -1217,6 +1249,74 @@ test("D-124 · «Oye Boni» is off until it is turned on in Privacidad, and says
   await page.screenshot({ path: "e2e-boni/screenshots/android-wake.png" });
   await on.tap();
   await expect(on).not.toBeChecked();
+});
+
+test("D-127 · Boni's calls are off until they are turned on in Avisos, and say what the phone still needs", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  const phone = (state: object) =>
+    page.evaluate((s) => {
+      (window as unknown as Record<string, unknown>).__phoneCalls = {
+        allowed: true,
+        seen: true,
+        screen: true,
+        voices: true,
+        ...s,
+      };
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  const asked = async (what: string) =>
+    (await calls(page)).filter((c) => c.startsWith(what)).length;
+  await phone({ allowed: false, screen: false, voices: false });
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await settings.getByRole("tab", { name: "Avisos" }).tap();
+  const on = settings.getByRole("checkbox", { name: "Que Boni me llame para preguntarme" });
+  await expect(on).not.toBeChecked();
+  expect(await asked("readyCalls")).toBe(0);
+  // No notice reaches this phone yet: the server says no, it goes back to off and says what comes first.
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__callsNoPhone = true;
+  });
+  await on.tap();
+  await expect(page.locator(".toast")).toContainText("Primero hacen falta los avisos de Boni");
+  await expect(on).not.toBeChecked();
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__callsNoPhone = false;
+  });
+  await on.tap();
+  await expect(on).toBeChecked();
+  await expect(settings).not.toContainText("ya no recibe los avisos");
+  expect(await asked("readyCalls")).toBe(2);
+  // One thing at a time, and none to try before it can be heard.
+  await expect(settings).toContainText("El móvil no deja a Boni usar el micrófono");
+  await expect(settings.getByRole("button", { name: "Probar" })).toHaveCount(0);
+  await phone({ screen: false, voices: false });
+  await expect(settings).toContainText("tu voz no sale de él");
+  await settings.getByRole("button", { name: "Descargar" }).tap();
+  await phone({ screen: false });
+  await expect(settings).toContainText("se verá solo el aviso");
+  await settings.getByRole("button", { name: "Permitir" }).tap();
+  await expect.poll(() => asked("callsScreen")).toBe(1);
+  await phone({});
+  await settings.getByRole("combobox", { name: "Desde" }).selectOption("10:00");
+  await settings.getByRole("combobox", { name: "Llamadas al día, como mucho" }).selectOption("1");
+  await settings
+    .getByRole("combobox", { name: "Tiempo entre dos llamadas" })
+    .selectOption({ label: "2 horas" });
+  await page.screenshot({ path: "e2e-boni/screenshots/android-calls.png" });
+  await expect.poll(() => asked('request ["PUT","api/data/calls"')).toBe(5);
+  await settings.getByRole("button", { name: "Probar" }).tap();
+  await expect(page.locator(".toast")).toContainText("Boni te llama en unos segundos");
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__noCall = "silent";
+  });
+  await settings.getByRole("button", { name: "Probar" }).tap();
+  await expect(page.locator(".toast").last()).toContainText("en silencio");
+  await on.tap();
+  await expect(on).not.toBeChecked();
+  await expect(settings.getByRole("combobox", { name: "Desde" })).toHaveCount(0);
 });
 
 test("D-124 · opened by «Oye Boni», what was said right after it is heard, and the phone lets the microphone go", async ({

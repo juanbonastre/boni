@@ -7,3 +7,4 @@
   - Somebody you share Movimientos with is asked Gasto or Ingreso when they add one: what they spent came in as income.
   - A zone given in a table to an all-day event that repeats is saved in that event too, also with «Solo este evento».
   - An event that repeats in one row, opened from «Hoy», is changed on today's day, not on its first.
+  - A mail that is only HTML no longer starts with its «<!doctype …>» line as text.

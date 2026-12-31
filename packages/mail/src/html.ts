@@ -146,7 +146,8 @@ export function htmlToText(html: string): { text: string; hidden: number; cut: b
   let hidden = 0;
   let gathered = 0;
   const src = html.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
-  const re = /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/g;
+  // Also what a browser reads and draws nothing of: «<!doctype …>», «<?xml …?>», «<![if …]>».
+  const re = /<(?:(\/?)([a-zA-Z][a-zA-Z0-9:-]*)|[!?](?=[a-zA-Z[]))/g;
   const failed = new Uint8Array(src.length);
   let at = 0;
   const text = (s: string) => {
@@ -174,8 +175,9 @@ export function htmlToText(html: string): { text: string; hidden: number; cut: b
     const whole = src.slice(m.index, end + 1);
     at = end + 1;
     re.lastIndex = at;
+    if (!m[2]) continue;
     const closing = m[1] === "/";
-    const tag = (m[2] as string).toLowerCase();
+    const tag = m[2].toLowerCase();
     if (BLOCK.has(tag) && hiddenDepth === 0) out.push("\n");
     if (closing) {
       while (open.get(tag)) {

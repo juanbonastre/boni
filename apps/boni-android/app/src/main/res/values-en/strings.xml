@@ -100,4 +100,27 @@
     <string name="wake_text">What sounds before the phrase is neither kept nor sent.</string>
     <string name="wake_rests">Boni is not listening now: it comes back by itself</string>
     <string name="wake_off">Turn off</string>
+    <!-- Boni calls (Calls.kt, D-127): its notice and its screen, also over the lock. They never say what is asked. -->
+    <string name="call_channel">Boni\'s calls</string>
+    <string name="call_going_channel">Call in progress</string>
+    <string name="call_name">A question</string>
+    <string name="call_rings">Boni is calling</string>
+    <string name="call_answer">Answer</string>
+    <string name="call_not_now">Not now</string>
+    <string name="call_when">Call you later?</string>
+    <string name="call_soon">In 15 minutes</string>
+    <string name="call_afternoon">This afternoon</string>
+    <string name="call_no">Not today</string>
+    <string name="call_never">Stop calling me about this</string>
+    <string name="call_never_done">Boni will not call you about this again</string>
+    <string name="call_failed">That did not work. Try it in Boni.</string>
+    <string name="call_going">In a call</string>
+    <string name="call_speaks">Boni is speaking</string>
+    <string name="call_listens">Boni is listening</string>
+    <string name="call_speaker">Speaker</string>
+    <string name="call_hang_up">Hang up</string>
+    <string name="call_over">Call ended</string>
+    <string name="call_go_on">Continue in Boni</string>
+    <string name="call_trial">Test</string>
+    <string name="call_trial_question">How does this call sound?</string>
 </resources>

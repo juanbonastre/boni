@@ -1,7 +1,6 @@
 // By its path: the calendar's rule for a start that moves, and nothing else of its package.
 
 import {
-  clockIn,
   END_PARTS,
   endsBeforeStart,
   hasLength,
@@ -63,7 +62,7 @@ import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { dayText } from "../core/recordLine.ts";
 import { forgetUnread } from "../core/unreadTyping.ts";
 import { webmailOf } from "../core/webmail.ts";
-import { coincide, saidWhen } from "../core/when.ts";
+import { coincide, seenWhen } from "../core/when.ts";
 import { openUrl, siteOf } from "../host.ts";
 import {
   acceptProposal,
@@ -341,12 +340,9 @@ const partsOf = (x: DataType, values: Record<string, DataValue>): WhenParts =>
     whenFields(x).map((f, i) => [WHEN_PARTS[i], (f?.key && values[f.key]) ?? null]),
   );
 /** When it is by the clock of here, one with a zone of its own too (D-141), as the server says it of the card. */
-function seenWhen(x: DataType, values: Record<string, DataValue>) {
-  const { day, start, end } = saidWhen(partsOf(x, values), deviceZone());
+function whenHere(x: DataType, values: Record<string, DataValue>) {
   const own = x.fields.find((f) => f.id === x.zoneField)?.key;
-  return day === null
-    ? { day, start, end }
-    : clockIn({ day, start, end }, own && values[own], deviceZone());
+  return seenWhen(partsOf(x, values), own && values[own], deviceZone());
 }
 /**
  * The values with one changed on the card (problem 26): a start that moves takes its end with it, seen at once, and
@@ -661,9 +657,9 @@ function useCorrection(p: Proposal) {
       collection: name ?? c.collection,
     };
     if (!chosen) return base;
-    const at = seenWhen(chosen, edit.values);
+    const at = whenHere(chosen, edit.values);
     const from = types?.find((x) => x.id === c.collectionId);
-    const was = from ? seenWhen(from, proposed.values) : { day: c.day, start: c.start, end: c.end };
+    const was = from ? whenHere(from, proposed.values) : { day: c.day, start: c.start, end: c.end };
     if (at.day === was.day && at.start === was.start && at.end === was.end) return base;
     const calendar = c.calendar && {
       ...c.calendar,

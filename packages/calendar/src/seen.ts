@@ -24,25 +24,24 @@ export const turnedBy = (was: When, now: When, tz: string): number =>
 
 /**
  * A day and its hours as a record's columns say them, by the clock of its own zone (`own`: what that column holds, a zone
- * or not), told by the clock of `tz`: where it is on the screen. `over`: there it ends on another day than it starts. A
- * whole day is the same one everywhere.
+ * or not), told by the clock of `tz`: where it is on the screen. An end before its start is of the next day. A whole day is
+ * the same one everywhere.
  */
 export function clockIn(
   w: { day: string; start: string | null; end: string | null },
   own: unknown,
   tz: string,
-): { day: string; start: string | null; end: string | null; over?: true } {
+): { day: string; start: string | null; end: string | null } {
   const zone = typeof own === "string" ? own.trim() : "";
   const [day, from] = [isoToDay(w.day), hhmmToMinute(w.start)];
   if (day === null || from === null || !zone || zone === tz || !isZone(zone)) return w;
   const s = toLocal(fromLocal(day, from, zone), tz);
   const till = hhmmToMinute(w.end);
-  const e = till === null ? null : toLocal(fromLocal(till <= from ? day + 1 : day, till, zone), tz);
+  const e = till === null ? null : toLocal(fromLocal(till < from ? day + 1 : day, till, zone), tz);
   return {
     day: dayToIso(s.day),
     start: minuteToHhmm(s.minute),
     end: e && minuteToHhmm(e.minute),
-    ...(e && e.day > s.day ? { over: true as const } : {}),
   };
 }
 

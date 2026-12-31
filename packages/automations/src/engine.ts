@@ -249,6 +249,7 @@ import {
   type RunReply,
   viaOf,
 } from "./people.ts";
+import { asksByCall } from "./phoneCall.ts";
 import type { Cell, FieldLabel, Row } from "./rows.ts";
 import { copy, fieldLabel, joinAll, StopRun, setField, TRANSFORM_AND_LOGIC } from "./steps.ts";
 import {
@@ -1657,18 +1658,21 @@ class Run {
       }
       answeredAny = true;
       const value = { value: a.value, label: this.answerLabel(ask.answer, q, a), derived: false };
+      // Said to a locked phone, that it was answered at all is no hand of his either: what follows is asked (D-127).
+      const way = a.overheard ? (path ? join(path, a.by) : a.by) : path;
       if (!units.length) {
         // Asked with no row (an empty list that goes on, AU-14): its row is the answer alone.
         const out: RowOut = { json: {}, label: value.label };
         setField(out, ANSWER_FIELD, value);
-        (record.out[OUT.main] as Row[]).push(this.row(step.id, out, null, path, rows));
+        (record.out[OUT.main] as Row[]).push(this.row(step.id, out, null, way, rows));
       }
       for (const [k, r] of units.entries()) {
         const out = copy(r);
         setField(out, ANSWER_FIELD, value);
-        (record.out[OUT.main] as Row[]).push(this.row(step.id, out, at(k), path, rows));
+        (record.out[OUT.main] as Row[]).push(this.row(step.id, out, at(k), way, rows));
       }
     });
+    if (!late && given?.some((a) => a?.overheard)) (record.ask as AskRecord).overheard = true;
     (record.ask as AskRecord).ended = answeredAny ? "answered" : "noAnswer";
     record.state = "done";
     this.told(step.id, "ended");
@@ -1679,6 +1683,11 @@ class Run {
    * chooses one (the automation's own for «Sí o no» and for fixed options, the expression's for options it gave).
    */
   answerLabel(kind: AskAnswer, q: AskQuestion, a: GivenAnswer): Label {
+    // Said to a locked phone, which anyone may have picked up: whatever was chosen, it is no hand of his (D-127).
+    if (a.overheard) return join(this.chosenLabel(kind, q, a), a.by);
+    return this.chosenLabel(kind, q, a);
+  }
+  private chosenLabel(kind: AskAnswer, q: AskQuestion, a: GivenAnswer): Label {
     // A file he uploads is his hand's: what is read of it later is labelled by the reading (AU-117).
     if (kind === "text" || kind === "number" || kind === "date" || kind === "file") return a.by;
     if (kind === "yesNo") return this.deps.own;
@@ -1742,6 +1751,9 @@ class Run {
       via: viaOf("ask", step.params[ASK_PARAMS.via]),
       ...(step.params[ASK_PARAMS.where] && step.params[ASK_PARAMS.where] !== "all"
         ? { where: step.params[ASK_PARAMS.where] as NotifyWhere }
+        : {}),
+      ...(asksByCall(step) && typeof step.params[ASK_PARAMS.callName] === "string"
+        ? { callName: step.params[ASK_PARAMS.callName] as string }
         : {}),
     };
   }

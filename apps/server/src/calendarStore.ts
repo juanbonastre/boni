@@ -1062,6 +1062,24 @@ export function zoneField(store: UserStore, type: string): string | null {
 }
 
 /**
+ * The fields a calendar's events say their day and hours in, each on its own, by their ids; null when the day and the hour
+ * are in one field, or it is no calendar.
+ */
+export function ownHourFields(store: UserStore, type: string) {
+  const c = calendarColumns(store, type);
+  const w = c?.mapping.when;
+  if (!c || w?.kind !== "split") return null;
+  const id = (col: string | undefined, kind: FieldType) => c.of(col, [kind])?.id ?? null;
+  return {
+    day: id(w.date, "date"),
+    start: id(w.startTime, "time"),
+    end: id(w.endTime, "time"),
+    allDay: id(w.allDay, "checkbox"),
+    zone: id(w.timezone, "text"),
+  };
+}
+
+/**
  * How the events of a collection repeat, by the ids of its columns (`changeRecords`; D-143); null when they do not, or
  * when no day could be taken out of a rule kept in one record.
  */

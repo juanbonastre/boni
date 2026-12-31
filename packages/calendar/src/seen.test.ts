@@ -570,7 +570,9 @@ it("D-141: a day and its hours as a record's columns say them, by the clock of h
   const NY = "America/New_York";
   expect(clockIn(w("12:00", "13:00"), NY, MAD)).toEqual(w("18:00", "19:00"));
   expect(clockIn(w("18:30", "20:00"), NY, MAD)).toEqual(w("00:30", "02:00", "2027-01-01"));
-  expect(clockIn(w("17:00", "19:00"), NY, MAD)).toEqual({ ...w("23:00", "01:00"), over: true });
+  expect(clockIn(w("17:00", "19:00"), NY, MAD)).toEqual(w("23:00", "01:00"));
+  // With its end at its start, it lasts nothing, not a day.
+  expect(clockIn(w("12:00", "12:00"), NY, MAD)).toEqual(w("18:00", "18:00"));
   // Past midnight there, and not here.
   expect(clockIn(w("23:00", "01:00"), "Asia/Tokyo", MAD)).toEqual(w("15:00", "17:00"));
   // The same day everywhere, the same zone, or a text that is none.

@@ -10,12 +10,14 @@ import {
   inboxCard,
   inboxContext,
   judgeTime,
+  proposalSays,
   recheck,
   recheckOnAccept,
   rejectedSince,
   TIME_AREA,
   timeOnAccept,
 } from "./inboxCard.ts";
+import { pendingFacts } from "./origin.ts";
 import { seed } from "./seed.test-util.ts";
 
 /** An invented calendar (never real notes) and mail, as the inbox meets them. */
@@ -79,7 +81,15 @@ function anotherProposal(store: UserStore, id: string, run: string, sender: stri
 function proposalAt(
   store: UserStore,
   id: string,
-  o: { title: string; day?: string; start?: string; end?: string; zone?: string },
+  o: {
+    title: string;
+    day?: string;
+    start?: string;
+    end?: string;
+    zone?: string;
+    more?: Record<string, unknown>;
+    id?: string;
+  },
 ): ProposalRow {
   const l = label("user", "personal", []);
   store.journal.startRun({
@@ -92,18 +102,21 @@ function proposalAt(
   store.journal.addProposal({
     id,
     run: `run-${id}`,
-    tool: "entities.create",
+    tool: o.id ? "entities.update" : "entities.create",
     args: { values: {}, origins: [], why: { t: "v", value: "x", label: l, derived: false } },
     view: {
       tool: "entities.create",
       title: "Crear",
       rows: [
-        { arg: "type", role: "type", value: "docencia", detail: "Docencia" },
+        o.id
+          ? { arg: "id", value: o.id }
+          : { arg: "type", role: "type", value: "docencia", detail: "Docencia" },
         { arg: "values.title", value: o.title },
         ...(o.day ? [{ arg: "values.date", value: o.day }] : []),
         ...(o.start ? [{ arg: "values.startTime", value: o.start }] : []),
         ...(o.end ? [{ arg: "values.endTime", value: o.end }] : []),
         ...(o.zone ? [{ arg: "values.zona", value: o.zone }] : []),
+        ...Object.entries(o.more ?? {}).map(([k, value]) => ({ arg: `values.${k}`, value })),
       ],
     },
     sources: ["mail:alguien@example.com"],
@@ -424,6 +437,106 @@ describe("the inbox's card for a proposal", () => {
     // A text that is no zone counts as none.
     store.update(id, values({ [field("Zona horaria")]: "la de allí" }), { actor: "user" });
     expect(items("2026-11-10")).toMatchObject([{ id, start: "17:00", end: "20:00" }]);
+  });
+
+  it("D-141 · what asks when a proposal with its own zone is hears one hour: the card, the Bandeja's line and an invitation; whole days, instants and changes too (task 397)", () => {
+    const NY = "America/New_York";
+    const columns = [
+      ...RAW.columns,
+      { id: "endTime", name: "Hora de fin", type: "time" },
+      { id: "zona", name: "Zona horaria", type: "text" },
+      { id: "entero", name: "Todo el día", type: "checkbox" },
+    ];
+    const when = {
+      ...RAW.mapping.when,
+      endTime: "endTime",
+      timezone: "zona",
+      allDay: "entero",
+    };
+    const store = env({ ...RAW, columns, mapping: { ...RAW.mapping, when } });
+    const flight = { title: "Vuelo", day: "2026-11-10", start: "17:00", end: "20:00", zone: NY };
+    const p = proposalAt(store, "p", flight);
+    expect(proposalSays(store, p)).toEqual({ title: "Vuelo", day: "2026-11-10", start: "23:00" });
+    const late = proposalAt(store, "q", { ...flight, start: "18:30" });
+    expect(proposalSays(store, late)).toMatchObject({ day: "2026-11-11", start: "00:30" });
+    expect(pendingFacts(store, { mailAccount: null }).find((x) => x.id === "q")).toMatchObject({
+      day: "2026-11-11",
+      start: "00:30",
+    });
+    // It ends at 02:00 of the next day: it is not past before.
+    const state = (iso: string) =>
+      inboxCard(store, p, { decide: false }, inboxContext(store, { now: Date.parse(iso) })).now
+        .state;
+    expect(state("2026-11-11T00:30:00Z")).toBeNull();
+    expect(state("2026-11-11T01:00:00Z")).toBe("past");
+    // One that lasts the whole day is that day everywhere, whatever hours it keeps, and no hour is suggested to it.
+    const whole = proposalAt(store, "w", { ...flight, start: "18:30", more: { entero: true } });
+    expect(inboxCard(store, whole)).toMatchObject({
+      day: "2026-11-10",
+      start: null,
+      end: null,
+      suggestedTime: null,
+    });
+    // Nor to one with no hour and a zone: the free hour of here would be saved by the clock of there.
+    const noHour = proposalAt(store, "n", { title: "Llamar", day: "2026-11-10", zone: NY });
+    expect(inboxCard(store, noHour)).toMatchObject({ kind: "task", suggestedTime: null });
+    // The record itself: ticked, it is of its day, with no hour.
+    const type = Object.values(store.schema().types).find((t) => t.key === "docencia");
+    const id = (name: string) => type?.fields.find((f) => f.name === name)?.id as string;
+    const l = label("user", "personal", []);
+    const values = (v: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(v).map(([k, value]) => [k, { value: value as string, label: l }]),
+      );
+    const made = store.create(
+      type?.id as string,
+      values({
+        [type?.titleField as string]: "Vuelo de vuelta",
+        [type?.fields.find((f) => f.type === "date")?.id as string]: "2026-11-20",
+        [id("Hora de inicio")]: "18:30",
+        [id("Zona horaria")]: NY,
+      }),
+      { actor: "user" },
+    ).entity.id;
+    // A change says its hour by the zone its record has, and nothing it does not change.
+    const key = (name: string) => type?.fields.find((f) => f.name === name)?.key as string;
+    const change = proposalAt(store, "u", {
+      id: made,
+      title: "Vuelo",
+      more: { [key("Hora de inicio")]: "19:00" },
+    });
+    expect(inboxCard(store, change)).toMatchObject({ day: null, start: "01:00", end: null });
+    const moved = proposalAt(store, "m", {
+      id: made,
+      title: "Vuelo",
+      more: { [key("Fecha")]: "2026-11-21" },
+    });
+    expect(inboxCard(store, moved)).toMatchObject({ day: "2026-11-22", start: null });
+    store.update(made, values({ [id("Todo el día")]: true }), { actor: "user" });
+    expect(inboxContext(store).day("2026-11-20")).toMatchObject([{ id: made, start: null }]);
+    // A day and an hour in one field are an instant: it is by the clock of here already, whatever its zone.
+    const instants = env({
+      ...RAW,
+      columns: [
+        { id: "title", name: "Título", type: "text" },
+        { id: "desde", name: "Desde", type: "datetime" },
+        { id: "zona", name: "Zona horaria", type: "text" },
+      ],
+      mapping: { title: "title", when: { kind: "range", start: "desde", timezone: "zona" } },
+    });
+    const desde = Object.values(instants.schema().types)
+      .find((t) => t.key === "docencia")
+      ?.fields.find((f) => f.name === "Desde");
+    instants.applySchema(
+      { op: "set_roles", type: "t_docencia", roles: { start: desde?.id as string } },
+      { actor: "user" },
+    );
+    const instant = proposalAt(instants, "i", {
+      title: "Vuelo",
+      zone: NY,
+      more: { [desde?.key as string]: "2026-11-10T22:00:00.000Z" },
+    });
+    expect(inboxCard(instants, instant)).toMatchObject({ day: "2026-11-10", start: "23:00" });
   });
 
   it("a split calendar's day holds each record once, its branch's too, and is kept while nothing changes (task 43)", () => {

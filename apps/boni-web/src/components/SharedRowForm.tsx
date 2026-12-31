@@ -380,6 +380,7 @@ export function SharedRowForm({
                       className={`choice${earned === is ? " on" : ""}`}
                       aria-pressed={earned === is}
                       onClick={() => {
+                        if (busy) return;
                         setEarned(is);
                         if (draft) change((d) => ({ ...d, earned: is }));
                       }}
