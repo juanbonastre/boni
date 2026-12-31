@@ -7,7 +7,7 @@ Tarea 418, elegido el 2026-12-31: Boni pinta siempre con sus piezas, y el JavaSc
 |---|---|---|
 | 1 | El chat cambia, mueve y quita los bloques de una página, y pone botones (`sistema.md` §4.6, punto 8) | Hecha |
 | 2 | Vistas propias: piezas y huecos, verla con los datos de verdad antes de guardarla, en una colección y en una página | Hecha, §2 |
-| 3 | «Tus vistas»: dónde se usa cada una, volver a una versión, cambiarla en todas partes o «Solo aquí»; también por el MCP | Por diseñar |
+| 3 | «Tus vistas»: dónde se usa cada una, volver a una versión, cambiarla en todas partes o «Solo aquí»; también por el MCP | Hecha, §3 |
 | 4 | Botones y cálculos en JavaScript dentro de una vista | Por diseñar |
 | 5 | Widgets y paquetes | Por diseñar |
 
@@ -88,6 +88,53 @@ vistas»: la que se elige se abre en su pestaña, al lado de la lista, y el mism
   colección se cierra a los modelos, para ellos la vista no está, ni en el chat ni por el MCP. Un valor cerrado no puede ser su
   nombre, y un hueco que el modelo no puede juzgar se queda como estaba. Solo la mano del dueño quita una vista.
 - **Deshacer:** guardar una vista sale en «Auditoría», donde se deshace; su pestaña se queda, enseña la galería y lo dice, y se
-  quita como cualquier otra. Borrarla desde su lista llega con la fase 3.
+  quita como cualquier otra.
 - **La copia:** las vistas van en la copia de la cuenta y vuelven con el mismo id, así que las páginas que las usan las
   encuentran. Las pestañas de una colección, estas o las de siempre, no van en ella todavía.
+
+## 3. Fase 3: «Tus vistas»
+
+### 3.1 Qué se ve
+
+- **«Tus vistas» es una ventana, no otra sección.** Se abre con «Ver todas» al pie de sus vistas en el selector de diseño (en el
+  móvil, en el botón junto al filtro), con «Ver «…»» en «Huecos», desde «Buscar» y pidiéndosela a Boni. Lista a la izquierda, la
+  elegida a la derecha; en el móvil, primero la lista y después la vista, a pantalla entera.
+- **La lista:** cada vista con su nombre y «Se usa en 3 sitios» o «No se usa».
+- **La elegida:** dibujada con las primeras filas de verdad del primer sitio que la usa o, si no hay ninguno, de la colección para la
+  que se hizo. Debajo, **dónde se usa** (cada sitio se abre), sus **versiones** (la fecha y lo que cambió, con «Volver a esta»), y
+  cambiarle el nombre o llevarla a la Papelera.
+- **«Solo aquí»:** separa un sitio de los demás. Nace otra vista igual con otro nombre, y ese sitio pasa a usarla; los otros no
+  cambian. Está en «Huecos», y en la tarjeta de un cambio cuando la vista se usa en más de un sitio y la colección tiene ya su
+  pestaña: «Cambiar en los 3» o «Solo en Libros».
+
+### 3.2 Cómo se hace
+
+- **Versiones:** no se guarda nada nuevo. Salen del registro de operaciones de la vista, que ya tiene cada dibujo anterior. «Volver a
+  esta» escribe ese dibujo como un cambio de ahora, con la versión que se vio: también se deshace y también se rechaza si otro
+  dispositivo la cambió. Se pueden mirar antes de volver.
+- **Los huecos de cada sitio no se pierden:** si un cambio quita un hueco, el sitio guarda qué columna lo llenaba (hasta 12 en total). Al volver a la
+  versión que lo tenía, se llena solo.
+- **Papelera:** como una página. Vuelve con el mismo id, así que los sitios que la usaban la enseñan otra vez.
+- **Rutas:** `GET /api/views/:id` (la vista, sus sitios, sus versiones), `DELETE /api/views/:id`, `POST /api/views/:id/restore`, y
+  «Solo aquí» en `POST /api/views`: con `instead`, desde la conversación, la pestaña que usaba esa vista pasa a la nueva en la
+  misma escritura; desde «Huecos» se guarda solo la vista, y el sitio la toma como cualquier otro cambio suyo.
+- **Boni las tiene en cuenta** desde la fase 2: van en cada turno. Un asistente conectado las lee con `views_list` y puede usar una
+  que ya existe en una pestaña o en una página, que se deshace. No crea, cambia ni borra ninguna: una vista nueva se ve antes de
+  guardarla, y eso pasa en la conversación con Boni.
+
+### 3.3 Cuando falla
+
+- **Límites:** se enseñan las 50 últimas versiones y los primeros 100 sitios, y se dice cuántos quedan. Una vista en la Papelera no
+  cuenta para las 100.
+- **Errores:** si la lista no llega, se dice y se reintenta ahí. Si falla borrar, volver o separar, no cambia nada y se dice por qué.
+- **Conflicto:** «Volver a esta», el nombre y borrar llevan la versión que se vio. Si otro dispositivo la cambió, se dice y se
+  enseña la de ahora. Borrada en otro sitio mientras se mira, la ventana lo dice y vuelve a la lista.
+- **Vacío:** sin vistas, la ventana cuenta en una línea cómo pedir la primera. Una que no se usa se dibuja con la colección para la que
+  se hizo; si ya no está, solo se dicen sus huecos por su nombre.
+- **Móvil:** el botón de atrás va de la vista a la lista, y de la lista a donde se estaba.
+- **Borrar una que se usa:** la pregunta dice en cuántos sitios, que están escritos encima. Allí se enseña la galería y la línea que
+  lo dice, y el aviso trae «Deshacer».
+- **Una copia es tan cerrada como la vista de la que sale:** lleva su nombre y sus huecos, así que guarda también para qué colección
+  se hizo aquella. Lo mismo una que se cambia sobre otra colección.
+- **Lo cerrado:** `views_list` y lo que se cuenta del turno callan la vista hecha para una colección cerrada a los modelos o, para un
+  asistente, de menos de «lee». Dónde se usa cada una solo lo ve el dueño, en su app.

@@ -295,6 +295,20 @@ export function useErrors(
   });
 }
 
+/**
+ * What a place keeps once `given` fills the slots of `spec`: these, and the columns it had for slots the drawing has no
+ * more, which wait for one with them to come back (docs/vistas.md §3.2), as many as a place may keep.
+ */
+export function keepSlots(
+  spec: OwnViewSpec,
+  had: Readonly<Record<string, string>> | undefined,
+  given: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const old = Object.entries(had ?? {}).filter(([k]) => !spec.slots.some((s) => s.id === k));
+  const room = Math.max(0, OWN_LIMITS.slots - Object.keys(given).length);
+  return { ...Object.fromEntries(old.slice(0, room)), ...given };
+}
+
 /** How full a bar is, 0 to 1; null when either number is missing or there is nothing to be part of. */
 export function barPart(value: unknown, of: unknown): number | null {
   const n = amountOf(value);

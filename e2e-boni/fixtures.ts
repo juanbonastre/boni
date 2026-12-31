@@ -1325,9 +1325,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(opts.filesInTree || opts.archive ? [archivos] : []),
         ...madeCols,
       ];
-      const ownViewsAnswer = ownViewsServer(
+      const ownViews = ownViewsServer(
         structuredClone(opts.ownViews ?? []),
         () => [...userCols(), ...(opts.collections ?? []).map((c) => c.type)] as never,
+        () => pageList as never,
       );
       /** The kind each column of a part's conditions had when it was set (`filterReads`). */
       const askedOf = new Map<string, (string | undefined)[]>();
@@ -4708,6 +4709,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ...chats()
             .filter((c) => goneChats.has(c.id))
             .map((c) => ({ kind: "conversation", id: c.id, title: c.title })),
+          ...ownViews.gone.map((v) => ({ kind: "view", id: v.id, title: v.name })),
           ...shapes(),
         ]
           .map((x) => ({ ...x, deleted: deletedAt[x.id] ?? 1 }))
@@ -4725,7 +4727,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           for (const { id } of going) {
             purged.add(id);
             goneChats.delete(id);
-            for (const list of [trash, gone, goneNotes, goneFiles] as { id?: unknown }[][]) {
+            const lists = [trash, gone, goneNotes, goneFiles, ownViews.gone];
+            for (const list of lists as { id?: unknown }[][]) {
               const i = list.findIndex((x) => String(x.id) === id);
               if (i >= 0) list.splice(i, 1);
             }
@@ -4995,7 +4998,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const feeding = /^api\/pages\/([^/]+)\/feed$/.exec(p);
         if (feeding && method === "POST") return feedAnswer(feeding[1] as string);
         if (p === "api/pages" || p.startsWith("api/pages/")) return pageAnswer(method, p, body);
-        if (p === "api/views" || p.startsWith("api/views/")) return ownViewsAnswer(method, p, body);
+        if (p === "api/views" || p.startsWith("api/views/"))
+          return ownViews.answer(method, path, body);
         const started =
           p === "api/agent/press" && method === "POST" ? pressedAutomation(body) : null;
         if (started) return started;

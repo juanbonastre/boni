@@ -419,8 +419,9 @@ function useShortcuts(mobile: boolean) {
       // conversation's own screen, to its box.
       if (e.key.toLowerCase() === "e" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        // Not under Ajustes, the search or the trash: what is open over everything keeps the keyboard.
-        if (s.settingsOpen || s.findOpen || s.movingPage || s.trash != null) return;
+        // Not under Ajustes, the search, «Tus vistas» or the trash: what is open over everything keeps the keyboard.
+        if (s.settingsOpen || s.findOpen || s.movingPage || s.trash != null || s.yourViews != null)
+          return;
         if (!inAccount(s.settings)) return;
         if (s.view.kind === "chat")
           focusAtEnd(document.querySelector<HTMLTextAreaElement>(".chat-layout textarea"));

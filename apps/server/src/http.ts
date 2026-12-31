@@ -157,8 +157,11 @@ import {
   getView,
   listViews,
   placeView,
+  removeView,
+  restoreView,
   updateView,
   ViewError,
+  viewDetail,
   viewUses,
 } from "./ownViews.ts";
 import {
@@ -2188,7 +2191,10 @@ export function makeApp(opts: ServerOptions): App {
       route === "GET /api/views" ||
       route === "POST /api/views" ||
       route === "POST /api/views/:id/tab" ||
-      route === "PUT /api/views/:id"
+      route === "PUT /api/views/:id" ||
+      route === "GET /api/views/:id" ||
+      route === "DELETE /api/views/:id" ||
+      route === "POST /api/views/:id/restore"
     ) {
       // The views he built (ownViews.ts, docs/vistas.md): read by any device of the account, saved by a personal one's hand.
       const s = sessionUser(db, tokenOf(req));
@@ -2203,8 +2209,17 @@ export function makeApp(opts: ServerOptions): App {
       if (s.trust !== "personal" || s.scope)
         return send(res, 403, { error: "personal-device-only" });
       const id = params.id ?? "";
-      const body = await bodyOf(req);
+      const body = route.startsWith("GET ") || route.startsWith("DELETE ") ? {} : await bodyOf(req);
       try {
+        if (route === "GET /api/views/:id") return send(res, 200, viewDetail(store, id));
+        if (route === "DELETE /api/views/:id") {
+          removeView(store, id, url.searchParams.get("base"), s.device);
+          return send(res, 200, { ok: true });
+        }
+        if (route === "POST /api/views/:id/restore" && purged(store, id))
+          return send(res, 404, { error: "purged" });
+        if (route === "POST /api/views/:id/restore")
+          return send(res, 200, { view: restoreView(store, id, s.device) });
         if (route === "POST /api/views") return send(res, 200, createView(store, body, s.device));
         if (route === "PUT /api/views/:id")
           return send(res, 200, updateView(store, id, body, s.device));
