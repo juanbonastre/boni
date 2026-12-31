@@ -96,6 +96,7 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   // «Leer correo»'s and «Traer correo»'s (AU-249); Boni's other steps take the default.
   "boni.mail": Mail,
   "boni.mailbox": Inbox,
+  "boni.mailReply": Reply,
   "boni.mailSave": Inbox,
   "boni.mailRule": UserCheck,
   "boni.mailInvitation": CalendarPlus,

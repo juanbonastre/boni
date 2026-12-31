@@ -8,14 +8,14 @@ import {
   ProviderError,
   STEP_ABOUT,
 } from "@boni/agent";
-import { CODE_TYPE, OFFERED } from "@boni/automations";
+import { CODE_TYPE, MAIL_TYPES, OFFERED } from "@boni/automations";
 import { label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runAction } from "../actions.ts";
 import { type AutomationModels, wireAutomationModels } from "./ai.ts";
 import { ASK_LIMITS, type AskRequest, askBoni } from "./asking.ts";
-import { BONI_AUTHOR } from "./boni.ts";
+import { BONI_AUTHOR, wireBoni } from "./boni.ts";
 import { CREATE, cite, folder, made, NOW, OWNER, PEDIDO, type StepSpec } from "./run.test-util.ts";
 import { automationView, testAutomation } from "./service.ts";
 
@@ -240,7 +240,20 @@ describe("AU-141: «Pedir a Boni» on the server", () => {
     answers = [dear(a)];
     await a.ask();
     const steps = inputOf().steps as { type: string }[];
-    expect(steps.map((s) => s.type).sort()).toEqual(Object.keys(STEP_ABOUT).sort());
+    // With no mailbox, not those of a mail (D-157).
+    const about = Object.keys(STEP_ABOUT).sort();
+    expect(steps.map((s) => s.type).sort()).toEqual(about.filter((t) => !MAIL_TYPES.includes(t)));
+    wireBoni({
+      reaches: () => true,
+      agentOf: () => {
+        throw new Error("no agent here");
+      },
+      mail: () => ({}) as never,
+    });
+    await a.ask();
+    wireBoni(null);
+    const now = inputOf(sent.length - 1).steps as { type: string }[];
+    expect(now.map((s) => s.type).sort()).toEqual(about);
     expect(JSON.stringify(steps)).not.toContain('"key":"model"');
   });
 

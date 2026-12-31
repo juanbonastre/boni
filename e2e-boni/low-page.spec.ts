@@ -92,6 +92,46 @@ test.describe("on a computer", () => {
     await expect.poll(async () => (await saved(page))[0]?.done).toBe(true);
   });
 
+  test("task 408 · a to-do done is crossed out: as the page opens, ticked here or elsewhere, and no more once unticked or undone", async ({
+    page,
+  }) => {
+    const TODO = (id: string, text: string, done: boolean): Blk => ({
+      id,
+      type: "todo",
+      text,
+      done,
+    });
+    await open(page, [TODO("a", "Pan", true), TODO("b", "Leche", false), TEXT("z", "Fuera")]);
+    const crossed = async (want: string[]) => {
+      for (const id of ["a", "b"])
+        await expect(line(page, id), id).toHaveCSS(
+          "text-decoration-line",
+          want.includes(id) ? "line-through" : "none",
+        );
+    };
+    const check = (id: string) => blk(page, id).getByRole("checkbox");
+    await crossed(["a"]);
+    await check("b").click();
+    await crossed(["a", "b"]);
+    await line(page, "z").click();
+    await page.keyboard.press("Control+z");
+    await expect(check("b")).not.toBeChecked();
+    await crossed(["a"]);
+    await check("a").click();
+    await crossed([]);
+    await expect
+      .poll(async () => (await saved(page)).map((b) => Boolean(b.done)))
+      .toEqual([false, false, false]);
+    const blocks = await saved(page);
+    await elsewhere(page, "PUT", "api/pages/p1", {
+      spec: { version: 1, blocks: blocks.map((b) => (b.id === "b" ? { ...b, done: true } : b)) },
+    });
+    // The window comes back to the front.
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(check("b")).toBeChecked();
+    await crossed(["b"]);
+  });
+
   test("problem 335 · a name too long stays whole with its emoji, says it is not saved, and is once it fits", async ({
     page,
   }) => {

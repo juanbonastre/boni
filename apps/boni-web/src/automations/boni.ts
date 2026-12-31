@@ -6,9 +6,11 @@
  */
 import {
   type Automation,
+  BONI_LIMITS,
   BONI_TRIGGERS,
   boniOutOfRange,
   boniOwner,
+  MAIL_REPLY_TYPE,
   type Problem,
   REVIEW_CAP,
 } from "@boni/automations";
@@ -21,6 +23,7 @@ import { capWords } from "./mail.ts";
  */
 export function capOf(t: T, type: string, own: boolean): string | null {
   if (type === BONI_TRIGGERS.mail) return capWords(t, own);
+  if (type === MAIL_REPLY_TYPE) return t("auto.boni.capReplies", { n: BONI_LIMITS.repliesPerDay });
   if (type === BONI_TRIGGERS.spending) return t("auto.boni.capNotice");
   if (type === "boni.guideMeasure") return t("auto.boni.capMeasure", { n: REVIEW_CAP.perDay });
   if (type === "boni.guideSuggest") return t("auto.boni.capSuggest");

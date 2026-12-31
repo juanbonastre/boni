@@ -58,6 +58,12 @@ export interface Call {
    */
   web?: boolean;
   /**
+   * An automation's «Preparar respuesta» (origin `automation`, P36): the server read the words from the step of the
+   * document that counts, where they are fixed, and the mail is the one that started the run. Never from a model, the
+   * box, a request or a browser.
+   */
+  prepares?: boolean;
+  /**
    * A search on the internet (P33) or a page read (P35): nothing of the owner's was read, asked or written before it in
    * this turn, so that it goes out, and when, says nothing of his. Read by the code from the plan, never said by it.
    */
@@ -403,7 +409,7 @@ function byReach(call: Call, tool: ToolDef): Decision | null {
  * which is P28's one exception to both; without the «Sí» it proposes a create or an update and confirms a removal
  * (P5), all of it in the run's proposal. A value a model wrote (a reader's output, an «Agente»'s answer) and what an
  * «Agente» chose follow the same «Sí» (AU-204, decisions 11 and 16); a value of an ambient turn is proposed. Nothing
- * else is an automation's: sending, going outside and what cannot be undone are denied, and P11 does not count (the
+ * else is an automation's, but what P34 and P36 allow: sending, going outside and what cannot be undone are denied, and P11 does not count (the
  * cap is the run's own limit, AU-17). An AI step's call has passed P29 before (`byReach`).
  */
 function byAutomation(call: Call, tool: ToolDef, external: boolean): Decision {
@@ -435,11 +441,31 @@ function byAutomation(call: Call, tool: ToolDef, external: boolean): Decision {
       return deny("P28", "automation-egress");
     case "send":
       return deny("P28", "automation-egress");
+    // «Preparar respuesta» (P36): the card he answers, and nothing in his mailbox.
+    case "draft":
+      return byPrepared(call);
     case "write_irreversible":
       return deny("P28", "automation-irreversible");
     default:
       return deny("P28", "not-an-automation's");
   }
+}
+
+/**
+ * The answer to a mail that an automation prepares (P36, docs/internet.md IN-25, D-157): only the owner's words, fixed in
+ * the step of the document that counts, and the mail that started the run. It is always a proposal, the card of P32: what
+ * leaves it in his drafts is his touch, never an automation.
+ */
+function byPrepared(call: Call): Decision {
+  if (call.prepares !== true || call.byAgent) return deny("P28", "automation-draft");
+  // The text he says yes to is the card's: no step brings one written.
+  if (Object.keys(call.args).some((k) => call.tool?.args[k]?.acceptedOnly))
+    return deny("P36", "draft-written");
+  const say = call.args.say;
+  if (!say || !told(say)) return deny("P36", "not-his-words");
+  // Who writes it is a model: that it is asked at all says what decided it (R3).
+  if (call.control && !modelMaySee(call.control)) return deny("P36", "kept-from-models");
+  return propose("P36");
 }
 
 export function decide(

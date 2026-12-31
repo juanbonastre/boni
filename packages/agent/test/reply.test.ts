@@ -16,7 +16,7 @@ import {
   replyText,
 } from "../src/reply.ts";
 import { ToolError, ToolRegistry } from "../src/tools.ts";
-import { leaf, leafFrom, rec, type Val } from "../src/values.ts";
+import { codeLabel, leaf, leafFrom, rec, type Val } from "../src/values.ts";
 import { type Env, mailLabel, makeEnv, PERSONAL, testRegistry } from "./fixture.ts";
 
 const made: Env[] = [];
@@ -61,6 +61,8 @@ function setup(
   const left: { text: string; mail: string; shown: ReplyCard }[] = [];
   const began: string[] = [];
   let written = 0;
+  let prepared = 0;
+  let over = false;
   const replies: Replies = {
     of(store, id) {
       const e = store.get(id);
@@ -86,6 +88,8 @@ function setup(
     },
     left: () => REPLY_LIMITS.writtenPerDay - written,
     wrote: () => void written++,
+    preparedLeft: () => REPLY_LIMITS.preparedPerDay - prepared,
+    prepared: () => void prepared++,
     began: (_id, text) => void began.push(text),
     async leave({ text, mail: m, shown }) {
       o.leave?.();
@@ -102,6 +106,7 @@ function setup(
   const agent = env.agent(planner, reader, {
     registry,
     ...(o.off ? {} : { replies: () => replies }),
+    overBudget: () => over,
   });
   const pending = () => env.store.journal.proposals("pending");
   const card = (id = pending().at(-1)?.id) =>
@@ -118,6 +123,10 @@ function setup(
     card,
     step,
     spent: () => written,
+    prepared: () => prepared,
+    over: (v: boolean) => {
+      over = v;
+    },
   };
 }
 
@@ -165,6 +174,160 @@ describe("P32 · who prepares an answer, and who leaves it", () => {
       kind: "deny",
       reason: "draft-written",
     });
+  });
+});
+
+describe("P36 · an answer an automation prepares", () => {
+  const own = label("user", "personal", [{ kind: "user-edit", id: "automation:a" }]);
+  const auto: Origin = { kind: "automation", trust: "personal" };
+  const call = (more: object = {}, say = leaf(SAY, own), args: Record<string, Val> = {}) =>
+    decide(
+      {
+        tool: REPLY_TOOL,
+        args: { mail: leaf("m", codeLabel("mail")), say, ...args },
+        control: null,
+        flow: true,
+        prepares: true,
+        ...more,
+      },
+      auto,
+      { writes: 0, sensitiveReads: 0 },
+    );
+
+  it("D-157 · P36 · only the server's own «Preparar respuesta», with his words fixed in it, and never more than a card", () => {
+    expect(call()).toEqual({ kind: "propose", rule: "P36" });
+    // Whatever decided that it runs: a mail's words choose no more than whether a card waits.
+    expect(call({ control: mailLabel("m") })).toEqual({ kind: "propose", rule: "P36" });
+    expect(call({ prepares: undefined })).toMatchObject({
+      rule: "P28",
+      reason: "automation-draft",
+    });
+    expect(call({ byAgent: true })).toMatchObject({ rule: "P28", reason: "automation-draft" });
+    for (const say of [
+      leaf(SAY, mailLabel("m")),
+      leaf(SAY, label("model", "public", [{ kind: "model", id: "r" }])),
+      leaf(SAY, label("external", "personal", [{ kind: "code", id: "package:k" }])),
+    ])
+      expect(call({}, say)).toMatchObject({ kind: "deny", rule: "P36", reason: "not-his-words" });
+    expect(call({}, undefined, { text: leaf("x", own) })).toMatchObject({
+      kind: "deny",
+      reason: "draft-written",
+    });
+    expect(call({ control: { ...own, noModel: true } })).toMatchObject({
+      kind: "deny",
+      reason: "kept-from-models",
+    });
+    // The mark opens nothing to any other origin.
+    for (const kind of ["background", "miniapp", "assistant"] as const)
+      expect(
+        decide(
+          { tool: REPLY_TOOL, args: { say: leaf(SAY, own) }, control: null, prepares: true },
+          { kind, trust: "personal" },
+          { writes: 0, sensitiveReads: 0 },
+        ).kind,
+        kind,
+      ).toBe("deny");
+  });
+
+  const given = (s: ReturnType<typeof setup>, more: object = {}) => ({
+    mail: leaf(s.mail, codeLabel("mail")),
+    say: leaf(SAY, own),
+    control: null,
+    by: { id: "a_1", name: "Contestar" },
+    as: [],
+    test: false,
+    may: () => true,
+    ...more,
+  });
+
+  it("D-157 · its card says which automation, it spends none of his own answers, and nothing leaves", async () => {
+    const s = setup();
+    const r = await s.agent.prepareFromRun(given(s));
+    expect(r).toMatchObject({ card: { text: WRITTEN, by: { id: "a_1", name: "Contestar" } } });
+    expect("label" in r && r.label.integrity).toBe("external");
+    expect(s.card()).toMatchObject({ say: SAY, text: WRITTEN, by: { name: "Contestar" } });
+    expect(s.spent()).toBe(0);
+    expect(s.left).toEqual([]);
+    // Another run of the same mail writes no other.
+    expect(await s.agent.prepareFromRun(given(s))).toEqual({ error: "tool-reply-waits" });
+    expect(s.reader.requests).toHaveLength(1);
+  });
+
+  it("D-157 · the one he asks for while it is written is the one that waits", async () => {
+    // His card is there by the time the model answers.
+    const s = setup({
+      gives: () => {
+        const { store } = s.env;
+        store.journal.startRun({ id: "his", turn: null, origin: "hand", device: "d", started: 1 });
+        store.journal.addProposal({
+          id: "p_his",
+          run: "his",
+          tool: REPLY_TOOL.name,
+          args: { values: {}, origins: [] },
+          view: { tool: REPLY_TOOL.name, title: "", rows: [], reply: { mail: s.mail } },
+          sources: [],
+          created: 1,
+        });
+        return { text: WRITTEN };
+      },
+    });
+    expect(await s.agent.prepareFromRun(given(s))).toEqual({ error: "tool-reply-waits" });
+    expect(s.pending()).toHaveLength(1);
+    expect(s.card()?.by).toBeUndefined();
+  });
+
+  it("D-157 · past the mail's day cap, the month's budget or its own twenty, no model is asked; a test leaves no card", async () => {
+    const s = setup();
+    expect(await s.agent.prepareFromRun(given(s, { may: () => false }))).toEqual({
+      error: "daily-cap",
+    });
+    let asked = 0;
+    const may = () => {
+      asked++;
+      return true;
+    };
+    s.over(true);
+    expect(await s.agent.prepareFromRun(given(s, { may }))).toEqual({ error: "P13-month-budget" });
+    s.over(false);
+    // What the budget refuses is counted nowhere.
+    expect([asked, s.prepared()]).toEqual([0, 0]);
+    expect(s.reader.requests).toHaveLength(0);
+    expect(await s.agent.prepareFromRun(given(s, { test: true }))).toMatchObject({
+      card: { text: WRITTEN },
+    });
+    expect(s.pending()).toEqual([]);
+    expect(s.prepared()).toBe(1);
+  });
+
+  it("D-157 · each one written counts towards the twenty, and past them none is", async () => {
+    const s = setup();
+    for (let n = 0; n < REPLY_LIMITS.preparedPerDay; n++)
+      expect(await s.agent.prepareFromRun(given(s, { test: true }))).toHaveProperty("card");
+    expect(await s.agent.prepareFromRun(given(s))).toEqual({ error: "tool-reply-day" });
+    expect(s.reader.requests).toHaveLength(REPLY_LIMITS.preparedPerDay);
+  });
+
+  it("D-157 · a test is written though one already waits, and who writes it does not get that one", async () => {
+    const s = setup();
+    await s.agent.prepareFromRun(given(s));
+    expect(await s.agent.prepareFromRun(given(s, { test: true }))).toMatchObject({
+      card: { text: WRITTEN },
+    });
+    expect(inputOf(s.reader).content).not.toContain("draft");
+    expect(s.pending()).toHaveLength(1);
+  });
+
+  it("D-157 · nothing is written where he does not let the actors it is for, or by what is closed to the models", async () => {
+    const s = setup();
+    const type = s.env.store.get(s.mail)?.entity.type as string;
+    s.env.store.access.setGrant("automation:a_1", type, "none", "user:portatil");
+    expect(await s.agent.prepareFromRun(given(s, { as: ["automation:a_1"] }))).toHaveProperty(
+      "error",
+    );
+    const control = { ...own, noModel: true };
+    expect(await s.agent.prepareFromRun(given(s, { control }))).toHaveProperty("error");
+    expect(s.reader.requests).toHaveLength(0);
+    expect(s.pending()).toEqual([]);
   });
 });
 

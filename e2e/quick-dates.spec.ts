@@ -95,8 +95,51 @@ test("Esc and a reload leave nothing made of the line typed; Tab goes to what En
   await expect(page.locator(".ev", { hasText: "cita" })).toHaveCount(0);
 });
 
+/** The created all-day events with this title: [first day, last day]. */
+const lasting = (page: Page, title: string) =>
+  page.evaluate((title) => {
+    // biome-ignore lint/suspicious/noExplicitAny: the app's store, exposed for tests
+    const { events } = (window as any).__app.getState().data;
+    const iso = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+    return events
+      .filter((e: { title: string }) => e.title === title)
+      .map((e: { when: { startDay: number; endDay: number } }) =>
+        [e.when.startDay, e.when.endDay].map(iso),
+      );
+  }, title);
+
+test("D-162 · «del 28/12 al 3/1» is one event of all those days, «media hora» how long it lasts, and what may be two things stays in the title", async ({
+  page,
+}) => {
+  await type(page, "es", "viaje del 28/12 al 3/1");
+  await expect(chips(page)).toHaveText(["Todo el día", "Lun 28 dic – Dom 3 ene 2027"]);
+  const input = page.locator(".palette-input");
+  await input.fill("clase de lunes a viernes a las 9");
+  await expect(chips(page)).toHaveText(["09:00–10:00", "Mar 22 dic"]);
+  await expect(page.locator(".palette-item").first()).toContainText("clase de lunes a viernes");
+  await input.fill("correr mañana a las 9 media hora");
+  await expect(chips(page)).toHaveText(["09:00–09:30", "Mié 23 dic"]);
+  await input.fill("viaje del 28/12 al 3/1");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".popover .title-input")).toHaveValue("viaje");
+  expect(await lasting(page, "viaje")).toEqual([["2026-12-28", "2027-01-03"]]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => lasting(page, "viaje")).toEqual([]);
+});
+
 test.describe("on a phone, in English", () => {
   test.use({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true });
+
+  test("D-162 · several days fit in the preview, and a tap makes them", async ({ page }) => {
+    await type(page, "en", "trip from dec 28 to jan 3");
+    await expect(chips(page)).toHaveText(["All day", "Mon 28 Dec – Sun 3 Jan 2027"]);
+    const chip = await chips(page).nth(1).boundingBox();
+    expect(chip && chip.x >= 0 && chip.x + chip.width <= 412).toBe(true);
+    await page.locator(".palette-item").first().tap();
+    await expect(page.locator(".popover .title-input")).toHaveValue("trip");
+    expect(await lasting(page, "trip")).toEqual([["2026-12-28", "2027-01-03"]]);
+  });
 
   test("a date that does not exist stays in the title, the year is said, and a tap makes the event", async ({
     page,

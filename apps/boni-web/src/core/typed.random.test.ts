@@ -123,6 +123,8 @@ describe("D-151 · numbers, amounts and durations, with invented ones", () => {
           `${h} horas ${m} minutos`,
           `${h} hours ${m} min`,
         ];
+        if (h > 0) forms.push(`${h} ${h === 1 ? "hora" : "horas"} y ${m} minutos`);
+        if (is === 30) forms.push("media hora");
         if (m % 3 === 0)
           forms.push(
             `${String(is / 60)

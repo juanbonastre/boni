@@ -29,6 +29,7 @@ import type {
   Look,
   NoticeRecord,
   PageOpenRecord,
+  PreparedReply,
   Problem,
   RunReply,
   StepError,
@@ -112,6 +113,8 @@ export interface StepTest {
   batch?: BatchRecord;
   /** Which page an «Abrir página» would open, or opened. */
   pageOpen?: PageOpenRecord;
+  /** What a «Preparar respuesta» left in the Bandeja, or would leave, or why nothing (IN-25). */
+  prepared?: PreparedReply;
   /** What a «Consultar una web» asked and what came back (IN-12): never what the site wrote but for its rows. */
   web?: WebRecord;
 }
@@ -406,6 +409,8 @@ export interface RunSummary {
     reply?: string | null;
     noAnswer?: boolean;
     noText?: boolean;
+    /** A «Preparar respuesta» left an answer in the Bandeja (IN-25). */
+    prepared?: true;
     /** What of a model's answer could not be used and was left out, by why (task 345); from a server of before, nothing. */
     left?: Record<string, number>;
     waits?: "time" | "automation";
@@ -462,6 +467,7 @@ export interface RunStep {
   wait?: WaitRecord;
   batch?: BatchRecord;
   pageOpen?: PageOpenRecord;
+  prepared?: PreparedReply;
 }
 
 /** `GET automations/:id/runs/:run`: one run, the version it ran and each step it reached. */
@@ -812,6 +818,7 @@ export function runSummaryOf(x: unknown): RunSummary {
           reply: typeof line.reply === "string" ? [...line.reply].slice(0, 200).join("") : null,
           noAnswer: line.noAnswer === true,
           noText: line.noText === true,
+          ...(line.prepared === true ? { prepared: true as const } : {}),
           ...(isObj(line.left)
             ? {
                 left: Object.fromEntries(

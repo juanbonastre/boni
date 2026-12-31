@@ -155,7 +155,12 @@ export class ChartRepository {
       if (e instanceof NotConfiguredError) return { ...base, data, error: "not-configured" };
       // 502 to 504: the network answered, and Boni's server behind it did not.
       if (e instanceof ApiError)
-        return { ...base, data, offline: e.status > 501 && e.status < 505, error: e.message };
+        return {
+          ...base,
+          data,
+          offline: e.status > 501 && e.status < 505,
+          error: e.message === e.code ? "failed" : e.message,
+        };
       throw e;
     }
   }

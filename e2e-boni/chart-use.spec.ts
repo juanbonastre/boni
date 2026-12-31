@@ -121,6 +121,79 @@ test("task 219 · a chart whose deletion the server refuses, never answers or do
   expect(await cards.locator(".chart-title, h2, h3").allTextContents()).toEqual(names);
 });
 
+test("D-159 · a chart's editor keeps what was written when the server refuses it or is not there; saved, it closes though the list could not be read again", async ({
+  page,
+}) => {
+  await openApp(page, "/?still");
+  const cards = page.locator(".doc-charts .chart-card");
+  const card = cards.filter({ hasText: "Comida fuera" });
+  await card.hover();
+  await card.getByRole("button", { name: "Más" }).click();
+  await page.getByRole("menuitem", { name: "Editar" }).click();
+  const panel = page.locator(".side-panel");
+  const title = panel.getByLabel("Título");
+  await title.fill("Fuera de casa");
+  const save = panel.getByRole("button", { name: "Guardar" });
+  for (const [way, says] of [
+    [{ status: 500, error: "server" }, "No se ha podido: el servidor de Boni ha fallado"],
+    [{}, "Sin conexión"],
+  ] as const) {
+    await fault(page, { on: "PUT api/v1/charts/", ...way });
+    await save.click();
+    await expect(page.locator(".toast")).toContainText(says);
+    await expect(title).toHaveValue("Fuera de casa");
+    await expect(save).toBeEnabled();
+  }
+  await fault(page, { on: "GET api/v1/charts", status: 500, error: "server" });
+  await save.click();
+  await expect(page.locator(".toast")).toHaveText("Gráfica guardada");
+  await expect(panel).toHaveCount(0);
+  await expect(cards.filter({ hasText: "Fuera de casa" })).toHaveCount(1);
+});
+
+test("D-159 · a chart made, duplicated or deleted, or a widget put or taken off, is done though the list cannot be read again: pressing again would do it twice", async ({
+  page,
+}) => {
+  await openApp(page, "/?still");
+  const cards = page.locator(".doc-charts .chart-card");
+  const toast = page.locator(".toast");
+  const asked = async (what: string) =>
+    (await recorded(page)).requests.filter((r) => r.startsWith(what)).length;
+  const menu = async (item: string) => {
+    const card = cards.filter({ hasText: "Comida fuera" }).first();
+    await card.hover();
+    await card.getByRole("button", { name: "Más" }).click();
+    await page.getByRole("menuitem", { name: item }).click();
+  };
+  await fault(page, { on: "GET api/v1/charts", status: 500, error: "server" });
+  await menu("Duplicar");
+  await expect(toast).toHaveText("Gráfica duplicada");
+  expect(await asked("POST api/v1/charts")).toBe(1);
+  const all = await cards.count();
+  await menu("Borrar");
+  await expect(toast).toContainText("Gráfica borrada");
+  await expect.poll(() => asked("DELETE api/v1/charts/")).toBe(1);
+  await expect(cards).toHaveCount(all - 1);
+  await toast.getByRole("button", { name: "Deshacer" }).click();
+  await expect(cards).toHaveCount(all);
+
+  await fault(page, { on: "GET api/v1/widgets", status: 500, error: "server" });
+  await page.getByRole("button", { name: "Ajustes" }).click();
+  await page.getByRole("tab", { name: "Escritorio" }).click();
+  await page.getByRole("button", { name: "Añadir widget" }).click();
+  await page.getByRole("menuitem", { name: "Comida fuera", exact: true }).click();
+  await expect(toast).toHaveText("Widget añadido al escritorio");
+  expect(await asked("POST api/v1/widgets")).toBe(1);
+  const widgets = page.locator(".widget-list .chart-row");
+  const were = await widgets.count();
+  await widgets
+    .first()
+    .getByRole("button", { name: /^Quitar/ })
+    .click();
+  await expect(toast).toContainText("Widget quitado del escritorio");
+  await expect(widgets).toHaveCount(were - 1);
+});
+
 test("problem 192 · a «Control» other blocks follow keeps its kind and says which ones to change first", async ({
   page,
 }) => {

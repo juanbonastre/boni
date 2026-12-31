@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { ELSEWHERE, PENDING, WINDOWS } from "../../../e2e-boni-desktop/families.ts";
+import { ELSEWHERE, WINDOWS } from "../../../e2e-boni-desktop/families.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
@@ -34,22 +34,32 @@ const isBroken = (route: string) => {
   const asked = route.replace(" /", " ");
   const whole = new RegExp(`^${asked.replace(/:\w+/g, "[^/]+")}$`);
   // One that names all before the ids it ends in breaks every one of them; never a route that goes on after them.
-  const all = asked.replace(/(\/:\w+)+$/, "");
-  return broken.some((b) => whole.test(b) || (asked !== all && b === all));
+  const start = asked.replace(/(\/:\w+)+$/, "");
+  const all = new RegExp(`^${start.replace(/:\w+/g, "[^/]+")}$`);
+  return broken.some((b) => whole.test(b) || (asked !== start && all.test(b)));
 };
 const inStep = (route: string) => steps.includes(`"${route}"`);
 
 it("D-150 · every route that saves or deletes is broken on purpose, or done and undone, by some test", () => {
-  const known = (r: string) => r in ELSEWHERE || PENDING.includes(r);
   expect(routes.length).toBeGreaterThan(50);
-  expect(routes.filter((r) => !inStep(r) && !isBroken(r) && !known(r))).toEqual([]);
+  expect(routes.filter((r) => !inStep(r) && !isBroken(r) && !(r in ELSEWHERE))).toEqual([]);
   // The register says nothing that is not so any more.
-  const listed = [...Object.keys(ELSEWHERE), ...PENDING];
-  expect(listed.filter((r) => !routes.includes(r) || inStep(r) || isBroken(r))).toEqual([]);
+  expect(
+    Object.keys(ELSEWHERE).filter((r) => !routes.includes(r) || inStep(r) || isBroken(r)),
+  ).toEqual([]);
   expect(
     Object.values(ELSEWHERE).flatMap((x) => ("test" in x && !isThere(x.test) ? [x.test] : [])),
   ).toEqual([]);
-  expect(PENDING.length).toBeLessThanOrEqual(28);
+  // One that no app asks for is not asked for: neither by its method, on a screen, nor by its path, anywhere.
+  const web = readdirSync(join(ROOT, "apps/boni-web/src"), { recursive: true, encoding: "utf8" });
+  for (const [r, x] of Object.entries(ELSEWHERE)) {
+    if (!("nobody" in x)) continue;
+    const where = x.nobody.includes("/") ? /(?<!\.test)\.tsx?$/ : /(?<!\.test)\.tsx$/;
+    const asks = web.filter(
+      (f) => where.test(f) && read(`apps/boni-web/src/${f}`).includes(x.nobody),
+    );
+    expect(asks, r).toEqual([]);
+  }
 });
 
 it("D-150 · every window the app draws by itself is in the family of windows", () => {

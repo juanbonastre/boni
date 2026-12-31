@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { FORMAT } from "../packages/automations/src/format.ts";
-import { goTo, row, toast, tree, type World, world } from "./windows-kit.ts";
+import { goTo, reload, row, toast, tree, type World, world } from "./windows-kit.ts";
 
 /**
  * One test per family of faults, not per screen (D-150, task 398), over the real server: a window keeps the keyboard
@@ -11,6 +11,17 @@ let w: World;
 let p: Page;
 /** An automation of his that does nothing. */
 let repaso = "";
+/** Another, published and on. */
+let riego = "";
+
+const automation = async (name: string, startFrom: string[]) => {
+  const params = { fields: [], startFrom };
+  const steps = [{ id: "s_inicio", name: "Inicio", type: "manual", params }];
+  const made = await w.api("POST", "agent/automations", {
+    automation: { format: FORMAT, id: "", version: 0, name, steps, arrows: [], settings: {} },
+  });
+  return made.id as string;
+};
 
 test.beforeAll(async () => {
   const fields = { lugar: "text" } as const;
@@ -25,6 +36,13 @@ test.beforeAll(async () => {
       { key: "apunte", name: "Apuntes", folder: "apuntes/", fields },
       { key: "secreto", name: "Secretos", folder: "secretos/", fields },
       { key: "vacia", name: "Vacía", folder: "vacia/", fields },
+      { key: "casa", name: "Casa", folder: "casa/", fields },
+      {
+        key: "encargo",
+        name: "Encargos",
+        folder: "encargos/",
+        fields: { ...fields, hecho: "checkbox" },
+      },
     ],
     {
       "libros/a.md": "# Rayuela\n\nTexto.\n",
@@ -43,16 +61,22 @@ test.beforeAll(async () => {
     ],
   });
   await w.api("POST", "pages", { title: "Viaje" });
-  const steps = [
-    { id: "s_inicio", name: "Inicio", type: "manual", params: { fields: [], startFrom: [] } },
-  ];
-  const made = await w.api("POST", "agent/automations", {
-    automation: {
-      ...{ format: FORMAT, id: "", version: 0, name: "Repaso", steps, arrows: [], settings: {} },
-    },
+  await w.api("PUT", "data/types/t_encargo/parent", { parent: "t_casa" });
+  await w.api("PUT", "data/types/t_casa/row-ui", {
+    views: [{ id: "v_d", name: "Diagrama", layout: "diagram" }],
   });
-  repaso = made.id;
-  await p.reload();
+  repaso = await automation("Repaso", []);
+  riego = await automation("Riego", ["automation"]);
+  await w.api("POST", `agent/automations/${riego}/publish`, { rev: 1 });
+  const fn = { name: "iva", about: "", inputs: [], code: "return 7;", tests: [] };
+  await w.api("POST", "agent/automations/functions", { fn });
+  await w.api("POST", "data/types/t_encargo/rules", {
+    filter: [{ field: "f_lugar", op: "is", value: "Casa" }],
+    level: "restricted",
+  });
+  const model = { connection: "anthropic", model: "claude-haiku-4-5", zdr: false };
+  await w.api("POST", "agent/models/list", model);
+  await reload(p);
   await expect(inTree("Viaje")).toBeVisible();
 });
 test.afterAll(() => w?.close());
@@ -86,12 +110,13 @@ const inAutomations = async (item: string) => {
   await p.locator("main").getByRole("button", { name: "Más", exact: true }).click();
   await pick(item);
 };
-const openRepaso = async () => {
+const openRepaso = () => openAutomation("Repaso");
+const openAutomation = async (name: string) => {
   await side("Automatizaciones");
-  await p.locator(".db-table tbody tr").getByText("Repaso", { exact: true }).click();
+  await p.locator(".db-table tbody tr").getByText(name, { exact: true }).click();
   await expect(p.locator(".auto-card")).toHaveCount(1);
 };
-const privacyOf = async (collection: string, item: string) => {
+const privacyOf = async (collection: string, item: string | RegExp) => {
   await goTo(p, collection);
   await p.getByRole("button", { name: /^Privacidad: / }).click();
   await pick(item);
@@ -311,8 +336,13 @@ const setting = async (tab: string) => {
   await p.getByRole("tab", { name: tab, exact: true }).click();
 };
 const level = (name: string) => p.getByRole("tabpanel").getByRole("combobox", { name });
+const typeOf = async (id: string) =>
+  (await w.api("GET", "data/types")).types.find((x: { id: string }) => x.id === id);
 const treeSays = async (id: string) =>
   (await w.api("GET", "data/tree")).collections.find((x: { id: string }) => x.id === id);
+
+const reading = () => p.locator(".models-account > li", { hasText: "Lectura" });
+const key = () => p.locator(".models-conn", { hasText: "TypeSafe" });
 
 /** What he changes in one go: how, what another device sees of it, and what this window shows with it saved or not. */
 const SAVES: Record<
@@ -322,6 +352,8 @@ const SAVES: Record<
     act: () => Promise<unknown>;
     seen: () => Promise<unknown>;
     shows: (saved: boolean) => Promise<unknown>;
+    /** Where it is said, when not in a notice. */
+    said?: string;
   }
 > = {
   "a collection's name": {
@@ -376,6 +408,113 @@ const SAVES: Record<
       ).level,
     shows: (saved) => expect(level("Apuntes")).toHaveValue(saved ? "restricted" : "opaque"),
   },
+  "a collection out of the one it is in": {
+    route: "PUT /api/data/types/:type/parent",
+    act: async () => {
+      await goTo(p, "Casa");
+      await menuOf(p.locator(".dg-name").getByText("Encargos", { exact: true }), "Sacar de Casa");
+    },
+    seen: async () => (await typeOf("t_encargo")).parent ?? null,
+    shows: (saved) =>
+      expect(p.locator(".dg-name").getByText("Encargos", { exact: true })).toHaveCount(
+        saved ? 0 : 1,
+      ),
+  },
+  "what a column is for": {
+    route: "PUT /api/data/types/:type/roles",
+    act: async () => {
+      await goTo(p, "Encargos");
+      await p.getByRole("button", { name: /^Tareas: / }).click();
+      await pick(/^Hecha/);
+      await p.getByRole("menuitemradio", { name: "hecho" }).click();
+    },
+    seen: async () => (await typeOf("t_encargo")).roles,
+    shows: (saved) => expect(p.locator(".role-pill.on")).toHaveCount(saved ? 1 : 0),
+  },
+  "a part with a level of its own, taken away": {
+    route: "DELETE /api/data/rules/:id",
+    act: async () => {
+      await privacyOf("Encargos", /^Partes con otro nivel/);
+      await p.getByRole("button", { name: "Quitar regla" }).click();
+    },
+    seen: async () => (await typeOf("t_encargo")).rules.length,
+    shows: (saved) => expect(p.locator(".rule-row")).toHaveCount(saved ? 0 : 1),
+  },
+  "an automation's switch": {
+    route: "PUT /api/agent/automations/:id/enabled",
+    act: async () => {
+      await openAutomation("Riego");
+      await p.locator(".auto-switch").getByRole("checkbox").click();
+    },
+    seen: async () => (await w.api("GET", `agent/automations/${riego}/versions`)).enabled,
+    shows: (saved) =>
+      expect(p.locator(".auto-switch").getByRole("checkbox")).toBeChecked({ checked: !saved }),
+  },
+  "a function, taken out": {
+    route: "DELETE /api/agent/automations/functions/:fn",
+    act: async () => {
+      await inAutomations("Funciones");
+      await p.getByRole("dialog").getByRole("button", { name: "Eliminar" }).click();
+    },
+    seen: async () => (await w.api("GET", "agent/automations/functions")).functions.length,
+    shows: (saved) =>
+      expect(p.getByRole("dialog").getByRole("textbox", { name: "Nombre" })).toHaveCount(
+        saved ? 0 : 1,
+      ),
+  },
+  "an extension's switch": {
+    route: "PUT /api/agent/extensions/:id",
+    act: async () => {
+      await inAutomations("Paquetes");
+      await p.getByRole("checkbox", { name: "Correo" }).click();
+    },
+    seen: async () =>
+      (await w.api("GET", "agent/extensions")).extensions.map(
+        (x: { enabled: boolean }) => x.enabled,
+      ),
+    shows: (saved) =>
+      expect(p.getByRole("checkbox", { name: "Correo" })).toBeChecked({ checked: !saved }),
+  },
+  "the account's model": {
+    route: "PUT /api/agent/models/account/:kind",
+    act: async () => {
+      await setting("Modelos");
+      await p.getByRole("button", { name: "Cambiar · Lectura" }).click();
+      await reading().getByRole("combobox").selectOption({ label: "Claude Haiku 4.5" });
+      await reading().getByRole("button", { name: "Guardar" }).click();
+    },
+    seen: async () => (await w.api("GET", "agent/models/choices?kind=reading")).account.value,
+    // Refused, what he chose is still there to send again.
+    shows: (saved) => expect(reading().getByRole("combobox")).toHaveCount(saved ? 0 : 1),
+  },
+  "a model's tag": {
+    route: "PUT /api/agent/models/tagged",
+    said: ".models-panel [role=alert]",
+    act: async () => {
+      await setting("Modelos");
+      await p.locator(".models-item-main", { hasText: "Haiku" }).last().click();
+      await p.getByRole("combobox", { name: "Etiqueta" }).fill("Barato");
+      await p.getByRole("button", { name: "Añadir etiqueta" }).click();
+    },
+    seen: async () =>
+      (await w.api("GET", "agent/models/list")).models.map((m: { tags: unknown[] }) => m.tags),
+    shows: (saved) => expect(p.locator(".models-panel .models-tag")).toHaveCount(saved ? 1 : 0),
+  },
+  "a key of his": {
+    route: "PUT /api/agent/models/keys/:connection",
+    act: async () => {
+      await setting("Modelos");
+      await p.getByRole("button", { name: /^Claves/ }).click();
+      await key().getByRole("button", { name: "Poner tu clave" }).click();
+      await key().getByRole("textbox").fill("sk-otra-inventada");
+      await key().getByRole("button", { name: "Guardar" }).click();
+    },
+    seen: async () => (await w.api("GET", "agent/models")).connections,
+    shows: async (saved) => {
+      if (saved) await expect(key().getByRole("textbox")).toHaveCount(0);
+      else await expect(key().getByRole("textbox")).toHaveValue("sk-otra-inventada");
+    },
+  },
   "the level of all": {
     route: "PUT /api/agent/visibility",
     act: async () => {
@@ -413,7 +552,9 @@ for (const [name, s] of Object.entries(SAVES))
       });
       await s.act();
       await expect.poll(() => asked).toBeGreaterThan(0);
-      await expect(p.locator(".toast:not([data-before])")).toContainText(/No se |Sin conexión/);
+      await expect(p.locator(s.said ?? ".toast:not([data-before])")).toContainText(
+        broken === "cut" ? /^No se |^Sin conexión/ : /^No se /,
+      );
       await s.shows(false);
       expect(await s.seen()).toEqual(was);
       await closeAll();

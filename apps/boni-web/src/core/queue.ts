@@ -34,6 +34,9 @@ export function refusedFields(i: QueuedAction): Record<string, string> {
   return Object.fromEntries(parts);
 }
 
+/** Kept as the reason of one refused with only a code, which is never shown (D-159): the screen has its words. */
+export const NO_WORDS = "refused";
+
 /** Why it was refused, in words: a field by its name in the form (`label`), and with none, the server's own. */
 export function refusedWhy(i: QueuedAction, label: (field: string) => string | undefined): string {
   const said = Object.entries(refusedFields(i)).flatMap(([f, why]) => {
@@ -189,13 +192,13 @@ export class OfflineQueue {
       return {
         is: {
           ...item,
-          error: detail || r.status,
+          error: detail || NO_WORDS,
           ...(said.length ? { field_errors: why } : {}),
         },
       };
     } catch (e) {
       if (e instanceof ApiError && e.status !== 401 && e.status < 500)
-        return { is: { ...item, error: e.message } };
+        return { is: { ...item, error: e.message === e.code ? NO_WORDS : e.message } };
       // offline, a bad token or the server failing: try again later
       if (!(e instanceof OfflineError) && !(e instanceof ApiError)) throw e;
       const unsent = e instanceof OfflineError && !mayHaveArrived(e);
