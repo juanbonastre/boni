@@ -25,7 +25,7 @@ import { BONI_AUTHOR, boniOwn } from "./boni.ts";
 import { collectionNamed } from "./collections.ts";
 import { aiProblems, contextOf, docHash } from "./publish.ts";
 import { publishedOf } from "./published.ts";
-import { scheduleColumn } from "./scheduler.ts";
+import { scheduleColumn } from "./scheduleColumn.ts";
 
 /** The setting that says there is nothing left to put right: no document is read again. */
 export const LISTS_REPAIRED = "automations.converted.lists";

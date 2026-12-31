@@ -5,10 +5,12 @@
  * are left to choose, and validation says which are missing. None carries a «Sí»: `templateDoc` lowers what it makes
  * as it lowers everything that arrives without his hand having written it (AU-188).
  */
+
 import { READER_PARAMS } from "./ai.ts";
 import { FAILURE_ROW, FAILURE_TYPE } from "./calls.ts";
 import { bornParams } from "./catalogue.ts";
-import { ACTION, type Automation, FORMAT, MAIN, type ParamValue, type Step } from "./format.ts";
+import { ACTION, type Automation, FORMAT, MAIN, type Step } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import { NOTIFY_PARAMS, NOTIFY_TYPE } from "./people.ts";
 import { lowerYes } from "./writes.ts";
 

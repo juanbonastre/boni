@@ -11,6 +11,7 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { newId as entityId, MAX_LONGTEXT } from "@boni/entities";
+import type { OpenKind, OpenScreen } from "@boni/entities/shared";
 import {
   automationRowTarget,
   type ControlBlock,
@@ -4754,12 +4755,12 @@ export function inboxOrder(
 }
 
 /** The screens a server from before does not know, as one it does; `screen` says which it is to the others. */
-const SAID_AS: Readonly<Record<string, { kind: string; screen?: "today" | "memory" }>> = {
+const SAID_AS: Readonly<Record<string, { kind: OpenKind; screen?: OpenScreen }>> = {
   today: { kind: "home", screen: "today" },
   memory: { kind: "chat", screen: "memory" },
   // Another person's: Boni is told nothing of it, not even that it is open (D-139).
   shared: { kind: "home" },
-};
+} satisfies Record<Exclude<View["kind"], OpenKind>, { kind: OpenKind; screen?: OpenScreen }>;
 /** What filters the open collection now and its view does not keep (task 351): Boni's filter, the phone's, the search. */
 function filteredNow(s: State, type: string): Pick<OpenRef, "filter" | "search"> {
   const now = Object.values(s.tableNow).find((x) => x.type === type);

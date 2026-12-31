@@ -4,12 +4,14 @@
  * the collections, and every read and write it asks for is judged by the policy first. A row read from a collection
  * keeps its `origin`, so a later step modifies it or sends it to the trash without searching again (AU-04).
  */
+
 import type { Labeled } from "@boni/entities";
 import { resultName } from "./catalogue.ts";
 import type { Change, Labelled, StoredRow, WriteResult } from "./effects.ts";
 import type { Executor, RowOut, StepContext, StepOutput } from "./engine.ts";
 import { StepFault } from "./failures.ts";
-import { MAIN, type ParamValue } from "./format.ts";
+import { MAIN } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import { type Cell, fitted, type Row, type RowOrigin } from "./rows.ts";
 import { filterOf, raw, setField } from "./steps.ts";
 

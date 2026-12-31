@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { flowBefore } from "./flowsBefore.test-util.ts";
 import { automationTriggerWords, SYS_FLOWS, withFlows } from "./flowsCollection.ts";
 import { withMyData } from "./myData.ts";
-import { SYS_DATA, systemCollections } from "./systemCollections.ts";
+import { systemCollections } from "./systemCollections.ts";
+import { SYS_DATA } from "./systemIds.ts";
 
 /** «Automatizaciones» as a collection (docs/sistema.md §4.4, F8): a row per automation (automations.test.ts). */
 let dir: string;

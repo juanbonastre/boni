@@ -23,7 +23,8 @@ import { LoginGuard } from "./limits.ts";
 import { TargetMemo } from "./mailTargets.ts";
 import { seedTemplates } from "./pages.ts";
 import { calendarDef, seed, type TypeSpec } from "./seed.test-util.ts";
-import { SYS_CALLS, SYS_RUNS, systemCollections } from "./systemCollections.ts";
+import { systemCollections } from "./systemCollections.ts";
+import { SYS_CALLS, SYS_RUNS } from "./systemIds.ts";
 import { StoreMoney } from "./v1/storeMoney.ts";
 
 /**

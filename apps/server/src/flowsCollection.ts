@@ -5,6 +5,7 @@
  * (its editor, its switch); here one is only deleted and brought back, Boni's own never. Made on each read (a dozen
  * rows), never stored, outside the store's schema: no model and no assistant sees it.
  */
+
 import { TRIGGER_NAMES } from "@boni/agent";
 import {
   type Entity,
@@ -19,7 +20,7 @@ import { automationRowTarget, SYS } from "@boni/views";
 import { BONI_AUTHOR, boniOf } from "./automations/boni.ts";
 import { callersOf } from "./automations/calls.ts";
 import { boniWaiting } from "./automations/convert.ts";
-import { packageBy, packageNames } from "./automations/packages.ts";
+import { packageBy, packageNames } from "./automations/packageNames.ts";
 import { type PageButton, pageButtons } from "./automations/pages.ts";
 import { unpublishedChanges } from "./automations/publish.ts";
 import { cancelWaits } from "./automations/runs.ts";

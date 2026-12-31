@@ -2,6 +2,7 @@
 // and its ceiling, checked by the engine before a step starts and before a step's change is asked or written. Real
 // tests over the fakes of run.test-util.ts, with invented collections and generated keys; a «Código»'s change against
 // the limit is writes.test.ts' («AU-17 · a «Código» whose change…»), where its box is.
+
 import { clock as now, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
 import { cite, collection, ids, sketch } from "./automation.test-util.ts";
@@ -15,12 +16,12 @@ import {
   type Automation,
   FORMAT,
   limitsOf,
-  type ParamValue,
   parseAutomation,
   RUN_LIMIT_KEYS,
   type RunLimits,
   type StepSettings,
 } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import { clock, deps, type FakeStore, policy, start, store } from "./run.test-util.ts";
 import { validate } from "./validate.ts";
 
