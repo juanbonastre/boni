@@ -16,7 +16,7 @@ import {
 } from "@boni/automations";
 import { fromLocal, MS_DAY, toLocal, weekday } from "@boni/calendar";
 import type { AutomationRunRow, UserStore } from "@boni/store";
-import { type EventSign, keepEvents, type Stretch } from "../signTimes.ts";
+import { type EventSign, eventsRead, keepEvents, type Stretch } from "../signTimes.ts";
 import { noteNotSo } from "../situationHabits.ts";
 import {
   type Device,
@@ -51,13 +51,15 @@ export async function toldSign(
   store: UserStore,
   me: Device,
   body: unknown,
-  o: { now: number; zone: string },
+  { read, ...o }: { now: number; zone: string; read?: ReadCalendar },
 ): Promise<{ ok: true } | { gone: true } | "bad"> {
   const { sign, state, ago, still } = (body ?? {}) as Record<string, unknown>;
   if (still !== undefined && still !== true) return "bad";
   if (typeof sign !== "string" || (state !== "began" && state !== "ended")) return "bad";
   if (typeof ago !== "number" || !(ago >= 0 && ago <= (still ? STILL_AGO : MOST_AGO))) return "bad";
   const at = o.now - ago;
+  // A phone tells what it kept as soon as the server is back: what his calendars say then goes with it, not after.
+  if (read && !eventsRead(store)) await readCalendars(store, o.now, read);
   await Promise.all(endDue(store, o));
   const turns = noteSign(store, me, sign, state, { at, now: o.now, still: still === true });
   if (!turns) return { gone: true };
@@ -97,15 +99,16 @@ export function situationsTick(
   read?: ReadCalendar,
 ): Promise<unknown>[] {
   forgetBegun(store, o.now);
-  const signs = read ? eventSigns(store) : [];
-  if (!read || !signs.length) return endDue(store, o);
-  const [from, to] = [o.now - MS_DAY, o.now + MS_DAY];
-  const known = read(signs, from, to).then(
-    (of) => keepEvents(store, { from, to, of }),
-    // Not read this time: what was known of the next day still holds.
-    () => keepEvents(store, { from, to, of: new Map(signs.map((x) => [x.id, null])) }),
-  );
-  return [known.then(() => Promise.all(endDue(store, o)))];
+  if (!read || !eventSigns(store).length) return endDue(store, o);
+  return [readCalendars(store, o.now, read).then(() => Promise.all(endDue(store, o)))];
+}
+async function readCalendars(store: UserStore, now: number, read: ReadCalendar): Promise<void> {
+  const signs = eventSigns(store);
+  if (!signs.length) return;
+  const [from, to] = [now - MS_DAY, now + MS_DAY];
+  // Not read this time: what was known of the next day still holds.
+  const none = () => new Map(signs.map((x) => [x.id, null]));
+  keepEvents(store, { from, to, of: await read(signs, from, to).catch(none) });
 }
 const endDue = (store: UserStore, o: { now: number; zone: string; box?: Box }) =>
   [...endedByHour(store, o.now), ...lookAtSigns(store, o.now)].flatMap((t) =>

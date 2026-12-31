@@ -187,13 +187,16 @@ situación, qué se hace y cuánto dura son fijos en el paso.
 - **En una página**, una automatización con este paso pide su «Sí» para correr al abrirla, como la que escribe.
 - **Un evento de un calendario suyo que puso otro** (una automatización que leyó un correo, un asistente, un dispositivo
   compartido, Boni por su cuenta) vale como señal, pero como la de un calendario de fuera: calla y no retiene. Decide quién
-  escribió lo último que cuenta en él: el título, las horas o la repetición. Lo que él aceptó en la Bandeja es suyo.
+  escribió lo último que cuenta en él: el título, las horas, la repetición, que ya no esté hecho o lo que lo pone en ese
+  calendario; y quién lo movió ahí o lo sacó de la Papelera. Los que el servidor añade a una serie son de quien la escribió.
+  Lo que él aceptó en la Bandeja es suyo.
 - **Nunca es un modo de hacer sonar el móvil.** Lo que empieza porque una automatización empezó una situación no llama: deja
   su aviso; ni lo que empieza porque acabó ella, por su paso o a su hora, aunque la hubiera empezado una señal. «Llamar también durante…» tampoco cuenta una situación empezada así, y una
   llamada que frenaba la misma situación que la inició se queda en aviso si quien la acabó fue una automatización. Lo que sí puede es callar, que es lo que él ha montado.
 - **Las noticias que llegan tarde.** Lo que hizo una señal mientras una automatización la tenía en curso no es un principio ni
   un final nuevo, y una noticia de antes no quita que lo último lo hizo ella. Un «No es así» sigue valiendo si después se
-  sabe que otra señal estaba desde antes.
+  sabe que otra señal estaba desde antes. Al volver a arrancar el servidor, los calendarios se leen antes de atender lo que
+  cuenta el móvil, y lo que acaba una automatización espera a esa lectura: un evento que empezó mientras tanto la mantiene.
 - **Empezar lo que ya está en curso** no inicia nada otra vez. Más de seis principios en una hora se paran como los demás.
 - **Lo que queda en la ejecución**: que empezó o acabó una situación y hasta cuándo, sin cuál. «Probar» no cambia nada, y desde un
   dispositivo compartido tampoco dice si ya estaba en curso.
@@ -231,6 +234,10 @@ puesta antes de los datos, las respuestas del coche tenían 73 palabras de media
   quien la llame.
 - Un evento con el título y las horas escritos en el paso, de una automatización que empezó por un correo, cuenta como suyo: en
   el registro no queda nada del correo. El paso que empieza una situación sí lo nota, porque mira la ejecución.
+- Un evento de una serie suya vuelve a salir si otro quita su día de los que se saltan, y cuenta como suyo. Y si de una serie de
+  otro ya no queda ninguno de los que escribió, los que añadió el servidor cuentan como suyos.
+- Con el servidor parado unos minutos, si en ese rato pasa la hora que él o una automatización le puso y además empieza una
+  señal, puede no contarse ese final o contarse dos veces el principio. Cómo está ahora sí queda bien.
 - Un dispositivo compartido que se borra de la cuenta deja de saberse compartido: lo que escribió cuenta desde entonces como suyo.
 - «Hasta que algo la acabe» es eso: sin otro paso, una señal suya que diga que acaba, o él, sigue.
 

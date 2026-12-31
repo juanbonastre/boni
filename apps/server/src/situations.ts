@@ -482,7 +482,10 @@ export function sayByAutomation(
     return { did: false, turns: late };
   if (said.test) return { did: true, turns: [] };
   if (!began) {
-    const turns = autoOver(store, s, now, now);
+    // Its calendar not read yet, the first look after ends it, if that does not say that it goes on.
+    const wait = unread(store, s);
+    if (wait && s.auto) s.auto.until = now;
+    const turns = wait ? [] : autoOver(store, s, now, now);
     keepNow(store, all);
     return { did: true, turns: [...late, ...turns] };
   }
@@ -496,6 +499,9 @@ export function sayByAutomation(
   keepNow(store, all);
   return { did: true, turns: [...late, ...turns] };
 }
+/** Whether the server has started again and has not read yet the calendar that one of its signs looks at. */
+const unread = (store: UserStore, s: Situation): boolean =>
+  !eventsRead(store) && s.signs.some((x) => x.kind === "event");
 /** What an automation said is over at `at`. */
 function noAuto(s: Situation, at: number): void {
   if (s.auto) s.autoWas = { from: s.auto.at, to: at };
@@ -524,6 +530,7 @@ export function endedByHour(store: UserStore, now: number): Turn[] {
   const ended: Turn[] = [];
   let due = false;
   for (const s of all) {
+    if (unread(store, s)) continue;
     if (s.auto?.until !== undefined && now >= s.auto.until) {
       due = true;
       ended.push(...autoOver(store, s, s.auto.until, now));
@@ -734,7 +741,7 @@ export function lookAtSigns(store: UserStore, now: number): Turn[] {
   let changed = false;
   for (const s of all) {
     // Started again, its calendar has not been read yet: what the hours did meanwhile waits for it.
-    if (!eventsRead(store) && s.signs.some((x) => x.kind === "event")) continue;
+    if (unread(store, s)) continue;
     const moved = s.signs.flatMap((x) => {
       if (!isServerSign(x)) return [];
       const is = serverSignAt(store, x, now);

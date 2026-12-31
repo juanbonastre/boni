@@ -46,11 +46,18 @@ export async function happening(
     ...s.external.map((c) => c.id),
     ...snap.views.filter((v) => s.shared.has(v.collectionId)).map((v) => v.id),
   ]);
-  // Whose an event is, by the columns that say what it is called and when: read only of those that a sign looks at.
+  // Whose an event is, by the columns that say what it is called, when, and that it is not done: read only of those that a
+  // sign looks at.
   const columns = new Map(
     snap.views.map(({ id, mapping: m }) => [
       id,
-      [m.title, ...Object.values(m.when), m.recurrence ?? "", m.series?.rule ?? ""],
+      [
+        m.title,
+        ...Object.values(m.when),
+        m.recurrence ?? "",
+        m.series?.rule ?? "",
+        m.task?.column ?? "",
+      ],
     ]),
   );
   const whose = new Map<string, boolean>();

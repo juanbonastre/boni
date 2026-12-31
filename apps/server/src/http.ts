@@ -68,7 +68,13 @@ import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
-import { byHand, forgetBegun, startedByIt, toldSign } from "./automations/situation.ts";
+import {
+  byHand,
+  forgetBegun,
+  type ReadCalendar,
+  startedByIt,
+  toldSign,
+} from "./automations/situation.ts";
 import { BANK_ROUTES, bankRoutes } from "./bankRoutes.ts";
 import type { Banks } from "./banks.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
@@ -657,7 +663,7 @@ export function makeApp(opts: ServerOptions): App {
             ownShares(db, store, account).shares.flatMap((x) => branch(store.schema(), x.type)),
           ),
           others: (event, columns) =>
-            othersWrote(store, event, calendar?.shownIn(event, columns) ?? []),
+            !calendar || othersWrote(store, event, calendar.decides(event, columns)),
           tz: agentHost.tz,
         },
         signs,
@@ -1554,7 +1560,11 @@ export function makeApp(opts: ServerOptions): App {
           if (!device || !SITUATIONS.on) return send(res, 404, { error: "not-found" });
           if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
           if (route === "POST /api/data/situations/signs") {
-            const o = { now: now(), zone: opts.agent.tz };
+            const { tz: zone, happening: has } = opts.agent;
+            const read: ReadCalendar | undefined = has
+              ? (...of) => has(s.user.id, ...of)
+              : undefined;
+            const o = { now: now(), zone, ...(read ? { read } : {}) };
             const r = await toldSign(store, device, await bodyOf(req), o);
             return r === "bad" ? send(res, 400, { error: "bad-request" }) : send(res, 200, r);
           }

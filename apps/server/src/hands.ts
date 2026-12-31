@@ -28,24 +28,61 @@ export function byHisHand(
   return w.actor === "user" && (w.by ?? hand) === hand && his(w.device);
 }
 
-/**
- * Whether others wrote what a record holds now in one of these fields, by who wrote it last. What an automation of his or
- * the server itself wrote is as its label says: taken from a mail, it is not his.
- */
-export function othersWrote(store: UserStore, id: string, fields: readonly string[]): boolean {
-  const e = store.get(id, { body: false });
-  if (!e || !fields.length) return true;
+/** What puts an event in a calendar, and what it is there (`CalendarSource.decides`). */
+export interface Decides {
+  /** The fields that say it, by their ids. */
+  fields: readonly string[];
+  /** The other events of its series that say the same in a field, the first made first. */
+  like: (field: string) => readonly string[];
+}
+
+/** For `lastOf`, beside the fields: where the record is, by who moved it to that collection or brought it back. */
+const PLACE = "$place";
+/** The last operation that wrote each field of a record. */
+function lastOf(store: UserStore, id: string): ReadonlyMap<string, LogRow> {
   const last = new Map<string, LogRow>();
   for (const op of store.log({ target: id })) {
     // One made says the whole record, and one changed what changed.
-    const after = op.after as { values?: object; entity?: { values?: object } } | null;
+    const after = op.after as {
+      values?: object;
+      type?: string;
+      entity?: { values?: object };
+    } | null;
     for (const f of Object.keys(after?.entity?.values ?? after?.values ?? {})) last.set(f, op);
+    if (after?.type !== undefined || op.kind === "restore") last.set(PLACE, op);
   }
-  return fields.some((f) => {
+  return last;
+}
+
+/** As many of a series as are read, each minute, to tell whose is what the server copied: the first made are who began it. */
+const SERIES_READ = 100;
+
+/**
+ * Whether others wrote what a record holds now in one of these fields, by who wrote it last, or put it where it is. What
+ * an automation of his or the server itself wrote is as its label says: taken from a mail, it is not his. An event that
+ * the server added to a series is as the one it was copied from.
+ */
+export function othersWrote(store: UserStore, id: string, { fields, like }: Decides): boolean {
+  const e = store.get(id, { body: false });
+  if (!e || !fields.length) return true;
+  const last = lastOf(store, id);
+  const read = new Map<string, ReadonlyMap<string, LogRow>>();
+  /** By the first of the series that says the same there and that the server did not write. */
+  const copied = (f: string): boolean => {
+    for (const other of like(f).slice(0, SERIES_READ)) {
+      const of = read.get(other) ?? lastOf(store, other);
+      read.set(other, of);
+      if ((of.get(f)?.device ?? SERVER_DEVICE) !== SERVER_DEVICE)
+        return othersWrote(store, other, { fields: [f], like: () => [] });
+    }
+    return false;
+  };
+  return [...fields, PLACE].some((f) => {
     const op = last.get(f);
     const is = e.labels[f]?.integrity;
     // Nothing says who: what was there before there was a log.
     if (!op) return is !== undefined && !HIS.includes(is);
+    if (op.device === SERVER_DEVICE && f !== PLACE && copied(f)) return true;
     const codes =
       op.device === SERVER_DEVICE ||
       op.by.startsWith("automation:") ||

@@ -9,9 +9,10 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakePlanner } from "@boni/agent";
+import type { CalEvent } from "@boni/calendar";
 import { label } from "@boni/entities";
 import { issueSession } from "@boni/identity";
-import type { OpMeta } from "@boni/store";
+import { type OpMeta, openUserStore } from "@boni/store";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
@@ -20,8 +21,11 @@ import { lookAtChanges } from "./automations/changes.ts";
 import { startEvent } from "./automations/pageEvents.ts";
 import { made, ok, type StepSpec } from "./automations/run.test-util.ts";
 import { runsOf, settled } from "./automations/runs.ts";
+import { StoreCalendar, saveCalendarDefs } from "./calendarStore.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
+import { othersWrote } from "./hands.ts";
+import { happening } from "./happening.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { createPage } from "./pages.ts";
 import { applyRoles, rolesToSet } from "./roles.ts";
@@ -215,6 +219,112 @@ it("D-180 · an event of his own calendar is others' when a mail, an assistant, 
   const got = await host.happening?.(1, signs, day, day + 24 * 3_600_000);
   for (const [title, , , others] of cases)
     expect(got?.get(title), title).toMatchObject([{ outside: others }]);
+});
+
+it("D-180 · one that the server adds to a series, one put in that calendar, brought back or not done any more: as whoever did it", async () => {
+  // Two calendars by the value of a field, in a collection of its own.
+  const store = openUserStore(join(dir, "partida.db"), { now: () => NOW });
+  const def = calendarDef("clases", "Clases", "clases");
+  const event = (title: string, more: string) =>
+    `---\ntitle: "${title}"\ndate: "2027-01-04"\nstartTime: "10:00"\nendTime: "11:00"\narea: "aula"\n${more}---\n`;
+  seed(
+    store,
+    [{ key: "clases", name: "Clases", folder: "clases/", fields: { area: "text" }, calendar: def }],
+    {
+      "clases/a.md": event("Pasada", "completed: false\n"),
+      "clases/b.md": event("Vuelta", "completed: false\n"),
+      "clases/c.md": event("Deshecha", "completed: true\n"),
+      "clases/d.md": event("Quieta", "completed: false\n"),
+    },
+  );
+  const field = (k: string) => {
+    const f = store.schema().types.t_clases?.fields.find((x) => x.key === k);
+    if (!f) throw new Error(k);
+    return f.id;
+  };
+  const make = { event: "t_clases", task: "t_clases" };
+  saveCalendarDefs(
+    store,
+    ["aula", "casa"].map((value) => ({
+      type: "t_clases",
+      raw: { ...def, id: value, name: value, folder: `clases/${value}` },
+      where: { field: field("area"), value },
+      make,
+    })),
+  );
+  const cal = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+  const ASSISTANT: OpMeta = { actor: "agent", by: "mcp:d_ayudante", device: "d_ayudante" };
+  const HAND: OpMeta = { actor: "user", device: "portatil" };
+  const HIS = label("user", "personal", []);
+  const id = (title: string) =>
+    store.list("t_clases").find((e) => e.entity.values[field("title")] === title)?.entity.id ?? "";
+  const write = (of: string, k: string, value: string | boolean, meta: OpMeta) =>
+    store.update(of, { [field(k)]: { value, label: HIS } }, meta);
+  const series = (title: string, meta: OpMeta) =>
+    store.create(
+      "t_clases",
+      Object.fromEntries(
+        Object.entries({
+          title,
+          date: "2027-01-04",
+          starttime: "10:00",
+          endtime: "11:00",
+          area: "aula",
+          series: `s-${title}`,
+          "series-rule": "FREQ=DAILY",
+        }).map(([k, value]) => [field(k), { value, label: HIS }]),
+      ),
+      meta,
+    );
+  series("Ajena", ASSISTANT);
+  series("Suya", HAND);
+  series("Movida", HAND);
+  expect(await cal.topUpSeries()).toBeGreaterThan(100);
+  // An assistant gives other hours to one of his: that one alone is not his any more, nor those copied of it since.
+  const moved = store
+    .list("t_clases")
+    .find(
+      (e) =>
+        e.entity.values[field("title")] === "Movida" &&
+        e.entity.values[field("date")] === "2027-01-05",
+    );
+  write(moved?.entity.id ?? "", "starttime", "10:30", ASSISTANT);
+  write(id("Pasada"), "area", "casa", ASSISTANT);
+  write(id("Pasada"), "area", "aula", ASSISTANT);
+  const back = id("Vuelta");
+  store.remove(back, ASSISTANT);
+  store.restore(back, ASSISTANT);
+  write(id("Deshecha"), "completed", false, ASSISTANT);
+  const outside = async (title: string, day: number) => {
+    const from = Date.UTC(2027, 0, day - 1, 23);
+    const source = {
+      calendar: cal,
+      external: [],
+      merged: (own: CalEvent[]) => ({ events: own, missing: [] }),
+      shared: new Set<string>(),
+      others: (e: string, c: readonly string[]) => othersWrote(store, e, cal.decides(e, c)),
+      tz: ZONE,
+    };
+    const sign = { id: "g", kind: "event" as const, calendars: ["aula"], lasts: "both" as const };
+    const got = await happening(source, [{ ...sign, title }], from, from + 24 * 3_600_000 - 1);
+    return got.get("g")?.map((x) => x.outside);
+  };
+  const cases: [string, number, boolean][] = [
+    ["ajena", 4, true],
+    ["ajena", 6, true],
+    ["suya", 4, false],
+    ["suya", 6, false],
+    ["movida", 5, true],
+    ["movida", 6, false],
+    ["pasada", 4, true],
+    ["vuelta", 4, true],
+    ["deshecha", 4, true],
+    ["quieta", 4, false],
+  ];
+  for (const [title, day, others] of cases)
+    expect(await outside(title, day), `${title} ${day}`).toEqual([others]);
+  cal.close();
+  store.close();
 });
 
 it("D-180 · a page that would begin one as it opens asks for his word, as for any that writes", async () => {
