@@ -40,6 +40,8 @@ export interface CollectionDef {
   path?: CalendarGroup[];
   /** How the collection is split, and the fields it could be split by (set by the server, never written by hand). */
   split?: CalendarSplit;
+  /** What marks an entry done, as its collection says it (D-173; set by the server, never written by hand). */
+  ticks?: CalendarTicks;
 }
 
 /** The definition a split calendar belongs to: its id and name, and the field (its id) whose values split it. */
@@ -53,6 +55,25 @@ export interface CalendarGroup {
 export interface CalendarSplit {
   field: string | null;
   choices: { id: string; name: string }[];
+}
+
+/**
+ * How a calendar's entries are marked done, all of it kept in the collection (rule D-173): the box, whether every entry
+ * has it, and how a done one looks.
+ */
+export interface CalendarTicks {
+  /** The box's field; null while they are not marked. */
+  field: string | null;
+  /** The checkboxes it could be. */
+  choices: { id: string; name: string }[];
+  /** Every entry has the box; false, only those made tasks (an entry whose box nobody touched is an event). */
+  all: boolean;
+  /** How a done one looks when it is not struck through. */
+  look?: "dim" | "plain";
+  /** The collection above it that gives the box: it is chosen there. */
+  from?: string;
+  /** The collection its tasks are kept in, when it is not the calendar's own: what is chosen is that one's. */
+  of?: string;
 }
 
 export type DefResult = { ok: true; def: CollectionDef } | { ok: false; errors: string[] };
@@ -270,6 +291,7 @@ const viewOf = (def: CollectionDef, readOnly: boolean, tz = def.tz): CalendarVie
   ...(def.group ? { group: def.group } : {}),
   ...(def.path ? { path: def.path } : {}),
   ...(def.split ? { split: def.split } : {}),
+  ...(def.ticks ? { ticks: def.ticks } : {}),
 });
 
 /**

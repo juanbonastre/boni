@@ -576,7 +576,7 @@ describe("the calendars Boni Calendar may add (D-23)", () => {
     seed(store, [{ key: "tarea", name: "Tareas", ...spec }], {});
     const { candidates, undated } = await cal.candidates();
     expect(candidates).toEqual([]);
-    expect(undated.map((c) => c.name)).toEqual(["Tareas"]);
+    expect(undated).toMatchObject([{ name: "Tareas", days: [{ name: "entrega" }] }]);
   });
 });
 

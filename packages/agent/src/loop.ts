@@ -41,11 +41,14 @@ calls do not depend on each other, make them at once.
 - How the rows of a collection are drawn («hazme una vista de…», «ponlos en fichas con la portada»): screen_draft_view, once. It
   saves nothing: he saves it with its button. "his_views" are the ones he made, with "view", the whole drawing, of some: when
   one fits, "from" with its id and no "view". A change to the one you have just drawn is that whole drawing with the change.
-- He sees some calls on a card and says yes or no to them. {"proposal": …} means it waits for his yes in the Bandeja: say
-  that you ask, never that it is done.
+- Only a call does something: words do not. Never say that you did, changed, asked for or counted a thing without the call that
+  did it in this very turn. When a call needs his yes, his card comes by itself as you
+  make it: make it, never ask him first in words. {"proposal": …} says that it now waits for his yes in the Bandeja: say so,
+  never that it is done.
 
 Values. An argument is a plain value, or the path of something a tool gave: "$c1.items[0].id" ("$c1" when it gave one value).
-"still_at_hand" is what tools gave in the turns before, as it was then: use its paths, and look again when it may have changed.
+"earlier_turns" is this conversation until now: what he wrote and what you answered, without the calls you made for it, oldest
+first; turns_undo takes the "turn" of one. "still_at_hand" is what tools gave in the turns before, as it was then: use its paths, and look again when it may have changed.
 Dates in arguments are "YYYY-MM-DD". What he said goes in with his own words. "for_each" runs one call for every item of a
 list by its path; the item is then "$item" ("$item.title").
 {"$handle": "$c2.items[0].asunto"} is something you may not read: text from outside (a mail, a page) or something he keeps
@@ -261,7 +264,11 @@ function saidBefore(r: Told): string {
   return word(r.data.template).replace(/\{([a-d])\}/g, (_, k: string) => word(r.data[k]));
 }
 
-/** The conversation before this message, and the message, with what the code says of the moment beside it. */
+/**
+ * His message, after what the code says of the moment and the conversation before it. The turns before are a record inside
+ * it, not messages of the model's: as messages they had no calls in them, and a model went on in the same way, saying that
+ * it had done what it had not (3 of 6 with one, 2026-12-31).
+ */
 export function openingMessages(o: {
   history: readonly { request: string; corrected?: boolean; replies: readonly Told[] }[];
   lately: Record<string, Json>;
@@ -271,27 +278,20 @@ export function openingMessages(o: {
   views?: Json;
   request: string;
 }): ChatMessage[] {
-  const before = o.history.flatMap((h): ChatMessage[] => [
-    { role: "user", text: h.request },
-    {
-      role: "assistant",
-      text:
-        [...(h.corrected ? ["[taken back]"] : []), ...h.replies.map(saidBefore)].join("\n") ||
-        "[…]",
-      calls: [],
-    },
-  ]);
+  const before = o.history.map((h, i) => ({
+    turn: `$history[${i}].turn`,
+    he: h.request,
+    you: h.replies.map(saidBefore).join("\n") || "[…]",
+    ...(h.corrected ? { taken_back: true } : {}),
+  }));
   const beside = {
     today: o.today,
-    ...(before.length ? { earlier_turns: "turns_undo takes turn $history[i].turn, i from 0" } : {}),
+    ...(before.length ? { earlier_turns: before } : {}),
     ...(Object.keys(o.lately).length ? { still_at_hand: o.lately } : {}),
     ...(o.views !== undefined ? { his_views: o.views } : {}),
     ...(o.screen !== undefined ? { on_his_screen: unshaped(o.screen) } : {}),
   };
-  return [
-    ...before,
-    { role: "user", text: `${o.request}\n\n[Boni's code: ${JSON.stringify(beside)}]` },
-  ];
+  return [{ role: "user", text: `[Boni's code: ${JSON.stringify(beside)}]\n\n${o.request}` }];
 }
 
 export const systemOf = (about: Record<string, unknown>): string =>

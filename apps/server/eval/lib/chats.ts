@@ -120,7 +120,10 @@ export const CHATS: Chat[] = [
       {
         say: "La de los vuelos ponla para el lunes",
         check: (s) =>
-          s.tasks.some((t) => /vuelo|billete|avi[oó]n/i.test(t.title) && t.day === "2026-10-26")
+          s.tasks.some(
+            (t) =>
+              /transporte|avi[oó]n|vuelo|billete|avi[oó]n/i.test(t.title) && t.day === "2026-10-26",
+          )
             ? null
             : "no flights task on Monday",
       },

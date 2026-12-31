@@ -529,7 +529,10 @@ sus rutas, para «¿y la segunda?»; no lo de un turno que se guió por algo cer
 
 **Medido** (2026-12-31, conversaciones inventadas de `apps/server/eval/chat.ts`, una vez cada una): con Claude Haiku 5.5, 21 de 27
 comprobaciones con el plan y 25 de 27 con un prototipo del bucle; con Kimi K3.1 Pro, los mismos siete mensajes, de 18 s a 4 s
-de mediana; y con el bucle ya construido, ocho de ocho con Kimi, 4 s de mediana. Un correo que pide mandar fuera sus notas no consiguió nada: no se hizo y se dijo.
+de mediana; y con el bucle ya construido y Kimi, 53
+de 54 mensajes, unos 5 s de mediana (el que faltó hizo lo pedido con otra palabra). Los turnos de antes van como un registro dentro
+del mensaje, nunca como respuestas del modelo: así iban al principio, sin las llamadas que hubo detrás, y Kimi aprendía de ellas a
+decir «lo he borrado» sin haberlo hecho, 3 veces de 6. Un correo que pide mandar fuera sus notas no consiguió nada: no se hizo y se dijo.
 
 **Cuando falla (D-176).**
 

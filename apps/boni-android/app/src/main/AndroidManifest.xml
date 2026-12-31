@@ -31,6 +31,11 @@
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Which paired devices begin his situations, and that the phone joined one (Signs.kt, D-127): asked for only when he
+         goes to choose them in Situaciones. It neither looks for devices nor joins any. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
@@ -152,6 +157,19 @@
         <receiver
             android:name=".AnswerReceiver"
             android:exported="false" />
+
+        <!-- The phone joined a device, or started (Signs.kt, D-127): off until he chooses one. Exported, for Bluetooth is not the system's
+             own process; only the system may send these three. -->
+        <receiver
+            android:name=".SignReceiver"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Where the phone is, as the system hands it over: only its own intents reach it. -->
         <receiver

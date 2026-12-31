@@ -101,6 +101,23 @@ describe("a turn as a loop (D-176)", () => {
     expect(second).toEqual({ error: "no-such-tool" });
   });
 
+  it("words to look for with no field are looked for in the title, and never left out", async () => {
+    const env = open();
+    const m = model([
+      calls(
+        ["entities_query", { type: "tarea", contains: "PAN" }],
+        ["entities_query", { type: "tarea", contains: "dentista" }],
+        ["entities_aggregate", { type: "tarea", op: "count", equals: "otra cosa" }],
+      ),
+      says("Una."),
+    ]);
+    expect((await turn(env.agent(m), "¿tengo algo del pan?")).status).toBe("done");
+    const [pan, none, count] = gave(m.requests[1]) as { result: unknown }[];
+    expect(JSON.stringify(pan?.result)).toContain("e_tarea1");
+    expect(none?.result).toEqual([]);
+    expect(JSON.stringify(count?.result)).toContain("0");
+  });
+
   it("what is not there is told to the model, which says it: the code adds no line of its own (D-161, D-163)", async () => {
     const env = open();
     const none = { type: "tarea", where: { titulo: "no hay ninguna así" } };
@@ -260,7 +277,7 @@ describe("a turn as a loop (D-176)", () => {
     const c = createConversation(env.store, { now: 1 });
     for (let i = 0; i < 5; i++) await turn(agent, "¿qué tengo?", c);
     const last = told(m.requests.at(-1)).at(-1) as { text: string };
-    const beside = JSON.parse(last.text.split("[Boni's code: ")[1]?.slice(0, -1) as string);
+    const beside = JSON.parse(last.text.split("[Boni's code: ")[1]?.split("]\n\n")[0] as string);
     const hand = Object.keys(beside.still_at_hand);
     // Two of each turn; those of the first of the four are gone, and the last ones went in first.
     expect(hand).toContain("$c8");
@@ -282,7 +299,12 @@ describe("a turn as a loop (D-176)", () => {
     await turn(agent, "¿qué tengo?", c);
     const r = await turn(agent, "márcala como hecha", c);
     expect([r.status, r.error]).toEqual(["done", null]);
-    expect(JSON.stringify(told(m.requests[2])[2])).toContain("still_at_hand");
+    const [said, ...more] = told(m.requests[2]) as { role: string; text: string }[];
+    expect(said?.text).toMatch(
+      /earlier_turns.*¿qué tengo\?.*Una\..*still_at_hand.*\n\nmárcala como hecha$/s,
+    );
+    // Never as an answer of its own with no call in it: a model goes on as it is shown.
+    expect(more).toEqual([]);
     expect(env.store.get("e_tarea1")?.entity.values.f_hecho).toBe(true);
   });
 

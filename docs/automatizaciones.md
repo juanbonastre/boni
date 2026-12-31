@@ -2466,6 +2466,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
 | «Cuando cambia una colección» | Se crea, se modifica (qué campos) o se elimina una fila; «Solo estas filas» | La fila, con su antes y su después | F18 |
 | «Al subir un archivo» | Un archivo entra en una colección | El archivo | F18 |
 | «Falla una automatización» | Otra falla | Cuál, en qué paso y por qué | F18 |
+| «Cuando empieza o acaba una situación» | Una suya, como «En el coche», empieza o acaba; la primera vez de cada día, en los días y las horas que diga (D-127, `llamadas.md` §12) | La fecha | Tarea 373 |
 
 - **AU-110** (F14a, hecho) · Un disparador es un paso más, el primero. «Disparado por el usuario» puede declarar
   «Campos que pide» (nombre y tipo): son el formulario que sale al ejecutarla y lo que le pasan un botón u otra
@@ -3027,7 +3028,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   deja su tarjeta de siempre (AU-125); sin ella, ninguna. La política ve por dónde va cada aviso (`via` de la
   herramienta de aviso). En el editor son casillas, y la última marcada no se desmarca. «Preguntar» tiene una tercera,
   «Llamada» (D-127, `llamadas.md` §11): Boni llama al móvil y pregunta en voz alta; pide que solo empiecen la
-  automatización una hora o la mano del dueño, y que lo que dice sea fijo. La prueba:
+  automatización una hora, una situación suya o la mano del dueño, y que lo que dice sea fijo. La prueba:
   `packages/automations/src/people.test.ts` («AU-246 · «Por dónde» is fixed in the step…»),
   `apps/server/src/automations/ai.test.ts` («AU-246 · «Por dónde» of an «Avisar»…») y
   `e2e-boni/automations-ai.spec.ts` («AU-248 · AU-246 · «Avisar» and «Preguntar» are one step with «Acción»…» y

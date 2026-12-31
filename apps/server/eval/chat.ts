@@ -181,6 +181,8 @@ interface TurnSeen {
   shown: string;
   calls: Call[];
   tools: string[];
+  /** The calls that were not done, and why, as the journal says it. */
+  errors: string[];
 }
 
 const personal = { kind: "turn" as const, trust: "personal" as const };
@@ -273,6 +275,10 @@ async function run(chat: Chat): Promise<void> {
         shown: said.text,
         calls,
         tools,
+        errors: store.journal
+          .steps(r.run)
+          .filter((x) => x.kind === "error")
+          .map((x) => `${x.step} ${JSON.stringify(x.detail)}`),
       };
       seen.push(t);
       const s = (ms: number) => (ms / 1000).toFixed(1);
@@ -283,6 +289,7 @@ async function run(chat: Chat): Promise<void> {
         `     ${calls.map((c) => `${c.role} ${s(c.ms)} s in ${c.input} (cached ${c.cached}) out ${c.output} (reasoning ${c.reasoning}) $${c.cost.toFixed(4)}`).join("; ")}`,
       );
       out.push(`     did: ${tools.join(", ") || "nothing"}`);
+      if (t.errors.length) out.push(`     not done: ${t.errors.join("; ")}`);
       out.push(said.text.replace(/^/gm, "   | "));
     }
   } finally {

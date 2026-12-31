@@ -1111,8 +1111,10 @@ function matching(
     for (const f of comparedFields(rules)) reads(f, kept);
     kept = kept.filter((s) => matchesFilters(s.entity.values, typeOf, rules, clock));
   }
-  if (!a.field) return { kept, read };
-  const f = fieldByName(def, str(a.field));
+  // Something to compare and no field: its title. Left out in silence, every record came back as if it had it.
+  const field = a.field ? str(a.field) : a.equals || a.contains ? "title" : null;
+  if (field === null) return { kept, read };
+  const f = fieldByName(def, field);
   if (!f) throw new ToolError("unknown-field");
   const said = a.equals ? plain(a.equals) : null;
   // A done box is ticked or not, however it is said; anything else would quietly find nothing (D-156).
@@ -1230,7 +1232,7 @@ export function coreTools(): ToolRegistry {
       "Entities of a type: those whose field equals a value or contains a text, and those that hold every rule of where; sort gives their order",
     args: {
       type: { role: "type", required: true, describe: "type key" },
-      field: { role: "field", describe: "field key to compare" },
+      field: { role: "field", describe: "field key to compare (the title without it)" },
       equals: { role: "value", describe: "the value it must have" },
       contains: { role: "value", describe: "or: text the field contains (any case, any accents)" },
       where: { role: "definition", describe: WHERE },

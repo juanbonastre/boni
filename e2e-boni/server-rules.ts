@@ -32,7 +32,13 @@ import { isoToDay } from "../packages/calendar/src/codec.ts";
 import { MAX_NAME, MAX_OPTIONS, nameKey, sameName } from "../packages/entities/src/names.ts";
 import { joinClashes } from "../packages/entities/src/ops.ts";
 import { placeOf } from "../packages/entities/src/places.ts";
-import { ROLE_TYPES, ROLES, type Role, rolesProblem } from "../packages/entities/src/roles.ts";
+import {
+  DONE_LOOKS,
+  ROLE_TYPES,
+  ROLES,
+  type Role,
+  rolesProblem,
+} from "../packages/entities/src/roles.ts";
 import type { FieldType, Schema } from "../packages/entities/src/schema.ts";
 import {
   type CheckedField,
@@ -391,10 +397,25 @@ function changedColumn(type: Collection, field: string, b: Rec, held: Held): Ans
 }
 
 function givenRoles(type: Collection, b: Rec): Answer | null {
-  if (!isRec(b.roles)) return bad("bad-request");
-  const given = Object.entries(b.roles);
+  const roles = b.roles ?? (b.ticks === undefined ? undefined : {});
+  if (!isRec(roles)) return bad("bad-request");
+  // A box made with the role, by its name (D-173).
+  const box = isRec(roles.done) && typeof roles.done.new === "string" ? roles.done.new : "";
+  const given = Object.entries(roles).filter(([r]) => !(r === "done" && box.trim()));
   if (given.some(([, f]) => f !== null && typeof f !== "string")) return bad("bad-request");
-  if (!given.length) return bad("bad-argument");
+  if (b.ticks !== undefined) {
+    if (!isRec(b.ticks)) return bad("bad-argument");
+    const { all, look, ...other } = b.ticks;
+    const known = look === undefined || look === null || DONE_LOOKS.some((x) => x === look);
+    if (
+      Object.keys(other).length ||
+      !known ||
+      !["boolean", "undefined"].includes(typeof (all ?? undefined))
+    )
+      return bad("bad-ticks");
+  }
+  if (box.trim().length > MAX_NAME) return bad("too-long");
+  if (!given.length && !box && !Object.keys(rec(b.ticks)).length) return bad("bad-argument");
   const next: Partial<Record<Role, string>> = { ...type.roles };
   let fits = true;
   for (const [r, f] of given as [Role, string | null][]) {
@@ -939,6 +960,30 @@ const changedCalls = (b: Rec) =>
           : key === "gapMin" && [30, 60, 120, 180].includes(v as number),
   );
 
+/**
+ * One of his situations (situations.ts): a name of 60 letters at most and, changed, the device that tells of it; or, by
+ * itself, that it goes on or not (`now`).
+ */
+const askedSituation = (b: Rec, made: boolean) => {
+  if (!made && b.now !== undefined && Object.keys(b).length === 1) return saidByHand(b.now);
+  const name = typeof b.name === "string" ? b.name.trim() : null;
+  const keys = Object.keys(b);
+  return (
+    keys.length > 0 &&
+    keys.every((k) => k === "name" || (made ? k === "hand" : k === "here")) &&
+    (b.name === undefined ? !made : !!name && name.length <= 60) &&
+    (b.here === undefined || b.here === true) &&
+    (b.hand === undefined || b.hand === true)
+  );
+};
+const saidByHand = (x: unknown) => {
+  const { on, until, ...more } = (x ?? {}) as Rec;
+  if (typeof on !== "boolean" || Object.keys(more).length) return false;
+  if (until === undefined) return true;
+  const ahead = typeof until === "number" ? until - Date.now() : 0;
+  return on && ahead > 0 && ahead <= 31 * 24 * 60 * 60_000;
+};
+
 // ------------------------------------------------------------------ every request
 
 function askedData(method: string, p: string, b: Rec, held: Held): Answer | null {
@@ -959,6 +1004,9 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
     return b.language === "es" || b.language === "en" ? null : badRequest();
   if (method === "PUT" && p === "left-notice") return changedLeftNotice(b) ? null : badRequest();
   if (method === "PUT" && p === "calls") return changedCalls(b) ? null : badRequest();
+  if (method === "POST" && p === "situations") return askedSituation(b, true) ? null : badRequest();
+  if (method === "PUT" && p.startsWith("situations/"))
+    return askedSituation(b, false) ? null : badRequest();
   if (method === "POST" && p === "today") return asksLeft(b) ? null : badRequest();
   const memory = at(/^memories\/([^/]+)$/);
   if (memory && method === "PUT") return changedMemory(memory[1] as string, b, held);

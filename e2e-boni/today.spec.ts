@@ -322,3 +322,34 @@ test("D-143 · the widget of «Hoy» opens an event that repeats in one record o
   await page.locator(".day-title", { hasText: "Ficciones" }).click();
   await expect.poll(calls).toContain("openMain note:r2");
 });
+
+test("D-173 · in «Hoy», what is done looks as its collection says: struck through, faded alone or as any other, on the computer and on a phone", async ({
+  page,
+}) => {
+  const done = (id: string, title: string, look?: string) => ({
+    ...item(id, title, null, "f_fav"),
+    done: true,
+    ...(look ? { look } : {}),
+  });
+  await openApp(page, "/?still", {
+    today: [done("r1", "Rayuela"), done("r2", "Ficciones", "dim"), done("r3", "El Aleph", "plain")],
+  });
+  const looks = (titles: string) =>
+    page.locator(titles).evaluateAll((els) => {
+      const colour = (e: Element | undefined) => (e ? getComputedStyle(e).color : "");
+      const plain = colour(els.find((e) => e.textContent === "El Aleph"));
+      return Object.fromEntries(
+        els.map((e) => [
+          e.textContent,
+          [getComputedStyle(e).textDecorationLine.includes("line-through"), colour(e) !== plain],
+        ]),
+      );
+    });
+  const wanted = { Rayuela: [true, true], Ficciones: [false, true], "El Aleph": [false, false] };
+  await goToday(page);
+  await expect(list(page).getByRole("listitem")).toHaveCount(3);
+  await expect.poll(() => looks(".today-title")).toEqual(wanted);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect.poll(() => looks(".m-item-title.done")).toEqual(wanted);
+});

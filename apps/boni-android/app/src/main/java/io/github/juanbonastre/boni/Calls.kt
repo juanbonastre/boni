@@ -53,6 +53,12 @@ class LiveCall(val asked: CallAsked, val account: String?) {
 
     @Volatile var words = Words("", his = false)
 
+    /** What he is being listened to for, with the answers he can touch; null while he is not. */
+    @Volatile var asking: CallTalk.Asking? = null
+
+    /** How loud what is being said is, Boni's or his, from 0 to 1: its screen moves with it. */
+    @Volatile var loud = 0f
+
     /** Why it could not go on: its screen says it, and stays longer. */
     @Volatile var why: CallWhy? = null
 
