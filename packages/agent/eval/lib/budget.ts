@@ -24,6 +24,7 @@ export function capped(p: ModelProvider, max: number, spend: Spend): ModelProvid
   return {
     id: p.id,
     privacy: p.privacy,
+    ...(p.chats ? { chats: true } : {}),
     async complete(req, o) {
       if (spend.cost >= max) throw Object.assign(new Error("over-budget"), { code: "over-budget" });
       const r = await p.complete(req, o);

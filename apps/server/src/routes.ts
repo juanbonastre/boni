@@ -170,6 +170,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "PUT /api/agent/models/roles/:role": "tailnet",
   "PUT /api/agent/models/keys/:connection": "tailnet",
   "PUT /api/agent/models/budget": "tailnet",
+  "PUT /api/agent/models/chat": "tailnet",
   // The owner's own Claude plan for the chat (subscription.ts, D-126).
   "GET /api/agent/models/plan": "tailnet",
   "PUT /api/agent/models/plan": "tailnet",

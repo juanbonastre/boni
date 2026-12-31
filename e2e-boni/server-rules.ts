@@ -722,6 +722,7 @@ function askedModels(route: string, b: Rec, { own, tags }: Held["models"]): Answ
   const role = /^PUT models\/roles\/([^/]+)$/.exec(route)?.[1];
   if (role && !(USES as readonly string[]).includes(role)) return no(404, "not-found");
   if (role) return b.connection === undefined || isModel(role, b) ? null : bad("invalid");
+  if (route === "PUT models/chat") return typeof b.looks === "boolean" ? null : badRequest();
   if (route === "PUT models/plan") return typeof b.on === "boolean" ? null : badRequest();
   if (route === "PUT models/budget") {
     const n = (v: unknown, was: number) => (typeof v === "number" ? v : was);

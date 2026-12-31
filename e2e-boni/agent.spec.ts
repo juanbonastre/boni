@@ -1272,6 +1272,82 @@ test("a turn in the owner's words: each step says what it does, on what and what
   await page.screenshot({ path: `${SHOTS}/agent-words-chart.png` });
 });
 
+test("D-176 · the answer is seen as it is written, as plain text under its steps, and the whole one takes its place", async ({
+  page,
+}) => {
+  const step = (id: string, state: string) => ({
+    type: "step",
+    id,
+    op: "call",
+    what: "Consultar",
+    state,
+    words: { tool: "entities.query", args: { type: "Tareas" } },
+  });
+  const looked = [
+    { type: "start", run: "r-chart" },
+    { type: "planning" },
+    step("c1", "start"),
+    step("c1", "done"),
+  ];
+  await openApp(page, "/?still", {
+    turnMs: 4000,
+    agent: {
+      "POST api/agent/turn": [CHART_REPLY],
+      "GET api/agent/live/:id": [
+        { events: [...looked, { type: "planning" }], done: false },
+        // A few looks with nothing new: it is still thinking.
+        ...Array.from({ length: 4 }, () => ({ events: [], done: false })),
+        { events: [], done: false, text: "Tienes **seis** <b>tareas</b>" },
+      ],
+    },
+  });
+  await ask(page, "¿cuántas tareas tengo por prioridad?");
+  const going = page.locator(".turn-live");
+  // It thinks again over what it saw: said after the steps, not before them.
+  await expect(going.locator(".turn-steps li").nth(1)).toHaveText("Pensando…");
+  await expect(going.locator(".reply-text")).toHaveText("Tienes **seis** <b>tareas</b>");
+  await expect(going.locator(".turn-steps li")).toHaveCount(1);
+  await expect(page.locator(".turn-answer .reply-text").first()).toHaveText(
+    "Tienes 6 tareas sin hacer; la mayoría, de prioridad alta.",
+  );
+  await expect(going).toHaveCount(0);
+});
+
+test("D-176 · on the phone, in English: the answer half written fits, and goes with the turn when it fails or the network does", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const half = { events: [], done: false, text: `You have six ${"very ".repeat(60)}urgent tasks` };
+  await openApp(page, "/?still", {
+    language: "en",
+    turnMs: 2500,
+    agent: {
+      "POST api/agent/turn": [{ __status: 500, error: "server-error" }, CHART_REPLY],
+      "GET api/agent/live/:id": [
+        { events: [{ type: "start", run: "r-chart" }], done: false },
+        half,
+      ],
+    },
+  });
+  await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).click();
+  const box = page.getByRole("textbox", { name: "Write to Boni…" });
+  await box.fill("what do I have?");
+  await box.press("Enter");
+  const words = page.locator(".turn-live .reply-text");
+  await expect(words).toContainText("urgent tasks");
+  expect(await words.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  // It failed: what was half said is no answer, and he can ask again with his words as they were.
+  await expect(page.locator(".turn-live")).toHaveCount(0);
+  await expect(page.getByText("urgent tasks")).toHaveCount(0);
+  const again = page.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible();
+  await page.evaluate(() => Object.assign(window, { __offline: true }));
+  await again.click();
+  await expect(page.locator(".turn-live")).toHaveCount(0);
+  await expect(page.getByText("urgent tasks")).toHaveCount(0);
+  await expect(again).toBeVisible();
+});
+
 /** A page chat's answer drawn as a chart of two years, its label a number (AU-222). */
 const YEARS_REPLY = () => {
   const own = (value: unknown) => ({ t: "v", value, integrity: "own" });

@@ -1762,6 +1762,8 @@ export interface ModelsView {
   direct: DirectModel[];
   /** This account has its own Claude plan on the server, and this device may use it (D-126). */
   plan: boolean;
+  /** The chat looks at his data before it answers (D-176); null from a server that cannot. */
+  looks: boolean | null;
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -2215,6 +2217,7 @@ export function parseModels(b: unknown): ModelsView | null {
       }))
       .filter((m) => m.model),
     plan: b.plan === true,
+    looks: typeof b.looks === "boolean" ? b.looks : null,
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
     usdToEur: num(b.usdToEur, 0.9),
@@ -4749,8 +4752,14 @@ export class AgentApi {
     }
     return out;
   }
-  /** What the turn `id` did since event `after`; null while the server does not know it yet. */
-  async live(id: string, after: number): Promise<{ events: LiveEvent[]; done: boolean } | null> {
+  /**
+   * What the turn `id` did since event `after`, and its answer as far as it is written (D-176); null while the server does
+   * not know it yet.
+   */
+  async live(
+    id: string,
+    after: number,
+  ): Promise<{ events: LiveEvent[]; done: boolean; text: string } | null> {
     try {
       const b = await this.call("GET", `live/${encodeURIComponent(id)}?after=${after}`);
       if (!isObj(b)) return null;
@@ -4760,6 +4769,7 @@ export class AgentApi {
           return x ? [x] : [];
         }),
         done: b.done === true,
+        text: typeof b.text === "string" ? b.text.slice(0, 20_000) : "",
       };
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
@@ -5073,6 +5083,9 @@ export class AgentApi {
     parseModels(await this.call("PUT", `models/keys/${connection}`, { key }));
   setModelBudget = async (b: { monthlyEur?: number; warnAt?: number; usdToEur?: number }) =>
     parseModels(await this.call("PUT", "models/budget", b));
+  /** Whether the chat looks at his data before it answers (D-176). */
+  setChatLooks = async (looks: boolean) =>
+    parseModels(await this.call("PUT", "models/chat", { looks }));
   /** The owner's Claude plan (D-126): asked of the server, which asks Claude Code beside it. */
   claudePlan = async () => parseClaudePlan(await this.call("GET", "models/plan"));
   setClaudePlan = async (on: boolean) =>

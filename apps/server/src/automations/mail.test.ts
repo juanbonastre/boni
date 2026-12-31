@@ -36,7 +36,7 @@ import {
 } from "@boni/automations";
 import { join, label } from "@boni/entities";
 import type { AuthResults } from "@boni/mail";
-import { clock, measure, measureAsync, TIMED, under } from "@boni/pace";
+import { measure, measureAsync, TIMED, under } from "@boni/pace";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { SYS } from "@boni/views";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1762,10 +1762,8 @@ describe("mail as an automation (§5.17)", () => {
           }
         });
         // Listing: the first page and one deep in the year, by the index.
-        const t = clock();
-        const page = ok(runsOf(s, MAIL_FLOW, {}));
-        const listMs = clock() - t;
-        expect(page.runs).toHaveLength(50);
+        const page = measure(() => ok(runsOf(s, MAIL_FLOW, {})), { on: "cpu" });
+        expect(page.value.runs).toHaveLength(50);
         const deep = measure(() => ok(runsOf(s, MAIL_FLOW, { before: ids[1_000] as string })), {
           on: "cpu",
         });
@@ -1783,7 +1781,7 @@ describe("mail as an automation (§5.17)", () => {
           { on: "clock" },
         );
         expect(start.value.run.state).toBe("done");
-        under(listMs, 40, "clock", "the first page of 11,000 runs");
+        under(page, 40, "the first page of 11,000 runs");
         under(deep, 40, "a page deep in 11,000 runs");
         under(failed, 200, "the failed ones of 11,000 runs");
         under(trim, 200, "one trim of 200 of 11,000 runs");

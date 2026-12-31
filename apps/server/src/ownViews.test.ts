@@ -252,6 +252,36 @@ describe("D-170: a view of his own is drawn, saved by his hand and used", () => 
     }
   });
 
+  it("D-176 · in a turn that looks first: his views are told beside the message, a drawing that does not fit goes back with why, and it is mended", async () => {
+    await save();
+    asked.length = 0;
+    const draw = (view: unknown) => ({
+      text: "",
+      calls: [
+        {
+          id: "t0",
+          name: "screen_draft_view",
+          args: { collection: "libros", name: "Otra", view, slots: { largo: "paginas" } },
+        },
+      ],
+    });
+    plans.push(draw({ ...SPEC, pieces: [{ type: "html", text: "<b>" }] }), draw(SPEC), {
+      text: "Aquí la tienes.",
+      calls: [],
+    });
+    const t = await host.agent(1).turn({
+      text: "hazme otra vista de mis libros",
+      origin: { kind: "turn", trust: "personal" },
+      looks: true,
+    });
+    expect([t.status, t.error]).toEqual(["done", null]);
+    expect(t.replies.map((r) => r.component)).toEqual(["draft_view", "text"]);
+    expect(asked[0]).toContain("his_views");
+    expect(asked[0]).toContain("Ficha con portada");
+    expect(asked[1]).toMatch(/tool-bad-view[^}]*why/);
+    expect(listViews(host.store(1))).toHaveLength(1);
+  });
+
   it("his hand saves it and its tab, once however many times it is sent; a session that only reads does not", async () => {
     const mine = id();
     const a = (await save({ id: mine })) as unknown as Saved;

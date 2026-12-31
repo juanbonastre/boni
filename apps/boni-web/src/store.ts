@@ -564,6 +564,8 @@ export interface LiveTurn {
   thinking: boolean;
   steps: LiveStep[];
   replies: Reply[];
+  /** The answer as far as it is written (D-176). */
+  text: string;
 }
 
 export type SubmitOutcome =
@@ -4151,7 +4153,7 @@ async function agentCall(
   if (card) answeredHere.add(card);
   set({
     chatBusy: true,
-    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [] },
+    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [], text: "" },
   });
   let after = 0;
   /** What the turn did since the last look; true once it ended or waits on the owner. */
@@ -4160,7 +4162,10 @@ async function agentCall(
     if (!r) return false;
     after += r.events.length;
     const l = get().live;
-    if (l?.id === liveId && r.events.length) set({ live: r.events.reduce(applyLive, l) });
+    if (l?.id === liveId && (r.events.length || r.text !== l.text)) {
+      const now = r.events.reduce(applyLive, l);
+      set({ live: { ...now, text: r.text, ...(r.text ? { thinking: false } : {}) } });
+    }
     return r.done;
   };
   // One look at a time, each from where the last ended: the last look, made once it answers, could otherwise ask

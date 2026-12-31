@@ -115,10 +115,9 @@ export const isObj = (x: unknown): x is Record<string, unknown> =>
 
 /** A block or a view that does not fit, with why in words of the code's own (what the MCP says beside the code). */
 export class UnfitError extends ToolError {
-  why: string | undefined;
   constructor(code: string, why?: string) {
     super(code);
-    this.why = why;
+    if (why !== undefined) this.why = why;
   }
 }
 

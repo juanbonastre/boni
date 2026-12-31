@@ -61,6 +61,8 @@ export type Step = { id: string; when?: Expr; each?: { ref: string }; zip?: { re
 export interface Plan {
   version: 1;
   steps: Step[];
+  /** Written step by step by a model that saw what the ones before gave (loop.ts, D-176); the code says it, never a model. */
+  looks?: true;
 }
 
 /** Pure functions and how many arguments each takes ([min, max]). */

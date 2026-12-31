@@ -597,6 +597,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/agent/models/keys/:connection": "las claves (A-05)",
   "PUT /api/agent/models/roles/:role": "qué modelos usa la IA",
   "PUT /api/agent/models/budget": "lo que la IA puede gastar (P13)",
+  "PUT /api/agent/models/chat": "si el modelo del chat ve sus datos antes de contestar (D-176)",
   "PUT /api/agent/models/plan": "si el chat gasta los límites de su propio plan (D-126)",
   "POST /api/agent/models/evaluate": "gasta su presupuesto en modelos",
   // «Modelos» without uses (AU-243): a model does not choose where a text goes nor what it costs.

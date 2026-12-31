@@ -5,6 +5,7 @@
  *
  *   OPENROUTER_API_KEY=... node apps/server/eval/views.ts [anthropic/claude-haiku-5.5] [deepseek/deepseek-v4.1-flash]
  *
+ * `--looks` asks the chat that looks before it answers (D-176), as it comes; without it, a whole plan.
  * `--max-cost=<dollars>` (0.15 without it) is a hard cap; `--only=<text>` and `--times=<n>` as in conversation.ts.
  */
 import { mkdtempSync, rmSync } from "node:fs";
@@ -40,6 +41,7 @@ const only = flag("only");
 const times = Number(flag("times")) || 1;
 const maxCost = maxCostFlag(process.argv, 0.15);
 const spend = newSpend();
+const looks = process.argv.includes("--looks");
 
 const HIS = label("user", "personal", [{ kind: "user-edit", id: "evaluacion" }]);
 const LIBROS = {
@@ -167,6 +169,7 @@ let plans: unknown[] = [];
 const recording = (p: ModelProvider): ModelProvider => ({
   id: p.id,
   privacy: p.privacy,
+  ...(p.chats ? { chats: true } : {}),
   async complete(req, o) {
     const r = await p.complete(req, o);
     plans.push(r.json);
@@ -280,6 +283,7 @@ async function runCase(c: Case): Promise<{ wrong: string | null; detail: string 
       text: c.text,
       origin: { kind: "turn", trust: "personal" },
       conversation: createConversation(store, { now: EVAL_NOW }),
+      looks,
     });
     for (let i = 0; i < 3 && end.pending?.kind === "confirm"; i++)
       end = await agent.confirm(end.run, end.pending.id, "personal");

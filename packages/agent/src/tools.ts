@@ -508,6 +508,8 @@ export class EndRun extends Error {
 
 export class ToolError extends Error {
   code: string;
+  /** What does not fit, in words of the code's own: a model is told it beside the code, to mend what it wrote. */
+  why?: string;
   /** `cause`: the error of the area's own code it says, with what that one tells besides its code. */
   constructor(code: string, options?: ErrorOptions) {
     super(code, options);
@@ -1073,11 +1075,15 @@ const labelIn = (s: StoredEntity, field: string): Label | undefined =>
  * so each is closed as a record; the ones that are open anyway stay so when nothing is cut.
  */
 function cutRows(rows: Val[], limit: number, l: Label): Val {
-  const cut = l.noModel && rows.length > limit;
-  return list(
-    rows.slice(0, limit).map((r) => (cut ? { ...r, label: { ...r.label, noModel: true } } : r)),
-    l,
-  );
+  const more = rows.length > limit;
+  const cut = l.noModel && more;
+  return {
+    ...list(
+      rows.slice(0, limit).map((r) => (cut ? { ...r, label: { ...r.label, noModel: true } } : r)),
+      l,
+    ),
+    ...(more ? { more: true } : {}),
+  };
 }
 
 /**
@@ -1105,8 +1111,10 @@ function matching(
     for (const f of comparedFields(rules)) reads(f, kept);
     kept = kept.filter((s) => matchesFilters(s.entity.values, typeOf, rules, clock));
   }
-  if (!a.field) return { kept, read };
-  const f = fieldByName(def, str(a.field));
+  // Something to compare and no field: its title. Left out in silence, every record came back as if it had it.
+  const field = a.field ? str(a.field) : a.equals || a.contains ? "title" : null;
+  if (field === null) return { kept, read };
+  const f = fieldByName(def, field);
   if (!f) throw new ToolError("unknown-field");
   const said = a.equals ? plain(a.equals) : null;
   // A done box is ticked or not, however it is said; anything else would quietly find nothing (D-156).
@@ -1224,7 +1232,7 @@ export function coreTools(): ToolRegistry {
       "Entities of a type: those whose field equals a value or contains a text, and those that hold every rule of where; sort gives their order",
     args: {
       type: { role: "type", required: true, describe: "type key" },
-      field: { role: "field", describe: "field key to compare" },
+      field: { role: "field", describe: "field key to compare (the title without it)" },
       equals: { role: "value", describe: "the value it must have" },
       contains: { role: "value", describe: "or: text the field contains (any case, any accents)" },
       where: { role: "definition", describe: WHERE },
@@ -2134,6 +2142,27 @@ export function readStore(
     },
   };
 }
+
+/**
+ * For the search of a model that sees what it gives and may try again (D-176): only the records it reads whole. With
+ * one that has anything closed, finding it or not would tell what is in it, a word at a time (D-133).
+ */
+export const openOnly = (store: ReadStore): ReadStore => ({
+  ...store,
+  opaqueIn: () => false,
+  search: (text, o) => {
+    const limit = o?.limit ?? 50;
+    const open = (id: string) => {
+      const s = store.get(id);
+      return s !== null && !Object.values(s.labels).some((l) => l.noModel);
+    };
+    for (let ask = limit; ; ask *= 4) {
+      const found = store.search(text, { ...o, limit: ask });
+      const out = found.filter(open);
+      if (out.length >= limit || found.length < ask) return out.slice(0, limit);
+    }
+  },
+});
 
 /**
  * The ids a search finds among the records `keep` lets through, as many as asked for: what it leaves out is left out

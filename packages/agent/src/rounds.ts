@@ -271,7 +271,7 @@ export function labelledOf(v: Val): Labelled {
  * The planner's view of `v`, cut to what is left of the round's budget (AU-198): the items of a list one by one while
  * rows and characters last, and what was left out in `seen`. A value that is not a list is whole or not at all.
  */
-function cutView(
+export function cutView(
   v: Val,
   path: string,
   budget: { rows: number; chars: number },
