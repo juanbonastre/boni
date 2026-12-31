@@ -198,6 +198,7 @@ import {
   type Val,
 } from "./values.ts";
 import { schemaView, toPlannerView } from "./view.ts";
+import { whereErrors } from "./where.ts";
 
 /**
  * The agent engine (docs/nucleo.md, 7.1): a turn of the owner goes to the planner, which sees only what
@@ -2785,9 +2786,11 @@ export class Agent {
       bound,
     );
     if (!v.ok) return v;
-    const known = Object.values(readStore(this.o.store).schema().types);
+    const ro = readStore(this.o.store);
+    const known = Object.values(ro.schema().types);
     const errors = [
       ...afterAutomation(v.plan),
+      ...whereErrors(ro, v.plan),
       ...newCollectionErrors(
         v.plan,
         known.filter((t) => !t.system && !t.archived),
