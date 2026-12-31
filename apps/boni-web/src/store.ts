@@ -3861,6 +3861,8 @@ export function agentErrorText(t: T, code: string): string {
     return t("agent.error.cardGone");
   // His «Sí» was to rows that changed, went or were closed to the models while the card waited (task 276).
   if (code === "card-stale" || code === "engine-row.changed") return t("agent.error.cardStale");
+  // A condition or a sum is worked out in the box, a part of the server of its own, and it does not answer (task 397).
+  if (code === "engine-code.unavailable") return t("agent.error.box");
   // The owner's own Claude plan did not answer, and no other model did in its place (D-126): why, as it can be mended.
   // «Reintentar» asks again with the model the conversation has by then.
   if (/^model-plan-[a-z-]{1,24}$/.test(code))

@@ -54,6 +54,7 @@ import { diagnose } from "../diagnose.ts";
 import { TURN_MEASURE_DAYS, turnEngines } from "../measures.ts";
 import { pendingFacts } from "../origin.ts";
 import { seed, typeId } from "../seed.test-util.ts";
+import { sandboxBox } from "./box.ts";
 import { turnPolicy } from "./policy.ts";
 import { folder, OUTSIDE, seeded, ZONE } from "./run.test-util.ts";
 import { turnEngineFor } from "./turn.ts";
@@ -2541,6 +2542,35 @@ describe("a turn on the new engine (F16)", () => {
     // Its Undo takes the change back, as the old engine's does.
     after.store.undoRun(rb.run, { actor: "user" });
     expect(firstOf(after.store, "Uno").entity.values.f_nota).toBe("primero");
+  });
+
+  it("AU-143 · with the box away, a turn with a condition stops saying so, not «other» (task 397)", async () => {
+    const s = files.store();
+    const agent = new Agent({
+      store: s,
+      registry: serverRegistry(),
+      planner: fakePlanner([
+        plan(
+          { id: "q", op: "call", tool: "entities.query", args: { type: lit("pedido") } },
+          {
+            id: "b",
+            op: "call",
+            tool: "entities.search",
+            when: ref("$q"),
+            args: { text: lit("silla") },
+          },
+        ),
+      ]),
+      reader: scriptedReader([]),
+      now: () => Date.now(),
+      tz: ZONE,
+      turnEngine: turnEngineFor(s, {
+        zone: ZONE,
+        box: sandboxBox({ socket: "/tmp/no-box-here.sock" }),
+      }),
+    });
+    const r = await agent.turn({ text: "Busca la silla", origin: TURN });
+    expect([r.status, r.error]).toEqual(["stopped", "engine-code.unavailable"]);
   });
 
   const HIS_PAGE = label("user", "personal", [{ kind: "user-edit", id: "page:p_ejemplo" }]);
