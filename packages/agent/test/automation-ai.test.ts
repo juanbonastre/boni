@@ -778,6 +778,9 @@ describe("the policy for an automation's AI steps (F15)", () => {
     expect(
       ruled(query({ byAgent: true, reach: reach(QUERY, { fields: ["titulo", "estado"] }) })),
     ).toBe("allow P1");
+    // Which record it is, is never a field it was not given: by its id it finds one whatever fields it reads.
+    const byId = reach(QUERY, { cells: only({ read: { fields: ["titulo"] } }), fields: ["id"] });
+    expect(ruled(query({ byAgent: true, reach: byId }))).toBe("allow P1");
     // A no of another rule is not P29's: the engine fails the unit for it without saying what (AU-174).
     const p2 = decide(
       {

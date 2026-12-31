@@ -2017,7 +2017,7 @@ function TableView({
     letGo();
     setRenaming({ id, typed });
   };
-  // Esc lets go of them (before it goes up a level, App's); Supr or Retroceso alone (no Ctrl, Alt, Meta or Shift),
+  // Esc lets go of them (before App's Esc, which leaves «Mis datos»); Supr or Retroceso alone (no Ctrl, Alt, Meta or Shift),
   // with the focus in this table, sends them to the trash: never while a cell is being written or a menu, a dialog
   // or the search is open (Esc is theirs then).
   useEffect(() => {

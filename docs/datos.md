@@ -1455,6 +1455,17 @@ cambio.
   con red.
 - Siguen necesitando la red duplicar una fila y todo lo de §11.10. En una colección de Boni («Mis datos») y en un
   navegador no se crea ni se borra sin red.
+- **Un día de una serie, sin red** (D-143, tarea 390). Con red la app manda una sola petición
+  (`POST /api/data/series`) y el servidor lo hace todo de una vez. Sin ella hace aquí la misma cuenta (`changeRecords`, de
+  `packages/calendar`) sobre las filas de su copia, y cada fila cambiada, borrada o creada espera como cualquier otra,
+  con las reglas de DT-47 y DT-48; por eso el aviso puede decir que hay cien cambios por enviar. Los eventos que el
+  servidor añadió sin que este equipo los viera cambian o se van también: el nombre de lo escrito en el último evento
+  conocido acaba en `+`, y al llegar ese el servidor hace lo mismo en los posteriores (`changeUnseen`), o quita los
+  que nadie ha tocado (`dropUnseen`). Si otro movió la serie entretanto, su regla va con sus días: no queda una regla
+  de viernes en unos jueves. La respuesta de una serie, y la de su «Deshacer» (`rows: true`), dice cómo queda cada
+  fila y con qué cambios: así la copia no se queda atrás (DT-45) ni toma por ajeno lo que hizo ella. Conocido y dejado
+  así: un cambio de valor hecho sin red, deshecho, y cuya petición llega después de darse por perdida, puede volver a
+  escribirse.
 
 ### 11.7 Trampas para quien lo construya
 

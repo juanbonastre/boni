@@ -5,7 +5,7 @@
  */
 import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import { calendarDefs, onlyTasks, taskDoneField, zoneField } from "./calendarStore.ts";
+import { calendarDefs, onlyTasks, repeatsOf, taskDoneField, zoneField } from "./calendarStore.ts";
 import { type DataType, listTypes } from "./data.ts";
 import { bankState } from "./money/bankState.ts";
 import type { SystemCollections } from "./systemCollections.ts";
@@ -19,6 +19,7 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
   return listTypes(store, sys).map((t) => {
     if (t.system) return t;
     const done = taskDoneField(store, t.id);
+    const repeats = repeatsOf(store, t.id);
     const roles = rolesOf(store.schema(), t.id);
     const zone = zoneField(store, t.id);
     // The roles its mother gives (changed at hers): the page shows them, never changes them here.
@@ -34,6 +35,8 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       ...(shown.has(t.id) ? { calendar: true } : {}),
       // Where one of its events says its own time zone (D-141): its hours are that place's.
       ...(zone ? { zoneField: zone } : {}),
+      // How its events repeat: one of them changed or deleted asks which ones it is for (D-143).
+      ...(repeats ? { repeats } : {}),
       // Its amounts have a sign, which its form gives (D-144): only of the one collection that form writes in.
       ...(roles.amount && t.id === MOVEMENTS ? { form: SCREEN_ID } : {}),
       // The mail's collection: what arrived, read only, opened as a mail (decided 2026-11-02; D-22).

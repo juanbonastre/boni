@@ -48,10 +48,10 @@ class BubbleTest {
     fun theCircleNeedsNoOverlayNorAForegroundService() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertFalse(manifest.contains("SYSTEM_ALERT_WINDOW"))
-        // The one service in the foreground is the notices' connection (D-114), never the circle's.
-        val services = Regex("<service[^>]*>").findAll(manifest).map { it.value }.filter { "foregroundServiceType" in it }.toList()
-        assertEquals(1, services.size)
-        assertTrue(services.single().contains("android:name=\".OwnPushService\""))
+        // The two services in the foreground are the notices' connection (D-114) and «Oye Boni» (D-124), never the circle's.
+        val services = Regex("<service[^>]*>").findAll(manifest).map { it.value }.filter { "foregroundServiceType" in it }
+        val names = services.map { Regex("android:name=\"([^\"]+)\"").find(it)?.groupValues?.get(1) }.toList()
+        assertEquals(listOf(".OwnPushService", ".WakeService"), names.sortedBy { it })
         val circle = File("src/main/java/io/github/juanbonastre/boni/Bubble.kt").readText()
         assertFalse(circle.contains("startForeground"))
         assertFalse(circle.contains("setOngoing(true)"))

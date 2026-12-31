@@ -360,6 +360,8 @@ const es = {
   "devices.assistant": "Asistente",
   "devices.sessions": "{n} sesiones",
   "devices.seen": "Último uso: {when}",
+  "devices.app.boni": "Boni",
+  "devices.app.calendar": "Boni Calendar",
   "devices.sure": "¿Cerrarla? Pulsa otra vez",
   "devices.closed": "Sesión cerrada en {name}",
   "devices.failed": "No se pudo cerrar la sesión",
@@ -3304,6 +3306,25 @@ const es = {
   "file.overPage": "«{name}» pasa de 5 MB, lo máximo en una página.",
   "file.overMax": "«{name}» pasa de 1 GB, lo máximo de un fichero.",
   "file.missing": "Este fichero ya no está",
+  // One day of a repeated event, in Boni Calendar's words (series.test.ts compares them).
+  "scope.editTitle": "Editar evento recurrente",
+  "scope.deleteTitle": "Eliminar evento recurrente",
+  "scope.hint": "Este evento forma parte de una serie. ¿A cuáles afecta el cambio?",
+  "scope.keepPast": "Los eventos pasados se conservan.",
+  "scope.this": "Solo este evento",
+  "scope.following": "Este y los siguientes",
+  "scope.all": "Todos los eventos",
+  "scope.editMany": "Editar eventos recurrentes",
+  "scope.deleteMany": "Eliminar eventos recurrentes",
+  "scope.hintMany": "Entre los elegidos hay eventos de una serie. ¿A cuáles afecta el cambio?",
+  "scope.these": "Solo los elegidos",
+  "scope.followingMany": "Los elegidos y los siguientes de sus series",
+  "scope.allMany": "Todos los de sus series",
+  "series.deleted": "Serie eliminada",
+  "series.deletedFrom": "Eliminados este evento y los siguientes",
+  "series.deletedSeveral": "Eventos eliminados",
+  "series.changed": "Has cambiado «{name}» en {n} eventos",
+  "series.moved": "No se ha hecho: ese evento ha cambiado en otro sitio",
   "file.inUse": "Fichero en uso",
   "file.inUseN": "Ficheros en uso",
   "file.usedOne": "En 1 página",
@@ -4243,6 +4264,7 @@ const es = {
   "db.bad.option": "Ese valor ya no está en la lista",
   "db.bad.value": "Valor no válido",
   "db.tooLong": "Máximo {n} caracteres",
+  "db.tooManyRows": "Demasiadas filas: hasta {n} a la vez",
   "block.pageGone": "Esta página ya no existe.",
   "block.fold": "Plegar",
   "block.unfold": "Desplegar",
@@ -4434,6 +4456,35 @@ const es = {
   "voice.problem.error": "Falló",
   "voice.problem.words": "Faltan palabras",
   "voice.problem.silence": "No se oye nada",
+  "talk.start": "Hablar",
+  "talk.end": "Dejar de hablar",
+  "talk.size": "Hablar · {size} MB",
+  "talk.opening": "Abriendo el micrófono…",
+  "talk.listening": "Te escucho",
+  "talk.thinking": "Pensando…",
+  "talk.speaking": "Hablando",
+  "talk.hush": "Callar",
+  "talk.mute": "Sin voz",
+  "talk.touch": "Confírmalo en la pantalla.",
+  "talk.yesOrNo": "Dime solo sí o no.",
+  "talk.onScreen": "Contéstalo en la pantalla.",
+  "wake.title": "«Oye Boni»",
+  "wake.isOn": "Escuchando",
+  "wake.isOff": "Apagado",
+  "wake.rests": "En pausa",
+  "wake.why":
+    "Ahora no escucha: hay una llamada, Boni usa el micrófono o está puesto el ahorro de batería. Vuelve solo.",
+  "wake.missing": "Falta un paso",
+  "wake.listen": "Escuchar «Oye Boni»",
+  "wake.help":
+    "El móvil escucha solo esa frase, también con Boni cerrado. Lo que suena antes de la frase no se guarda ni se envía. Con el móvil bloqueado, primero pide desbloquearlo, y le hablas después.",
+  "wake.needs.allowed": "El móvil no deja a Boni usar el micrófono.",
+  "wake.needs.seen": "El móvil no enseña los avisos de Boni. Sin su aviso a la vista, no escucha.",
+  "wake.needs.assistant":
+    "Falta elegir Boni como asistente del móvil. El asistente que tengas ahora dejará de responder a su frase y a su botón.",
+  "wake.choose": "Elegir asistente",
+  "wake.times": "Las últimas veces que la oyó: {times}.",
+  "talk.more": "El resto está en la pantalla.",
   "chat.thinking": "Boni está pensando…",
   "chat.undo": "Deshacer lo que hizo",
   "chat.edit": "Editar",
@@ -5735,6 +5786,8 @@ const en: Record<Key, string> = {
   "devices.assistant": "Assistant",
   "devices.sessions": "{n} sessions",
   "devices.seen": "Last used: {when}",
+  "devices.app.boni": "Boni",
+  "devices.app.calendar": "Boni Calendar",
   "devices.sure": "End it? Press again",
   "devices.closed": "Logged out on {name}",
   "devices.failed": "The session could not be ended",
@@ -8682,6 +8735,25 @@ const en: Record<Key, string> = {
   "file.overPage": "“{name}” is over 5 MB, the most a page takes.",
   "file.overMax": "“{name}” is over 1 GB, the most a file may be.",
   "file.missing": "This file is gone",
+  "scope.editTitle": "Edit recurring event",
+  "scope.deleteTitle": "Delete recurring event",
+  "scope.hint": "This event is part of a series. Which ones does the change apply to?",
+  "scope.keepPast": "Past events are kept.",
+  "scope.this": "Only this event",
+  "scope.following": "This and following events",
+  "scope.all": "All events",
+  "scope.editMany": "Edit recurring events",
+  "scope.deleteMany": "Delete recurring events",
+  "scope.hintMany":
+    "Some of the selected events belong to a series. Which ones does the change apply to?",
+  "scope.these": "Only the selected events",
+  "scope.followingMany": "The selected events and those after them in their series",
+  "scope.allMany": "All events in their series",
+  "series.deleted": "Series deleted",
+  "series.deletedFrom": "Deleted this event and the following ones",
+  "series.deletedSeveral": "Events deleted",
+  "series.changed": "You changed “{name}” in {n} events",
+  "series.moved": "Not done: that event has changed elsewhere",
   "file.inUse": "File in use",
   "file.inUseN": "Files in use",
   "file.usedOne": "On 1 page",
@@ -9620,6 +9692,7 @@ const en: Record<Key, string> = {
   "db.bad.option": "That value is no longer in the list",
   "db.bad.value": "Invalid value",
   "db.tooLong": "Maximum {n} characters",
+  "db.tooManyRows": "Too many rows: up to {n} at a time",
   "block.pageGone": "This page no longer exists.",
   "block.fold": "Fold",
   "block.unfold": "Unfold",
@@ -9810,6 +9883,36 @@ const en: Record<Key, string> = {
   "voice.problem.error": "Failed",
   "voice.problem.words": "Some words are missing",
   "voice.problem.silence": "Nothing is heard",
+  "talk.start": "Talk",
+  "talk.end": "Stop talking",
+  "talk.size": "Talk · {size} MB",
+  "talk.opening": "Opening the microphone…",
+  "talk.listening": "Listening",
+  "talk.thinking": "Thinking…",
+  "talk.speaking": "Speaking",
+  "talk.hush": "Quiet",
+  "talk.mute": "No voice",
+  "talk.touch": "Confirm it on the screen.",
+  "talk.yesOrNo": "Just say yes or no.",
+  "talk.onScreen": "Answer it on the screen.",
+  "wake.title": "“Oye Boni”",
+  "wake.isOn": "Listening",
+  "wake.isOff": "Off",
+  "wake.rests": "Paused",
+  "wake.why":
+    "It is not listening now: there is a call, Boni is using the microphone or the battery saver is on. It comes back by itself.",
+  "wake.missing": "One step left",
+  "wake.listen": "Listen for “Oye Boni”",
+  "wake.help":
+    "Your phone listens for that phrase only, also with Boni closed. What sounds before the phrase is neither kept nor sent. With the phone locked, it asks you to unlock it first, and you talk after that.",
+  "wake.needs.allowed": "Your phone does not let Boni use the microphone.",
+  "wake.needs.seen":
+    "Your phone does not show Boni's notices. Without its notice in sight, it does not listen.",
+  "wake.needs.assistant":
+    "Choose Boni as the phone's assistant. The one you have now will stop answering to its phrase and its button.",
+  "wake.choose": "Choose the assistant",
+  "wake.times": "The last times it was heard: {times}.",
+  "talk.more": "The rest is on the screen.",
   "chat.thinking": "Boni is thinking…",
   "chat.undo": "Undo what it did",
   "chat.edit": "Edit",
@@ -10772,3 +10875,77 @@ export const catText = (t: T, label: string) => {
   return v === k ? label : v;
 };
 export const missingIn = (lang: Lang) => KEYS.filter((k) => !(k in dictionaries[lang]));
+
+/** The words a number, a day and a sign are said with, for Boni's voice (`core/aloud.ts`); «-» fills a place never asked for. */
+interface Aloud {
+  small: string[];
+  tens: string[];
+  months: string[];
+  cents: string;
+  /** What a sign or an abbreviation after a number is said as: one, and many. */
+  units: Record<string, [string, string]>;
+}
+export const ALOUD: {
+  es: Aloud & { hundreds: string[]; million: [string, string]; twentyOne: string };
+  en: Aloud;
+} = {
+  es: {
+    small: (
+      "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete " +
+      "dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro veinticinco veintiséis veintisiete " +
+      "veintiocho veintinueve"
+    ).split(" "),
+    tens: "- - - treinta cuarenta cincuenta sesenta setenta ochenta noventa".split(" "),
+    hundreds:
+      "- ciento doscientos trescientos cuatrocientos quinientos seiscientos setecientos ochocientos novecientos".split(
+        " ",
+      ),
+    million: ["un millón", "millones"],
+    twentyOne: "veintiún",
+    months:
+      "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(
+        " ",
+      ),
+    cents: "céntimos",
+    units: {
+      "€": ["euro", "euros"],
+      $: ["dólar", "dólares"],
+      kg: ["kilo", "kilos"],
+      g: ["gramo", "gramos"],
+      km: ["kilómetro", "kilómetros"],
+      m: ["metro", "metros"],
+      h: ["hora", "horas"],
+      min: ["minuto", "minutos"],
+      s: ["segundo", "segundos"],
+      "%": ["por ciento", "por ciento"],
+      "°C": ["grado", "grados"],
+      "°": ["grado", "grados"],
+    },
+  },
+  en: {
+    small: (
+      "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen " +
+      "eighteen nineteen"
+    ).split(" "),
+    tens: "- - twenty thirty forty fifty sixty seventy eighty ninety".split(" "),
+    months:
+      "January February March April May June July August September October November December".split(
+        " ",
+      ),
+    cents: "cents",
+    units: {
+      "€": ["euro", "euros"],
+      $: ["dollar", "dollars"],
+      kg: ["kilo", "kilos"],
+      g: ["gram", "grams"],
+      km: ["kilometre", "kilometres"],
+      m: ["metre", "metres"],
+      h: ["hour", "hours"],
+      min: ["minute", "minutes"],
+      s: ["second", "seconds"],
+      "%": ["percent", "percent"],
+      "°C": ["degree", "degrees"],
+      "°": ["degree", "degrees"],
+    },
+  },
+};

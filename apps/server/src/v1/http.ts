@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { fromLocal } from "@boni/calendar";
 import { chartLang } from "@boni/views";
-import { login, logout, sessionUser, standing } from "../auth.ts";
+import { login, logout, sessionApp, sessionUser, standing } from "../auth.ts";
 import type { Db } from "../db.ts";
 import { clientAddress, type LoginGuard } from "../limits.ts";
 import {
@@ -200,7 +200,7 @@ export async function serveV1(
         res.setHeader("retry-after", "900");
         return err(res, 429, "too_many", "Demasiados intentos: espera unos minutos");
       }
-      const r = login(db, name, password, device, listener);
+      const r = login(db, name, password, device, listener, "boni");
       if (!r) {
         console.warn(`v1 login failed: ${JSON.stringify(name)} from ${from}`);
         o.guard.failed(name, from);
@@ -241,6 +241,8 @@ export async function serveV1(
         return;
       }
       case "GET /api/v1/home":
+        // What Boni asks for as it opens, in a browser too, and nothing else does.
+        sessionApp(db, token, "boni");
         return send(res, 200, svc.home(c));
       case "GET /api/v1/screens/:id":
         return send(res, 200, svc.screen(c, id));

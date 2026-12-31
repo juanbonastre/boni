@@ -277,7 +277,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Asks for `wanted` and waits for the owner's answer; off the UI thread, as `chooseFiles`. */
-    private fun ask(vararg wanted: String) {
+    fun ask(vararg wanted: String) {
         if (wanted.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) return
         val answer = CompletableFuture<Unit>()
         main.post {
@@ -388,6 +388,9 @@ class MainActivity : ComponentActivity() {
         }
         // Allowed only while Boni is used, this is when it can ask the system.
         Recorder.get(this).listen()
+        // As after allowing the microphone in the phone's settings.
+        WakeService.changed = { shell.emit?.invoke(JSONObject().put("type", "wake")) }
+        WakeService.follow(this)
         main.removeCallbacks(tick)
         main.postDelayed(tick, 60_000)
     }
@@ -405,6 +408,9 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         visible = false
         Shell.foreground = false
+        // The page's microphone closes with it.
+        WakeService.taken = false
+        WakeService.changed = null
         main.removeCallbacks(tick)
         shell.live.stop()
         shell.emit = null

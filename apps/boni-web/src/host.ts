@@ -171,6 +171,10 @@ export type ShellEvent =
   | { type: "apps"; state: AppsState }
   /** How much of the dictation's recogniser has been downloaded (D-124): the host's `voice.get` takes it. */
   | { type: "voice"; have: number; bytes: number }
+  /** «Oye Boni» listens again, or no longer: Ajustes reads its state. */
+  | { type: "wake" }
+  /** The same of its voice: `speech.get` takes it. */
+  | { type: "speech"; have: number; bytes: number }
   /**
    * An automation's run as it goes (F14d P2, AU-97, AU-99): the desktop passes on the server's `run` events. Its
    * state, the step that ended and its counts by output; never its rows, which «Ejecuciones» asks for apart.
@@ -362,8 +366,12 @@ export interface Host {
   dropDatabases?: () => Promise<void>;
   /** Dictation (docs/conversacion.md §3.7, D-124): the installed apps have it, unless built before it. */
   voice?: VoiceHost;
+  /** Boni's voice, to talk with him: an app from before has none, and dictates only. */
+  speech?: SpeechHost;
   /** What this device records by itself for Boni (docs/datos.md §6.5): where the phone is. Only Android has it. */
   recorder?: Recorder;
+  /** «Oye Boni»: only an Android app that can listen for it has it. */
+  wake?: WakeHost;
   /** Who brings Boni's notices to this device (D-114). Only Android chooses: the desktop's come with its live connection. */
   notices?: PhoneNotices;
 }
@@ -393,20 +401,65 @@ export interface PhoneNotices {
 
 /** How the recogniser's download ended: "space", it does not fit on this device. */
 export type VoiceGot = "ready" | "cancelled" | "offline" | "space" | "error";
-/**
- * What turns speech into words on this very device (D-124): a recogniser it downloads once. The page listens and cuts
- * what it hears into pieces (src/voice.ts), and the host says what each one says; no sound goes to any server.
- */
-export interface VoiceHost {
+export interface VoiceFiles {
+  ready: boolean;
+  bytes: number;
+  have: number;
+}
+/** What an app downloads once and then has: the recogniser, and the voice. */
+export interface Downloaded {
   /** Whether it is here, how big its download is and how much of it has come. */
-  state(): Promise<{ ready: boolean; bytes: number; have: number }>;
+  state(): Promise<VoiceFiles>;
   /** Downloads it, from where it was left. */
   get(progress: (have: number, bytes: number) => void): Promise<VoiceGot>;
   cancel(): void;
   /** It will be needed in a moment: loading it takes some seconds. */
   warm(): void;
+}
+/** A sentence said aloud: one channel of 16-bit samples, `rate` a second. */
+export interface Sound {
+  pcm: Int16Array<ArrayBuffer>;
+  rate: number;
+}
+/** What says Boni's words on this very device, a sentence at a time. */
+export interface SpeechHost extends Downloaded {
+  speak(text: string, lang: "es" | "en"): Promise<Sound>;
+}
+/**
+ * What turns speech into words on this very device (D-124): a recogniser it downloads once. The page listens and cuts
+ * what it hears into pieces (src/voice.ts), and the host says what each one says; no sound goes to any server.
+ */
+export interface VoiceHost extends Downloaded {
   /** One channel, 16,000 samples a second. */
   recognise(pcm: Int16Array<ArrayBuffer>): Promise<string>;
+  /** The page opens its microphone, or has closed it: «Oye Boni» lets it go meanwhile. */
+  microphone?(open: boolean): Promise<unknown>;
+}
+
+/** «Oye Boni» on this phone (docs/conversacion.md §3.7, D-124). */
+export interface WakeState {
+  on: boolean;
+  /** Boni is the phone's assistant: Android lets no other app listen with its window closed. */
+  assistant: boolean;
+  /** The phone's own permission for the microphone. */
+  allowed: boolean;
+  /** Its notice can be seen: without it, it does not listen. */
+  seen: boolean;
+  /** Its microphone is open now: not during a call, nor with the battery saver. */
+  hears: boolean;
+  /** When it was heard, the newest first (epoch ms). */
+  times: number[];
+}
+export interface WakeHost {
+  state(): Promise<WakeState>;
+  /** On, it asks for the microphone if it is missing. */
+  set(on: boolean): Promise<WakeState>;
+  /** The phone's own screen where its assistant is chosen. */
+  choose(): void;
+  /** Boni was called just now, and there is something to take. */
+  waits(): Promise<boolean>;
+  /** What he said after the phrase (16,000 samples a second), given once; null when it was not said just now. */
+  take(): Promise<Int16Array | null>;
 }
 
 /** How this phone stands with recording where it is. */
@@ -502,32 +555,54 @@ declare global {
       everyUnsent?(): Promise<string | null>;
       changeMade?(ops: readonly MadeOp[]): readonly unknown[] | null;
       copied?(ended: string): void;
-      voiceState?(): Promise<{ ready: boolean; bytes: number; have: number }>;
+      voiceState?(): Promise<VoiceFiles>;
       voiceGet?(): Promise<VoiceGot>;
       voiceCancel?(): void;
       voiceWarm?(): void;
       voiceRecognise?(pcm: ArrayBuffer): Promise<string>;
+      speechState?(): Promise<VoiceFiles>;
+      speechGet?(): Promise<VoiceGot>;
+      speechCancel?(): void;
+      speechWarm?(): void;
+      speechSpeak?(text: string, lang: string): Promise<{ pcm: ArrayBuffer; rate: number }>;
     };
   }
 }
 
+const desktopGet =
+  (b: NonNullable<Window["boniDesktop"]>, type: "voice" | "speech", get: () => Promise<VoiceGot>) =>
+  async (progress: (have: number, bytes: number) => void) => {
+    const off = b.onEvent((e) => e.type === type && progress(e.have, e.bytes));
+    try {
+      return await get();
+    } finally {
+      off();
+    }
+  };
 /** A shell from before dictation has none of it. */
 function desktopVoice(b: NonNullable<Window["boniDesktop"]>): VoiceHost | undefined {
   const { voiceState, voiceGet, voiceRecognise } = b;
   if (!voiceState || !voiceGet || !voiceRecognise) return undefined;
   return {
     state: () => voiceState(),
-    async get(progress) {
-      const off = b.onEvent((e) => e.type === "voice" && progress(e.have, e.bytes));
-      try {
-        return await voiceGet();
-      } finally {
-        off();
-      }
-    },
+    get: desktopGet(b, "voice", voiceGet),
     cancel: () => b.voiceCancel?.(),
     warm: () => b.voiceWarm?.(),
     recognise: (pcm) => voiceRecognise(pcm.buffer),
+  };
+}
+function desktopSpeech(b: NonNullable<Window["boniDesktop"]>): SpeechHost | undefined {
+  const { speechState, speechGet, speechSpeak } = b;
+  if (!speechState || !speechGet || !speechSpeak) return undefined;
+  return {
+    state: () => speechState(),
+    get: desktopGet(b, "speech", speechGet),
+    cancel: () => b.speechCancel?.(),
+    warm: () => b.speechWarm?.(),
+    async speak(text, lang) {
+      const { pcm, rate } = await speechSpeak(text, lang);
+      return { pcm: new Int16Array(pcm), rate };
+    },
   };
 }
 
@@ -619,6 +694,7 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
       : {}),
     ...(b.copied ? { copied: (ended: string) => b.copied?.(ended) } : {}),
     voice: desktopVoice(b),
+    speech: desktopSpeech(b),
   };
 }
 

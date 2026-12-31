@@ -4,6 +4,7 @@ import {
   type CollectionDef,
   type CollectionSnapshot,
   type Column,
+  changeRecords,
   columnToAdd,
   defsToModel,
   diffRows,
@@ -11,7 +12,9 @@ import {
   eventToRow,
   extendSeries,
   formatInstant,
+  formatRule,
   fromLocal,
+  inColumns,
   isoToDay,
   isProposalId,
   makeModel,
@@ -20,16 +23,21 @@ import {
   type PropValue,
   parseCollectionDef,
   parseReminderDefaults,
+  parseRule,
   REMINDER_KINDS,
   type ReminderTexts,
+  type Repeats,
   type Row,
   type RowChange,
   RULES_READ,
   reconcileRows,
+  recordDay,
   rowToEvent,
   type SeriesMade,
+  type SeriesRecord,
   seriesMade,
   todayIn,
+  type WhenMapping,
   withMovedRowProperties,
   withNewRowProperties,
 } from "@boni/calendar";
@@ -47,6 +55,7 @@ import {
   type Label,
   label,
   MAX_TEXT,
+  newId,
   plainTitle,
   rolesOf,
   type Schema,
@@ -60,7 +69,7 @@ import { BODY, SERVER_DEVICE, StoreError, type UserStore, type Writes } from "@b
 import { textMark } from "@boni/views";
 import { keyOf, optionIn } from "./byName.ts";
 import { offerClashes } from "./clashes.ts";
-import { ghostRows } from "./data.ts";
+import { ghostRows, writesOf } from "./data.ts";
 import { type KeptRules, keepRules } from "./olderApps.ts";
 import { timed } from "./perf.ts";
 
@@ -1050,6 +1059,136 @@ function zoneFieldNamed(fields: readonly FieldDef[]): FieldDef | undefined {
 export function zoneField(store: UserStore, type: string): string | null {
   const c = calendarColumns(store, type);
   return c?.of(c.mapping.when.timezone, ["text"])?.id ?? null;
+}
+
+/**
+ * How the events of a collection repeat, by the ids of its columns (`changeRecords`; D-143); null when they do not, or
+ * when no day could be taken out of a rule kept in one record.
+ */
+export function repeatsOf(store: UserStore, type: string): Repeats | null {
+  const c = calendarColumns(store, type);
+  if (!c) return null;
+  const { when: w, task, external } = c.mapping;
+  const id = (col: string | undefined, ...types: FieldType[]) => c.of(col, types)?.id;
+  const some = <T extends Record<string, string | undefined>>(o: T) =>
+    Object.fromEntries(Object.entries(o).filter(([, v]) => v)) as Record<string, string>;
+  const day = w.kind === "split" ? id(w.date, "date") : id(w.start, "date", "datetime");
+  const series = seriesFields(store, type);
+  const one = series ? null : ruleFields(store, type);
+  if (!day || !(series || one?.out)) return null;
+  const timezone = id(w.timezone, "text", "select");
+  const when: WhenMapping =
+    w.kind === "split"
+      ? {
+          kind: "split",
+          date: day,
+          ...some({
+            startTime: id(w.startTime, "time"),
+            endTime: id(w.endTime, "time"),
+            endDate: id(w.endDate, "date"),
+            allDay: id(w.allDay, "checkbox"),
+            timezone,
+          }),
+        }
+      : { kind: "range", start: day, ...some({ end: id(w.end, "date", "datetime"), timezone }) };
+  const alone = [taskDoneField(store, type)?.id, id(task?.column, "select"), id(external, "text")];
+  return {
+    when,
+    tz: store.zone,
+    ...(series ? { series: { id: series.id.id, rule: series.rule.id } } : {}),
+    ...(one?.out ? { master: { rule: one.rule, out: one.out } } : {}),
+    alone: [...new Set(alone.filter((x) => x !== undefined))],
+  };
+}
+
+/** The other records of the series called `sid`, of any calendar: one of its events may have been moved to another. */
+export function seriesRecords(
+  store: UserStore,
+  kinds: Readonly<Record<string, Repeats>>,
+  sid: string,
+): SeriesRecord[] {
+  const fields = new Set(Object.values(kinds).flatMap((k) => k.series?.id ?? []));
+  return [...fields].flatMap((f) =>
+    store.findByValue(f, sid).flatMap(({ id, type }) => {
+      const e = kinds[type]?.series?.id === f ? store.get(id, { body: false })?.entity : undefined;
+      return e ? [{ id, type, values: e.values }] : [];
+    }),
+  );
+}
+/** How every collection that repeats does it. */
+export const allRepeats = (store: UserStore): Record<string, Repeats> =>
+  Object.fromEntries(
+    Object.values(store.schema().types).flatMap((t) => {
+      const r = t.archived ? null : repeatsOf(store, t.id);
+      return r ? [[t.id, r]] : [];
+    }),
+  );
+
+/** The events of `was`'s series after it, which was the last one that a device without network knew of (D-143). */
+function unseenAfter(store: UserStore, kinds: Record<string, Repeats>, was: SeriesRecord) {
+  const kind = kinds[was.type];
+  const sid = kind?.series && String(was.values[kind.series.id] ?? "").trim();
+  const dayOf = ({ type, values }: SeriesRecord) => {
+    const w = kinds[type]?.when;
+    return w && isoToDay(String(values[w.kind === "split" ? w.date : w.start] ?? "").slice(0, 10));
+  };
+  const last = dayOf(was);
+  if (!sid || last == null) return [];
+  return seriesRecords(store, kinds, sid).filter((r) => r.id !== was.id && (dayOf(r) ?? 0) > last);
+}
+const untouched = (store: UserStore, id: string) => store.lastChange(id)?.device === TOPS_UP;
+
+/**
+ * `values` were written without network in `was` for the ones that follow it too: the later ones that the server had
+ * made, and that the device never saw, are changed the same way (D-143).
+ */
+export function changeUnseen(
+  store: UserStore,
+  was: SeriesRecord,
+  values: Record<string, unknown>,
+  device: string,
+  now: number,
+) {
+  const kinds = allRepeats(store);
+  const more = unseenAfter(store, kinds, was);
+  if (!more.length) return;
+  const { types } = store.schema();
+  const typeOf = new Map(more.map((r) => [r.id, r.type]));
+  const { zone: tz } = store;
+  const ask = { of: [{ id: was.id }], scope: "following", values } as const;
+  const ctx = { newId: () => newId("e"), now, today: todayIn(tz, now), tz };
+  for (const { id, values: its } of changeRecords(kinds, [was, ...more], ask, ctx).set) {
+    if (id === was.id) continue;
+    const type = typeOf.get(id) as string;
+    // One that nobody else touched goes on being the server's own.
+    const by = untouched(store, id) ? TOPS_UP : device;
+    const v = writesOf(store, type, inColumns(types[was.type], types[type], its), by);
+    if (Object.keys(v).length) store.update(id, v, { actor: "user", device: by });
+  }
+}
+
+/**
+ * `was`, and the ones that follow it, were deleted without network: the later ones that the device never saw go too.
+ * What somebody wrote in stays, as anything does that is deleted without having seen it (DT-48), and with `stays` so
+ * does `was`: the series ends in them, or it would go on from there.
+ */
+export function dropUnseen(store: UserStore, was: SeriesRecord, stays: boolean) {
+  const kinds = allRepeats(store);
+  const more = unseenAfter(store, kinds, was);
+  const left = [...(stays ? [was] : []), ...more.filter((r) => !untouched(store, r.id))];
+  for (const { id } of more)
+    if (untouched(store, id)) store.remove(id, { actor: "user", device: TOPS_UP });
+  const days = left.map((r) => recordDay(kinds[r.type] as Repeats, r.values) ?? 0);
+  for (const { id, type, values } of left) {
+    const field = kinds[type]?.series?.rule;
+    const rule = field && parseRule(values[field] as string);
+    if (!field || !rule) continue;
+    const ended = formatRule({ ...rule, until: Math.max(...days), count: null });
+    store.update(id, writesOf(store, type, { [field]: ended }, TOPS_UP), {
+      actor: "user",
+      device: TOPS_UP,
+    });
+  }
 }
 
 const WORDS: readonly FieldType[] = ["text", "longtext"];

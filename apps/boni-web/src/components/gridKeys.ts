@@ -19,7 +19,7 @@ export const isTyping = (e: {
   altKey: boolean;
 }): boolean => [...e.key].length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey;
 
-/** The cell a table gave the focus back to on leaving a row's page: Esc there goes on up, as it was doing. */
+/** The cell a table gave the focus back to on leaving a row's page: Esc there is the app's again. */
 let back: Element | null = null;
 export function focusBack(el: HTMLElement) {
   back = el;
@@ -179,7 +179,7 @@ export function gridKeys(e: KeyboardEvent<HTMLTableElement>, acts: GridActs) {
   const cell = at.closest<HTMLTableCellElement>("td, th");
   if (!cell || !line) return;
   if (e.key === "Escape") {
-    // A menu over the page closes first; just back from a row, Esc goes on up the tree.
+    // A menu over the page closes first; just back from a row, Esc is the app's.
     if (document.querySelector(".pop-box, .modal, .find-box") || at === back) return;
     e.preventDefault();
     return;

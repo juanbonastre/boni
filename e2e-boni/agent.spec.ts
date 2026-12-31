@@ -2286,12 +2286,8 @@ test("the inbox with the keyboard (213, 54): opened from its button it takes the
       "POST api/agent/proposals/:id/reject": [{}],
     },
   });
-  // Over a collection, where Esc outside the panel goes up the tree.
-  await page
-    .locator(".sidebar")
-    .getByRole("button", { name: /^Libros/ })
-    .first()
-    .click();
+  // Over «Mis datos», which Esc outside the panel leaves.
+  await page.locator(".sidebar").getByRole("button", { name: "Mis datos", exact: true }).click();
   await expect(page.locator(".db-table")).toBeVisible();
   const title = await page.locator(".topbar .title").innerText();
   const button = page.locator(".topbar").getByRole("button", { name: /^Bandeja/ });

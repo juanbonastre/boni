@@ -184,7 +184,9 @@ export function TodayView() {
                       className="today-main"
                       data-boni-action="screen.open"
                       onClick={() =>
-                        void (x.external ? openOutside(x.id) : openRowHere(x.type, x.id))
+                        void (x.external
+                          ? openOutside(x.id)
+                          : openRowHere(x.type, x.id, undefined, x.time))
                       }
                     >
                       <span className={`today-title${x.done ? " done" : ""}`}>

@@ -74,6 +74,24 @@ const amounts = (st: ReturnType<typeof db>) =>
   st.rows(items.key).map((r) => [r.json[note], r.json[amount]]);
 const failureOf = (e: Execution) => e.error?.failure;
 
+describe("a row somebody else wrote at the same time (DT-16)", () => {
+  it("DT-16 · what comes out of the step is what the row holds, not the value of the change that did not go in", async () => {
+    const st = db();
+    const s = matching("update", { fields: [{ field: amount, value: 5 }] });
+    const collections: Collections = {
+      ...st,
+      // Of the first row, another's value stays (as the server's `held` says it).
+      applyAll: async (cs) =>
+        (await st.applyAll(cs)).map((r, i) =>
+          i ? r : { ...r, json: { ...r.json, [amount]: 99 }, held: [amount] },
+        ),
+    };
+    const e = await start(s.build(), s.id("Inicio"), {}, { collections });
+    const out = e.steps[s.id("Guardar")]?.out[MAIN] ?? [];
+    expect(out.map((r) => r.json[amount])).toEqual([99, 5, 5]);
+  });
+});
+
 describe("a step's change of many rows (task 137)", () => {
   it("AU-17 · AU-174 · «Las que cumplan…» asks the policy for every row before any is written, with exactly the call a write of one row makes, then saves them in one transaction", async () => {
     for (const action of ["update", "trash"] as const) {

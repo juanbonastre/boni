@@ -32,6 +32,8 @@ class AndroidBridgeTest {
         assertEquals(Lane.UPLOAD, lane("uploadFile"))
         assertEquals(Lane.FETCH, lane("voiceGet"))
         assertEquals(Lane.HEAR, lane("voiceRecognise"))
+        assertEquals(Lane.FETCH, lane("speechGet"))
+        assertEquals(Lane.SPEAK, lane("speechSpeak"))
         assertEquals(Lane.OWNER, lane("chooseFiles"))
         assertEquals(Lane.OWNER, lane("setRecorder", "[true]"))
     }

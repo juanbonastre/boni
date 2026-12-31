@@ -335,6 +335,12 @@ slate `#94a3b8`.
   events" (cancel is always possible), or, with several chosen, "Only the selected events" and so on; the notice says how many
   went when a series is deleted (one with no end has no number). Several of one series dragged with «…and the following of
   their series» move it once, by the earliest (task 244). A repetition cannot end before its event starts (task 224). Changing the repetition rule itself applies to the whole series.
+- **The same question in Boni** (task 390, D-143): deleting or changing a day of a repeated event from a table, its page,
+  its panel, «Hoy» or the phone asks it with the calendar's words (`SeriesDialog.tsx`), under the event's name and day. The
+  first answer has the focus; Esc, the ✕ or a press outside leaves everything as it was, also the cell just written. With
+  several rows chosen it asks once for all of them. On the phone it comes from the bottom. One notice says what went, with
+  one «Deshacer». The done box, the row's own text, «Mover a» and an event that does
+  not repeat ask nothing.
 - **Every second Tuesday** (task 306): beside «Cada mes», «Repetir» offers the weekday of the month by the
   event's own day: «Cada mes, el segundo martes», and «el último martes» when it is the last one (a fifth one only as
   the last). In the dialog, «Cae» chooses among the same for a repetition by months. One of these put on another day goes
@@ -1508,7 +1514,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   where to unlock it; a level chosen says so, ««Libros» ahora es Opaca», with
   «Deshacer», and Privada how to go back («desbloquéala en su página») instead of it; on the collection's own page
   (its name in the tree) "Desbloquear…" opens a dialog that asks for the new level and its name typed. A collection's
-  page shows its mother above its name and in the crumbs; Esc goes up to the mother (from the top, to «Mis datos»).
+  page shows its mother above its name and in the crumbs, which go up to it. Esc on a collection's page only closes what
+  is open (a menu, a panel, the ticked rows): it never leaves for its mother nor «Mis datos» (task 384). From a row,
+  Esc goes back to its table.
   "Una parte con otro nivel…" (in the pill's menu) opens the collection's rules: each is Notion's filter editor and a
   level, listed in words ("Título contiene Tutoría · Restringida"); the pill shows "+N" when there are rules. One whose
   column was deleted, made another kind or lost the option it asks for says under its words, small and muted, never cut,
@@ -1711,7 +1719,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   1000 × 760 px the first time, then the size of the last one closed; each opens 32 px off the one before. Inside, the same page with its top bar: the
   place on the left and, on the right, «Abrir en Boni» (`.btn.ghost.small`, as the peek's) where the main window has
   «Bandeja» and the icon. No sidebar and no button for it, no circle, no Bandeja; `Ctrl+E`, `Ctrl+,` and whatever opens the
-  conversation bring the main window up with it. Esc on its collection does nothing: nothing is behind it. A
+  conversation bring the main window up with it. Esc on its collection does nothing, as in the main window. A
   page's chat whose answer failed stays in it, with «Reintentar»: Esc or the page's name in the bar go back, and «Abrir en
   Boni» says that something is saved nowhere else instead of closing.
 - **Speed** (2026-10-22): formatters (dates, money) are made once, never per cell; the server counts and finds by
@@ -1858,11 +1866,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the end of the list) that says only whether it is connected, and a channel «Avisos del servidor» for what the server's machine
   says (what it marks as minor, silent, in «Novedades del servidor»), with its own title and text as plain text.
 - **«Dispositivos»** (task 383, `Devices.tsx`, D-137): in Ajustes › **Cuenta**, under the account, who has a session on it:
-  this one first («Este dispositivo», with no button) and then by last use, each with its name and, in `--muted`, «2
-  sesiones · Último uso: Hoy, 13:20»; an assistant's key says «Asistente» first. «Cerrar sesión» of a row is pressed twice
+  this one first («Boni · Este dispositivo», with no button) and then by last use, each with its name and, in `--muted`,
+  which app it is and since when it is not used: «Boni y Boni Calendar · 2 sesiones · Último uso: Hoy, 13:20» (task 395; a
+  phone gives both apps its one name, so it is one row; a computer is a row for each). A session of before says no app
+  until that app opens again. An assistant's key says «Asistente» first. «Cerrar sesión» of a row is pressed twice
   («¿Cerrarla? Pulsa otra vez»), as there is no Undo; the row goes, a toast says whose it was, and the focus goes to the
   list's title. Refused or with no connection the row stays and the toast says why. A server of before, or a shared
-  device, has no list.
+  device, has no list. The row keeps the room of the button's question from the start: one that changes height as its
+  button asks moves the next row, and the press on it is lost.
 - **«Avisarme de lo que quedó sin hacer»** (task 331, `NoticesSettings.tsx`, A-17): in Ajustes › **Avisos**, a switch, off
   until it is turned on, and under it, once on, «Hora» (every half hour; 09:00 at first) with «Siguiente: Hoy, 20:30» in
   `--muted`, and whose hour it is when the server is in another zone («Es la hora de Asia/Tokyo»). It is the account's, the same on
@@ -1979,6 +1990,17 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     «Sin conexión», «Sin espacio», «Faltan palabras», with «Reintentar»), and a «×». Only the installed apps have it. Material
     Design 3, «Icon buttons»: a toggle shows its selected state; Apple HIG, «Privacy»: make it plain when the
     microphone is on, and ask for it when it is first used; NN/g, «Visibility of system status».
+  - **Talking with Boni** (task 81, D-124; `Dictation.tsx`, `talk.ts`; docs/conversacion.md §3.7): with nothing written, the
+    round button of «Enviar» is «Hablar», its icon the bars of a sound, in the same place and size; with a letter in the box
+    it is «Enviar» again. While they talk, the microphone's button is lit and named «Dejar de hablar», and one line over
+    the box says whose turn it is: «Te escucho», «Pensando…», «Hablando» with «Callar», and «· Sin voz» when Boni's
+    voice failed. What he says is seen in the box before it goes; `Enter` or «Enviar» send it at once and `Escape` ends;
+    what is typed or corrected by hand waits for them. What
+    is missing is offered in one download, «Hablar · 617 MB». Only the installed apps have it. Apple HIG,
+    «Playing audio» and NN/g, «Visibility of system status»: who speaks is always seen, and one touch makes it quiet.
+  - **«Oye Boni»** (task 81, D-124; `Wake.tsx`; docs/conversacion.md §3.7): a group of its own in Ajustes → Privacidad, only on
+    a phone that can. Closed, it says «Apagado», «Escuchando», «En pausa» or «Falta un paso»; inside, the switch, what the phone still
+    needs with the button that goes there, and the last times it was heard, so that one that wakes by itself is noticed.
 - **What Boni acts on, lit** (F9, task 85, fifth part; `App.tsx` `ScreenLight`, `store.ts` `screenActs`; docs/sistema.md
   §4.7; I-34): what `screen.highlight` or `screen.scroll` names (rows, blocks, an automation's steps, paragraphs), and the
   step that stopped a run opened over the map, get a 2 px `--accent` outline, 2 px away, held for half the time and

@@ -6,7 +6,13 @@ const NOW = new Date("2026-12-14T14:20:00+01:00");
 const HOUR = 3_600_000;
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const devices = [
-  { id: "d-phone", name: "movil de ejemplo", lastSeen: NOW.getTime() - HOUR, sessions: 2 },
+  {
+    id: "d-phone",
+    name: "movil de ejemplo",
+    lastSeen: NOW.getTime() - HOUR,
+    sessions: 2,
+    apps: ["boni" as const, "calendar" as const],
+  },
   {
     id: "d-key",
     name: "asistente de ejemplo",
@@ -15,11 +21,25 @@ const devices = [
   },
   { id: "d-old", name: "navegador", lastSeen: NOW.getTime() - HOUR * 24 * 40 },
 ];
+/** The other app of a computer, which gives it a name of its own. */
+const calendar = {
+  id: "d-calendar",
+  name: "Escritorio",
+  lastSeen: NOW.getTime() - HOUR * 3,
+  apps: ["calendar" as const],
+};
 const modal = (page: Page) => page.locator(".modal");
 const list = (page: Page, name = "Dispositivos") => modal(page).getByRole("region", { name });
 const row = (page: Page, name: string) =>
   modal(page).locator(".devices").getByRole("listitem").filter({ hasText: name });
 const button = (page: Page, name: string) => row(page, name).getByRole("button");
+/** Where the next row is, and the room of this one's words: neither changes as its button asks, or a press is lost. */
+const places = (page: Page) =>
+  modal(page)
+    .locator(".devices li, .devices .setting-label")
+    .evaluateAll((all) =>
+      all.map((el) => [(el as HTMLElement).offsetTop, (el as HTMLElement).offsetWidth]),
+    );
 const toast = (page: Page) => page.locator(".toast");
 const closings = async (page: Page) =>
   (await recorded(page)).requests.filter((r) => r.startsWith("DELETE api/data/devices/"));
@@ -35,12 +55,17 @@ test("D-137, DT-58 · every device with a session is listed, this one apart; a l
 }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.clock.setFixedTime(NOW);
-  await openApp(page, "/?still", { devices });
+  await openApp(page, "/?still", { devices: [...devices, calendar] });
   await openAccount(page);
-  await expect(list(page).getByRole("listitem")).toHaveCount(4);
-  await expect(row(page, "portatil")).toContainText("Este dispositivo");
+  await expect(list(page).getByRole("listitem")).toHaveCount(5);
+  await expect(row(page, "portatil")).toContainText("Boni · Este dispositivo");
+  // What tells the server which app a session of before is of (task 395): Boni asks for it as it opens, in a browser too.
+  expect((await recorded(page)).requests).toContain("GET api/v1/home");
   await expect(button(page, "portatil")).toHaveCount(0);
-  await expect(row(page, "movil de ejemplo")).toContainText("2 sesiones · Último uso: Hoy, 13:20");
+  await expect(row(page, "movil de ejemplo")).toContainText(
+    "Boni y Boni Calendar · 2 sesiones · Último uso: Hoy, 13:20",
+  );
+  await expect(row(page, "Escritorio")).toContainText("Boni Calendar · Último uso: Hoy, 11:20");
   await expect(row(page, "asistente de ejemplo")).toContainText(
     "Asistente · Último uso: Hoy, 12:20",
   );
@@ -49,8 +74,10 @@ test("D-137, DT-58 · every device with a session is listed, this one apart; a l
   await page.screenshot({ path: "e2e-boni/screenshots/devices.png" });
   const close = button(page, "movil de ejemplo");
   await expect(close).toHaveAccessibleName("Cerrar sesión: movil de ejemplo");
+  const before = await places(page);
   await close.click();
   await expect(close).toHaveText("¿Cerrarla? Pulsa otra vez");
+  expect(await places(page)).toEqual(before);
   // Left without the second press, nothing is closed.
   await page.keyboard.press("Tab");
   await expect(close).toHaveText("Cerrar sesión");
@@ -60,7 +87,7 @@ test("D-137, DT-58 · every device with a session is listed, this one apart; a l
   await expect(row(page, "movil de ejemplo")).toHaveCount(0);
   await expect(toast(page)).toContainText("Sesión cerrada en movil de ejemplo");
   expect(await closings(page)).toEqual(["DELETE api/data/devices/d-phone"]);
-  await expect(list(page).getByRole("listitem")).toHaveCount(3);
+  await expect(list(page).getByRole("listitem")).toHaveCount(4);
   // The row that had the focus is gone: it goes to the list, and Esc still closes the window.
   await expect(list(page).getByRole("heading")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -179,7 +206,9 @@ test("D-137 · in English, by the keyboard alone", async ({ page }) => {
   await openApp(page, "/?still", { devices, language: "en" });
   await openAccount(page);
   await expect(row(page, "portatil")).toContainText("This device");
-  await expect(row(page, "movil de ejemplo")).toContainText("2 sessions · Last used: Today, 13:20");
+  await expect(row(page, "movil de ejemplo")).toContainText(
+    "Boni and Boni Calendar · 2 sessions · Last used: Today, 13:20",
+  );
   await modal(page).getByRole("button", { name: "Log out", exact: true }).focus();
   await page.keyboard.press("Tab");
   await expect(button(page, "movil de ejemplo")).toBeFocused();
@@ -207,8 +236,12 @@ test.describe("on a phone", () => {
     const close = button(page, "movil de ejemplo");
     // A finger's size.
     expect((await close.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+    // The question's room takes width only.
+    expect((await modal(page).locator(".devices .room").first().boundingBox())?.height).toBe(0);
+    const before = await places(page);
     await close.tap();
     await expect(close).toHaveText("¿Cerrarla? Pulsa otra vez");
+    expect(await places(page)).toEqual(before);
     expect(await pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await close.tap();
     await expect(row(page, "movil de ejemplo")).toHaveCount(0);

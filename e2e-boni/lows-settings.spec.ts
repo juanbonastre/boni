@@ -435,6 +435,8 @@ test("problem 410 · the editors and the diagrams come after the first load; one
   await page.locator(".sidebar").getByRole("button", { name: "Libros", exact: true }).click();
   await expect(page.locator(".db-table tbody tr").first()).toBeVisible();
   await open.click();
+  // Refused once more before it can be read: asked for while that changes, it would open with nothing to press.
+  await expect(again).toBeVisible();
   refuse = false;
   await again.click();
   await expect(page.getByRole("heading", { name: "Automatizaciones", level: 1 })).toBeVisible();

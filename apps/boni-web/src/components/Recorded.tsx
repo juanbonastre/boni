@@ -161,7 +161,8 @@ export function RecordedSection({
 const nameOf = (t: (k: string) => string, s: RecordedSeries) =>
   s.id === LOCATION ? t("obs.series.location") : s.name;
 
-function Switch(p: {
+/** A thing this device does by itself, on or off, with what it is. */
+export function Switch(p: {
   name: string;
   help: string;
   on: boolean;
