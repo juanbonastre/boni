@@ -40,7 +40,6 @@ import { appRect, eventTarget, findInApp, keyTarget, onKeys } from "../host.ts";
 import { t } from "../i18n.ts";
 import { type CtxTarget, useApp } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
-import { propertiesOf } from "./CalendarList.tsx";
 import { statusText } from "./ExternalSettings.tsx";
 import { openByKeys } from "./useEventKeys.ts";
 import { focusMenu, useMenuKeys } from "./useMenuKeys.ts";
@@ -525,14 +524,18 @@ function CalendarItems({ id, close }: { id: string; close: () => void }) {
           {t("ctx.showAll")}
         </Item>
       )}
-      <Item icon={<SlidersHorizontal size={14} />} onClick={run(() => app.set(propertiesOf(id)))}>
+      <Item
+        icon={<SlidersHorizontal size={14} />}
+        onClick={run(() => app.set({ schemaCalendarId: id }))}
+      >
         {t("ctx.properties")}
       </Item>
       {(!cal.readOnly || isExternalCalendar(id)) && (
         <Item
           icon={<Bell size={14} />}
           onClick={run(() =>
-            app.set({ settingsOpen: true, settingsFocus: "reminders", settingsFor: id }),
+            // Those of the calendars a split made are the definition's.
+            app.set({ schemaCalendarId: cal.path?.[0]?.id ?? id, schemaFocus: "reminders" }),
           )}
         >
           {t("ctx.reminders")}

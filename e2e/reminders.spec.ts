@@ -1,8 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 /**
- * Reminders (phase 5): per calendar in Settings, per event in its detail, and handed to the host as
- * notifications (a test double of the desktop shell's `boniNotify`).
+ * Reminders (phase 5): for all the calendars in Settings, a calendar's own in its properties, an event's in its detail,
+ * and handed to the host as notifications (a test double of the desktop shell's `boniNotify`).
  */
 const NOW = "2025-09-17T14:29";
 
@@ -30,32 +30,46 @@ const notices = (page: Page) =>
   // biome-ignore lint/suspicious/noExplicitAny: test hooks
   page.evaluate(() => (window as any).__notices as Notice[] | null);
 
-test("a calendar's reminders are chosen in Settings and its events become notifications", async ({
+/** One of the two lists of a calendar, or of all, inside `box`. */
+const list = (box: Locator, name: "Eventos con hora" | "Eventos de todo el día") =>
+  box.locator(".setting", { hasText: name }).locator(".choice-btn");
+async function choose(page: Page, button: Locator, option: string) {
+  await button.click();
+  await page.locator(".choice-menu .menu-item", { hasText: new RegExp(`^${option}`) }).click();
+  // Closes the menu, not what holds it.
+  if (await page.locator(".choice-menu").isVisible()) await page.keyboard.press("Escape");
+}
+const ALL = ".reminder-all";
+const different = (page: Page) =>
+  page.locator(".reminder-cal .reminder-cal-name > span:not(.swatch)");
+
+test("a calendar's reminders are chosen in its properties and its events become notifications", async ({
   page,
 }) => {
   await open(page);
   await expect.poll(() => notices(page)).toEqual([]); // no calendar reminds by default
 
-  // From the calendar's menu: Settings opens on Reminders.
+  // From the calendar's menu: its properties, at its reminders.
   await page.locator(".cal-row", { hasText: "Docencia" }).click({ button: "right" });
   await page.locator(".ctx").getByRole("menuitem", { name: "Avisos…" }).click();
-  const block = page.locator(".reminder-cal", { hasText: "Docencia" });
-  await expect(block).toBeInViewport();
-  // The one asked for is the one pointed at, not the first of the list (task 375).
-  await expect(block.locator(".choice-btn").first()).toBeFocused();
-  await block.locator(".setting", { hasText: "Eventos con hora" }).locator(".choice-btn").click();
-  await page.locator(".choice-menu .menu-item", { hasText: "10 min antes" }).click();
-  await block.locator(".reminder-cal-name").click(); // closes the menu, not Settings
-  await expect(block.locator(".setting", { hasText: "Eventos con hora" })).toContainText(
-    "10 min antes",
-  );
-  await page.screenshot({ path: "e2e/screenshots/reminders-settings.png" });
+  const box = page.getByRole("dialog", { name: "Propiedades de Docencia" });
+  const timed = list(box, "Eventos con hora");
+  await expect(timed).toBeInViewport();
+  await expect(timed).toBeFocused();
+  await expect(timed).toContainText("Como todos");
+  await choose(page, timed, "10 min antes");
+  await expect(timed).toHaveText("10 min antes");
+  // Back to the rest and chosen again: what the rest have is never added to its own.
+  await choose(page, timed, "Como todos");
+  await expect(timed).toContainText("Como todos");
+  await choose(page, timed, "10 min antes");
+  await expect(timed).toHaveText("10 min antes");
   await page.keyboard.press("Escape");
 
   // The next 48 hours of Docencia, worded, ten minutes before each.
   await expect.poll(async () => (await notices(page))?.length ?? 0).toBeGreaterThan(0);
-  const list = (await notices(page)) as Notice[];
-  const fup = list.find((n) => n.title === "Clase FUP");
+  const due = (await notices(page)) as Notice[];
+  const fup = due.find((n) => n.title === "Clase FUP");
   expect(fup?.body.replace(/\s/g, " ")).toBe("Vie 19 sept, 11:00–13:00 · Aula A-201");
   expect(fup?.at).toBe(Date.UTC(2025, 8, 19, 8, 50)); // 10:50 in Madrid
 
@@ -65,6 +79,51 @@ test("a calendar's reminders are chosen in Settings and its events become notifi
     (window as any).__openNotice(id);
   }, fup?.eventId);
   await expect(page.locator(".popover .title-input")).toHaveValue("Clase FUP");
+});
+
+test("D-134 · one reminder for all the calendars, and in Settings only the ones that are different", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("Control+,");
+  await expect(different(page)).toHaveCount(0);
+  await choose(page, list(page.locator(ALL), "Eventos con hora"), "10 min antes");
+  // All follow: none is listed, and all remind.
+  await expect(different(page)).toHaveCount(0);
+  const titles = async () => new Set(((await notices(page)) ?? []).map((n) => n.title));
+  await expect.poll(async () => (await titles()).has("Clase FUP")).toBe(true);
+
+  // One made different: added as the rest are, changed there, and the only one listed.
+  const more = page.getByRole("button", { name: "Otro calendario" });
+  await more.click();
+  await page.locator(".reminder-add").getByRole("menuitem", { name: "Docencia" }).click();
+  await expect(different(page)).toHaveText(["Docencia"]);
+  const block = page.locator(".reminder-cal");
+  await expect(list(block, "Eventos con hora")).toContainText("Como todos");
+  await choose(page, list(block, "Eventos con hora"), "Sin avisos");
+  await expect.poll(async () => (await titles()).has("Clase FUP")).toBe(false);
+  // The list left as the rest goes on following them; the other does not.
+  await choose(page, list(page.locator(ALL), "Eventos de todo el día"), "El día antes a las 18:00");
+  await expect(list(block, "Eventos de todo el día")).toContainText("El día antes a las 18:00");
+  await expect(list(block, "Eventos con hora")).toHaveText("Sin avisos");
+  await page.screenshot({ path: "e2e/screenshots/reminders-settings.png" });
+  await page.keyboard.press("Escape");
+
+  // In its properties, the one the rest have is chosen for itself, not taken away.
+  await page.locator(".cal-row", { hasText: "Reuniones" }).click({ button: "right" });
+  await page.locator(".ctx").getByRole("menuitem", { name: "Avisos…" }).click();
+  const box = page.getByRole("dialog", { name: "Propiedades de Reuniones" });
+  await expect(list(box, "Eventos con hora")).toContainText("Como todos");
+  await choose(page, list(box, "Eventos con hora"), "10 min antes");
+  await expect(list(box, "Eventos con hora")).toHaveText("10 min antes");
+  await page.keyboard.press("Escape");
+
+  // Opened again, it is still the only one; back to the rest, there is none.
+  await page.keyboard.press("Control+,");
+  await expect(different(page)).toHaveText(["Docencia"]);
+  await block.getByTitle("Docencia: como todos").click();
+  await expect(different(page)).toHaveCount(0);
+  await expect.poll(async () => (await titles()).has("Clase FUP")).toBe(true);
 });
 
 test("an event can have its own reminders, or none, instead of its calendar's", async ({

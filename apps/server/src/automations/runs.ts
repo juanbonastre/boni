@@ -64,6 +64,8 @@ import {
   stepPrints,
   UPLOAD_TYPE,
   type Watch,
+  type WebPort,
+  websFrom,
 } from "@boni/automations";
 import { label } from "@boni/entities";
 import {
@@ -167,6 +169,7 @@ import {
   untilOf,
   waitingAsks,
 } from "./waits.ts";
+import { askingPort, mayAsk } from "./web.ts";
 
 /** «Lo que hizo en una línea» (AU-99): the app words it with i18n.ts. */
 export interface RunLine {
@@ -274,6 +277,8 @@ interface Lane {
   pending: number;
   /** The runs asked for that have not ended. */
   runs: Set<string>;
+  /** The ones that are asking their webs, before their turn (IN-05). */
+  asking: Set<Promise<unknown>>;
   events: EventEmitter;
   /** What its runs go with, as the last one had it: for what starts or goes on by itself, with no hand to ask. */
   with?: { zone: string; box: Box };
@@ -282,7 +287,13 @@ const lanes = new WeakMap<UserStore, Lane>();
 function laneOf(store: UserStore): Lane {
   let lane = lanes.get(store);
   if (!lane) {
-    lane = { tail: Promise.resolve(), pending: 0, runs: new Set(), events: new EventEmitter() };
+    lane = {
+      tail: Promise.resolve(),
+      pending: 0,
+      runs: new Set(),
+      asking: new Set(),
+      events: new EventEmitter(),
+    };
     lane.events.setMaxListeners(0);
     lanes.set(store, lane);
   }
@@ -417,9 +428,9 @@ export function readyFor(store: UserStore, o: { zone: string; box?: Box }): void
 /** Resolves when the store's lane has no run queued or running, nor any their ends start: for tests and for closing a store. */
 export async function settled(store: UserStore): Promise<void> {
   const lane = laneOf(store);
-  for (let tail: unknown; tail !== lane.tail; ) {
+  for (let tail: unknown; tail !== lane.tail || lane.asking.size; ) {
     tail = lane.tail;
-    await tail;
+    await Promise.all([tail, ...lane.asking]);
   }
 }
 
@@ -564,11 +575,16 @@ export function lineOf(
   return { writes, asked: [...byKey.values()], outside: w.outside, ...marksOf(e) };
 }
 
-/** Why a run for real cannot start now, before anything is kept: the same order as `runPublished`'s, and one at a time. */
+/**
+ * Why a run for real cannot start now, before anything is kept: the same order as `runPublished`'s, and one at a time. One
+ * that `asks` a web waits its turn behind the one under way instead: how long that one lasts may be what his data says, and
+ * the site would see one press less (D-120).
+ */
 function cannotStart(
   store: UserStore,
   id: string,
   hand: RunHand,
+  asks: boolean,
 ): RunRefusal | ServiceError | null {
   const row = store.journal.automation(id);
   if (!row || row.deleted) return NOT_FOUND;
@@ -576,7 +592,7 @@ function cannotStart(
   if (hand.trust !== "personal") return { refused: "not-personal" };
   if (row.published === null) return { refused: "unpublished" };
   if (!row.enabled) return { refused: "off" };
-  const busy = store.journal.openAutomationRun(id);
+  const busy = asks ? null : store.journal.openAutomationRun(id);
   if (busy) return { refused: "running", run: busy.id };
   return null;
 }
@@ -629,7 +645,9 @@ export async function startRun(
     const was = store.journal.automationRun(r.again);
     return was ? { run: summaryOf(was) } : NOT_FOUND;
   }
-  const no = cannotStart(store, id, hand);
+  const asks =
+    mayAsk({ ...o, startedBy: o.startedBy ?? "user" }) && asksWeb(store, id, request?.trigger);
+  const no = cannotStart(store, id, hand, asks);
   if (no) return no;
   if (!validRequest(request)) return BAD;
   // A trigger that exists only in one of Boni's automations is started by its code (`runBoni`), never by a hand: as
@@ -675,7 +693,9 @@ export async function startScheduledRun(
   if (row.published === null) return { refused: "unpublished" };
   if (!row.enabled) return { refused: "off" };
   const busy = store.journal.openAutomationRun(id);
-  if (busy) return { refused: "running", run: busy.id };
+  // One that asks a web does it at its hour, behind the run before it: that one may last for what his data says, and the
+  // site would see an hour missing (D-120).
+  if (busy && !asksWeb(store, id, trigger)) return { refused: "running", run: busy.id };
   return enqueue(store, id, { trigger, fields: { date: slot } }, scheduledHand(zone), {
     ...o,
     startedBy: "schedule",
@@ -810,6 +830,46 @@ interface Asked {
   ended?: () => void;
 }
 
+/** Whether the version published now asks a web when `trigger` starts it. */
+export const asksWeb = (store: UserStore, id: string, trigger: string): boolean => {
+  const doc = publishedOf(store, id)?.automation;
+  return !!doc && websFrom(doc, trigger).length > 0;
+};
+
+/** The instant whose day goes in the address (IN-03): the hour that was due, also when his hand repeats that run. */
+function webDayOf(store: UserStore, o: Asked): number {
+  if (o.slot !== undefined) return o.slot;
+  for (let of = o.retryOf ?? null, i = 0; of !== null && i < 100; i++) {
+    const r = store.journal.automationRun(of);
+    if (r?.slot != null) return r.slot;
+    of = r?.retryOf ?? null;
+  }
+  return Date.now();
+}
+
+/** The port of a run for real, when what starts it may ask (IN-06): what counts is the version published at each request. */
+function webOf(
+  store: UserStore,
+  id: string,
+  trigger: string,
+  hand: RunHand,
+  o: Asked,
+): WebPort | null {
+  if (!mayAsk(o) || !asksWeb(store, id, trigger)) return null;
+  return askingPort(store, {
+    trigger,
+    zone: hand.zone,
+    own: automationLabel(id),
+    retries: true,
+    now: () => {
+      const row = store.journal.automation(id);
+      return row && !row.deleted && row.enabled && row.published !== null
+        ? (publishedOf(store, id)?.automation ?? null)
+        : null;
+    },
+  });
+}
+
 /** Keeps a run as asked and runs it in the account's lane (`startRun`, `startScheduledRun`). */
 const enqueue = (store: UserStore, id: string, request: RunRequest, hand: RunHand, o: Asked) =>
   inLane(store, id, keepRun(store, id, request, hand, o), request, hand, o);
@@ -849,7 +909,10 @@ function keepRun(
   return run;
 }
 
-/** Runs a kept run in the account's lane, when its turn comes. */
+/**
+ * Runs a kept run in the account's lane, when its turn comes. One that asks webs asks them all first, out of the lane
+ * (IN-05): it is answered as started, it holds nobody up, and nobody's run says when it asks.
+ */
 async function inLane(
   store: UserStore,
   id: string,
@@ -857,6 +920,36 @@ async function inLane(
   request: RunRequest,
   hand: RunHand,
   o: Asked,
+): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
+  const web = webOf(store, id, request.trigger, hand, o);
+  const doc = web && publishedOf(store, id)?.automation;
+  if (web && doc) {
+    const lane = laneOf(store);
+    const steps = websFrom(doc, request.trigger).map((s) => s.id);
+    lane.runs.add(run);
+    store.journal.startAutomationRun(run, Date.now());
+    if (steps[0]) store.journal.setAutomationRunStep(run, steps[0]);
+    told(store, { automation: id, run, state: "running" });
+    const asking = web
+      .ask(steps, webDayOf(store, o))
+      .then(() => takeTurn(store, id, run, request, hand, { ...o, alone: true }, web))
+      .catch((e) => console.error(`automation run ${run}:`, e))
+      .finally(() => lane.asking.delete(asking));
+    lane.asking.add(asking);
+    const kept = store.journal.automationRun(run);
+    return kept ? { run: summaryOf(kept) } : NOT_FOUND;
+  }
+  return takeTurn(store, id, run, request, hand, o);
+}
+
+async function takeTurn(
+  store: UserStore,
+  id: string,
+  run: string,
+  request: RunRequest,
+  hand: RunHand,
+  o: Asked,
+  web?: WebPort,
 ): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
   const box = o.box ?? sandboxBox();
   const lane = laneOf(store);
@@ -871,6 +964,7 @@ async function inLane(
           ...(o.boni ? { boni: o.boni } : {}),
           ...(o.chat ? { chat: o.chat } : {}),
           ...(o.seen ? { seen: o.seen } : {}),
+          ...(web ? { web } : {}),
         }),
       )
       .catch((e) => {
@@ -991,7 +1085,14 @@ async function execute(
     chat,
     mostMs,
     seen,
-  }: { boni?: BoniStart; chat?: ChatRun; mostMs?: number; seen?: (e: Execution) => void } = {},
+    web,
+  }: {
+    boni?: BoniStart;
+    chat?: ChatRun;
+    mostMs?: number;
+    seen?: (e: Execution) => void;
+    web?: WebPort;
+  } = {},
 ): Promise<void> {
   const started = Date.now();
   store.journal.startAutomationRun(run, started);
@@ -1031,6 +1132,7 @@ async function execute(
         ...(boni ? { boni } : {}),
         ...(chat ? { chat: chat.message } : {}),
         ...(mostMs === undefined ? {} : { mostMs }),
+        ...(web ? { web } : {}),
       },
       startedBy,
     );
@@ -1986,7 +2088,7 @@ async function repeat(
   const caller = r.state === "waiting" ? callerOf(r.id) : null;
   if (caller && store.journal.automationRun(caller)?.state === "waiting")
     return { refused: "running", run: caller };
-  const no = cannotStart(store, id, hand);
+  const no = cannotStart(store, id, hand, asksWeb(store, id, r.trigger));
   if (no) return no;
   const request = { trigger: r.trigger, fields: JSON.parse(r.fields) as Record<string, Cell> };
   // A mail's run (AU-220, AU-249) starts with that mail's row as Boni's code makes it, from outside, never with its

@@ -6,6 +6,7 @@
  */
 import {
   ACTION,
+  ADDRESS_FAULTS,
   AI_CATEGORY,
   AI_FAILURES,
   type Automation,
@@ -40,13 +41,19 @@ import {
   STEP_FAILURES,
   type Step,
   specOf,
+  WEB_FAILURES,
+  WEB_PARAMS,
+  WEB_TYPE,
   WRITE_ACTIONS,
+  webHost,
+  webParts,
 } from "@boni/automations";
 import { type T, translator } from "../i18n.ts";
 import type { RowView } from "./client.ts";
 import { MODEL_REFUSALS } from "./failure.ts";
 import { type CardLabel, type ConditionField, isEmpty } from "./panel.ts";
 import type { LogLine } from "./state.ts";
+import { listName } from "./web.ts";
 
 /**
  * Whose words a parameter is said with: its type's; the Boni steps (F16, E2) share one set, since a parameter of
@@ -88,6 +95,9 @@ export const KEY = {
 export const DO = {
   test: "auto.do.test",
   testStep: "auto.do.testStep",
+  /** The same two when they really ask a web (IN-01). */
+  testWeb: "auto.do.testWeb",
+  testStepWeb: "auto.do.testStepWeb",
   addOption: "auto.do.addOption",
   removeOption: "auto.do.removeOption",
   tidy: "auto.do.tidy",
@@ -317,6 +327,10 @@ export function summaryWords(
       case "fields":
         return t("auto.summary.count", { name: name(p), n: Array.isArray(v) ? v.length : 1 });
       default:
+        // A web by its site, and the list it takes its rows from by where it is.
+        if (p.control === "value" && p.of === "address") return webHost(webParts(v)) ?? "";
+        if (step.type === WEB_TYPE && p.key === WEB_PARAMS.list && typeof v === "string")
+          return listName(t, v);
         return typeof v === "number"
           ? t("auto.summary.number", { name: name(p), value: v })
           : typeof v === "string"
@@ -615,6 +629,7 @@ export const REASONS: Readonly<
     "connection.limits": { by: "why", of: ["field", "where", "limit"] },
     "code.colUse": { by: "why", of: ["kept", "computed", "unknown"] },
     "limit.over": { by: "limit", of: RUN_LIMIT_KEYS },
+    "web.address": { by: "why", of: ADDRESS_FAULTS },
   },
   failure: {
     "run.limit": { by: "limit", of: RUN_LIMIT_KEYS },
@@ -627,6 +642,7 @@ export const REASONS: Readonly<
     "code.write.unseen": { by: "where", of: ["code", "expression"] },
     "code.write.outside": { by: "why", of: ["row", "created"] },
     "code.write.request": { by: "why", of: ["id", "fields", "field", "empty"] },
+    "web.address": { by: "why", of: ADDRESS_FAULTS },
   },
 };
 
@@ -703,6 +719,8 @@ function saidKeys(): string[] {
         keys.push(`${(kind === "problem" ? KEY.problem : KEY.failure)(code)}.${reason}`);
   // Why «Preguntar», «Avisar» or «Responder» failed (people.ts): one key each.
   for (const code of PEOPLE_FAILURES) keys.push(KEY.failure(code));
+  // Why a «Consultar una web» failed (web.ts), but its address, said by reason above.
+  for (const code of WEB_FAILURES) if (!REASONS.failure[code]) keys.push(KEY.failure(code));
   for (const [code, params] of Object.entries(BY_PARAM))
     for (const p of params) keys.push(`${KEY.problem(code)}.${p}`);
   // Why an AI step failed (ai.ts, `AI_FAILURES`): one key each, and the field a private value was in.
@@ -827,5 +845,10 @@ export function said(
   // What a waiting run keeps (AU-203) is said in bytes: «pasa de 2 MB».
   if (x.code === "ask.kept" && typeof d.max === "number")
     vars.max = amountOf("memoryBytes", d.max, locale);
+  // An answer's size (IN-10), in the round number the limit is.
+  if (x.code === "web.large" && typeof d.max === "number")
+    vars.max = `${(d.max / 1_000_000).toLocaleString(locale)} MB`;
+  // A number that names an answer, not an amount.
+  if (x.code === "web.status") vars.status = String(d.status ?? "");
   return t(key, vars);
 }

@@ -1,6 +1,6 @@
 /**
  * Which failure a step that failed is said by (A-34, task 189), in the editor's «Probar» and in «Ejecuciones» alike:
- * JavaScript's (`why`), a «Preguntar»'s (`people`), an AI step's (`ai`), one of Boni's pieces («Lectora»: its code in
+ * JavaScript's (`why`), a «Preguntar»'s (`people`), an AI step's (`ai`), a web's (`web`), one of Boni's pieces («Lectora»: its code in
  * the message, `boni: <code>`), else the step's own. A call the model's provider refused says why and, for its key,
  * whose: the account's own («Modelos») or the server's. Only fixed codes are read; a text of outside never is.
  */
@@ -10,9 +10,10 @@ import type {
   PeopleFailure,
   StepError,
   StepFailure,
+  WebFailure,
 } from "@boni/automations";
 
-export type SaidFailure = StepFailure | CodeFailure | PeopleFailure | AiFailure;
+export type SaidFailure = StepFailure | CodeFailure | PeopleFailure | AiFailure | WebFailure;
 
 /**
  * Why a model call was not answered, each said in its own words (`auto.failure.ai.refused.<why>`): the port's own
@@ -61,6 +62,7 @@ export function stepFailure(e: StepError | null | undefined): SaidFailure | null
   if (!e) return null;
   if (e.why) return e.why;
   if (e.people) return e.people;
+  if (e.web) return e.web;
   if (e.ai) {
     if (e.ai.code !== "ai.refused") return e.ai;
     const { code: _, detail, ...rest } = e.ai;

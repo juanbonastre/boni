@@ -71,6 +71,7 @@ import {
   type LearnedCell,
   type LearningCard,
   type LeftTask,
+  type LevelForAll,
   type LiveEvent,
   type MailAuthserv,
   type MailGuide,
@@ -313,6 +314,7 @@ import {
 } from "./core/uploads.ts";
 import { filterBack, movedTo, withoutField } from "./core/viewColumns.ts";
 import { type ViewOf, viewFile, viewOf } from "./core/viewWidget.ts";
+import { withSaid } from "./core/voice.ts";
 import { type Waiting, type Waits, waitingIn } from "./core/waits.ts";
 import { withItsEnd } from "./core/when.ts";
 import {
@@ -333,6 +335,7 @@ import type { CopyState } from "./offline/keep.ts";
 import { MadeHere } from "./offline/made.ts";
 import type { Wrote } from "./offline/reader.ts";
 import { pageValues } from "./offline/sent.ts";
+import { forgetVoice, madeVoice } from "./voice.ts";
 
 /**
  * App state, one store per page (the main window, each widget). No business logic: the server decides; this moves
@@ -2185,6 +2188,7 @@ const asides = new Serial();
 
 /** `user` is out: what it was writing is kept for it, and nothing of it stays on the screen nor on the device. */
 function leaveAccount(user: string) {
+  forgetVoice();
   forgetFiles();
   leaveTyping();
   flushPage();
@@ -3839,6 +3843,11 @@ export function agentErrorText(t: T, code: string): string {
   if (kept) return t(`agent.error.automation.${kept}`);
   // A flow of before that is an automation now, asked for by its flow: a server before AU-152, or a turn kept from it.
   if (code === "tool-flow-converted") return t("agent.error.automation.closed");
+  // A search on the internet that did not go out, or found no page (D-121).
+  const search = /^tool-search-(off|turn|day|nothing|phrase)$/.exec(code)?.[1];
+  if (search) return t(`agent.error.search.${search}`);
+  const notSearched = /^P33-(external-search|kept-from-models)$/.exec(code)?.[1];
+  if (notSearched) return t(`agent.error.search.${notSearched}`);
   // The mail's collections or guide asked for in the chat, once «Leer correo» holds them in its panels (task 287).
   if (code === "tool-mail-automation") return t("agent.error.mailAutomation");
   if (code === "automation-failed") return t("agent.error.automation.failed");
@@ -4134,6 +4143,15 @@ export const draftOf = (s: Pick<State, "conversationId" | "chatDrafts">): Draft 
 const putDraft = (change: (d: Draft) => Draft) =>
   set((s) => ({ chatDrafts: withDraft(s.chatDrafts, s.conversationId, change) }));
 export const setDraftText = (text: string) => putDraft((d) => ({ ...d, text }));
+/** What was dictated goes after what that conversation's bar has, which may not be the one open now (D-124). */
+export function sayInDraft(conversation: string | null, said: string) {
+  set((s) => ({
+    chatDrafts: withDraft(s.chatDrafts, conversation, (d) => ({
+      ...d,
+      text: withSaid(d.text, said),
+    })),
+  }));
+}
 /** Takes a chip off the bar. */
 export const unpoint = (key: string) =>
   putDraft((d) => ({ ...d, pointed: d.pointed.filter((p) => pointKey(p.ref) !== key) }));
@@ -4380,7 +4398,8 @@ async function madeFor(request: string, sent: string): Promise<string> {
     talkMoved++;
     // Its title, as the server will give it from this first message (its first words).
     const title = request.length <= 60 ? request : `${request.slice(0, 57).trimEnd()}…`;
-    // What the owner wrote on while the server made it is this conversation's draft now.
+    // What the owner wrote on while the server made it is this conversation's draft now; and what he is dictating.
+    madeVoice(made.id);
     set((s) => ({
       // Another opened meanwhile stays open.
       conversationId: s.conversationId ?? made.id,
@@ -5157,12 +5176,12 @@ export async function answerWithNew(entryId: string, type: string, title: string
   const run = e.result.run;
   await agentCall(entryId, (live) => agent.answer(run, p.id, { record: row }, live, p.seen));
 }
-export async function confirmPending(entryId: string) {
+export async function confirmPending(entryId: string, query?: string) {
   const e = get().chat.find((x) => x.id === entryId);
   const p = e?.result?.pending;
   if (!e?.result || p?.kind !== "confirm") return;
   const run = e.result.run;
-  await agentCall(entryId, (live) => agent.confirm(run, p.id, live));
+  await agentCall(entryId, (live) => agent.confirm(run, p.id, live, query));
 }
 
 // ------------------------------------------------------------ conversations (docs/conversacion.md 3.1)
@@ -6174,12 +6193,59 @@ export async function forgetMail(): Promise<boolean> {
 }
 
 /** The owner's choice for one collection (a personal device only); true when the server took it. */
-export async function changeVisibility(id: string, level: AiLevel): Promise<boolean> {
+export async function changeVisibility(id: string, level: AiLevel | null): Promise<boolean> {
   const t = useStore.getState().t;
   try {
     await agent.setVisibility(id, level);
+    // What is open behind says its level too.
+    void loadDataTypes();
     return true;
   } catch (e) {
+    toast(e instanceof ApiError && e.status === 403 ? t("ai.personal") : t("ai.failed"));
+    return false;
+  }
+}
+
+/**
+ * The level of all the collections with none of their own (D-134). `asks`, when it opens some: how many, and the server's
+ * word for them, to be sent again once he has read it. Done, its notice takes it back, and says how many that would open
+ * if they are not the ones it closed.
+ */
+export async function changeVisibilityForAll(
+  want: LevelForAll,
+  asks: (n: number, opens: string) => void,
+  done: (level: AiLevel) => void,
+  again = false,
+): Promise<boolean> {
+  const t = useStore.getState().t;
+  try {
+    const back = await agent.setVisibilityForAll(want.level, want.opens);
+    void loadDataTypes();
+    done(want.level);
+    const said = t("ai.all.changed", { level: t(`ai.level.${want.level}`) });
+    if (!back || again) toast(said);
+    else {
+      const undo = (to: LevelForAll) =>
+        void changeVisibilityForAll(
+          to,
+          (n, opens) =>
+            toast(t("ai.opens", { n }), {
+              label: t("ai.open"),
+              run: () => undo({ level: to.level, opens }),
+            }),
+          done,
+          true,
+        );
+      toast(said, { label: t("toast.undo"), run: () => undo(back) });
+    }
+    return true;
+  } catch (e) {
+    const b =
+      e instanceof ApiError && e.code === "opens" ? (e.body as Record<string, unknown>) : null;
+    if (typeof b?.opens === "number" && typeof b.which === "string") {
+      asks(b.opens, b.which);
+      return true;
+    }
     toast(e instanceof ApiError && e.status === 403 ? t("ai.personal") : t("ai.failed"));
     return false;
   }
@@ -8770,19 +8836,27 @@ export function deleteView(type: string, views: SavedView[], id: string, open: s
  */
 export async function changeProtection(
   type: string,
-  level: AiLevel,
+  /** Null: none of its own, as the rest or the collection it is in. */
+  to: AiLevel | null,
   unlock = false,
   undoable = true,
 ) {
   const before = get().dataTypes;
-  const put = (l: AiLevel) =>
+  const one = before?.find((x) => x.id === type);
+  const was = one?.level;
+  const level = to ?? one?.rest ?? "visible";
+  const put = (l: AiLevel, own: AiLevel | null | undefined) =>
     set({
-      dataTypes: get().dataTypes?.map((x) => (x.id === type ? { ...x, level: l } : x)) ?? null,
+      dataTypes:
+        get().dataTypes?.map((x) =>
+          x.id === type ? { ...x, level: l, ...(own !== undefined ? { own } : {}) } : x,
+        ) ?? null,
     });
-  const was = before?.find((x) => x.id === type)?.level;
-  put(level);
+  put(level, to);
   try {
-    await agent.setProtection(type, level, unlock);
+    await agent.setProtection(type, to, unlock);
+    // Those inside follow it, and one inside another may stay more closed than was asked.
+    void loadDataTypes();
     if (get().rows[SYS.data.id]) void loadRows(SYS.data.id);
     // Only from its notice, never by Ctrl+Z. Private, not even there: that is undone on its own page (A-04).
     if (was && was !== level && undoable) {
@@ -8792,12 +8866,14 @@ export async function changeProtection(
       else
         toast(get().t("protect.changed", said), {
           label: get().t("toast.undo"),
-          run: () => void changeProtection(type, was, false, false),
+          // One that had none of its own goes back to follow the rest, not to a level it did not have.
+          run: () =>
+            void changeProtection(type, one?.own === undefined ? was : one.own, false, false),
         });
     }
     return true;
   } catch (e) {
-    if (was) put(was);
+    if (was) put(was, one?.own);
     toast(
       e instanceof ApiError && e.code === "locked" ? get().t("protect.locked") : whyNot(e, "own"),
     );
@@ -9202,8 +9278,11 @@ const cellStep = (
   const was = Object.fromEntries(Object.keys(now).map((f) => [f, had(f)]));
   const put = (to: Record<string, DataValue>, over: Record<string, DataValue>) =>
     editRowValue(type, id, field, to[field] ?? null, over[field] ?? null, to, over);
+  // A collection's level: undone, it is again without one of its own if it had none, not with the one it showed (D-134).
+  const at = type === MY_DATA && field === SYS.data.level ? dataRowTarget(id) : null;
+  const own = at ? get().dataTypes?.find((x) => x.id === at)?.own : undefined;
   return addStep(placeNow(), {
-    undo: () => put(was, now),
+    undo: () => (at && own !== undefined ? changeProtection(at, own, false, false) : put(was, now)),
     redo: () => put(now, was),
     value: true,
   });
@@ -10933,12 +11012,52 @@ async function sendLeftTexts(): Promise<Set<string>> {
   return not;
 }
 
+/**
+ * What was refused as its column is gone, on its way to the notice: out of this window's list, and in the device's until
+ * the notice's cells are on it, as a window gone in between has one of the two (D-131). Sent again by the next one, it
+ * is refused again, or written if the column is back.
+ */
+type Leaving = { w: RowWrite; sent: number; taken: boolean };
+let toNotice: Leaving[] = [];
+/** Once the refusal is thrown, what nobody takes to the notice was said, and that is all. */
+function unlessTaken(its: readonly Leaving[]) {
+  if (its.length) setTimeout(() => inNotice(its.filter((x) => !x.taken)), 0);
+}
+/** Of the row at `path`, what of `values` is on its way to the notice, for the caller to end (`inNotice`). */
+function takeToNotice(path: string, values: Record<string, DataValue>) {
+  const its = toNotice.filter(
+    (x) => x.w.path === path && !x.taken && Object.keys(x.w.values).some((f) => f in values),
+  );
+  for (const x of its) x.taken = true;
+  return its;
+}
+/** On the device's notice, or said: out of its list. */
+function inNotice(its: readonly Leaving[]) {
+  const mine = its.filter((x) => toNotice.includes(x));
+  if (!mine.length) return;
+  toNotice = toNotice.filter((x) => !mine.includes(x));
+  for (const { w, sent } of mine) letGo([w], sent);
+  if (unsentKept) keepUnsent();
+}
+/** Their account went meanwhile: they wait for it, as anything else. With another in, they are apart already. */
+function waitAgain(its: readonly Leaving[]) {
+  const mine = its.filter((x) => toNotice.includes(x));
+  toNotice = toNotice.filter((x) => !mine.includes(x));
+  // What was typed since goes over it.
+  unsent = [...mine.map((x) => lateWrite(x.w)), ...unsent].reduce<UnsentWrite[]>(merged, []);
+  if (mine.length) unsentKept = true;
+}
+
 /** The whole list, each write with its account. */
 const forDevice = (): KeptWrite[] => [
   // The desktop's main process has what other windows left already, and joins what it is given by its path.
-  ...[...unsent, ...(hostRef.desktop ? [] : leftNotes)].map((w) =>
-    account ? { ...w, by: account } : w,
-  ),
+  ...[
+    // One entry for each row, as the page reads it at its start: what was typed since over what was refused.
+    ...(hostRef.desktop || !toNotice.length
+      ? unsent
+      : [...toNotice.map((x) => x.w), ...unsent].reduce<UnsentWrite[]>(merged, [])),
+    ...(hostRef.desktop ? [] : leftNotes),
+  ].map((w) => (account ? { ...w, by: account } : w)),
   ...others,
 ];
 
@@ -10954,7 +11073,9 @@ function accountIs(user: string) {
   unsent = [];
   leftNotes = [];
   leftTexts = [];
-  takeUnsent(list.mine);
+  toNotice = [];
+  // Sent as what waited, as the ones of the start: what has no place says what its column was.
+  takeUnsent(list.mine.map(lateWrite));
   others = list.others;
   failing.clear();
   readVersions.clear();
@@ -10979,7 +11100,7 @@ function keepUnsent() {
     noRoom = hostRef.keepUnsent(text) === false;
   } else if (list.length) void store.write(UNSENT_FILE, text).catch(() => undefined);
   else void store.remove(UNSENT_FILE).catch(() => undefined);
-  unsentKept = unsent.length + leftNotes.length > 0;
+  unsentKept = unsent.length + leftNotes.length + toNotice.length > 0;
   hostRef.embed?.waits?.(unsentKept);
   sayWaiting();
   keptAt = Date.now();
@@ -11486,7 +11607,7 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
     }
     const parts = partsOf(all);
     if (parts.length > 1) return sendParts(parts, w, sent, fresh);
-    letGo([all], sent);
+    unlessTaken(goesRefused(all, sent, e));
     settleUnsent(w.path, sent);
     throw e;
   }
@@ -11781,6 +11902,7 @@ async function sendParts(
   let own: unknown = null;
   let older: { part: UnsentWrite; e: unknown } | null = null;
   let stopped: unknown = null;
+  const leaves: Leaving[] = [];
   for (const part of parts) {
     // Changed here again meanwhile: that write holds what is left of this one.
     if (unsent.some((x) => x.path === part.path && x.at > sent)) break;
@@ -11809,7 +11931,7 @@ async function sendParts(
         stopped = e;
         break;
       } else {
-        letGo([part], sent);
+        leaves.push(...goesRefused(part, sent, e));
         settleUnsent(part.path, sent, part);
         if (carries(w, part)) own ??= e;
         else older ??= { part, e };
@@ -11817,10 +11939,22 @@ async function sendParts(
     }
   }
   if (!stopped) failing.delete(w.path);
-  if (own) throw own;
+  unlessTaken(leaves);
   if (older) sayRefused(older.part, older.e);
+  if (own) throw own;
   if (stopped) throw stopped;
   return last;
+}
+
+/** The server took nothing of `w`, and it is not sent again: out of the device's list, now or once the notice has it. */
+function goesRefused(w: UnsentWrite, sent: number, e: unknown): Leaving[] {
+  if (w.kind !== "row" || !(e instanceof ApiError) || e.code !== "bad-field") {
+    letGo([w], sent);
+    return [];
+  }
+  const it = { w, sent, taken: false };
+  toNotice.push(it);
+  return [it];
 }
 
 /**
@@ -12019,9 +12153,27 @@ async function holdColumns(
   e: unknown,
   before = get().dataTypes ?? [],
 ): Promise<boolean> {
-  const read = await loadDataTypes();
-  const now = read && !isKept("types") ? read : null;
   const path = rowWrite(id, {}, undefined, 0).path;
+  const leaves = takeToNotice(path, values);
+  const here = sessionHere();
+  const held = await columnsHeld(path, id, values, e, before, here);
+  if (held) await heldSaved;
+  // The account went as this was being asked: nothing of it is said to another, and it waits for its own.
+  if (!here()) waitAgain(leaves);
+  else inNotice(leaves);
+  return held || !here();
+}
+async function columnsHeld(
+  path: string,
+  id: string,
+  values: Record<string, DataValue>,
+  e: unknown,
+  before: readonly DataType[],
+  here: () => boolean,
+): Promise<boolean> {
+  const read = await loadDataTypes();
+  if (!here()) return false;
+  const now = read && !isKept("types") ? read : null;
   const noField =
     e instanceof ApiError && e.code === "bad-field" && Object.keys(values).length === 1;
   const gone = (field: string) =>

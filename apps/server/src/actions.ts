@@ -6,6 +6,7 @@ import {
   leaf,
   plain,
   type ReadStore,
+  SEARCH_TOOL,
   type ToolDef,
   ToolError,
   ToolRegistry,
@@ -97,6 +98,8 @@ export function serverRegistry(): ToolRegistry {
   // What each action rewrites beside the log is kept with its run by its definition (`keeps`, runUndo.ts).
   const out = new ToolRegistry();
   for (const t of all.all()) out.register(withKept(t));
+  // Asking the internet from the chat (D-121): in the owner's own turn only, whoever plans it.
+  out.register(SEARCH_TOOL);
   return out;
 }
 
@@ -525,6 +528,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "DELETE /api/push": "sus dispositivos",
   "DELETE /api/data/devices/:id":
     "quién sigue dentro de su cuenta: cierra la sesión de otro dispositivo (D-137)",
+  "PUT /api/agent/visibility": "el nivel de todas las colecciones para la IA (D-134)",
   "PUT /api/agent/visibility/:type": "el nivel de una colección para la IA (A-04)",
   "POST /api/observations": "qué recoge Boni solo, desde el dispositivo que lo recoge (DT-23)",
   "PUT /api/observations/:series": "qué recoge Boni solo, cuánto lo guarda y quién lo ve (DT-23)",
@@ -534,6 +538,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/observations/:series/cuts": "borra un tramo de lo que Boni recoge (DT-26)",
   "POST /api/observations/cuts/:cut/restore": "recupera un tramo que borró (DT-26)",
   "DELETE /api/observations/cuts/:cut": "borra un tramo para siempre, sin Deshacer (DT-26)",
+  "PUT /api/agent/search": "si la conversación busca en internet (D-121)",
+  "PUT /api/agent/webs": "si sus automatizaciones salen a internet (IN-13)",
   "PUT /api/agent/access/:type": "quién llega a una colección y con qué nivel (DT-20)",
   "POST /api/data/types/:type/rules": "el nivel de una parte de una colección para la IA (A-04)",
   "PUT /api/data/rules/:id": "el nivel de una parte de una colección para la IA (A-04)",
@@ -662,6 +668,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
     why: "The owner's touch on a turn of his own conversation (P21): an assistant's turns are its own chat's",
   },
   "server.failures": "server_failures",
+  "web.search": {
+    why: "only the owner's own turn asks the internet, with his key and his day's limit (D-121); an assistant has its own search",
+  },
   "entities.aggregate": "query",
   "entities.search": "search",
   "schema.describe": "collections",

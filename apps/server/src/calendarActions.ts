@@ -13,7 +13,7 @@ import {
   typeName,
   type Val,
 } from "@boni/agent";
-import { formatReminderDefaults, parseReminder, parseReminderDefaults } from "@boni/calendar";
+import { ownReminders, parseReminder, parseReminderDefaults } from "@boni/calendar";
 import { editCalendar, readCalendarEdit } from "./calendarEdit.ts";
 import {
   addCalendar,
@@ -42,6 +42,8 @@ const serviceOf = (s: unknown): DataService => {
   if (!s || typeof s !== "object" || !("store" in s)) throw new ToolError("not-available");
   return s as DataService;
 };
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: Val | undefined): string => {
   const x = v ? plain(v) : null;
   if (typeof x !== "string" || !x.trim()) throw new ToolError("bad-argument");
@@ -307,14 +309,14 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
         if (said !== "none" && said.split(",").some((x) => parseReminder(x)?.kind !== kind))
           throw new ToolError("bad-reminders");
       }
-      const kept = calendarDefs(s.store).find((p) => p.def.id === id)?.raw.reminders as
-        | Record<string, unknown>
-        | undefined;
-      // Only what parses as reminders is written (never free text into a definition), as the route does.
-      const reminders = formatReminderDefaults(
+      const kept = calendarDefs(s.store).find((p) => p.def.id === id)?.raw.reminders;
+      // Only what parses as reminders is written (never free text into a definition), as the route does. The kind that
+      // is not said stays as it was: its own, or the one for all calendars.
+      const reminders = ownReminders(
         parseReminderDefaults({
-          timed: a.timed ? String(plain(a.timed)) : kept?.timed,
-          allDay: a.all_day ? String(plain(a.all_day)) : kept?.allDay,
+          ...(isObj(kept) ? kept : {}),
+          ...(a.timed ? { timed: String(plain(a.timed)) } : {}),
+          ...(a.all_day ? { allDay: String(plain(a.all_day)) } : {}),
         }),
       );
       const r = setCalendarReminders(s.store, id, { reminders });

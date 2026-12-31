@@ -125,10 +125,18 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 - Los cambios llegan en vivo a los demas dispositivos (evento `account` del flujo).
 
 ## Avisos (fase 5, en marcha)
-- Cada calendario tiene avisos por defecto (uno para eventos con hora y otro para los de todo el dia) en su definicion:
-  `reminders: { timed: "10m", allDay: "0d@09:00" }`. Por defecto ninguno avisa. Un evento puede tener los suyos en la
+- Los avisos de todos los calendarios (una lista para eventos con hora y otra para los de todo el día) son dos preferencias
+  de la cuenta, `timedReminders` y `allDayReminders`: textos como «10m» o «none»; sin elegir, ninguno avisa. Un calendario
+  guarda en su definición solo lo suyo (`reminders: { timed: "10m" }`): la lista que no está sigue a la de todos, y «none»
+  es un valor propio (tarea 380, D-134).
+- El servidor manda cada calendario con los avisos que tiene en vigor, y `follows` dice qué listas siguen a la de todos: así
+  una app anterior avisa bien, y al devolver la lista de calendarios externos no convierte en propio lo que seguía a todos.
+  En `PUT /api/collections/reminders`, una app que conoce esto dice en `follows` qué listas siguen a la de todos; de una
+  anterior, que manda las dos (o `null`, «Sin avisos»), la que seguía y vuelve igual no se hace propia. Lo que no es una
+  lista de avisos no cambia nada. Una app anterior que guarda sus preferencias no borra estas dos.
+- Un evento puede tener los suyos en la
   propiedad `avisos` de su nota ("1h, 10m", "none"); la columna se anade a la definicion la primera vez.
-- Los calendarios externos guardan sus avisos en la cuenta (junto a su direccion).
+- Los calendarios externos guardan los suyos en la cuenta (junto a su direccion), con la misma regla.
 - Hecho: configuracion (Ajustes, Avisos; detalle del evento), notificaciones en la app de escritorio mientras esta abierta.
 - El servidor calcula los avisos de la cuenta de los proximos dias (`GET /api/reminders`), redactados en la zona horaria e
   idioma del dispositivo, incluidos los calendarios externos que avisan (los descarga el).
@@ -469,9 +477,13 @@ de donde esté guardada. En un servidor con varias cuentas, la app de cada una t
 ## Lo que ve la IA (2026-10-20)
 Por colección: "La ve", "Solo sabe que existe" o "No la ve" (diseño en `docs/nucleo.md`, 7.3). `GET /api/agent/visibility` lista
 las colecciones con su nivel; `PUT /api/agent/visibility/<tipo> { level }` lo cambia, solo desde un dispositivo personal (403
-si no). En la web de Boni: Ajustes → Privacidad. Quién más llega a cada una (asistentes conectados, automatizaciones,
+si no); `level: null` le quita el suyo. El de todas las que no tienen uno (D-134) es `PUT /api/agent/visibility { level }`;
+si abre alguna contesta 409 `{ error: "opens", opens: n, which }`, y se hace al repetirlo con esa palabra en `opens`, que
+solo vale para esas mismas colecciones; hecho, `was` y `back` son lo que hay que mandar para deshacerlo. La lista dice `all` y,
+de cada una, su nivel en vigor, el suyo (`own`), el que tendría sin él (`rest`) y la colección en la que está (`under`);
+`count` suma los elementos de las de dentro, como en el resto de la app. En la web de Boni: Ajustes → Privacidad. Quién más llega a cada una (asistentes conectados, automatizaciones,
 extensiones, el correo) y con qué nivel: `GET /api/agent/access`, y `PUT /api/agent/access/<tipo> { actor, level }`, también
-solo desde un dispositivo personal; `level: null` lo deja como al principio (`docs/datos.md` §6.4). Las cuatro rutas
+solo desde un dispositivo personal; `level: null` lo deja como al principio (`docs/datos.md` §6.4). Las cinco rutas
 contestan también con los modelos apagados. La importación del vault deja Diario y Salud en "No la ve" si el dueño no
 ha elegido antes; volver a importar nunca cambia lo que él eligió.
 

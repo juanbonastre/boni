@@ -364,6 +364,62 @@ describe("the conversation API", () => {
     });
     expect(unlock.status).toBe(200);
   });
+
+  it("D-134: one level for all the collections, said before it opens any, and only the owner's", async () => {
+    const token = await login(base, "elena");
+    const auth = { authorization: `Bearer ${token}` };
+    const url = `${base}/api/agent/visibility`;
+    type Seen = { id: string; level: string; own: string | null; rest: string };
+    const list = async () =>
+      (await (await fetch(url, { headers: auth })).json()) as { all: string; types: Seen[] };
+    const put = (body: object, type = "") =>
+      fetch(url + type, { method: "PUT", headers: auth, body: JSON.stringify(body) });
+    await put({ level: null, unlock: true }, "/t_tarea");
+    await fetch(`${base}/api/data/types`, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ name: "Otra de ejemplo" }),
+    });
+    const before = await list();
+    expect(before.all).toBe("visible");
+    const n = before.types.filter((t) => t.own === null).length;
+    expect(n).toBeGreaterThan(1);
+
+    // It closes: at once. Each one that follows it is as it says.
+    expect((await put({ level: "restricted" })).status).toBe(200);
+    const closed = await list();
+    expect(closed).toMatchObject({ all: "restricted" });
+    expect(closed.types.find((t) => t.id === "t_tarea")).toMatchObject({
+      level: "restricted",
+      own: null,
+      rest: "restricted",
+    });
+    // It opens: how many first, and nothing until that very number comes back.
+    const ask = await put({ level: "visible" });
+    const { which, ...said } = (await ask.json()) as { which: string };
+    expect([ask.status, said]).toEqual([409, { error: "opens", opens: n }]);
+    // As many, but others: the word is of those ones.
+    const other = before.types.find((t) => t.own === null && t.id !== "t_tarea")?.id;
+    await put({ level: "opaque" }, `/${other}`);
+    expect((await put({ level: "visible", opens: which })).status).toBe(409);
+    await put({ level: null }, `/${other}`);
+    expect((await put({ level: "visible", opens: n })).status).toBe(409);
+    expect((await list()).all).toBe("restricted");
+    const s = sessionUser(db, token);
+    const trust = (t: string) =>
+      db.prepare("UPDATE devices SET trust = ? WHERE name = ?").run(t, s?.device ?? "");
+    trust("shared");
+    expect((await put({ level: "visible", opens: which })).status).toBe(403);
+    trust("personal");
+    // Private is no level for all: it is unlocked one by one.
+    expect((await put({ level: "private" })).status).toBe(400);
+    expect((await put({ level: "visible", opens: which })).status).toBe(200);
+    expect((await list()).types).toEqual(before.types);
+    // Closed, it gives how to take that back at once: what it had, and those same ones.
+    const shut = (await (await put({ level: "opaque" })).json()) as { was: string; back: string };
+    expect(shut).toMatchObject({ all: "opaque", was: "visible" });
+    expect((await put({ level: shut.was, opens: shut.back })).status).toBe(200);
+  });
 });
 
 describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {

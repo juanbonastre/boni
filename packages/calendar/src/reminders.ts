@@ -2,8 +2,8 @@ import type { CalEvent } from "./model.ts";
 import { fromLocal } from "./time.ts";
 
 /**
- * Reminders (phase 5). A calendar has default reminders, one list for timed events and one for all-day
- * events; an event may have its own list instead. They are written as short text, so they read well in
+ * Reminders (phase 5). A calendar has reminders, one list for timed events and one for all-day events: its own, or
+ * the ones for all calendars (task 380); an event may have its own list instead. They are written as short text, so they read well in
  * a note's properties and in a definition:
  *   timed:   "10m", "1h", "2d"  (minutes, hours or days before it starts; "0m" when it starts)
  *   all-day: "0d@09:00", "1d@18:00"  (that day, or days before, at a time of day)
@@ -14,11 +14,22 @@ export type Reminder =
   | { kind: "before"; minutes: number }
   | { kind: "day"; days: number; at: number };
 
-/** A calendar's defaults. Empty lists: the calendar does not remind (the default for every calendar). */
+/** The two lists of a calendar: for its timed events and for its all-day ones. */
+export type ReminderKind = "timed" | "allDay";
+export const REMINDER_KINDS: readonly ReminderKind[] = ["timed", "allDay"];
+
+/**
+ * The reminders a calendar's events have unless they say otherwise. Empty lists: it does not remind. `follows`: the
+ * lists that are not its own, taken from the ones for all calendars (task 380, D-134).
+ */
 export interface ReminderDefaults {
   timed: Reminder[];
   allDay: Reminder[];
+  follows?: ReminderKind[];
 }
+
+/** What a calendar says for itself, as text. A list that is missing follows the one for all calendars; "none" does not. */
+export type ReminderTexts = Partial<Record<ReminderKind, string>>;
 
 export const NO_REMINDERS: ReminderDefaults = { timed: [], allDay: [] };
 
@@ -84,21 +95,62 @@ export function formatReminders(list: readonly Reminder[]): string {
   return list.length === 0 ? "none" : sortReminders(list).map(formatReminder).join(", ");
 }
 
-/** Defaults from a definition's `reminders: { timed, allDay }` (text lists); missing parts are empty. */
+/** One calendar's lists from what it says for itself (`{ timed, allDay }`, as text); a missing part follows. */
 export function parseReminderDefaults(data: unknown): ReminderDefaults {
-  if (!data || typeof data !== "object") return NO_REMINDERS;
-  const d = data as Record<string, unknown>;
+  const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   const only = (v: unknown, kind: Reminder["kind"]) =>
     (parseReminders(v) ?? []).filter((r) => r.kind === kind);
-  return { timed: only(d.timed, "before"), allDay: only(d.allDay, "day") };
+  const follows = REMINDER_KINDS.filter((k) => d[k] === undefined || d[k] === null);
+  return {
+    timed: only(d.timed, "before"),
+    allDay: only(d.allDay, "day"),
+    ...(follows.length ? { follows } : {}),
+  };
 }
 
-export function formatReminderDefaults(d: ReminderDefaults): { timed: string; allDay: string } {
+export function formatReminderDefaults(d: ReminderDefaults): Record<ReminderKind, string> {
   return { timed: formatReminders(d.timed), allDay: formatReminders(d.allDay) };
+}
+
+/** Only the lists that are its own, as text: what a definition or an external calendar keeps. */
+export function ownReminders(d: ReminderDefaults): ReminderTexts {
+  const all = formatReminderDefaults(d);
+  return Object.fromEntries(
+    REMINDER_KINDS.filter((k) => !d.follows?.includes(k)).map((k) => [k, all[k]]),
+  );
 }
 
 export const hasReminders = (d: ReminderDefaults | undefined): boolean =>
   !!d && (d.timed.length > 0 || d.allDay.length > 0);
+
+/**
+ * The account's preferences with the reminders for all its calendars. An account that never chose them has none, as
+ * every calendar had before: nobody starts to remind by an update.
+ */
+export const REMINDER_PREFS = { timed: "timedReminders", allDay: "allDayReminders" } as const;
+
+export const remindersForAll = (prefs: Readonly<Record<string, unknown>>): ReminderDefaults =>
+  parseReminderDefaults({
+    timed: prefs[REMINDER_PREFS.timed] ?? "none",
+    allDay: prefs[REMINDER_PREFS.allDay] ?? "none",
+  });
+
+/** A calendar's lists in force: its own, and those for all calendars where it follows them. */
+export function remindersInForce(
+  own: ReminderDefaults | undefined,
+  all: ReminderDefaults,
+): ReminderDefaults {
+  const follows = own ? (own.follows ?? []) : [...REMINDER_KINDS];
+  const of = <K extends ReminderKind>(k: K) => (own && !follows.includes(k) ? own[k] : all[k]);
+  return { timed: of("timed"), allDay: of("allDay"), ...(follows.length ? { follows } : {}) };
+}
+
+/** Whether something of its own is not what the rest of the calendars have. */
+export const remindsApart = (own: ReminderDefaults | undefined, all: ReminderDefaults): boolean => {
+  const now = formatReminderDefaults(remindersInForce(own, all));
+  const rest = formatReminderDefaults(all);
+  return REMINDER_KINDS.some((k) => now[k] !== rest[k]);
+};
 
 /** One notification to show. `id` is stable for the same event and moment (to replace or cancel it). */
 export interface Alert {
@@ -118,13 +170,18 @@ export interface Alert {
 export type DefaultsOf = (calendarId: string) => ReminderDefaults | undefined;
 
 /**
- * What its calendar says of an event of this kind. A record linked to an external event, in a calendar that says
- * nothing, keeps what the external calendar says: linking took its reminder away in silence (task 278, D-97).
+ * What its calendar says of an event of this kind. A record linked to an external event, in a calendar with none, keeps
+ * the external calendar's own: linking took its reminder away in silence (task 278, D-97). What either calendar says for
+ * itself, «none» too, goes before what is said for all (D-134).
  */
 export function inheritedReminders(ev: CalEvent, defaultsOf: DefaultsOf): Reminder[] {
-  const kind = ev.when.kind === "timed" ? "timed" : "allDay";
-  const own = defaultsOf(ev.calendarId)?.[kind] ?? [];
-  return own.length || !ev.linked ? own : (defaultsOf(ev.linked.calendarId)?.[kind] ?? []);
+  const kind: ReminderKind = ev.when.kind === "timed" ? "timed" : "allDay";
+  const d = defaultsOf(ev.calendarId);
+  const here = d?.[kind] ?? [];
+  if (!ev.linked) return here;
+  const from = defaultsOf(ev.linked.calendarId);
+  const own = (x: ReminderDefaults | undefined) => !!x && !x.follows?.includes(kind);
+  return own(from) && (!own(d) || !here.length) ? (from?.[kind] ?? []) : here;
 }
 
 /** The reminders that apply to an event: its own, or those of its calendar. */

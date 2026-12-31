@@ -13,6 +13,7 @@ import { AgentHost } from "./agent.ts";
 import { addUser, tokenHash } from "./auth.ts";
 import { made, ok, ran, SCHEDULE, START, scheduler } from "./automations/run.test-util.ts";
 import { settled } from "./automations/runs.ts";
+import { calendarDefs } from "./calendarStore.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { makeServer } from "./http.ts";
@@ -121,6 +122,7 @@ beforeAll(async () => {
     feeds: new Feeds(async () => feed),
     push,
     agent,
+    write: true,
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -183,6 +185,129 @@ describe("the account's reminders", () => {
     const list = await notices(t);
     expect(list.map((n) => n.title)).toEqual(["Clase de ejemplo", "Reunión externa"]);
     expect((await call(t, "GET", "/api/reminders?tz=Nowhere/Nada")).status).toBe(400);
+  });
+});
+
+describe("the reminders for all the calendars (D-134)", () => {
+  const ext = { id: "ext-ocio", name: "Ocio", url: "https://example.com/o.ics", color: "#f00" };
+  type Sent = { prefs: Record<string, unknown>; externals: Record<string, unknown>[] };
+  const account = async (t: string) =>
+    (await (await call(t, "GET", "/api/account")).json()) as Sent;
+  const views = async (t: string) =>
+    ((await (await call(t, "GET", "/api/snapshot")).json()) as { views: Record<string, unknown>[] })
+      .views;
+  const said = async (t: string) =>
+    (await notices(t)).map((n) => `${n.title} ${(at(10) - n.at) / 60_000}`);
+  const kept = () => calendarDefs(store)[0]?.raw.reminders;
+  const own = (t: string, reminders: unknown) =>
+    call(t, "PUT", "/api/collections/reminders", { collectionId: "docencia", reminders });
+
+  it("each calendar follows them but in what it says for itself, also with the app closed", async () => {
+    const t = await session();
+    await call(t, "PUT", "/api/account/externals", { externals: [ext] });
+    // Never chosen: nobody reminds of anything new.
+    expect(await said(t)).toEqual(["Clase de ejemplo 10"]);
+    expect(await account(t)).toMatchObject({
+      prefs: { timedReminders: "none", allDayReminders: "none" },
+      externals: [ext],
+    });
+    await call(t, "PUT", "/api/account/prefs", { prefs: { h24: true, timedReminders: "30m" } });
+    const outside = (at(10) - Date.parse(`${iso(tomorrow)}T14:30:00Z`)) / 60_000;
+    expect(await said(t)).toEqual(["Clase de ejemplo 10", `Reunión externa ${outside}`]);
+    // Its own taken away, it is as the rest; «none» of its own is not.
+    await own(t, {});
+    expect(kept()).toBeUndefined();
+    expect((await said(t))[0]).toBe("Clase de ejemplo 30");
+    await own(t, { timed: "none" });
+    expect(await said(t)).toEqual([`Reunión externa ${outside}`]);
+  });
+
+  it("an app from before them is given those in force, and sending its list back makes none a calendar's own", async () => {
+    const t = await session();
+    await call(t, "PUT", "/api/account/prefs", { prefs: { timedReminders: "30m" } });
+    await call(t, "PUT", "/api/account/externals", {
+      externals: [ext, { ...ext, id: "ext-otro", reminders: { timed: "1h" } }],
+    });
+    await own(t, {});
+    const { externals } = await account(t);
+    expect(externals.map((c) => c.reminders)).toEqual([
+      { timed: "30m", allDay: "none" },
+      { timed: "1h", allDay: "none" },
+    ]);
+    expect((await views(t))[0]?.reminders).toMatchObject({
+      timed: [{ kind: "before", minutes: 30 }],
+      follows: ["timed", "allDay"],
+    });
+    // It changes a name and, of the other, the reminder; its preferences go without the ones it does not know.
+    await call(t, "PUT", "/api/account/externals", {
+      externals: [
+        { ...externals[0], name: "Tiempo libre" },
+        { ...externals[1], reminders: { timed: "none", allDay: "none" } },
+      ],
+    });
+    await call(t, "PUT", "/api/account/prefs", { prefs: { h24: false } });
+    await call(t, "PUT", "/api/account/prefs", {
+      prefs: { ...(await account(t)).prefs, timedReminders: "5m" },
+    });
+    const now = await account(t);
+    expect(now.prefs).toEqual({ h24: false, timedReminders: "5m", allDayReminders: "none" });
+    expect(now.externals.map((c) => c.reminders)).toEqual([
+      { timed: "5m", allDay: "none" },
+      { timed: "none", allDay: "none" },
+    ]);
+    // Of a calendar of Boni it changes one list and sends both: the other goes on following the rest.
+    await own(t, { timed: "1h", allDay: "none" });
+    expect(kept()).toEqual({ timed: "1h" });
+    await own(t, { timed: "1h", allDay: "0d@09:00" });
+    expect(kept()).toEqual({ timed: "1h", allDay: "0d@09:00" });
+    // One that knows them says which follow, and may choose for itself what the rest have now.
+    await own(t, { timed: "5m", follows: ["allDay"] });
+    expect(kept()).toEqual({ timed: "5m" });
+    // «Sin avisos» from the older one is none of its own, whatever the rest have after.
+    await own(t, { follows: ["timed", "allDay"] });
+    await own(t, null);
+    expect(kept()).toEqual({ timed: "none" });
+  });
+
+  it("what is no reminder changes none, neither a calendar's own nor those for all", async () => {
+    const t = await session();
+    await call(t, "PUT", "/api/account/prefs", { prefs: { timedReminders: "30m" } });
+    const before = kept();
+    for (const wrong of [[], "10m", 5, true]) expect((await own(t, wrong)).status).toBe(400);
+    expect(kept()).toEqual(before);
+    for (const wrong of [5, true, "", "mañana", "0d@09:00", null])
+      await call(t, "PUT", "/api/account/prefs", { prefs: { timedReminders: wrong } });
+    expect((await account(t)).prefs.timedReminders).toBe("30m");
+  });
+
+  it("an external calendar given to an app from before while nobody chose any for all, follows them later", async () => {
+    const t = await session();
+    await call(t, "PUT", "/api/account/externals", {
+      externals: [{ ...ext, reminders: { timed: "10m" } }],
+    });
+    const [given] = (await account(t)).externals;
+    await call(t, "PUT", "/api/account/externals", {
+      externals: [{ ...given, reminders: { timed: "5m", allDay: "none" } }],
+    });
+    await call(t, "PUT", "/api/account/prefs", { prefs: { allDayReminders: "0d@09:00" } });
+    expect((await account(t)).externals[0]?.reminders).toEqual({
+      timed: "5m",
+      allDay: "0d@09:00",
+    });
+  });
+
+  it("the open apps are told to take their calendars again, with nothing changed in their records", async () => {
+    const t = await session();
+    const before = (await (await call(t, "GET", "/api/snapshot")).json()) as { version: number };
+    await call(t, "PUT", "/api/account/prefs", { prefs: { timedReminders: "15m" } });
+    const c = await (await call(t, "GET", `/api/changes?since=${before.version}`)).json();
+    expect(c).toMatchObject({ full: true, upserts: [], removes: [] });
+    // One that says nothing new of them tells nobody.
+    await call(t, "PUT", "/api/account/prefs", { prefs: { h24: true } });
+    const { version } = c as { version: number };
+    expect(await (await call(t, "GET", `/api/changes?since=${version}`)).json()).not.toHaveProperty(
+      "full",
+    );
   });
 });
 

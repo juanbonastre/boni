@@ -13,9 +13,13 @@ import {
   isoToDay,
   isProposalId,
   makeModel,
+  ownReminders,
   PALETTE,
   type PropValue,
   parseCollectionDef,
+  parseReminderDefaults,
+  REMINDER_KINDS,
+  type ReminderTexts,
   type Row,
   type RowChange,
   RULES_READ,
@@ -1264,22 +1268,48 @@ export function setCalendarColor(store: UserStore, calendarId: string, color: st
   return true;
 }
 
+/** The kept definition a calendar comes from: its own, or the one split into it, at whatever depth. */
+const definitionOf = (
+  store: UserStore,
+  kept: readonly Stored[],
+  id: string,
+): Stored | undefined => {
+  const path = calendarDefs(store).find((x) => x.def.id === id)?.path;
+  return kept.find((x) => x.raw.id === (path?.[0]?.id ?? id));
+};
+
 /**
- * A calendar's reminders (its own, by kind of event) and the column of each event's own, in its definition (a split
- * one's, for every calendar it makes). "conflict": no such calendar, or a definition that would not read back.
+ * A change of a calendar's reminders. `given`: those for all that an app from before task 380 was given, and sends back
+ * as they were with the list it changes: they stay followed.
+ */
+interface ReminderEdit {
+  reminders?: ReminderTexts;
+  given?: ReminderTexts;
+  eventColumn?: boolean;
+}
+
+/**
+ * A calendar's own reminders, by kind of event (one left out follows those for all calendars, task 380), and the column
+ * of each event's own, in its definition (a split one's, for every calendar it makes). "conflict": no such calendar, or
+ * a definition that would not read back.
  */
 export function setCalendarReminders(
   store: UserStore,
   collectionId: string,
-  edit: { reminders?: { timed: string; allDay: string } | null; eventColumn?: boolean },
+  edit: ReminderEdit,
 ): "ok" | "conflict" {
-  const read = calendarDefs(store).find((x) => x.def.id === collectionId);
   const kept = storedCalendarDefs(store);
-  const p = kept.find((x) => x.raw.id === (read?.group?.id ?? read?.def.id));
+  const p = definitionOf(store, kept, collectionId);
   if (!p) return "conflict";
   const raw: Record<string, unknown> = { ...p.raw };
-  if (edit.reminders === null) delete raw.reminders;
-  else if (edit.reminders) raw.reminders = edit.reminders;
+  if (edit.reminders) {
+    const own = { ...edit.reminders };
+    const had = ownReminders(parseReminderDefaults(raw.reminders));
+    for (const k of REMINDER_KINDS)
+      if (edit.given && had[k] === undefined && own[k] === edit.given[k]) delete own[k];
+    if (Object.keys(own).length) raw.reminders = own;
+    else delete raw.reminders;
+  }
   const mapping = { ...((raw.mapping as Record<string, unknown>) ?? {}) };
   if (edit.eventColumn && !mapping.reminders) {
     const columns = Array.isArray(raw.columns) ? [...raw.columns] : [];
@@ -1365,10 +1395,7 @@ export interface CalendarSource {
     over?: readonly string[],
     reads?: number,
   ): Promise<ApplyResult>;
-  setReminders(
-    collectionId: string,
-    edit: { reminders?: { timed: string; allDay: string } | null; eventColumn?: boolean },
-  ): Promise<"ok" | "conflict">;
+  setReminders(collectionId: string, edit: ReminderEdit): Promise<"ok" | "conflict">;
   topUpSeries(): Promise<number>;
   /** The collections that could be calendars, and adding or taking away one (docs/clases.md §6, step 4). */
   candidates(): Promise<{
@@ -1394,6 +1421,11 @@ export interface CalendarSource {
   promote(calendarId: string, e: Promoted, from: Label, device: string): Promise<string | null>;
   /** Reads the store now, after a route ran a calendar's action on it: its devices hear at once. The version it is at. */
   changed(): number;
+  /**
+   * What the devices are given of its calendars changed outside the store (the reminders for all of them): they take
+   * a new snapshot, and no record counts as changed.
+   */
+  retell(): void;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -1597,6 +1629,16 @@ export class StoreCalendar implements CalendarSource {
   changed(): number {
     this.poll();
     return this.version;
+  }
+
+  retell(): void {
+    this.poll();
+    const from = this.version;
+    this.version = this.nextVersion(false, this.seenStore);
+    const c = { version: this.version, full: true, upserts: [], removes: [] };
+    this.log.push({ from, ...c });
+    if (this.log.length > KEEP) this.log.shift();
+    for (const l of this.listeners) l(c);
   }
 
   /** Reads what changed in the store since the last look; a new version when anything did. */
@@ -2674,10 +2716,7 @@ export class StoreCalendar implements CalendarSource {
     return touched;
   }
 
-  async setReminders(
-    collectionId: string,
-    edit: { reminders?: { timed: string; allDay: string } | null; eventColumn?: boolean },
-  ): Promise<"ok" | "conflict"> {
+  async setReminders(collectionId: string, edit: ReminderEdit): Promise<"ok" | "conflict"> {
     if (!this.writable) throw new Error("This server does not write (BONI_WRITE)");
     const r = setCalendarReminders(this.store, collectionId, edit);
     if (r !== "ok") return r;
@@ -2692,9 +2731,8 @@ export class StoreCalendar implements CalendarSource {
    */
   async ensureLinkColumn(collectionId: string): Promise<string | null> {
     if (!this.writable) throw new Error("This server does not write (BONI_WRITE)");
-    const read = calendarDefs(this.store).find((x) => x.def.id === collectionId);
     const kept = storedCalendarDefs(this.store);
-    const p = kept.find((x) => x.raw.id === (read?.group?.id ?? read?.def.id));
+    const p = definitionOf(this.store, kept, collectionId);
     if (!p) return null;
     const raw: Record<string, unknown> = { ...p.raw };
     const mapping = { ...((raw.mapping as Record<string, unknown>) ?? {}) };

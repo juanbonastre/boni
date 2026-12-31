@@ -315,6 +315,9 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
           types,
           // What the models may see of each type (the owner's choice; missing = visible).
           aiAccess: store.aiAccess(),
+          // The one of those with none of their own, and which have it (missing in an export from before it: visible).
+          aiAll: store.aiDefault(),
+          aiOwn: store.aiOwn(),
           // And of the records of it that a filter matches.
           aiRules: store
             .aiRules()

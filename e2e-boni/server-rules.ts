@@ -641,7 +641,11 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
     (b.conversation === undefined || str(b.conversation, 80)) &&
     (b.screen === undefined || screenRefs(b.screen) !== null),
   "POST answer": (b) => str(b.run, 80) && str(b.ask, 80) && isAnswer(b),
-  "POST confirm": (b) => str(b.run, 80) && str(b.confirmation, 80),
+  // `query`: a search's phrase as he left it on its card (D-121).
+  "POST confirm": (b) =>
+    str(b.run, 80) &&
+    str(b.confirmation, 80) &&
+    (b.query === undefined || (str(b.query, 500) && String(b.query).trim() !== "")),
   "POST decline": (b) => str(b.run, 80) && str(b.confirmation, 80),
   "POST conversations": (b) =>
     (b.title === undefined || str(b.title, 120)) && (b.flow === undefined || str(b.flow, 80)),
@@ -663,6 +667,8 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
   "PUT models/account/:kind": (b) => b.value === null || typeof b.value === "string",
   "POST models/list": (b) => isModel("reader", b),
   "PUT learning": (b) => typeof b.on === "boolean",
+  "PUT webs": (b) => typeof b.on === "boolean",
+  "PUT search": (b) => typeof b.on === "boolean",
 };
 
 /** «Modelos» (apps/server/src/models.ts): a key's shape, a tag's name, and the models and tags there are. */
@@ -937,7 +943,8 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
   const ui = at(/^types\/([^/]+)\/row-ui$/);
   if (ui && method === "PUT") return changedRowUi(ui[1] as string, b, held);
   const level = at(/^types\/([^/]+)\/protection$/);
-  if (level && method === "PUT") return LEVELS.includes(b.level) ? null : bad("bad-level");
+  if (level && method === "PUT")
+    return b.level === null || LEVELS.includes(b.level) ? null : bad("bad-level");
   const part = at(/^types\/([^/]+)\/rules$/);
   if (part && method === "POST") return newRule(typeOf(part[1]), b);
   const tree = at(/^types\/([^/]+)\/tree$/);
@@ -1047,7 +1054,10 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
     : null;
   if (models) return models;
   if (method === "PUT" && /^visibility\/[^/]+$/.test(rest))
-    return LEVELS.includes(b.level) ? null : bad("bad-level");
+    return b.level === null || LEVELS.includes(b.level) ? null : bad("bad-level");
+  // The level for all is never «Privada», which is unlocked one by one (D-134).
+  if (method === "PUT" && rest === "visibility")
+    return b.level !== "private" && LEVELS.includes(b.level) ? null : bad("bad-level");
   if (method === "PUT" && /^access\/[^/]+$/.test(rest)) return newLevel(b);
   const answered = /^requests\/([^/]+)\/answer$/.exec(rest);
   if (answered && method === "POST") {
