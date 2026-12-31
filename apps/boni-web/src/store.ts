@@ -201,6 +201,7 @@ import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { forgetStarts } from "./core/once.ts";
 import { placeIn } from "./core/otherLayout.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
+import { changesOf, type PageChatEdit } from "./core/pageChatEdit.ts";
 import type { PageLinks } from "./core/pageLinks.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
 import { pageSender } from "./core/pageSend.ts";
@@ -679,6 +680,10 @@ export interface State {
   conversations: ConversationSummary[] | null;
   /** The pages' chats read so far (D-61), by automation; null: it is no chat any more. */
   pageChats: Record<string, PageChat | null>;
+  /** What is being changed of them and not saved yet, by automation: it stays while its panel or its page is away. */
+  pageChatEdits: Record<string, PageChatEdit>;
+  /** The one whose block asks what it is for (task 361); null: none. */
+  pageChatAsked: string | null;
   /** The conversation open in the chat; null: a new one, made with its first message. */
   conversationId: string | null;
   /**
@@ -1371,6 +1376,8 @@ export const useStore = create<State>(() => ({
   shownTick: 0,
   conversations: null,
   pageChats: {},
+  pageChatEdits: {},
+  pageChatAsked: null,
   conversationId: null,
   chatsAway: {},
   chatQueue: [],
@@ -7373,8 +7380,8 @@ export async function newSubpageBlock(block: string) {
 }
 
 /**
- * «/Chat» (D-61): the page's chat, an automation made for this page, put where «/» was typed; its panel opens to say what
- * it says and may do. A row's note has none (its menu does not offer it, PageView.tsx).
+ * «/Chat» (D-61): the page's chat, an automation made for this page, put where «/» was typed; the first thing it asks, in
+ * its block, is what it is for (task 361). A row's note has none (its menu does not offer it, PageView.tsx).
  */
 export async function newChatBlock(block: string) {
   const page = editing();
@@ -7394,10 +7401,89 @@ export async function newChatBlock(block: string) {
       return true;
     });
     if (!put) return;
+    set({ pageChatAsked: c.flow });
     await pageSaved(page.id);
-    openBlockPanel(block);
   } catch (e) {
     toast(errorText(get().t, e));
+  }
+}
+/**
+ * Whether something typed for a page's chat is still to save: a reload would lose it. Not of one whose block is no longer
+ * on the page that is open: there is nowhere to save it.
+ */
+export const unsavedPageChat = (s: Pick<State, "pageChats" | "pageChatEdits" | "page">): boolean =>
+  Object.entries(s.pageChatEdits).some(([flow, edit]) => {
+    const chat = s.pageChats[flow];
+    if (!chat || changesOf(chat, edit) === null) return false;
+    return (
+      s.page?.id !== chat.page ||
+      s.page.spec.blocks.some((b) => b.type === "chat" && b.flow === flow)
+    );
+  });
+/** A page's chat's block asks what it is for, or no longer does. */
+export const askPageChat = (flow: string | null) => set({ pageChatAsked: flow });
+/**
+ * Something of a page's chat as it is typed in its block or its panel, over the version it says then; null: what was not
+ * saved is let go.
+ */
+export const editPageChat = (flow: string, edit: PageChatEdit | null) =>
+  set((s) => {
+    const { [flow]: now, ...rest } = s.pageChatEdits;
+    const base = now?.base ?? s.pageChats[flow]?.version;
+    return { pageChatEdits: edit ? { ...rest, [flow]: { base, ...now, ...edit } } : rest };
+  });
+/**
+ * «Guardar» of a page's chat (task 361): a new version of its automation with what changed, or with only `keys` of it (its
+ * block's question). Null once saved; else why not, and what was typed stays. Changed elsewhere since it was started, that
+ * is said with what it says now, and the next «Guardar» goes over it.
+ */
+export async function savePageChat(
+  flow: string,
+  keys?: readonly ("name" | "instructions")[],
+): Promise<string | null> {
+  const chat = get().pageChats[flow];
+  const edit = get().pageChatEdits[flow];
+  const asked =
+    edit && keys
+      ? Object.fromEntries(keys.flatMap((k) => (k in edit ? [[k, edit[k]]] : [])))
+      : edit;
+  const change = chat && changesOf(chat, asked);
+  if (!chat || !change) return null;
+  // What is typed from now on, or was left out, goes on over `version`.
+  const rebase = (version: number, without: readonly string[] = []) =>
+    set((s) => {
+      const { [flow]: now, ...rest } = s.pageChatEdits;
+      if (!now) return s;
+      const left = Object.fromEntries(
+        Object.entries(now).filter(
+          ([k, v]) =>
+            k !== "base" && !(without.includes(k) && v === edit?.[k as keyof PageChatEdit]),
+        ),
+      );
+      return {
+        pageChatEdits: Object.keys(left).length
+          ? { ...rest, [flow]: { ...left, base: version } }
+          : rest,
+      };
+    });
+  try {
+    const c = await agent.savePageChat(flow, edit?.base ?? chat.version, change);
+    set((s) => ({
+      pageChats: { ...s.pageChats, [flow]: c },
+      // Said, in the block or in the panel, the block no longer asks.
+      pageChatAsked: s.pageChatAsked === flow && c.instructions ? null : s.pageChatAsked,
+    }));
+    rebase(c.version, Object.keys(asked ?? {}));
+    return null;
+  } catch (e) {
+    const code = e instanceof ApiError ? e.code : "";
+    if (code === "chat-stale" || code === "chat-in-the-editor" || code === "not-found") {
+      const now = await loadPageChat(flow);
+      if (now && code === "chat-stale") rebase(now.version);
+    }
+    const said = ["stale", "in-the-editor", "in-draft", "blocked"] as const;
+    const no = said.find((x) => code === `chat-${x}`);
+    return no ? get().t(`pagechat.no.${no}`) : whyNot(e, "own");
   }
 }
 /** A page's chat as the server has it now, kept by its automation (null: it is no chat any more). */

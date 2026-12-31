@@ -304,6 +304,8 @@ export interface Host {
    * browser, Android's intent; none: a browser's new tab. The app itself never navigates away.
    */
   openUrl?: (url: string) => Promise<"opened" | "error">;
+  /** Hands a text to another app through the system's own list of them (Android's «Compartir»); none elsewhere. */
+  shareText?: (text: string) => Promise<"shown" | "error">;
   /**
    * Sends a file dropped on Boni's window, or chosen with «Adjuntar», to `POST /api/data/files/upload` (A-24), saying
    * how much has gone: the desktop app streams it from disk (its uploads.cjs), a browser with its own request. None on

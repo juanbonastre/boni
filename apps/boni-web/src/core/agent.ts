@@ -38,6 +38,12 @@ import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./
 import { parseRecorded, parseSeries } from "./observations.ts";
 import { startOnce } from "./once.ts";
 import {
+  CHAT_ABILITIES,
+  type ChatAbility,
+  type ChatLevel,
+  type PageChatEdit,
+} from "./pageChatEdit.ts";
+import {
   type FeedProblem,
   type PageLinks,
   type PageShown,
@@ -239,7 +245,7 @@ export interface ConversationSummary {
   /** A page's chat it is answered in (D-61): its flow; "" for an ordinary conversation. */
   flow: string;
 }
-/** A page's chat (D-61, AU-137): the automation it is, its page and what it says. */
+/** A page's chat (D-61, AU-137): the automation it is, its page, what it says and what it is for (task 361). */
 export interface PageChat {
   flow: string;
   version: number;
@@ -248,6 +254,13 @@ export interface PageChat {
   welcome: string;
   buttons: { label: string; text: string }[];
   enabled: boolean;
+  /** What it is for, in the owner's words; "" while nobody has said it. */
+  instructions: string;
+  /** Its instructions carry data: they are changed in its editor. */
+  fixed: boolean;
+  /** Each collection it may see and what it does with it; null from a server that does not change a chat in its block. */
+  sees: { collection: string; name: string; level: ChatLevel; shown: boolean }[] | null;
+  does: ChatAbility[];
 }
 /** A turn of a conversation as the server keeps it. */
 export interface TurnView extends TurnResult {
@@ -2740,6 +2753,29 @@ function parsePageChat(v: unknown): PageChat | null {
           : [],
       ),
     enabled: v.enabled !== false,
+    instructions: typeof v.instructions === "string" ? v.instructions : "",
+    fixed: v.fixed === true,
+    sees: Array.isArray(v.sees)
+      ? v.sees.flatMap((x) =>
+          isObj(x) && typeof x.collection === "string"
+            ? [
+                {
+                  collection: x.collection,
+                  name: typeof x.name === "string" ? x.name : x.collection,
+                  level:
+                    x.level === "no" ||
+                    x.level === "read" ||
+                    x.level === "ask" ||
+                    x.level === "closed"
+                      ? x.level
+                      : "own",
+                  shown: x.shown === true,
+                },
+              ]
+            : [],
+        )
+      : null,
+    does: CHAT_ABILITIES.filter((x) => Array.isArray(v.does) && v.does.includes(x)),
   };
 }
 
@@ -2774,6 +2810,22 @@ export interface LeftTask {
   moves: boolean;
   /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
   doneField: string | null;
+}
+/** What «Cuándo estás libre» goes by, kept in the account: hours of the day, days of the week (Sunday 0), minutes. */
+export interface FreePrefs {
+  start: string;
+  end: string;
+  days: number[];
+  min: number;
+  /** The calendars that say nothing of his time, by their id. */
+  without: string[];
+}
+export interface FreeTimeView {
+  /** What he sends, and what only he is told. */
+  text: string;
+  aside: string[];
+  prefs: FreePrefs;
+  calendars: { id: string; name: string }[];
 }
 /** «Avisarme de lo que quedó sin hacer»: its switch, its hour ("HH:MM", in `zone`) and when the next one is. */
 export interface LeftNotice {
@@ -4313,6 +4365,13 @@ export class AgentApi {
     const b = await this.call("GET", `chats/${encodeURIComponent(flow)}`);
     return isObj(b) ? parsePageChat(b.chat) : null;
   }
+  /** What changed of it, over the version its block was showing: the chat as it is then. */
+  async savePageChat(flow: string, version: number, change: PageChatEdit): Promise<PageChat> {
+    const b = await this.call("PUT", `chats/${encodeURIComponent(flow)}`, { version, ...change });
+    const c = isObj(b) ? parsePageChat(b.chat) : null;
+    if (!c) throw new ApiError(0, "bad-answer", "bad answer");
+    return c;
+  }
   /** To the trash. How many questions of an automation that waits in it went to the Bandeja (AU-222). */
   deleteConversation = async (id: string): Promise<number> => {
     const b = await this.call("DELETE", `conversations/${encodeURIComponent(id)}`);
@@ -5182,6 +5241,32 @@ export class AgentApi {
       throw new ApiError(502, "bad-answer", "bad-answer");
     return { on: b.on === true, at: b.at, next: b.next, zone: str(b.zone, 80) ?? "" };
   };
+  /** «Cuándo estás libre» (the server's free.ts) for some days of this device's zone, and what it goes by. */
+  free = async (q: { from: string; to: string; tz: string }): Promise<FreeTimeView> => {
+    const b = await this.call("GET", `?${new URLSearchParams(q)}`, undefined, "api/data/free");
+    const p = isObj(b) ? b.prefs : null;
+    if (!isObj(b) || typeof b.text !== "string" || !isObj(p) || typeof p.start !== "string")
+      throw new ApiError(502, "bad-answer", "bad-answer");
+    const texts = (v: unknown) =>
+      Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    return {
+      text: b.text,
+      aside: texts(b.aside),
+      prefs: {
+        start: p.start,
+        end: str(p.end, 5) ?? "",
+        days: Array.isArray(p.days) ? p.days.filter((d) => typeof d === "number") : [],
+        min: typeof p.min === "number" ? p.min : 0,
+        without: texts(p.without),
+      },
+      calendars: (Array.isArray(b.calendars) ? b.calendars : []).flatMap((c) =>
+        isObj(c) && typeof c.id === "string" ? [{ id: c.id, name: str(c.name, 200) ?? "" }] : [],
+      ),
+    };
+  };
+  /** A change of what it goes by, each thing alone. */
+  setFree = async (change: Partial<FreePrefs>) =>
+    void (await this.call("PUT", "", change, "api/data/free", true));
   // The user's collections as databases (plan PR 19).
   dataTypes = async (): Promise<DataType[]> => {
     const b = await this.call("GET", "", undefined, "api/data/types");

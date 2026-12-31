@@ -256,6 +256,8 @@ export interface AgentCall {
   reads: boolean;
   /** «Herramientas de código» (AU-58): their names and inputs, never their code. */
   codeTools?: { name: string; inputs: { name: string; type: string }[] }[];
+  /** «Esta página» (AU-137): what the page shows, block by block (`PagePort.shows`). Only with that option. */
+  page?: AgentValue[];
   maxRounds: number;
   today: string;
   zone: string;

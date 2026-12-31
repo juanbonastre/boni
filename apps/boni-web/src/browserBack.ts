@@ -1,7 +1,7 @@
 import { openLayers, stepsBack, watchLayers } from "./core/back.ts";
 import { returnable } from "./core/places.ts";
 import { host, phoneLayout } from "./host.ts";
-import { androidBack, dialogsOpen, useStore, walk } from "./store.ts";
+import { androidBack, dialogsOpen, unsavedPageChat, useStore, walk } from "./store.ts";
 
 /**
  * The browser's Back (docs/design-guide.md, «El móvil» and «Atrás»). On the phone's layout the history holds one entry
@@ -50,7 +50,7 @@ export function installBrowserBack() {
   /** As the letter is typed, not once it is drawn: a reload right behind it would lose it unasked. */
   const guard = () => {
     const s = useStore.getState();
-    const typed = s.panel != null && s.panelEdited;
+    const typed = (s.panel != null && s.panelEdited) || unsavedPageChat(s);
     if (typed !== guarded) {
       guarded = typed;
       if (typed) window.addEventListener("beforeunload", ask);
