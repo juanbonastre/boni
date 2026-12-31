@@ -1,7 +1,7 @@
 /**
  * The collections as the app gets them («GET /api/data/types», and a device's copy: copy.ts): what `listTypes` says of
  * each, what it can do (its roles, its mother's too: docs/clases.md §6), which box marks one of its records done (the
- * phone ticks it), and whether a calendar shows it or the mail fills it.
+ * phone ticks it), whether a calendar shows it or the mail fills it, and the form its new records are noted down with.
  */
 import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
@@ -9,6 +9,8 @@ import { calendarDefs, onlyTasks, taskDoneField, zoneField } from "./calendarSto
 import { type DataType, listTypes } from "./data.ts";
 import { bankState } from "./money/bankState.ts";
 import type { SystemCollections } from "./systemCollections.ts";
+import { SCREEN_ID } from "./v1/capture.ts";
+import { MOVEMENTS } from "./v1/storeMoney.ts";
 
 export function typesShown(store: UserStore, mailType: string | null, sys?: SystemCollections) {
   // The collections Boni Calendar shows (its definitions are read once and kept: calendarDefs).
@@ -32,6 +34,8 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       ...(shown.has(t.id) ? { calendar: true } : {}),
       // Where one of its events says its own time zone (D-141): its hours are that place's.
       ...(zone ? { zoneField: zone } : {}),
+      // Its amounts have a sign, which its form gives (D-144): only of the one collection that form writes in.
+      ...(roles.amount && t.id === MOVEMENTS ? { form: SCREEN_ID } : {}),
       // The mail's collection: what arrived, read only, opened as a mail (decided 2026-11-02; D-22).
       ...(t.id === mailType ? { readOnly: true, view: "mail" as const } : {}),
       // What the bank gave, as it came (docs/bancos.md §5).
