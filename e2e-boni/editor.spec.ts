@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
 import { elsewhere, emit, inFull, openApp, recorded } from "./fixtures.ts";
+import { keysShown, watchKeys } from "./typing.ts";
 
 /**
  * The page editor as a document (decided 2026-10-30, phase 1 of «Boni: el editor de páginas»; task 2g, its engine):
@@ -564,38 +565,47 @@ test("a mention [[Título]] opens what it names (task 110, D-71): Ctrl+click as 
   await expect(page.locator(".row-doc .doc-title")).toHaveValue("Ficciones");
 });
 
-/**
- * Twenty letters typed at the end of this line, each shown before the next one is pressed. What is timed is what the owner
- * would feel: from each key to the frame that shows it, as the browser measures it (Event Timing): the usual one (the
- * median) and the worst. Under 16 ms the browser does not report it: those count as 16.
- */
+/** Twenty letters typed at the end of this line, each shown before the next one is pressed, and how long each took. */
 async function typeTimed(page: Page, at: ReturnType<Page["locator"]>) {
   await at.scrollIntoViewIfNeeded();
   await at.click();
   await page.keyboard.press("End");
-  await page.evaluate(() => {
-    const w = window as unknown as { __keys: number[] };
-    w.__keys = [];
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) if (e.name === "keydown") w.__keys.push(e.duration);
-    }).observe({ type: "event", durationThreshold: 16 } as PerformanceObserverInit);
-  });
-  const word = "ahora escribo aquí x";
+  await watchKeys(page);
+  // Plain letters: one that is not on the keyboard's layout goes in with no key, and is not timed.
+  const word = "ahora escribo algo x";
   let shown = "";
   for (const ch of word) {
     shown += ch;
     await page.keyboard.type(ch);
     await expect(at).toHaveText(new RegExp(`${shown}$`));
   }
-  // The last entries arrive with the frame after them.
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))));
-  const keys = await page.evaluate(() => (window as unknown as { __keys: number[] }).__keys);
-  const all = [
-    ...keys,
-    ...Array.from({ length: Math.max(0, word.length - keys.length) }, () => 16),
-  ].sort((a, b) => a - b);
-  return { usual: all[Math.floor(all.length / 2)] ?? 0, worst: all[all.length - 1] ?? 0 };
+  return keysShown(page, word.length);
 }
+
+test("T-11 · a key pressed before the letters is not timed as one of them, however late it is drawn", async ({
+  page,
+}) => {
+  await page.setContent('<input aria-label="Texto">');
+  const field = page.getByLabel("Texto");
+  // What the key before the letters still has to draw holds the page for 400 ms.
+  await field.evaluate((el) =>
+    el.addEventListener("keydown", (e) => {
+      if ((e as KeyboardEvent).key !== "End") return;
+      requestAnimationFrame(() => {
+        const until = Date.now() + 400;
+        while (Date.now() < until);
+      });
+    }),
+  );
+  await field.focus();
+  await page.keyboard.press("End");
+  await watchKeys(page);
+  await page.keyboard.type("abc", { delay: 50 });
+  await expect(field).toHaveValue("abc");
+  const { each, worst } = await keysShown(page, 3);
+  expect(each.length).toBeLessThanOrEqual(3);
+  expect(worst).toBeLessThan(400);
+});
 
 /**
  * His volume (A-15): a page as long as a page may be (a thousand blocks, PAGE_LIMITS) and a note of three thousand
@@ -625,9 +635,9 @@ test("a page of a thousand blocks opens and is typed in without lag (A-15)", asy
     .click();
   await expect(lines(page)).toHaveCount(1000, { timeout: 15000 });
   const opened = clock() - started;
-  const { usual, worst } = await typeTimed(page, lines(page).nth(501));
+  const { usual, worst, each } = await typeTimed(page, lines(page).nth(501));
   console.info(
-    `1000 blocks: opened in ${opened} ms; a letter shown ${usual} ms after its key (at worst ${worst})`,
+    `1000 blocks: opened in ${opened} ms; a letter shown ${usual} ms after its key (at worst ${worst}; each: ${each.join(" ")})`,
   );
   under(opened, 4000, "clock", "opening 1000 blocks");
   under(usual, 100, "clock", "the usual letter");
@@ -652,9 +662,9 @@ test("a note of three thousand paragraphs opens and is typed in without lag (A-1
   // What thousands of mentions name is renamed: they show its name of now (task 341).
   await elsewhere(page, "PUT", "api/data/rows/r2", { values: { f_titulo: "Cuentos" } });
   await expect(text.nth(2999).locator(".md-mention")).toHaveText("Cuentos", { timeout: 15000 });
-  const { usual, worst } = await typeTimed(page, text.nth(1501));
+  const { usual, worst, each } = await typeTimed(page, text.nth(1501));
   console.info(
-    `3000 paragraphs: opened in ${opened} ms; a letter shown ${usual} ms after its key (at worst ${worst})`,
+    `3000 paragraphs: opened in ${opened} ms; a letter shown ${usual} ms after its key (at worst ${worst}; each: ${each.join(" ")})`,
   );
   under(opened, 6000, "clock", "opening 3000 paragraphs");
   under(usual, 100, "clock", "the usual letter");

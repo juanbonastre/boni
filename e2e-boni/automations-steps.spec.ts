@@ -64,6 +64,7 @@ import {
   view,
 } from "./automations-kit.ts";
 import { openApp } from "./fixtures.ts";
+import { keysShown, watchKeys } from "./typing.ts";
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1380,15 +1381,11 @@ test.describe("the step's view", () => {
     const count = param(page, "count").getByRole("spinbutton");
     await count.click();
     await press(page, "Control+a");
-    await keysIn(page);
+    await watchKeys(page);
     await page.evaluate(() => {
-      const w = window as unknown as { __keys: number[]; __frames: number[]; __run: boolean };
-      w.__keys = [];
+      const w = window as unknown as { __frames: number[]; __run: boolean };
       w.__frames = [];
       w.__run = true;
-      new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) if (e.name === "keydown") w.__keys.push(e.duration);
-      }).observe({ type: "event", durationThreshold: 16 } as PerformanceObserverInit);
       const tick = (t: number) => {
         w.__frames.push(t);
         if (w.__run) requestAnimationFrame(tick);
@@ -1399,7 +1396,7 @@ test.describe("the step's view", () => {
     await expect(card(page, "s_01jpaso0001").locator(".auto-card-summary")).toHaveText(
       "Cuántas 1234567",
     );
-    const worstKey = await worstOf(page, 7);
+    const { worst: worstKey } = await keysShown(page, 7);
     const frames = await page.evaluate(() => {
       const w = window as unknown as { __frames: number[]; __run: boolean };
       w.__run = false;
@@ -1472,18 +1469,11 @@ test.describe("the step's view", () => {
     const count = param(page, "count").getByRole("spinbutton");
     await count.click();
     await press(page, "Control+a");
-    await keysIn(page);
-    await page.evaluate(() => {
-      const w = window as unknown as { __keys: number[] };
-      w.__keys = [];
-      new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) if (e.name === "keydown") w.__keys.push(e.duration);
-      }).observe({ type: "event", durationThreshold: 16 } as PerformanceObserverInit);
-    });
+    await watchKeys(page);
     await count.pressSequentially("1234567", { delay: 120 });
     await expect(summary("s_01jpaso0002")).toHaveText("Cuántas 1234567");
     await expect(summary("s_01jpaso0199")).toHaveText("Páginas");
-    const worstKey = await worstOf(page, 7);
+    const { worst: worstKey } = await keysShown(page, 7);
     info.annotations.push({
       type: "A-15",
       description: `200 cards citing a field: the canvas opened in ${opening.toFixed(0)} ms; 7 keys typed, the worst drawn in ${worstKey.toFixed(1)} ms`,
@@ -1497,22 +1487,6 @@ test.describe("the step's view", () => {
     under(worstKey, 120, "clock", "the worst key typed with 200 cards that cite a field");
   });
 });
-
-/** A frame and a little more: what Event Timing reports of the keys before it has arrived by then. */
-const keysIn = (page: Page) =>
-  page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))));
-
-/**
- * The worst of the keys typed since the page's observer of «keydown» started: from each key to the frame that shows
- * it, as the browser measures it (Event Timing), as `editor.spec.ts` does. Under 16 ms the browser does not report a
- * key: those count as 16.
- */
-async function worstOf(page: Page, typed: number): Promise<number> {
-  await keysIn(page);
-  const keys = await page.evaluate(() => (window as unknown as { __keys: number[] }).__keys);
-  expect(keys.length).toBeLessThanOrEqual(typed);
-  return Math.max(16, ...keys);
-}
 
 test.describe("against a sea of options", () => {
   test("AU-75 · every step type of the catalogue, with each of its actions, paints seven rows at most in «Parámetros» before «Añadir opción»: the rows are counted on the screen, type by type and action by action; a list is one row, and what is inside one of its entries is seen only once it is opened", async ({
