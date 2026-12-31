@@ -21,7 +21,10 @@ import {
   join,
   type Label,
   label,
+  MAX_NAME,
   modelMaySee,
+  plainName,
+  sameName,
   type TypeDef,
   theCalled,
 } from "@boni/entities";
@@ -38,7 +41,7 @@ import {
   type UserStore,
 } from "@boni/store";
 import type { DayClock } from "@boni/views";
-import { closedSinceRead, historyNow } from "./closedSince.ts";
+import { closedRow, closedSinceRead, closedWhole, historyNow, repliesTold } from "./closedSince.ts";
 import {
   type ConfirmRow,
   type ConfirmView,
@@ -117,6 +120,7 @@ import { countOf, type Instead, stoodIn } from "./standby.ts";
 import {
   asNamed,
   type Caps,
+  columnsSaid,
   EndRun,
   entityVal,
   type FlowStarter,
@@ -133,6 +137,7 @@ import {
   readStore,
   readWhole,
   type StepWords,
+  someOpaque,
   stepWords,
   type ToolDef,
   ToolError,
@@ -268,6 +273,18 @@ one "op":
   fields, caption; chart: labels (a list of names), values (a list of numbers from tools, one per label), kind ("bar"
   or "line"), unit, caption; run: run (a run's id, as entities.origin or inbox.pending give it), caption: draws where
   it came from and where it went, after the text that says it (when the user asks where something comes from).
+Where it goes: when he tells you something to keep (an idea, a plan, a thing to do or to buy, a detail of something) and
+does not say where, you choose, by "schema": each collection's name, its description and its fields. First what is
+there. If it is about a record he may have already (a task, a project, a note he names or describes), look for it with
+entities.search, and with "when" on what it found, entities.append adds it to that one's text, else it is saved as a
+new record. If one collection fits, one entities.create there, its fields filled only with what he said ("body" is a
+record's own text, for what does not fit in its title). If two fit equally, ask him (op ask, "choice", their names as
+options, before anything is written) and write under "when" with eq of the answer: never pick one of them, never write in both,
+never make another. Only when none fits, or when he asks for a new one, schema.create_type, with a few columns he would fill for
+things like this one, and then entities.create in it with "type": {"ref": "$id"} of that step, its values by the
+columns' names; the user says yes to it on a card. The text reply always says where it went, by the collection's name
+(or the record's title when it was added to one). memory.save is not a place for these: only for how he is and what he
+prefers.
 On the user's screen (the "screen.*" tools; once each, never in "each"): screen.open when he asks to open, show or go
 to something (ONE of a collection, a record, a place, a run or an automation; map: true on the map of
 «Automatizaciones»: a run that stopped, with its step lit, or "where is this"); screen.filter when he asks to see some of a collection's records
@@ -455,9 +472,19 @@ export type AskAnswer =
   | { file: string }
   | { save: boolean };
 export interface Notice {
-  code: "memory-refused" | "schema-changed" | "proposals" | "budget" | "denied" | "undone";
+  code:
+    | "memory-refused"
+    | "schema-changed"
+    | "proposals"
+    | "budget"
+    | "denied"
+    | "undone"
+    | "saved-in"
+    | "added-to";
   rule?: string;
   n?: number;
+  /** Where what he said was put, by the names he gave (`saysWhere`): collections, or records text was added to. */
+  in?: string[];
 }
 /** A model that answered in place of the chosen one, whose provider refused the account (standby.ts). */
 export interface OtherModel extends Instead {
@@ -717,6 +744,67 @@ const afterAutomation = (plan: Plan): string[] =>
       : [],
   );
 
+/** A name as one and several of a thing share it («Idea», «Ideas»; «Lección», «Lecciones»). */
+const oneOrMany = (name: string) =>
+  plainName(name)
+    .split(" ")
+    .map((w) => w.replace(/(?<=[^aeiou])es$|s$/, ""))
+    .join(" ");
+
+/**
+ * What a planner is told before anything runs of a new collection it plans (D-128): one there already, by the same name or, when
+ * the name is its own and not the user's words, by its singular or its plural; a name too long; columns that do not
+ * read; and columns added after it, which its card would not show. It plans again with it, once, instead of asking the
+ * user for what could not be made or for less than it makes.
+ */
+const newCollectionErrors = (plan: Plan, types: readonly TypeDef[]): string[] => {
+  const made = new Map<string, string | null>();
+  return plan.steps.flatMap((s, i) => {
+    if (s.op !== "call") return [];
+    if (s.tool === "schema.add_field") {
+      const type = s.args.type;
+      const to = type && "lit" in type ? String(type.lit) : null;
+      const ref = type && "ref" in type ? type.ref.replace(/^\$/, "").split(/[.[]/)[0] : null;
+      const its = [...made].some(
+        ([id, name]) => id === ref || (to !== null && name !== null && sameName(name, to)),
+      );
+      return its ? [`steps[${i}]: goes-in-columns: a new collection's card shows them all`] : [];
+    }
+    if (s.tool !== "schema.create_type") return [];
+    const errors: string[] = [];
+    const { name, columns } = s.args;
+    const said =
+      name && "quote" in name ? name.quote : name && "lit" in name ? String(name.lit) : null;
+    made.set(s.id, said);
+    if (said !== null && said.trim().length > MAX_NAME) errors.push(`steps[${i}].name: too-long`);
+    const there =
+      said === null
+        ? undefined
+        : types.find(
+            (t) =>
+              sameName(t.name, said) ||
+              (name && "lit" in name && oneOrMany(t.name) === oneOrMany(said)),
+          );
+    if (there) errors.push(`steps[${i}]: collection-exists "${typeName(there)}": use that one`);
+    if (columns && !("lit" in columns)) errors.push(`steps[${i}].columns: one lit text`);
+    else if (columns)
+      try {
+        columnsSaid(columns.lit as Json);
+      } catch (e) {
+        errors.push(`steps[${i}].columns: ${e instanceof ToolError ? e.code : "bad-columns"}`);
+      }
+    return errors;
+  });
+};
+
+/** Whether a text says a name as it is written, whole: «mis ideas» does not say the collection «Ideas». */
+const namedIn = (text: string, name: string): boolean => {
+  const letter = /[\p{L}\p{N}]/u;
+  for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1))
+    if (!letter.test(text[i - 1] ?? "") && !letter.test(text[i + name.length] ?? "")) return true;
+  return false;
+};
+
 /** The turn's plan ends here, and an automation it ran goes on waiting (AU-142): for his answer to `ask`, or by itself. */
 class LeftWaiting extends Error {
   ask: Pending | null;
@@ -779,7 +867,7 @@ interface RunState {
   };
   replies: Reply[];
   /** For the conversation history: replies as labelled values. */
-  replyVals: { component: string; data: Record<string, Val> }[];
+  replyVals: { component: string; data: Record<string, Val>; closed?: true }[];
   /**
    * While a turn runs on the new engine (`runOnNew`): its journal's lines, held so that each proposal, made once the
    * run ends, takes its place among them (a number: the index of what the policy proposed). Absent otherwise.
@@ -793,6 +881,11 @@ interface RunState {
   onNew?: EngineWait;
   /** The list being walked step by step on the new engine: it works a step's items one after another (`stepByStep`). */
   walk?: Walk | undefined;
+  /**
+   * From here on the turn goes by something the owner keeps from the models (`goesBy`, D-133): that it says or does
+   * anything more is something of it, so the next turn is not told what it says and P31 decides what it does.
+   */
+  closed?: boolean;
   /** The card his «Sí» was for, until the call it asked about runs or asks again (`cardAgain`). */
   saidYes?: { hash: string; expired: boolean; seen: string; view: ConfirmView | null };
   /** It waits in the journal too (`keep`): whoever takes it from there is the only one that goes on (`take`). */
@@ -886,6 +979,11 @@ interface Walk {
   items: Val[];
   zip: Val[] | null;
   control: Label;
+  /**
+   * Found among some rows closed to the models, and walked with the open ones first: where in the list each of `items`
+   * was.
+   */
+  at?: number[];
 }
 
 /** What the policy answered a write of a turn on the new engine that is proposed or confirmed, by its plan step. */
@@ -953,6 +1051,8 @@ const neutral = label("user", "public", []);
  * message private data.
  */
 const decidedBy = (l: Label): Label => label(l.integrity, "public", l.sources);
+const mapVals = (o: Record<string, Val>, f: (v: Val) => Val): Record<string, Val> =>
+  Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -1237,6 +1337,9 @@ export function checkPlan(
     bound,
   );
 }
+
+/** At most this many places are named where a turn put what he said (`saysWhere`); past them, how many more. */
+const WHERE_MAX = 3;
 
 /**
  * What still waited on a flow of before, closed as «Caducada» at the store's opening (docs/automatizaciones.md AU-226):
@@ -1568,6 +1671,7 @@ export class Agent {
           id,
           rowCollectionIn(this.o.store),
           turnFieldIn(this.o.store),
+          someOpaque(this.o.store),
         )
       : stepsRoute(st.plan, this.limits, id, "translation");
     if (route.by === "translation") {
@@ -2215,7 +2319,7 @@ export class Agent {
         this.stepStarts(st, step);
         const walk = this.walkOf(st, step, step.each as NonNullable<Step["each"]>);
         st.walk = walk;
-        if (!walk.items.length) this.stepGave(st, step, list([], walk.control, true));
+        if (!walk.items.length) this.stepGave(st, step, this.walked(st, walk));
         return { rows: walk.items.map((_, i) => ({ json: { [TURN_ITEM]: i } })), label: code };
       }
       if (!step.each) {
@@ -2238,7 +2342,7 @@ export class Agent {
       if (st.partial.length === walk.items.length) {
         st.env.delete("item");
         st.env.delete("zip");
-        this.stepGave(st, step, list(st.partial, walk.control, true));
+        this.stepGave(st, step, this.walked(st, walk));
         delete st.walk;
       }
       return { value: true, label: code };
@@ -2602,7 +2706,9 @@ export class Agent {
     );
     // This turn is already kept (running): the history is the turns before it, and none sent from another device since.
     const own = kept.findIndex((h) => h.run === st.id);
-    return (own < 0 ? kept : kept.slice(0, own)).slice(-10);
+    return (own < 0 ? kept : kept.slice(0, own))
+      .slice(-10)
+      .map((t) => ({ ...t, replies: repliesTold(t.replies) }));
   }
 
   /** The tools the planner is given: every one but those with nothing to act on now (`idle`). */
@@ -2624,7 +2730,14 @@ export class Agent {
       bound,
     );
     if (!v.ok) return v;
-    const errors = afterAutomation(v.plan);
+    const known = Object.values(readStore(this.o.store).schema().types);
+    const errors = [
+      ...afterAutomation(v.plan),
+      ...newCollectionErrors(
+        v.plan,
+        known.filter((t) => !t.system && !t.archived),
+      ),
+    ];
     return errors.length ? { ok: false as const, errors } : v;
   }
 
@@ -2835,6 +2948,14 @@ export class Agent {
     return label(integrity, "public", [{ kind: "turn", id: st.turn.id }]);
   }
 
+  /**
+   * The turn went by a value: a condition, a list walked, a part of it or something worked out from it, all of which
+   * may take the turn another way, or stop it, for what the value is. One he keeps from the models closes the rest.
+   */
+  private goesBy(st: RunState, l: Label): void {
+    if (l.noModel && st.origin.kind === "turn") st.closed = true;
+  }
+
   /** In a condition (`lenient`), a path that does not exist is null instead of an error. */
   private evalAtom(st: RunState, a: Expr, lenient = false): Val {
     if ("lit" in a) return leaf(a.lit, st.litLabel ?? modelLabel(st.id));
@@ -2842,9 +2963,10 @@ export class Agent {
     if ("ref" in a) {
       const path = parseRef(a.ref);
       const head = path ? st.env.get(path[0] as string) : undefined;
-      if (lenient && path && head) return atOrNull(head, path.slice(1));
-      const v = path && head ? at(head, path.slice(1)) : null;
+      const part = path && head ? path.slice(1) : [];
+      const v = path && head ? (lenient ? atOrNull(head, part) : at(head, part)) : null;
       if (!v) throw new Stop("bad-ref");
+      if (part.length) this.goesBy(st, join((head as Val).label, deepLabel(v)));
       return v;
     }
     throw new Stop("bad-expression");
@@ -2853,13 +2975,11 @@ export class Agent {
   private evalExpr(st: RunState, e: Expr, lenient = false): Val {
     if ("fn" in e) {
       try {
-        return callFn(
-          e.fn,
-          e.args.map((a) =>
-            "fn" in a ? this.evalExpr(st, a, lenient) : this.evalAtom(st, a, lenient),
-          ),
-          this.today(),
+        const args = e.args.map((a) =>
+          "fn" in a ? this.evalExpr(st, a, lenient) : this.evalAtom(st, a, lenient),
         );
+        for (const a of args) this.goesBy(st, deepLabel(a));
+        return callFn(e.fn, args, this.today());
       } catch (err) {
         if (err instanceof FnError) throw new Stop(`fn-${err.message}`);
         throw err;
@@ -2931,6 +3051,7 @@ export class Agent {
     st.control = null;
     if (!step.when) return true;
     const w = this.evalExpr(st, step.when, true);
+    this.goesBy(st, deepLabel(w));
     st.control = decidedBy(deepLabel(w));
     if (truthy(w)) return true;
     st.env.set(step.id, leaf(null, st.control, true));
@@ -3007,19 +3128,43 @@ export class Agent {
   /** The list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
   private walkOf(st: RunState, step: Step, each: NonNullable<Step["each"]>): Walk {
     const items = this.evalAtom(st, each);
+    // A write for each open row is done whatever the closed ones say, as long as those come after it: only what comes
+    // from there on goes by them (D-133).
+    const openFirst =
+      !!items.label.noModel &&
+      !step.zip &&
+      step.op === "call" &&
+      this.o.registry.get(step.tool)?.effect === "write";
+    if (!openFirst) this.goesBy(st, items.label);
     if (items.t !== "list") throw new Stop("each-not-a-list");
     if (items.items.length > MAX_EACH) throw new Stop("too-many-items");
     // A second list walked along (`zip`): the same length, or the step stops.
     const zip = step.zip ? this.evalAtom(st, step.zip) : null;
+    if (zip) this.goesBy(st, zip.label);
     if (zip && (zip.t !== "list" || zip.items.length !== items.items.length))
       throw new Stop("zip-length");
     // Which items there are decides that each iteration runs: that is control (P15).
     const control = st.control ? join(st.control, decidedBy(items.label)) : decidedBy(items.label);
-    return { items: items.items, zip: zip?.t === "list" ? zip.items : null, control };
+    if (!openFirst)
+      return { items: items.items, zip: zip?.t === "list" ? zip.items : null, control };
+    const shut = items.items.map(closedRow);
+    const at = [...shut.keys()].sort((a, b) => Number(shut[a]) - Number(shut[b]));
+    return { items: at.map((i) => items.items[i] as Val), zip: null, control, at };
+  }
+
+  /** What a list walked gave, each in its item's place. */
+  private walked(st: RunState, walk: Walk): Val {
+    if (!walk.at) return list(st.partial, walk.control, true);
+    st.closed = true;
+    const gave: Val[] = [];
+    for (const [i, place] of walk.at.entries()) gave[place] = st.partial[i] as Val;
+    return list(gave, walk.control, true);
   }
 
   /** Puts an item of the list (and the one beside it) where the step's expressions name it. */
-  private atItem(st: RunState, walk: { items: Val[]; zip: Val[] | null }, i: number): void {
+  private atItem(st: RunState, walk: Walk, i: number): void {
+    // From the first closed one on, the turn goes by it.
+    if (walk.at && closedRow(walk.items[i] as Val)) st.closed = true;
     st.iter = i;
     st.env.set("item", walk.items[i] as Val);
     if (walk.zip) st.env.set("zip", walk.zip[i] as Val);
@@ -3106,7 +3251,7 @@ export class Agent {
         }
         st.env.delete("item");
         st.env.delete("zip");
-        result = list(st.partial, walk.control, true);
+        result = this.walked(st, walk);
       } else {
         result = await this.execStep(st, step, st.control);
         if (result === BLOCKED) return BLOCKED;
@@ -3246,7 +3391,11 @@ export class Agent {
     data: Record<string, Val>,
     rows: Record<string, RowsOf> = {},
   ) {
-    st.replyVals.push({ component, data });
+    // What went by something closed is kept closed, and the next turn is not told of it (`repliesTold`).
+    st.replyVals.push({
+      component,
+      ...(st.closed ? { data: mapVals(data, closedWhole), closed: true as const } : { data }),
+    });
     const reply: Reply = {
       component,
       data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, paint(v)])),
@@ -3266,6 +3415,7 @@ export class Agent {
     if (tool?.name === UNDO_TURN && (st.counters.writes > 0 || st.corrects || st.tookBack))
       throw new Stop("undo-after-writes");
     const preset = st.preset.get(step.id);
+    const before = !!st.closed;
     const raw: Record<string, Val> =
       preset ??
       Object.fromEntries(Object.entries(step.args).map(([k, e]) => [k, this.evalExpr(st, e)]));
@@ -3277,10 +3427,17 @@ export class Agent {
         : raw,
     );
     const rows = tool?.rows?.(args);
+    // What it says, closed whole or in part, is in the act, and in what stops it.
+    for (const v of Object.values(raw)) this.goesBy(st, deepLabel(v));
     const request: PolicyRequest = {
       tool,
       args,
       control,
+      // On his screen, what is closed says only that something is open (screen.ts), and a function's changes made of it are
+      // refused where a model could read them (A-09): there what decided the act counts, not what it is of.
+      ...((tool?.effect === "screen" || tool?.functions ? before : st.closed)
+        ? { closed: true }
+        : {}),
       flow: !!st.flowRun,
       dry: !!st.dry,
       ...(rows !== undefined ? { rows } : {}),
@@ -3362,7 +3519,7 @@ export class Agent {
       case "propose": {
         // The reason the inbox shows with it (a reader's quote of the mail): shown as text, never applied.
         const why = step.why ? this.evalExpr(st, step.why) : null;
-        const before = tool.effect === "memory" ? this.askedToRemember(args) : null;
+        const before = tool.effect === "memory" ? this.askedToRemember(args, !!st.closed) : null;
         if (before?.status === "rejected") {
           // He said no to these very words: they are not asked again (docs/preferencias.md §5), and the turn says so.
           this.log(st, step, "call", "propose", d.rule, { ...info, refused: before.id });
@@ -3381,7 +3538,8 @@ export class Agent {
           rule: d.rule,
           result: { proposed: id },
         });
-        return leaf({ proposal: id }, codeLabel("proposal"));
+        const goesOn = tool.proposed?.(args);
+        return goesOn ?? leaf({ proposal: id }, codeLabel("proposal"));
       }
       case "confirm": {
         const ro = readStore(this.o.store);
@@ -3398,7 +3556,8 @@ export class Agent {
         const seen = versionsNow(origins, ro);
         st.granted = null;
         if (outOfDate(st, origins, ro, this.o.store)) throw new Stop(CARD_STALE);
-        st.counters.confirmations++;
+        // A card for each closed row of a list is not a plan that asks too much: the list's own limit holds it.
+        if (d.rule !== "P31") st.counters.confirmations++;
         if (st.counters.confirmations > this.limits.maxConfirmations)
           throw new Stop("P5-too-many-confirmations");
         const id = randomUUID();
@@ -3493,13 +3652,18 @@ export class Agent {
    * The «¿Lo recuerdo?» of these same words that waits or that he refused last, if any; or the memory of a model's that
    * he said no to in «Memoria», where it waited.
    */
-  private askedToRemember(args: Record<string, Val>): Pick<ProposalRow, "id" | "status"> | null {
+  private askedToRemember(
+    args: Record<string, Val>,
+    closed: boolean,
+  ): Pick<ProposalRow, "id" | "status"> | null {
     const words = (v: unknown) =>
       typeof v === "string" ? v.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase() : null;
     const now = words(args.text ? plain(args.text) : null);
     if (!now) return null;
     const same = (p: ProposalRow) => {
       if (this.o.registry.get(p.tool)?.effect !== "memory") return false;
+      // Asked before for something closed to the models: that it was is not to be told by not asking now (D-133).
+      if (!closed && (p.args as { closed?: true }).closed) return false;
       const v = (p.args as { values?: Record<string, unknown> }).values?.text;
       return v !== undefined && words(plain(thaw(v))) === now;
     };
@@ -3532,6 +3696,7 @@ export class Agent {
         ...(why ? { why: freeze(why) } : {}),
         // The step that made it: the map's run shows it in that step's panel.
         step,
+        ...(st.closed ? { closed: true } : {}),
       },
       view: this.viewOf(tool, args, st.id, st),
       sources: [
@@ -3863,6 +4028,8 @@ export class Agent {
     if (preset) {
       for (const [k, v] of Object.entries(preset)) if (k !== TURN_READER_INPUT) params[k] = v;
     } else for (const [k, e] of Object.entries(step.params ?? {})) params[k] = this.evalExpr(st, e);
+    // R3 stops the turn here for one closed.
+    for (const v of [input, ...Object.values(params)]) this.goesBy(st, deepLabel(v));
     // classify's `given` (docs/sistema.md §4.2): a choice already made, one of its options (a rule of the user's
     // reading guide names the collection); it is the answer, and no model is asked.
     if (step.reader === "classify" && params.given !== undefined) {
@@ -4498,6 +4665,7 @@ export class Agent {
     if (step.control === "rehearsal") return this.rehearse(st, step, control);
     const prompt = this.evalExpr(st, step.prompt);
     const options = step.options ? this.evalExpr(st, step.options) : null;
+    for (const v of [prompt, options]) if (v) this.goesBy(st, deepLabel(v));
     if (step.options && options?.t !== "list") throw new Stop("ask-bad-options");
     const field = step.field ? this.askField(st, step.field) : null;
     let items = options?.t === "list" ? options.items : [];
@@ -4810,6 +4978,47 @@ export class Agent {
     };
   }
 
+  /**
+   * Where a turn of the conversation put what he said, when none of its answers says it (D-128): the collections of the
+   * records it made, and the records it added text to. By code, from the log and the names he gave; the app words it.
+   */
+  private saysWhere(st: RunState): Notice[] {
+    if (!st.conversation || !st.plan || !this.o.store.runUndoable(st.id)) return [];
+    const texts = (v: Painted): string[] =>
+      v.t === "v"
+        ? typeof v.value === "string"
+          ? [v.value]
+          : []
+        : (v.t === "list" ? v.items : Object.values(v.fields)).flatMap(texts);
+    const said = st.replies.flatMap((r) => Object.values(r.data).flatMap(texts)).join("\n");
+    const { types } = this.o.store.schema();
+    const [made, added] = [new Set<string>(), new Set<string>()];
+    const news = new Set<string>();
+    const adds = new Set(
+      this.o.store.audit
+        .actions({ run: st.id, limit: 1000 })
+        .filter((a) => a.tool === "entities.append")
+        .flatMap((a) => this.o.store.log({ action: a.seq }).map((o) => o.target)),
+    );
+    for (const o of this.o.store.runOps(st.id)) {
+      if (o.undone || (o.kind !== "create" && o.kind !== "update")) continue;
+      const e = this.o.store.get(o.target, { body: false })?.entity;
+      const def = e && e.deleted === undefined ? types[e.type] : undefined;
+      if (!e || !def || def.system) continue;
+      if (o.kind === "create") {
+        news.add(e.id);
+        made.add(def.name);
+      } else if (adds.has(e.id) && !news.has(e.id)) {
+        const title = e.values[def.titleField];
+        added.add(typeof title === "string" && title ? title : def.name);
+      }
+    }
+    const untold = (names: ReadonlySet<string>) => [...names].filter((n) => !namedIn(said, n));
+    const notice = (code: "saved-in" | "added-to", names: string[]): Notice[] =>
+      names.length ? [{ code, n: names.length, in: names.slice(0, WHERE_MAX) }] : [];
+    return [...notice("saved-in", untold(made)), ...notice("added-to", untold(added))];
+  }
+
   /** `shown`: how the turn stands for him, when what it ran goes on without it (`LeftWaiting`). */
   private finish(
     st: RunState,
@@ -4832,6 +5041,9 @@ export class Agent {
         // Nothing of it in the store (a notice or a proposal only), or a later change of the owner's in the way:
         // it stays, with Undo in the log.
       }
+    // Said too when he answers «No» to a card: what was saved before it stays, and he is told where.
+    if (status === "done" || error === "declined")
+      st.notices = [...st.notices, ...this.saysWhere(st)];
     this.o.store.journal.finishRun(
       st.id,
       error ? `${status}:${error}` : status,
@@ -4876,12 +5088,16 @@ export class Agent {
     const tool = this.o.registry.get(step.tool);
     if (!tool) return {};
     const args: Record<string, Val> = {};
+    // Read only to say what the step does: the turn goes by nothing yet (`goesBy`).
+    const was = st.closed;
     for (const [k, e] of Object.entries(step.args))
       try {
         args[k] = this.evalExpr(st, e);
       } catch {
         // Not readable yet: the words go without it.
       }
+    if (was) st.closed = was;
+    else delete st.closed;
     try {
       return { words: stepWords(readStore(this.o.store), tool, args) };
     } catch {

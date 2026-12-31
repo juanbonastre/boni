@@ -383,7 +383,7 @@ export function DatabaseBlock({
   // What can be added to: the user's collections, Boni's that a person changes; «Flujos» not on the phone, where a
   // flow is looked at and run, never made or changed (docs/sistema.md §4.4): its rows are read only there.
   const lookOnly = flows && phoneLayout();
-  const canAdd = (!type?.system || !!type.editable) && !lookOnly;
+  const canAdd = (!type?.system || !!type.editable) && !type?.readOnly && !lookOnly;
   const add = async (values: Record<string, DataValue> = {}) => {
     // «Nueva» of «Automatizaciones» opens the empty canvas and saves nothing: its first step makes it (AU-61).
     if (flows) return showAutomation(null);

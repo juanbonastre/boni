@@ -4,13 +4,14 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  byMonth,
   type CalEvent,
   type CivilDay,
   type CollectionSnapshot,
   dayToIso,
   editOccurrence,
   eventToRow,
-  isNthDay,
+  isMonthDay,
   isoToDay,
   isProposalId,
   type Model,
@@ -59,7 +60,7 @@ export const lastDay = (ev: CalEvent, tz: string): CivilDay => whenEndDay(seenIn
 const onItsRule = (ev: CalEvent, day: CivilDay): boolean => {
   const rule = ev.series?.rule;
   if (!rule) return false;
-  if (rule.nth) return isNthDay(rule, day);
+  if (byMonth(rule)) return isMonthDay(rule, day);
   return !rule.byWeekday?.length || rule.byWeekday.includes(weekday(day));
 };
 

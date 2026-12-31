@@ -340,6 +340,48 @@ voz alta; viene apagado y se apaga con un toque.
 Por eso las piezas de §3.1 a §3.5 se hacen pensando en ella: eventos en vivo, turnos guardados, tarjetas con su texto, y
 poder parar.
 
+### 3.8 Dónde va lo que dices (la 374, 2026-12-30; D-128)
+
+El dueño le da a Boni una idea, escrita o dictada (entra por la barra como texto, §3.7), y Boni sabe dónde va. Amplía lo
+que había: el chat ya podía crear una colección, pero lo hacía en el acto, columna a columna y con otro código que el del
+MCP, y no podía añadir texto a una nota que ya existe.
+
+- **El orden en que busca.** Primero, algo suyo que ya trate de eso (una tarea, una nota): se añade al final de su texto
+  con `entities.append`, sin tocar lo que había. Si no, la colección que encaja, por su nombre y por su descripción («Qué
+  va en ella»). Si dos encajan igual, pregunta con una tarjeta y no escribe nada antes. Solo si ninguna encaja propone una
+  nueva. Esto se le pide al modelo en sus instrucciones; lo que sigue lo asegura el código.
+- **Una colección nueva es suya.** `schema.create_type` lleva el nombre, qué va en ella y las columnas, todo en una
+  llamada, y en un turno siempre sale en una tarjeta (`cardInTurn`, P10) con cada columna, su tipo y las opciones de sus
+  listas. Un plan que le añadiera columnas aparte, que la tarjeta no enseñaría, no vale. Con «Sí» se crea y se guarda en
+  ella lo que dijo, en el mismo turno; con «No» no se crea ni se guarda lo que iba en ella, y lo que se guardó antes de
+  la tarjeta en otro sitio se queda y se dice dónde. Desde un dispositivo que no es personal, o si nace de algo de fuera,
+  esperan en la Bandeja la colección y lo que va en ella, y se aceptan en ese orden.
+- **El mismo código** (`packages/entities/src/newCollection.ts`) la hace para la app, para un asistente por el MCP
+  (`create_collection`) y para Boni: los mismos ids, los mismos tipos de columna y los mismos rechazos.
+- **No hace la que ya está.** Antes de enseñarle nada, el código mira el plan: si el nombre ya está, o el modelo propone
+  «Idea» habiendo «Ideas», se lo dice al modelo, que planifica otra vez. Si el nombre lo dijo el dueño, solo cuenta el
+  mismo nombre.
+- **Dice dónde lo ha puesto.** Al acabar, si ninguna respuesta nombra la colección o el registro (su nombre entero, como
+  está escrito: «tus ideas» no nombra «Ideas»), el código añade una línea: «Guardado en «Ideas».», «Añadido a «Preparar el
+  viaje».». Sale de lo escrito, no del modelo. Como los demás avisos de un turno, se ve al contestar y no se guarda con la
+  conversación: al volver a abrirla está en «Recorrido».
+- **Deshacer** se lleva la colección y lo guardado en ella. Como lo guardado va a la papelera, la colección queda
+  eliminada, como una que elimina el dueño, y vuelve si se recupera algo suyo.
+- **Cuando falla:**
+  - **Límites**: 60 columnas y 200 opciones por lista; nombres de 80 letras. Lo que pasa se rechaza entero, nunca se
+    corta, y el modelo planifica otra vez antes de enseñar nada. La línea nombra 3 sitios y dice cuántos más.
+  - **Errores**: unas columnas que no se entienden nunca llegan a la tarjeta. Si al dar «Sí» el nombre ya está o una
+    columna se repite, el turno se para, no queda nada a medias y la conversación dice por qué.
+  - **Conflicto**: si entre la tarjeta y el «Sí» alguien crea una con ese nombre, no se hace otra. Si después se guarda
+    algo más en la colección nueva, «Deshacer lo que hizo» no la quita y dice que cambió. El texto añadido se une a lo que
+    haya en ese momento.
+  - **Vacío**: sin ninguna colección todavía, propone la primera. Una colección sin descripción se elige solo por su
+    nombre. Un registro sin texto empieza por lo añadido.
+  - **Móvil**: la misma tarjeta a lo ancho, con las opciones en varias líneas.
+- **Sin medir con un modelo de verdad:** si acierta con la colección, si busca antes la tarea, si pregunta cuando dos
+  encajan y si propone columnas con sentido. Los casos están en `apps/server/eval/conversation.ts` (los que empiezan por
+  «where:»), para la próxima evaluación.
+
 ## 4. La conciliación dentro de esta estructura
 
 El modo «Conciliación» lo trae la extensión `conciliacion`.
