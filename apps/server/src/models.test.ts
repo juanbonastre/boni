@@ -2170,7 +2170,7 @@ describe("«Modelos» without uses (§5.16)", () => {
 });
 
 describe("the chat that looks before it answers (D-176)", () => {
-  it("is off until he turns it on; on, his message is a turn as a loop and the answer is told as it is written", async () => {
+  it("is on until he turns it off; on, his message is a turn as a loop and the answer is told as it is written", async () => {
     const dir2 = mkdtempSync(join(tmpdir(), "boni-looks-"));
     const asked: ModelRequest[] = [];
     let writes = (_: string) => {};
@@ -2208,6 +2208,8 @@ describe("the chat that looks before it answers (D-176)", () => {
     own.models = its;
     own.serverKeysFor = () => true;
     try {
+      expect(its.view(1).looks).toBe(true);
+      its.setLooks(1, false);
       expect(its.view(1).looks).toBe(false);
       const agent = own.agent(1);
       const say = (looks: boolean) => {

@@ -3,6 +3,7 @@
  * calendars, the ones closed to the models and the external ones too, and the text that says them, which he sends
  * himself. What that text must not say is told to him apart (`aside`). His app asks for it, and so does the
  * conversation, where no model reads the answer: beside what it may read, the hours would tell it something is hidden.
+ * A connected assistant that asks gets other hours, worked out from only what it may read itself (`freeSeen`).
  */
 import { codeLabel, leaf, plain, rec, ToolError, type ToolRegistry, type Val } from "@boni/agent";
 import {
@@ -10,17 +11,33 @@ import {
   type CivilDay,
   dayInWords,
   daysAround,
+  dayToIso,
   expandAll,
   freeText,
   freeTime,
+  fromLocal,
   isoToDay,
   takesTime,
   todayIn,
+  toLocal,
+  weekday,
 } from "@boni/calendar";
-import { type AppLanguage, languageOf, type UserStore } from "@boni/store";
+import { interfacesOf, type Roles, rolesOf } from "@boni/entities";
+import { type AppLanguage, languageOf, type StoredEntity, type UserStore } from "@boni/store";
 import { closedLabel } from "./automations/closed.ts";
-import type { CalendarSource } from "./calendarStore.ts";
+import { type CalendarSource, type SplitNode, storedCalendarDefs } from "./calendarStore.ts";
 import { modelOf, ownEvents } from "./leftUndone.ts";
+import {
+  askerOf,
+  type DatedAsk,
+  datedRecords,
+  heldBy,
+  holds,
+  unsaid,
+  type WhenBeside,
+  whenBeside,
+  whenByRoles,
+} from "./observations/timeline.ts";
 
 /** The most days at once, as «Ver unos días». */
 export const MOST_FREE_DAYS = 31;
@@ -191,6 +208,109 @@ export async function busyNow(s: FreeSource): Promise<boolean> {
   );
 }
 
+/** What an assistant is told of the hours he has free, from what it may read alone. */
+export interface FreeSeen {
+  /** Each day looked at, with its free hours, «09:00-12:00»; none: nothing is left of it. */
+  days: { day: string; free: string[] }[];
+  /** The hours of the day looked between, and the shortest time said. */
+  between: string;
+  minutes: number;
+  /** Days asked for that fall on a day of the week he does not give. */
+  not_given?: string[];
+  /** The collections whose calendars were counted: a split one is here with any of its parts, or none, chosen. */
+  counted: string[];
+}
+const clock = (minute: number) =>
+  `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+
+type Busy = Parameters<typeof freeTime>[0][number];
+/**
+ * The hours a record takes by its fields alone: one its calendar does not place, for a field kept from who asks (D-100).
+ * When no field says its end, whether there is none or it is kept, or the one it says is before it begins (its end day is
+ * kept), the rest of the day is not said to be free. `also`: what its calendar says of when it is, that who asks reads.
+ */
+function byRoles(
+  roles: Roles,
+  e: { values: Record<string, unknown> },
+  tz: string,
+  also: WhenBeside,
+): Busy[] {
+  const v = e.values as Parameters<typeof whenByRoles>[1];
+  const read = whenByRoles(roles, v, tz, also);
+  if (!read) return [];
+  const { when, ends, lastDay } = read;
+  if (when.kind === "timed" && !ends) {
+    const day = Math.max(toLocal(when.start, tz).day, lastDay ?? 0);
+    when.end = fromLocal(day + 1, 0, tz);
+  }
+  return [{ title: "", when, isTask: !!roles.done, done: !!roles.done && v[roles.done] === true }];
+}
+
+/**
+ * When he is free as an assistant may know it (DT-55): worked out from the very records `timeline` gives it
+ * (`datedRecords`), so it says nothing they do not. What it may not read is not counted, nor said to be missing: the tool
+ * always warns of it, there is something or not. Null as `freeOf`.
+ */
+export async function freeSeen(
+  o: DatedAsk & {
+    now: number;
+    /** Whether who asks reads a collection as any other, and not only that it exists. */
+    open: (type: string) => boolean;
+  },
+  asked: Omit<FreeAsked, "language" | "except">,
+): Promise<FreeSeen | null> {
+  const { tz, now } = o;
+  const prefs = freePrefs(o.base);
+  const from = Math.max(asked.from, todayIn(tz, now));
+  const { to } = asked;
+  const start = minutes(asked.start ?? prefs.start);
+  const end = endOf(asked.end ?? prefs.end);
+  if (to < from || to - from >= MOST_FREE_DAYS || end <= start) return null;
+  const schema = o.store.schema();
+  const without = new Set(prefs.without);
+  // The collections with a calendar that counts, by the definitions alone and never by the records: a split one gets a
+  // calendar more by a value who asks may not read (D-100). One with no condition holds its own collection only.
+  const defs = storedCalendarDefs(o.base).filter((d) => d.split || !without.has(String(d.raw.id)));
+  const counting = new Set(defs.flatMap((d) => heldBy(schema, d)));
+  const who = askerOf(o);
+  const beside = whenBeside(o.base, who);
+  // Which part of a split one it is in, when a field it is split by does not say.
+  const by = (n: SplitNode): string[] => [n.field, ...Object.values(n.by ?? {}).flatMap(by)];
+  const unsaidPart = (e: StoredEntity["entity"]) =>
+    defs.some(
+      (d) =>
+        d.split && heldBy(schema, d).includes(e.type) && by(d.split).some((f) => unsaid(who, f, e)),
+    );
+  // As `timeline`: with no day it may read, none of its records is placed, so it is not said to be counted.
+  const types = o.types.filter(
+    (t) =>
+      counting.has(t.id) && o.open(t.id) && interfacesOf(rolesOf(schema, t.id)).includes("dated"),
+  );
+  const { found } = await datedRecords({ ...o, types }, from, to);
+  const events = found.flatMap(({ d, s }): Busy[] => {
+    const e = s.entity;
+    // One a condition may or may not leave out, for all who asks can read, takes its hours.
+    if (!defs.some((x) => holds(who, x, e) !== false)) return [];
+    if (d.event && !(without.has(d.event.calendarId) && !unsaidPart(e))) return [d.event];
+    return d.event ? [] : byRoles(rolesOf(schema, e.type), e, tz, beside(e));
+  });
+  const min = asked.min ?? prefs.min;
+  const { free } = freeTime(events, { from, to, start, end, days: prefs.days, min, now, tz });
+  const hours = new Map(
+    free.map((d) => [d.day, d.spans.map((s) => `${clock(s.start)}-${clock(s.end)}`)]),
+  );
+  const all = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  const given = (day: CivilDay) => prefs.days.includes(weekday(day));
+  const left = all.filter((day) => !given(day)).map(dayToIso);
+  return {
+    days: all.filter(given).map((day) => ({ day: dayToIso(day), free: hours.get(day) ?? [] })),
+    between: `${clock(start)}-${clock(end)}`,
+    minutes: min,
+    ...(left.length ? { not_given: left } : {}),
+    counted: types.map((t) => t.name),
+  };
+}
+
 const known = (v: string | null, is: (v: unknown) => boolean) => v === null || is(v);
 
 /** What his app asks (GET /api/data/free): the days in the query, or none for only what there is to choose. */
@@ -208,6 +328,9 @@ export async function freeView(s: FreeSource, query: URLSearchParams) {
   ];
   return { ...(answer ?? { text: null, aside: [] }), prefs: freePrefs(s.store), calendars };
 }
+
+/** Whether what is asked of the hours this time can be: an hour of the day, and a number of minutes. */
+export const freeAskable = (k: "start" | "end" | "min", v: unknown): boolean => VALID[k](v);
 
 /** What the server gives the action (`ToolDef.service` "free"). */
 export interface FreeService {

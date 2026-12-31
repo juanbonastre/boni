@@ -127,6 +127,13 @@ Son topes del código, no consejos al modelo. Se cambian en Ajustes → Avisos, 
 - **Móvil**: la pantalla de la llamada se desplaza si no cabe (de lado, o con la letra grande). El botón de atrás la
   quita y la llamada sigue, en su aviso. Bloqueado o no se ve lo mismo antes de contestar.
 - **Vacío**: si contesta y no dice nada, Boni repite la pregunta una vez y cuelga.
+- **Ruido**: donde lo hay no se oye cuándo calla. Lo dicen las palabras: Boni lee varias veces lo que va oyendo, y termina
+  cuando no llega ninguna nueva o cuando el ruido no tenía ninguna. A un «sí», un «no» o una opción les escucha 20 segundos como mucho; a una
+  respuesta con sus palabras, 90. Dice que hay ruido antes de repetir la pregunta.
+- **Nunca muda**: lo que Boni dice se lee también en la pantalla, y si no puede hablar, no se le oye, no le llega el
+  micrófono, no entiende, no llega al servidor, pasan los diez minutos o algo se corta, la pantalla dice cuál de ellas es,
+  medio minuto o hasta que se cierre. Sin su pantalla delante, lo dice un aviso. Mientras espera a su voz o al servidor
+  dice «Un momento…», y «Colgar» corta también entonces. Si su voz falla al repetirle lo que ha entendido, eso se guarda.
 
 ## 9. Fases
 
@@ -143,8 +150,9 @@ solo una propuesta.
 
 Que la llamada salga en la pantalla y los altavoces del coche, cuánto tarda en notar la salida de un sitio, la batería
 de vigilarlos, y si Android deja la pantalla completa a una aplicación instalada fuera de su tienda. La documentación de
-las llamadas propias y de sus avisos dice que existe; nada de esto se ha probado. De la fase 1, además: que suene con el
-móvil dormido, que el micrófono se abra al contestar desde el coche o unos auriculares con Boni cerrado (si no se abre,
+las llamadas propias y de sus avisos dice que existe; nada de esto se ha probado. De la fase 1 se sabe que suena y se
+puede contestar (2026-12-31); esa llamada se quedó muda, y de ahí salen el altavoz, el ruido y los motivos del §8, que en
+un teléfono están por probar. Falta además: que suene con el móvil dormido, que el micrófono se abra al contestar desde el coche o unos auriculares con Boni cerrado (si no se abre,
 Boni lo dice, cuelga y la pregunta espera en su aviso), y cómo se oye.
 
 ## 11. La fase 1, como está hecha
@@ -172,6 +180,11 @@ Boni lo dice, cuelga y la pregunta espera en su aviso), y cómo se oye.
   cuesta nada. Tras un «Sí o no» o una opción dice «Has dicho…». Un texto lo repite entero: con un «sí» o callando se
   guarda; un «no», o una corrección, dichos como sea, hacen que lo pregunte otra vez. Lo que no entiende lo pregunta dos
   veces.
+- **Por dónde se oye.** Por el altavoz, y por el auricular mientras el móvil está en la oreja, con la pantalla apagada
+  para la mejilla. Unos auriculares, el coche y lo que él elija con «Altavoz» se quedan como están, y al quitar los
+  auriculares no sale en alto por sí sola; si los hay y la llamada aún no va por ellos, espera segundo y medio a que vaya. Android empieza las llamadas por el auricular: con el móvil en la mano no se oía.
+- **Qué se lee en la pantalla.** Lo que Boni va diciendo. Con el móvil bloqueado, solo sus frases fijas: ni la pregunta,
+  ni las opciones, ni lo que ha entendido.
 - **Qué etiqueta lleva lo contestado.** Lo decide el servidor con lo que dice el móvil de si estaba bloqueado en algún
   momento de esa respuesta; si no lo dice, cuenta como bloqueado. Bloqueado, la respuesta es de algo oído alrededor
   (`ambient`), y desde ella toda la ejecución pregunta: cada «Sí» se lee como «Preguntar», también en otra rama, sin
@@ -181,5 +194,5 @@ Boni lo dice, cuelga y la pregunta espera en su aviso), y cómo se oye.
 - **Una respuesta dada sin red**, o con la sesión caducada, se guarda en el móvil y se manda cuando se pueda. Se toma si su pregunta sigue
   esperando; si su límite ya pasó, no. Se borra al cerrar la sesión (A-61).
 - **Contestada desde otro sitio**, o apagadas las llamadas, el móvil deja de sonar.
-- **Encenderla** solo se puede en el móvil que va a sonar, que dice allí qué le falta y deja probar una llamada, que no
+- **Encenderla** solo se puede en el móvil que va a sonar, que dice allí qué le falta y deja probar una llamada (siempre a la vista; si falta algo, dice qué), que no
   guarda nada y no vuelve a llamar. Desde cualquier otro dispositivo se ve, se cambia y se apaga. Un servidor o una app de antes no la enseñan.

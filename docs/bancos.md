@@ -1,8 +1,9 @@
 # Los bancos en Boni: los movimientos llegan solos
 
 Diseño y estado (tarea 371, 2026-12-30; la decisión, D-123 en `docs/principios.md`). Boni lee las cuentas del banco de
-su dueño dos veces al día, solo para leer, y lleva cada movimiento a la colección «Movimiento» una sola vez, lo haya
-traído antes quien lo haya traído. Amplía la conciliación con extractos (`apps/server/src/money/`), que sigue valiendo.
+su dueño dos veces al día, solo para leer, y lleva cada movimiento a la colección en la que guarda su dinero una sola vez, lo
+haya traído antes quien lo haya traído. Cuál es lo dicen sus papeles, no su nombre (D-169, `docs/clases.md` §6, paso 3c);
+aquí se la llama Movimientos. Amplía la conciliación con extractos (`apps/server/src/money/`), que sigue valiendo.
 
 ## 0. Índice
 
@@ -60,7 +61,7 @@ Un banco (nombre, país, cuánto dura su permiso), un permiso con su fin, una cu
 
 ## 5. «Banco» y cómo no se repite nada
 
-**La colección «Banco»** se crea con la primera lectura, junto a «Movimiento». Tiene una fila por movimiento, como lo dio el
+**La colección «Banco»** se crea con la primera lectura, junto a la de sus movimientos. Tiene una fila por movimiento, como lo dio el
 banco. En la app es de solo lectura y es sensible. No tiene papeles, y por eso ninguna gráfica de dinero lo cuenta dos
 veces. Su texto es de fuera: se pinta como texto y es dato, nunca una orden.
 
@@ -189,7 +190,7 @@ La dirección de vuelta tiene que ser https.
   mientras se lee se une al apuntar, porque se mira en ese momento. Si se renueva mientras se lee con el permiso anterior,
   lo que ese conteste no cuenta y se lee otra vez con el nuevo.
 - **Vacío**: sin aplicación, los pasos; sin bancos en un país, se dice; sin nada que apuntar, «Nada por apuntar». Sin una
-  colección «Movimiento», las líneas se guardan en «Banco» y se dice que no se apuntan.
+  colección con «Dinero», las líneas se guardan en «Banco» y se dice que no se apuntan.
 - **Móvil**: la misma pantalla en una columna, con botones de dedo. La web del banco se abre fuera de la app, y al volver
   Boni lo ve solo.
 
@@ -203,7 +204,7 @@ La dirección de vuelta tiene que ser https.
 - **Conflicto**: si entra otra cosa del banco antes del «Sí», la tarjeta vuelve con lo que hay. Un movimiento, una deuda o una línea
   resueltos o cambiados en otro sitio después de la pregunta no se escriben encima: se dice, y se pide otra vez. Algo que ya
   se devolvió no se devuelve dos veces, y un reparto que no cuadra con lo que ya está apuntado no se ofrece ni se escribe.
-- **Vacío**: sin una colección «Movimiento» o sin «Deudas», ni el botón ni las acciones. Un mes sin movimientos, o ya cerrado, lo dice.
+- **Vacío**: sin una colección con «Dinero» o sin «Deudas», ni el botón ni las acciones. Un mes sin movimientos, o ya cerrado, lo dice.
 - **Móvil**: el botón abre la pestaña de Boni, y las respuestas son botones que caben enteros.
 
 ## 10. Sin comprobar y fuera

@@ -11,7 +11,7 @@ import type { RunResponse } from "@boni/sandbox";
 import type { UserStore } from "@boni/store";
 import { applyChangeSet, callFunction, type Runner } from "../functions.ts";
 import { codeHash, runInSandbox } from "../sandbox.ts";
-import { storeNotes } from "./book.ts";
+import { moneyNotes } from "./book.ts";
 import { CONCILIACION } from "./conciliacion.ts";
 import { cerrar_mes, importar, reportOf } from "./preset.ts";
 import { type MoneyFiles, reconcileClose, reconcileImport, STATEMENTS } from "./service.ts";
@@ -21,7 +21,7 @@ type Movement = { title: string; fm: Record<string, unknown>; text: string | nul
 /** The movements as the reconciliation reads them, with their texts: by bank reference, or by id without one. */
 export function movementsOf(store: UserStore): Map<string, Movement> {
   const out = new Map<string, Movement>();
-  for (const m of storeNotes(store)("t_movimiento")) {
+  for (const m of moneyNotes(store).movements()) {
     const ref = typeof m.fm.bank_ref === "string" && m.fm.bank_ref ? m.fm.bank_ref : m.id;
     let key = ref;
     for (let n = 2; out.has(key); n++) key = `${ref}#${n}`;

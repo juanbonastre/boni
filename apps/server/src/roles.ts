@@ -10,6 +10,7 @@ import {
 } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { calendarDefs } from "./calendarStore.ts";
+import { moneyIn } from "./money/places.ts";
 
 /**
  * What each collection can do, worked out from what already says it (docs/clases.md §6: the roles go from each
@@ -44,8 +45,7 @@ const SAID: Record<Role, string> = {
   who: "quién",
 };
 
-/** The money's movements (the money's code still names its collection: the transition, AGENTS.md). */
-const MOVEMENTS = "t_movimiento";
+/** The columns the first Boni gave the money's movements, for an account from before the roles. */
 const MONEY_FIELDS: [Role, string][] = [
   ["amount", "amount"],
   ["date", "date"],
@@ -94,11 +94,11 @@ export function rolesToSet(store: UserStore): { found: RolesFound[]; problems: s
   }
 
   // The money's movements.
-  const mov = schema.types[MOVEMENTS];
+  const mov = schema.types[moneyIn(store).movements ?? ""];
   if (mov && !mov.archived)
     for (const [role, name] of MONEY_FIELDS)
       add(
-        MOVEMENTS,
+        mov.id,
         role,
         mov.fields.find((f) => f.name === name && !f.archived),
         "del código del dinero",

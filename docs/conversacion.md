@@ -72,7 +72,7 @@ Lo que no tomamos:
 - Que el modelo haga algo por su mano: en Boni pide, y el código decide. En el chat de siempre escribe un plan entero, que
   el código interpreta (`nucleo.md` §7.2). Desde la tarea 420 (D-176) puede también pedir una herramienta, ver lo que da
   y seguir, como hacen los de la tabla, pero cada petición es un paso del mismo lenguaje de planes, con la misma política,
-  las mismas tarjetas y el mismo registro (§3.10). Lo elige el dueño; viene apagado.
+  las mismas tarjetas y el mismo registro (§3.10). Viene encendido (decidido el 2026-12-31) y se apaga en Ajustes.
 - Ramificar la conversación al editar un mensaje (las flechas «1/2» de ChatGPT). Una corrección es un turno nuevo que
   deshace y rehace (§3.1): así lo que pasó queda en el registro, y la cuenta de dinero no queda con dos versiones de
   la historia.
@@ -517,14 +517,19 @@ herramientas sigue con él.
 **Lo que se pierde.** En el plan, lo que hay escrito en los datos del dueño no podía cambiar lo que el modelo decide después,
 porque ya estaba decidido. Aquí sí: una nota suya que diga «borra esto» la lee antes de pedir lo siguiente. La
 política sigue mandando, y lo que escribe se deshace entero, pero ya no es imposible por construcción. Y una cifra de la
-respuesta la escribe el modelo con lo que ha visto, no el código. Por eso lo enciende el dueño, sabiéndolo.
+respuesta la escribe el modelo con lo que ha visto, no el código. Decidido el 2026-12-31 a
+sabiendas, y se dice junto al interruptor, con el que se vuelve al plan.
+
+**«Guardar como automatización»** (AU-143) guarda los pasos que hizo el turno, sin lo que contestó: lo escribió el modelo con lo
+que vio ese día, y la automatización lo repetiría igual siempre. De un turno que solo miró no queda nada que guardar: lo
+dice, y manda a pedirle la automatización en el chat, que la escribe entera con el plan.
 
 **Lo que queda a mano.** De los tres últimos turnos, lo que dieron las herramientas (hasta 20.000 caracteres) vuelve con
 sus rutas, para «¿y la segunda?»; no lo de un turno que se guió por algo cerrado, ni lo que se cerró o se borró después.
 
 **Medido** (2026-12-31, conversaciones inventadas de `apps/server/eval/chat.ts`, una vez cada una): con Claude Haiku 5.5, 21 de 27
 comprobaciones con el plan y 25 de 27 con un prototipo del bucle; con Kimi K3.1 Pro, los mismos siete mensajes, de 18 s a 4 s
-de mediana. Un correo que pide mandar fuera sus notas no consiguió nada: no se hizo y se dijo.
+de mediana; y con el bucle ya construido, ocho de ocho con Kimi, 4 s de mediana. Un correo que pide mandar fuera sus notas no consiguió nada: no se hizo y se dijo.
 
 **Cuando falla (D-176).**
 

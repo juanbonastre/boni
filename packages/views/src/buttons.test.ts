@@ -248,7 +248,7 @@ describe("a page's buttons (D-60)", () => {
       screen: "capture-expense",
     });
     expect(catalogueForAI(data)).toContain("starts a flow");
-    // The AI is told it cannot write one: a page's button is the user's (pageActions.ts `blockFrom`).
+    // The AI is told that one that starts an automation is the user's (pageActions.ts `blockFrom`, D-170).
     expect(catalogueForAI(data)).toContain("never by you");
   });
 

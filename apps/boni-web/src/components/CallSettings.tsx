@@ -165,6 +165,8 @@ function PhoneNeeds() {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
   const [phone, setPhone] = useState<CallsPhone | null>(null);
+  /** The phone did not say how it is. */
+  const [lost, setLost] = useState(false);
   /** How much of the voices has come, while they come. */
   const [getting, setGetting] = useState<number | null>(null);
   const [asked, setAsked] = useState(0);
@@ -174,8 +176,12 @@ function PhoneNeeds() {
     const read = () => {
       if (document.visibilityState !== "visible") return;
       void host.calls?.state().then(
-        (s) => live && setPhone(s),
-        () => undefined,
+        (s) => {
+          if (!live) return;
+          setPhone(s);
+          setLost(false);
+        },
+        () => live && setLost(true),
       );
     };
     read();
@@ -185,16 +191,17 @@ function PhoneNeeds() {
       document.removeEventListener("visibilitychange", read);
     };
   }, [asked]);
-  if (!phone) return null;
-  const needs = !phone.allowed
-    ? "allowed"
-    : !phone.seen
-      ? "seen"
-      : !phone.voices
-        ? "voices"
-        : !phone.screen
-          ? "screen"
-          : null;
+  const needs = !phone
+    ? null
+    : !phone.allowed
+      ? "allowed"
+      : !phone.seen
+        ? "seen"
+        : !phone.voices
+          ? "voices"
+          : !phone.screen
+            ? "screen"
+            : null;
   const get = async () => {
     setGetting(0);
     // One after the other: together they would share the network and take the same.
@@ -230,7 +237,19 @@ function PhoneNeeds() {
   };
   return (
     <>
-      {needs && (
+      {lost && (
+        <div className="setting">
+          <div className="setting-label">
+            <span role="status">{t("calls.lost")}</span>
+          </div>
+          <div className="setting-control">
+            <button type="button" className="btn" onClick={() => setAsked((n) => n + 1)}>
+              {t("load.again")}
+            </button>
+          </div>
+        </div>
+      )}
+      {needs && !lost && (
         <div className="setting">
           <div className="setting-label">
             <span role="status">{t(`calls.needs.${needs}`)}</span>
@@ -254,19 +273,18 @@ function PhoneNeeds() {
           </div>
         </div>
       )}
-      {(!needs || needs === "screen") && (
-        <div className="setting">
-          <div className="setting-label">
-            <span>{t("calls.try")}</span>
-            <span className="muted small">{t("calls.try.help")}</span>
-          </div>
-          <div className="setting-control">
-            <button type="button" className="btn" onClick={() => void tryIt()}>
-              {t("calls.try.go")}
-            </button>
-          </div>
+      {/* Always there, under what is missing: pressed before that is mended, it says what it is. */}
+      <div className="setting">
+        <div className="setting-label">
+          <span>{t("calls.try")}</span>
+          <span className="muted small">{t("calls.try.help")}</span>
         </div>
-      )}
+        <div className="setting-control">
+          <button type="button" className="btn" onClick={() => void tryIt()}>
+            {t("calls.try.go")}
+          </button>
+        </div>
+      </div>
     </>
   );
 }

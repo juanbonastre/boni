@@ -10,10 +10,11 @@ import org.json.JSONObject
 class CallTalk(private val asked: CallAsked, private val by: Ports) {
     /** What it needs of the phone. Each may throw `Ended`: he hung up. */
     interface Ports {
-        fun say(text: String)
+        /** `his`: it carries what is asked or what he said, which a locked phone does not show. */
+        fun say(text: String, his: Boolean = false)
 
-        /** What he says next, once he rests; empty when he says nothing for `waitMs`. */
-        fun listen(waitMs: Long): Words
+        /** What he says next, once he rests; empty when he says nothing for `waitMs`. Never longer than `longestMs`. */
+        fun listen(waitMs: Long, longestMs: Long): Words
 
         /** An answer, to the server; what is kept to be sent later is `KEPT`. */
         fun send(q: CallQuestion, answer: JSONObject, locked: Boolean): Sent
@@ -23,8 +24,8 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
         fun now(): Long
     }
 
-    /** `locked`: the phone was, at some moment of it. */
-    class Words(val text: String, val locked: Boolean)
+    /** `locked`: the phone was, at some moment of it. `noisy`: there was noise over it. `flat`: no sound came at all. */
+    class Words(val text: String, val locked: Boolean, val noisy: Boolean = false, val flat: Boolean = false)
 
     /** How an answer went; `next`: what its run asks now. */
     class Sent(val how: How, val next: List<CallQuestion> = emptyList()) {
@@ -33,28 +34,48 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
 
     class Ended : Exception()
 
+    /** The phone does not let it go on, and why. */
+    class Cannot(val why: CallWhy, cause: Throwable? = null) : Exception(cause)
+
     /** Ten minutes: it ends wherever it is (`CallRules.LASTS_MS`). */
     private class TooLong : Exception()
 
     /** How it ended: `LATER`, the server was told when it is to ring again. */
     enum class End { DONE, LATER, LEFT }
 
+    /** Why nothing was made of what he said, as its screen says it; null while something is. */
+    var why: CallWhy? = null
+        private set
+
     private val words = CallWords.of(asked.language)
     private val end = by.now() + CallRules.LASTS_MS
 
     private fun over() = by.now() >= end
-    private fun hear(waitMs: Long = WAIT_MS): Words {
+    private fun hear(waitMs: Long = WAIT_MS, longestMs: Long = SHORT_MS): Words {
         if (over()) throw TooLong()
-        return by.listen(waitMs)
+        return by.listen(waitMs, minOf(longestMs, end - by.now()))
     }
 
     /** Asks until `read` makes something of what is heard, `TRIES` times in all; null when it never does. */
-    private fun <T : Any> until(first: String, again: String, read: (Words) -> T?): T? {
-        by.say(first)
+    private fun <T : Any> until(
+        first: String,
+        again: String,
+        his: Boolean = true,
+        longestMs: Long = SHORT_MS,
+        read: (Words) -> T?,
+    ): T? {
+        by.say(first, his)
         for (n in 1..TRIES) {
-            val said = hear()
-            if (said.text.isNotBlank()) read(said)?.let { return it }
-            if (n < TRIES) by.say(if (said.text.isBlank()) first else again)
+            val said = hear(longestMs = longestMs)
+            if (said.text.isNotBlank()) read(said)?.let {
+                why = null
+                return it
+            }
+            why = if (said.flat) CallWhy.NO_MICROPHONE else if (said.noisy) CallWhy.NOISE else CallWhy.NOT_UNDERSTOOD
+            if (n == TRIES) break
+            // He is told why it is asked again: said the same, it seems that nothing was heard at all.
+            if (said.noisy) by.say(words.noise)
+            by.say(if (said.text.isBlank()) first else again, his)
         }
         return null
     }
@@ -62,12 +83,13 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
     fun run(): End = try {
         talk()
     } catch (e: TooLong) {
+        why = CallWhy.TOO_LONG
         by.say(words.tooLong)
         End.LEFT
     }
 
     private fun talk(): End {
-        val good = until(words.hello(asked.questions.size, asked.trial), words.moment) { Heard.goodMoment(it.text) }
+        val good = until(words.hello(asked.questions.size, asked.trial), words.moment, his = false) { Heard.goodMoment(it.text) }
             ?: return left()
         if (!good) return putOff()
         var left = asked.questions
@@ -83,6 +105,7 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
                 Sent.How.GONE -> by.say(words.gone)
                 Sent.How.TRIAL -> by.say(words.trial)
                 Sent.How.REFUSED -> {
+                    why = CallWhy.NOT_SAVED
                     by.say(words.refused)
                     return End.LEFT
                 }
@@ -95,7 +118,8 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
     }
 
     private fun left(): End {
-        by.say(words.left)
+        why = why ?: CallWhy.NOT_UNDERSTOOD
+        by.say(if (why == CallWhy.NO_MICROPHONE) words.deaf else words.left)
         return End.LEFT
     }
 
@@ -108,30 +132,45 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
         }
         val names = asked.later.map(words::later)
         val at = if (names.size < 2) 0 else {
-            until(words.whenToCall(names), words.oneOf(names)) { w ->
+            until(words.whenToCall(names), words.oneOf(names), his = false) { w ->
                 Heard.option(w.text, names).takeIf { it >= 0 } ?: if (Heard.yesOrNo(w.text) == false) names.lastIndex else null
             }
         }
         // Not understood, it does not ring again: what is asked waits for him where it was.
         val chosen = asked.later.getOrNull(at ?: asked.later.lastIndex) ?: "no"
-        by.say(if (by.later(chosen)) words.until(chosen) else words.left)
-        return End.LATER
+        if (by.later(chosen)) {
+            by.say(words.until(chosen))
+            return End.LATER
+        }
+        why = CallWhy.NOT_SAVED
+        by.say(words.refused)
+        return End.LEFT
     }
 
     /** One question, answered and sent; null when nothing was made of what he said. */
     private fun answer(q: CallQuestion): Sent? = when (q.answer) {
         "yesNo" -> until(words.plain(q.text), words.yesOrNo) { w -> Heard.yesOrNo(w.text)?.let { it to w.locked } }
             ?.let { (yes, locked) ->
-                by.say(words.understood(if (yes) words.yes else words.no))
-                by.send(q, JSONObject().put("yes", yes), locked)
+                val answer = JSONObject().put("yes", yes)
+                back(words.understood(if (yes) words.yes else words.no), q, answer, locked)
+                by.send(q, answer, locked)
             }
         "one" -> until("${words.plain(q.text)} ${words.oneOf(q.options)}", words.oneOf(q.options)) { w ->
             Heard.option(w.text, q.options).takeIf { it >= 0 }?.let { it to w.locked }
         }?.let { (choice, locked) ->
-            by.say(words.understood(q.options[choice]))
-            by.send(q, JSONObject().put("choice", choice), locked)
+            val answer = JSONObject().put("choice", choice)
+            back(words.understood(q.options[choice]), q, answer, locked)
+            by.send(q, answer, locked)
         }
         else -> written(q)
+    }
+
+    /** Tells him what it understood. When its voice fails there, what he said is not lost with it. */
+    private fun back(text: String, q: CallQuestion, answer: JSONObject, locked: Boolean) = try {
+        by.say(text, his = true)
+    } catch (e: Cannot) {
+        by.send(q, answer, locked)
+        throw e
     }
 
     /**
@@ -141,9 +180,9 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
     private fun written(q: CallQuestion): Sent? {
         var ask = words.plain(q.text)
         for (n in 1..TRIES) {
-            val said = until(ask, ask) { it } ?: return null
+            val said = until(ask, ask, longestMs = LONG_MS) { it } ?: return null
             val text = said.text.trim().take(MAX_ANSWER)
-            by.say(words.isIt(text))
+            back(words.isIt(text), q, JSONObject().put("text", text), said.locked)
             // Out of time, what he said is not lost for want of a yes that nobody has to say.
             val reply = if (over()) Words("", said.locked) else hear(CONFIRM_MS)
             val yes = reply.text.isBlank() || Heard.agrees(reply.text)
@@ -159,11 +198,18 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
         /** How long it waits for him to begin to speak, and after reading back what it understood. */
         const val WAIT_MS = 8_000L
         const val CONFIRM_MS = 3_500L
+
+        /** How long it listens at most: to a yes, a no or an option, and to an answer in his own words. */
+        const val SHORT_MS = 20_000L
+        const val LONG_MS = 90_000L
         private const val TRIES = 2
         /** The longest the server takes (`RING_LIMITS.spoken`). */
         private const val MAX_ANSWER = 2_000
     }
 }
+
+/** Why a call could not go on, as its screen says it (`CallActivity`): it never ends, nor stays quiet, without a word. */
+enum class CallWhy { NO_VOICE, NO_SOUND, NO_MICROPHONE, NOISE, NOT_UNDERSTOOD, NOT_SAVED, TOO_LONG, CUT }
 
 /** What Boni says in a call. Aloud and in the language of the app, so not among the screen's strings. */
 class CallWords private constructor(private val en: Boolean) {
@@ -180,6 +226,7 @@ class CallWords private constructor(private val en: Boolean) {
     val no = t("no", "no")
     fun understood(what: String) = t("Has dicho: ${plain(what)}.", "You said: ${plain(what)}.")
     fun isIt(what: String) = t("He entendido: ${plain(what)}. Si no es eso, di no.", "I heard: ${plain(what)}. If that is not it, say no.")
+    val noise = t("Hay ruido y no te oigo bien.", "It is noisy and I cannot hear you well.")
     val sayAgain = t("Dímelo otra vez.", "Tell me again.")
     val saved = t("Guardado.", "Saved.")
     val kept = t("Ahora no llego a tu servidor. Lo guardo aquí y lo mando en cuanto pueda.", "I cannot reach your server now. I will keep it here and send it as soon as I can.")
@@ -188,7 +235,7 @@ class CallWords private constructor(private val en: Boolean) {
     val refused = t("No he podido guardarlo. La pregunta te espera en Boni. Hasta luego.", "I could not save it. The question is waiting for you in Boni. Goodbye.")
     val left = t("No te he entendido. La pregunta te espera en Boni. Hasta luego.", "I did not get that. The question is waiting for you in Boni. Goodbye.")
     val tooLong = t("Tengo que colgar. Lo que falta te espera en Boni. Hasta luego.", "I have to go. The rest is waiting for you in Boni. Goodbye.")
-    val deaf = t("No puedo usar el micrófono. La pregunta te espera en Boni. Hasta luego.", "I cannot use the microphone. The question is waiting for you in Boni. Goodbye.")
+    val deaf = t("No me llega sonido del micrófono. La pregunta te espera en Boni. Hasta luego.", "No sound comes from the microphone. The question is waiting for you in Boni. Goodbye.")
     val bye = t("Eso es todo. Hasta luego.", "That is all. Goodbye.")
 
     fun later(at: String) = when (at) {
@@ -209,6 +256,16 @@ class CallWords private constructor(private val en: Boolean) {
     fun plain(text: String) = text.replace(MARKS, "").replace(Regex("\\s+"), " ").trim().trimEnd('.', ' ')
 
     companion object {
+        /** What is made at once, for its voice to begin soon: a sentence, or a part of a long one. Marks alone are not said. */
+        fun pieces(text: String): List<String> = text.split(Regex("(?<=[.!?…])\\s+")).flatMap { s ->
+            val out = ArrayList<StringBuilder>()
+            for (w in s.split(' ')) {
+                if (out.isEmpty() || out.last().length + w.length >= PIECE) out.add(StringBuilder(w)) else out.last().append(' ').append(w)
+            }
+            out.map { it.toString() }
+        }.filter { p -> p.any(Char::isLetterOrDigit) }
+
+        private const val PIECE = 200
         private val MARKS = Regex("[«»\"“”*_`#|<>\\[\\]{}]")
         fun of(language: String) = CallWords(language == "en")
     }

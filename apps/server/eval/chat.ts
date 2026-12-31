@@ -9,7 +9,7 @@
  * `--max-cost=<dollars>` (0.3 without it): once spent, no call starts. The conversations run at once, so each may have one
  * under way then, paid all the same: with a dear model, a few at a time (`--only`). `--only=<name,name>` runs those conversations, `--times=<n>`
  * each n times, `--effort=low|medium|high|off` says how much the planner reasons (none: as the server asks).
- * `--looks` asks with the chat that looks before it answers (D-176, off until he turns it on).
+ * `--looks` asks with the chat that looks before it answers (D-176, as the server does unless he turns it off).
  * `--json=<file>` keeps everything it saw. Start the code's box first (`node apps/sandbox/src/main.ts`, with
  * BONI_SANDBOX_SOCKET set for both), as the server has it.
  */

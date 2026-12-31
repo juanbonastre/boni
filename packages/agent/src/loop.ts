@@ -38,6 +38,9 @@ calls do not depend on each other, make them at once.
 - Something that has to happen on its own (every Monday, a button with a form), what depends on what an outside text says, or
   a question he has to answer half way: call hand_over before writing anything.
 - On his screen, screen_open when he asks to open or go to something, screen_highlight to point at what the answer is about.
+- How the rows of a collection are drawn («hazme una vista de…», «ponlos en fichas con la portada»): screen_draft_view, once. It
+  saves nothing: he saves it with its button. "his_views" are the ones he made, with "view", the whole drawing, of some: when
+  one fits, "from" with its id and no "view". A change to the one you have just drawn is that whole drawing with the change.
 - He sees some calls on a card and says yes or no to them. {"proposal": …} means it waits for his yes in the Bandeja: say
   that you ask, never that it is done.
 
@@ -126,12 +129,17 @@ function withoutClosed(v: Val): Val {
 }
 
 const fnName = (tool: string) => tool.replaceAll(".", "_");
-/** An object said as {"lit": {…}}, as the object alone. */
-const unwrapped = (s: string) => {
+/** Each object said as {"lit": {…}}, as the object alone. */
+const unwrapped = (s: string): string => {
   const open = '{"lit": ';
-  const [from, to] = [s.indexOf(`${open}{`), s.lastIndexOf("}}")];
-  if (from < 0 || to < from) return s;
-  return s.slice(0, from) + s.slice(from + open.length, to + 1) + s.slice(to + 2);
+  const at = s.indexOf(`${open}{`);
+  let deep = 0;
+  for (let i = at; at >= 0 && i < s.length; i++) {
+    if (s[i] === "{") deep++;
+    if (s[i] === "}" && --deep === 0)
+      return s.slice(0, at) + s.slice(at + open.length, i) + unwrapped(s.slice(i + 1));
+  }
+  return s;
 };
 /** The plan language's way of writing a value, as an argument here is written: a plain one. */
 const plainly = (s: string) =>
@@ -259,6 +267,8 @@ export function openingMessages(o: {
   lately: Record<string, Json>;
   today: string;
   screen?: Json;
+  /** The views he built, as the planner is told them (docs/vistas.md). */
+  views?: Json;
   request: string;
 }): ChatMessage[] {
   const before = o.history.flatMap((h): ChatMessage[] => [
@@ -275,6 +285,7 @@ export function openingMessages(o: {
     today: o.today,
     ...(before.length ? { earlier_turns: "turns_undo takes turn $history[i].turn, i from 0" } : {}),
     ...(Object.keys(o.lately).length ? { still_at_hand: o.lately } : {}),
+    ...(o.views !== undefined ? { his_views: o.views } : {}),
     ...(o.screen !== undefined ? { on_his_screen: unshaped(o.screen) } : {}),
   };
   return [

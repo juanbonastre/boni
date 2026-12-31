@@ -101,7 +101,7 @@ const WARNED = "models/warned";
 const EVALS = "models/evals";
 /** «Modelos» without uses (§5.16): the list, its tags and «De la cuenta» (AU-232), and each model's evaluation. */
 const LIST = "models/list";
-/** Its chat looks before it answers («on»). */
+/** Its chat does not look before it answers («off»): he turned it off. */
 const LOOKS = "models/looks";
 const MARKS = "models/evaluation";
 
@@ -1639,12 +1639,12 @@ export class AccountModels {
     store.setSetting(LIST, JSON.stringify(list));
   }
 
-  /** Whether the chat looks at his data before it answers (D-176): his choice, off until he turns it on. */
+  /** Whether the chat looks at his data before it answers (D-176): his choice, on until he turns it off. */
   looks(account: number): boolean {
-    return this.o.host.store(account).setting(LOOKS) === "on";
+    return this.o.host.store(account).setting(LOOKS) !== "off";
   }
   setLooks(account: number, on: boolean): void {
-    this.o.host.store(account).setSetting(LOOKS, on ? "on" : null);
+    this.o.host.store(account).setSetting(LOOKS, on ? null : "off");
   }
 
   /** «Aviso del presupuesto» is on: its automation's switch (on when it is not made yet: the code tells). */

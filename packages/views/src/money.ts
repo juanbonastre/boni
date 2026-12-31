@@ -79,7 +79,8 @@ const FORGIVEN = new Set(["perdonada", "invitacion"]);
 
 /** What a category is: spending, income, or neither (money between own accounts, investments, loans). */
 export type CategoryKind = "gasto" | "ingreso" | "otro";
-export type KindOf = (category: string) => CategoryKind;
+/** `amount`: the movement's, asked only where the categories do not say what they are. */
+export type KindOf = (category: string, amount?: number) => CategoryKind;
 /** The kind by the category's name, as the first Boni defined it (and a category the list does not have). */
 export const kindByName: KindOf = (category) =>
   (category || "").startsWith("ingreso/")
@@ -87,21 +88,26 @@ export const kindByName: KindOf = (category) =>
     : NOT_SPENDING.some((p) => (category || "").startsWith(p))
       ? "otro"
       : "gasto";
-/** The kinds the account's categories say, by name; one it does not list, by its name. */
+/**
+ * The kinds the account's categories say, by name; one it does not list, by its name. Where they say none (`said`
+ * false: a table of his own), what comes in is income and what goes out is spending.
+ */
 export const kindFrom =
-  (kinds: ReadonlyMap<string, CategoryKind>): KindOf =>
-  (category) =>
-    kinds.get(category) ?? kindByName(category);
+  (kinds: ReadonlyMap<string, CategoryKind>, said = true): KindOf =>
+  (category, amount = 0) =>
+    said ? (kinds.get(category) ?? kindByName(category)) : amount > 0 ? "ingreso" : "gasto";
 
-export const isSpending = (category: string, kindOf: KindOf = kindByName) =>
-  kindOf(category) === "gasto";
+export const isSpending = (category: string, kindOf: KindOf = kindByName, amount = 0) =>
+  kindOf(category, amount) === "gasto";
+/** What pays something back goes with what it pays back, whatever its sign. */
+const signOf = (m: Movement) => (m.settles ? 0 : m.amount);
 
 export function movementSpending(
   m: Movement,
   debtNames: ReadonlySet<string>,
   kindOf: KindOf = kindByName,
 ): number {
-  if (!isSpending(m.category, kindOf)) return 0;
+  if (!isSpending(m.category, kindOf, signOf(m))) return 0;
   if (m.amount < 0) return m.my_share !== null && m.my_share !== undefined ? m.my_share : -m.amount;
   if (m.amount > 0 && m.settles && !debtNames.has(m.settles)) return -m.amount;
   return 0;
@@ -136,7 +142,7 @@ export function moneyRecords(
   const debtNames = new Set(debts.map((d) => d.name));
   const out = movements.map((m) => {
     const sp = movementSpending(m, debtNames, kindOf);
-    const inc = kindOf(m.category) === "ingreso" && m.amount > 0 ? m.amount : 0;
+    const inc = kindOf(m.category, signOf(m)) === "ingreso" && m.amount > 0 ? m.amount : 0;
     return rec(m, sp, inc, m.amount < 0 && isSpending(m.category, kindOf) && sp > 0);
   });
   const byName = new Map(movements.map((m) => [m.name, m]));
@@ -171,7 +177,9 @@ const personLabel = (k: string) =>
         .map((w) => (w[0]?.toUpperCase() ?? "") + w.slice(1))
         .join(" ")
     : k;
-const ACCOUNTS: Record<string, string> = { efectivo: "Efectivo", revolut: "Revolut", ing: "ING" };
+/** An account as it is said: as it was written, and one all in small letters as a name, or as initials («ing»: «ING»). */
+export const accountName = (k: string) =>
+  k !== k.toLowerCase() ? k : /^[a-z]{2,3}$/.test(k) ? k.toUpperCase() : nice(k);
 const EMPTY_LABEL: Record<string, string> = {
   group: "(sin grupo)",
   category: "(sin categoria)",
@@ -223,7 +231,7 @@ export const moneyProfile: Profile<MoneyRec> = {
     return (k) => {
       if (!k) return EMPTY_LABEL[field] ?? "(vacio)";
       if (field === "group") return nice(k);
-      if (field === "account") return ACCOUNTS[k] ?? nice(k);
+      if (field === "account") return accountName(k);
       if (field === "people" || field === "invited") return personLabel(k);
       if (field === "status" || field === "source") return nice(k);
       return k;

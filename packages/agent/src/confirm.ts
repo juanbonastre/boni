@@ -176,7 +176,7 @@ export function confirmView(
       }
       continue;
     }
-    // A block to add to a page (pages.add_block): one row per setting, its collection and fields by their names, so
+    // A block to add to a page (pages.add_block), or what changes of one (pages.change_block): one row per setting, its collection and fields by their names, so
     // the card says what will be on the page, not a text of code (docs/sistema.md §4.6 point 7).
     const dv = plain(v);
     if (
@@ -185,21 +185,23 @@ export function confirmView(
       dv &&
       typeof dv === "object" &&
       !Array.isArray(dv) &&
-      typeof (dv as { type?: unknown }).type === "string"
+      (typeof (dv as { type?: unknown }).type === "string" || tool.name === "pages.change_block")
     ) {
       const d = dv as Record<string, Json>;
       const col = types.find((t) => t.key === d.collection);
       const l = deepLabel(v);
       for (const [key, x] of Object.entries(d)) {
-        if (x === null || x === undefined || x === "") continue;
-        const extra: Partial<ConfirmRow> = {};
+        // A setting left out of a new block says nothing; one a change takes out is said, as empty.
+        const out = name !== "block" && x === null;
+        if (!out && (x === null || x === undefined || x === "")) continue;
+        const extra: Partial<ConfirmRow> = out ? { empty: true } : {};
         if (key === "collection" && col && trusted(col.label)) extra.detail = col.name;
         const f =
           typeof x === "string" && key !== "collection" && key !== "type"
             ? col?.fields.find((y) => y.key === x || y.name === x)
             : undefined;
         if (f && trusted(f.label) && f.name !== x) extra.detail = f.name;
-        rows.push(row(`${name}.${key}`, role, leaf(x, l), extra));
+        rows.push(row(`block.${key}`, role, leaf(x, l), extra));
       }
       continue;
     }

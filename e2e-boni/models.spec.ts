@@ -1961,26 +1961,26 @@ test("D-109 · in English on the phone, «Models» says the calls of unknown pri
   ).toBe(true);
 });
 
-test("D-176 · the chat that looks before it answers is off until he turns it on, and says what is lost", async ({
+test("D-176 · the chat that looks before it answers is turned off here, and says what is lost", async ({
   page,
 }) => {
   await openApp(page, "/?still", {
     agent: {
       ...LISTED(),
-      "GET api/agent/models": [{ ...MODELS, looks: false }],
-      "PUT api/agent/models/chat": [{ ...MODELS, looks: true }],
+      "GET api/agent/models": [{ ...MODELS, looks: true }],
+      "PUT api/agent/models/chat": [{ ...MODELS, looks: false }],
     },
   });
   await openModels(page);
   const way = page.getByRole("checkbox", { name: "Mirar tus datos antes de contestar" });
-  await expect(way).not.toBeChecked();
+  await expect(way).toBeChecked();
   await expect(page.locator(".models-settings")).toContainText(
     "puede influir en lo que hace después",
   );
   await way.click();
-  await expect(way).toBeChecked();
+  await expect(way).not.toBeChecked();
   expect(await requests(page, "PUT api/agent/models/chat")).toEqual([
-    'PUT api/agent/models/chat {"looks":true}',
+    'PUT api/agent/models/chat {"looks":false}',
   ]);
 });
 

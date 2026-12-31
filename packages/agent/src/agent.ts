@@ -361,6 +361,10 @@ to something (ONE of a collection, a record, a place, a run or an automation; ma
 «Automatizaciones»: a run that stopped, with its step lit, or "where is this"); screen.filter when he asks to see some of a collection's records
 («enséñame los de…»: it opens the collection filtered); screen.highlight and screen.scroll to show him what an answer
 is about on his screen, by what "screen" or a tool gave, whole. What the plan writes is lit by itself.
+A view of his own, how the rows of a collection are drawn («hazme una vista de…», «ponlos en fichas con la portada», «quiero verlos
+como…»): screen.draft_view, once, that shows it to him with his rows and saves nothing: he saves it with its button. "views", when
+there are some, are the ones he made (id, name, slots, and "view", the whole drawing, of those he names): when one fits, "from" with its
+id and no "view", instead of making another. A change to the one drawn before in "history" is that whole drawing with the change.
 «¿Qué puedo hacer aquí?» (what can I do here): the "controls" by ref with what each does, and screen.highlight of
 them; nothing is run. «Pulsa Nuevo» (press one of them): screen.highlight of that control and one call of its
 "action" as any tool, its arguments from "on", "open" and his words, asking first for what is missing; the user
@@ -715,6 +719,13 @@ export interface AgentOptions {
   leaves?: (store: UserStore) => (l: Label) => Label;
   /** The user's automations, as his turn may run them (AU-142). Without it none is listed nor run. */
   automations?: TurnAutomations;
+  /**
+   * The views he built (docs/vistas.md), as his turn is told them, and the whole drawing of those these texts name. Without
+   * it none is told.
+   */
+  views?: (
+    said: readonly string[],
+  ) => readonly ({ id: string; version: number } & Record<string, unknown>)[];
   /** What the server gives Boni's pieces for this account (docs/sistema.md §4.2): opaque to the core (A-02). */
   pieces?: () => unknown;
   /**
@@ -2914,6 +2925,7 @@ export class Agent {
     // His automations and what starts each (AU-139, AU-142), whether it may run them or not.
     const automations =
       this.o.automations?.list([st.turn.text, ...past.map((h) => h.request)]) ?? [];
+    const views = this.viewsOf(st).map(({ version: _version, ...v }) => v);
     // What is on screen (F9): as the models' view lets it through, by `$screen` refs.
     const screen = st.env.get("screen");
     // What does not change from one turn to the next goes first, and the request last (D-172): a provider that keeps the
@@ -2924,10 +2936,17 @@ export class Agent {
       memories: this.memories().map((m) => m.text),
       today: this.today(),
       ...(automations.length ? { automations } : {}),
+      ...(views.length ? { views } : {}),
       history: past,
       ...(screen ? { screen: toPlannerView(screen, "$screen") } : {}),
       request: st.turn.text,
     };
+  }
+
+  /** The views he built, for a turn of his: a run on its own draws none. */
+  private viewsOf(st: RunState) {
+    if (st.origin.kind === "background") return [];
+    return this.o.views?.([st.turn.text, ...this.historyOf(st).map((h) => h.request)]) ?? [];
   }
 
   /** The turns before this one, as a model may have them now. */
@@ -2996,6 +3015,16 @@ export class Agent {
         type: "memory",
         version: m.version,
         fields: [m.field],
+        shapes: [],
+        body: null,
+        files: [],
+      });
+    for (const v of this.viewsOf(st))
+      seen.push({
+        entity: v.id,
+        type: "view",
+        version: v.version,
+        fields: ["f_name", "f_spec"],
         shapes: [],
         body: null,
         files: [],
@@ -3195,7 +3224,7 @@ export class Agent {
   private lately = new Map<string, Lately[]>();
 
   private startLoop(st: RunState): void {
-    const { schema, memories, automations, today, history, screen } = this.plannerInput(st);
+    const { schema, memories, automations, today, views, history, screen } = this.plannerInput(st);
     // What closed since, or was of a turn taken back, is not given again; the numbers go on from it all the same.
     const before = st.conversation ? (this.lately.get(st.conversation) ?? []) : [];
     const shown = this.historyOf(st).flatMap((h) =>
@@ -3234,6 +3263,7 @@ export class Agent {
         history: history as Parameters<typeof openingMessages>[0]["history"],
         lately: hand,
         today: today as string,
+        ...(views !== undefined ? { views: views as Json } : {}),
         ...(screen !== undefined ? { screen: screen as Json } : {}),
         request: st.turn.text,
       }),
@@ -3465,7 +3495,9 @@ export class Agent {
     st.env.delete("item");
     st.env.delete("zip");
     Object.assign(st, { pc: st.pc + 1, iter: 0, partial: [], controlDone: false });
-    return { error: code, ...(done ? { done } : {}) };
+    // Why may repeat what the call was given: nothing from outside is told that way.
+    const why = e instanceof ToolError && cited.every(plannerMaySee) ? e.why : undefined;
+    return { error: code, ...(why ? { why } : {}), ...(done ? { done } : {}) };
   }
 
   /** From here on the turn goes by what `of` cites from outside, when it does: what it does is his to accept (P15). */

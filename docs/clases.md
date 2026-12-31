@@ -177,7 +177,7 @@ maqueta antes (I-09).
   papeles. Un papel cuyo campo se archiva deja de valer.
 - **Quién los usa ya:**
   - la casilla de las tareas (`taskDoneField`: Inicio, las listas del móvil y «Ya lo hice») mira primero el papel
-    `done`;
+    `done`: es el único sitio que dice qué columna significa «hecho», y una vista de lista lo sigue (D-168);
   - si una colección guarda eventos además de tareas (`allTasks`, D-140, tarea 386): los guarda si tiene un papel de fin
     (`end`, `endTime` o `endDate`), salvo la hija cuya casilla es suya y cuyo fin es heredado de su madre;
   - `GET /api/data/types` da los papeles de cada colección;
@@ -186,8 +186,8 @@ maqueta antes (I-09).
 - **El paso 2, la reestructuración, preparado:** `cli.ts roles <cuenta>` deduce los papeles de la definición de cada
   calendario y de los movimientos del dinero. Sin `--apply` solo los lista. Con `--apply` los pone en una sola
   ejecución, y `--undo <run>` la deshace entera.
-- **Pendiente:** que las gráficas v1 del dinero y la conciliación lean los papeles en vez de su código (paso 3c), y
-  «Separar por» y la página de una colección con sus papeles (paso 4).
+- **Quedó para después:** que las gráficas v1 del dinero y la conciliación lean los papeles en vez de su código (paso 3c,
+  hecho el 2026-12-31, abajo), y «Separar por» y la página de una colección con sus papeles (paso 4).
 
 **Hecho, paso 2 (2026-11-02):** el dueño pasó `roles <usuario> --apply` en su cuenta: Agenda tiene día, hora, hora de fin y
 día de fin de su calendario; Movimiento, importe, día y categoría del código del dinero.
@@ -210,8 +210,7 @@ otra fecha en «Fecha que cuenta»; un bloque nuevo sobre una colección con `im
 filas, y una lista de barras va por su `categoría`; las listas del panel («De», «Agrupar», «Fecha que cuenta») ponen
 esos campos primero. Así una colección con importe, fecha y categoría (los gastos de un viaje) entra en las gráficas
 de una página sin código nuevo. Las gráficas v1 del dinero (`moneyProfile`, con su idea de gasto por el tipo de
-categoría, deudas y personas) y la conciliación siguen nombrando los movimientos y sus campos por nombre: la
-transición de `AGENTS.md`, que pasará a los papeles cuando haga falta una segunda colección de dinero en ellas (3c).
+categoría, deudas y personas) y la conciliación siguieron nombrando los movimientos hasta el paso 3c.
 
 **Hecho, paso 4 (2026-11-02): «Calendarios» y «+ Añadir calendario» (D-23).** el dueño decidió que todo lo fechable es
 candidato a calendario y que cuáles se ven lo elige él desde Boni Calendar. El servidor ofrece las colecciones con
@@ -271,10 +270,42 @@ línea antes de hacerlo. Un papel que da su madre sale con su nombre y no se cam
 - **Deshacer:** el aviso vuelve a poner los papeles que la colección tenía suyos. El `undo` de la ejecución (el del
   MCP) deshace también los papeles sacados de las definiciones y `calendar/byRoles`; el del aviso los deja, y eso no
   cambia lo que se ve.
-- **El paso 3c no hace falta todavía:** las gráficas v1 del dinero y la conciliación siguen nombrando Movimiento. La
-  página se sostiene sin él: la etiqueta Dinero ya vale para los bloques de las páginas (paso 3b), que es donde otra
-  colección con importe entra hoy. Se hará cuando haya una segunda colección de dinero que deba entrar en esas
-  gráficas o en la conciliación.
+
+**Hecho, paso 3c (2026-12-31, tarea 417; D-169): el dinero va en la colección que diga «Dinero».** El formulario de un
+gasto, las gráficas de dinero, el banco y cerrar un mes ya no buscan una colección por su nombre. Todo lo pregunta
+`apps/server/src/money/places.ts`:
+- **Los movimientos** son la colección con papel de día (`date`) e importe (`amount`), se llame como se llame. Si hay
+  varias, la primera que se hizo, y desde que se apunta algo, esa, hasta que el dueño elija otra en Ajustes → Bancos
+  («Dónde va tu dinero»). Las del primer Boni, reconocidas por sus columnas, van antes que cualquier otra. «Banco» y la
+  colección de las deudas nunca lo son.
+- **Cada columna, por su papel;** las que no tienen papel (cuenta, comercio, personas), por su nombre, y solo si es de un
+  tipo que lo acepta. Una suya que se llama igual y es otra cosa ni se lee ni se escribe.
+- **Lo que cuelga de ella** se encuentra por cómo está unido: las categorías, donde apunta su papel `category` (o las
+  opciones, si es una lista); las deudas, la que apunta a los movimientos y dice importe y dirección; las reglas, la que
+  apunta a esas categorías.
+- **El formulario pide lo que la colección puede guardar:** sin columna para la cuenta, el comercio o las personas, no
+  sale. Apuntar un gasto no le añade columnas. Las cuentas son las opciones de esa columna o, si es de texto, las que ya
+  se han escrito.
+- **Gasto o ingreso:** lo dice la categoría si las categorías dicen de qué tipo son; si no, el signo.
+- **El banco** sí necesita columnas propias (cuenta, conciliación, referencia y texto, y la moneda si no es el euro): las
+  crea con un nombre legible la primera vez que apunta algo, y deshacer lo apuntado no las quita.
+- **Cerrar un mes** solo pide lo que esa colección puede decir: sin categoría no pregunta por ella, y sin una colección de
+  deudas no pregunta por lo compartido.
+- **Elegir otra** vale desde ese momento: lo ya apuntado se queda en la suya y el banco no lo vuelve a apuntar. No tiene
+  «Deshacer»: volver a elegir la de antes la deja como estaba.
+- **Fuera:** una colección cuyo día es un instante (`start`) no entra. Las deudas y las reglas solo se reconocen con las
+  columnas del primer Boni (`movement`, `amount` y `direction`; el texto, el comercio y la categoría): nadie las crea aún
+  desde la app. Traer extractos por archivo (`finanzas_import`) sigue pensado para Revolut e ING.
+
+**Cuando falla (3c).**
+- **Límites:** ninguno nuevo. De las cuentas ya escritas, el formulario ofrece las veinte más usadas, y admite otra.
+- **Errores:** un valor para una columna que ya no está se rechaza diciéndolo («Ese campo ya no está en el formulario»), y
+  lo escrito se queda. Si elegir otra colección falla o no hay red, se dice y sigue la de antes.
+- **Conflicto:** si a la elegida se le quita «Dinero» o va a la papelera en otro sitio, no se puede elegir y la pantalla
+  enseña lo que queda; si era la que se usaba, pasa a la siguiente.
+- **Vacío:** sin ninguna colección con «Dinero» no hay formulario, y Ajustes → Bancos dice cómo tener una. Con una sola no
+  hay nada que elegir y la fila no sale.
+- **Móvil:** la misma fila, en una columna.
 
 ## 7. Orden
 

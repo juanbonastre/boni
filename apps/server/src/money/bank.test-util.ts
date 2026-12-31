@@ -1,7 +1,7 @@
 /** Invented money for the tests of the banks: categories, a rule, and movements by hand or from a statement. */
 import type { BankEntry } from "@boni/banks";
 import { openUserStore, type UserStore } from "@boni/store";
-import { seed, type TypeSpec } from "../seed.test-util.ts";
+import { DEBT_COLUMNS, MOVEMENT_COLUMNS, seed, type TypeSpec } from "../seed.test-util.ts";
 import { storeNotes } from "./book.ts";
 
 const DIR = "registros/finanzas";
@@ -25,6 +25,7 @@ export const TYPES: TypeSpec[] = [
     folder: `${DIR}/movimientos/`,
     sensitivity: "sensitive",
     fields: {
+      ...MOVEMENT_COLUMNS,
       date: "date",
       amount: "number",
       category: { type: "relation", to: "categoria" },
@@ -38,7 +39,11 @@ export const TYPES: TypeSpec[] = [
     folder: `${DIR}/deudas/`,
     sensitivity: "sensitive",
     thirdParty: true,
-    fields: { date: "date", movement: { type: "relation", to: "movimiento" } },
+    fields: {
+      ...DEBT_COLUMNS,
+      date: "date",
+      movement: { type: "relation", to: "movimiento" },
+    },
   },
   { key: "archivo", name: "Archivos", folder: `${DIR}/`, files: true },
 ];

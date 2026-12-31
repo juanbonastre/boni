@@ -15,13 +15,13 @@ import {
 } from "./calendarStore.ts";
 import { type DataType, listTypes } from "./data.ts";
 import { bankState } from "./money/bankState.ts";
+import { moneyIn } from "./money/places.ts";
 import type { SystemCollections } from "./systemCollections.ts";
 import { SCREEN_ID } from "./v1/capture.ts";
-import { MOVEMENTS } from "./v1/storeMoney.ts";
 
 /** The field whose sign the capture form gives (D-144): the amount of the one collection that form writes in. */
 export const signedField = (store: UserStore, type: string): string | null =>
-  type === MOVEMENTS ? (rolesOf(store.schema(), type).amount ?? null) : null;
+  type === moneyIn(store).movements ? (rolesOf(store.schema(), type).amount ?? null) : null;
 
 export function typesShown(store: UserStore, mailType: string | null, sys?: SystemCollections) {
   // The collections Boni Calendar shows (its definitions are read once and kept: calendarDefs).

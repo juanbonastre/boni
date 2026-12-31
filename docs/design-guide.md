@@ -791,8 +791,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     pin that brings it back).
   - **Lists for a thumb:** grouped lists (16 px radius, `--surface`, a hairline between rows); each row two lines
     (its title on one line, cut with «…»; its date and its first choice below in `--muted`), at least 56 px high. A
-    collection that keeps tasks (its calendar says which box) shows the box in the row and chips to see what is to do,
-    done or all; ticking one says so in a notice with Undo, as on Inicio. Where it keeps events too (D-140) an event has
+    collection with a box that means done (its role `done`, whatever it is called), or a view that chose one (D-168; with
+    «Ninguna», none), shows the box in the row and chips to see what is to do, done or all; ticking one says so in a notice with Undo, as on Inicio. Where it keeps events too (D-140) an event has
     no box, there, in its swipe or in its menu, it is neither to do nor done, and the list opens on all of it; «+» with
     «Pendientes» on makes a task. Dragged left a row shows its actions (done
     in `--good`, delete in `--bad`, with Undo); held for half a second it opens its menu from below («Abrir», «Duplicar», «Eliminar»; «Duplicar» is in an open
@@ -965,8 +965,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   name he gave the call («Una pregunta» at first; never the question) and, at the bottom, where the thumb is, «Contestar»
   in the accent over «Ahora no», 72 dp high. With the phone in use it is Android's own call notice, with the same two.
   «Ahora no» turns the same screen into «¿Te llamo más tarde?» with «En 15 minutos», «Esta tarde», «Hoy no» and, quieter,
-  «No me llames más para esto», which asks to unlock. In the call it says «Boni habla» or «Boni te escucha», with
-  «Altavoz» and «Colgar»; at the end, «Llamada terminada» with «Seguir en Boni», and it goes by itself in 6 s. Nothing of
+  «No me llames más para esto», which asks to unlock. In the call it says «Boni habla», «Boni te escucha» or, while nothing is heard yet, «Un momento…» and, under it in 20 sp, what Boni is saying (with the
+  phone locked, only its fixed phrases), with «Altavoz», on from the start, and «Colgar»; at the end, «Llamada terminada»
+  with «Seguir en Boni», and it goes by itself in 6 s. When it could not go on, the reason is read there, for 30 s, or in a quiet notice when its screen is not open. Nothing of
   it has to be read or touched while he talks. From Android's «Call style» notices and Apple's CallKit: a call looks and
   is answered as any other.
 - **A row beside its table** (task 231, I-45; Notion's side peek and Linear's are the model). In Boni, pressing a row in
@@ -987,6 +988,16 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the text stays, to go with the next letter; a note over the limit says so in the panel; with no network the row says
   it could not be opened, with the table still there, or what is typed waits and goes later; a row deleted elsewhere says
   so, with «Restaurar» and «Descartar».
+- **A view of his own** (task 418, D-170; docs/vistas.md): a row drawn from Boni's own pieces, as cards or as wide rows,
+  with the look the gallery already has: the same tokens, the same values written in place, the title that opens the row.
+  Stars and a bar only show, and say their number to a screen reader. **In the conversation** Boni shows it as a card
+  («Vista nueva: «…»») with the first four real rows, «Huecos» folded under them (which column fills each) and «Aún no se ha
+  guardado. Para cambiar algo, dilo.», with one accent button, «Guardar vista»; a change of one saved says in how many places
+  it is used, with «Guardar cambios» and, quieter, «Guardar como otra»; one he has, for another collection, only «Usar en …».
+  Saved, the card says where and opens it. **Everywhere else** it is one more layout: «Tus vistas», by their names, under
+  the usual ones in the layout's list, and «Huecos» («3 de 4») among the view's settings, where a slot offers only the columns
+  that fit. An empty slot or value leaves no gap; a missing image keeps its background, so the cards stay level. One deleted,
+  unread or of a newer Boni is a gallery with a line that says so. On the phone, one or two cards a line by their size, and a collection's list has «Tus vistas» beside its filter (a sheet: his views, and the slots of the one open).
 - **Boni's main window** is laid out as this app: the sidebar, the main area and the right side panel. The sidebar
   (decided 2026-10-28; docs/clases.md §2.7): Buscar, «Hoy», the conversation, «Mis datos» and «Automatizaciones» at the top,
   always in view (only what is under them scrolls: task 225); then two
@@ -1336,13 +1347,24 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   so the three fields still fit a phone. Following Material 3's chips (a filter chip says its state in a word or a
   count, its editing in a menu) and Nielsen Norman Group on advanced search (the and/or shown in words, next to the
   rules it joins, never as a symbol). The bar stays while the view has an order or a filter, and goes when they go.
+  **A list that ticks** (task 416, D-168; `ListShown.tsx`, `core/listBox.ts`): in any collection with a checkbox column, a
+  view with the «Lista» layout goes by one of them. The box is before the row's name (in a 32 px place, named
+  «Comprado: Leche»); pressed, it marks the row done, which is struck and goes, with «Hecha: Leche» and its «Deshacer»,
+  and the focus goes to the next box. Over the rows, «Pendientes», «Hechas» and «Todas», the same as the phone's chips;
+  it opens on what is to do, or on all of it where the collection keeps events too (D-140: an event has no box). «Casilla»,
+  in the view's settings, says which: each checkbox by its name, or «Ninguna». A view made a list takes the one its
+  collection says that means done (its role `done`), else its first; a list from before ticks nothing until one is chosen.
+  With no order of its own it goes as the phone's (`listSections`): what is to do, the soonest first; done or all, from today
+  on and then what is past, the nearest first; without a day, by title. The same rows, in that order, are its widget's.
+  What it shows is chosen for that list and that box, and lasts until its collection is opened anew. A table never
+  changes for having a box.
   **The view's settings** (its icon) are Notion's «⋯» of a view (decided 2026-11-03, task 41): the view's name (a field,
   on a collection's page), then a short list, each row saying what it is now on the right («Tabla», «5 visibles»,
   «Título ↓») with a chevron, and opening its panel in the same box (its head, «‹» and its name, goes back): Diseño
   (the layouts as tiles, the view's marked), Propiedades (each shown or not, with a grip
   that moves it by dragging or with ↑ and ↓), Filtrar (the view's rules, as the
   bar's, each advanced filter with its rules, and «Añadir filtro», «Filtro avanzado»), Ordenar (the same list as
-  the bar's), Agrupar (a board's list), Fecha and «También en el
+  the bar's), Agrupar (a board's list), Casilla (a list's, D-168), Fecha and «También en el
   calendario» (a calendar), Columnas de sistema (a table); under a line, the collection's notes in the sidebar (its
   eye), Duplicar vista and Eliminar vista. It opens on the list again. Table: the title column first, 34 px rows,
   hairline grid, each cell edited where it is (text and numbers as a field, Enter or leaving saves, Esc does not;
@@ -2413,7 +2435,7 @@ AU-222). Who answers it or puts it away is what the server
   until the consent is seen by itself. With a bank, in this order: whether an account is the one his movements call
   otherwise («Sí, es esa»); what waits, «Abrir «Banco»» and «Apuntar N» (a toast with «Deshacer»), «Ver cuáles» closed,
   «Dudosos» and «Repetidos» open, each line with its words, day, account, amount on the right and its buttons under it;
-  «Apuntar solo»; «Cerrar un mes» with «Cerrar noviembre» (the last whole month; also with no bank, for whoever keeps
+  «Apuntar solo»; with several collections of money, «Dónde va tu dinero», a select of them (D-169; also with no bank); «Cerrar un mes» with «Cerrar noviembre» (the last whole month; also with no bank, for whoever keeps
   statements), which closes Ajustes and asks for it in a new conversation (D-152); each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
   accounts, each with its switch, its last reading (and how many movements were not understood) or why there was none, and
   «Cómo se apunta» closed; «Leer ahora»; «Conectar otro banco» and «Aplicación y clave», closed. «Cambiar la clave», in the
@@ -2831,7 +2853,8 @@ AU-222). Who answers it or puts it away is what the server
   says «Solo desde un dispositivo personal.» under it and the proposal keeps waiting. Under a finished turn of the
   conversation, beside «Deshacer», a link-styled «Guardar como automatización» (the workflow icon) saves what the
   turn did as a draft named after the first line of the request and opens it; a turn whose plan cannot become one
-  says «No se puede guardar como automatización» under it.
+  says «No se puede guardar como automatización. Pídele en el chat una que lo haga.» under it, and so does one that
+  looked before it answered (D-176) and did nothing but look: its answer was that day's.
 - **The canvas** (F14b C2 and D, `AutomationCanvas.tsx`; AU-05, AU-63, AU-65, AU-66, AU-68, AU-69, AU-86, AU-87; the
   sketch's screens 2 and 3), on React Flow like the map, on a dotted `--surface`: it reads left to
   right. A step is a card of 220 px: its type's icon in a rounded square of `--hover` (the app's choice per type: the
@@ -3355,6 +3378,9 @@ AU-222). Who answers it or puts it away is what the server
   Boni Calendar …», what will happen in one muted sentence (GitHub, the password once, they open again by themselves) and
   «Actualizar» as the primary; both apps go at once. While it goes, that sentence is the step («Descargando… 45 %»,
   «Instalando. Escribe tu contraseña en la ventana del sistema.»); an error is said under the row and the button stays.
+  The password's window could not show (D-174, 2026-12-31): the sentence says that Boni asks again and to close any
+  open menu if it is not seen; when it gives up, the error says that it never showed, or that the system has nothing to ask with, and
+  that trying again downloads nothing. With Boni behind another program, a system notice says it too and opens this row.
   Installed, Boni starts again at once; with something typed that is saved nowhere, the sentence says so and the button is
   «Reiniciar ahora». Closing Ajustes does not stop it: opened again it shows the step, and closed, how it ended is a
   notice. A notice says once per version and window that there is one, with «Ver»; it never updates by itself, and there
@@ -3415,7 +3441,7 @@ AU-222). Who answers it or puts it away is what the server
   enters at the end «Sin evaluar», asking for its connection's key in «Claves» when missing. On the phone and on a
   shared device the page only reads: no grip, no «Mover», «Cambiar», «Quitar», «Evaluar», «Añadir modelo» nor tag
   field, and a muted «Solo lectura en este dispositivo» (AU-243). **«Chat»** (task 420, D-176), under «De la cuenta»: one
-  switch, «Mirar tus datos antes de contestar», off until he turns it on, with what he gains and what he loses under it in
+  switch, «Mirar tus datos antes de contestar», on until he turns it off, with what he gains and what he loses under it in
   muted text, both in the same breath; seen but not moved on the phone and on a shared device, and not there with a server
   from before. **«Tu plan de Claude»** (task 363, D-126), only for the
   account whose plan the server has and on a personal device: one box with a switch, «Contestar en el chat con mi plan de

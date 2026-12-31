@@ -28,6 +28,7 @@ import {
   REPLY_TOOL,
   ROLES,
   type Role,
+  readStore,
   SEARCH_LIMITS,
   SEARCH_TOOL,
   ToolError,
@@ -156,6 +157,7 @@ import { closesMonths } from "./money/month.ts";
 import { MONEY_ACTIONS, type MoneyService } from "./money/monthActions.ts";
 import type { Dated } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
+import { viewsTold } from "./ownViewActions.ts";
 import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.ts";
 import { activate, previousVersion, proposals, reject, revert } from "./proposals.ts";
 import { acceptProblem } from "./proposalTimes.ts";
@@ -690,6 +692,8 @@ export class AgentHost {
           zone: this.tz,
           box: () => this.turnBox,
         }),
+        // The views he built, for the one he asks for to be one of them when it can (docs/vistas.md).
+        views: (said) => viewsTold(readStore(this.store(account), Date.now, this.tz), said),
         // The steps «Función» and «Aplicar cambios» (task 93): this account's store, and the box.
         functions: (store, callers) => ({
           store: () => store,
@@ -803,6 +807,7 @@ export class AgentHost {
         store,
         figures: (page: string, block: string) =>
           blockFigures(store, page, block, { zone: this.tz }),
+        presses: () => !run.limited,
         meta: {
           actor: "agent",
           run: run.run,

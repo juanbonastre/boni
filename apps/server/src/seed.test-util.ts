@@ -55,6 +55,26 @@ export interface TypeSpec {
   parent?: string;
 }
 
+/** The columns the first Boni's movements and debts have beside the day, the amount and the category. */
+export const MOVEMENT_COLUMNS = {
+  time: "text",
+  currency: "text",
+  my_share: "number",
+  account: "text",
+  merchant: "text",
+  concept: "text",
+  status: "text",
+  source: "text",
+  bank_ref: "text",
+  bank_text: "text",
+  created: "text",
+} satisfies Record<string, FieldSpec>;
+export const DEBT_COLUMNS = {
+  amount: "number",
+  direction: "text",
+  status: "text",
+} satisfies Record<string, FieldSpec>;
+
 const baseName = (p: string) => (p.split("/").pop() ?? p).replace(/\.md$/i, "");
 const SCHEMA = label("imported", "public", [{ kind: "vault", id: "seed" }]);
 const keyOf = (name: string) => {
