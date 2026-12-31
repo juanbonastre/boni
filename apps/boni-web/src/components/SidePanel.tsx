@@ -127,7 +127,8 @@ function ScreenPanel({ screen }: { screen: Screen }) {
         if (c.type === "form") {
           return (
             <FormView
-              key={`${c.id}:${filled?.shortcut ?? filled?.again?.request.client_id ?? ""}`}
+              // Opened again with other data (another day of the calendar), it is another form.
+              key={`${c.id}:${filled?.shortcut ?? filled?.again?.request.client_id ?? JSON.stringify(filled?.values ?? "")}`}
               form={c}
               {...(filled?.values ? { initial: filled.values } : {})}
               problems={filled?.again && refusedFields(filled.again)}
