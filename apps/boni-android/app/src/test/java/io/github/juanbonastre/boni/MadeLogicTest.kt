@@ -100,7 +100,7 @@ class MadeLogicTest {
         val phone = Phone(list) { HttpAnswer(200, """{"row":{"id":"x"},"own":[3],"seq":3}""") }
         assertEquals(MadeLogic.Flushed(2, false), phone.flush("new-row"))
         assertEquals(listOf("api/data/types/libro/rows"), phone.sent.map { it.path }.distinct())
-        assertTrue(json("""{"id":"e_1","copy":"e_1","values":{"titulo":"Uno"},"body":"Texto"}""").similar(phone.sent[0].body))
+        assertTrue(json("""{"id":"e_1","copy":"e_1","values":{"titulo":"Uno"},"body":"Texto","ids":["e_1@${phone.sent[0].body!!.getJSONArray("ids").getString(0).substringAfter("@")}"]}""").similar(phone.sent[0].body))
         // The page has them to put over its copy.
         assertEquals(listOf("sent", "sent"), kinds(phone.list))
     }

@@ -98,14 +98,12 @@ import {
   removeRow,
   renameCollection,
   restoreColumn,
-  restoreRow,
   setProtection,
   setRowUi,
   setRule,
   trashedColumns,
   treeNotes,
   treeOf,
-  updateRow,
   viewsMoved,
 } from "./data.ts";
 import type { Db } from "./db.ts";
@@ -135,7 +133,15 @@ import { Analysis, AnalysisFailed, limitsFrom } from "./observations/analysis.ts
 import { Keeper } from "./observations/keeper.ts";
 import { ObsError, Observations, spanOf } from "./observations/service.ts";
 import { calendarDated } from "./observations/timeline.ts";
-import { columnsMoved, dropRow, makeRow, offerRow } from "./offlineWrites.ts";
+import {
+  columnsMoved,
+  dropRow,
+  makeRow,
+  offerRow,
+  putInTrash,
+  putRow,
+  takeDropBack,
+} from "./offlineWrites.ts";
 import {
   copyPage,
   createPage,
@@ -1645,16 +1651,7 @@ export function makeApp(opts: ServerOptions): App {
           // network.
           if (columnsMoved(store, id, b, s.device)) throw new DataError("columns-changed");
           const from = store.version();
-          const row = updateRow(
-            store,
-            id,
-            b.values,
-            s.device,
-            b.body,
-            b.was,
-            b.bodyPart,
-            b.bodyWas,
-          );
+          const row = putRow(store, id, b, s.device, now());
           return send(res, 200, { row, seq: store.version(), own: madeSince(store, from) });
         }
         if (route === "DELETE /api/data/rows/:id") {
@@ -1674,14 +1671,15 @@ export function makeApp(opts: ServerOptions): App {
             return send(res, 200, { ...done, seq: store.version() });
           }
           const from = store.version();
-          removeRow(store, params.id ?? "", s.device);
+          putInTrash(store, params.id ?? "", s.device, q.get("entry"), now());
           return send(res, 200, { seq: store.version(), own: madeSince(store, from) });
         }
         if (route === "POST /api/data/rows/:id/restore") {
+          const { over } = await bodyOf(req);
           if (purged(store, params.id ?? "")) return send(res, 404, { error: "purged" });
           const id = params.id ?? "";
           const from = store.version();
-          const back = restoreRow(store, id, s.device);
+          const back = takeDropBack(store, id, over, s.device);
           // Whole, for the device's copy, that may have seen it go (DT-45).
           const now = store.get(id)?.entity;
           const row = now && {

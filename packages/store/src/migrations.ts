@@ -22,6 +22,7 @@ import { pageShownMigration } from "./pageShown.ts";
 import { partsMigration } from "./parts.ts";
 import { SAVED_FUNCTIONS_MIGRATION } from "./savedFunctions.ts";
 import { searchRuleMigration, searchSaidMigration } from "./searchText.ts";
+import { SETTLED_WRITES_MIGRATION } from "./settledWrites.ts";
 
 /**
  * The per-user database's tables (docs/nucleo.md, 5.1). Numbered migrations, as in the calendar
@@ -623,6 +624,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   searchRuleMigration,
   // The titles each record has had, made from the history as they are asked for (D-71, task 341).
   FORMER_TITLES_MIGRATION,
+  // The writes of a device that are over, for one that comes late to do nothing (D-119, task 368).
+  SETTLED_WRITES_MIGRATION,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

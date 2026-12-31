@@ -46,8 +46,10 @@ id is in `docs/principios.md`: grep it.
 11. Its body says what it extends, what was verified and what was not. Then, without asking, auto-merge
     (`gh pr merge --auto --squash`) and the app's Auto-fix. Do not poll CI: a failure wakes the session. Read why it
     failed before running anything again.
-12. Merge `origin/main` into the branch only when GitHub reports a conflict, or when a new repo-wide check has landed that
-    the branch must pass: each merge costs a whole `make check` (T-15).
+12. Merge `origin/main` into the branch only when GitHub reports a conflict, or when a new repo-wide check, or a change
+    that rewrites what the branch builds on, has landed: each merge costs a whole `make check` (T-15), and without it two
+    PRs green on their own can leave `main` red. A change that many open PRs build on goes in first, alone, and the rest
+    wait for it.
 13. The independent review: the `conformance-review` skill. Its table goes in the PR.
 14. A PR that changes what a person sees or does on a screen (`apps/boni-web/src`, `apps/calendar-web/src`, a desktop
     app's windows, notices and menus, an Android app's UI) carries «What can go wrong», with these eight rows in this
