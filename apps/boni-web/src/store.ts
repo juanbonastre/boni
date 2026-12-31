@@ -10004,7 +10004,7 @@ export async function deleteRows(
   // One day of a repeated event: which ones go (D-143). What Boni takes back of its own asks nothing.
   const days = new Map(ids.map((id) => [id, dayOpened(id)]));
   const its = quiet ? [] : await repeatedOf(type, ids);
-  const scope = its.length ? await askSeries("delete", type, its, ids.length) : null;
+  const scope = its.length ? await askSeries("delete", type, its, ids.length, days) : null;
   if (its.length && !scope) return false;
   if (!(await mayDeleteFiles(type, ids))) return false;
   going?.();
@@ -10024,13 +10024,14 @@ export async function deleteRows(
   const lot = OWN(type) ? 1 : 10;
   let failed = "";
   let done: SeriesHere | null = null;
+  const from = get().view;
   if (series) {
     const of = ids.map((id) => ({ id, ...(days.get(id) ? { day: days.get(id) } : {}) }));
     try {
       done = await sendSeries(type, { of, scope });
       gone.push(...done.gone);
     } catch (e) {
-      toast(await seriesNot(type, e));
+      toast(await seriesNot(type, e, from));
       return false;
     }
   }
@@ -10063,7 +10064,7 @@ export async function deleteRows(
   if (open) leaveRow(open);
   const wasBeside = beside && gone.includes(beside.id) && get().side?.id === beside.id;
   if (wasBeside) closePanel();
-  if (done) void seriesShown(type);
+  if (done) void seriesShown(type, from);
   else rowsChanged(type);
   void loadTree();
   // From its own page, the place left for: Ctrl+Z is pressed there now.
@@ -10072,11 +10073,12 @@ export async function deleteRows(
     const left: string[] = [];
     const again: string[] = [];
     let why: unknown = null;
+    const from = get().view;
     if (done)
       try {
         await done.undo();
         for (const id of ids) isBack(id);
-        void seriesShown(type);
+        void seriesShown(type, from);
       } catch (e) {
         // Out of reach it can be asked for again; changed since, it is said once.
         if (unreached(e)) addStep(place, { undo: () => back(ids) });
@@ -10274,18 +10276,22 @@ async function repeatedOf(type: string, ids: readonly string[]): Promise<DataRow
   return rows.flatMap((r) => (r && repeatsHere(type, r) ? [r] : []));
 }
 
-/** Which ones it is for, asked as Boni Calendar does; null: it was let go. `its`: of the `n`, those that repeat. */
+/**
+ * Which ones it is for, asked as Boni Calendar does; null: it was let go. `its`: of the `n`, those that repeat; `days`:
+ * the day opened of each, the same that is sent.
+ */
 function askSeries(
   kind: "edit" | "delete",
   type: string,
   its: readonly DataRow[],
   n: number,
+  days: ReadonlyMap<string, string | undefined>,
 ): Promise<Scope | null> {
   const [one] = its;
   const def = get().dataTypes?.find((x) => x.id === (one?.type ?? type));
   const alone = n === 1 && one && def?.repeats;
   const first = alone ? recordDay(alone, one.values) : null;
-  const day = alone ? (dayOpened(one.id) ?? (first === null ? null : dayToIso(first))) : null;
+  const day = alone ? (days.get(one.id) ?? (first === null ? null : dayToIso(first))) : null;
   const title = alone ? String(one.values[def.titleField] ?? "") : "";
   const past = kind === "delete" && its.some((r) => repeatsHere(type, r) === "each");
   get().seriesAsk?.answer(null);
@@ -10476,11 +10482,12 @@ function rowLater(
   rowEverywhere({ ...row, updated: Date.now() }, Object.keys(values));
 }
 
-/** After a change of a series: what shows any of its events is read again. */
-async function seriesShown(type: string) {
-  // The day opened of one in a single record may be another record now, or none: from here on it is its next one.
+/** After a change of a series: what shows any of its events is read again. `from`: what was open when it was asked. */
+async function seriesShown(type: string, from: View) {
+  // The day opened of one in a single record may be another record now, or none: from here on it is its next one. One
+  // opened while the answer came is the one the person is looking at, and stays.
   const { view: open } = get();
-  if (open.kind === "row" && open.day) set({ view: { ...open, day: undefined } });
+  if (open === from && open.kind === "row" && open.day) set({ view: { ...open, day: undefined } });
   // One of them may be in another collection than the one on the screen.
   rowsChanged();
   await Promise.all([loadRows(type), loadTree()]);
@@ -10489,10 +10496,10 @@ async function seriesShown(type: string) {
     if (v?.type) void rowAgain(v.type, v.id);
 }
 /** Why it was not done, in words. */
-async function seriesNot(type: string, e: unknown): Promise<string> {
+async function seriesNot(type: string, e: unknown, from: View): Promise<string> {
   if (!(e instanceof ApiError && e.code === "changed"))
     return (await notDone(e)) ?? whyNot(e, "row");
-  void seriesShown(type);
+  void seriesShown(type, from);
   return get().t("series.moved");
 }
 
@@ -10533,7 +10540,7 @@ async function changeOfSeries(
   // Put back where it was (a card in its own column), nothing is changed.
   if (same(values, was)) return false;
   shown(values, was);
-  const scope = await askSeries("edit", type, [row], 1);
+  const scope = await askSeries("edit", type, [row], 1, new Map([[id, day]]));
   const one = repeatsHere(type, row) === "one";
   if (!scope || (scope === "this" && !one)) {
     shown(was, values);
@@ -10542,6 +10549,7 @@ async function changeOfSeries(
   }
   const over = Object.fromEntries(fields.map((f) => [f, [had(f)]]));
   let done: SeriesHere;
+  const from = get().view;
   try {
     done = await sendSeries(type, {
       of: [{ id, ...(day ? { day } : {}) }],
@@ -10558,24 +10566,25 @@ async function changeOfSeries(
     } else if (
       !(await holdColumns(id, { [field]: values[field] ?? null }, e, get().dataTypes ?? []))
     )
-      toast(await seriesNot(type, e));
+      toast(await seriesNot(type, e, from));
     return false;
   }
   // Its record goes on with the others: what was written is in another now.
   if (one && done.made.length) shown(was, values);
-  await seriesShown(type);
+  await seriesShown(type, from);
   const name = get()
     .dataTypes?.find((x) => x.id === (row.type ?? type))
     ?.fields.find((f) => f.id === field)?.name;
   const t = get().t;
   const back = async () => {
+    const from = get().view;
     try {
       await done.undo();
     } catch (e) {
       if (unreached(e)) addStep(place, { undo: back });
       toast(e instanceof ApiError && e.status === 409 ? t("log.cannotUndo") : whyNot(e, "row"));
     }
-    await seriesShown(type);
+    await seriesShown(type, from);
   };
   toastUndo(
     // Of one in a single record, how many it reached is not known: it may have no end.
