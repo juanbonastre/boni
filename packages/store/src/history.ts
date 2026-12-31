@@ -1190,10 +1190,8 @@ export function openHistory(
       const p = phase();
       const lean = reads(p) && p !== "emptying";
       const read = reader();
-      return (
-        db.prepare(`SELECT ${lean ? LEAN : "*"} FROM ops ${where}`).all(...args) as Raw[]
-      ).map((row) => {
-        if (!ofRecord(row.kind as string)) return { row, content: wholeOf(row) };
+      const said = (row: Raw): Content => {
+        if (!ofRecord(row.kind as string)) return wholeOf(row);
         // What it does not say there is in the facts, whatever the move does now: it was emptied, or written after that.
         if (
           !lean &&
@@ -1201,17 +1199,26 @@ export function openHistory(
             row.after !== null ||
             goesYet.get(row.target as string, row.seq as number))
         )
-          return { row, content: wholeOf(row) };
+          return wholeOf(row);
         const kept = () => wholeOf(rawRow.get(row.seq as number) as Raw);
         try {
-          return { row, content: fromFacts(row, read) ?? kept() };
+          return fromFacts(row, read) ?? kept();
         } catch (e) {
           // Its facts do not hold: what `ops` still says of it does.
           const content = kept();
           if (content.before === null && content.after === null) throw e;
-          return { row, content };
+          return content;
         }
-      });
+      };
+      // One change at a time, and a row goes on without its texts: a long note's whole log, as `ops` has it and as it
+      // is given, did not fit twice in the server's memory (task 382).
+      const out: { row: Raw; content: Content }[] = [];
+      const rows = db.prepare(`SELECT ${lean ? LEAN : "*"} FROM ops ${where}`).iterate(...args);
+      for (const whole of rows as Iterable<Raw>) {
+        const { before: _before, after: _after, label: _label, ...row } = whole;
+        out.push({ row, content: said(whole) });
+      }
+      return out;
     },
     fieldsOf(row) {
       const seq = row.seq as number;
