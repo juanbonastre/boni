@@ -318,6 +318,9 @@ export function checkReader(
           return fault("item-keys");
         if (!okText(t.title, 200) || !(t.title as string).trim()) return fault("title");
         if (t.due !== null && !isDay(t.due)) return fault("due");
+        // A mail's own header, copied as it comes: «Name <address>» is no HTML, and refusing it lost the whole answer.
+        if (typeof t.sender === "string")
+          t.sender = t.sender.replace(/<([^<>\s@]+@[^<>\s@]+)>/g, "($1)");
         if (!optText(t.sender, 200)) return fault("sender");
         if (!optText(t.message_id, 200)) return fault("message_id");
       }

@@ -711,7 +711,7 @@ test("a block the chat would add is shown on a card first, by what it counts, an
   await expect(card.getByRole("heading")).toHaveText("¿Añadir bloque?");
   // Its settings by their names, never a text of code.
   for (const [label, value] of [
-    ["Bloque", "Cifra"],
+    ["Tipo de bloque", "Cifra"],
     ["Colección", "Movimiento"],
     ["Qué cuenta", "La suma"],
     ["Periodo", "Desde siempre"],

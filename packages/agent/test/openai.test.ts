@@ -97,6 +97,44 @@ describe("the OpenAI-compatible provider", () => {
     expect(s.calls[0]?.body.provider).toBeUndefined();
   });
 
+  it("D-172 · how much the planner may reason goes to OpenRouter, and to no other server", async () => {
+    const planner = {
+      ...reader,
+      role: "planner" as const,
+      structured: false,
+      effort: "low" as const,
+    };
+    const s = stub(() => ok('{"version":1,"steps":[]}'));
+    await new OpenAIProvider({ apiKey: KEY, model: "m", baseURL: OR, fetch: s.f }).complete(
+      planner,
+    );
+    expect(s.calls[0]?.body.reasoning).toEqual({ effort: "low" });
+    // Asked as a preference: a route whose model does not reason is still taken.
+    expect(s.calls[0]?.body.provider).toBeUndefined();
+    const own = stub(() => ok('{"version":1,"steps":[]}'));
+    await new OpenAIProvider({
+      model: "m",
+      baseURL: "http://127.0.0.1:8080/v1",
+      fetch: own.f,
+    }).complete(planner);
+    expect(own.calls[0]?.body.reasoning).toBeUndefined();
+    // A model that refuses it: asked again without it, once and for good, and still for a JSON object.
+    let n = 0;
+    const no = stub(() =>
+      n++ === 0
+        ? new Response('{"error":{"message":"reasoning effort is not supported"}}', { status: 400 })
+        : ok('{"version":1,"steps":[]}'),
+    );
+    const p = new OpenAIProvider({ apiKey: KEY, model: "m", baseURL: OR, fetch: no.f });
+    expect((await p.complete(planner)).json).toEqual({ version: 1, steps: [] });
+    await p.complete(planner);
+    expect(no.calls.map((c) => ["reasoning" in c.body, "response_format" in c.body])).toEqual([
+      [true, true],
+      [false, true],
+      [false, true],
+    ]);
+  });
+
   it("a server that takes no format: the planner is asked with none, configured or learned from its refusal (task 132)", async () => {
     const plan = '{"version":1,"steps":[]}';
     const planner = { ...reader, role: "planner" as const, structured: false };

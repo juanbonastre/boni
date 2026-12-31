@@ -2834,15 +2834,17 @@ export class Agent {
       this.o.automations?.list([st.turn.text, ...past.map((h) => h.request)]) ?? [];
     // What is on screen (F9): as the models' view lets it through, by `$screen` refs.
     const screen = st.env.get("screen");
+    // What does not change from one turn to the next goes first, and the request last (D-172): a provider that keeps the
+    // start of what it has read charges less for it, and starts sooner. With the request first, only the prompt was kept.
     return {
-      request: st.turn.text,
-      today: this.today(),
       tools,
       schema: schemaView(readStore(this.o.store).schema()),
-      history: past,
       memories: this.memories().map((m) => m.text),
+      today: this.today(),
       ...(automations.length ? { automations } : {}),
+      history: past,
       ...(screen ? { screen: toPlannerView(screen, "$screen") } : {}),
+      request: st.turn.text,
     };
   }
 
@@ -3058,6 +3060,7 @@ export class Agent {
           input: { ...input, ...extra },
           schema: planSchema(this.plannerTools(st).flatMap((t) => Object.keys(t.args))),
           structured: false,
+          effort: "low",
           // Opus thinks before it answers, and thinking counts towards this.
           maxTokens: 16000,
         },
