@@ -53,9 +53,7 @@ describe("what the installed apps let through", () => {
     const calls = readFileSync(join(import.meta.dirname, "..", "core", "agent.ts"), "utf8");
     const areas = new Set([...calls.matchAll(/"(api\/[a-z0-9-]+)/g)].map((m) => m[1] as string));
     expect(areas.size).toBeGreaterThan(5);
-    // Not let through yet: what is shared between accounts (D-139) is seen in the browser alone.
-    const BROWSER = ["api/shared", "api/shares"];
-    expect([...areas].filter((a) => !allowed(a)).sort()).toEqual(BROWSER);
+    expect([...areas].filter((a) => !allowed(a))).toEqual([]);
   });
 });
 
