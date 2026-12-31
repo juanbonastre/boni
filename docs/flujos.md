@@ -200,7 +200,7 @@ pasada después de guardarse esa versión y después de su última ejecución, u
 `$today`; si el servidor estaba parado a esa hora, lo ejecuta al volver solo dentro de un margen (media hora si es
 cada hora, tres horas si no). Cada ejecución deja una línea en el registro: `flows 1: «Resumen diario» v2
 (2026-11-05 08:00): done`. «Ejecutar» lo lanza a mano cuando se quiera. Su «Avisar» llega a su hora aunque Boni esté
-cerrado: al móvil por UnifiedPush, cifrado para él, y a la app de escritorio en la bandeja (tarea 62, A-17;
+cerrado: al móvil por UnifiedPush, cifrado para él (por la propia app o por la de ntfy, D-114), y a la app de escritorio en la bandeja (tarea 62, A-17;
 `docs/servidor.md`, «Avisos de Boni»).
 
 **`flows.run` (F4).** (Desde 2026-12-24 solo para los flujos sin convertir: una automatización se ejecuta con `automations.run`, si lo

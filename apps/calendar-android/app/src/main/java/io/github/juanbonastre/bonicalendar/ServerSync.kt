@@ -1,5 +1,6 @@
 package io.github.juanbonastre.bonicalendar
 
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -27,6 +28,8 @@ object ServerSync {
     /** How many tries in a row failed before this one. */
     const val EXTRA_FAILED = "failed"
     private const val HOURS = 7 * 24
+    /** Boni's own app, which can bring this one the server's messages (its OwnPush.kt). */
+    private const val BONI = "io.github.juanbonastre.boni"
     private val pool = Executors.newSingleThreadExecutor()
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("server", Context.MODE_PRIVATE)
@@ -48,7 +51,7 @@ object ServerSync {
             stop(ctx)
             if (before != null) {
                 UnifiedPush.unregister(ctx)
-                prefs(ctx).edit().remove("endpoint").apply()
+                prefs(ctx).edit().remove("endpoint").remove("byBoni").apply()
             }
             return
         }
@@ -56,9 +59,45 @@ object ServerSync {
         pool.execute { syncNow(ctx) }
     }
 
+    /**
+     * Who brings the server's messages to this phone: Boni's own app when it receives them by itself (D-114), or another
+     * distributor (the ntfy app). With none, the app still syncs every few hours. On the UI thread.
+     */
+    fun receive(activity: Activity) {
+        val boni = offers(activity)
+        if (boni != byBoni(activity)) {
+            // The one before forgets this app, and the address is a new one: what is said later of the old one (its app
+            // was uninstalled, or cleaned up by hand) must not end this one's.
+            UnifiedPush.unregister(activity)
+            prefs(activity).edit().putBoolean("byBoni", boni).apply()
+        }
+        prefs(activity).edit().remove("lost").apply()
+        if (boni) {
+            UnifiedPush.saveDistributor(activity, BONI)
+            UnifiedPush.register(activity)
+            return
+        }
+        UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { ok -> if (ok) UnifiedPush.register(activity) }
+    }
+
+    /** The app is on the screen: Boni may have begun to bring its messages, or stopped, since it was last. */
+    fun look(activity: Activity) {
+        if (config(activity) == null) return
+        if (prefs(activity).getBoolean("lost", false) || offers(activity) != byBoni(activity)) receive(activity)
+    }
+
+    /** Boni offers itself only while it receives its own notices. */
+    private fun offers(ctx: Context) = BONI in UnifiedPush.getDistributors(ctx)
+
+    private fun byBoni(ctx: Context) = prefs(ctx).getBoolean("byBoni", false)
+
     /** UnifiedPush gave this device an address: the server learns it. */
     fun endpoint(ctx: Context, url: String?) {
-        prefs(ctx).edit().apply { if (url == null) remove("endpoint") else putString("endpoint", url) }.apply()
+        // Without one, whoever brought the messages no longer does: it is looked for again when the app opens.
+        prefs(ctx).edit()
+            .apply {
+                if (url == null) remove("endpoint").remove("byBoni").putBoolean("lost", true) else putString("endpoint", url)
+            }.apply()
         if (url != null) pool.execute { register(ctx, url) }
     }
 

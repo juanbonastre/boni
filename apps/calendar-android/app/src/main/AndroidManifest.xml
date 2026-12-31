@@ -39,7 +39,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- UnifiedPush: the distributor (the ntfy app) delivers the server's messages here. -->
+        <!-- UnifiedPush: the distributor (Boni itself, or the ntfy app) delivers the server's messages here. -->
         <service
             android:name=".BoniPushService"
             android:exported="false">

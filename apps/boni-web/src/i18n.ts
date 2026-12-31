@@ -4448,6 +4448,22 @@ const es = {
   "ext.module.events": "citas y eventos",
   "settings.section.mail": "Correo",
   "settings.section.notices": "Avisos",
+  "phoneNotices.title": "Recibir los avisos sin otra aplicación",
+  "phoneNotices.help":
+    "Boni mantiene su propia conexión en segundo plano, también para Boni Calendar. El móvil muestra una notificación fija y sin sonido.",
+  "phoneNotices.off.other": "Ahora llegan con otra aplicación del móvil (ntfy).",
+  "phoneNotices.off.none":
+    "Ahora no llega ninguno: en el móvil no hay otra aplicación que los reciba.",
+  "phoneNotices.up": "Conectado",
+  "phoneNotices.connecting": "Conectando…",
+  "phoneNotices.down": "Sin conexión desde: {when}",
+  "phoneNotices.refused":
+    "El servidor de avisos no acepta la clave que le da Boni. Hay que cambiarla en el servidor.",
+  "phoneNotices.battery": "El ahorro de batería puede retrasarlos",
+  "phoneNotices.battery.help":
+    "Con el móvil en reposo, Android corta la conexión si no se lo permites.",
+  "phoneNotices.allow": "Permitir",
+  "phoneNotices.failed": "No se ha podido cambiar.",
   "leftNotice.title": "Avisarme de lo que quedó sin hacer",
   "leftNotice.help": "Una vez al día, si queda algo. Va al móvil y, si no lo recibe, al ordenador.",
   "leftNotice.at": "Hora",
@@ -9409,6 +9425,21 @@ const en: Record<Key, string> = {
   "ext.module.events": "appointments and events",
   "settings.section.mail": "Mail",
   "settings.section.notices": "Notifications",
+  "phoneNotices.title": "Receive notices without another app",
+  "phoneNotices.help":
+    "Boni keeps its own connection in the background, for Boni Calendar too. The phone shows a fixed, silent notification.",
+  "phoneNotices.off.other": "They now come through another app of the phone (ntfy).",
+  "phoneNotices.off.none": "None comes now: the phone has no other app that receives them.",
+  "phoneNotices.up": "Connected",
+  "phoneNotices.connecting": "Connecting…",
+  "phoneNotices.down": "Not connected since: {when}",
+  "phoneNotices.refused":
+    "The notices server does not take the key Boni gives it. It has to be changed on the server.",
+  "phoneNotices.battery": "Battery saving may delay them",
+  "phoneNotices.battery.help":
+    "With the phone asleep, Android cuts the connection unless you allow it.",
+  "phoneNotices.allow": "Allow",
+  "phoneNotices.failed": "It could not be changed.",
   "leftNotice.title": "Tell me what was left undone",
   "leftNotice.help":
     "Once a day, when something is left. It goes to the phone or, if it can't be reached, to the computer.",
