@@ -44,6 +44,7 @@ import {
   type WriteAction,
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
+import type { AskedAction } from "@boni/entities/shared";
 import { StoreError, type UserStore } from "@boni/store";
 import { nameOfRun } from "../clashes.ts";
 import { lackedBy } from "../intoRecord.ts";
@@ -71,7 +72,7 @@ export interface AskedView {
   byAgent: boolean;
   /** `confirm`: a removal; `propose`: a create or a change. */
   kind: Asked["kind"];
-  action: "create" | "update" | "trash";
+  action: AskedAction;
   /** The collection's key, and its name now. */
   collection: string;
   name: string | null;

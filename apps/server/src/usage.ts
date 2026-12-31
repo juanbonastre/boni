@@ -16,6 +16,7 @@ import {
   parseAutomation,
   type Step,
 } from "@boni/automations";
+import type { WhoKind } from "@boni/entities/shared";
 import type { UserStore } from "@boni/store";
 import { declared } from "./accessList.ts";
 import { automationIn, nameOfActor } from "./actorNames.ts";
@@ -30,7 +31,7 @@ export interface Who {
   id: string;
   name: string;
   /** `flow`: an automation (its name from when they were flows, so an app from before shows it). */
-  kind: "flow" | "user" | "assistant" | "model" | "boni";
+  kind: WhoKind;
   /** How many: an automation's runs; an actor's records read or changed in the period. */
   n: number;
   /** An automation: whether it is on. */

@@ -290,7 +290,8 @@ export function publishChecks(
 // ---------------------------------------------------------------- what it will be able to do
 
 /** How a write is done: «las guarda», «pregunta», or, removing with «Sí», «sin preguntar» (AU-189). */
-export type AbilityHow = "saves" | "asks" | "noAsk";
+export const ABILITY_HOW = ["saves", "asks", "noAsk"] as const;
+export type AbilityHow = (typeof ABILITY_HOW)[number];
 
 /**
  * One line of «Lo que podrá hacer» (AU-96, AU-182): one collection and one action, with the steps that do it (what

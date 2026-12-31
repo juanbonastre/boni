@@ -14,6 +14,7 @@ import {
   readStore,
 } from "@boni/agent";
 import type { TypeDef } from "@boni/entities";
+import type { OriginBy } from "@boni/entities/shared";
 import {
   languageOf,
   type ProposalRow,
@@ -37,7 +38,7 @@ import { whatOf } from "./runInfo.ts";
 export interface Origin {
   /** Who made it: a flow's run, the conversation, the user, an assistant by the MCP, another account's person (shared.ts), an
    * import, the mail's connector, or Boni's own code. */
-  by: "flow" | "chat" | "user" | "assistant" | "guest" | "import" | "connector" | "boni";
+  by: OriginBy;
   /** When it was made. */
   at: number;
   /** The user's device, or the name of the assistant or of the other person. */

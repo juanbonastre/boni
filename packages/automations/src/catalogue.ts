@@ -9,6 +9,7 @@
  * a type, an action, a parameter and an option are keys, and each app names them in its `i18n.ts` (I-02).
  */
 
+import { MODEL_KINDS as CALL_KINDS, type ModelKind as CallKind } from "@boni/entities/shared";
 import { SHOWN_AS, type ShownAs } from "@boni/views";
 import {
   AGENT_ANSWERS,
@@ -1138,9 +1139,9 @@ const TEXT: ParamSpec = {
   place: "shown",
   required: true,
 };
+
 /** The kinds of call a step makes to a model (docs/automatizaciones.md §5.16): the class, never a model's role. */
-export const CALL_KINDS = ["agent", "reading", "decision"] as const;
-export type CallKind = (typeof CALL_KINDS)[number];
+export { CALL_KINDS, type CallKind };
 /**
  * The kind of call an AI step makes, by its type (§5.16): never by its model, a tag or the person. «Agente» calls by
  * rounds with tools; the four readers and Boni's pieces read; «Decisora» decides. Null: a step that calls no model.

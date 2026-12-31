@@ -96,6 +96,7 @@ import {
   withoutFunctions,
 } from "@boni/automations";
 import { type Label, newId } from "@boni/entities";
+import type { AskedAction } from "@boni/entities/shared";
 import {
   type AutomationPlace,
   type AutomationTestRow,
@@ -799,7 +800,7 @@ function testAnswers(
 }
 
 /** What a step that writes would do to a row it gives (AU-72). */
-const wouldOf = (step: Step, row: Row): "create" | "update" | "trash" =>
+const wouldOf = (step: Step, row: Row): AskedAction =>
   actionOf(step)?.destroys ? "trash" : row.origin ? "update" : "create";
 const writes = (step: Step) => actionOf(step)?.effect === "write";
 
@@ -1572,7 +1573,7 @@ export interface RowView {
   /** For a row a test would write («Haría esto», AU-72): the saved row as it is now, or null for one it would make. */
   before?: Record<string, Cell> | null;
   /** `create`, `update` or `trash`, for such a row. */
-  would?: "create" | "update" | "trash";
+  would?: AskedAction;
 }
 
 /** A kept row: the engine's row and, for one a write step gives, what it would do and the saved row it read. */

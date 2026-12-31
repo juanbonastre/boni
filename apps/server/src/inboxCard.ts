@@ -19,6 +19,7 @@ import {
   toLocal,
 } from "@boni/calendar";
 import { branch, isDay, rolesOf, type Schema, type TypeDef } from "@boni/entities";
+import type { CardAction, CardKind, CardState } from "@boni/entities/shared";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { nameOfActor } from "./actorNames.ts";
 import { decisionHistory, wouldAccept } from "./autoAccept.ts";
@@ -59,11 +60,11 @@ import { sitesOf } from "./sites.ts";
  * detailed otherwise; the code decides, never a model. Nothing here is followed or opened: text only.
  */
 export interface InboxCard {
-  action: "create" | "update" | "delete" | "other";
+  action: CardAction;
   collection: string | null;
   /** The collection's id (the owner may move the proposal to another one before accepting). */
   collectionId: string | null;
-  kind: "event" | "task" | "item";
+  kind: CardKind;
   title: string | null;
   day: string | null;
   start: string | null;
@@ -161,7 +162,7 @@ export interface InboxCard {
    */
   now: { fromToday: number | null; state: CardState | null };
 }
-export type CardState = "done" | "calendar" | "past";
+export type { CardState };
 /** An entry of the calendar as a card names it: a record's (`id`) or an external calendar's event (`external`). */
 export interface CalendarEntry {
   id: string | null;

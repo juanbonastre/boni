@@ -26,6 +26,7 @@
  * Nothing in this module decides what a step may do: it only calls models. No test calls a real one: they give
  * «Modelos» a scripted provider (`ModelsOptions.makeProvider`).
  */
+
 import { createHash } from "node:crypto";
 import {
   type AgentRequest,
@@ -70,6 +71,7 @@ import type {
   ReaderCall,
   ReaderReply,
 } from "@boni/automations";
+import type { ModelKind } from "@boni/entities/shared";
 import type { UserStore } from "@boni/store";
 import type { AccountModels, KeySource } from "../models.ts";
 import { mailHooksOf } from "./boni.ts";
@@ -332,7 +334,7 @@ function callerOf(o: Omit<AiFor, "test"> & Partial<Pick<AiFor, "test">>) {
    * but when the provider refuses the account (A-54): then that call goes, once, to another model he admitted.
    */
   const resolved = new Map<string, ReturnType<AiModels["stepProvider"]>>();
-  const providerOf = (kind: "agent" | "reading" | "decision", value: string | null) => {
+  const providerOf = (kind: ModelKind, value: string | null) => {
     const k = `${kind}|${value ?? ""}`;
     const had = resolved.get(k);
     if (had) return had;

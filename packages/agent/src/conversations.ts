@@ -5,7 +5,9 @@
  * `system`), never inside a run: undoing a run never takes back what was said. The agent reads a conversation's last
  * turns as its history, through `toPlannerView` as before.
  */
+
 import { type Label, label, lineSaying, type SaidPart } from "@boni/entities";
+import type { ReplyComponent } from "@boni/entities/shared";
 import type { StoredEntity, UserStore } from "@boni/store";
 import { type Pending, type Reply, type RowsOf, rowsOfVal } from "./agent.ts";
 import { type Painted, paint, type Val } from "./values.ts";
@@ -40,7 +42,7 @@ export interface HistoryTurn {
    * the models decided that it was said (`RunState.closed`, D-133), so no model is told that it was.
    */
   replies: {
-    component: string;
+    component: ReplyComponent;
     data: Record<string, Val>;
     rows?: Record<string, RowsOf>;
     closed?: true;

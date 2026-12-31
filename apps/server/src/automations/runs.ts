@@ -68,6 +68,7 @@ import {
   websFrom,
 } from "@boni/automations";
 import { label } from "@boni/entities";
+import type { AskedAction } from "@boni/entities/shared";
 import {
   type AutomationRunFilter,
   type AutomationRunRow,
@@ -202,7 +203,7 @@ export const REPLY_LINE = 200;
 export interface RunCount {
   collection: string;
   name: string | null;
-  action: "create" | "update" | "trash";
+  action: AskedAction;
   n: number;
 }
 

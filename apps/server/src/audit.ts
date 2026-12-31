@@ -1,5 +1,13 @@
 import { checkValue, type TypeDef, type Value } from "@boni/entities";
-import { type AiLevel, BODY, blame, entityLabel, type Seen, type UserStore } from "@boni/store";
+import {
+  AI_LEVELS,
+  type AiLevel,
+  BODY,
+  blame,
+  entityLabel,
+  type Seen,
+  type UserStore,
+} from "@boni/store";
 import { automationIn, nameOfActor } from "./actorNames.ts";
 import { aloneRuns } from "./autoAccept.ts";
 import { cellWords, LEARN_TOOL } from "./automations/learning.ts";
@@ -16,12 +24,11 @@ import { userTypes } from "./data.ts";
  * Boni shared with other people). */
 const USER_READS = "audit/userReads";
 const DEFAULT_USER_READS: AiLevel[] = ["restricted", "private"];
-const LEVELS: AiLevel[] = ["visible", "opaque", "restricted", "private"];
 
 export function auditSettings(store: UserStore): { userReads: AiLevel[] } {
   try {
     const v = JSON.parse(store.setting(USER_READS) ?? "null") as unknown;
-    if (Array.isArray(v) && v.every((x) => LEVELS.includes(x as AiLevel)))
+    if (Array.isArray(v) && v.every((x) => AI_LEVELS.includes(x as AiLevel)))
       return { userReads: v as AiLevel[] };
   } catch {}
   return { userReads: DEFAULT_USER_READS };
@@ -29,7 +36,7 @@ export function auditSettings(store: UserStore): { userReads: AiLevel[] } {
 
 export function setAuditSettings(store: UserStore, body: unknown): { userReads: AiLevel[] } | null {
   const v = (body as { userReads?: unknown } | null)?.userReads;
-  if (!Array.isArray(v) || !v.every((x) => LEVELS.includes(x as AiLevel))) return null;
+  if (!Array.isArray(v) || !v.every((x) => AI_LEVELS.includes(x as AiLevel))) return null;
   store.setSetting(USER_READS, JSON.stringify([...new Set(v)]));
   return auditSettings(store);
 }

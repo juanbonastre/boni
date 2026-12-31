@@ -33,6 +33,7 @@ import {
   writesByMode,
 } from "@boni/automations";
 import { branch } from "@boni/entities";
+import type { MapEdgeKind, MapKind } from "@boni/entities/shared";
 import type { RunRow, UserStore } from "@boni/store";
 import { controlsOf, controlsOfBlock, feedOf, type PageBlock, pageUsesOf } from "@boni/views";
 import { nameOfActor } from "./actorNames.ts";
@@ -48,40 +49,6 @@ import { getPage, listPages } from "./pages.ts";
 import { timed } from "./perf.ts";
 import { whatOf } from "./runInfo.ts";
 import { recentActivity, runsOf, SYSTEM_DAYS } from "./systemCollections.ts";
-
-export type MapKind =
-  | "connector"
-  | "collection"
-  /** An automation, as its published version is (docs/automatizaciones.md AU-47). */
-  | "automation"
-  | "boni"
-  | "actor"
-  | "page"
-  /** A block of a page that paints a collection, or a value of the page (a «Control»): §4.6 point 7. */
-  | "block"
-  | "device";
-/** What an arrow says: data flows along it, from → to. */
-export type MapEdgeKind =
-  | "brings"
-  | "starts"
-  | "reads"
-  | "writes"
-  /** Into the Bandeja: what an automation or the conversation proposes waits there. */
-  | "proposes"
-  /** Out of the Bandeja: what was accepted into a collection. */
-  | "accepts"
-  /** The user's decisions in the Bandeja. */
-  | "decides"
-  /** What the guide's reviewer learns from: the decisions taken in the Bandeja. */
-  | "learns"
-  | "improves"
-  | "shows"
-  /** A page's value to a block of that page that reads it («controla», §4.6 point 7). */
-  | "controls"
-  /** An automation's «Abrir página» (docs/automatizaciones.md AU-134). */
-  | "opens"
-  /** Out to the account's devices: what an automation's «Avisar» or a turn of the conversation told them. */
-  | "tells";
 
 export interface MapNode {
   id: string;
