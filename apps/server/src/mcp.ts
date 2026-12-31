@@ -121,7 +121,7 @@ import { keptTypes, undoable, undoKept } from "./runUndo.ts";
 import { codeHash } from "./sandbox.ts";
 import type { Slow, SlowView } from "./slowDays.ts";
 import { type ServerUpdate, UpdateError, type UpdateRun, VERSION } from "./update.ts";
-import { proposalRows } from "./wouldBe.ts";
+import { proposalRows, type Unknown } from "./wouldBe.ts";
 
 /**
  * Boni's MCP server (decided 2026-10-22: everything done through vault-mcp moves to Boni). The assistants that
@@ -883,15 +883,15 @@ function partOpen(c: Ctx, proposal: string, rowOf: ReturnType<typeof proposalRow
   const w = row && rowOf(row);
   if (!w) return true;
   // It may be one it is not told of.
-  if ("oneOf" in w) {
-    const any = w.oneOf.length ? w.oneOf : Object.values(c.base.schema().types);
-    return any.every(
+  const known = ({ oneOf }: Unknown) =>
+    (oneOf.length ? oneOf : Object.values(c.base.schema().types)).every(
       (t) => c.base.access.granted(who, t.id) !== "none" && !c.base.access.limits(who, t.id)?.hides,
     );
-  }
+  if ("oneOf" in w) return known(w);
   // Where it takes its record is a collection it may not know of either.
-  if (w.to && (c.base.access.granted(who, w.to.id) === "none" || hidesIn(c, w.to.key)))
-    return false;
+  if (w.to && !known(w.to)) return false;
+  // A change of the collection itself is of none of its records.
+  if (w.bare) return true;
   const limits = c.base.access.limits(who, w.type.id);
   if (!limits?.hides) return true;
   if (w.writes.some((f) => limits.field(f) === "none")) return false;

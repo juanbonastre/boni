@@ -903,24 +903,37 @@ describe("what waits in the Bandeja is read by the rules of the row it would bec
     waits(s, "changes", "entities.update", { id: gone, values: { $title: "Alfa oculto nuevo" } });
     waits(s, "column", "schema.add_field", { type: "plan", name: "Color" });
     waits(s, "other", "automations.enable", { id: "au_ejemplo" });
+    waits(s, "hours", "entities.create", { type: "plan", values: { horas: 3 } });
+    waits(s, "moves", "entities.move", { id: ids.ofKept, type: "Ninguna" });
     waits(s, "steps", "entities.create", { type: "paso", values: { orden: 3 } });
     waits(s, "list", "entities.create", { type: "plan", values: { estado: "No está" } });
     const levels = () =>
       Object.fromEntries(
-        ["named", "by-id", "changes", "column", "other", "steps", "list"].map((x) => [
-          x,
-          levelOf(s, x),
-        ]),
+        ["named", "by-id", "changes", "column", "other", "hours", "moves", "steps", "list"].map(
+          (x) => [x, levelOf(s, x)],
+        ),
       );
     const open = Object.fromEntries(Object.keys(levels()).map((x) => [x, "visible"]));
     expect(levels()).toEqual(open);
-    const empty = [{ field: fieldId(s, PLAN, "horas"), op: "is_empty", value: null }];
+    const empty = [{ field: fieldId(s, PLAN, "horas"), op: "empty" }];
     const hours = s.setAiRule({ type: PLAN, filter: empty, level: "private" }, "t");
     // A new row with no hours is one; a new column is not, nor an option of another column that nobody finds.
-    expect(levels()).toMatchObject({ named: "private", "by-id": "visible", column: "visible" });
+    expect(levels()).toMatchObject({
+      named: "private",
+      "by-id": "visible",
+      column: "visible",
+      hours: "visible",
+    });
     s.removeAiRule(hours, "t", { unlock: true });
+    // The same said by a group of conditions, then by itself.
+    const shut = { ...open, changes: "private", list: "private", moves: "private" };
+    const other = { field: fieldId(s, PLAN, "horas"), op: "is", value: 99 };
+    const group = [{ join: "or", rules: [...DONE(s), other] }];
+    const grouped = s.setAiRule({ type: PLAN, filter: group, level: "private" }, "t");
+    expect(levels()).toEqual(shut);
+    s.removeAiRule(grouped, "t", { unlock: true });
     s.setAiRule({ type: PLAN, filter: DONE(s), level: "private" }, "t");
-    expect(levels()).toEqual({ ...open, changes: "private", list: "private" });
+    expect(levels()).toEqual(shut);
     // Two collections of the name it says, then none.
     name(PASO, "paso", "Planes");
     expect(levelOf(s, "named")).toBe("private");
@@ -939,6 +952,7 @@ describe("what waits in the Bandeja is read by the rules of the row it would bec
     const at = await copy();
     waits(at.store, "nowhere", "entities.create", { type: "Ninguna", values: {} });
     const told = async () => at.tool("inbox", { text: "Alfa nowhere" }, "otro");
+    waits(at.store, "column", "schema.add_field", { type: "plan", name: "Color" });
     expect(await told()).toContain("nowhere");
     // Limited in one, it may be that one.
     at.store.access.setPart(
@@ -946,6 +960,10 @@ describe("what waits in the Bandeja is read by the rules of the row it would bec
       "t",
     );
     expect(await told()).not.toContain("nowhere");
+    // A new column is of no record, whatever records are hidden from it.
+    const empty = [{ field: fieldId(at.store, PLAN, "horas"), op: "empty" }];
+    at.store.access.setPart({ actor: "mcp:otro", type: PLAN, filter: empty, level: "none" }, "t");
+    expect(await at.tool("inbox", { text: "Alfa column" }, "otro")).toContain("Alfa column");
     await at.close();
   });
 

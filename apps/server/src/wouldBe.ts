@@ -22,6 +22,7 @@ import {
 import {
   type AiLevel,
   BODY,
+  kindsOf,
   levelRank,
   type ProposalRow,
   type StoredEntity,
@@ -43,8 +44,8 @@ export interface WouldBe {
   lost: boolean;
   /** The fields it says an option or a record for that nobody finds. */
   unsure: string[];
-  /** The collection it takes its record to, from its own. */
-  to: TypeDef | null;
+  /** The collection it takes its record to, from its own: one of those; null when it stays. */
+  to: Unknown | null;
   /** It changes a collection, and no record of it. */
   bare: boolean;
 }
@@ -175,7 +176,10 @@ function reader(base: UserStore) {
       writes,
       lost,
       unsure: [...unsure],
-      to: about && other && !others.length && other.id !== t.id ? other : null,
+      to:
+        about && typeof said.type === "string" && other?.id !== t.id
+          ? { oneOf: others.length || !other ? named : [other] }
+          : null,
       bare: said.bare === true,
     };
   };
@@ -212,24 +216,25 @@ export function proposalLevels(store: UserStore, each = false): (p: ProposalRow)
   /** The level of a record of a collection of which nothing else is known. */
   const worst = (t: TypeDef): AiLevel =>
     rulesOf(t).reduce<AiLevel>((a, r) => most(a, r.level), types[t.id] ?? "visible");
+  const ofAny = ({ oneOf }: Unknown): AiLevel =>
+    oneOf.length ? oneOf.map(worst).reduce(most, "visible") : "private";
   const ofRow = (said: Said): AiLevel => {
     const w = rowOf(said);
     if (!w) return "visible";
     // Of which collection is not known, so nor is whose rules hold for it.
-    if ("oneOf" in w)
-      return w.oneOf.length ? w.oneOf.map(worst).reduce(most, "visible") : "private";
+    if ("oneOf" in w) return ofAny(w);
     if (w.bare) return types[w.type.id] ?? "visible";
     const { entity } = w.about ?? { entity: { id: "" } };
     const row = { entity: { ...entity, type: w.type.id, values: w.values }, labels: {} };
     const out = [
       level(row as unknown as StoredEntity),
       w.about ? level(w.about) : "visible",
-      w.to ? worst(w.to) : "visible",
+      w.to ? ofAny(w.to) : "visible",
     ].reduce<AiLevel>(most, "visible");
     // What it says of a column that is gone, or of an option that is not there, may be what a rule goes by.
     const by = new Set(w.unsure);
     return rulesOf(w.type)
-      .filter((r) => w.lost || r.filter.some((x) => by.has((x as { field?: string }).field ?? "")))
+      .filter((r) => w.lost || Object.keys(kindsOf(r.filter, undefined)).some((f) => by.has(f)))
       .reduce((a, r) => most(a, r.level), out);
   };
   /** The records made by the «Sí» to it: those of its run, when an automation asked. */

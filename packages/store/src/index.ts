@@ -161,6 +161,7 @@ export {
   filterReads,
   hiddenBy,
   type Kinds,
+  kindsOf,
   type Limits,
   type Part,
   partHolds,

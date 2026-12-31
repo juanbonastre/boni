@@ -1,6 +1,6 @@
 import { leaf } from "@boni/agent";
 import { label } from "@boni/entities";
-import type { UserStore } from "@boni/store";
+import type { ProposalRow, UserStore } from "@boni/store";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import { closedRecords } from "./automations/closed.ts";
 import { copiesOutside } from "./automations/copies.ts";
@@ -91,11 +91,9 @@ export function decisions(
   type: string,
   userInOf: (values: Record<string, unknown>) => string,
 ): Decision[] {
-  const out: Decision[] = [];
+  const out: (Decision & { of: ProposalRow })[] = [];
   // A mail the owner has closed to the models since teaches nothing to one (AU-166).
   const closed = closedRecords(store);
-  // Nor what was proposed as a row his rules close to them (D-175).
-  const level = proposalLevels(store);
   const schema = store.schema().types;
   const nameOf = (k: string) => Object.values(schema).find((t) => t.key === k)?.name ?? k;
   const titleKeyOf = (k: string) => {
@@ -109,7 +107,6 @@ export function decisions(
       const mail = mailOfRun(store, p.run);
       const m = mail ? store.get(mail) : null;
       if (!m || m.entity.type !== type || closed(m)) continue;
-      if (level(p) !== "visible") continue;
       const rows = (p.view as { rows?: { arg: string; value: unknown }[] }).rows ?? [];
       const row = (a: string) => rows.find((r) => r.arg === a)?.value;
       const key = String(row("type") ?? "");
@@ -127,6 +124,7 @@ export function decisions(
       const myTitle = typeof fixedTitle === "string" && fixedTitle !== title ? fixedTitle : null;
       const myKey = e?.type && e.type.to !== key ? e.type.to : null;
       out.push({
+        of: p,
         id: "",
         proposal: p.id,
         mail: m.entity.id,
@@ -148,10 +146,14 @@ export function decisions(
         made: p.created,
       });
     }
-  return out
-    .sort((a, b) => a.at - b.at || a.made - b.made)
-    .slice(-MAX_DECISIONS)
-    .map((d, i) => ({ ...d, id: `d${i + 1}` }));
+  // Nor what was proposed as a row his rules close to them (D-175): asked only of the latest, from the newest back.
+  const level = proposalLevels(store);
+  const latest: Decision[] = [];
+  for (const { of, ...d } of out.sort((a, b) => a.at - b.at || a.made - b.made).reverse()) {
+    if (latest.length === MAX_DECISIONS) break;
+    if (level(of) === "visible") latest.push(d);
+  }
+  return latest.reverse().map((d, i) => ({ ...d, id: `d${i + 1}` }));
 }
 
 const matches = (rule: string, sender: string) =>
