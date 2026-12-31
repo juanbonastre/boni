@@ -8,7 +8,7 @@
 import { type Label, label, lineSaying, type SaidPart } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
 import { type Notice, type Pending, type Reply, type RowsOf, rowsOfVal } from "./agent.ts";
-import { type Painted, paint, type Val } from "./values.ts";
+import { type Painted, paint, parseRef, type Val } from "./values.ts";
 
 export const CONVERSATION = "conversation";
 export const TURN = "turn";
@@ -411,39 +411,90 @@ export function turnViews(
   return turnsOf(store, id, only).map((s) => viewOf(store, s, undoable));
 }
 
-/** Why an answer was not said (D-161), as the journal keeps it: it is of an empty list, or of a step that did not run. */
-export type Missing = "empty" | "skipped";
 /**
- * What a turn that ended well says by code when its answer was about something that is not there, or when none of its
- * answers was said and it did nothing (D-161): so it never ends in an error, or in «Hecho», for having found nothing.
- * That it found nothing, only when something it looked for came back empty; and after a question with nothing said, no
- * more than before: it may be his «No». From the journal, so a conversation opened again says the same. `said`: whether
- * it gave some answer.
+ * What the journal keeps of a step that did not run or was not said because something is not there (D-161, D-163): an
+ * answer about something of an empty list (`empty`) or of a step that did not run (`skipped`); a step about something
+ * of an empty list, where the turn ended (`halted`); and one that did not run because what its condition or its list
+ * cites (`of`, as `citedIn` gives it) came back empty, which had nothing to change (`undone`) or was an answer (`unsaid`).
+ */
+export type Missing = "empty" | "skipped" | "halted" | "undone" | "unsaid";
+
+/** Every value `v` cites, by its path up to the place in a list: `$q.items[0].id` is of `q.`. */
+export function citedIn(v: unknown): string[] {
+  if (Array.isArray(v)) return v.flatMap(citedIn);
+  if (typeof v !== "object" || v === null) return [];
+  const { ref } = v as { ref?: unknown };
+  const path = typeof ref === "string" ? parseRef(ref) : null;
+  if (!path) return Object.values(v).flatMap(citedIn);
+  const place = path.findIndex((p) => typeof p === "number");
+  const names = (place < 0 ? path : path.slice(0, place)).filter((p) => p !== "items");
+  return [`${names.join(".")}.`];
+}
+
+/**
+ * What a turn that ended well says by code when something it was about is not there, or when none of its answers was
+ * said and it did nothing (D-161, D-163): so it never ends in an error, or in «Hecho», for having found nothing. That it
+ * found nothing, only when something it looked for came back empty; and after a question with nothing said, no more than
+ * before: it may be his «No». From the journal, so a conversation opened again says the same. `said`: whether it gave
+ * some answer.
  */
 export function notFound(
   store: UserStore,
   run: string,
   said: boolean,
-): "nothing-found" | "part-not-found" | "nothing-to-do" | null {
-  const ran = store.journal.run(run);
-  const plan = (ran?.plan as { steps?: { op?: unknown }[] } | null)?.steps;
-  if (ran?.origin !== "turn" || ran.flow || !Array.isArray(plan)) return null;
-  const has = (op: string) => plan.some((s) => s.op === op);
+): "nothing-found" | "part-not-found" | "nothing-to-do" | "stopped-there" | null {
+  const row = store.journal.run(run);
+  const plan = (row?.plan as { steps?: PlanLine[] } | null)?.steps;
+  if (row?.origin !== "turn" || row.flow || !Array.isArray(plan)) return null;
   const steps = store.journal.steps(run);
   const detail = (s: { detail: unknown }) => (s.detail ?? {}) as Record<string, unknown>;
-  const empty = steps.some((s) => s.kind === "skip" && detail(s).missing === "empty");
-  const did = steps.some((s) => s.kind === "call" && detail(s).effect !== "read");
-  if (empty) return said || did ? "part-not-found" : "nothing-found";
-  return !said && !did && has("reply") && !has("ask") ? "nothing-to-do" : null;
+  const skipped = new Map(steps.filter((s) => s.kind === "skip").map((s) => [s.step, detail(s)]));
+  const missing = (m: Missing) => [...skipped.values()].some((d) => d.missing === m);
+  // What a rehearsal tried was not done.
+  const did = steps.some((s) => s.kind === "call" && detail(s).effect !== "read" && !detail(s).dry);
+  const some = said || did;
+  if (missing("halted")) return some ? "stopped-there" : "nothing-found";
+  // The plan saw to it itself: something ran because that was not there, or an answer said how many there were.
+  const ran = plan.filter((x) => !skipped.has(x.id));
+  const seenTo = (s: PlanLine) => {
+    const of = (skipped.get(s.id)?.of ?? []) as string[];
+    const about = (v: unknown, keys: string[]) =>
+      citedIn(v).some((c) => keys.some((k) => c.startsWith(k) || k.startsWith(c)));
+    return ran.some(
+      (x) => about(x.when, [...of, `${s.id}.`]) || (x.op === "reply" && about(x.data, of)),
+    );
+  };
+  if (missing("empty") || plan.some((s) => skipped.get(s.id)?.missing === "undone" && !seenTo(s)))
+    return some ? "part-not-found" : "nothing-found";
+  const has = (op: string) => plan.some((s) => s.op === op);
+  if (some || !has("reply")) return null;
+  return missing("unsaid") ? "nothing-found" : has("ask") ? null : "nothing-to-do";
+}
+/** Whether a turn ended at a step about something that is not there (`halted`). */
+const endedHalfway = (store: UserStore, run: string) =>
+  store.journal
+    .steps(run)
+    .some(
+      (s) => s.kind === "skip" && (s.detail as { missing?: Missing } | null)?.missing === "halted",
+    );
+interface PlanLine {
+  id: string;
+  op?: unknown;
+  when?: unknown;
+  each?: unknown;
+  data?: unknown;
 }
 
 /** One turn as a device shows it. */
 function viewOf(store: UserStore, s: StoredEntity, undoable?: (run: string) => boolean): TurnView {
   const status = text(s, "status");
   const instead = store.journal.standIns(text(s, "run"));
-  // With an answer, the line that part was not found is said once, as the turn ends, like the other notices.
-  const silent = status === "done" && json<unknown[]>(s.entity.values.f_replies, []).length === 0;
-  const none = silent ? notFound(store, text(s, "run"), false) : null;
+  // With an answer, the line that part was not found is said once, as the turn ends, like the other notices; that it
+  // stopped halfway stays.
+  const said = json<unknown[]>(s.entity.values.f_replies, []).length > 0;
+  const run = text(s, "run");
+  const looks = status === "done" && (!said || endedHalfway(store, run));
+  const none = looks ? notFound(store, run, said) : null;
   return {
     id: s.entity.id,
     request: text(s, "request"),

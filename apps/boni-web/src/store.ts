@@ -3932,6 +3932,8 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "cannot-mark-done") return t("inbox.noDoneBox");
   // A rehearsal's «Descartar» (§3.4): nothing of it was done.
   if (code === "not-saved") return t("agent.error.notSaved");
+  // What it was to change or read went before it got to it (D-163).
+  if (code === "tool-not-found") return t("agent.error.notFound");
   // An earlier turn the planner asked to take back (C1) that could not be, as the edited message's say it.
   if (code === "tool-cannot-undo") return t("agent.error.turnCannotUndo");
   if (code === "tool-busy") return t("agent.error.turnBusy");
