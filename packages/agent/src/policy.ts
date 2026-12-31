@@ -1,4 +1,4 @@
-import { atLeast, join, type Label } from "@boni/entities";
+import { atLeast, join, type Label, modelMaySee } from "@boni/entities";
 import { type FilterItem, matchesFilters } from "@boni/views";
 import { CHAT_UNASKED, type ChatScope } from "./chat.ts";
 import { DESTINATION_ROLES, type ToolDef } from "./tools.ts";
@@ -51,6 +51,16 @@ export interface Call {
    * box, a request or a browser. No other origin reads it.
    */
   yes?: boolean;
+  /**
+   * An automation's request to a web (origin `automation`, P34): the address and its permission are the ones the server
+   * read of the document that counts, before any step started. Never from a model, the box, a request or a browser.
+   */
+  web?: boolean;
+  /**
+   * A search on the internet (P33): nothing of the owner's was read, asked or written before it in this turn, so that
+   * it goes out, and when, says nothing of his. Read by the code from the plan, never said by it.
+   */
+  first?: boolean;
   /** Accepting the proposal of an automation's run (AU-193): its removals are the confirmation P5 asks for. */
   ofRun?: boolean;
   /**
@@ -220,6 +230,34 @@ const leaves = (v: Val): Label[] =>
     : [v.label, ...(v.t === "list" ? v.items : Object.values(v.fields)).flatMap(leaves)];
 /** A value that is the owner's own words, as he said them: his in every part, and not made from pieces of them. */
 const told = (v: Val): boolean => !v.derived && leaves(v).every((l) => l.integrity === "user");
+/** Those words said in this very turn, not read from his data nor from his screen, which are his too. */
+const saidNow = (v: Val): boolean =>
+  told(v) &&
+  leaves(v).every(
+    (l) =>
+      l.sensitivity === "public" &&
+      l.sources.length > 0 &&
+      l.sources.every((s) => s.kind === "turn"),
+  );
+/**
+ * Asking the internet from the chat (P33, docs/internet.md IN-32, D-121), after P14: only from the owner's own turn on a
+ * personal device. His own words of that turn, as he wrote them, go out at once when nothing of his came before; any
+ * other phrase (a model's, or one with something of his) he sees whole on a card first. Nothing from outside is ever
+ * looked for: a mail or a page would be choosing what goes out.
+ */
+function bySearch(call: Call, tool: ToolDef, origin: Origin): Decision {
+  if (origin.kind !== "turn" || call.flow || call.scope) return deny("P33", "search-outside-turn");
+  if (origin.trust !== "personal") return deny("P33", "search-device");
+  const values = Object.values(call.args);
+  const labels = [...values.flatMap(leaves), ...(call.control ? [call.control] : [])];
+  if (labels.some((l) => isExternal(l) || ambientTurn(l))) return deny("P33", "external-search");
+  // Who searches is a model too: what he keeps from the models never reaches it, not even with his yes (R3).
+  if (labels.some((l) => !modelMaySee(l))) return deny("P33", "kept-from-models");
+  if (tool.effect !== "egress") return deny("P0", "unforeseen");
+  return call.first === true && !call.control && values.every(saidNow)
+    ? allow("P33")
+    : confirm("P33");
+}
 const ambientTurn = (l: Label) => l.integrity === "ambient";
 
 /** Why P29 denies (AU-205): every reason but `private-collection` is told to the model that asked (AU-198). */
@@ -346,7 +384,10 @@ function byAutomation(call: Call, tool: ToolDef, external: boolean): Decision {
     // with a text from outside or a model's; what has a recipient stays denied below.
     case "notify":
       return allow("P1");
+    // «Consultar una web» (P34): the owner allowed that address, and nothing but the day goes in it.
     case "egress":
+      if (call.web === true && !external && !call.control && !call.byAgent) return allow("P34");
+      return deny("P28", "automation-egress");
     case "send":
       return deny("P28", "automation-egress");
     case "write_irreversible":
@@ -428,6 +469,7 @@ function ruled(call: Call, origin: Origin, counters: RunCounters, limits: Limits
   if (reached) return reached;
 
   const personal = origin.trust === "personal";
+  if (tool.search) return bySearch(call, tool, origin);
   if (origin.kind === "hand") return byHand(tool);
   if (origin.kind === "assistant")
     return byAssistant(tool, personal, externalArgs || controlExternal);

@@ -24,6 +24,7 @@ export const STEP_ABOUT: Readonly<Record<string, string>> = {
     'Starts when another automation fails. Its row: "name", "step", "reason", "date", "automation", "run".',
   collection:
     'Reads or writes one collection. Each action runs once for each row that arrives, and once with none after a trigger. "find": the rows that meet "where". "get": one row by its id. "create", "update", "upsert", "trash": write; "update" and "trash" act on the rows that arrive (they must come from that collection) or on the ones "matching" a "where". "aggregate": one row with the result, named by the measure ("count") or "<measure>_<field>" ("sum_price"), beside the field it groups by.',
+  web: 'Asks one address of the internet, once in a run, and gives its answer as rows (of JSON, CSV or a text). Only a "schedule" or a "manual" trigger goes into it, and nothing else: what must meet his data is joined after it with "combine". Its "address" and "allowed" are never yours: leave them out, and say in "cannot" which site and which data it needs, so that the user types the address and allows it. "list" is the path of a list in the answer ("$/data"), only when you know it.',
   edit: 'Sets fields on each row: "fields": [{"field": "total", "value": …}]. "keep": "none" leaves only those.',
   filter: "Lets through only the rows that meet the conditions.",
   sort: "Orders the rows.",

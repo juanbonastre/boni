@@ -3843,6 +3843,11 @@ export function agentErrorText(t: T, code: string): string {
   if (kept) return t(`agent.error.automation.${kept}`);
   // A flow of before that is an automation now, asked for by its flow: a server before AU-152, or a turn kept from it.
   if (code === "tool-flow-converted") return t("agent.error.automation.closed");
+  // A search on the internet that did not go out, or found no page (D-121).
+  const search = /^tool-search-(off|turn|day|nothing|phrase)$/.exec(code)?.[1];
+  if (search) return t(`agent.error.search.${search}`);
+  const notSearched = /^P33-(external-search|kept-from-models)$/.exec(code)?.[1];
+  if (notSearched) return t(`agent.error.search.${notSearched}`);
   // The mail's collections or guide asked for in the chat, once «Leer correo» holds them in its panels (task 287).
   if (code === "tool-mail-automation") return t("agent.error.mailAutomation");
   if (code === "automation-failed") return t("agent.error.automation.failed");
@@ -5171,12 +5176,12 @@ export async function answerWithNew(entryId: string, type: string, title: string
   const run = e.result.run;
   await agentCall(entryId, (live) => agent.answer(run, p.id, { record: row }, live, p.seen));
 }
-export async function confirmPending(entryId: string) {
+export async function confirmPending(entryId: string, query?: string) {
   const e = get().chat.find((x) => x.id === entryId);
   const p = e?.result?.pending;
   if (!e?.result || p?.kind !== "confirm") return;
   const run = e.result.run;
-  await agentCall(entryId, (live) => agent.confirm(run, p.id, live));
+  await agentCall(entryId, (live) => agent.confirm(run, p.id, live, query));
 }
 
 // ------------------------------------------------------------ conversations (docs/conversacion.md 3.1)

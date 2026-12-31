@@ -51,10 +51,12 @@ import { NoticesSettings } from "./NoticesSettings.tsx";
 import { OfflineSettings } from "./OfflineSettings.tsx";
 import { Part } from "./Part.tsx";
 import { BackRow, MenuRow, NextRow, PopButton } from "./Popover.tsx";
+import { SearchSetting } from "./SearchSetting.tsx";
 import { CopyFolder, ServerCopies } from "./ServerCopies.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
 import { Sure } from "./Sure.tsx";
 import { offIsNull, useRead } from "./useRead.ts";
+import { WebsSetting } from "./WebsSetting.tsx";
 
 /** Settings (Boni Calendar's modal): account, appearance and, on the desktop, the tray and the widgets. */
 export function SettingsModal() {
@@ -169,7 +171,13 @@ export function SettingsModal() {
               {section === "account" && <Account />}
               {/* What configures the models (D-05); what they do is on the map's steps (docs/sistema.md §4.4). */}
               {section === "models" && <ModelsSettings />}
-              {section === "ai" && <AiLevels />}
+              {section === "ai" && (
+                <>
+                  <SearchSetting />
+                  <WebsSetting />
+                  <AiLevels />
+                </>
+              )}
               {section === "decisions" && <Decisions />}
               {section === "mail" && <MailSettings />}
               {section === "banks" && <BankSettings />}

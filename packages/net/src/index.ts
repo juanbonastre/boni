@@ -1,6 +1,5 @@
 export { embeddedIpv4, ipv6Bytes, isBlockedAddress } from "./address.ts";
 export {
-  credentialParam,
   fetchText,
   NetSafetyError,
   type SafeFetchOptions,
@@ -8,3 +7,4 @@ export {
   safeLookup,
 } from "./fetch.ts";
 export { type JsonRequest, requestJson } from "./json.ts";
+export { askWeb, type WebAnswer, WebError, type WebTestOptions } from "./web.ts";

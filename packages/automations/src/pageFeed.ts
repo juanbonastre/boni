@@ -12,6 +12,7 @@ import { pageActsOf } from "./pageActs.ts";
 import { doesAlone } from "./pageEvents.ts";
 import { SHOW_PARAMS, shownOf } from "./pageShow.ts";
 import type { Row } from "./rows.ts";
+import { WEB_TYPE } from "./web.ts";
 
 /** Whether `automation` only reads, so a block may take its data from it. */
 export function onlyReads(
@@ -19,6 +20,8 @@ export function onlyReads(
   context: { collectionNamed(name: string): string | undefined },
 ): boolean {
   if (doesAlone(automation, context).length) return false;
+  // Nothing a page starts by itself asks a web (IN-06): the block would show a failure each time.
+  if (automation.steps.some((s) => s.type === WEB_TYPE && !s.settings?.off)) return false;
   return pageActsOf(automation).every((a) => a.does === "reads");
 }
 
