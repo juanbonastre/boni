@@ -35,6 +35,7 @@ export function testOfRun(step: RunStep, at: number): StepTest {
     ...(step.wait ? { wait: step.wait } : {}),
     ...(step.batch ? { batch: step.batch } : {}),
     ...(step.pageOpen ? { pageOpen: step.pageOpen } : {}),
+    ...(step.prepared ? { prepared: step.prepared } : {}),
   };
 }
 

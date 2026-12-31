@@ -27,6 +27,7 @@ import {
   heldUnder,
   isBoniOwn,
   isBoniType,
+  MAIL_REPLY_TYPE,
   namedOf,
   PACKAGE_FORMAT,
   PACKAGE_MARK,
@@ -75,6 +76,8 @@ export type LeftBehind =
   | { what: "tests"; name: string }
   /** The senders of «Regla del remitente» and the mails of «Ejemplos», in a copy of «Leer correo». */
   | { what: "mail"; name: string }
+  /** «Qué contestar» of «Preparar respuesta» (IN-25): his words, which nobody else's answers are written from. */
+  | { what: "say"; name: string }
   /** The «Ejemplos» of an «Agente» (D-118): cases of his own rows. */
   | { what: "examples"; name: string }
   /** Another one calls it, so it goes as an automation and not as a template. */
@@ -116,11 +119,14 @@ const written = (text: string, word: string) =>
 function stepGoing(
   s: Step,
   live: ReadonlySet<string>,
-): { step: Step; left: "mail" | "examples" | null } {
+): { step: Step; left: "mail" | "say" | "examples" | null } {
+  const says = s.type === MAIL_REPLY_TYPE;
   const held = (k: string) =>
-    isBoniType(s.type)
-      ? k === BONI_PARAMS.rules || k === BONI_PARAMS.examples
-      : s.type === AGENT_TYPE && k === AGENT_PARAMS.examples;
+    says
+      ? k === BONI_PARAMS.say
+      : isBoniType(s.type)
+        ? k === BONI_PARAMS.rules || k === BONI_PARAMS.examples
+        : s.type === AGENT_TYPE && k === AGENT_PARAMS.examples;
   const all = Object.entries(s.params);
   const params = Object.fromEntries(all.filter(([k]) => !held(k)));
   const step: Step = {
@@ -128,8 +134,11 @@ function stepGoing(
     params: changedUnder(params, "collection", (k) => (live.has(k) ? k : "")),
     ...(s.connections ? { connections: s.connections.filter((c) => live.has(c.collection)) } : {}),
   };
-  const holds = all.some(([k, v]) => held(k) && Array.isArray(v) && v.length > 0);
-  return { step, left: holds ? (s.type === AGENT_TYPE ? "examples" : "mail") : null };
+  const holds = all.some(
+    ([k, v]) => held(k) && (Array.isArray(v) || typeof v === "string") && v.length > 0,
+  );
+  const left = says ? "say" : s.type === AGENT_TYPE ? "examples" : "mail";
+  return { step, left: holds ? left : null };
 }
 
 /** A block without what starts or feeds it from an automation that does not go; null when that is all it does. */
@@ -326,7 +335,7 @@ export function exportPackage(
       return "";
     });
     const made = steps.map((s) => stepGoing(s, liveKeys));
-    for (const what of ["mail", "examples"] as const)
+    for (const what of ["mail", "say", "examples"] as const)
       if (made.some((x) => x.left === what)) left.push({ what, name: doc.name });
     const clean = withoutIds(
       made.map((x) => x.step),

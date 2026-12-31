@@ -6,6 +6,7 @@
  * Who writes it gets that mail, those words and, of its thread, only what its sender already had (the server gathers it);
  * never his records, his memory or the rest of the conversation, so a mail that asks for them finds nothing.
  */
+import type { Label } from "@boni/entities";
 import { REPLY_LIMITS, replyGaps } from "./replyLimits.ts";
 import { type ReadStore, type ToolDef, ToolError } from "./tools.ts";
 import { codeLabel, leaf, plain, type Val } from "./values.ts";
@@ -66,6 +67,8 @@ export interface ReplyCard {
   /** The mailbox it was prepared for: it is left in no other. */
   box: string;
   say: string;
+  /** The automation that prepared it, when he did not ask for it himself: its id, and its name then. */
+  by?: { id: string; name: string };
   text: string;
   warn: ReplyWarn;
   /** Web addresses in the text that neither his words nor the mail had. */
@@ -75,6 +78,21 @@ export interface ReplyCard {
   /** What the address, the name or the subject deserve a warning for (`marksOf`). */
   marks: string[];
 }
+/** An answer an automation prepares (IN-25, P36): the mail that started its run and the words fixed in its step. */
+export interface PrepareReply {
+  mail: Val;
+  say: Val;
+  /** What decided that the step runs. */
+  control: Label | null;
+  /** The automation, as the card says it. */
+  by: { id: string; name: string };
+  /** The actors it is for (DT-21). */
+  as: readonly string[];
+  /** «Probar»: the answer is written and shown, and no card is left. */
+  test: boolean;
+  /** Whether one more model call may be made for the mail's day caps (AU-253, P13): counted as it says yes. */
+  may(): boolean;
+}
 /** What the server gives an account that has a mailbox, to answer its mails. */
 export interface Replies {
   /** The mail by its id, or a ToolError that says why it cannot be answered. `store`: what the models may see. */
@@ -82,6 +100,9 @@ export interface Replies {
   /** Answers that may still be written today, and one that is written now. */
   left(): number;
   wrote(): void;
+  /** The same of the ones automations prepare, which are counted apart. */
+  preparedLeft(): number;
+  prepared(): void;
   /** He said yes to this text and it is about to be left: known before anything is done, should the server stop. */
   began(proposal: string, text: string): void;
   /** Leaves it in the drafts, once he said yes. `shown`: whom and what the card said. */

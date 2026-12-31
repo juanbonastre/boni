@@ -5,8 +5,8 @@ de su §10, AU-128). Los puntos van numerados (IN-nn), cada uno con su fase; lo 
 
 **Estado (2026-12-31): construidas la F20a, «Consultar una web»** (tarea 369, IN-01 a IN-13, D-120), **la F20e, buscar en
 internet desde el chat** (tarea 370, IN-32, D-121), **la F20b, contestar un correo hasta Borradores** (tarea 393, IN-20 a
-IN-24 e IN-26, D-146), **y la F20f, leer una página entera, desde el chat** (tarea 401, IN-33, D-154). De la F20b falta que
-una automatización prepare la respuesta (IN-25), y de la F20f, que una automatización lea una página. Lo demás no.
+IN-26, D-146; y la que prepara una automatización, tarea 404, IN-25, D-157), **y la F20f, leer una página entera, desde el
+chat** (tarea 401, IN-33, D-154). De la F20f falta que una automatización lea una página. Lo demás no.
 
 ## Índice
 
@@ -361,9 +361,26 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
   otro texto, lo dice y no deja un segundo. El texto que él confirmó se guarda con la tarjeta, también si el servidor se
   para a medias o si descarta la tarjeta y la recupera. Va al buzón para el que se preparó y a ningún otro. Mientras se
   deja, los demás dispositivos la enseñan ocupada, no decidida.
-- **IN-25** (F20b, sin construir) · Una automatización puede prepararla («cuando llegue la factura, prepárame la respuesta»), pero
-  queda como una propuesta en la Bandeja: la misma tarjeta, con el mismo toque. Las palabras del dueño son ahí un texto
-  fijo, sin expresiones que metan sus datos, y el correo es el que la inició. Cuenta en los topes del correo (P13).
+- **IN-25** (F20b) · Una automatización puede prepararla («cuando llegue la factura, prepárame la respuesta»), pero queda
+  como una propuesta en la Bandeja: la misma tarjeta, con el mismo toque, que dice además qué automatización la preparó.
+  Es el paso «Preparar respuesta», con un solo campo, «Qué contestar»:
+  - **Qué contesta**: las palabras del dueño son un texto fijo del paso, sin expresiones que metan sus datos. Las que trae
+    un paquete no son suyas: al instalarlo el campo llega vacío, y al hacer el paquete no se incluyen. En «Pedir a Boni»
+    el modelo puede proponerlas a partir de lo que él pidió: las ve enteras antes de aceptar el paso, y desde entonces son
+    suyas. Las de unos pasos que él pega se quedan, a la vista en el campo.
+  - **A qué correo**: al que inició la ejecución, y lo pone el servidor. La fila que llega al paso no lo cambia. Por eso solo
+    se publica en una automatización cuyos disparadores son todos «Llega un correo»; con otro, dice cuál sobra.
+  - **Qué recibe quien redacta**: lo de IN-22, y nada de lo que hayan leído los pasos de antes.
+  - **Cuántas**: 20 al día entre todas sus automatizaciones, aparte de las que él pide, y cada una cuenta en los topes del
+    correo (P13, AU-253) y en el presupuesto del mes. Pasado un límite, el paso falla y dice cuál. Las de «Probar» y cada
+    vez que un paso lo intenta de nuevo cuentan también, porque cada una pregunta a un modelo; la que para el presupuesto, no.
+  - **Si ya espera una respuesta a ese correo**, la haya pedido él u otra automatización, no escribe otra ni la cambia. Eso,
+    un remitente que no se entiende y una dirección que nadie lee (`no-reply`) no son fallos: la ejecución sigue y el paso
+    dice por qué no hay respuesta. A los pasos siguientes les llega la fila con `respuesta`, el texto o nada, marcado como
+    de fuera.
+    Si él la pide mientras una automatización la escribe y la suya llega después, quedan las dos tarjetas, y él elige.
+  - **«Probar»** la escribe y la enseña aunque ya espere una, y no deja tarjeta. Una prueba que pide un modelo no escribe nada.
+  - Los dos pasos, «Llega un correo» y «Preparar respuesta», se ofrecen solo con un buzón conectado.
 - **IN-26** (F20b) · Un asistente conectado no puede dejar un borrador (P24 niega lo que sale). De una respuesta que
   espera, un modelo solo sabe que la hay («Respuesta a un correo»), y ni eso si no puede leer el correo. Deshacer no lo quita: el
   aviso dice que se borra en el correo.
@@ -476,7 +493,7 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 | **F20d** Enviar | IN-31 | — | Mediana: 2 PR, solo si los borradores se quedan cortos |
 | **F20f** Leer páginas | IN-33 | Desde el teléfono, pega una dirección con su pregunta y Boni contesta con lo que dice la página; y, en una automatización, el texto de una página que él elija llega a un «Extraer» | Mediana: 1 PR en el chat, otro en las automatizaciones; con navegador, otro |
 
-**Orden**: F20a, F20e, F20b (hechas, salvo IN-25) y F20f (hecha en el chat), y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
+**Orden**: F20a, F20e, F20b (hechas) y F20f (hecha en el chat), y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
 prueba y en el PR de su fase: «ningún dato decide qué pide a internet una automatización, si lo pide ni cuántas veces» y
 «Boni no envía un correo; lo que deja en Borradores lo tocó él».
 
@@ -596,3 +613,16 @@ Una segunda revisión miró solo esos arreglos. Tampoco consiguió dejar nada si
 
 Queda sin resolver: si el buzón cambia el identificador del borrador, o tarda en enseñarlo, «Otra vez» puede dejar otro. Por
 eso la tarjeta pide mirar el correo antes de repetir.
+
+### 11.4 La respuesta que prepara una automatización, ya construida
+
+Una sesión que no la construyó intentó que un correo, una fila cambiada, un modelo o un paquete eligieran a quién se
+contesta, leyeran otro correo o dejaran algo sin el toque del dueño. No lo consiguió. Lo que cambió:
+
+| Hallazgo (2026-12-31) | Dónde queda |
+|---|---|
+| Con el tope de su remitente agotado, el paso decía que ya se habían preparado las 20 del día | IN-25: dice cuál de los límites lo paró |
+| «Probar» no escribía nada si ya esperaba una respuesta a ese correo, que es lo normal al ajustar las palabras | IN-25: la prueba la escribe siempre, y no recibe la que espera |
+| La que paraba el presupuesto del mes contaba en los demás topes | IN-25: el presupuesto se mira antes |
+| «Pedir a Boni» decía que podría hacer «Nada», y «Ejecuciones» que acabó «Sin cambios» | «Lo que podrá hacer» y la línea de la ejecución dicen lo de la respuesta |
+| Seis protecciones no tenían prueba: quitarlas no hacía fallar ninguna | Cada una tiene la suya |

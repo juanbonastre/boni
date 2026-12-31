@@ -56,6 +56,8 @@ export interface AutoTestSpec {
   pageSet?: Record<string, unknown>;
   /** What a «Consultar una web» asked and what came back (IN-12, `WebRecord`). */
   web?: Record<string, unknown>;
+  /** What a «Preparar respuesta» would leave in the Bandeja, or why nothing (IN-25, `PreparedReply`). */
+  prepared?: Record<string, unknown>;
   /** What it would call (AU-112), until when it would wait and its groups (AU-119). */
   called?: Record<string, unknown>;
   wait?: { until: number };
@@ -1956,6 +1958,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(spec.shown ? { shown: spec.shown } : {}),
         ...(spec.pageSet ? { pageSet: spec.pageSet } : {}),
         ...(spec.web ? { web: spec.web } : {}),
+        ...(spec.prepared ? { prepared: spec.prepared } : {}),
         ...(spec.called ? { called: spec.called } : {}),
         ...(spec.wait ? { wait: spec.wait } : {}),
         ...(spec.batch ? { batch: spec.batch } : {}),
@@ -2245,6 +2248,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 ...(opts.beforeCalls || opts.beforeChanges ? [] : ["changes"]),
                 ...(opts.calls === null || opts.beforeCalls ? [] : ["calls"]),
                 ...(opts.beforeWebs ? [] : ["web", ...(opts.sharedDevice ? [] : ["web-allow"])]),
+                // Only of who has a mailbox (IN-25).
+                ...(opts.mail ? ["mail"] : []),
               ],
             }),
       });

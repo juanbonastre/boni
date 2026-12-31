@@ -371,7 +371,7 @@ test("AU-119 · AU-203 · a run that waits having saved something offers both: �
   const on = "POST api/agent/automations/";
   await fault(page, { on, status: 500, error: "disk" });
   await stop.click();
-  await expect(page.locator(".toast")).toContainText("disk");
+  await expect(page.locator(".toast")).toContainText("el servidor de Boni ha fallado");
   await fault(page, { on });
   await stop.click();
   await expect(page.locator(".toast")).toContainText("Sin conexión");

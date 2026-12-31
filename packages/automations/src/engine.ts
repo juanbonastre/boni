@@ -77,6 +77,8 @@ import {
   CREATE_CHOSEN,
   isBoniTrigger,
   isBoniType,
+  MAIL_REPLY_TYPE,
+  type PreparedReply,
 } from "./boni.ts";
 import {
   type Box,
@@ -417,6 +419,8 @@ export interface StepRecord {
   web?: WebRecord;
   /** Which page an «Abrir página» opens or, in a test, would open (AU-134). */
   pageOpen?: PageOpenRecord;
+  /** What a «Preparar respuesta» left in the Bandeja or, in a test, would leave, or why nothing (IN-25). */
+  prepared?: PreparedReply;
 }
 
 export interface Execution {
@@ -2386,6 +2390,7 @@ class Run {
                 test: this.input.test,
                 startedBy: startedByOf(this.input),
                 control: path,
+                ...(step.type === MAIL_REPLY_TYPE ? { begun: this.input.fields.json } : {}),
                 // A piece that reads reaches a model only through here (AU-249, AU-255): counted, checked, labelled.
                 ...(reads && ai
                   ? {
@@ -2414,6 +2419,7 @@ class Run {
                     }
                   : {}),
               });
+              if ("rows" in a && a.prepared) record.prepared = a.prepared;
               if ("waits" in a) {
                 // Only a turn waits for the owner in its step; anywhere else Boni's code never answers so.
                 if (!this.deps.confirms)

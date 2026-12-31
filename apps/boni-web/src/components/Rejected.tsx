@@ -4,7 +4,7 @@
  * phone's Inicio and, wherever the user is, behind «1 sin enviar» of the top bar (task 244).
  */
 import type { QueuedAction } from "../core/queue.ts";
-import { refusedWhy } from "../core/queue.ts";
+import { NO_WORDS, refusedWhy } from "../core/queue.ts";
 import { formOf } from "../core/shortcuts.ts";
 import {
   CAPTURE_SCREEN,
@@ -25,11 +25,15 @@ export function RejectedList({ done }: { done?: () => void }) {
     done?.();
     void run(item);
   };
+  const why = (item: QueuedAction) => {
+    const said = refusedWhy(item, label);
+    return said === NO_WORDS ? t("error.refused") : said;
+  };
   return rejected.map((item) => (
     <div key={item.request.client_id} className="rejected-item">
       <div className="rejected-text">
         <strong>{captureWords(item) || t("capture.title")}</strong>
-        <span>{refusedWhy(item, label)}</span>
+        <span>{why(item)}</span>
       </div>
       <div className="rejected-actions">
         <button type="button" className="btn small" onClick={act(correctRejected, item)}>

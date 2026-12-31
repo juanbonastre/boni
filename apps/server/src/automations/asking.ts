@@ -41,6 +41,7 @@ import {
   isExpr,
   isTrigger,
   leavingFields,
+  MAIL_TYPES,
   MAIN,
   OFFERED,
   ONLY_HIS,
@@ -62,7 +63,7 @@ import { type Label, plannerMaySee } from "@boni/entities";
 import { languageOf, type UserStore } from "@boni/store";
 import { declared } from "../accessList.ts";
 import { askModel, dayIn, modelClock, modelsOf } from "./ai.ts";
-import { boniOwn } from "./boni.ts";
+import { boniOwn, mailHooksOf } from "./boni.ts";
 import { callables } from "./calls.ts";
 import { libraryOf } from "./library.ts";
 import { paramOf } from "./mcpTools.ts";
@@ -374,6 +375,7 @@ async function askChange(t: Turn): Promise<AskAnswer> {
   const { store, id, draft } = t;
   const context = contextOf(store, id, {}, t.known);
   const mine = new Set(draft.steps.map((s) => s.type));
+  const mail = mailHooksOf(store) !== null;
   const input = {
     ...common(t),
     automation: {
@@ -383,7 +385,12 @@ async function askChange(t: Turn): Promise<AskAnswer> {
       arrows: draft.arrows,
       ...(packaged(store, id) ? { outside: true } : {}),
     },
-    steps: OFFERED.filter((s) => s.type in STEP_ABOUT || mine.has(s.type)).map(told),
+    steps: OFFERED.filter(
+      (s) =>
+        mine.has(s.type) ||
+        // A mail's steps, only to who receives mail: with no mailbox they would never run.
+        (s.type in STEP_ABOUT && (mail || !MAIL_TYPES.includes(s.type))),
+    ).map(told),
     collections: collectionsFor(t, context),
     automations: callables(store)
       .filter((c) => c.id !== id && c.open)

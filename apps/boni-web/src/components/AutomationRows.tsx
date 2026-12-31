@@ -13,7 +13,7 @@ import type { RowsPage, RowView } from "../automations/client.ts";
 import { type Choices, DO, namedRow } from "../automations/words.ts";
 import type { DataField } from "../core/agent.ts";
 import type { T } from "../i18n.ts";
-import { toast, useStore } from "../store.ts";
+import { errorText, toast, useStore } from "../store.ts";
 import { ghostText } from "./DatabaseBlock.tsx";
 
 /** How «Ver como» shows rows: «Haría esto» only for a step that writes. */
@@ -151,7 +151,7 @@ export function TestRows({
       (e) => {
         if (gone) return;
         setRows([]);
-        toast(String(e instanceof Error ? e.message : e));
+        toast(errorText(t, e));
       },
     );
     return () => {
@@ -177,7 +177,7 @@ export function TestRows({
           setCount(r.total);
           setTitles((was) => ({ ...was, ...r.titles }));
         },
-        (e) => toast(String(e instanceof Error ? e.message : e)),
+        (e) => toast(errorText(t, e)),
       )
       .finally(() => setMore(false));
   };
