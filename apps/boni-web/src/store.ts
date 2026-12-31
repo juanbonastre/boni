@@ -198,6 +198,7 @@ import { names, renamedIn, rowOfMade } from "./core/made.ts";
 import { mailError } from "./core/mailWords.ts";
 import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.ts";
 import { newest } from "./core/newest.ts";
+import { formStart } from "./core/newRow.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { forgetStarts } from "./core/once.ts";
@@ -5989,6 +5990,36 @@ async function restoreProposal(id: string, run?: string, his: Correction | null 
   }
 }
 
+/** Those on their way back to the Bandeja: a second press asks nothing more. */
+const comingBack = new Set<string>();
+/** «Restaurar» of a refused proposal in the Registro, long after its notice went: it waits in the Bandeja again (task 384). */
+export async function restoreRejected(id: string) {
+  if (comingBack.has(id)) return;
+  comingBack.add(id);
+  const t = get().t;
+  try {
+    await agent.restore(id).catch(async (e) => {
+      // Brought back already on another device, it waits there: it is where it was asked to be.
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      await loadInbox();
+      if (!get().inbox.some((p) => p.id === id)) throw e;
+    });
+    set((s) => ({ refusals: s.refusals.filter((r) => r.id !== id) }));
+    await loadInbox();
+    toast(t("inbox.restored"), {
+      label: t("inbox.see"),
+      run: () => (phoneLayout() ? showTab("inbox") : toggleInbox(true)),
+    });
+  } catch (e) {
+    // Decided again elsewhere, or gone: the Registro as it is now.
+    const closed = e instanceof ApiError && (e.status === 404 || e.status === 409);
+    toast(closed ? t("inbox.gone") : errorText(t, e));
+    if (closed) void loadRuns();
+  } finally {
+    comingBack.delete(id);
+  }
+}
+
 export async function loadRuns() {
   try {
     const [runs, d] = await Promise.all([
@@ -8103,6 +8134,7 @@ export async function trashNote(type: string, id: string) {
 
 /** A new note in a collection: a record of it, opened as a page to write in. */
 export async function newNoteIn(type: string) {
+  if (await newByForm(type)) return;
   const row = await addRow(type);
   if (!row) return;
   void loadTree();
@@ -9582,6 +9614,40 @@ export async function addRow(type: string, values: Record<string, DataValue> = {
     toast((await notDone(e)) ?? (OWN(type) ? myDataError(e) : whyNot(e, "row")));
     return null;
   }
+}
+/**
+ * «Nuevo» in a collection whose records a form of the server makes (D-144): that form, with what the row would start
+ * with (`values`) and the names of the records in it (`titles`). False where a new row is an empty one: the caller
+ * makes it. A form of it with something typed in it already stays as it is.
+ */
+export async function newByForm(
+  type: string,
+  values: Record<string, DataValue> = {},
+  titles: Readonly<Record<string, string>> = {},
+): Promise<boolean> {
+  // Asked for from the tree, the collections may not be here yet.
+  if (!get().dataTypes) await loadDataTypes();
+  const def = get().dataTypes?.find((x) => x.id === type);
+  const id = def?.form;
+  if (!def || !id) return false;
+  const typed = () => {
+    const { panel, panelEdited } = get();
+    return panel?.kind === "screen" && panel.id === id && panelEdited;
+  };
+  if (typed()) return true;
+  const screen =
+    get().screens[id] ??
+    (await loadScreen(id).catch(async (e) => {
+      // Never an empty row instead: what is written in it would be kept with the wrong sign.
+      toast((await notDone(e)) ?? whyNot(e, "row"));
+      return null;
+    }));
+  const form = formOf(screen);
+  if (!form || typed()) return true;
+  const { options, recordTitles } = get();
+  const start = formStart(form, def, values, options, (x) => titles[x] || recordTitles[x]);
+  openScreen(id, Object.keys(start).length ? start : undefined);
+  return true;
 }
 /**
  * «Duplicar» of a row's menu (390): another one with its values and its text, its name said as a copy;

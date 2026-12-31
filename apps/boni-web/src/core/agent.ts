@@ -3760,6 +3760,11 @@ export interface DataType {
    * the phone's lists tick and filter by. None when the collection keeps no tasks.
    */
   done?: string;
+  /**
+   * The server's screen whose form makes its records (D-144): where an amount's sign says whether it is spent or
+   * earned, the form asks which. None: a new one is an empty row (a server from before says none either).
+   */
+  form?: string;
   /** It keeps events too (D-140): a record is one of its tasks only once that box holds a value. */
   events?: true;
 }
@@ -3844,6 +3849,7 @@ function parseDataType(v: unknown): DataType | null {
       ? { editable: v.editable.filter((x): x is string => typeof x === "string").slice(0, 20) }
       : {}),
     ...(typeof v.done === "string" ? { done: v.done } : {}),
+    ...(typeof v.form === "string" ? { form: v.form } : {}),
     ...(v.events === true ? { events: true as const } : {}),
     ...(Array.isArray(v.hiddenKeys)
       ? { hiddenKeys: v.hiddenKeys.filter((x): x is string => typeof x === "string") }

@@ -56,7 +56,7 @@ test("problem 140 · «Buscar» keeps Tab inside, Esc closes it from a result an
   expect(await focused(page)).toBe("Ajustes");
 });
 
-test("problems 232 and 265 · «Ajustes» takes the focus, keeps it through «Entrar» and gives it back", async ({
+test("problems 232 and 265 · «Ajustes» takes the focus, keeps it, and gives it back once in", async ({
   page,
 }) => {
   await openApp(page, "/?still", { legacy: true, pages: PAGES });
@@ -71,9 +71,6 @@ test("problems 232 and 265 · «Ajustes» takes the focus, keeps it through «En
   await modal.getByLabel("Usuario").fill("ejemplo");
   await modal.getByLabel("Contraseña").fill("una-contrasena-larga");
   await modal.getByRole("button", { name: "Entrar" }).press("Enter");
-  await expect(modal).toContainText("Conectado como ejemplo · portatil");
-  await expect.poll(() => inside(page, ".modal")).toBe(true);
-  await page.keyboard.press("Escape");
   await expect(modal).toHaveCount(0);
   expect(await focused(page)).toBe("Ajustes");
 });

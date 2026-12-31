@@ -2005,6 +2005,15 @@ button.refused {
 .access[data-collection] .setting-control > .input {
   max-width: 190px;
 }
+/* «IA», beside «Lo que Boni recoge solo»: as strong as each other. */
+.access-title {
+  margin: 18px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+h3 + .access-title {
+  margin-top: 8px; /* where any tab starts (problem 469) */
+}
 .access-apart {
   margin: 14px 0 2px;
   font-size: 12px;
@@ -5275,6 +5284,10 @@ th.row-tools .add-col:hover {
   border: 1px dashed var(--bad);
   border-radius: 10px;
   color: var(--text);
+}
+/* Nothing is wrong with it: it waits for its data. */
+.data-blk-bad.unset {
+  border-color: var(--line-strong);
 }
 .data-blk-name {
   font-weight: 600;
