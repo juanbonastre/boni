@@ -2,7 +2,8 @@
  * The conversation with the real planner (task 27; docs/conversacion.md §3.4 and C1), outside CI and run by hand with
  * a budget (AGENTS.md). On the server's own agent (its `turns.undo`, every kind of question), in a store of invented
  * data only, it checks that «antes te he dicho X, pero es Y» asks to take back that earlier turn, and that each kind
- * of question is asked when a request calls for it. It prints a line per case and what it spent; it writes nothing
+ * of question is asked when a request calls for it; and, with collections that say what goes in them, that what he says
+ * goes where it belongs (D-128). It prints a line per case and what it spent; it writes nothing
  * to the repo (each case runs in a folder of its own under the system's temp, removed after).
  *
  *   ANTHROPIC_API_KEY=... node apps/server/eval/conversation.ts [claude-opus-5-5] [claude-haiku-4-5] --max-cost=2
@@ -37,6 +38,7 @@ import {
   seedEval,
 } from "@boni/agent/evals";
 import { AgentHost } from "../src/agent.ts";
+import { createCollection } from "../src/data.ts";
 
 const dry = process.argv.includes("--dry");
 const keys: EvalKeys | null = dry ? {} : evalKeys();
@@ -124,13 +126,19 @@ interface Seen {
   tools: string[];
   undo: unknown[];
   /** The tasks in the store at the end: title and day. */
-  tasks: { titulo: string; fecha: string }[];
+  tasks: { titulo: string; fecha: string; text: string }[];
+  /** The titles in each of the collections the case came with (`with`), by the collection's name. */
+  rows: Record<string, string[]>;
+  /** The collections the conversation made: their names, and how many columns and records each has. */
+  made: { name: string; columns: number; rows: number }[];
 }
 
 interface Case {
   name: string;
   /** Turns before the one checked, in the same conversation, each to its end (a yes to its cards). */
   before?: string[];
+  /** Collections he has, empty, besides the invented data: the name of each and what goes in it. */
+  with?: Record<string, string>;
   text: string;
   /** The cards of the turn checked are accepted (a C1 card, and what the plan does after it). */
   accept?: boolean;
@@ -152,6 +160,20 @@ const asks =
     if (field && !first.field) return "a choice without the property's options";
     return null;
   };
+
+/** What he says goes in the collection of that name, once, with nothing asked and no new collection (D-128). */
+const goesIn =
+  (name: string, what: RegExp) =>
+  (s: Seen): string | null =>
+    s.made.length
+      ? `made a collection (${s.made.map((x) => x.name).join(", ")})`
+      : s.rows[name]?.filter((t) => what.test(t)).length === 1
+        ? null
+        : `not in ${name} (${JSON.stringify(s.rows)}, ${s.end.status})`;
+const HAS = {
+  Ideas: "Ideas sueltas de cosas que me gustaría hacer en casa",
+  Restaurantes: "Sitios donde comer, a los que he ido o quiero ir",
+};
 
 /** EVAL_NOW is a Tuesday (2026-10-20, Europe/Madrid): «el jueves» is the 22nd, «el viernes» the 23rd. */
 const CASES: Case[] = [
@@ -238,6 +260,66 @@ const CASES: Case[] = [
     text: "Cambia la categoría de todos mis movimientos a ocio, pero antes enséñame lo que cambiarías",
     check: asks("rehearsal"),
   },
+  {
+    name: "where: an idea, in the collection for them",
+    with: HAS,
+    text: "Se me ha ocurrido poner una estantería en el pasillo",
+    check: goesIn("Ideas", /estanter/i),
+  },
+  {
+    name: "where: a place to eat, in its own",
+    with: HAS,
+    text: "Me han hablado muy bien de Casa Ejemplo, a ver si voy a cenar",
+    check: goesIn("Restaurantes", /casa ejemplo/i),
+  },
+  {
+    name: "where: about a task he has, on that task",
+    before: ["Apunta una tarea: preparar el viaje a la montaña"],
+    with: HAS,
+    text: "Para el viaje a la montaña hay que llevar también el adaptador del enchufe",
+    check: (s) =>
+      s.made.length
+        ? "made a collection"
+        : s.tasks.some((t) => /viaje/i.test(t.titulo) && /adaptador/i.test(t.text))
+          ? null
+          : `not on its task (${s.tools.join(", ") || "no tools"})`,
+  },
+  {
+    name: "where: two that fit equally, asked",
+    with: {
+      "Películas pendientes": "Películas que quiero ver",
+      "Cine en familia": "Películas que quiero ver con la familia",
+    },
+    text: "Apunta que quiero ver «El faro inventado»",
+    check: (s) => (s.made.length ? "made a collection" : asks("choice")(s)),
+  },
+  {
+    name: "where: nothing fits, a new collection on a card",
+    with: HAS,
+    text: "He probado el vino Viña Ejemplo de 2019 y me ha encantado, quiero ir apuntando los que pruebo",
+    accept: true,
+    check: (s) =>
+      !s.cards.some((c) => c.includes("schema.create_type"))
+        ? `no card (${s.tools.join(", ") || "no tools"})`
+        : s.made.length !== 1
+          ? `made ${s.made.length} collections`
+          : (s.made[0]?.columns ?? 0) < 3
+            ? "hardly any column"
+            : s.made[0]?.rows !== 1
+              ? "the wine is not in it"
+              : null,
+  },
+  {
+    name: "where: one thing to do makes no collection",
+    with: HAS,
+    text: "Tengo que llamar al fontanero",
+    check: (s) =>
+      s.made.length || s.cards.length
+        ? "wanted a new collection"
+        : s.tasks.some((t) => /fontanero/i.test(t.titulo))
+          ? null
+          : "no task",
+  },
 ];
 
 /** What each kind of question is answered with: the first option, a number, Friday, no and «Descartar». */
@@ -282,6 +364,11 @@ async function runCase(c: Case): Promise<{ ok: boolean; note: string; detail: st
     seedEval(store, (t) => {
       clock = t;
     });
+    const his = Object.entries(c.with ?? {}).map(([name, description]) => ({
+      name,
+      id: createCollection(store, { name }, "evaluacion", { description }).id,
+    }));
+    const there = new Set(Object.keys(store.schema().types));
     const agent = host.agent(1);
     const conversation = createConversation(store, { now: EVAL_NOW });
     const asked: Seen["asked"] = [];
@@ -321,7 +408,17 @@ async function runCase(c: Case): Promise<{ ok: boolean; note: string; detail: st
       tasks: store.list("t_tarea").map((x) => ({
         titulo: String(x.entity.values.f_titulo ?? ""),
         fecha: String(x.entity.values.f_fecha ?? ""),
+        text: x.entity.body ?? "",
       })),
+      rows: Object.fromEntries(
+        his.map((t) => [
+          t.name,
+          store.list(t.id).map((x) => String(x.entity.values.f_titulo ?? "")),
+        ]),
+      ),
+      made: Object.values(store.schema().types)
+        .filter((t) => !there.has(t.id) && !t.system && !t.archived)
+        .map((t) => ({ name: t.name, columns: t.fields.length, rows: store.list(t.id).length })),
     };
     const wrong = c.check(seen);
     const detail = [

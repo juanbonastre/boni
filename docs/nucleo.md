@@ -319,9 +319,10 @@ interface Label {
   confirmación), `set_parent` (la colección dentro de otra; su inversa guarda las columnas propias de ella, `own`, y las de
   las de dentro, `restore`), `set_field_id` (una columna archivada con otro id, para que no se tome por la de otra
   colección: `docs/clases.md` §2.5), `create_relation`, `merge_types` (más adelante).
-- **Quién lo cambia:** si el dueño lo pide en el turno ("quiero llevar control de los libros que leo"), el agente crea el
-  tipo, una vista y un atajo, y lo cuenta ("He creado Libros con título, autor, estado…" y un botón Deshacer). Si nace de
-  contenido externo o de la jardinería periódica (duplicados, campos sin uso), va a la bandeja como propuesta.
+- **Quién lo cambia:** si el dueño lo pide en el turno ("quiero llevar control de los libros que leo"), el agente propone la
+  colección entera en una tarjeta (nombre, qué va en ella y sus columnas) y la crea con su «Sí» (D-128,
+  `docs/conversacion.md` §3.8); un campo más se añade y se cuenta, con Deshacer. Si nace de contenido externo o de la
+  jardinería periódica (duplicados, campos sin uso), va a la bandeja como propuesta.
 - **Las vistas, los atajos y los trabajos referencian campos por id**, así que renombrar no rompe nada. Cada tipo lleva
   `schemaVersion`, y la exportación incluye el esquema.
 - **Tablas de sistema:** el esquema SQL de Boni avanza con migraciones numeradas, como hoy en `db.ts` (`user_version`).
@@ -673,7 +674,7 @@ Es una función pura: `decide(call, ctx) → allow | deny(motivo) | confirm(vist
 | P7 | Trabajo en segundo plano (sin turno del dueño) | solo `read` y propose, salvo lo que deja P28; nunca `egress` (salvo la descarga propia de un conector, que hace código y no el agente) |
 | P8 | `flow` (ejecutar una automatización suya que lo permite, `automations.run`, D-89); antes también `schedule` (`jobs.create`, quitado en F4b: los trabajos programados son flujos que solo se proponen, P19) | solo desde un turno del dueño, con confirm; nunca desde segundo plano, una mini-app, una propuesta aceptada ni contenido externo |
 | P9 | `memory` (guardar algo en la memoria) | deny con algún argumento `external` (el contenido externo nunca escribe en la memoria); allow lo que son palabras del dueño citadas de su petición, enteras; propose todo lo demás (palabras del modelo, trozos juntados, lo que dice un registro): la tarjeta «¿Lo recuerdo?», y su «Sí» es lo que lo guarda (A-11) |
-| P10 | `schema` | allow con aviso y Deshacer en un turno del dueño; propose si viene de contenido externo o de la jardinería; borrar datos de un campo, confirm |
+| P10 | `schema` | allow con aviso y Deshacer en un turno del dueño, y confirm si crea una colección (`cardInTurn`, D-128); propose si viene de contenido externo o de la jardinería; borrar datos de un campo, confirm |
 | P11 | Secuencias sospechosas (muchas lecturas sensibles y luego `egress`; más de N escrituras en una ejecución, contando cada fila de una llamada que escribe varias, como los cambios de una función; lo que el dueño aceptó en la Bandeja ya lo vio entero y no se pregunta otra vez) | la ejecución se para y pide confirm |
 | P12 | Límites por ejecución: pasos, llamadas a modelos, bytes de salida, coste | deny al superarlos |
 | P13 | Límites por día en segundo plano: llamadas a lectores por día y por remitente, coste diario; el trabajo que decide y limita el propio código (la revisora volviendo a leer correo ya decidido para medir una guía, como mucho una vez al día) cuenta en el día y en su propio cupo (45 lecturas), nunca en el de cada remitente ni en el del correo nuevo (tarea 37) | lo que pase del límite espera al día siguiente o a que el dueño lo pida; avisa una vez |
@@ -769,7 +770,7 @@ con modelo: de otro proveedor o local, y vigilando llamadas a herramientas, no r
 
 ### 7.9 Primeras herramientas
 - **Leer:** `entities.query`, `entities.get`, `entities.aggregate`, `entities.search` (FTS; con `since`, solo lo que llegó en esos días y lo más nuevo primero: «reciente» son 14 días si no se dice otra cosa, la 71), `schema.describe`.
-- **Escribir:** `entities.create`, `entities.update`, `entities.delete` (papelera), `links.set`.
+- **Escribir:** `entities.create`, `entities.update`, `entities.append` (texto al final del de un registro, sin tocar lo que hay; D-128), `entities.delete` (papelera), `links.set`.
 - **Esquema y vistas:** `schema.create_type`, `schema.add_field`…, `views.create`, `views.update`.
 - **Otras:**
   - `capture.expense` (un `entities.create` sobre el tipo movimiento, con sus reglas);
