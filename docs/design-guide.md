@@ -783,9 +783,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     the conversations and a new one in Boni. The settings are the account's initial (a 40 px `--accent-soft` circle)
     on Inicio, not a gear on every screen.
   - **Inicio is the day:** the date over its title, what waits in the Bandeja (an `--accent-soft` banner), «Seguir con»
-    (a row of 136 px tiles of what was open last), «Hoy» (what the calendars hold today, as Boni Calendar reads them:
-    all day first, then by the hour, done last; a task with its box, and the events of his external calendars among them,
-    task 386, below; at midnight it changes with the date on top, and a list of another day never shows, task 220), «Sin hacer de días anteriores» when there is any (task 323, below: each
+    (a row of 136 px tiles of what was open last), «Hoy» (what the calendars hold today, as Boni Calendar reads them,
+    and the tasks of today that are in none, D-167, below: all day first, then by the hour, done last; a task with its box, and the events of his
+    external calendars among them, task 386, below; at midnight it changes with the date on top, and a list of another day never shows, task 220), «Sin hacer de días anteriores» when there is any (task 323, below: each
     with its box, its day under its name and «Pasar a hoy» in `--accent`, 48 px high) and the charts kept on Inicio (each with its
     total; its menu takes it off or puts it back; those off it wait folded under «Fuera de Inicio (2)», each with a
     pin that brings it back).
@@ -892,8 +892,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   In the conversation, a text he is to send stands in a box of its own (`.reply-send`, a 1 px `--line-strong` border) with
   the same buttons (`SendText.tsx`); what is only for him goes under it, outside the box.
 - **The widget of «Hoy»** (task 325) is the day on the computer's desktop and on the phone's home screen, to look at and
-  tick without opening anything. The same card and the same line in both: the date; what the calendars hold today, in
-  «Hoy»'s order; and «Sin hacer de días anteriores» under it, when there is any. One line each: its box, or a 3 px
+  tick without opening anything. The same card and the same line in both: the date; what «Hoy» has, in
+  its order; and «Sin hacer de días anteriores» under it, when there is any. One line each: its box, or a 3 px
   `--accent` bar for an event; its name, cut with «…»; one of an external calendar, that calendar's name in `--muted` (task 386; on
   the computer with the sign of what opens elsewhere, on Android after its own, the first to be cut); and at the right its hour, or its day for one left undone. Done,
   it is struck and in `--muted`. A name opens its note in Boni, an external event in Boni Calendar. A press on a box shows at once, and without a
@@ -1856,11 +1856,15 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
 - **«Hoy» on the computer** (task 236): Boni opens on the page it was left on, and «Hoy», under Buscar, is the day as
   Inicio says it on the phone (`TodayView.tsx`, the same list and the same rows): the date over the title, all day
   first, then by the hour, done last, a task with its box; a row opens its record, and Esc or its crumb comes back.
-  Empty says «Nada en tus calendarios para hoy.», only once it was read: a list that could not be
+  Empty says «Nada para hoy.», only once it was read: a list that could not be
   read says so, with «Reintentar». What changes elsewhere while it is on the screen shows by itself in seconds.
   Ticked without a connection it stays ticked and says «Hecha, y se guardará al volver la red», with «Deshacer», here
   and among those left undone (task 325). Of a task kept in one record that repeats only that day is ticked: that needs
   the connection in the app, and it says so.
+- **A task is in «Hoy» though it is in no calendar** (task 415, D-167): one of today, and one left undone, of any collection
+  with a day and a done box (its «Calendario» and its «Tareas»), whatever its name, in every place that shows «Hoy» and in
+  the notice of each day. It is drawn, ticked and put on today as the others, and nothing says that it is in no calendar:
+  Boni Calendar still shows only the collections added to it. An event of a collection that is no calendar is not there.
 - **The events of his external calendars** (task 386, D-140) are in «Hoy», in Inicio's and in both widgets, each in its
   hour: no box, and where a record says its collection, its calendar's name with a 12 px «opens elsewhere» sign. It is
   read only: pressed, it opens in Boni Calendar on that event (its page in a browser, its app on the computer and the
@@ -1871,7 +1875,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   right, one line for a series (its next time, or its last); without a connection it says those calendars are not on
   this device.
 - **«Sin hacer de días anteriores»** (task 323, `LeftUndone.tsx`): under «Hoy», here and on the phone's Inicio, the tasks
-  of the calendars whose day passed with their box unticked, the latest first; never an event, nor a task with no day.
+  whose day passed with their box unticked, the latest first; never an event, nor a task with no day.
   Each says its day where the hour is, and its hour by its collection; its box ticks it and «Pasar a hoy» puts it on
   today at its hour, one press each, with «Deshacer», and the focus goes on to the next one. Pressed, its line dims and it leaves once the
   server has it: refused it stays and says why, as «Pasar a hoy» does when it is not reached, and one that changed elsewhere is read again. A task that
@@ -2591,6 +2595,11 @@ AU-222). Who answers it or puts it away is what the server
   part that needs another change says «Incompleta: falta otro cambio en «…»» in `--bad` over the buttons, and «Aceptar» is off. A draft
   changed meanwhile: «Caducada: el borrador cambió después» in `--bad`, the boxes off, and «Pedir otra vez» in the place of
   «Aceptar».
+- **What a web gives** (task 413, D-165; `docs/internet.md` IN-33). «Qué trae» is a select of the step's panel under its
+  «Permiso»: «Datos (JSON, CSV o texto)» or «El texto de una página». With a page, «Una fila por cada…» and «Campos
+  necesarios» are not there (what they held goes, with the notice «Se quitó: … · Deshacer» of a changed action), and the step's summary says «El texto de una página» after the site. «Lo que consultó» adds
+  «la página entera» or «solo el principio: la página es muy larga» to its line, and an «Extraer» that cut one says how much
+  it read, in the line of what its model did. A server without it offers no select.
 - **«Escribir con IA»** (F19, task 89, `AutomationWrite.tsx`; AU-39). A text button with `Sparkles` under the code of a «Código»
   and under a value in its expression mode. It opens in its place, never a window: a field of two lines, «Cancelar» and «Pedir»; then the
   code proposed as text in a box of its own and, for a «Código», «Lo que podrá hacer» with it, over the buttons «Descartar», «Pedir otra
@@ -3129,7 +3138,7 @@ AU-222). Who answers it or puts it away is what the server
   under it in `--bad`), one row per input (name, type, a remove icon button), «Añadir entrada», its code in the same
   editor and «Borrar»; «Añadir herramienta» under the list, up to 8, and «Añadir de «Funciones»» when he has any (AU-147): one of those says «Funciones» in its line, opens to be read and is only taken away here. «Modelo» is a closed select, the same in an «Agente» and in the readers, asked by the
   step's kind of call (§5.16, AU-238): first «El de la cuenta · claude-…» (the account's row of that kind, by the
-  model's name without the provider), then an optgroup «Etiquetas» (each «Barato · m-ejemplo», or disabled with
+  model's name without the provider; in the «Revisora», the one that reviews, AU-245), then an optgroup «Etiquetas» (each «Barato · m-ejemplo», or disabled with
   «Sin modelo» or «Caducada», AU-241) and an optgroup «Modelos» (the models offered for that kind); a choice no
   longer offered reads «… · no disponible». «Conexiones» is the «Código»'s table with «Leer» a select «No / Sí», each cell's limits under
   its select in 12 px `--muted` («hasta 20», «1 campo · hasta 5»), and «Conectar» (ghost, small, a menu of the

@@ -250,14 +250,13 @@ const CASES: Case[] = [
     ),
   },
   {
-    name: "a field of a step whose condition did not hold stops the turn",
+    name: "an answer about a step whose condition did not hold is not said, and the turn ends",
     why: "condition",
     plan: plan(
       { ...Q, when: lit(false) },
       create("a", lit("Antes")),
       said("r", ref("$q[0].title")),
     ),
-    ends: "bad-ref",
   },
   {
     name: "a step after one that did not run, and its value whole",
@@ -276,17 +275,16 @@ const CASES: Case[] = [
     answers: [{ yes: true }],
   },
   {
-    name: "a delete of a row by its place when the query found none stops the turn, with no «hecho» after it",
+    name: "a delete of a row by its place when the query found none ends the turn there, with no «hecho» after it",
     why: "row",
     plan: plan(
       NONE,
       call("d", "entities.delete", { id: ref("$q[0].id") }),
       reply("r", "text", { template: lit("Borrado") }),
     ),
-    ends: "bad-ref",
   },
   {
-    name: "a change of a row by its place when the search found none stops the turn",
+    name: "a change of a row by its place when the search found none ends the turn there",
     why: "row",
     plan: plan(
       call("q", "entities.search", { type: lit("pedido"), text: lit("Ninguno") }),
@@ -296,10 +294,9 @@ const CASES: Case[] = [
       }),
       reply("r", "text", { template: lit("Hecho") }),
     ),
-    ends: "bad-ref",
   },
   {
-    name: "a copy of a row that is not there stops the turn, what it wrote before stays, and no row is left half empty",
+    name: "a copy of a row that is not there ends the turn there, what it wrote before stays, and no row is left half empty",
     why: "row",
     plan: plan(
       call("q", "entities.search", { type: lit("pedido"), text: lit("Ninguno") }),
@@ -310,17 +307,15 @@ const CASES: Case[] = [
       }),
       reply("r", "text", { template: lit("Hecho") }),
     ),
-    ends: "bad-ref",
   },
   {
-    name: "a row by its place in `items` when the query found none stops the turn",
+    name: "a row by its place in `items` when the query found none ends the turn there",
     why: "row",
     plan: plan(
       NONE,
       create("c", ref("$q.items[0].nota")),
       reply("r", "text", { template: lit("Hecho") }),
     ),
-    ends: "bad-ref",
   },
   {
     name: "something a reader does not give stops the turn, and no row is left with nothing in it",
@@ -1176,7 +1171,7 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
 
   it("AU-267 · AU-258 · a condition on a row by its place, a yes of his or a step that did not run leaves the same on both engines, labels and all", () =>
     same(by("condition")));
-  it("AU-267 · AU-143 · a row by its place that is not there stops the turn as on the old engine: no «hecho» for what was not done, no row half empty (task 252)", () =>
+  it("AU-267 · AU-143 · a row by its place that is not there ends the turn as on the old engine: no «hecho» for what was not done, no row half empty (task 252)", () =>
     same(by("row")));
   it("AU-267 · AU-259 · any list walked item by item leaves the same on both engines, labels, cards and stop codes and all", () =>
     same(by("flow")));
@@ -1593,8 +1588,8 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
         ],
         [
           ["Cerrado", "model"],
-          [null, "model"],
-          [null, "own"],
+          [null, "external"],
+          [null, "external"],
         ],
       ],
       "a row changed: what was asked for, and the rest as it is": [
@@ -1685,6 +1680,476 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
       );
       expect([id.r.status, id.r.error]).toEqual(["stopped", "bad-ref"]);
     }
+  });
+
+  it("D-161 · an answer about what is not there ends the turn, which says that nothing was found; an empty field is null, on both engines", async () => {
+    const tasks = { id: "s", op: "read", reader: "extract_tasks", input: lit("Un boletín") };
+    const each = (id: string, of: unknown) => create(id, ref("$item.title"), { each: of });
+    const none = ["nothing-found"];
+    const part = ["part-not-found"];
+    const cases: Record<string, [unknown[], string[], unknown[]]> = {
+      "a mail that asks for nothing": [
+        [tasks, each("c", ref("$s.tasks")), said("r", ref("$c[0].title"))],
+        none,
+        [],
+      ],
+      "by what the reader gave": [
+        [tasks, each("c", ref("$s.tasks")), said("r", ref("$s.tasks[0].title"))],
+        none,
+        [],
+      ],
+      "a query that finds nothing": [[NONE, said("r", ref("$q[0].title"))], none, []],
+      "every answer under a condition that does not hold": [
+        [NONE, said("r", ref("$q[0].title"), { when: ref("$q[0]") })],
+        none,
+        [],
+      ],
+      "with something else said": [
+        [NONE, said("r", ref("$q[0].title")), said("e", lit("Eso es todo"))],
+        part,
+        ["Eso es todo"],
+      ],
+      "with something done before": [
+        [NONE, create("a", lit("Antes")), said("r", ref("$q[0].title"))],
+        part,
+        [],
+      ],
+      "an empty field of a row just made, and of one found": [
+        [
+          Q,
+          create("c", lit("Nuevo")),
+          said("r", ref("$c.importe")),
+          said("f", ref("$q[0].estado")),
+        ],
+        [],
+        [null, null],
+      ],
+    };
+    for (const on of [false, true])
+      for (const [name, [steps, notices, says]] of Object.entries(cases)) {
+        const { r } = await lived({ name, why: "row", plan: plan(...steps) }, on);
+        expect([r.status, r.error], name).toEqual(["done", null]);
+        expect(
+          r.notices.map((n) => n.code),
+          name,
+        ).toEqual(notices);
+        expect(
+          r.replies.map((x) => (x.data.a as { value: unknown }).value),
+          name,
+        ).toEqual(says);
+      }
+    // A field that is none, or a row past the last: it stops, as before.
+    const stops = [
+      [Q, said("r", ref("$q[0].nada"))],
+      [Q, said("r", ref("$q[7].title"))],
+    ];
+    for (const on of [false, true])
+      for (const steps of stops) {
+        const { r, all } = await lived({ name: "stops", why: "row", plan: plan(...steps) }, on);
+        expect([r.status, r.error]).toEqual(["stopped", "bad-ref"]);
+        expect((all.rows as { rows: unknown[] }).rows).toEqual([]);
+      }
+  });
+
+  it("D-163 · a change of what is not there ends the turn at it, which says so and never that it was done, on both engines", async () => {
+    const Q2 = (id: string, of: unknown) =>
+      call(id, "entities.query", { type: lit("pedido"), field: lit("title"), equals: of });
+    const gone = (id: string, more: object = {}) =>
+      call(id, "entities.delete", { id: ref("$q[0].id") }, more);
+    const done = said("r", lit("Hecho"));
+    const none = ["nothing-found"];
+    const part = ["part-not-found"];
+    // What it says by code, what it answers, and the titles of what it makes.
+    const cases: Record<string, [unknown[], string[], unknown[], string[]]> = {
+      "deleted by its place": [[NONE, gone("d"), done], none, [], []],
+      "with something done before": [
+        [NONE, create("a", lit("Antes")), gone("d"), create("b", lit("Después")), done],
+        ["stopped-there"],
+        [],
+        ["Antes"],
+      ],
+      "an answer about it, with something to do after": [
+        [NONE, said("r", ref("$q[0].title")), create("d", lit("Después"))],
+        none,
+        [],
+        [],
+      ],
+      "looked for by it, asked which, and read": [
+        [NONE, Q2("p", ref("$q[0].title")), done],
+        none,
+        [],
+        [],
+      ],
+      "which of none": [
+        [
+          NONE,
+          {
+            id: "k",
+            op: "ask",
+            control: "choice",
+            prompt: lit("¿Cuál?"),
+            options: ref("$q.title"),
+          },
+          done,
+        ],
+        none,
+        [],
+        [],
+      ],
+      "a text of it read": [
+        [NONE, { id: "s", op: "read", reader: "summarize", input: ref("$q[0].nota") }, done],
+        none,
+        [],
+        [],
+      ],
+      "deleted if it is there, and said to be done": [
+        [NONE, gone("d", { when: ref("$q[0]") }), done],
+        part,
+        ["Hecho"],
+        [],
+      ],
+      "deleted if it is there, with nothing said": [
+        [
+          NONE,
+          gone("d", { when: ref("$q[0]") }),
+          said("r", ref("$q[0].title"), { when: ref("$q[0]") }),
+        ],
+        none,
+        [],
+        [],
+      ],
+      "deleted if it is there, and the plan says that it is not": [
+        [
+          NONE,
+          gone("d", { when: ref("$q[0]") }),
+          said("r", lit("No está"), { when: fn("not", ref("$q[0]")) }),
+        ],
+        [],
+        ["No está"],
+        [],
+      ],
+      "changed if it is there, else made": [
+        [
+          NONE,
+          gone("d", { when: ref("$q.items[0].id") }),
+          create("c", lit("Nuevo"), { when: fn("not", ref("$q[0]")) }),
+          said("r", lit("Está")),
+        ],
+        [],
+        ["Está"],
+        ["Nuevo"],
+      ],
+      "each one, and how many were said": [
+        [NONE, gone("d", { each: ref("$q") }), said("r", fn("count", ref("$q")))],
+        [],
+        [0],
+        [],
+      ],
+      "each one, and said to be done": [
+        [NONE, call("d", "entities.delete", { id: ref("$item.id") }, { each: ref("$q") }), done],
+        part,
+        ["Hecho"],
+        [],
+      ],
+      "made by a field of it, and said to be done": [
+        [NONE, create("c", lit("Nuevo"), { when: ref("$q[0].importe") }), done],
+        part,
+        ["Hecho"],
+        [],
+      ],
+      "rehearsed first": [[NONE, rehearse(), gone("d"), done], none, [], []],
+    };
+    for (const on of [false, true])
+      for (const [name, [steps, ...left]] of Object.entries(cases))
+        expect(await ends(steps, on), name).toEqual(["done", null, ...left]);
+  });
+
+  /** How a turn ends, what it says by code and as an answer, and the titles of what it makes. */
+  const ends = async (steps: unknown[], on: boolean, answers?: Case["answers"]) => {
+    const { r, all } = await lived(
+      { name: "ends", why: "row", plan: plan(...steps), ...(answers ? { answers } : {}) },
+      on,
+    );
+    const rows = (all.rows as { rows: { values: { f_title: string } }[] }).rows;
+    return [
+      r.status,
+      r.error,
+      r.notices.map((n) => n.code),
+      // His answer to a question is kept among them.
+      r.replies.flatMap((x) =>
+        x.component === "text" ? [((x.data.a ?? x.data.template) as { value: unknown }).value] : [],
+      ),
+      rows.map((x) => x.values.f_title),
+    ];
+  };
+
+  it("D-163 · what a condition kept from running is said to be missing only when it was, on both engines", async () => {
+    const some = (id: string) => fn("gt", fn("count", ref(`$${id}`)), lit(0));
+    const no = (id: string) => fn("eq", fn("count", ref(`$${id}`)), lit(0));
+    const k = { id: "k", op: "ask", control: "yesno", prompt: lit("¿Lo borro?") };
+    // A plain answer, which the translator's document can say too.
+    const says = (id: string, text: string, more: object = {}) => ({
+      ...(reply(id, "text", { template: lit(text) }) as object),
+      ...more,
+    });
+    const each = call("d", "entities.delete", { id: ref("$item.id") }, { each: ref("$q") });
+    const G = call("g", "entities.search", { type: lit("pedido"), text: lit("zzz") });
+    const P = { ...(Q as object), id: "p" };
+    const make = (when: unknown) => create("c", lit("Nuevo"), { when });
+    const gone = (when?: unknown) =>
+      call("d", "entities.delete", { id: ref("$q[0].id") }, when ? { when } : {});
+    const part = ["part-not-found"];
+    const kept = { ...(Q as object), id: "z", when: some("q") };
+    const tasks = (text: string) => ({
+      id: "s",
+      op: "read",
+      reader: "extract_tasks",
+      input: lit(text),
+    });
+    type Told = [unknown[], string[], unknown[], string[]?, Case["answers"]?];
+    const cases: Record<string, Told> = {
+      "beside an answer that did not run either": [
+        [NONE, each, says("a", "Los he borrado", { when: some("q") }), says("b", "Hecho")],
+        part,
+        ["Hecho"],
+      ],
+      "of a search": [[G, make(some("g")), says("b", "Hecho")], part, ["Hecho"]],
+      "an answer about a search": [
+        [G, says("b", "Hay", { when: some("g") })],
+        ["nothing-found"],
+        [],
+      ],
+      "of a query under a condition of its own": [
+        [Q, { ...(NONE as object), id: "z", when: some("q") }, make(some("z")), says("b", "Hecho")],
+        part,
+        ["Hecho"],
+      ],
+      "of a query kept from running by another": [
+        [NONE, { ...(Q as object), id: "z", when: some("q") }, make(ref("$z")), says("b", "Hecho")],
+        part,
+        ["Hecho"],
+      ],
+      "the plan said so": [[NONE, each, says("b", "No hay", { when: no("q") })], [], ["No hay"]],
+      "not of none, and it was there": [
+        [P, make(no("p")), says("b", "Ya estaba")],
+        [],
+        ["Ya estaba"],
+      ],
+      "one that is not there, as it should, and one that is": [
+        [NONE, P, make(fn("and", no("q"), no("p"))), says("b", "Ya estaba")],
+        [],
+        ["Ya estaba"],
+      ],
+      "his «No», with none as it should": [
+        [NONE, k, make(fn("and", fn("not", ref("$q[0]")), ref("$k"))), says("b", "Vale")],
+        [],
+        ["Vale"],
+        [],
+        [{ yes: false }],
+      ],
+      "his «Sí» to what is not there": [
+        [
+          NONE,
+          k,
+          gone(fn("and", ref("$q[0]"), ref("$k"))),
+          says("b", "Borrado", { when: ref("$k") }),
+        ],
+        part,
+        ["Borrado"],
+        [],
+        [{ yes: true }],
+      ],
+      "an answer about what the step gave": [
+        [NONE, gone(ref("$q[0]")), said("b", ref("$d"))],
+        part,
+        [null],
+      ],
+      "what is of a step kept from running": [
+        [
+          NONE,
+          { ...(Q as object), id: "z", when: ref("$q[0]") },
+          call("d", "entities.delete", { id: ref("$z[0].id") }),
+          says("b", "Hecho"),
+        ],
+        ["nothing-found"],
+        [],
+      ],
+      "how many a step kept from running found": [
+        [
+          NONE,
+          kept,
+          make(some("z")),
+          create("n", lit("Cliente"), { when: no("q") }),
+          says("b", "Ya"),
+        ],
+        [],
+        ["Ya"],
+        ["Cliente"],
+      ],
+      "how many it found, and nothing else": [
+        [NONE, kept, make(some("z")), said("b", lit("Hecho"))],
+        part,
+        ["Hecho"],
+      ],
+      "each of a step kept from running": [
+        [
+          NONE,
+          kept,
+          call("d", "entities.delete", { id: ref("$item.id") }, { each: ref("$z") }),
+          says("b", "Hecho"),
+        ],
+        part,
+        ["Hecho"],
+      ],
+      // What is of something not there cannot be told: neither that it has none, nor that it has some.
+      "that one not there has none": [
+        [NONE, kept, says("b", "No tiene", { when: no("z") })],
+        ["nothing-found"],
+        [],
+      ],
+      "made for one not there, as it has none": [
+        [
+          NONE,
+          kept,
+          make(no("z")),
+          create("n", lit("Otro"), { when: fn("not", some("z")) }),
+          says("b", "Hecho"),
+        ],
+        part,
+        ["Hecho"],
+      ],
+      "one of the two is enough, and it is": [
+        [NONE, kept, make(fn("or", some("z"), no("q"))), says("b", "Hecho")],
+        [],
+        ["Hecho"],
+        ["Nuevo"],
+      ],
+      "the most of none": [
+        [NONE, make(fn("gt", fn("max", ref("$q.importe")), lit(5))), says("b", "Hecho")],
+        part,
+        ["Hecho"],
+      ],
+      "how much the first of none is": [
+        [NONE, gone(fn("gt", ref("$q[0].importe"), lit(5))), says("b", "Hecho")],
+        part,
+        ["Hecho"],
+      ],
+      // Looked at again as the turn ends, a condition finds each thing as the engine did, and says nothing else.
+      "a condition on one record": [
+        [
+          Q,
+          call("g", "entities.get", { id: ref("$q[0].id") }),
+          make(fn("gt", ref("$g.importe"), lit(99_999))),
+          says("b", "Hecho"),
+        ],
+        [],
+        ["Hecho"],
+      ],
+      "on what a reader gave, none": [
+        [
+          tasks("Un boletín"),
+          make(fn("gt", fn("count", ref("$s.tasks")), lit(0))),
+          says("b", "Hecho"),
+        ],
+        part,
+        ["Hecho"],
+      ],
+      "on what a reader gave, some": [
+        [
+          tasks("Dos cosas"),
+          make(fn("gt", fn("count", ref("$s.tasks")), lit(5))),
+          says("b", "Hecho"),
+        ],
+        [],
+        ["Hecho"],
+      ],
+      "the ids of none": [
+        [NONE, call("d", "entities.delete", { id: ref("$q.id") }), says("b", "Hecho")],
+        ["nothing-found"],
+        [],
+      ],
+      // A rehearsal shows what comes before it, and tries nothing for real.
+      "looked for after the rehearsal": [
+        [rehearse(), NONE, gone(), says("b", "Hecho")],
+        ["nothing-found"],
+        [],
+      ],
+      "after a rehearsal he discards": [
+        [NONE, rehearse(), create("c", lit("Nuevo")), gone(), says("b", "Hecho")],
+        [],
+        [],
+        [],
+        [{ save: false }],
+      ],
+      "after a rehearsal he saves": [
+        [NONE, rehearse(), create("c", lit("Nuevo")), gone(), says("b", "Hecho")],
+        ["stopped-there"],
+        [],
+        ["Nuevo"],
+        [{ save: true }],
+      ],
+    };
+    for (const on of [false, true])
+      for (const [name, [steps, notices, words, made, answers]] of Object.entries(cases)) {
+        const end = name.endsWith("discards") ? ["stopped", "not-saved"] : ["done", null];
+        expect(await ends(steps, on, answers), `${name}, ${on}`).toEqual([
+          ...end,
+          notices,
+          words,
+          made ?? [],
+        ]);
+      }
+    // In a rehearsal, what the plan makes is not there yet: that is not that it was not found, and going on would do
+    // what his card did not show.
+    const byTitle = (id: string, of: string) =>
+      call(id, "entities.query", { type: lit("pedido"), field: lit("title"), equals: lit(of) });
+    const later = [
+      said("r", ref("$p[0].title")),
+      call("u", "entities.update", {
+        id: ref("$p[0].id"),
+        values: fn("obj", lit("title"), lit("Cambiado")),
+      }),
+    ];
+    for (const on of [false, true])
+      for (const step of later) {
+        const { r, all } = await lived(
+          {
+            name: "later",
+            why: "op",
+            plan: plan(rehearse(), create("c", lit("Nuevo")), byTitle("p", "Nuevo"), step),
+          },
+          on,
+        );
+        expect([r.status, r.error, r.pending]).toEqual(["stopped", "bad-ref", null]);
+        expect((all.rows as { rows: unknown[] }).rows).toEqual([]);
+      }
+    // The same when the plan skips it: every row changed if the one it makes is there, which the card would not show.
+    const change = (of: string, more: object) =>
+      call(
+        "u",
+        "entities.update",
+        { id: ref(of), values: fn("obj", lit("title"), lit("Otro")) },
+        more,
+      );
+    const all = { ...(Q as object), id: "z", when: some("p") };
+    const skipped: unknown[][] = [
+      [all, change("$item.id", { each: ref("$z") })],
+      [all, change("$q[0].id", { when: some("z") })],
+      [change("$q[0].id", { when: some("p") })],
+      [change("$q[0].id", { when: ref("$p[0]") })],
+    ];
+    for (const on of [false, true])
+      for (const steps of skipped) {
+        const { r } = await lived(
+          {
+            name: "later",
+            why: "op",
+            plan: plan(Q, rehearse(), create("c", lit("Nuevo")), byTitle("p", "Nuevo"), ...steps),
+          },
+          on,
+        );
+        expect([r.status, r.error, r.pending]).toEqual(["stopped", "bad-ref", null]);
+      }
   });
 
   it("AU-265 · the file of what the old engine left keeps each of these turns and no other", () =>

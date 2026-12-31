@@ -219,6 +219,17 @@ export function atOrNull(v: Val, path: (string | number)[]): Val {
   return cur;
 }
 
+/** How far a path that is not there gets: the deepest value on its way, and what is left of it from there. */
+export function reached(v: Val, path: (string | number)[]): { in: Val; left: (string | number)[] } {
+  let cur = v;
+  for (const [i, p] of path.entries()) {
+    const next = at(cur, [p]);
+    if (!next) return { in: cur, left: path.slice(i) };
+    cur = next;
+  }
+  return { in: cur, left: [] };
+}
+
 /** Size of `v` as JSON, to keep runs inside their limits. */
 export const sizeOf = (v: Val) => JSON.stringify(plain(v)).length;
 

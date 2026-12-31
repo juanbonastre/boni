@@ -124,7 +124,7 @@ campos):
 
 | Interfaz | En la app | Papeles | Se usa en |
 |---|---|---|---|
-| *Fechable* | Calendario | `fecha` (o `inicio`), y si los tiene `hora`, `fin`, `zona` | el calendario, «Hoy», los avisos |
+| *Fechable* | Calendario | `fecha` (o `inicio`), y si los tiene `hora`, `fin`, `zona` | el calendario, «Hoy» (con *Completable*, también sin estar en el calendario, D-167), los avisos |
 | *Completable* | Tareas | `hecha` (una casilla) | las listas, «Hoy», las tareas del calendario |
 | *Importe* | Dinero | `importe`, `fecha` y `categoría` | las gráficas de dinero, la conciliación |
 
