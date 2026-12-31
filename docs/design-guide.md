@@ -1909,6 +1909,16 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the button that gives it (the microphone, the notices, the download of the voices with its «%», the screen over the lock),
   then «Probar una llamada», which rings in a few seconds and keeps nothing. Then the hours, how many a day and the time
   between two. A server or an app from before shows none of it.
+- **«Situaciones»** (task 373, D-127; `SituationSettings.tsx`, docs/llamadas.md §12): a section of its own in Ajustes, after
+  Avisos. A line says what they are for; then each one with its name, what begins it («Al conectarse este móvil a: …», or
+  «Lo nota «pixel»» from elsewhere) and how it stands («Ahora sí. Desde: Hoy, 14:03», «Ahora no…», «Aún no se sabe»). What
+  stops it takes the place of that last line, in `--bad`, with the button that mends it. «Cambiar» opens the form in the
+  row's place, Esc leaves it, and the focus goes back to what opened it. «Con ella empieza: …» names its automations, and
+  «Eliminar», pressed twice, says there while it asks what will not start any more.
+  «Nueva situación» only on the phone; elsewhere a line says so. The form: the
+  name, then what it connects to. Before Android's question, one line says what it is for and that the choice stays on the
+  phone; after it, the devices paired for calls or music as boxes, each a whole line of 44 px. «Crear» waits for a name and a device. In an
+  automation, the trigger's «Situación» is a list with «Ver en Ajustes» beside it; with none, «Crear en Ajustes».
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears

@@ -1,7 +1,7 @@
 /**
  * «Llamada», one more «Por dónde» of a «Preguntar» (docs/llamadas.md, D-127): Boni rings the owner's phone and asks aloud.
- * What a document must be for that, read by validation, the editor and the server: only an hour of his or his own hand
- * starts it, so nothing from outside, no other automation and no assistant makes the phone ring; and what it says aloud
+ * What a document must be for that, read by validation, the editor and the server: only an hour of his, a situation of his or his
+ * own hand starts it, so nothing from outside, no other automation and no assistant makes the phone ring; and what it says aloud
  * is text fixed in the step, so nothing from outside is said either.
  */
 
@@ -10,6 +10,7 @@ import type { Automation, ParamValue, Step } from "./format.ts";
 import { isExpr } from "./format.ts";
 import { START_FROM } from "./pageShow.ts";
 import { ASK_PARAMS, ASK_TYPE, type AskAnswer, viaOf } from "./people.ts";
+import { SITUATION_TYPE } from "./situation.ts";
 
 /** What can be answered by voice to a question asked aloud. */
 export const CALL_ANSWERS = ["yesNo", "one", "text"] as const satisfies readonly AskAnswer[];
@@ -22,10 +23,14 @@ export const RING_LIMITS = { options: 5, name: 40, question: 300, spoken: 2000 }
 export const asksByCall = (s: Pick<Step, "type" | "params">): boolean =>
   s.type === ASK_TYPE && viaOf("ask", s.params[ASK_PARAMS.via]).includes("call");
 
-/** Whether a trigger may end in a call: «Programada», or his own hand with nobody else in «La pueden iniciar». */
+/** Whether a trigger may end in a call: «Programada», «Cuando empieza o acaba una situación», or his own hand with nobody else in «La pueden iniciar». */
 const mayRing = (s: Step): boolean => {
   const from = s.params[START_FROM];
-  return s.type === "schedule" || (s.type === "manual" && !(Array.isArray(from) && from.length));
+  return (
+    s.type === "schedule" ||
+    s.type === SITUATION_TYPE ||
+    (s.type === "manual" && !(Array.isArray(from) && from.length))
+  );
 };
 
 /** The first trigger that may not end in a call, whether it reaches it or not: an arrow is drawn in a moment. */

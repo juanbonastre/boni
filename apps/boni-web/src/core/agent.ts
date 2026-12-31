@@ -2958,6 +2958,17 @@ export interface CallSettings {
   could: boolean;
 }
 export type CallsChange = Partial<Pick<CallSettings, "on" | "from" | "to" | "perDay" | "gapMin">>;
+/** One of his situations (docs/llamadas.md §12, D-127): `on`, whether it goes on now; null, nobody knows. */
+export interface SituationView {
+  id: string;
+  name: string;
+  on: boolean | null;
+  since: number | null;
+  /** The names of the automations that it starts. */
+  starts: string[];
+  /** What tells of it, and on which device: `here`, this one; `reached`, it still has a session. */
+  signs: { id: string; device: string; here: boolean; reached: boolean }[];
+}
 /** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
 export interface SignedInDevice {
   id: string;
@@ -5588,6 +5599,43 @@ export class AgentApi {
       reached: b.reached === true,
       could: b.could === true,
     };
+  };
+  /** His situations (D-127); each change gives them as they are after it. */
+  situations = async () => (await this.situationsAt("GET", "")).situations;
+  addSituation = (name: string) => this.situationsAt("POST", "", { name });
+  changeSituation = (id: string, what: { name?: string; here?: true }) =>
+    this.situationsAt("PUT", `/${encodeURIComponent(id)}`, what);
+  removeSituation = (id: string) => this.situationsAt("DELETE", `/${encodeURIComponent(id)}`);
+  private situationsAt = async (
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    body?: object,
+  ): Promise<{ situations: SituationView[]; made: string | null }> => {
+    const b = await this.call(method, path, body, "api/data/situations");
+    if (!isObj(b) || !Array.isArray(b.situations))
+      throw new ApiError(502, "bad-answer", "bad-answer");
+    const situations = b.situations.filter(isObj).flatMap((s) =>
+      typeof s.id === "string"
+        ? {
+            id: s.id,
+            name: str(s.name, 80) ?? "",
+            on: typeof s.on === "boolean" ? s.on : null,
+            since: typeof s.since === "number" ? s.since : null,
+            starts: (Array.isArray(s.starts) ? s.starts : []).flatMap((x) => str(x, 200) ?? []),
+            signs: (Array.isArray(s.signs) ? s.signs : []).filter(isObj).flatMap((x) =>
+              typeof x.id === "string"
+                ? {
+                    id: x.id,
+                    device: str(x.device, 200) ?? "",
+                    here: x.here === true,
+                    reached: x.reached === true,
+                  }
+                : [],
+            ),
+          }
+        : [],
+    );
+    return { situations, made: str(b.made, 80) ?? null };
   };
   /** Who has a session on the account (D-137), and who still has once that device's is ended. */
   devices = async () => parseDevices(await this.call("GET", "", undefined, "api/data/devices"));

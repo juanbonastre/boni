@@ -937,6 +937,18 @@ const changedCalls = (b: Rec) =>
           : key === "gapMin" && [30, 60, 120, 180].includes(v as number),
   );
 
+/** One of his situations (situations.ts): a name of 60 letters at most and, changed, the device that tells of it. */
+const askedSituation = (b: Rec, made: boolean) => {
+  const name = typeof b.name === "string" ? b.name.trim() : null;
+  const keys = Object.keys(b);
+  return (
+    keys.length > 0 &&
+    keys.every((k) => k === "name" || (!made && k === "here")) &&
+    (b.name === undefined ? !made : !!name && name.length <= 60) &&
+    (b.here === undefined || b.here === true)
+  );
+};
+
 // ------------------------------------------------------------------ every request
 
 function askedData(method: string, p: string, b: Rec, held: Held): Answer | null {
@@ -957,6 +969,9 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
     return b.language === "es" || b.language === "en" ? null : badRequest();
   if (method === "PUT" && p === "left-notice") return changedLeftNotice(b) ? null : badRequest();
   if (method === "PUT" && p === "calls") return changedCalls(b) ? null : badRequest();
+  if (method === "POST" && p === "situations") return askedSituation(b, true) ? null : badRequest();
+  if (method === "PUT" && p.startsWith("situations/"))
+    return askedSituation(b, false) ? null : badRequest();
   if (method === "POST" && p === "today") return asksLeft(b) ? null : badRequest();
   const memory = at(/^memories\/([^/]+)$/);
   if (memory && method === "PUT") return changedMemory(memory[1] as string, b, held);

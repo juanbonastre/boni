@@ -62,6 +62,7 @@ import {
   type RunDeps,
   resume,
   run as runAutomation,
+  SITUATION_TYPE,
   type StartedBy,
   type Step,
   stepPrints,
@@ -76,6 +77,7 @@ import type { AutomationVersionInfo, UserStore } from "@boni/store";
 import { controlsOf } from "@boni/views";
 import { handLabel } from "../actions.ts";
 import { getPage } from "../pages.ts";
+import { situationNames } from "../situations.ts";
 import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
@@ -190,6 +192,7 @@ export function contextOf(
     // The other automations it calls (AU-112), as they run now.
     calls: (to) => calledShape(store, id, to),
     web: true,
+    situation: (of) => situationNames(store).some((s) => s.id === of),
   };
 }
 
@@ -757,9 +760,12 @@ export const wasOverheard = (
   Object.values(kept.steps).some((r) => r.ask?.overheard) ||
   Object.values(answers).some((all) => all.some((a) => a?.overheard));
 
-/** Whose the trigger's row is when nothing else says: the code's at its hour or for a failure, else his hand's. */
+/** Whose the trigger's row is when nothing else says: the code's at its hour, in a situation or for a failure, else his hand's. */
 const startLabel = (startedBy: StartedBy, hand: Hand): Label =>
-  startedBy === "schedule" || startedBy === "failure" || isChangeType(startedBy)
+  startedBy === "schedule" ||
+  startedBy === "failure" ||
+  startedBy === SITUATION_TYPE ||
+  isChangeType(startedBy)
     ? codeLabel(startedBy)
     : handLabel(hand.device);
 

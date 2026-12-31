@@ -617,6 +617,16 @@ export function limitCases(automation: string): LimitCase[] {
     { gapMin: 5 },
     no("bad-request"),
   );
+  add("POST", "data/situations")("a situation with no name", { name: " " }, no("bad-request"))(
+    "a name too long",
+    { name: "a".repeat(61) },
+    no("bad-request"),
+  )("what a new one does not take", { name: "En casa", here: true }, no("bad-request"));
+  add("PUT", "data/situations/s_nada")("nothing to change", {}, no("bad-request"))(
+    "a device that would not tell of it",
+    { here: false },
+    no("bad-request"),
+  );
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»

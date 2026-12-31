@@ -13,6 +13,7 @@ import type { UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { pagesAndAutomations } from "./automations/pages.ts";
 import {
   CREATE,
   cite,
@@ -40,6 +41,7 @@ import {
   settled,
   startRun,
 } from "./automations/runs.ts";
+import { toldSign } from "./automations/situation.ts";
 import { onPeople } from "./automations/waits.ts";
 import { type CallDevice, type CallQuestion, Calls, LATE_MS, MISSED_IN_A_ROW } from "./calls.ts";
 import { openDb } from "./db.ts";
@@ -47,6 +49,13 @@ import { Feeds } from "./feeds.ts";
 import { makeServer } from "./http.ts";
 import { Push } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
+import {
+  addSituation,
+  changeSituation,
+  removeSituation,
+  situationNames,
+  situationsView,
+} from "./situations.ts";
 import { decrypt, deviceKeys } from "./webpush.test-util.ts";
 
 const files = folder("calls");
@@ -72,6 +81,8 @@ interface World {
   told: Record<string, unknown>[];
   notices: { text: string; id: string; about: unknown }[];
   busy: boolean | "unknown";
+  /** How soon the event going on ends, when only that says whether it takes him. */
+  ends: number | null;
   /** Whether the phone takes what is sent to it, and anybody a notice. */
   takes: boolean;
   hears: boolean;
@@ -103,6 +114,7 @@ async function world(o: { on?: boolean } = {}) {
     told: [],
     notices: [],
     busy: false,
+    ends: null,
     takes: true,
     hears: true,
     lost: null,
@@ -153,8 +165,9 @@ async function world(o: { on?: boolean } = {}) {
         return w.takes;
       },
       reaches: (_, device) => device === PHONE.id,
-      busy: async () => {
+      busy: async (_, leaving) => {
         if (w.busy === "unknown") throw new Error("no calendar");
+        if (w.ends !== null) return w.ends > leaving;
         return w.busy;
       },
       tz: ZONE,
@@ -777,6 +790,252 @@ describe("what he says (D-127)", () => {
   });
 });
 
+/** «Cuando empieza o acaba una situación», on those days and between those hours. */
+const WHILE = (situation: string, params: object = {}): StepSpec => [
+  "En el coche",
+  "situation",
+  { situation, from: "09:00", to: "21:00", ...params },
+];
+
+describe("when a situation of his begins: he gets in his car (D-127)", () => {
+  /** The situation he made on his phone, and its sign. */
+  const made1 = (w: World, me = PHONE) => {
+    const r = addSituation(w.store, me, { name: "En el coche" });
+    if (typeof r === "string") throw new Error(r);
+    return { id: r.id, sign: viewed(w).find((s) => s.id === r.id)?.signs[0]?.id ?? "" };
+  };
+  const viewed = (w: World, me = PHONE) =>
+    situationsView(w.store, { me, now: w.now, signedIn: () => true, starts: () => [] }).situations;
+  /** NOW is a Tuesday at 10:00. */
+  const inCar = (w: World, params: object = {}, steps: StepSpec[] = [ASK()]) => {
+    const s = made1(w);
+    const a = made(w.store, [WHILE(s.id, params), ...steps], { at: TEN - 3 * HOUR });
+    ok(a.publish());
+    return { ...s, auto: a.id };
+  };
+  const told = (w: World, body: unknown, me = PHONE) =>
+    toldSign(w.store, me, body, { now: w.now, zone: "Europe/Madrid" });
+  /** The phone says at `t` that it joined the car, or left it, `ago` before. */
+  const joins = async (w: World, sign: string, t: number, ago = 0, state = "began") => {
+    w.now = t;
+    const r = await told(w, { sign, state, ago });
+    await settled(w.store);
+    await w.calls.settled();
+    return r;
+  };
+  const runs = (w: World, id: string) =>
+    w.store.journal.automationRuns(id, { filter: "all", limit: 9 });
+
+  it("D-127 · it rings the first time of each day that it begins, on his days and within his hours", async () => {
+    const w = await world();
+    const c = inCar(w, { days: ["tuesday", "thursday"], from: "10:00", to: "14:00" });
+    for (const [t, n] of [
+      [-1 * MINUTE, 0],
+      [0, 1],
+      // After a stop: once is enough.
+      [2 * HOUR, 1],
+      // Wednesday is none of his days, and Thursday is, until 14:00.
+      [24 * HOUR, 1],
+      [48 * HOUR + 3 * HOUR, 2],
+      [7 * 24 * HOUR + 4 * HOUR, 2],
+    ] as const) {
+      await w.calls.tick([1]);
+      expect(await joins(w, c.sign, TEN + t), `${t}`).toEqual({ ok: true });
+      await joins(w, c.sign, TEN + t + MINUTE / 2, 0, "ended");
+      expect(runs(w, c.auto).length, `${t}`).toBe(n);
+    }
+    expect(runs(w, c.auto)[0]).toMatchObject({ startedBy: "situation", device: null });
+    expect(JSON.parse(runs(w, c.auto)[0]?.fields ?? "{}")).toEqual({ date: TEN + 51 * HOUR });
+    expect(w.told.filter((m) => m.kind === "call")).toHaveLength(2);
+  });
+
+  it("D-127 · with no days chosen it is every day; told twice at once, it starts once; its end starts what waits for it, and no other", async () => {
+    const w = await world();
+    const c = inCar(w);
+    const out = made(w.store, [WHILE(c.id, { when: "ended" }), ASK()], { at: TEN - 3 * HOUR });
+    ok(out.publish());
+    const other = made1Named(w, "En el gimnasio");
+    const its = made(w.store, [WHILE(other), ASK()], { at: TEN - 3 * HOUR });
+    ok(its.publish());
+    w.now = TEN;
+    const began = { sign: c.sign, state: "began", ago: 0 };
+    await Promise.all([1, 2].map(() => told(w, began)));
+    expect([runs(w, c.auto).length, runs(w, out.id).length]).toEqual([1, 0]);
+    await joins(w, c.sign, TEN + HOUR, 0, "ended");
+    expect([runs(w, c.auto).length, runs(w, out.id).length]).toEqual([1, 1]);
+    // Told again, as a phone that starts may do, it was over already: that is no end.
+    await joins(w, c.sign, TEN + 25 * HOUR, 0, "ended");
+    expect(runs(w, out.id)).toHaveLength(1);
+    await joins(w, c.sign, TEN + 5 * 24 * HOUR);
+    expect([runs(w, c.auto).length, runs(w, its.id).length]).toEqual([2, 0]);
+  });
+  const made1Named = (w: World, name: string) => {
+    const r = addSituation(w.store, PHONE, { name });
+    return typeof r === "string" ? r : r.id;
+  };
+
+  it("D-127 · only the device of the sign may say so; nothing starts by what happened before he published it or turned it on", async () => {
+    const w = await world();
+    const c = inCar(w);
+    const good = { sign: c.sign, state: "began", ago: 0 };
+    w.now = TEN;
+    expect(await told(w, good, LAPTOP)).toEqual({ gone: true });
+    expect(await told(w, { ...good, sign: c.id })).toEqual({ gone: true });
+    for (const wrong of [
+      { ago: -1 },
+      { ago: "0" },
+      { ago: 48 * HOUR },
+      { ago: null },
+      { state: "on" },
+      { sign: 3 },
+    ])
+      expect(await told(w, { ...good, ...wrong }), JSON.stringify(wrong)).toBe("bad");
+    expect(await told(w, null)).toBe("bad");
+    expect(runs(w, c.auto)).toEqual([]);
+    w.store.journal.setAutomationEnabled(c.auto, false, TEN);
+    await joins(w, c.sign, TEN);
+    w.store.journal.setAutomationEnabled(c.auto, true, TEN + MINUTE);
+    await joins(w, c.sign, TEN + 2 * MINUTE, 2 * MINUTE);
+    expect(runs(w, c.auto)).toEqual([]);
+    await joins(w, c.sign, TEN + 3 * MINUTE);
+    expect(runs(w, c.auto)).toHaveLength(1);
+  });
+
+  it("D-127 · told late, for want of network, it still rings within half an hour; later it leaves the notice, and past three hours it does not run and says so", async () => {
+    for (const [ago, calls, notices, state] of [
+      [20 * MINUTE, 1, 0, "waiting"],
+      [40 * MINUTE, 0, 1, "waiting"],
+      [4 * HOUR, 0, 0, "missed"],
+    ] as const) {
+      const w = await world();
+      const c = inCar(w);
+      await joins(w, c.sign, TEN + 5 * HOUR, ago);
+      expect([w.told.length, w.notices.length], `${ago}`).toEqual([calls, notices]);
+      expect(lastRun(w, c.auto).state, `${ago}`).toBe(state);
+      // It counts as that day's.
+      await joins(w, c.sign, TEN + 6 * HOUR);
+      expect(runs(w, c.auto), `${ago}`).toHaveLength(1);
+    }
+  });
+
+  it("D-127 · what ends within half an hour is what he comes from: it rings, but for one he put off", async () => {
+    const w = await world();
+    const c = inCar(w);
+    w.ends = 31 * MINUTE;
+    await joins(w, c.sign, TEN);
+    expect([w.told.length, w.notices.length]).toEqual([0, 1]);
+    const v = await world();
+    const d = inCar(v);
+    v.ends = 30 * MINUTE;
+    await joins(v, d.sign, TEN);
+    await v.rings();
+    expect(await v.say({ what: "later", when: "soon" })).toEqual({ ok: true });
+    v.now = TEN + 15 * MINUTE;
+    await v.calls.tick([1]);
+    expect([v.told.length, v.notices.length]).toEqual([1, 1]);
+    // An hour of his looks at any event.
+    const u = await world();
+    ringing(u);
+    u.ends = 10 * MINUTE;
+    await u.at(TEN);
+    expect([u.told.length, u.notices.length]).toEqual([0, 1]);
+  });
+
+  it("D-127 · it is looked at again as it is about to ring: out of the car already, or gone from Ajustes, it leaves the notice; put off, it rings when he said", async () => {
+    // Its end arrived first, and what the phone had kept after.
+    const w = await world();
+    const c = inCar(w);
+    await joins(w, c.sign, TEN, 0, "ended");
+    await joins(w, c.sign, TEN, 5 * MINUTE);
+    expect([w.told.length, w.notices.length]).toEqual([0, 1]);
+    // Between the message and the phone's own question.
+    const v = await world();
+    const d = inCar(v);
+    await joins(v, d.sign, TEN);
+    expect(v.told).toHaveLength(1);
+    await joins(v, d.sign, TEN + MINUTE, 0, "ended");
+    expect(await v.say({ what: "ringing" })).toEqual({ gone: true });
+    await v.calls.settled();
+    expect(v.notices).toHaveLength(1);
+    const u = await world();
+    const e = inCar(u);
+    await joins(u, e.sign, TEN);
+    await u.rings();
+    await u.say({ what: "later", when: "soon" });
+    await joins(u, e.sign, TEN + MINUTE, 0, "ended");
+    u.now = TEN + 15 * MINUTE;
+    await u.calls.tick([1]);
+    expect([u.told.length, u.notices.length]).toEqual([2, 0]);
+    // Its trigger changed while the message was on its way: it goes by the one that began it.
+    for (const [to, state, rings] of [
+      ["ended", "began", true],
+      ["ended", "ended", false],
+      ["hour", "began", true],
+      ["hour", "ended", false],
+    ] as const) {
+      const x = await world();
+      const { id, sign } = made1(x);
+      const a = made(x.store, [WHILE(id), ASK()], { at: TEN - 3 * HOUR });
+      ok(a.publish());
+      await joins(x, sign, TEN);
+      a.edit([to === "hour" ? SCHEDULE() : WHILE(id, { when: "ended" }), ASK()]);
+      ok(a.publish());
+      if (state === "ended") await joins(x, sign, TEN + MINUTE, 0, "ended");
+      const said = await x.say({ what: "ringing" });
+      expect(said, `${to} ${state}`).toEqual(rings ? { ok: true } : { gone: true });
+    }
+    // Gone from «Ajustes», nothing starts.
+    expect(removeSituation(u.store, e.id)).toBe(true);
+    expect(await joins(u, e.sign, TEN + 48 * HOUR)).toEqual({ gone: true });
+    expect(runs(u, e.auto)).toHaveLength(1);
+  });
+
+  it("D-127 · a situation is his: none until he makes one, by its name, told of by one device; twelve hours with no news, nobody knows", async () => {
+    const w = await world();
+    w.now = TEN;
+    expect(viewed(w)).toEqual([]);
+    const c = made1(w);
+    expect(viewed(w)).toMatchObject([
+      { name: "En el coche", on: null, since: null, signs: [{ kind: "bluetooth", here: true }] },
+    ]);
+    for (const [body, why] of [
+      [{ name: "en el COCHE " }, "taken"],
+      [{ name: " " }, "bad"],
+      [{ name: "a".repeat(61) }, "bad"],
+      [{ name: "Otra", on: true }, "bad"],
+      [null, "bad"],
+    ] as const)
+      expect(addSituation(w.store, PHONE, body), JSON.stringify(body)).toBe(why);
+    await joins(w, c.sign, TEN);
+    // Begun again without its end, which was lost: it is another.
+    await joins(w, c.sign, TEN + HOUR);
+    expect(viewed(w)[0]).toMatchObject({ on: true, since: TEN + HOUR });
+    w.now = TEN + 13 * HOUR + MINUTE;
+    expect(viewed(w)[0]).toMatchObject({ on: null, since: null });
+    await joins(w, c.sign, w.now, 0, "ended");
+    expect(viewed(w)[0]).toMatchObject({ on: false, since: w.now });
+    // Another device takes its place: the first tells of nothing.
+    expect(changeSituation(w.store, LAPTOP, c.id, { here: true })).toBe("ok");
+    expect(await joins(w, c.sign, w.now)).toEqual({ gone: true });
+    expect(viewed(w)[0]).toMatchObject({ on: null, signs: [{ here: false }] });
+    expect(changeSituation(w.store, PHONE, c.id, { name: "Conduciendo" })).toBe("ok");
+    expect(changeSituation(w.store, PHONE, c.id, { here: false })).toBe("bad");
+    expect(changeSituation(w.store, PHONE, "s_otra", { name: "Otra" })).toBe("gone");
+    for (let i = 1; i < 30; i++) addSituation(w.store, PHONE, { name: `Otra ${i}` });
+    expect(addSituation(w.store, PHONE, { name: "Una más" })).toBe("full");
+    expect(situationNames(w.store)).toHaveLength(30);
+    // What they are called is not for a shared device.
+    expect(pagesAndAutomations(w.store, true).situations).toHaveLength(30);
+    expect(pagesAndAutomations(w.store).situations).toBeNull();
+  });
+
+  it("D-127 · one that waits for a situation he no longer has is not published", async () => {
+    const w = await world();
+    const a = made(w.store, [WHILE("s_ninguna"), ASK()], { at: TEN - 3 * HOUR });
+    expect(JSON.stringify(a.publish())).toContain("situation.unknown");
+  });
+});
+
 it("D-127 · by the server's routes: his phone turns it on, hears it sealed for it alone, and answers", async () => {
   vi.setSystemTime(TEN);
   const dir = mkdtempSync(join(tmpdir(), "boni-calls-http-"));
@@ -863,12 +1122,38 @@ it("D-127 · by the server's routes: his phone turns it on, hears it sealed for 
       taken: true,
     });
     expect((await call(phone, "POST", path, { what: "over" })).body).toEqual({ ok: true });
+    // A situation, by its own routes: the laptop's word counts for nothing.
+    const at = "/api/data/situations";
+    expect((await call(phone, "POST", at, { name: "" })).status).toBe(400);
+    const here = await call(phone, "POST", at, { name: "En el coche" });
+    const [car] = here.body.situations;
+    expect(car).toMatchObject({ id: here.body.made, signs: [{ here: true, reached: true }] });
+    expect((await call(laptop, "POST", at, { name: "En el coche" })).status).toBe(409);
+    const drive = made(store, [WHILE(car.id, { from: "00:00", to: "23:59" })]);
+    ok(drive.publish());
+    const ran = () => store.journal.automationRuns(drive.id, { filter: "all", limit: 9 }).length;
+    const joined = (who: string, ago: unknown) =>
+      call(who, "POST", `${at}/signs`, { sign: car.signs[0].id, state: "began", ago });
+    expect((await joined(laptop, 0)).body).toEqual({ gone: true });
+    expect((await joined(phone, "?")).status).toBe(400);
+    expect(ran()).toBe(0);
+    expect(await joined(phone, 0)).toEqual({ status: 200, body: { ok: true } });
+    expect(ran()).toBe(1);
+    const renamed = await call(laptop, "PUT", `${at}/${car.id}`, { name: "Conduciendo" });
+    expect(renamed.body.situations).toMatchObject([
+      { name: "Conduciendo", on: true, starts: [expect.any(String)] },
+    ]);
+    expect((await call(laptop, "DELETE", `${at}/otra`)).status).toBe(404);
     // Its session closed, there is no phone to ring.
     await call(phone, "POST", "/api/logout");
     expect((await call(laptop, "GET", "/api/data/calls")).body).toMatchObject({
       on: true,
       reached: false,
     });
+    expect((await call(laptop, "GET", at)).body.situations[0].signs).toMatchObject([
+      { here: false, reached: false },
+    ]);
+    expect((await call(laptop, "DELETE", `${at}/${car.id}`)).body).toEqual({ situations: [] });
   } finally {
     push.close();
     server.closeAllConnections();

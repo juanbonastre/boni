@@ -128,6 +128,10 @@ class AndroidBridge(
     @JavascriptInterface
     fun hasCalls(): Boolean = activity != null
 
+    /** Whether it can notice what begins his situations (Signs, D-127). */
+    @JavascriptInterface
+    fun hasSigns(): Boolean = activity != null && context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH)
+
     private fun ok(value: Any?): String =
         JSONObject().put("ok", true).put("value", value ?: JSONObject.NULL).toString()
 
@@ -219,6 +223,13 @@ class AndroidBridge(
             null
         }
         "tryCall" -> Calls.tryOne(context, a.getString(0))
+        // Which paired devices begin his situations (Signs, D-127): the page has their names, never an address.
+        "signs" -> Signs.state(context)
+        "pairedDevices" -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) activity?.ask(Manifest.permission.BLUETOOTH_CONNECT)
+            Signs.list(context, a.getString(0))
+        }
+        "setSign" -> Signs.choose(context, a.getString(0), JSONArray(a.getString(1)), shell.inAccount())
         // Boni's voice (Speech): a sentence comes back as its sound, in base64 too.
         "speechState" -> Speech.get(context).state()
         "speechGet" -> bring(Speech.get(context), "speech", VoiceModel.SUPERTONIC)
@@ -321,7 +332,7 @@ class AndroidBridge(
         fun lane(method: String, args: String): Lane = when (method) {
             "uploadFile" -> Lane.UPLOAD
             // They wait for the owner: the picker, the phone's question about its places.
-            "chooseFiles", "setRecorder", "setWake", "readyCalls" -> Lane.OWNER
+            "chooseFiles", "setRecorder", "setWake", "readyCalls", "pairedDevices" -> Lane.OWNER
             // Told by how it begins: what a request carries may be long, and this runs on the page's own call.
             "request" -> if (args.startsWith(REACHES)) Lane.REACH else Lane.NETWORK
             "voiceGet", "speechGet" -> Lane.FETCH

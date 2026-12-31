@@ -47,6 +47,7 @@ export * from "./picture.ts";
 export * from "./preview.ts";
 export * from "./rows.ts";
 export * from "./savedFunctions.ts";
+export * from "./situation.ts";
 export * from "./starts.ts";
 export { canonical, compare, measure } from "./steps.ts";
 export * from "./templates.ts";

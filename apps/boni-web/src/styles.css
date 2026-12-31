@@ -2143,6 +2143,48 @@ h3 + .access-title {
 .setting-note {
   margin: 0 0 8px;
 }
+/* «Situaciones» (Ajustes): one being written, and the phone's paired devices, each a whole line to touch. */
+.situation-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 8px 0 16px;
+}
+.situation-form > label,
+.situation-form fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.situation-form fieldset > .btn {
+  align-self: flex-start;
+}
+.situation-form .situation-device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.situation-device input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.situation-new {
+  margin-top: 12px;
+}
+.situation-form-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 /* «Dispositivos» (D-137): who has a session on the account; a name may be as long as whoever wrote it wanted. */
 .devices {
   margin-top: 20px;

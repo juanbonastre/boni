@@ -277,7 +277,7 @@ export interface AutomationRunsJournal {
   setAutomationRunNotice(id: string, notice: string): void;
   /**
    * The run before this one (by `at` and id) that marks the streak of failures (AU-102): a real one that ended `done`,
-   * or one that started alone (`schedule`, `failure`, `change` or `upload`, not a retry) and ended failed, interrupted or missed. A failure by hand or
+   * or one that started alone (`schedule`, `failure`, `change`, `upload` or `situation`, not a retry) and ended failed, interrupted or missed. A failure by hand or
    * a retry's is seen on its screen and marks nothing. Null when there is none. `without`: nor does one that ended by
    * this code of a «Preguntar».
    */
@@ -292,6 +292,8 @@ export interface AutomationRunsJournal {
   automationRunCounts(): Map<string, { runs: number; last: number | null }>;
   /** How many real runs of an automation were asked in `[from, to)`, missed hours left out, by the index (AU-47). */
   automationRunsIn(automation: string, from: number, to: number): number;
+  /** Whether a situation of his started that trigger, for real and not again, at a moment in `[from, to)` (D-127). */
+  situationStarted(automation: string, trigger: string, from: number, to: number): boolean;
   /** How many of those failed (AU-225, the conversion's band), by the same index. */
   automationFailedIn(
     automation: string,
@@ -630,7 +632,7 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
         .prepare(
           `SELECT state, version, notice FROM automation_runs
            WHERE automation = ? AND (at < ? OR (at = ? AND rowid < ?)) AND test = 0
-             AND (state = 'done' OR (started_by IN ('schedule', 'failure', 'change', 'upload') AND retry_of IS NULL
+             AND (state = 'done' OR (started_by IN ('schedule', 'failure', 'change', 'upload', 'situation') AND retry_of IS NULL
                                       AND state IN ('failed', 'interrupted', 'missed')
                                       ${without ? `AND ${PEOPLE_CODE} IS NOT ?` : ""}))
            ORDER BY at DESC, id DESC LIMIT 1`,
@@ -726,6 +728,15 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
           }[]
         ).map((r) => [r.automation, { runs: Number(r.runs), last: num(r.last) }]),
       ),
+    situationStarted: (automation, trigger, from, to) =>
+      // What was asked before that day gave no date of it.
+      !!db
+        .prepare(
+          `SELECT 1 FROM automation_runs WHERE automation = ? AND at >= ? AND test = 0 AND trigger = ?
+             AND retry_of IS NULL AND started_by = 'situation' AND json_extract(fields, '$.date') >= ?
+             AND json_extract(fields, '$.date') < ? LIMIT 1`,
+        )
+        .get(automation, from, trigger, from, to),
     automationRunsIn: (automation, from, to) =>
       Number((db.prepare(AUTOMATION_RUNS_IN_SQL).get(automation, from, to) as { n: number }).n),
     automationFailedIn: (automation, from, to, without) =>

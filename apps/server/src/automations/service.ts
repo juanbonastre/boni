@@ -76,6 +76,7 @@ import {
   run as runAutomation,
   runTest,
   SETTINGS_DEFAULTS,
+  SITUATION_TYPE,
   type Step,
   type StepError,
   type StepRecord,
@@ -1002,7 +1003,7 @@ export async function testAutomation(
   // A «Programada» tried by hand runs as at its hour (AU-195): `$run.startedBy` is `schedule`, and its hour, unless
   // the screen gave one, is now.
   const triggerType = a.steps.find((s) => s.id === request.trigger)?.type;
-  const scheduled = triggerType === "schedule";
+  const scheduled = triggerType === "schedule" || triggerType === SITUATION_TYPE;
   // One of Boni's triggers whose row its code makes is tried with what that code would give it now, with the code's
   // label, whatever the screen typed (F16 S2c: «El gasto llega al aviso», the month's spending and the budget), as
   // the flow's «Probar» bound it.
@@ -1255,7 +1256,7 @@ export async function tryOnly(
     givenRow && rowLabelled(givenRow, entering(store, id));
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
-    : triggerType === "schedule" && given.date === undefined
+    : (triggerType === "schedule" || triggerType === SITUATION_TYPE) && given.date === undefined
       ? { ...given, date: hand.now }
       : given;
   const prints = stepPrints(a, { [trigger]: asDeclared(a, trigger, fields) }, sha256);

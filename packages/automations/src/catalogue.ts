@@ -92,6 +92,7 @@ import {
   REPLY_TYPE,
   VIA_BORN,
 } from "./people.ts";
+import { SITUATION_BORN, SITUATION_PARAMS, SITUATION_TYPE, SITUATION_WHEN } from "./situation.ts";
 import { WEB_PARAMS, WEB_READS, WEB_TYPE } from "./web.ts";
 
 export const CATEGORIES = ["trigger", "data", "transform", "logic"] as const;
@@ -176,10 +177,18 @@ export type ParamSpec = ParamBase &
     | { control: "conditions"; over: FieldsOf; min?: number }
     /** The fields of a row: only the ones the owner adds, each with the control of its type (AU-121). */
     | { control: "fields"; over: FieldsOf }
-    /** A selector. `automation`: one of his published ones that let others call them (AU-112). `block`: one of the blocks of the step's `page` that take a result; `control`: one of its controls (AU-134). */
+    /** A selector. `automation`: one of his published ones that let others call them (AU-112). `block`: one of the blocks of the step's `page` that take a result; `control`: one of its controls (AU-134). `situation`: one of his (D-127). */
     | {
         control: "picker";
-        of: "collection" | "row" | "step" | "page" | "block" | "control" | "automation";
+        of:
+          | "collection"
+          | "row"
+          | "step"
+          | "page"
+          | "block"
+          | "control"
+          | "automation"
+          | "situation";
       }
   );
 
@@ -1967,6 +1976,42 @@ const FLOW_STEPS: Readonly<Record<string, StepTypeSpec>> = {
     ],
     "read",
   ),
+  // «Cuando empieza o acaba una situación» (situation.ts, D-127): it gives one row, `date`, the moment it did.
+  [SITUATION_TYPE]: startsBy(SITUATION_TYPE, [
+    {
+      key: SITUATION_PARAMS.situation,
+      control: "picker",
+      of: "situation",
+      place: "shown",
+      required: true,
+      shape: true,
+    },
+    {
+      key: SITUATION_PARAMS.when,
+      control: "choice",
+      options: SITUATION_WHEN,
+      place: "shown",
+      shape: true,
+      default: SITUATION_BORN.when,
+    },
+    {
+      key: SITUATION_PARAMS.days,
+      control: "choice",
+      options: SCHEDULE_DAYS,
+      many: true,
+      place: "shown",
+      shape: true,
+    },
+    ...(["from", "to"] as const).map((key) => ({
+      key: SITUATION_PARAMS[key],
+      control: "value" as const,
+      of: "time" as const,
+      place: "shown" as const,
+      required: true as const,
+      shape: true as const,
+      default: SITUATION_BORN[key],
+    })),
+  ]),
   // «Al subir un archivo» (AU-117): the row and its file, with the text Boni reads in it, from outside.
   [UPLOAD_TYPE]: startsBy(
     UPLOAD_TYPE,

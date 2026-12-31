@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { CallSettings } from "../apps/boni-web/src/core/agent.ts";
+import type { CallSettings, SituationView } from "../apps/boni-web/src/core/agent.ts";
 import type { TypeDef } from "../packages/entities/src/schema.ts";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
@@ -421,6 +421,8 @@ export interface Options {
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
   /** Boni's calls (`/api/data/calls`, D-127), kept as they are changed; null: a server before them. Default: off, as seen from a device that takes notices. */
   calls?: Partial<CallSettings> | null;
+  /** His situations (`/api/data/situations`, D-127), kept as they are changed; null: a server before them. Default: none. */
+  situations?: SituationView[] | null;
   /**
    * Who else has a session on the account (`/api/data/devices`, D-137), after this device, kept here as the server keeps
    * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
@@ -1156,6 +1158,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         without: [] as string[],
       };
       let calls: CallSettings | null = null;
+      let situations: SituationView[] | null = null;
       let leftNotice: { on: boolean; at: string; next: number; zone: string } | null = null;
       let movedToday: unknown[] = [];
       const leftUndos = new Map<number, () => void>();
@@ -2238,6 +2241,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         buttons: Object.fromEntries(autos.map((a) => [a.id, buttonsOf(a.id)])),
         ...(opts.beforeEvents ? {} : { events: true }),
         ...(opts.beforeEvents || opts.beforeCalls ? {} : { callable: callable() }),
+        ...(opts.situations === null
+          ? {}
+          : {
+              situations: (situations ?? opts.situations ?? []).map(({ id, name }) => ({
+                id,
+                name,
+              })),
+            }),
         ...(opts.beforeEvents || opts.beforeFeeds
           ? {}
           : {
@@ -2249,6 +2260,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 ...(opts.beforeAssistant ? [] : ["assistant"]),
                 ...(opts.beforeCalls || opts.beforeChanges ? [] : ["changes"]),
                 ...(opts.calls === null || opts.beforeCalls ? [] : ["calls"]),
+                ...(opts.situations === null || opts.beforeCalls ? [] : ["situations"]),
                 ...(opts.beforeWebs
                   ? []
                   : [
@@ -3658,6 +3670,34 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             leftNotice.next = next.getTime();
           }
           return [200, JSON.stringify(leftNotice)];
+        }
+        // His situations (the server's situations.ts): a new one is told of by this device.
+        const situation = /^api\/data\/situations(?:\/([^/]+))?$/.exec(p);
+        if (situation) {
+          if (opts.situations === null) return [404, '{"error":"not-found"}'];
+          situations ??= opts.situations ?? [];
+          const id = situation[1] && decodeURIComponent(situation[1]);
+          if (id && !situations.some((s) => s.id === id)) return [404, '{"error":"not-found"}'];
+          const b = (body ?? {}) as { name?: string; here?: true };
+          const name = b.name?.trim();
+          if (name && situations.some((s) => s.id !== id && s.name === name))
+            return [409, '{"error":"taken"}'];
+          const n = situations.length + 1;
+          const signs = [{ id: `g_${n}`, device: settings.device, here: true, reached: true }];
+          if (method === "POST")
+            situations = [
+              ...situations,
+              { id: `s_${n}`, name: name ?? "", on: null, since: null, starts: [], signs },
+            ];
+          else if (method === "PUT")
+            situations = situations.map((s) =>
+              s.id === id ? { ...s, ...(name ? { name } : {}), ...(b.here ? { signs } : {}) } : s,
+            );
+          else if (method === "DELETE") situations = situations.filter((s) => s.id !== id);
+          return [
+            200,
+            JSON.stringify({ ...(method === "POST" ? { made: `s_${n}` } : {}), situations }),
+          ];
         }
         // Boni's calls (the server's calls.ts): turned on, it is this device that rings.
         if (p === "api/data/calls") {

@@ -9,6 +9,7 @@ import {
   FAILURE_TYPE,
   isChangeType,
   isTrigger,
+  SITUATION_TYPE,
   type Step,
 } from "@boni/automations";
 import { civilFromDays, todayIn } from "@boni/calendar";
@@ -100,7 +101,7 @@ export function howWords(
         const n = Number((r.error as { left?: number }).left ?? 0);
         return t(n === 1 ? "auto.run.how.left.one" : "auto.run.how.left", { n });
       }
-      return t("auto.run.how.missed");
+      return t(r.startedBy === SITUATION_TYPE ? "auto.run.how.noPhone" : "auto.run.how.missed");
     case "waiting":
       // It waits for the one it called (AU-112), or for an hour (AU-119): for no answer of his.
       if (r.line?.waits === "automation") return t("auto.run.how.waitingOther");
@@ -134,13 +135,14 @@ export const startedByWords = (t: T, b: PageButton): string =>
 const HOW_CHANGED = ["created", "updated", "trashed", "file"];
 /**
  * What started it when it was not a page: the one that called it (AU-112) or failed (AU-118), the assistant (AU-142), the
- * row that changed (AU-113, AU-117), its hour, or his hand.
+ * row that changed (AU-113, AU-117), its hour, a situation, or his hand.
  */
 function byWords(t: T, r: Pick<RunSummary, "startedBy" | "from" | "assistant" | "change">): string {
   if (r.assistant) return t("auto.run.by.assistant");
   if (r.change && HOW_CHANGED.includes(r.change.what))
     return t(`auto.run.by.change.${r.change.what}`, { collection: r.change.name });
-  if (isChangeType(r.startedBy)) return t(`auto.run.by.${r.startedBy}`);
+  if (isChangeType(r.startedBy) || r.startedBy === SITUATION_TYPE)
+    return t(`auto.run.by.${r.startedBy}`);
   if (r.from && (r.startedBy === "automation" || r.startedBy === "failure"))
     return t(`auto.run.by.${r.startedBy}`, { name: r.from.name || t("auto.call.gone") });
   return t(r.startedBy === "schedule" ? "auto.run.by.schedule" : "auto.run.by.user");

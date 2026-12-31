@@ -56,6 +56,7 @@ import { BackRow, MenuRow, NextRow, PopButton } from "./Popover.tsx";
 import { SearchSetting } from "./SearchSetting.tsx";
 import { CopyFolder, ServerCopies } from "./ServerCopies.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
+import { SituationSettings } from "./SituationSettings.tsx";
 import { Sure } from "./Sure.tsx";
 import { type Section, settingsSections } from "./settingsSections.ts";
 import { offIsNull, useRead } from "./useRead.ts";
@@ -169,6 +170,7 @@ export function SettingsModal() {
               {section === "mail" && <MailSettings />}
               {section === "banks" && <BankSettings />}
               {section === "notices" && <NoticesSettings />}
+              {section === "situations" && <SituationSettings />}
               {section === "data" && (
                 <>
                   {offline && <OfflineSettings />}

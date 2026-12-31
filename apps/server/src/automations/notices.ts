@@ -23,6 +23,7 @@ import {
   CHANGE_TYPE,
   type CodeFailureCode,
   parseAutomation,
+  SITUATION_TYPE,
   type StepError,
   type StepFailureCode,
   UPLOAD_TYPE,
@@ -109,7 +110,13 @@ const FAILED = new Set(["failed", "interrupted", "missed"]);
 /** The end that marks no streak, by automation: a mail's that waits. */
 const NO_ROOM_OF: Readonly<Record<string, string | undefined>> = { [MAIL_FLOW]: NO_ROOM };
 
-const ALONE: ReadonlySet<string> = new Set(["schedule", "failure", CHANGE_TYPE, UPLOAD_TYPE]);
+const ALONE: ReadonlySet<string> = new Set([
+  "schedule",
+  "failure",
+  CHANGE_TYPE,
+  UPLOAD_TYPE,
+  SITUATION_TYPE,
+]);
 /** A run that started alone, real and not a retry: the only one that tells (AU-102, AU-167). */
 const alone = (r: AutomationRunRow) => !r.test && ALONE.has(r.startedBy) && r.retryOf === null;
 
@@ -197,7 +204,9 @@ export function failureOf(
       step: null,
       reason: left
         ? `no corrió con ${rows(left)}: cambiaron demasiadas a la vez`
-        : "no corrió a su hora: Boni estaba apagado",
+        : r.startedBy === SITUATION_TYPE
+          ? "no corrió: el móvil estuvo demasiado tiempo sin conexión"
+          : "no corrió a su hora: Boni estaba apagado",
     };
   }
   const step = (r.step && doc?.steps.find((s) => s.id === r.step)?.name) || null;

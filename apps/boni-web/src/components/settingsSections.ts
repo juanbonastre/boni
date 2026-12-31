@@ -10,6 +10,7 @@ export type Section =
   | "mail"
   | "banks"
   | "notices"
+  | "situations"
   | "data"
   | "server"
   | "appearance"
@@ -21,7 +22,9 @@ export function settingsSections(settings: ClientSettings): Section[] {
   return [
     "account",
     // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
-    ...(linked ? (["models", "ai", "decisions", "mail", "banks", "notices"] as const) : []),
+    ...(linked
+      ? (["models", "ai", "decisions", "mail", "banks", "notices", "situations"] as const)
+      : []),
     ...(linked && (host.saveExport || settings.backup || offline) ? (["data"] as const) : []),
     ...(linked ? (["server"] as const) : []),
     "appearance",

@@ -57,6 +57,7 @@ import {
   isPageAsked,
   parseAutomation,
   ROW_FIELD,
+  SITUATION_TYPE,
   STARTED_BY,
   type StartedBy,
   type StepError,
@@ -1032,6 +1033,29 @@ export function startByChange(
       ? runHere(store, id, run, request, hand, asked)
       : inLane(store, id, run, request, hand, asked),
   ];
+}
+
+/**
+ * A situation of his began or ended (situation.ts, D-127): a run as a «Programada»'s, with no device and no hand, that gives when it was;
+ * `late`, a run that never starts, so «Ejecuciones» says it. Gives what resolves once it has begun, or null.
+ */
+export function startBySituation(
+  store: UserStore,
+  id: string,
+  trigger: string,
+  at: number,
+  o: { zone: string; now: number; late: boolean; box?: Box },
+): Promise<unknown> | null {
+  const request = { trigger, fields: { date: at } };
+  const { box } = o;
+  const asked: Asked = { startedBy: SITUATION_TYPE, alone: true, ...(box ? { box } : {}) };
+  const hand = scheduledHand(o.zone);
+  if (!o.late) return enqueue(store, id, request, hand, asked);
+  const run = keepRun(store, id, request, hand, asked, "missed");
+  const none = { ms: 0, step: null, error: null, line: null };
+  store.journal.endAutomationRun(run, { state: "missed", ended: o.now, ...none });
+  hasEnded(store, id, run, "missed");
+  return null;
 }
 
 /** The rows a trigger left out, too many at once (AU-113): one line of «Ejecuciones» that never ran, saying how many. */

@@ -125,6 +125,7 @@ import { ASK_LIMITS, ASK_PARAMS, ASK_TYPE } from "./people.ts";
 import { callFaults } from "./phoneCall.ts";
 import type { Cell } from "./rows.ts";
 import { functionReads } from "./savedFunctions.ts";
+import { SITUATION_PARAMS, SITUATION_TYPE, situationHoursWrong } from "./situation.ts";
 import {
   aboveWeb,
   addressFault,
@@ -194,7 +195,9 @@ export const PROBLEMS = [
   "web.many", // more than `WEB_LIMITS.steps` in the automation. detail: max
   "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
   // «Llamada» in the «Por dónde» of a «Preguntar» (phoneCall.ts, D-127)
-  "call.start", // something besides a «Programada» or his own hand may start it. detail: name
+  "situation.hours", // «Cuando empieza o acaba una situación» ends before it begins. param
+  "situation.unknown", // he has none with that id (any more). param
+  "call.start", // something besides a «Programada», a situation or his own hand may start it. detail: name
   "call.fixed", // what it says aloud holds an expression. param
   "call.long", // too long to be said, or to be shown as its name. param
   "call.answer", // an answer that is not given by voice. param
@@ -264,6 +267,8 @@ export interface ValidationContext {
   calls?(automation: string): CalledShape | undefined | null;
   /** The internet can be asked (`RunDeps.web`, F20): «Consultar una web» is a step type. */
   web?: boolean;
+  /** Whether he has that situation (D-127); null while it is not known yet, and unchecked without it. */
+  situation?(id: string): boolean | null;
   /**
    * The automation is a turn's, made by the translator (`RunDeps.turn`, AU-258): «Fin de rama» is a step type.
    * Without it, it is `step.unknownType`: no saved automation has one.
@@ -380,6 +385,8 @@ export function validate(
     if (step.type === WEB_TYPE) webProblems(step, automation, byId, add);
     if (step.type === FAILURE_TYPE) failureParams(step, automation, add);
     if (isChangeType(step.type)) changeParams(step, context, add);
+    if (step.type === SITUATION_TYPE && situationHoursWrong(step))
+      add("situation.hours", { ...at, param: SITUATION_PARAMS.to });
     if (isBoniType(step.type)) boniParams(step, add);
     for (const { code, ...where } of mailReplyFaults(automation, step))
       add(code, { ...at, ...where });
@@ -1064,6 +1071,8 @@ class StepCheck {
           this.context.calls(v) === undefined
         )
           this.problem("automation.unknown", path);
+        else if (p.of === "situation" && this.context.situation?.(v) === false)
+          this.problem("situation.unknown", path);
         else if (p.of === "control") {
           const page = this.step.params[CONTROL_PARAMS.page];
           const all = typeof page === "string" ? this.context.controls?.(page) : undefined;
