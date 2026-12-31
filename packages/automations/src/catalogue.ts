@@ -12,6 +12,7 @@
 import { SHOWN_AS, type ShownAs } from "@boni/views";
 import {
   AGENT_ANSWERS,
+  AGENT_EXAMPLES,
   AGENT_MEMORY,
   AGENT_MODES,
   AGENT_PARAMS,
@@ -1348,6 +1349,26 @@ const AGENT_STEP: StepTypeSpec = {
           place: "option",
           shape: true,
           default: AGENT_MEMORY.born,
+        },
+        // «Ejemplos» (D-118): fixed in the step, so nothing a run read becomes one.
+        {
+          key: A.examples,
+          control: "list",
+          place: "option",
+          shape: true,
+          max: AGENT_EXAMPLES.max,
+          columns: [
+            { key: "day", control: "value", of: "text", place: "shown", shape: true },
+            {
+              key: "read",
+              control: "value",
+              of: "text",
+              place: "shown",
+              shape: true,
+              required: true,
+            },
+            { key: "want", control: "value", of: "text", place: "shown", shape: true },
+          ],
         },
         // «Esta página» (AU-137): only under «Mensaje de chat» (`agent.page.notChat`).
         {

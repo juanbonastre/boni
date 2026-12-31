@@ -1526,6 +1526,12 @@ export interface InstructionsExample {
   subject: string;
   want: string[];
 }
+/** An «Agente»'s example as «Ver el cambio» lists it (D-118): its day, what came in, and what to save of it (empty: nothing). */
+export interface InstructionsCase {
+  day?: string;
+  read: string;
+  want: string;
+}
 /**
  * What «Revisar instrucciones» suggests, waiting in the Bandeja (AU-211): a change of an automation's draft, with its
  * rules and examples before and what it adds, measured on his decisions. Every text is his or someone else's, painted
@@ -1545,6 +1551,8 @@ export interface InstructionsCard {
    * a model from outside text. Both painted as plain text.
    */
   text: { step: string; before: string; after: string } | null;
+  /** An «Agente»'s examples before and those it adds (D-118), as they go in its panel. */
+  cases: { step: string; before: InstructionsCase[]; added: InstructionsCase[] } | null;
   before: number;
   after: number;
   total: number;
@@ -1559,6 +1567,23 @@ const textOfWire = (x: unknown): InstructionsCard["text"] =>
         after: x.after.slice(0, 4000),
       }
     : null;
+const caseOfWire = (x: unknown): InstructionsCase[] =>
+  isObj(x) && typeof x.read === "string"
+    ? [
+        {
+          ...(typeof x.day === "string" && /^\d{4}-\d\d-\d\d$/.test(x.day) ? { day: x.day } : {}),
+          read: x.read.slice(0, 1500),
+          want: typeof x.want === "string" ? x.want.slice(0, 1500) : "",
+        },
+      ]
+    : [];
+const casesOfWire = (x: unknown): InstructionsCard["cases"] => {
+  if (!isObj(x)) return null;
+  const added = listOf(x.added, caseOfWire, 5);
+  return added.length
+    ? { step: plainName(x.step), before: listOf(x.before, caseOfWire, 5), added }
+    : null;
+};
 const ruleOfWire = (x: unknown): InstructionsRule[] =>
   isObj(x) && typeof x.sender === "string"
     ? [
@@ -1609,6 +1634,7 @@ export function instructionsCardOf(x: unknown): InstructionsCard[] {
         added: listOf(examples.added, exampleOfWire, 20),
       },
       text: textOfWire(x.text),
+      cases: casesOfWire(x.cases),
       before: counted(x.before),
       after: counted(x.after),
       total: counted(x.total),
