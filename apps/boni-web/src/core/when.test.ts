@@ -1,7 +1,7 @@
 /** (test) What a change by hand in a record's when writes, and how a card says one (core/when.ts). */
 import { describe, expect, it } from "vitest";
 import type { DataType, DataValue } from "./agent.ts";
-import { coincide, saidWhen, seenWhen, withItsEnd } from "./when.ts";
+import { coincide, saidWhen, seenWhen, withItsEnd, withTheirEnds } from "./when.ts";
 
 const TZ = "Europe/Madrid";
 const type = (roles: Record<string, string>) =>
@@ -32,6 +32,21 @@ describe("a record's when changed by hand", () => {
     expect(withItsEnd(SPLIT, before, "f_a", "12:00", TZ)).toEqual({ f_a: "12:00" });
     const wrong = at("2026-12-22", "12:00", "11:00");
     expect(withItsEnd(SPLIT, wrong, "f_de", "10:00", TZ)).toMatchObject({ f_de: "10:00" });
+  });
+
+  it("D-170 · several changed at once: a start takes its end unless the end is among them, in any order, and none is taken when the end is before", () => {
+    const before = at("2026-12-22", "10:00", "11:30");
+    const all = (v: Record<string, DataValue>) => withTheirEnds(SPLIT, before, v, TZ);
+    expect(all({ f_de: "12:00", f_x: 1 })).toEqual({ f_de: "12:00", f_a: "13:30", f_x: 1 });
+    expect(all({ f_a: "09:00", f_de: "08:00" })).toEqual({ f_a: "09:00", f_de: "08:00" });
+    expect(all({ f_de: "08:00", f_a: "09:00" })).toEqual({ f_a: "09:00", f_de: "08:00" });
+    expect(all({ f_de: "12:00", f_a: "11:00" })).toBeNull();
+    // Its day and its hour together, whichever comes first: it still lasts the same.
+    for (const de of ["11:00", "12:00"]) {
+      const both = { f_dia: "2026-12-23", f_de: de, f_a: de === "11:00" ? "12:30" : "13:30" };
+      expect(all({ f_dia: "2026-12-23", f_de: de })).toEqual(both);
+      expect(all({ f_de: de, f_dia: "2026-12-23" })).toEqual(both);
+    }
   });
 
   it("problem 301 · a card says a when by its day and hours, whichever fields hold it, and which ones coincide", () => {

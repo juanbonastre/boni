@@ -135,6 +135,7 @@ import { rowsAreFiles } from "../core/uploads.ts";
 import { fieldsInOrder } from "../core/viewColumns.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
+import { useCalcs } from "../ownCalcs.ts";
 import { ownDrawn, useOwnViews } from "../ownViews.ts";
 import {
   addFieldValue,
@@ -201,7 +202,7 @@ import { ListShown, tickRow } from "./ListShown.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { tellApart } from "./mentionLines.ts";
 import { OnlyHere, OwnSlots } from "./OwnSlots.tsx";
-import { OwnPieces, ownClass } from "./OwnView.tsx";
+import { CalcsSaid, OwnPieces, ownClass } from "./OwnView.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
@@ -4659,6 +4660,7 @@ export function OwnCards({
   const t = useStore((s) => s.t);
   const cards = useCardMenu(type, fresh);
   const beside = useRowBeside();
+  const calcs = useCalcs(type, spec, slots, rows, titles);
   if (!rows.length) return <p className="db-hint">{t(inside ? "views.noRows" : "db.empty")}</p>;
   // Under a thumb its name opens it and only its boxes are changed here, as in the phone's lists.
   const thumb = phoneLayout();
@@ -4684,6 +4686,8 @@ export function OwnCards({
             slots={slots}
             type={type}
             row={r}
+            calcs={calcs}
+            still={inside}
             title={
               inside || !title ? (
                 <strong className="own-title">{nameOf(r)}</strong>
@@ -4733,6 +4737,7 @@ export function OwnCards({
         </div>
       ))}
       {!inside && cards.node}
+      <CalcsSaid calcs={calcs} />
     </div>
   );
 }

@@ -84,6 +84,13 @@ describe("the one list of what in a page uses an automation (F17)", () => {
       { id: "b_p", type: "action", label: "Ir", does: "page", to: "p_otra" },
       { id: "b_c", type: "chat", flow: "a_chat" },
       chart({ feed: { flow: "a_datos" } }),
+      // One of its rows' buttons, in a view of his own (docs/vistas.md §5).
+      table({
+        view: {
+          layout: "own",
+          own: { view: "e_v", slots: { uno: "a_fila", dos: "a_fila", tres: "f_x" } },
+        },
+      }),
     ] as PageBlock[];
     const uses = pageUsesOf({ blocks, onOpen: { flow: "a_abrir" } });
     expect(uses.map((u) => [u.how, u.flow, u.block?.id])).toEqual([
@@ -91,8 +98,9 @@ describe("the one list of what in a page uses an automation (F17)", () => {
       ["change", "a_control", "b_mes"],
       ["button", "a_boton", "b_b"],
       ["chat", "a_chat", "b_c"],
+      ["button", "a_fila", "b_t"],
       ["feed", "a_datos", "b_g"],
     ]);
-    expect(uses.map((u) => u.how).sort()).toEqual([...PAGE_USES].sort());
+    expect([...new Set(uses.map((u) => u.how))].sort()).toEqual([...PAGE_USES].sort());
   });
 });

@@ -1,8 +1,17 @@
 /** Which column of a collection fills each slot of a view of his own: the settings' «Huecos» and a drawing's (docs/vistas.md). */
 import { newId } from "@boni/entities";
-import { keepSlots, type OwnUse, type OwnViewSpec, slotTakes } from "@boni/views";
-import { useRef, useState } from "react";
+import {
+  isAutomation,
+  keepSlots,
+  type OwnUse,
+  type OwnViewSpec,
+  type SlotKind,
+  slotTakes,
+} from "@boni/views";
+import { useEffect, useRef, useState } from "react";
+import { loadPageLinks } from "../automations/pagePress.ts";
 import type { DataType } from "../core/agent.ts";
+import { rowStarts } from "../core/pageLinks.ts";
 import { ownColumnsOf, splitOwn, useOwnViews } from "../ownViews.ts";
 import { askYourViews, useStore } from "../store.ts";
 import { MenuRow, MenuSep } from "./Popover.tsx";
@@ -21,16 +30,36 @@ export function OwnSlots({
   const t = useStore((s) => s.t);
   const types = useStore((s) => s.dataTypes);
   const columns = ownColumnsOf(type, types);
+  const links = useStore((s) => s.pageLinks);
+  const starts = spec.slots.some((s) => s.kind === "automation");
+  useEffect(() => {
+    if (starts) void loadPageLinks();
+  }, [starts]);
+  /** What may fill a slot: the columns that fit, or the automations that ask for a row of it and nothing else. */
+  const fitting = (kind: SlotKind): { id: string; name: string }[] =>
+    kind === "automation"
+      ? rowStarts(links, type.key ?? "").flatMap(({ automation: a }) =>
+          a.inputs.length === 1 ? [{ id: a.id, name: a.name }] : [],
+        )
+      : columns.filter((c) => slotTakes(kind, c));
   return (
     <div className="own-slots">
       {spec.slots.map((s) => {
-        const fit = columns.filter((c) => slotTakes(s.kind, c));
+        const fit = fitting(s.kind);
+        const auto = s.kind === "automation";
+        // Not known yet, or with no connection: what it has stays in sight, and nothing is said to be missing.
+        const none = !auto
+          ? "views.slotNoColumn"
+          : links
+            ? "views.slotNoAutomation"
+            : "views.slotNone";
+        const lost = auto && isAutomation(slots[s.id]) && !fit.some((c) => c.id === slots[s.id]);
         return (
           <label key={s.id}>
             <span>{s.name}</span>
             <select
               className="input"
-              value={fit.some((c) => c.id === slots[s.id]) ? slots[s.id] : ""}
+              value={lost || fit.some((c) => c.id === slots[s.id]) ? slots[s.id] : ""}
               onChange={(e) => {
                 const now = Object.fromEntries(
                   Object.entries(slots).filter(
@@ -41,7 +70,8 @@ export function OwnSlots({
                 onSlots(keepSlots(spec, slots, now));
               }}
             >
-              <option value="">{t(fit.length ? "views.slotNone" : "views.slotNoColumn")}</option>
+              <option value="">{t(fit.length ? "views.slotNone" : none)}</option>
+              {lost && <option value={slots[s.id]}>{links ? t("views.slotLost") : "…"}</option>}
               {fit.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}

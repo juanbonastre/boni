@@ -2,9 +2,10 @@ import { Check, ChevronDown, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { numberText } from "../core/answers.ts";
 import { bareAmount, readDay } from "../core/cellInput.ts";
-import { today as deviceToday, untilTomorrow } from "../core/clock.ts";
+import { today as deviceToday } from "../core/clock.ts";
 import type { FormComponent, FormField, Json, Option } from "../core/contract.ts";
 import * as F from "../core/formLogic.ts";
+import { useDeviceDay } from "../deviceDay.ts";
 import { phoneLayout } from "../host.ts";
 import { markPanelEdited, OPTION_LIST_LIMIT, optionList, useStore } from "../store.ts";
 import { Part } from "./Part.tsx";
@@ -24,28 +25,6 @@ const INPUTS: Readonly<Record<string, string>> = {
 /** Options drawn at once: past them, the list says there are more. Fewer than a source gives at once, so one cut there says it too. */
 const SHOWN = 200;
 const ASK_AFTER_MS = 200;
-
-/** This device's day, also once midnight passes or the app comes back on another one. */
-function useDeviceDay(): string {
-  const [day, setDay] = useState(() => deviceToday());
-  useEffect(() => {
-    let midnight: ReturnType<typeof setTimeout>;
-    const look = () => {
-      setDay(deviceToday());
-      clearTimeout(midnight);
-      midnight = setTimeout(look, untilTomorrow() + 50);
-    };
-    look();
-    document.addEventListener("visibilitychange", look);
-    window.addEventListener("focus", look);
-    return () => {
-      clearTimeout(midnight);
-      document.removeEventListener("visibilitychange", look);
-      window.removeEventListener("focus", look);
-    };
-  }, []);
-  return day;
-}
 
 /**
  * A server-described form. `onSubmit` returns the server's field errors (empty = done; the form is then left by

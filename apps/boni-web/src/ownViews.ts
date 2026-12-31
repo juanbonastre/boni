@@ -3,6 +3,7 @@
  * drawn with one and again when his data changes, and what his hand does with a drawing of the conversation.
  */
 import {
+  isAutomation,
   type OwnColumn,
   type OwnUse,
   type OwnViewSpec,
@@ -112,6 +113,13 @@ export function draftOf(reply: Reply, types: readonly DataType[] | null): Draft 
   const type = types?.find((x) => x.id === collection);
   if (!type) return types ? "gone" : null;
   let slots: Record<string, string> = {};
+  // Which automation a slot starts, only his hand says: the one its tab here has stays, and one said here is not read.
+  const runs = spec.slots.filter((s) => s.kind === "automation").map((s) => s.id);
+  const had = type.rowUi.views.find((v) => v.own?.view === from)?.own?.slots ?? {};
+  const his = spec.slots.flatMap(({ id, kind }) => {
+    const flow = had[id];
+    return kind === "automation" && isAutomation(flow) ? [[id, flow] as const] : [];
+  });
   try {
     const said = JSON.parse(String(read("slots"))) as Record<string, unknown>;
     slots = Object.fromEntries(
@@ -124,11 +132,12 @@ export function draftOf(reply: Reply, types: readonly DataType[] | null): Draft 
     name,
     spec,
     // A column that went since, or fits no more, is one it does not draw: it would not be saved either.
-    slots: Object.fromEntries(
-      Object.entries(slots).filter(
-        ([k, f]) => !useErrors(spec, { [k]: f }, ownColumnsOf(type, types)).length,
-      ),
-    ),
+    slots: Object.fromEntries([
+      ...Object.entries(slots)
+        .filter(([k]) => !runs.includes(k))
+        .filter(([k, f]) => !useErrors(spec, { [k]: f }, ownColumnsOf(type, types)).length),
+      ...his,
+    ]),
     ...(typeof from === "string" && typeof version === "number"
       ? { from: { id: from, version, same: read("same") === true } }
       : {}),

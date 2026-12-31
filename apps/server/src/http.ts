@@ -63,6 +63,7 @@ import {
   type User,
   userOf,
 } from "./auth.ts";
+import { sandboxBox } from "./automations/box.ts";
 import { onceOf } from "./automations/once.ts";
 import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
@@ -153,6 +154,7 @@ import {
   putRow,
   takeDropBack,
 } from "./offlineWrites.ts";
+import { CalcError, calculate } from "./ownCalcs.ts";
 import {
   createView,
   getView,
@@ -2240,6 +2242,7 @@ export function makeApp(opts: ServerOptions): App {
       route === "GET /api/views" ||
       route === "POST /api/views" ||
       route === "POST /api/views/:id/tab" ||
+      route === "POST /api/views/calc" ||
       route === "PUT /api/views/:id" ||
       route === "GET /api/views/:id" ||
       route === "DELETE /api/views/:id" ||
@@ -2255,6 +2258,14 @@ export function makeApp(opts: ServerOptions): App {
         const views = listViews(store).map((v) => ({ ...v, uses: uses.get(v.id)?.length ?? 0 }));
         return send(res, 200, { views });
       }
+      // Any device that shows his rows: it is given the values it shows, and reads nothing (ownCalcs.ts).
+      if (route === "POST /api/views/calc" && !s.scope)
+        try {
+          return send(res, 200, await calculate(store, await bodyOf(req), sandboxBox()));
+        } catch (e) {
+          if (!(e instanceof CalcError)) throw e;
+          return send(res, e.code === "bad-body" ? 400 : 503, { error: e.code });
+        }
       if (s.trust !== "personal" || s.scope)
         return send(res, 403, { error: "personal-device-only" });
       const id = params.id ?? "";
