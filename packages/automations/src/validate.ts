@@ -121,6 +121,7 @@ import {
 import { CONTROL_PARAMS } from "./pageControls.ts";
 import { type PageTarget, SHOW_PARAMS } from "./pageShow.ts";
 import { ASK_LIMITS, ASK_PARAMS, ASK_TYPE } from "./people.ts";
+import { callFaults } from "./phoneCall.ts";
 import type { Cell } from "./rows.ts";
 import { functionReads } from "./savedFunctions.ts";
 import {
@@ -191,6 +192,14 @@ export const PROBLEMS = [
   "web.place", // something besides a «Programada» or a «Disparado por el usuario» reaches it. detail: name
   "web.many", // more than `WEB_LIMITS.steps` in the automation. detail: max
   "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
+  // «Llamada» in the «Por dónde» of a «Preguntar» (phoneCall.ts, D-127)
+  "call.start", // something besides a «Programada» or his own hand may start it. detail: name
+  "call.fixed", // what it says aloud holds an expression. param
+  "call.long", // too long to be said, or to be shown as its name. param
+  "call.answer", // an answer that is not given by voice. param
+  "call.options", // more options than are remembered. detail: max
+  "call.once", // «Una vez por fila»: a call asks once. param
+  "call.personal", // «Solo desde un dispositivo personal»: anyone may pick up a phone. param
   // Warnings: it runs, and something is probably missing
   "step.unreachable", // no trigger reaches it
   "output.unconnected", // «sí» or «no» of a «Si», or a rule of «Elegir rama», goes nowhere. detail: output
@@ -360,6 +369,7 @@ export function validate(
     if (step.type === AGENT_TYPE) agentParams(step, add, code !== undefined);
     if (step.type === AGENT_TYPE || isReaderType(step.type)) retryParam(step, add);
     if (step.type === ASK_TYPE) askParams(step, add);
+    for (const { code, ...where } of callFaults(automation, step)) add(code, { ...at, ...where });
     if (step.type === CALL_TYPE) callParams(step, context, add);
     if (step.type === WAIT_TYPE) waitParams(step, add);
     if (step.type === BATCH_TYPE) batchSize(step, add);

@@ -46,6 +46,9 @@ android {
         }
     }
 
+    // The app's own texts, for the tests that draw a notice (Robolectric).
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -58,6 +61,9 @@ kotlin {
     }
 }
 
+/** The Android that Robolectric runs. By itself it would download it while testing, past Gradle's hashes (T-24). */
+val robolectricAndroid by configurations.creating { isTransitive = false }
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.webkit)
@@ -69,6 +75,18 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.json)
     testImplementation(libs.tink)
+    testImplementation(libs.robolectric)
+    robolectricAndroid(libs.android.all)
+}
+
+val robolectricFiles by tasks.registering(Sync::class) {
+    from(robolectricAndroid)
+    into(layout.buildDirectory.dir("robolectric"))
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(robolectricFiles)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.path)
 }
 
 /** The SHA-256 of sherpa-onnx's library: it comes from a GitHub release, whose files its owner can change. */

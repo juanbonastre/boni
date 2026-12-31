@@ -299,7 +299,8 @@ describe("Boni over the screen: open, filter, light, scroll (docs/sistema.md §4
         { field: F.fecha, op: "on_or_before", value: "today" },
       ],
     });
-    // An operation that does not fit the field, or a day that is not one, is refused too.
+    // An operation that does not fit the field, or a day that is not one, is refused before anything runs, and the
+    // planner, told so, may write it again (D-156).
     for (const where of [
       { fecha: { after: "octubre" } },
       { concepto: { before: "2026-10-01" } },
@@ -314,7 +315,7 @@ describe("Boni over the screen: open, filter, light, scroll (docs/sistema.md §4
         },
       ]);
       expect(replyOf(off, "filter")).toBeUndefined();
-      expect(JSON.stringify(off)).toContain("bad-value");
+      expect(off.error).toBe("plan-invalid");
     }
   });
 

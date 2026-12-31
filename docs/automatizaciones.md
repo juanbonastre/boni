@@ -3023,12 +3023,14 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   deja una tarjeta con su texto, la automatización que lo manda y «Descartar», sin nada que contestar; la apartan
   un dispositivo personal o uno compartido, nunca un altavoz, y caduca a los 30 días. Una pregunta con «Bandeja»
   deja su tarjeta de siempre (AU-125); sin ella, ninguna. La política ve por dónde va cada aviso (`via` de la
-  herramienta de aviso). En el editor son casillas, y la última marcada no se desmarca. La prueba:
+  herramienta de aviso). En el editor son casillas, y la última marcada no se desmarca. «Preguntar» tiene una tercera,
+  «Llamada» (D-127, `llamadas.md` §11): Boni llama al móvil y pregunta en voz alta; pide que solo empiecen la
+  automatización una hora o la mano del dueño, y que lo que dice sea fijo. La prueba:
   `packages/automations/src/people.test.ts` («AU-246 · «Por dónde» is fixed in the step…»),
   `apps/server/src/automations/ai.test.ts` («AU-246 · «Por dónde» of an «Avisar»…») y
   `e2e-boni/automations-ai.spec.ts` («AU-248 · AU-246 · «Avisar» and «Preguntar» are one step with «Acción»…» y
   «AU-246 · A-15 · an «Avisar» with «Bandeja» leaves a card…»).
-- **AU-247** (F15, en parte) · La pregunta de un «Preguntar» vive en la ejecución que espera (decisión 29 del §10).
+- **AU-247** (F15, hecho) · La pregunta de un «Preguntar» vive en la ejecución que espera (decisión 29 del §10).
   Se contesta desde la ejecución en «Ejecuciones», con sus controles cuando el servidor dice `mayAnswer` (si no, la
   pregunta y «Solo desde un dispositivo personal», sin controles); desde su tarjeta, si «Por dónde» tiene
   «Bandeja»; y desde la notificación, que abre la ejecución. Una pregunta por llamada
@@ -3061,12 +3063,13 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   La prueba: `apps/server/src/reminders.test.ts` («AU-247 · a «Preguntar»'s notice carries the run it opens…»),
   `ai.test.ts` («AU-247 · the phone's notice of a question has buttons only…»), `NoticesTest.kt` y
   `e2e-boni/automations-ai.spec.ts` («AU-102 · AU-247 · it opens its run…»).
-  Nada pinta todavía el aviso del móvil en una prueba: sus botones y que el sistema pida desbloquear se
-  sostienen en las reglas de `NoticesTest.kt`, sin verlos en un móvil. No se construye: abrir un chat desde la
-  notificación.
+  No se construye: abrir un chat desde la notificación.
   Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): en la app de escritorio, tocar el aviso de una
   pregunta abre su ejecución, y se contesta allí (`e2e-boni-desktop/automations-ai.spec.ts`, «AU-201 · AU-247 · AU-102
-  · …»). Falta: pintar en una prueba el aviso del móvil con sus botones; no hay otra cosa pendiente.
+  · …»).
+  Hecho en la tarea 402: `NoticePaintedTest.kt` dibuja el aviso del móvil en el Android 15 de Robolectric, sin
+  teléfono: quién pregunta, la pregunta, «Viene de fuera», un botón por respuesta, que el sistema pide desbloquear antes
+  de cada uno y qué manda. Corre donde se construye la app (`boni-android`).
 - **AU-248** (F15, hecho) · «Avisar» y «Preguntar» son un paso con **Acción**, como «Colección» (decisión 29 del
   §10). «Avisar» cuenta y la ejecución sigue; «Preguntar» cuenta y espera, con «respuesta» y «sin respuesta». La
   primera vista enseña solo «Acción», el texto, «Por dónde» y, de «Preguntar», su respuesta (con sus opciones) y

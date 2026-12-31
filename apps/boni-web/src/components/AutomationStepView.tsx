@@ -14,12 +14,14 @@ import {
   ASK_PARAMS,
   ASK_TYPE,
   type Automation,
+  asksByCall,
   BONI_PARAMS,
   boniPiece,
   CALL_PARAMS,
   CODE_PARAMS,
   type Control,
   CREATE_CHOSEN,
+  callFaults,
   callKindOf,
   FAILURE_TYPE,
   FROM_ASSISTANT,
@@ -190,6 +192,7 @@ import {
   WebRequired,
 } from "./AutomationWeb.tsx";
 import { iconOf } from "./automationIcons.ts";
+import { CallsOff } from "./CallSettings.tsx";
 import { FilterItemsEditor, type FilterValueSlot, RecordValue } from "./DatabaseBlock.tsx";
 import { Part } from "./Part.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
@@ -1301,9 +1304,12 @@ export function AutomationStepView({
   const pageFields = usePageFields(NO_FIELDS);
   /** Whether the step says who may start the automation (AU-131). */
   const startable = !!step && paramsOf(step).some((p) => p.key === START_FROM);
+  // «Llamada» (D-127), with a server that can call.
+  const asks = step?.type === ASK_TYPE;
+  const calling = useStore((s) => s.pageLinks?.knows.includes("calls") === true);
   useEffect(() => {
-    if (startable) void loadPageLinks();
-  }, [startable, stepId]);
+    if (startable || asks) void loadPageLinks();
+  }, [startable, asks, stepId]);
   // «Modelo» of an AI step (AU-238): the choices of its kind of call, asked when one opens, never on a key.
   const kind = callKindOf(step?.type);
   const choices = useStore((s) => (kind ? s.modelChoices[kind] : undefined));
@@ -1476,6 +1482,8 @@ export function AutomationStepView({
   // What its code caps is said; a panel with nothing at all says that, never a blank one (AU-127).
   const cap = capOf(t, step.type, boniOwn);
   const stray = lost.filter((p) => p.code === "step.unknownType");
+  // What cannot go with «Llamada» (D-127) is said under what it is about: chosen together, they are changed together.
+  const notCalled = callFaults(state.draft, step);
   const nothing =
     (piece || isBoniTrigger(step.type)) &&
     cap === null &&
@@ -1758,7 +1766,7 @@ export function AutomationStepView({
                 ? OptionsControl
                 : PARAM_CONTROLS[row.param.control];
           const name = paramName(param.key);
-          const gone = lost.filter((p) => p.param?.split(".")[0] === param.key);
+          const gone = [...lost, ...notCalled].filter((p) => p.param?.split(".")[0] === param.key);
           const isMarked = marked.has(param.key) || gone.length > 0;
           const setValue = (value: ParamValue, typing?: string) =>
             param.key === ACTION && typeof value === "string"
@@ -1894,8 +1902,8 @@ export function AutomationStepView({
                   />
                 ) : (
                   <Painted
-                    // «Otras automatizaciones» (AU-112) and «El asistente» (AU-142) only with a server that has them:
-                    // another would not publish it.
+                    // «Otras automatizaciones» (AU-112) and «El asistente» (AU-142) only with a server that has them, and «Llamada» of
+                    // «Preguntar» (D-127): another would not publish it.
                     param={
                       param.key === START_FROM
                         ? without(
@@ -1906,7 +1914,9 @@ export function AutomationStepView({
                             ],
                             row.value,
                           )
-                        : param
+                        : asks && param.key === ASK_PARAMS.via && !calling
+                          ? without(param, ["call"], row.value)
+                          : param
                     }
                     value={row.value}
                     path={param.key}
@@ -1922,6 +1932,9 @@ export function AutomationStepView({
                     {words}
                   </p>
                 ))}
+                {step && param.key === ASK_PARAMS.via && calling && asksByCall(step) && (
+                  <CallsOff />
+                )}
                 {param.key === START_FROM && <StartedByButtons id={state.id} />}
                 {param.key === START_FROM && <CalledBy id={state.id} />}
                 <WaitMost param={param} />

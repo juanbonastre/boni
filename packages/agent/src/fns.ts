@@ -175,7 +175,9 @@ export function callFn(name: string, args: Val[], today: string): Val {
     case "today":
       return out(today);
     case "add_days": {
-      const day = text(a);
+      // A model writes the word where today() goes, as the tools take it for a day (D-156).
+      const said = text(a);
+      const day = said === "today" ? today : said;
       // One that does not exist (31 February) is not counted from as the day it would roll over to.
       if (!isDay(day)) throw new FnError("not-a-date");
       const n = num(b);

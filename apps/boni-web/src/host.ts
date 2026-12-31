@@ -372,6 +372,8 @@ export interface Host {
   recorder?: Recorder;
   /** «Oye Boni»: only an Android app that can listen for it has it. */
   wake?: WakeHost;
+  /** Boni's calls: only an Android app that can ring has it. */
+  calls?: CallsHost;
   /** Who brings Boni's notices to this device (D-114). Only Android chooses: the desktop's come with its live connection. */
   notices?: PhoneNotices;
 }
@@ -460,6 +462,27 @@ export interface WakeHost {
   waits(): Promise<boolean>;
   /** What he said after the phrase (16,000 samples a second), given once; null when it was not said just now. */
   take(): Promise<Int16Array | null>;
+}
+
+/** What this phone lets Boni do to ring and ask something aloud (docs/llamadas.md, D-127). */
+export interface CallsPhone {
+  /** The microphone. */
+  allowed: boolean;
+  /** Its notices, the call's among them, can be seen. */
+  seen: boolean;
+  /** It shows itself over the lock; without it, only its notice does. */
+  screen: boolean;
+  /** What hears and what speaks are downloaded. */
+  voices: boolean;
+}
+export interface CallsHost {
+  state(): Promise<CallsPhone>;
+  /** Asks the phone for what is missing and it can be asked for. */
+  ready(): Promise<CallsPhone>;
+  /** The phone's own screen where an app is let show itself over the lock. */
+  openScreen(): void;
+  /** Rings in a few seconds, to hear how it goes; "" or why it cannot. Nothing of it is kept. */
+  try(language: string): Promise<string>;
 }
 
 /** How this phone stands with recording where it is. */

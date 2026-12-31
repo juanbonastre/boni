@@ -141,6 +141,57 @@ beforeEach(async () => {
 });
 
 describe("what an assistant sends is taken whole or refused (D-108)", () => {
+  it("D-156 · a done box is asked for by its op or by its value, one nobody has touched too, and never finds nothing in silence", async () => {
+    const [ticked, unticked] = [
+      await note(TEXT, { hecha: true }),
+      await note(TEXT, { hecha: false }),
+    ];
+    const found = async (rule: Args) => {
+      const rows = await done("query", {
+        collection: "Tareas",
+        filter: [{ property: "hecha", ...rule }],
+        limit: 100,
+      });
+      const ids = (rows as { id: string }[]).map((x) => x.id);
+      return [ticked, unticked, id].map((x) => ids.includes(x));
+    };
+    for (const no of [
+      { op: "unchecked" },
+      { op: "is", value: false },
+      { op: "is", value: "false" },
+      { op: "is", value: "unchecked" },
+      { op: "is_not", value: true },
+    ])
+      expect([no, await found(no)]).toEqual([no, [false, true, true]]);
+    for (const yes of [
+      { op: "checked" },
+      { op: "is", value: true },
+      { op: "is_not", value: false },
+    ])
+      expect([yes, await found(yes)]).toEqual([yes, [true, false, false]]);
+    for (const odd of [
+      { op: "is", value: "pendiente" },
+      { op: "contains", value: "false" },
+    ])
+      await refused(
+        "query",
+        { collection: "Tareas", filter: [{ property: "hecha", ...odd }] },
+        /hecha is a checkbox: op checked or unchecked/,
+      );
+    const ask = (rule: Args) => ({ collection: "Tareas", filter: [rule] });
+    await refused(
+      "query",
+      ask({ property: "hecha", op: "checked", value: false }),
+      /takes no value/,
+    );
+    await refused(
+      "query",
+      ask({ property: "dia", op: "is", value: "octubre" }),
+      /"octubre" is no date/,
+    );
+    await refused("query", ask({ property: "horas", op: "gt", value: "mucho" }), /is no number/);
+  });
+
   it("D-108 · an argument that a tool does not take is refused by its name, with the one it takes, and nothing is done", async () => {
     await refused(
       "edit",

@@ -834,7 +834,8 @@ describe("the people steps (F15)", () => {
     ] as const)
       expect(via(type)).toMatchObject({
         control: "choice",
-        options: ["notification", "inbox"],
+        // A question may also be asked by a call (D-127, phoneCall.test.ts).
+        options: type === ASK_TYPE ? ["notification", "inbox", "call"] : ["notification", "inbox"],
         many: true,
         place: "shown",
         shape: true,
