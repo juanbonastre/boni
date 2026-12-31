@@ -965,8 +965,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   name he gave the call («Una pregunta» at first; never the question) and, at the bottom, where the thumb is, «Contestar»
   in the accent over «Ahora no», 72 dp high. With the phone in use it is Android's own call notice, with the same two.
   «Ahora no» turns the same screen into «¿Te llamo más tarde?» with «En 15 minutos», «Esta tarde», «Hoy no» and, quieter,
-  «No me llames más para esto», which asks to unlock. In the call it says «Boni habla» or «Boni te escucha», with
-  «Altavoz» and «Colgar»; at the end, «Llamada terminada» with «Seguir en Boni», and it goes by itself in 6 s. Nothing of
+  «No me llames más para esto», which asks to unlock. In the call it says «Boni habla», «Boni te escucha» or, while nothing is heard yet, «Un momento…» and, under it in 20 sp, what Boni is saying (with the
+  phone locked, only its fixed phrases), with «Altavoz», on from the start, and «Colgar»; at the end, «Llamada terminada»
+  with «Seguir en Boni», and it goes by itself in 6 s. When it could not go on, the reason is read there, for 30 s, or in a quiet notice when its screen is not open. Nothing of
   it has to be read or touched while he talks. From Android's «Call style» notices and Apple's CallKit: a call looks and
   is answered as any other.
 - **A row beside its table** (task 231, I-45; Notion's side peek and Linear's are the model). In Boni, pressing a row in

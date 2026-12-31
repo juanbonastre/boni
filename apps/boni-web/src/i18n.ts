@@ -5096,6 +5096,7 @@ const es = {
     "Falta descargar lo que oye y lo que habla. Se queda en el móvil: tu voz no sale de él.",
   "calls.needs.screen":
     "Con el móvil bloqueado se verá solo el aviso, no la pantalla de la llamada.",
+  "calls.lost": "No se ha podido saber si este móvil está listo para la llamada.",
   "calls.try": "Probar una llamada",
   "calls.try.help": "Suena en unos segundos. No guarda nada.",
   "calls.try.go": "Probar",
@@ -10805,6 +10806,7 @@ const en: Record<Key, string> = {
     "What hears and what speaks still has to be downloaded. It stays on the phone: your voice never leaves it.",
   "calls.needs.screen":
     "With the phone locked you will see only the notice, not the call's screen.",
+  "calls.lost": "Could not tell whether this phone is ready for the call.",
   "calls.try": "Try a call",
   "calls.try.help": "It rings in a few seconds. Nothing is saved.",
   "calls.try.go": "Try",

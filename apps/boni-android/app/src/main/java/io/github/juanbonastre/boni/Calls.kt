@@ -43,9 +43,25 @@ class LiveCall(val asked: CallAsked, val account: String?) {
     /** Hung up: whatever is being said or heard stops. */
     @Volatile var ended = false
 
-    /** While he talks: Boni is listening, and not speaking. */
-    @Volatile var listens = false
+    /** What Boni does while it is on: its voice takes a moment to be made. */
+    enum class Does { WAITS, SPEAKS, LISTENS }
+
+    @Volatile var does = Does.WAITS
+
+    /** What it says, to be read too; `his`: it carries what is asked or what he said, and a locked phone does not show it. */
+    class Words(val text: String, val his: Boolean)
+
+    @Volatile var words = Words("", his = false)
+
+    /** Why it could not go on: its screen says it, and stays longer. */
+    @Volatile var why: CallWhy? = null
+
     @Volatile var speaker = false
+    val sound = CallSound()
+
+    /** The phone is at his ear; and the headset or the car, if any, had time to take it. On the main thread. */
+    var near = false
+    var waited = false
     @Volatile var talked = false
     @Volatile var line: BoniLine? = null
 
@@ -70,6 +86,7 @@ object Calls {
     const val GOING_CHANNEL = "calls-going"
     private const val RINGING_ID = 373
     const val GOING_ID = 374
+    private const val WHY_ID = 376
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -79,6 +96,10 @@ object Calls {
     private val making = Executors.newSingleThreadExecutor()
 
     @Volatile var live: LiveCall? = null
+        internal set
+
+    /** The last one, while it says why it could not go on: its screen may be made again meanwhile. */
+    @Volatile var left: LiveCall? = null
         private set
 
     /** Its screen, while there is one. On the main thread. */
@@ -199,6 +220,8 @@ object Calls {
         if (call.account == null || Shell.get(app).inAccount() != call.account) return
         if (live != null) return refused(app, call)
         live = call
+        left = null
+        app.getSystemService(NotificationManager::class.java).cancel(WHY_ID)
         try {
             val telecom = app.getSystemService(TelecomManager::class.java)
             telecom.registerPhoneAccount(
@@ -248,10 +271,16 @@ object Calls {
         silence(app)
         tell(app, call.asked, JSONObject().put("what", "answered"))
         call.line?.setActive()
+        call.line?.settle()
+        main.postDelayed({
+            call.waited = true
+            call.line?.settle()
+        }, CallSound.GIVEN_MS)
         try {
             app.startForegroundService(Intent(app, CallService::class.java))
         } catch (e: Exception) {
             Log.w(MainActivity.TAG, "call: cannot talk from here: $e")
+            call.why = CallWhy.CUT
             hangUp(app)
         }
         redraw()
@@ -344,7 +373,26 @@ object Calls {
         drop(call, cause)
         // CallService stops by itself: stopped before it shows its notice, Android would end the app.
         redraw()
+        val why = call.why ?: return
+        left = call
+        main.postDelayed({ if (left === call) left = null }, EXPLAINS_MS)
+        // Answered from a headset or with its screen left, there is none to say it.
+        if (changed == null) app.getSystemService(NotificationManager::class.java).notify(WHY_ID, ended(app, why))
     }
+
+    /** Why it could not go on, in the words of its screen. */
+    fun said(ctx: Context, why: CallWhy): String = ctx.getString(
+        when (why) {
+            CallWhy.NO_VOICE -> R.string.call_why_no_voice
+            CallWhy.NO_SOUND -> R.string.call_why_no_sound
+            CallWhy.NO_MICROPHONE -> R.string.call_why_no_microphone
+            CallWhy.NOISE -> R.string.call_why_noise
+            CallWhy.NOT_UNDERSTOOD -> R.string.call_why_not_understood
+            CallWhy.NOT_SAVED -> R.string.call_why_not_saved
+            CallWhy.TOO_LONG -> R.string.call_why_too_long
+            CallWhy.CUT -> R.string.call_why_cut
+        },
+    )
 
     private fun drop(call: LiveCall, cause: Int) {
         call.line?.let {
@@ -360,7 +408,11 @@ object Calls {
     fun forget(ctx: Context) {
         val app = ctx.applicationContext
         CallAnswerWorker.forget(app)
-        main.post { live?.let { over(app, it, DisconnectCause.CANCELED) } }
+        main.post {
+            live?.let { over(app, it, DisconnectCause.CANCELED) }
+            left = null
+            app.getSystemService(NotificationManager::class.java).cancel(WHY_ID)
+        }
     }
 
     // ---------- its notices ----------
@@ -421,6 +473,21 @@ object Calls {
         return b.build().apply { if (!quiet) flags = flags or Notification.FLAG_INSISTENT }
     }
 
+    /** Nothing of his in it, so it is seen over the lock too. */
+    private fun ended(app: Context, why: CallWhy): Notification {
+        val open = PendingIntent.getActivity(
+            app, 4, UnlockActivity.intent(app), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(app, GOING_CHANNEL)
+            .setSmallIcon(R.drawable.ic_notice)
+            .setContentTitle(app.getString(R.string.call_over))
+            .setContentText(said(app, why))
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+    }
+
     /** While he talks (CallService): a touch opens its screen, and it can be hung up from it. */
     fun going(app: Context): Notification {
         val see = screen(app, null, 0)
@@ -444,6 +511,9 @@ object Calls {
     private const val TRIAL_MS = 6_000L
     private const val TAKEN_MS = 8_000L
     private const val CHOOSES_MS = 30_000L
+
+    /** How long its screen says why it could not go on: there is something to read. */
+    const val EXPLAINS_MS = 30_000L
 
     /** To unlock the phone for «No me llames más para esto». */
     private const val UNLOCKS_MS = 90_000L
@@ -473,11 +543,23 @@ class BoniLine(private val app: Context, private val call: LiveCall) : Connectio
     @Deprecated("Deprecated in Java")
     override fun onCallAudioStateChanged(state: CallAudioState) {
         call.speaker = state.route == CallAudioState.ROUTE_SPEAKER
+        settle()
         Calls.redraw()
     }
 
+    /** Where it is heard, as `CallSound` says. On the main thread. */
     @Suppress("DEPRECATION")
-    fun speaker(on: Boolean) = setAudioRoute(if (on) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE)
+    fun settle() {
+        if (call.at != LiveCall.At.TALKING) return
+        val now = callAudioState ?: return
+        call.sound.wants(now.route, now.supportedRouteMask, call.near, call.waited)?.let(::setAudioRoute)
+    }
+
+    @Suppress("DEPRECATION")
+    fun speaker(on: Boolean) {
+        call.sound.chosen = true
+        setAudioRoute(if (on) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE)
+    }
 }
 
 /** Where the system asks for the call that `Calls.ring` told it of. Only the system can reach it. */
