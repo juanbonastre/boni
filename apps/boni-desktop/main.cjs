@@ -73,6 +73,7 @@ let labels = {
   refresh: "Actualizar",
   settings: "Ajustes",
   quit: "Salir",
+  noPassword: "No se pudo pedir la contraseña para actualizar. Abre Boni para volver a intentarlo.",
   copyLate:
     "Las copias del servidor en este equipo llevan {days} días sin ponerse al día. En Ajustes, «Tus datos», pone por qué.",
 };
@@ -1358,7 +1359,12 @@ const updates = createUpdates({
   log,
   changed: () => broadcast({ type: "apps", state: appsState() }),
 });
-ipcMain.handle("apps:installed", async () => (packaged() ? await updates.installed() : null));
+ipcMain.handle("apps:installed", async () => {
+  if (!packaged()) return null;
+  const here = await updates.installed();
+  updates.tidy(here);
+  return here;
+});
 /** `windows`: those of their own open now, so the main one asks before it starts Boni again (task 170). */
 const appsState = () => ({ ...updates.state(), windows: ownWindows.size });
 ipcMain.handle("apps:state", appsState);
@@ -1372,6 +1378,9 @@ ipcMain.handle("apps:update", async (_e, wanted) => {
     spawn(CALENDAR_APP, ["--updated"], { detached: true, stdio: "ignore" })
       .on("error", (e) => log(`calendar: ${e.message}`))
       .unref();
+  // He went to something else while it was downloaded: its window says why it stopped, and the system says it there.
+  if (["unseen", "no-agent", "refused"].includes(r.error) && !BrowserWindow.getFocusedWindow())
+    showNotice(labels.noPassword, "settings:desktop");
   if (!windowsOpen()) startUpdated();
 });
 /**

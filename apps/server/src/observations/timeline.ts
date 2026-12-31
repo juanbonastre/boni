@@ -32,6 +32,8 @@ export interface Dated {
   /** «2026-11-03T17:10», or a day alone; in the zone asked for. */
   start: string;
   end: string | null;
+  /** The event itself, when one of his calendars placed it: what «when is he free» counts by (`freeSeen`). */
+  event?: CalEvent;
 }
 
 const clock = (minute: number) =>
@@ -65,9 +67,10 @@ export async function calendarDated(
           id,
           start: dayToIso(w.startDay),
           end: w.endDay > w.startDay ? dayToIso(w.endDay) : null,
+          event: e,
         },
       ];
-    return [{ id, start: localText(w.start, tz), end: localText(w.end, tz) }];
+    return [{ id, start: localText(w.start, tz), end: localText(w.end, tz), event: e }];
   });
 }
 

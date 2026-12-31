@@ -177,7 +177,7 @@ maqueta antes (I-09).
   papeles. Un papel cuyo campo se archiva deja de valer.
 - **Quién los usa ya:**
   - la casilla de las tareas (`taskDoneField`: Inicio, las listas del móvil y «Ya lo hice») mira primero el papel
-    `done`;
+    `done`: es el único sitio que dice qué columna significa «hecho», y una vista de lista lo sigue (D-168);
   - si una colección guarda eventos además de tareas (`allTasks`, D-140, tarea 386): los guarda si tiene un papel de fin
     (`end`, `endTime` o `endDate`), salvo la hija cuya casilla es suya y cuyo fin es heredado de su madre;
   - `GET /api/data/types` da los papeles de cada colección;

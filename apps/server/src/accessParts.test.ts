@@ -436,6 +436,7 @@ function calls(): [string, Record<string, unknown>][] {
     ["recent_changes", {}],
     ["recent_changes", { limit: 2 }],
     ["timeline", { from: "2026-12-01", to: "2026-12-31" }],
+    ["free_time", { from: "2099-12-28", to: "2099-12-31" }],
     ["automations_describe", {}],
     ["automations_runs", {}],
     ["automations_propose", { automation: cond(3) }],

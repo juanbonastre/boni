@@ -120,7 +120,9 @@ export class OpenAIProvider implements ModelProvider {
           : {}),
       ...(this.id === "openrouter" && this.o.reasoning === "off" && !this.noReasoning
         ? { reasoning: { enabled: false } }
-        : {}),
+        : this.id === "openrouter" && req.effort && !this.noReasoning
+          ? { reasoning: { effort: req.effort } }
+          : {}),
       // OpenRouter: only to a provider that honours a reader's format, and (zdr) keeps nothing.
       ...(this.id === "openrouter" && ((format !== "none" && !planner) || this.o.zdr)
         ? {
@@ -159,8 +161,9 @@ export class OpenAIProvider implements ModelProvider {
     if (
       "reasoning" in body &&
       ((res.status === 404 && /support all parameters|no endpoints/i.test(text)) ||
-        // A model that always reasons refuses to be asked not to (Sonnet and Opus 5.6 among them, 2026-12-30).
-        (res.status === 400 && /reasoning is mandatory/i.test(text)))
+        // A model that always reasons refuses to be asked not to (Sonnet and Opus 5.6 among them, 2026-12-30), and one may
+        // refuse how much (D-172): before the format below, whose refusals are worded alike.
+        ((res.status === 400 || res.status === 422) && /reasoning|effort/i.test(text)))
     ) {
       this.noReasoning = true;
       return this.complete(req, call);

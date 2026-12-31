@@ -121,6 +121,7 @@ const VIEW_KEYS = [
   "group",
   "groupSpan",
   "date",
+  "box",
   "span",
   "hide",
   "order",
@@ -521,6 +522,14 @@ function viewFrom(
     const f = field(d, raw[k]);
     if (f) out[k] = f;
   }
+  // The box a list goes by (D-168): its collection's (true), none (false), or one of its checkboxes by name.
+  if (typeof raw.box === "boolean") out.box = raw.box;
+  else if (raw.box !== undefined && raw.box !== null) {
+    const box = field(d, raw.box);
+    // Another kind of property would tick nothing, and nobody would say so.
+    if (d.fields.find((f) => f.id === box)?.type !== "checkbox") throw new ToolError("bad-view");
+    out.box = box;
+  }
   if (raw.span !== undefined) out.span = raw.span;
   if (raw.groupSpan !== undefined) out.groupSpan = raw.groupSpan;
   const by = (s: Record<string, unknown>) => ({
@@ -676,7 +685,7 @@ export function withPageActions(r: ToolRegistry): ToolRegistry {
     service: "pages",
     title: "Añadir bloque",
     describe:
-      'Add a block at the end of one of the owner\'s pages, as he would with «/»: block {"lit": {...}} is a text ({"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text": "..."}, or {"type": "divider"}), or reads a collection by its key and fields by theirs: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": field}, a chart {"type": "graph", ..., "groupBy": field or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField" and "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "hide": [fields], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" (an option\'s: a select or a relation), "value"}; a number, bar list or chart then names it as "filterValue": "$<its name>" (an option control over its filterField) or "period": "$<its name>" (a month control), and a table\'s rule as {"field", "op", "from": "<its name>"}. Or a button {"type": "action", "label", "does": "action", "action": "entities.create" | "entities.update" | "entities.delete", "collection", "set": {field: value} and, to change or delete, "record": "$<the name of a control over a relation to that collection>"}, or one that opens a page {"type": "action", "label", "does": "page", "to": page id}, or a link {"type": "link", "title", "to": page id}; a value of set may be "$<a control\'s name>", and pass: {a control of that page: value} gives it values. Then pages.move_block puts a block where he wants it',
+      'Add a block at the end of one of the owner\'s pages, as he would with «/»: block {"lit": {...}} is a text ({"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text": "..."}, or {"type": "divider"}), or reads a collection by its key and fields by theirs: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": field}, a chart {"type": "graph", ..., "groupBy": field or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField" and "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "box": field | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [fields], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" (an option\'s: a select or a relation), "value"}; a number, bar list or chart then names it as "filterValue": "$<its name>" (an option control over its filterField) or "period": "$<its name>" (a month control), and a table\'s rule as {"field", "op", "from": "<its name>"}. Or a button {"type": "action", "label", "does": "action", "action": "entities.create" | "entities.update" | "entities.delete", "collection", "set": {field: value} and, to change or delete, "record": "$<the name of a control over a relation to that collection>"}, or one that opens a page {"type": "action", "label", "does": "page", "to": page id}, or a link {"type": "link", "title", "to": page id}; a value of set may be "$<a control\'s name>", and pass: {a control of that page: value} gives it values. Then pages.move_block puts a block where he wants it',
     args: {
       page: pageArg,
       block: { role: "definition", required: true, describe: "the block" },

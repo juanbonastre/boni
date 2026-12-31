@@ -1732,6 +1732,15 @@ calendario externo sí las quita: el fichero no dice cuál de los invitados es �
 horas del día, los días de la semana, el rato más corto y los calendarios que no cuentan se eligen en la misma ventana y
 quedan para la vez siguiente y para la conversación.
 
+**Un asistente conectado** también puede preguntarlo (`free_time` del MCP), y se le contestan otras horas: las que salen de
+lo que él ya puede leer, los mismos registros que le da `timeline`, con las horas, los días, el rato más corto y los calendarios
+que el dueño eligió. Ni lo cerrado ni los calendarios externos entran, así que una hora puede salir libre sin estarlo. Por eso cada respuesta lo
+avisa, dice qué colecciones contó y manda a mirar «Cuándo estás libre»; el aviso es siempre el mismo, haya algo cerrado o no,
+porque decirlo solo cuando lo hay sería decir que lo hay. De los eventos no da nada. Con un campo de la colección oculto para él,
+cada registro cuenta por las horas que sí lee, sin sus repeticiones (§6.6), y si no lee cuándo acaba, el resto de
+ese día no se da por libre; si no lee a qué hora empieza, para él es de todo el día y no quita horas. Qué colecciones cuentan
+sale de los calendarios como están definidos, nunca de sus registros: un valor oculto no cambia la respuesta.
+
 **Cuando falla (D6b)**
 
 - **Límites**: 31 días de una vez, y ninguno pasado; los ratos empiezan y acaban en cuartos de hora. De lo que dura todo el
