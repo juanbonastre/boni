@@ -5726,6 +5726,13 @@ export class AgentApi {
       withdrawn: isObj(b) && typeof b.withdrawn === "number" ? b.withdrawn : 0,
     };
   };
+  /** «Ajustes → Bancos» (core/banks.ts reads what it answers). `quiet`: asked by the screen itself while it waits. */
+  banks = (
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    body?: unknown,
+    quiet = false,
+  ) => this.call(method, path, body, "api/agent/banks", quiet);
   forgetMail = async () => void (await this.call("POST", "/forget", {}, "api/mail"));
   /** Where a mail of the collection opens in its webmail (task 68): Gmail's own address of it, or null. */
   mailWebmail = async (id: string): Promise<string | null> => {
