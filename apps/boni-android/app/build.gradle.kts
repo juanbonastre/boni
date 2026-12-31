@@ -6,8 +6,6 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-// Release signing comes from CI secrets (see .github/workflows/android.yml); other builds use the debug key.
-val keystoreFile: String? = System.getenv("KEYSTORE_FILE")
 // The build's number: CI's (the workflow's run number plus the repository's offset, A-50), else 1 for a local build.
 val runNumber: Int = (System.getenv("ANDROID_BUILD_NUMBER") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 // Built from this repo since 2026-10-23 (boni-android.yml): the first Boni's repo published up to versionCode 17
@@ -33,17 +31,6 @@ android {
         jniLibs { excludes += listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so") }
     }
 
-    signingConfigs {
-        create("release") {
-            if (keystoreFile != null) {
-                storeFile = file(keystoreFile)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
-            }
-        }
-    }
-
     buildTypes {
         // The test copy (task 109): beside the real app on a phone, never in its place (its own id; the release's
         // stays). Its name and what it leaves out are in src/debug.
@@ -53,8 +40,9 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig =
-                if (keystoreFile != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            // Every build signs with the debug key: the release's is only in the workflow's job `sign`, never beside
+            // Gradle and what it downloads (T-24).
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
