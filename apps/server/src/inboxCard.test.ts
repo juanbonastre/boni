@@ -113,8 +113,8 @@ function proposalAt(
           : { arg: "type", role: "type", value: "docencia", detail: "Docencia" },
         { arg: "values.title", value: o.title },
         ...(o.day ? [{ arg: "values.date", value: o.day }] : []),
-        ...(o.start ? [{ arg: "values.startTime", value: o.start }] : []),
-        ...(o.end ? [{ arg: "values.endTime", value: o.end }] : []),
+        ...(o.start ? [{ arg: "values.starttime", value: o.start }] : []),
+        ...(o.end ? [{ arg: "values.endtime", value: o.end }] : []),
         ...(o.zone ? [{ arg: "values.zona", value: o.zone }] : []),
         ...Object.entries(o.more ?? {}).map(([k, value]) => ({ arg: `values.${k}`, value })),
       ],
@@ -500,6 +500,43 @@ describe("the inbox's card for a proposal", () => {
     ).entity.id;
     // A change says its hour by the zone its record has, and nothing it does not change.
     const key = (name: string) => type?.fields.find((f) => f.name === name)?.key as string;
+    // An hour or a zone that takes it to another day here says that day too.
+    const says = (id: string, more: Record<string, unknown>) =>
+      inboxCard(store, proposalAt(store, id, { id: made, title: "Vuelo", more }));
+    expect(says("e", { [key("Hora de inicio")]: "17:00" })).toMatchObject({
+      day: "2026-11-20",
+      start: "23:00",
+    });
+    expect(says("x", { [key("Zona horaria")]: "" })).toMatchObject({
+      day: "2026-11-20",
+      start: "18:30",
+    });
+    // One made with an end and no start lasts the whole day, as the calendar draws it.
+    const ends = proposalAt(store, "o", {
+      title: "Vuelo",
+      day: "2026-11-10",
+      end: "20:00",
+      zone: NY,
+    });
+    expect(inboxCard(store, ends)).toMatchObject({ day: "2026-11-10", start: null, end: null });
+    // What the earlier one of its thread said is by the clock of here; with no rows to say it by, as it was kept.
+    const kept = { day: "2026-11-10", start: "09:00", end: null };
+    const earlier = (was: string) => {
+      store.journal.setProposalBefore("n", { proposal: was, ...kept });
+      const n = store.journal.proposal("n") as ProposalRow;
+      return inboxCard(store, n).before;
+    };
+    expect(earlier("q")).toMatchObject({ day: "2026-11-11", start: "00:30" });
+    store.journal.addProposal({
+      id: "run",
+      run: "run-n",
+      tool: "flows.accept",
+      args: {},
+      view: { tool: "flows.accept", title: "Aceptar", rows: [] },
+      sources: [],
+      created: 2,
+    });
+    expect(earlier("run")).toEqual(kept);
     const change = proposalAt(store, "u", {
       id: made,
       title: "Vuelo",

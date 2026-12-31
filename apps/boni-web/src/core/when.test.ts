@@ -62,6 +62,7 @@ describe("a record's when changed by hand", () => {
     });
     const own = { day: "2026-12-22", start: "18:30", end: "20:00" };
     expect(seenWhen(said, null, "Europe/Madrid")).toEqual(own);
+    expect(seenWhen(said, NY, "Europe/Madrid", true)).toEqual({ ...own, start: null, end: null });
     const instant = { start: "2026-12-22T17:30:00.000Z", end: "2026-12-22T19:00:00.000Z" };
     expect(seenWhen(instant, NY, "Europe/Madrid")).toEqual(own);
   });

@@ -81,8 +81,10 @@ export function saidWhen(
 }
 
 /** The same by the clock of `tz`, of one whose day and hours are told by the clock of its own zone (D-141). */
-export function seenWhen(v: WhenParts, own: unknown, tz: string) {
+export function seenWhen(v: WhenParts, own: unknown, tz: string, whole = false) {
   const { day, start, end } = saidWhen(v, tz);
+  // Ticked to last the whole day, no hour it keeps counts: it is that day everywhere.
+  if (whole && v.date) return { day, start: null, end: null };
   // A day and an hour in one field are an instant: it is told by the clock of here already.
   return day === null || !v.date ? { day, start, end } : clockIn({ day, start, end }, own, tz);
 }

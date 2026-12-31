@@ -5,7 +5,14 @@
  */
 import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import { calendarDefs, onlyTasks, repeatsOf, taskDoneField, zoneField } from "./calendarStore.ts";
+import {
+  calendarDefs,
+  onlyTasks,
+  ownHourFields,
+  repeatsOf,
+  taskDoneField,
+  zoneField,
+} from "./calendarStore.ts";
 import { type DataType, listTypes } from "./data.ts";
 import { bankState } from "./money/bankState.ts";
 import type { SystemCollections } from "./systemCollections.ts";
@@ -26,6 +33,7 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
     const repeats = repeatsOf(store, t.id);
     const roles = rolesOf(store.schema(), t.id);
     const zone = zoneField(store, t.id);
+    const allDay = ownHourFields(store, t.id)?.allDay;
     // The roles its mother gives (changed at hers): the page shows them, never changes them here.
     const own = store.schema().types[t.id]?.roles ?? {};
     const given = (Object.keys(roles) as (keyof typeof roles)[]).filter((r) => own[r] !== roles[r]);
@@ -39,6 +47,8 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       ...(shown.has(t.id) ? { calendar: true } : {}),
       // Where one of its events says its own time zone (D-141): its hours are that place's.
       ...(zone ? { zoneField: zone } : {}),
+      // Where one of its events says that it lasts the whole day, whatever hours it keeps.
+      ...(allDay ? { allDayField: allDay } : {}),
       // How its events repeat: one of them changed or deleted asks which ones it is for (D-143).
       ...(repeats ? { repeats } : {}),
       ...(signedField(store, t.id) ? { form: SCREEN_ID } : {}),

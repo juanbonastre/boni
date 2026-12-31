@@ -341,8 +341,11 @@ const partsOf = (x: DataType, values: Record<string, DataValue>): WhenParts =>
   );
 /** When it is by the clock of here, one with a zone of its own too (D-141), as the server says it of the card. */
 function whenHere(x: DataType, values: Record<string, DataValue>) {
-  const own = x.fields.find((f) => f.id === x.zoneField)?.key;
-  return seenWhen(partsOf(x, values), own && values[own], deviceZone());
+  const of = (id: string | undefined) => {
+    const key = id && x.fields.find((f) => f.id === id)?.key;
+    return key ? values[key] : undefined;
+  };
+  return seenWhen(partsOf(x, values), of(x.zoneField), deviceZone(), of(x.allDayField) === true);
 }
 /**
  * The values with one changed on the card (problem 26): a start that moves takes its end with it, seen at once, and

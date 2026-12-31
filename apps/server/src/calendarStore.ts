@@ -1061,21 +1061,29 @@ export function zoneField(store: UserStore, type: string): string | null {
   return c?.of(c.mapping.when.timezone, ["text"])?.id ?? null;
 }
 
+type SplitWhen = Extract<WhenMapping, { kind: "split" }>;
 /**
  * The fields a calendar's events say their day and hours in, each on its own, by their ids; null when the day and the hour
  * are in one field, or it is no calendar.
  */
-export function ownHourFields(store: UserStore, type: string) {
+export function ownHourFields(store: UserStore, type: string): SplitWhen | null {
   const c = calendarColumns(store, type);
   const w = c?.mapping.when;
   if (!c || w?.kind !== "split") return null;
-  const id = (col: string | undefined, kind: FieldType) => c.of(col, [kind])?.id ?? null;
+  const id = (col: string | undefined, kind: FieldType) => c.of(col, [kind])?.id;
+  const date = id(w.date, "date");
+  if (!date) return null;
+  const [startTime, endTime] = [id(w.startTime, "time"), id(w.endTime, "time")];
+  const [endDate, allDay] = [id(w.endDate, "date"), id(w.allDay, "checkbox")];
+  const timezone = id(w.timezone, "text");
   return {
-    day: id(w.date, "date"),
-    start: id(w.startTime, "time"),
-    end: id(w.endTime, "time"),
-    allDay: id(w.allDay, "checkbox"),
-    zone: id(w.timezone, "text"),
+    kind: "split",
+    date,
+    ...(startTime ? { startTime } : {}),
+    ...(endTime ? { endTime } : {}),
+    ...(endDate ? { endDate } : {}),
+    ...(allDay ? { allDay } : {}),
+    ...(timezone ? { timezone } : {}),
   };
 }
 

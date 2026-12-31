@@ -3,12 +3,16 @@ import { calibrate, historyConfidence, type Json, levelsOf, resolve } from "@bon
 import { EXAMPLE_SOURCE } from "@boni/automations";
 import {
   clockIn,
+  dayToIso,
   fromLocal,
   isoToDay,
   isZone,
   likeTitle,
   occurrenceKey,
+  type PropValue,
+  readWhen,
   todayIn,
+  toLocal,
 } from "@boni/calendar";
 import { branch, isDay, rolesOf, type Schema, type TypeDef } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
@@ -170,7 +174,9 @@ export const TIME_THRESHOLDS = { ask: 0, do: 0.9 } as const;
 function beforeOf(store: UserStore, p: ProposalRow): InboxCard["before"] {
   if (!p.before) return null;
   const was = store.journal.proposal(p.before.proposal);
-  const { day, start, end } = (was && proposedWhen(store, was)) ?? p.before;
+  const said = was && proposedWhen(store, was);
+  // The card of a whole run has no rows to say it by.
+  const { day, start, end } = said && (said.day || said.start) ? said : p.before;
   return { day, start, end };
 }
 
@@ -858,7 +864,7 @@ export interface ProposedWhen {
 }
 /**
  * When a proposal would be, by the account's clock (D-141, task 397): what says a day or an hour of one asks here. One that
- * changes a record says only what it changes, by the clock of the zone, the day and the hour the record has for the rest.
+ * changes a record says what it changes here, with what the record has for the rest.
  */
 export function proposedWhen(store: UserStore, p: ProposalRow): ProposedWhen {
   const rows = rowsOf(p);
@@ -874,34 +880,57 @@ export function proposedWhen(store: UserStore, p: ProposalRow): ProposedWhen {
   // A day and an hour in one field are an instant: it is told by the account's clock already.
   const fields = def && ownHourFields(store, def.id);
   if (!def || !fields) return none;
-  const says = (id: string | null) => {
+  const row = (id: string | undefined) => {
     const f = id ? def.fields.find((x) => x.id === id) : undefined;
     return f && rows.find((r) => r.arg === `values.${f.key}` || r.arg === `values.${f.id}`);
   };
-  const of = (id: string | null) => {
-    const row = says(id);
-    return row ? row.value : id ? kept?.values[id] : undefined;
+  /** As the record would be, and as it is: only the fields that say when. */
+  const would: Record<string, PropValue> = {};
+  const was: Record<string, PropValue> = {};
+  for (const id of [
+    fields.date,
+    fields.startTime,
+    fields.endTime,
+    fields.endDate,
+    fields.allDay,
+    fields.timezone,
+  ]) {
+    if (!id) continue;
+    was[id] = (kept?.values[id] ?? null) as PropValue;
+    const r = row(id);
+    would[id] = r ? ((r.value ?? null) as PropValue) : was[id];
+  }
+  if (fields.allDay && would[fields.allDay] === true)
+    return { ...none, start: null, end: null, whole: true };
+  const ownIn = (v: Record<string, PropValue>) => {
+    const own = fields.timezone ? textOf(v[fields.timezone]).trim() : "";
+    return own && own !== store.zone && isZone(own) ? own : null;
   };
-  if (of(fields.allDay) === true) return { ...none, start: null, end: null, whole: true };
-  const own = textOf(of(fields.zone)).trim();
-  if (!own || own === store.zone || !isZone(own)) return none;
-  const zoned = { ...none, zone: own };
-  if (!kept)
-    return said.day ? { ...zoned, ...clockIn({ ...said, day: said.day }, own, store.zone) } : zoned;
-  const on = day ?? textOf(of(fields.day));
-  if (!on) return zoned;
-  const at = clockIn(
-    { day: on, start: textOf(of(fields.start)) || null, end: textOf(of(fields.end)) || null },
-    own,
-    store.zone,
-  );
-  // As `whenOf` tells them: only the hours it changes, the first one first.
-  const hours = [says(fields.start) && at.start, says(fields.end) && at.end].filter((x) => !!x);
+  const zone = ownIn(would);
+  if (!zone && !ownIn(was)) return none;
+  // Read as the calendar reads it, so that it says where the calendar will draw it.
+  const read = (v: Record<string, PropValue>) => {
+    const w = readWhen(fields, v, store.zone);
+    if (!w) return null;
+    if (w.kind === "allday") return { day: dayToIso(w.startDay), start: null, end: null };
+    const [s, e] = [toLocal(w.start, store.zone), toLocal(w.end, store.zone)];
+    const ends = fields.endTime && textOf(v[fields.endTime]);
+    return { day: dayToIso(s.day), start: hhmm(s.minute), end: ends ? hhmm(e.minute) : null };
+  };
+  const now = read(would);
+  if (!now) return { ...none, zone };
+  const before = kept ? read(was) : null;
+  if (!kept || !before) return { ...now, timed: now.start !== null, whole: false, zone };
+  // Of a change, what it moves here: the day too, when another hour or another zone takes it to the next one.
+  const ends = !!row(fields.endTime) || now.end !== before.end;
+  const starts = ends || !!row(fields.startTime) || now.start !== before.start;
   return {
-    ...zoned,
-    day: day && at.day,
-    start: hours[0] ?? null,
-    end: hours[1] ?? null,
+    day: row(fields.date) || now.day !== before.day ? now.day : null,
+    start: starts ? now.start : null,
+    end: ends ? now.end : null,
+    timed: starts && now.start !== null,
+    whole: false,
+    zone,
   };
 }
 
