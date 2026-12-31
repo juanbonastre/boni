@@ -63,15 +63,23 @@ export function dayInWords(text: string, lang: string, now = today()): string | 
 export const completeUrl = (text: string) =>
   /^[^\s/?#@:]+\.\p{L}[\p{L}\d-]+(:\d+)?([/?#].*)?$/u.test(text) ? `https://${text}` : text;
 
-/** An amount without its own currency's sign, so what a money cell shows reads back («1.234,50 €», «€1,234.50»). */
+/**
+ * An amount without its own currency's sign, so what a money cell shows reads back («1.234,50 €», «€1,234.50»). A sign
+ * between figures stays, and then it is no number: «12€50» is not 1250.
+ */
 export function bareAmount(text: string, currency: string): string {
-  let out = text.replace(currency, "");
+  const without = (t: string, sign: string) => {
+    const at = t.indexOf(sign);
+    const inside = /\d\s*$/.test(t.slice(0, at)) && /^\s*[\d.,]/.test(t.slice(at + sign.length));
+    return at < 0 || inside ? t : t.slice(0, at) + t.slice(at + sign.length);
+  };
+  let out = without(text, currency);
   try {
     for (const locale of ["es-ES", "en-GB"]) {
       const sign = new Intl.NumberFormat(locale, { style: "currency", currency })
         .formatToParts(0)
         .find((x) => x.type === "currency")?.value;
-      if (sign) out = out.replace(sign, "");
+      if (sign) out = without(out, sign);
     }
   } catch {
     // Not a currency Intl knows: its code alone.
