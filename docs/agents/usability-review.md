@@ -17,6 +17,8 @@ Each round is one way of looking, with its own question. Use the ones that answe
 | Way of looking | The question it answers | Evaluators, one job each | State |
 |---|---|---|---|
 | Experts and new people over the screens | What confuses, and why | six: heuristics on each app (2), a new person's walkthrough on each app (2), the concepts and their hierarchy (1), the same thing compared between apps and sizes (1) | ran 2026-12-30 |
+| People looking for things in a menu of words | Where each thing is looked for, and whether new names and places do better than today's | nine simulated people of three models, 24 goals each, over two written trees (today's and the proposal), with no screen | ran 2026-12-30: 162 of 207 right with today's, 176 with the proposal, which was worse for one name |
+| People using the app for a purpose | What stops somebody who is doing something: a first day, a phone, an afternoon of writing | three, one person and one list of goals each, in the running app | ran 2026-12-30: it found the faults that the other two ways did not |
 
 ## Steps
 
@@ -53,8 +55,11 @@ Each round is one way of looking, with its own question. Use the ones that answe
 
 - Three evaluators at a time: six at once, beside the other sessions, emptied the plan's five-hour limit and
   everything waited for three hours. Eight agents in all, of about 55 batches of steps at most.
+- The words alone cost about 60,000 tokens a session, and the running app about 190,000: try names and places with the
+  first, and keep the second for whether things work.
 - An evaluator gets the driver and reads pictures, nothing else: no tool that writes to the owner, to the repository or to
-  his notes. One with more tools sent him a test message.
+  his notes. One with more tools sent him a test message, so every
+  brief forbids the `mcp__` tools by that name.
 - The browser is driven through `make` (T-18), here too.
 - The driver, the data, the briefs, the findings and the verdicts stay out of the repository, in the project's files
   (`usabilidad/`), to be used again.

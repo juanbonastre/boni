@@ -169,6 +169,56 @@ test("a search opens the event found; «N» makes one, and the pencil too, at on
   await expect.poll(() => stored(page)).toHaveLength(2);
 });
 
+test("task 384 · the pencil makes the event in the days in sight: today when it is there, else the first of them", async ({
+  page,
+}) => {
+  await open(page);
+  const app = (run: string, ...args: unknown[]) =>
+    page.evaluate(
+      ([run, args]) => {
+        // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+        const s = (window as any).__app.getState();
+        s[run as string](...(args as unknown[]));
+      },
+      [run, args] as const,
+    );
+  const made = async () => {
+    await page.getByTitle("Nuevo evento").click();
+    await expect(page.locator(".popover .title-input")).toBeFocused();
+    await expect.poll(() => stored(page)).toHaveLength(1);
+    const day = (await stored(page))[0]?.[1].slice(0, 10);
+    // With nothing written, Esc takes it back.
+    await page.keyboard.press("Escape");
+    await expect.poll(() => stored(page)).toHaveLength(0);
+    return day;
+  };
+  expect(await made()).toBe("2025-09-17");
+  // Two weeks on, its Monday; and the week stays where it was.
+  await app("step", 1);
+  await app("step", 1);
+  expect(await made()).toBe("2025-09-29");
+  await expect(page.locator(".grid-head")).toContainText("29");
+  // A month: today's in its own, the first of any other.
+  await app("setView", "month");
+  await app("goToday");
+  expect(await made()).toBe("2025-09-17");
+  await app("step", 1);
+  expect(await made()).toBe("2025-10-01");
+  await app("setView", "day");
+  await app("step", -1);
+  expect(await made()).toBe("2025-09-30");
+  // Written, Ctrl+Z takes back its title and then the event.
+  await page.getByTitle("Nuevo evento").click();
+  await expect(page.locator(".popover .title-input")).toBeFocused();
+  await page.keyboard.type("Entrega");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => stored(page)).toHaveLength(1);
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => stored(page)).toHaveLength(0);
+});
+
 test("with several calendars hidden, one line of the menu shows them all", async ({ page }) => {
   await open(page, [{ title: "Dentista", day, from: "10:00", to: "11:00" }]);
   await page.locator(".cal-row:not(.off)").first().click({ button: "right" });
@@ -222,5 +272,19 @@ test.describe("on a phone", () => {
     await page.getByTitle("New event").first().tap();
     await expect(page.locator(".popover .title-input")).toBeVisible();
     await expect(page.locator(".sidebar")).not.toBeInViewport();
+  });
+
+  test("task 384 · in English, the «+» makes the event in the days in sight", async ({ page }) => {
+    await open(page, [], { settings: { locale: "en" } });
+    await page.evaluate(() => {
+      // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+      const s = (window as any).__app.getState();
+      s.setView("day");
+      s.step(1);
+      s.step(1);
+    });
+    await page.locator(".fab").tap();
+    await expect(page.locator(".popover .title-input")).toBeVisible();
+    await expect.poll(async () => (await stored(page))[0]?.[1].slice(0, 10)).toBe("2025-09-19");
   });
 });

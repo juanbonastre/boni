@@ -6,6 +6,7 @@ const ROW = /^api\/data\/rows\/([^/?]+)$/;
 const NEW_ROW = /^api\/data\/types\/([^/?]+)\/rows$/;
 const ROW_BACK = /^api\/data\/rows\/([^/?]+)\/restore$/;
 const PAGE_BACK = /^api\/pages\/([^/?]+)\/restore$/;
+const SEVERAL = ["api/data/series", "api/data/audit/undo"];
 const PAGE = /^api\/pages\/([^/?]+)$/;
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -101,6 +102,24 @@ export function sentBy(
       },
     ];
   }
+  // Several at once: one day of a repeated event with the ones it was for, or that taken back (D-143).
+  if (SEVERAL.includes(path) && Array.isArray(answer.rows))
+    return answer.rows.filter(isObj).flatMap((r): Omit<Sent, "id">[] => {
+      if (typeof r.id !== "string") return [];
+      const its = Array.isArray(r.own) ? r.own.filter((x) => typeof x === "number") : [];
+      const one = { seq, row: r.id, ...(its.length ? { own: its } : {}) };
+      if (r.gone === true) return [{ ...one, gone: true }];
+      return [
+        {
+          ...one,
+          values: values(r.values),
+          ...(typeof r.made === "string" ? { made: r.made } : {}),
+          ...(typeof r.created === "number" ? { created: r.created } : {}),
+          ...(typeof r.updated === "number" ? { updated: r.updated } : {}),
+          ...(typeof r.body === "string" ? { text: r.body } : {}),
+        },
+      ];
+    });
   const page = PAGE.exec(path);
   if (page && method === "DELETE") return [{ seq, row: id(page), gone: true }];
   if (

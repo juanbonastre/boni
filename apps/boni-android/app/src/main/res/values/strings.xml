@@ -47,6 +47,7 @@
     <!-- What did not fit, of today and of earlier days; both go one after the other. -->
     <string name="today_more">%1$d más hoy</string>
     <string name="today_more_left">%1$d más sin hacer</string>
+    <string name="today_missing">sin los eventos de %1$s</string>
     <string name="today_signed_out">Entra en Boni para ver tu día</string>
     <string name="today_offline">Sin conexión</string>
     <string name="today_failed">No se ha podido actualizar</string>
@@ -102,4 +103,10 @@
     <string name="stopped_title">Boni no consigue quedarse abierto</string>
     <string name="stopped_text">Su pantalla se ha cerrado varias veces seguidas. Suele ser falta de memoria en el móvil: cierra otras aplicaciones y vuelve a abrirlo.</string>
     <string name="stopped_again">Volver a abrir</string>
+    <!-- «Oye Boni» (WakeService.kt): its notice, always there while it listens. -->
+    <string name="wake_channel">«Oye Boni»</string>
+    <string name="wake_title">Boni escucha «Oye Boni»</string>
+    <string name="wake_text">Lo que suena antes de la frase no se guarda ni se envía.</string>
+    <string name="wake_rests">Boni no escucha ahora: vuelve solo</string>
+    <string name="wake_off">Apagar</string>
 </resources>

@@ -42,24 +42,45 @@ const unset = (v: unknown) => v === undefined || v === null || v === "";
 const text = (v: unknown): string =>
   unset(v) ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
 const listed = (v: unknown) => (Array.isArray(v) ? v.join(", ") : text(v));
+/** The same things, in any order and as many times as they are said. */
+const alike = (a: readonly unknown[], b: readonly unknown[]) => {
+  const [x, y] = [new Set(a.map(text)), new Set(b.map(text))];
+  return x.size === y.size && [...x].every((v) => y.has(v));
+};
 /**
  * Whether two values are one. The server may give back what it was sent in another form (an empty value as no value, a
- * number as its text, a list as one text): that is no change from elsewhere.
+ * number as its text, a list as one text or in its own order): that is no change from elsewhere.
  */
 const same = (a: unknown, b: unknown) =>
-  text(a) === text(b) || (!(Array.isArray(a) && Array.isArray(b)) && listed(a) === listed(b));
+  text(a) === text(b) ||
+  (Array.isArray(a) && Array.isArray(b) ? alike(a, b) : listed(a) === listed(b));
 
 /** A text as the server keeps it: trimmed. */
 const kept = (v: unknown) => (typeof v === "string" ? v.trim() : v);
 /** One value taken back: the one before the step, unless it changed elsewhere after it. */
 const back = <T>(now: T, before: T, after: T): T => (same(kept(now), kept(after)) ? before : now);
 
+/**
+ * The days taken out of a series: only the step's own go back, as the events made of them go too. One taken out
+ * elsewhere since stays out (task 396).
+ */
+function daysBack(now: unknown, before: unknown, after: unknown): unknown {
+  if (same(now, after)) return before;
+  const [n, b, a] = [now, before, after].map((v) => (Array.isArray(v) ? v : []));
+  if (!n || !b || !a) return now;
+  const days = [
+    ...n.filter((d) => b.includes(d) || !a.includes(d)),
+    ...b.filter((d) => !a.includes(d) && !n.includes(d)),
+  ];
+  return alike(days, n) ? now : days.sort();
+}
+
 type Values = Record<string, unknown>;
-/** Every value of three records taken back. */
-function allBack(now: Values, before: Values, after: Values): Values {
+/** Every value of three records taken back; `daysOut`: the one with the days taken out of a series. */
+function allBack(now: Values, before: Values, after: Values, daysOut?: string): Values {
   const out: Values = {};
   for (const k of new Set([now, before, after].flatMap(Object.keys))) {
-    const v = back(now[k], before[k], after[k]);
+    const v = (k === daysOut ? daysBack : back)(now[k], before[k], after[k]);
     if (v !== undefined) out[k] = v;
   }
   return out;
@@ -88,7 +109,8 @@ function restored(now: Row, before: Row, after: Row, model: Model): Row {
   const { collectionId } = now;
   let row: Row;
   if (before.collectionId === collectionId && after.collectionId === collectionId) {
-    const values = allBack(now.values, before.values, after.values) as Row["values"];
+    const daysOut = model.viewOfCollection.get(collectionId)?.mapping.exdates;
+    const values = allBack(now.values, before.values, after.values, daysOut) as Row["values"];
     const body = back(now.body, before.body, after.body);
     row = patched(now, now, { ...now, values, body });
   } else row = acrossCalendars(now, before, after, model);
@@ -110,7 +132,7 @@ function acrossCalendars(now: Row, before: Row, after: Row, model: Model): Row {
   const mine = goes ? b : n;
   if (!n || !b || !a || !mine) return row;
   const event = {
-    ...allBack({ ...n }, { ...b }, { ...a }),
+    ...allBack({ ...n }, { ...b }, { ...a }, "exdates"),
     props: allBack(n.props, b.props, a.props),
     calendarId: mine.calendarId,
   } as unknown as CalEvent;

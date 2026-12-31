@@ -74,6 +74,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { optionName } from "../automations/lost.ts";
+import { PUBLISH_STATES } from "../automations/publishing.ts";
 import { DO } from "../automations/words.ts";
 import {
   type DataField,
@@ -112,6 +113,7 @@ import { linkedName } from "../core/recordLine.ts";
 import type { RowsLeft } from "../core/rowParts.ts";
 import { type CalcResult, calcValue, currencyIn } from "../core/tableCalc.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
+import { rowsAreFiles } from "../core/uploads.ts";
 import { fieldsInOrder } from "../core/viewColumns.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
@@ -132,6 +134,7 @@ import {
   loadTableRows,
   moveRowTo,
   nameCollection,
+  newByForm,
   newFiles,
   openFile,
   openLinked,
@@ -151,13 +154,14 @@ import {
   showMapOf,
   showOrigin,
   tableAsk,
+  takesFiles,
   toast,
   useStore,
   watchRows,
 } from "../store.ts";
 import { BoniFilterBar, useBoniFilter } from "./BoniFilterBar.tsx";
 import { useRowBeside } from "./beside.ts";
-import { RenameInput } from "./CollectionTree.tsx";
+import { insideOf, RenameInput } from "./CollectionTree.tsx";
 import { AddColumn, ColumnMenu, columnsEditable, FocusSoon } from "./ColumnMenu.tsx";
 import { useRecordChoices } from "./ControlView.tsx";
 import { bytes, whoName } from "./Dash.tsx";
@@ -170,7 +174,7 @@ import {
   type ViewsControl,
   ViewTabs,
 } from "./DatabaseHead.tsx";
-import { focusBack, gridKeys, isTyping } from "./gridKeys.ts";
+import { focusBack, gridKeys, isTyping, writing } from "./gridKeys.ts";
 import { DataDiagram, FlowMap } from "./Later.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { tellApart } from "./mentionLines.ts";
@@ -209,6 +213,7 @@ const LAYOUTS: Layouts = [
  * table has them; a collection's own page and its saved views do not.
  */
 const NO_CONTROLS: readonly ControlBlock[] = [];
+const NO_IDS: readonly string[] = [];
 const isList = (layout: DatabaseView["layout"]) => layout === "table" || layout === "list";
 export const PageControls = createContext<readonly ControlBlock[]>(NO_CONTROLS);
 
@@ -384,21 +389,30 @@ export function DatabaseBlock({
   // flow is looked at and run, never made or changed (docs/sistema.md §4.4): its rows are read only there.
   const lookOnly = flows && phoneLayout();
   const canAdd = (!type?.system || !!type.editable) && !type?.readOnly && !lookOnly;
-  const add = async (values: Record<string, DataValue> = {}) => {
+  /** Its rows are files: a new one is chosen, not written. */
+  const filed = !!type && takesFiles(type.id) && rowsAreFiles(type.titleField, all ?? []);
+  /** Whether there is a new row. */
+  const add = async (values: Record<string, DataValue> = {}): Promise<boolean> => {
     // «Nueva» of «Automatizaciones» opens the empty canvas and saves nothing: its first step makes it (AU-61).
-    if (flows) return showAutomation(null);
+    if (flows) {
+      showAutomation(null);
+      return false;
+    }
     // One at a time: a key pressed on «Nuevo» while the server answers makes no other row.
-    if (adding.current) return;
+    if (adding.current) return false;
     adding.current = true;
     // Where rows are files, a new one is a file chosen (task 213): never an empty row nobody can fill.
     try {
-      if (await newFiles(source, values)) return;
+      if (await newFiles(source, values)) return false;
       // It takes what the filter asks for (109): «estado es Bloqueada» makes a blocked one.
-      const start = type ? newRowValues(type, rules, deviceToday()) : {};
-      const row = await addRow(source, { ...start, ...values }, server ? table : undefined);
-      if (!row) return;
+      const start = { ...(type ? newRowValues(type, rules, deviceToday()) : {}), ...values };
+      // Money is noted down with its form, which asks whether it is spent or earned (D-144).
+      if (await newByForm(source, start, data?.titles)) return false;
+      const row = await addRow(source, start, server ? table : undefined);
+      if (!row) return false;
       setAdded((cur) => ({ asks, ids: [row.id, ...(cur.asks === asks ? cur.ids : [])] }));
       setFresh(row.id);
+      return true;
     } finally {
       adding.current = false;
     }
@@ -611,6 +625,10 @@ export function DatabaseBlock({
             system={view.system ?? []}
             columns={data.columns ?? {}}
             onAdd={canAdd ? () => void add() : null}
+            // Where a new row is a file chosen or an empty canvas, a key that goes on opens neither.
+            onNext={canAdd && !type.system && !filed && !type.form ? () => add() : null}
+            more={more > 0 || !!data.left}
+            made={added.asks === asks ? added.ids : NO_IDS}
             addWord={newWord}
             fresh={fresh}
             back={left.current}
@@ -1710,6 +1728,8 @@ const widthOf = (f: DataField, title: boolean) => (title ? 280 : (WIDTH_OF[f.typ
 /** A table's column: never narrower than its own name, up to what a text's is (problem 486: «En la …»). */
 const columnWidth = (f: DataField, title: boolean) =>
   Math.max(widthOf(f, title), Math.min(200, f.name.length * 8 + 8));
+/** The automations' «Estado» has room for «Con cambios» beside it (`Unpublished`), taken from «Última ejecución». */
+const FLOWS_WIDTHS: Record<string, number> = { [SYS.flows.state]: 178, [SYS.flows.last]: 156 };
 const NO_TITLES = {};
 const SEL = 36;
 const TOOLS = 44;
@@ -1756,6 +1776,9 @@ function TableView({
   system,
   columns,
   onAdd,
+  onNext,
+  more: moreRows,
+  made,
   addWord,
   fresh,
   back,
@@ -1779,6 +1802,12 @@ function TableView({
   columns: Record<string, SystemColumns>;
   /** «Nuevo» under its rows; null: nothing is added here. */
   onAdd: (() => void) | null;
+  /** A row made by Tab, from the last value of the one just written (`gridKeys`); null: Tab makes none. */
+  onNext: (() => Promise<boolean>) | null;
+  /** Rows of the view that are not here yet. */
+  more: boolean;
+  /** The rows made here just now, first in the table. */
+  made: readonly string[];
   /** The add row's word: «Nuevo», or «Nueva» in «Automatizaciones» (AU-61). */
   addWord?: string;
   /** The row just made: its title is written at once. */
@@ -1821,7 +1850,9 @@ function TableView({
   const cols: { key: string; base: number; name: string; title?: boolean }[] = [
     ...ordered.map((f) => ({
       key: f.id,
-      base: columnWidth(f, f.id === type.titleField),
+      base:
+        (type.id === SYS.flows.id && FLOWS_WIDTHS[f.id]) ||
+        columnWidth(f, f.id === type.titleField),
       name: f.name,
       title: f.id === type.titleField,
     })),
@@ -1845,6 +1876,8 @@ function TableView({
   const choosable = useMemo(() => kept.filter((r) => !stays(r)), [kept, type.id]);
   // «Automatizaciones»: a published automation's row has «Ejecutar» beside its bin (AU-97).
   const runnable = type.id === SYS.flows.id;
+  const tree = useStore((s) => (type.id === SYS.data.id ? s.tree : null));
+  const insideHere = (row: string) => tree && insideOf(t, tree, dataRowTarget(row) ?? "");
   const tools = runnable ? TOOLS + 24 : TOOLS;
   const total = (pickable ? SEL + tools : 0) + cols.reduce((n, c) => n + width(c.key, c.base), 0);
   // «Fijar» (task 76, Notion's freeze): the columns up to the pinned one stay while the rest scroll sideways.
@@ -1991,7 +2024,7 @@ function TableView({
     letGo();
     setRenaming({ id, typed });
   };
-  // Esc lets go of them (before it goes up a level, App's); Supr or Retroceso alone (no Ctrl, Alt, Meta or Shift),
+  // Esc lets go of them (before App's Esc, which leaves «Mis datos»); Supr or Retroceso alone (no Ctrl, Alt, Meta or Shift),
   // with the focus in this table, sends them to the trash: never while a cell is being written or a menu, a dialog
   // or the search is open (Esc is theirs then).
   useEffect(() => {
@@ -2256,6 +2289,7 @@ function TableView({
             ) : (
               <Cell type={type} field={f} row={r} titles={titles} decimals={decimals[f.id]} />
             )}
+            {f.id === SYS.flows.state && <Unpublished row={r} />}
           </td>
         ))}
         {mixed && (
@@ -2298,8 +2332,12 @@ function TableView({
               <button
                 type="button"
                 className="icon-btn tiny"
-                title={t("db.delete")}
-                aria-label={`${t("db.delete")}: ${name}`}
+                // Not where Tab leads from the last value: Enter there took the row away (task 384).
+                tabIndex={-1}
+                // A collection with something inside is not deleted: its bin is off and says why (D-145).
+                disabled={!!insideHere(r.id)}
+                title={insideHere(r.id) ?? t("db.delete")}
+                aria-label={`${t("db.delete")}: ${[name, insideHere(r.id)].filter(Boolean).join(" · ")}`}
                 onClick={() => remove([r.id])}
               >
                 <Trash2 size={13} strokeWidth={1.8} />
@@ -2414,7 +2452,8 @@ function TableView({
         <table
           ref={table}
           tabIndex={-1}
-          onKeyDown={(e) => gridKeys(e, rename)}
+          onKeyDown={(e) => gridKeys(e, { rename, add: onNext, more: moreRows, made })}
+          {...writing}
           data-boni-action="entities.query"
           className={`db-table fixed${some ? " has-picked" : ""}`}
           style={{ width: total }}
@@ -2552,6 +2591,7 @@ function TableView({
           row={menu.row}
           many={picked.size}
           stays={stays(menu.row)}
+          inside={insideHere(menu.row.id) || null}
           onRename={() => rename(menu.row.id)}
           onDelete={() => remove(picked.size > 1 ? [...picked] : [menu.row.id])}
           onClose={() => setMenu(null)}
@@ -2571,6 +2611,7 @@ function RowMenu({
   row,
   many = 0,
   stays,
+  inside,
   onRename,
   onDelete,
   onClose,
@@ -2581,6 +2622,8 @@ function RowMenu({
   many?: number;
   /** One of Boni's own collections, in «Mis datos»: it is not deleted. */
   stays?: boolean;
+  /** What a collection has inside, in «Mis datos»: it is not deleted until it is empty (D-145). */
+  inside?: string | null;
   onRename: () => void;
   onDelete: () => void;
   onClose: () => void;
@@ -2706,6 +2749,8 @@ function RowMenu({
               <MenuRow
                 icon={<Trash2 size={14} strokeWidth={1.8} />}
                 label={many > 1 ? t("db.deleteN", { n: many }) : t("db.delete")}
+                sub={many <= 1 && inside ? inside : undefined}
+                disabled={many <= 1 && !!inside}
                 danger
                 boniAction="entities.delete"
                 onClick={() => {
@@ -2719,6 +2764,16 @@ function RowMenu({
       }
     </PointMenu>
   );
+}
+
+/** Beside an automation's state: its draft is not the version that runs (AU-95), in the editor's word. */
+function Unpublished({ row }: { row: DataRow }) {
+  const t = useStore((s) => s.t);
+  return row.changes ? (
+    <span className="db-changes" title={t("auto.pub.changes")}>
+      {t(PUBLISH_STATES.changes)}
+    </span>
+  ) : null;
 }
 
 /**
@@ -2982,6 +3037,9 @@ const pointRow = (t: T, type: DataType, r: DataRow) => {
 /** A value drawn as a chip: its button's class and what it says. */
 type ChipLook = { className: string; label: ReactNode };
 
+/** The rows seen here with their box never touched, where a collection keeps events too: they were events (D-140). */
+const EVENTS_HERE = new Set<string>();
+
 export function Cell({
   type,
   field,
@@ -3020,6 +3078,12 @@ export function Cell({
   const t = useStore((s) => s.t);
   const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
   const value = row.values[field.id] ?? null;
+  // An event ticked by mistake and unticked is an event again, not a task to do (D-140): its box holds nothing.
+  // Known while the app is open, also once the table is left.
+  if (type.events && type.done === field.id && value !== true)
+    if (value === null) EVENTS_HERE.add(row.id);
+    else EVENTS_HERE.delete(row.id);
+  const off = type.done === field.id && EVENTS_HERE.has(row.id) ? null : false;
   const save =
     onSave ??
     ((v: DataValue, from?: DataValue) => void editCell(type.id, row.id, field.id, v, from));
@@ -3053,7 +3117,7 @@ export function Cell({
           className="db-check"
           checked={value === true}
           aria-label={field.name}
-          onChange={(e) => save(e.target.checked)}
+          onChange={(e) => save(e.target.checked || off)}
         />
       );
     case "select":
@@ -4091,7 +4155,7 @@ function BoardView({
   rows: DataRow[];
   view: DatabaseView;
   titles: Record<string, string>;
-  onAdd: (values?: Record<string, DataValue>) => Promise<void>;
+  onAdd: (values?: Record<string, DataValue>) => Promise<unknown>;
   fresh: string | null;
 }) {
   const t = useStore((s) => s.t);
@@ -4266,6 +4330,7 @@ function CardBody({
               </span>
             )}
             {!blank(row.values[f.id]) && <Cell type={type} field={f} row={row} titles={titles} />}
+            {f.id === SYS.flows.state && <Unpublished row={row} />}
           </div>
         ))}
     </>
@@ -4391,7 +4456,7 @@ function CalendarView({
   sources: { type: DataType; rows: DataRow[]; date?: string }[];
   span: "month" | "week";
   onSpan: (s: "month" | "week") => void;
-  onAdd: (values?: Record<string, DataValue>) => Promise<void>;
+  onAdd: (values?: Record<string, DataValue>) => Promise<unknown>;
 }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);

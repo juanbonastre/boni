@@ -4,26 +4,34 @@
  */
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
-/** How well a block is what was typed (less is better): its name whole, its start, a word of it, inside it, its group. */
-function rank(label: string, group: string, q: string): number {
+/**
+ * How well a block is what was typed (less is better): its name whole, its start, a word of it, inside it, its group or
+ * another word for what it is (`also`: a table is found by «colección» too, D-145).
+ */
+function rank({ label, group, also }: Searched, q: string): number {
   const l = fold(label);
   if (l === q) return 0;
   if (l.startsWith(q)) return 1;
   if (l.includes(` ${q}`)) return 2;
   if (l.includes(q)) return 3;
-  return fold(group).includes(q) ? 4 : Number.POSITIVE_INFINITY;
+  const too = also ? fold(also) : null;
+  const found = fold(group).includes(q) || (too && (too.startsWith(q) || q.startsWith(too)));
+  return found ? 4 : Number.POSITIVE_INFINITY;
+}
+
+interface Searched {
+  label: string;
+  group: string;
+  also?: string;
 }
 
 /** The items for a query, best first, each group still together; with nothing typed, all as they come. */
-export function blocksFor<I extends { label: string; group: string }>(
-  items: readonly I[],
-  query: string,
-): I[] {
+export function blocksFor<I extends Searched>(items: readonly I[], query: string): I[] {
   const q = fold(query.trim());
   if (!q) return [...items];
   const groups = new Map<string, { best: number; items: { item: I; rank: number }[] }>();
   for (const item of items) {
-    const r = rank(item.label, item.group, q);
+    const r = rank(item, q);
     if (r === Number.POSITIVE_INFINITY) continue;
     const g = groups.get(item.group) ?? { best: r, items: [] };
     g.best = Math.min(g.best, r);

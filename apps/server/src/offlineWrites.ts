@@ -26,6 +26,7 @@ import {
   type Writes,
 } from "@boni/store";
 import { textMark } from "@boni/views";
+import { changeUnseen, dropUnseen, repeatsOf } from "./calendarStore.ts";
 import { offerClashes, offerDrop } from "./clashes.ts";
 import {
   changedSince,
@@ -184,6 +185,15 @@ export function putRow(
     return textOver ? { ...row, body: store.get(id)?.entity.body ?? "" } : row;
   });
 }
+
+/**
+ * How a device ends the name of what it wrote in, or of the deletion of, the last event it knew of a series, when that
+ * was for the ones that follow too (`dropUnseen`; apps/boni-web/src/core/series.ts).
+ */
+const LAST_KNOWN = "+";
+/** Not when that one alone was changed again after: what the others were to have is not said any more. */
+const wasLastKnown = (b: OfferedWrite, f: string): boolean =>
+  !!namesOf(b, f).own?.includes(`${LAST_KNOWN}.`);
 
 const dropName = (entry: string) => `drop ${entry}`;
 /** That deletion was not done, and the Bandeja asked: sent again it is told so, and as it went first it does nothing. */
@@ -606,7 +616,14 @@ export function offerRow(
       } else giveWay.push([f, last.by]);
     }
     const roles = rolesOf(store.schema(), def.id);
-    const when = new Set(WHEN.flatMap((r) => roles[r] ?? []));
+    const { series, master, when: days } = repeatsOf(store, def.id) ?? {};
+    // How it repeats goes with its day: the rule of a series moved here says nothing of one that another moved.
+    const rules = [series?.rule, master?.rule, master?.out];
+    const when = new Set(
+      [...WHEN.map((r) => roles[r]), ...Object.values(days ?? {}), ...rules].flatMap(
+        (f) => f ?? [],
+      ),
+    );
     const [one] = his.filter((f) => when.has(f));
     if (one !== undefined)
       for (const f of Object.keys(writes))
@@ -655,8 +672,12 @@ export function offerRow(
       );
 
     if (Object.keys(writes).length) {
-      store.update(id, writes, meta(device));
+      const { entity } = store.update(id, writes, meta(device));
       own.push(store.version());
+      const all = Object.keys(writes).filter((f) => wasLastKnown(sent, from.get(f) ?? f));
+      const was = { id, type: def.id, values: e.entity.values };
+      const values = Object.fromEntries(all.map((f) => [f, entity.values[f] ?? null]));
+      if (all.length) changeUnseen(store, was, values, device, now ?? Date.now());
     }
     const entry = entryOf(b.entry);
     offerClashes(store, id, given, meta(device), now);
@@ -718,10 +739,16 @@ export function dropRow(
     const others = since.filter(
       (w) => !its(w) && !(w.kind === "create" && w.by === mine) && !deleted.includes(w),
     );
+    const { type, values } = e.entity;
+    const later = (stays: boolean) => {
+      if (name.endsWith(LAST_KNOWN)) dropUnseen(store, { id, type, values }, stays);
+    };
     if (known && !others.length) {
       putInTrash(store, id, device, name, now);
+      later(false);
       return {};
     }
+    if (!store.journal.settledWrite(askedName(name))) later(true);
     over(askedName);
     const by = others[0]?.by;
     offerDrop(

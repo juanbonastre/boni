@@ -47,7 +47,6 @@ import {
   Pencil,
   PenLine,
   Plus,
-  Trash2,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AiLevel, DataType, DataUsage, Who } from "../core/agent.ts";
@@ -80,6 +79,7 @@ import {
   toast,
   useStore,
 } from "../store.ts";
+import { DeleteCollection } from "./CollectionTree.tsx";
 import { MenuRow, MenuSep, PointMenu } from "./Popover.tsx";
 import { LEVEL_ICONS, ProtectionMenu } from "./Protection.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
@@ -696,9 +696,8 @@ function Canvas({
                         />
                       )}
                       <MenuSep />
-                      <MenuRow
-                        danger
-                        icon={<Trash2 size={14} strokeWidth={1.8} />}
+                      <DeleteCollection
+                        id={menuType.id}
                         label={t("data.delete")}
                         onClick={() => {
                           close();

@@ -16,6 +16,7 @@ import {
   reconcileRows,
   rowToEvent,
   supportsDescription,
+  supportsEvents,
   supportsTasks,
   validateModel,
 } from "./index.ts";
@@ -179,6 +180,25 @@ describe("rows of an agenda-like collection", () => {
     });
     expect([open?.isTask, open?.done]).toEqual([true, false]);
     expect([done?.isTask, done?.done]).toEqual([true, true]);
+  });
+
+  it("D-140 · where all is something to do, an empty box is an open task and nothing there is an event", () => {
+    const all = makeModel(
+      [agenda, projects],
+      [
+        {
+          ...agendaView,
+          mapping: { ...agendaView.mapping, task: { column: "completed", all: true } },
+        },
+      ],
+      { defaultTz: TZ },
+    );
+    const untouched = rowToEvent(all, classRow);
+    expect([untouched?.isTask, untouched?.done]).toEqual([true, false]);
+    // Written back it is «not done», never an event nor done.
+    expect(eventToRow(all, classRow, untouched as CalEvent).values.completed).toBe(false);
+    expect(rowToEvent(model, classRow)?.isTask).toBe(false);
+    expect([supportsEvents(all, "agenda"), supportsEvents(model, "agenda")]).toEqual([false, true]);
   });
 
   it("are all-day without a start time, honouring a multi-day end date", () => {

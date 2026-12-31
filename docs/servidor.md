@@ -77,7 +77,8 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 ## Clientes (fase 2)
 - Ajustes, Datos: con carpeta del vault (escritorio, Android) se elige "Origen: Carpeta local | Servidor"; en un navegador
   solo hay servidor; el plugin de Obsidian usa siempre su vault. Con servidor: direccion, usuario y contrasena; el
-  dispositivo guarda solo su token de sesion (nunca la contrasena), en su propio almacenamiento.
+  dispositivo guarda solo su token de sesion (nunca la contrasena), en su propio almacenamiento; en Android, cifrado con una
+  clave del telefono (D-147).
 - La app muestra la ultima copia al abrirse (IndexedDB del dispositivo) y luego la del servidor; sigue los cambios en vivo y,
   si se corta la conexion, se reconecta sola (esperando cada vez mas, hasta un minuto) y pide lo que se perdio.
 - Si la sesion se revoca (`cli.ts revoke`), la app lo dice y pide volver a iniciarla. "Cerrar sesion" deja solo la
@@ -217,7 +218,12 @@ Decidido el 2026-10-17: Funnel con protecciones, un solo vault (sin varios usuar
 - **Sesiones:** una sesion que no se usa en 90 dias deja de valer. `cli.ts revoke <usuario>` cierra todas al momento;
   con el nombre de un dispositivo detras, solo la de ese (da igual en mayusculas mientras solo uno se llame asi; un nombre
   que no es de ninguno falla y dice los que hay). Lo que ese dispositivo estuviera enviando ya no se escribe, y lo que
-  estuviera bajando se corta (tarea 328).
+  estuviera bajando se corta (tarea 328); lo que ya habia pedido no se le contesta, y un mensaje a Boni a medias se para
+  (tarea 395, D-148). El dueño lo hace sin la consola en Boni, Ajustes › Cuenta › «Dispositivos», desde
+  un dispositivo personal (tarea 383, D-137). Un móvil perdido sin conexión sigue enseñando su copia hasta que vuelve a
+  hablar con el servidor (`docs/datos.md` §11.4). Los avisos de Boni dejan de salir hacia el al momento; los de la maquina
+  (`BONI_PUSH_ALERTS`) le llegan de ntfy, con una clave que la app borra al enterarse. Si no va a volver, dos cosas mas a
+  mano: quitarlo de la tailnet y cambiar `BONI_PUSH_READ_TOKEN`.
 - **Cabeceras:** CSP estricta para la app web (solo sus scripts; no se puede incrustar en otra pagina), `nosniff`,
   `no-referrer`, HSTS. Tiempo maximo para recibir una peticion (30 s).
 - **Copias de la base de datos** (`backups.ts`): una al dia en `backups/` junto a la base de datos, coherente aunque el
@@ -803,3 +809,7 @@ Cuando falla:
   guarda como al salir de la app; lo que no se puede guardar hace esperar al reinicio.
 - **Vacío**: con las dos al día, solo sus versiones; con un servidor de antes, que no las dice, igual.
 - **Móvil**: no aplica: solo está en la app de escritorio, también con la ventana estrecha; las de Android tienen su camino.
+
+## El plan de Claude en el chat (2026-12-30, tarea 363, D-126)
+Un contenedor más, opcional, donde corre Claude Code con la sesión del dueño: `docs/suscripciones.md`, «Instalarlo». Sin él, y sin
+`BONI_SUBSCRIPTION`, nada cambia.

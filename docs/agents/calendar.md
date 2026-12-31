@@ -8,13 +8,13 @@ tests guard most of them.
 - **Rows are the truth.** The store keeps `collections`, `views` and `rows`; `data.events`, `data.calendars` and
   `data.projects` are derived (events are rows projected through each calendar's mapping, memoised per row object).
   Never write them: edit through the store actions, which turn event changes into row changes (`reconcileRows`) and
-  hand them to the `CollectionProvider`. `isTask` and `done` come from the calendar's task column (`supportsTasks`);
+  hand them to the `CollectionProvider`. `isTask` and `done` come from the calendar's task column (`supportsTasks`): a
+  box with a value is a task, and an empty one only where the server says all is something to do (`task.all`, D-140);
   «Descripción» and «Lugar» are offered only where the mapping has a place for them (`supportsDescription`,
-  `supportsLocation`), and an edit that changes
-  no row is no undo step. A step of the undo history is what an edit changed in the rows (`history.ts`), taken back on
-  the rows as they are now: what arrived from elsewhere since is never written, and a change the server refused leaves
-  no step (task 209). A toast's `undo` is such a step, and goes when the step leaves `past`. An event that a snapshot
-  takes away while its detail is open is kept in `lost`, with what its field held, until the user answers.
+  `supportsLocation`), and an edit that changes no row is no undo step. A step of the undo history is what an edit
+  changed in the rows (`history.ts`), taken back on the rows as they are now: what arrived from elsewhere since is never
+  written, and a change the server refused leaves no step (task 209). A toast's `undo` is such a step, and goes when the
+  step leaves `past`. An event that a snapshot takes away while its detail is open is kept in `lost` until he answers.
 - **Two times on a clock become an event through `timedSpan`** (`packages/calendar/src/shift.ts`), never through two
   `fromLocal`: each end alone moves out of the hour March skips, and the event would be left with no length.
   A time that October's clock says twice is the first of the two (`fromLocal`, as RFC 5545 reads it, task 245); a record
@@ -52,24 +52,24 @@ tests guard most of them.
     with hysteresis). Edits and deletions go through `editOccurrence` with a scope (`this` / `following` / `all`) via
     the store (`editEvents`, `removeEvents`, `finishDrag`), which ask the user. Never write to `data.events` with an
     occurrence id; keep occurrence objects stable (`OccurrenceCache`): segments and layouts are cached on identity.
-  - A rule kept in another zone's clock says how many days apart the two are (`Recurrence.offset`, `rule.ts`; `WKST`,
-    `X-OFFSET`, task 245). Move a rule with `moveRule`: «the second Tuesday» (`nth`) does not move all its days alike. A
-    new kind of rule goes up in `RULES_READ`, and the server guards it from older apps (`olderApps.ts`, D-107).
+  - A rule kept in another zone's clock says the days between (`Recurrence.offset`, `rule.ts`). Move one with `moveRule`:
+    `nth` does not move all its days alike. A new kind goes up in `RULES_READ` (older apps: `olderApps.ts`, D-107).
   - A series kept as one row per occurrence (`series: { id, rule }`, `series.ts`), made up to 12 months ahead
     (`makeSeries`). The server tops up open-ended ones (`extendSeries`, no gap refilled) on the days their last rows
     follow (`goesOn`); a device's change that reaches the last row it knew takes the newer ones (`dropToppedUp`, D-82).
     `editSeries`: the same scopes; «all» deletes only the rows from today on; the end deleted, it ends at the last row left.
+- **An event's own zone** (`CalEvent.zone`, D-141, `seen.ts`): `toldIn` tells it, `patchFrom` and `zoneChange` change it.
 - **Reminders** (`reminders.ts`): for all in two preferences of the account (`REMINDER_PREFS`), a calendar keeps only its own
   (the rest in `follows`, D-134), an event a text column («1h, 10m», «none»; empty = the calendar's). `upcomingAlerts`
   (core) and `noticesFor` (web, server) make the notifications; each host remembers what it showed (`reminders.cjs`, D-97).
 - **External calendars** (`src/external.ts`): read-only iCal subscriptions. The address is a secret (device storage,
   or the account's, encrypted); the last copy is in IndexedDB. They are merged into `data` (`withExternal`) but are
   never rows: `reconcileRows` never sees them (`isExternalEvent`), so nothing of them reaches a provider. With a
-  server, the server downloads them (its copy, on disk, serves for ten minutes unless asked `fresh`; D-96); the app asks fresh at
-  start, every ten minutes and when its window comes back (`needsRefresh`, task 60), and `loadExternal(id)` is
-  «Actualizar». The server logs each download (`external <id>: N KB in M ms`). They are an account's (task 209): the device
-  records whose (`ACCOUNT_SYNCED_KEY`) in the same step as it shows them, before sending anything, so a sync that
-  fails half-way still marks them; another account logging in, or a logout, takes them off (`forgetAccountExternals`).
+  server, the server downloads them (its copy, on disk, serves for ten minutes unless asked `fresh`; D-96) and logs each
+  (`external <id>: N KB in M ms`); the app asks fresh at start, every ten minutes and when its window comes back
+  (`needsRefresh`, task 60), and `loadExternal(id)` is «Actualizar». Boni opens one with `?event=<id>` (`openAsked`). They are an account's (task 209): the device records whose
+  (`ACCOUNT_SYNCED_KEY`) as it shows them, before sending anything, so a sync that fails half-way still marks them;
+  another account logging in, or a logout, takes them off (`forgetAccountExternals`).
   Each tab saves its whole settings, so a tab whose account another tab changed takes the account's part from storage
   first (`catchUpAccount`) and never writes the old one back, nor sends one account's calendars over the session of
   another (`server.key`). An account that another one replaces gets first what a sync could not send it.

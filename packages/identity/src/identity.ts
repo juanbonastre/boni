@@ -33,6 +33,10 @@ export interface Account {
 export const SCOPES = ["read", "write", "extensions:propose"] as const;
 export type Scope = (typeof SCOPES)[number];
 
+/** The app a session is of, as «Dispositivos» names it: Boni, or Boni Calendar. */
+export const APPS = ["boni", "calendar"] as const;
+export type App = (typeof APPS)[number];
+
 export interface Device {
   id: string;
   name: string;
@@ -98,6 +102,9 @@ const MIGRATIONS = [
   // them is its owner's cannot be told from here, and taking the update from him would be worse.
   `ALTER TABLE accounts ADD COLUMN keeps_server INTEGER NOT NULL DEFAULT 0;
    UPDATE accounts SET keeps_server = 1;`,
+  // Which app a session is of (task 395, D-137): each signs in by its own route. One of before says it when that
+  // app opens again (`sessionApp`), and an assistant's key is of none.
+  `ALTER TABLE sessions ADD COLUMN app TEXT;`,
   // Which collections each account shares with which other (task 385, D-139): only that it does. What they may do there
   // is in the store of who shares it, and both are needed, with the same `key`, new each time it is shared or changed:
   // so an old copy of one of the two opens nothing, nor gives back a column or a level that was taken away.
@@ -245,11 +252,6 @@ export function sharesOf(db: SystemDb, account: number): SharedWith[] {
     .all(account, account)
     .map((r) => ({ ...(r as unknown as SharedWith) }));
 }
-/** Another one when what is shared with an account changed; null with nothing shared. It costs one look at the index. */
-export function sharedMark(db: SystemDb, account: number): string | null {
-  const keys = sharesOf(db, account).flatMap((s) => (s.account === account ? s.key : []));
-  return keys.length ? keys.sort().join(" ") : null;
-}
 export function addShare(
   db: SystemDb,
   owner: number,
@@ -378,7 +380,7 @@ export function login(
   name: string,
   password: string,
   deviceName: string,
-  opts: { kind?: DeviceKind; listener: Listener },
+  opts: { kind?: DeviceKind; listener: Listener; app?: App },
 ): { token: string; account: Account; device: Device } | null {
   const a = accountTyped(db, name);
   const ok = verifyPassword(password, a?.pass ?? DUMMY);
@@ -394,8 +396,8 @@ export function login(
   );
   const token = randomBytes(32).toString("base64url");
   db.prepare(
-    "INSERT INTO sessions (token_hash, account_id, device_id, listener, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)",
-  ).run(tokenHash(token), a.id, device.id, opts.listener, now, now);
+    "INSERT INTO sessions (token_hash, account_id, device_id, listener, created, last_seen, app) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(tokenHash(token), a.id, device.id, opts.listener, now, now, opts.app ?? null);
   return { token, account: { id: a.id, name: a.name, vault: a.vault }, device };
 }
 
@@ -515,6 +517,18 @@ export function assistantSession(db: SystemDb, token: string): boolean {
   return Number(r.changes) > 0;
 }
 
+/**
+ * The app of a session from before its app was kept, told by what it asks as it opens, which only that app does. Said once:
+ * what it signed in as stands.
+ */
+export function sessionApp(db: SystemDb, token: string, app: App): void {
+  const known = db.prepare("SELECT app FROM sessions WHERE token_hash = ?").get(tokenHash(token));
+  if (known?.app) return;
+  db.prepare(
+    "UPDATE sessions SET app = ? WHERE token_hash = ? AND app IS NULL AND scope IS NULL",
+  ).run(app, tokenHash(token));
+}
+
 export function logout(db: SystemDb, token: string): void {
   db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash(token));
 }
@@ -600,6 +614,76 @@ export function devicesOf(db: SystemDb, name: string): (Device & { sessions: num
     lastSeen: d.last_seen,
     sessions: d.sessions,
   }));
+}
+
+/** A way into the account that is open now, as its owner sees it in «Dispositivos» (D-137). */
+export interface SignedIn {
+  id: string;
+  name: string;
+  lastSeen: number;
+  sessions: number;
+  /** The very session that asks: it leaves by signing out, never from the list. */
+  here: boolean;
+  /** An assistant's key is among them (one with a scope): closed, it needs a new one, not the password. */
+  assistant: boolean;
+  /** The apps its sessions are of, in the order of `APPS`; none said by one of before that has not come back yet. */
+  apps: App[];
+}
+
+/**
+ * The account's devices with a session that still opens it, the one that asks first and then the last used. Others with
+ * the name of the one that asks (every browser signs in as the same) are an entry of their own: they are not this one.
+ */
+export function signedInDevices(
+  db: SystemDb,
+  accountId: number,
+  token: string,
+  now = Date.now(),
+): SignedIn[] {
+  const rows = db
+    .prepare(
+      `SELECT d.id, d.name, s.token_hash = ? AS here, count(*) AS sessions, max(s.last_seen) AS last_seen,
+         max(s.scope IS NOT NULL) AS assistant, group_concat(DISTINCT s.app) AS apps
+       FROM sessions s JOIN devices d ON d.id = s.device_id
+       WHERE s.account_id = ? AND s.last_seen >= ?
+       GROUP BY d.id, here ORDER BY here DESC, last_seen DESC, d.name`,
+    )
+    .all(tokenHash(token), accountId, now - SESSION_IDLE_MS) as {
+    id: string;
+    name: string;
+    here: number;
+    sessions: number;
+    last_seen: number;
+    assistant: number;
+    apps: string | null;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    lastSeen: r.last_seen,
+    sessions: r.sessions,
+    here: !!r.here,
+    assistant: !!r.assistant,
+    apps: APPS.filter((a) => r.apps?.split(",").includes(a)),
+  }));
+}
+
+/**
+ * Ends the sessions of one of the account's devices, all but the one that asks: how many, or null when the account has no
+ * such device, one of somebody else's included. Closed already is 0, not an error: it is what was wanted.
+ */
+export function closeDevice(
+  db: SystemDb,
+  accountId: number,
+  deviceId: string,
+  token: string,
+): number | null {
+  if (!db.prepare("SELECT 1 FROM devices WHERE id = ? AND account_id = ?").get(deviceId, accountId))
+    return null;
+  const r = db
+    .prepare("DELETE FROM sessions WHERE device_id = ? AND account_id = ? AND token_hash <> ?")
+    .run(deviceId, accountId, tokenHash(token));
+  return Number(r.changes);
 }
 
 /**

@@ -293,6 +293,34 @@ describe("«Actividad»", () => {
     expect(own.count(SYS.activity.id)).toBe(own.rows(SYS.activity.id).length);
     store.close();
   });
+
+  it("«Lecturas de las IAs» has what an assistant or Boni read, and nothing of what a person did (task 392)", () => {
+    const store = library();
+    const id = book(store, "Uno", { actor: "user" });
+    const type = "t_libro";
+    for (const by of ["user:portatil", "user:portatil", "model:reader", "mcp:Asistente"])
+      store.audit.record({
+        at: AT,
+        by,
+        tool: "file.get",
+        decision: "allow",
+        seen: [
+          { entity: id, type, version: 1, fields: ["f_titulo"], shapes: [], body: null, files: [] },
+        ],
+      });
+    const read = ownOf(store)
+      .rows(SYS.activity.id)
+      .filter((r) => r.values[SYS.activity.what] === SYS.activity.read)
+      .map((r) => [r.values.f_titulo, r.values.f_filas, r.values[SYS.activity.readByAi]])
+      .sort();
+    expect(read.map(([, n, ai]) => [n, ai])).toEqual([
+      [1, 1],
+      [1, 1],
+      [2, undefined],
+    ]);
+    expect(read.at(-1)?.[0]).toBe("Tú · portatil · leyó Libros");
+    store.close();
+  });
 });
 
 describe("«Actividad» of the automations (task 312)", () => {

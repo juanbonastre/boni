@@ -43,7 +43,8 @@ export interface MoneySource {
   madeOf?(): { version: number; reads: string[] };
 }
 
-const MOVEMENTS = "t_movimiento";
+/** The collection the money's form writes in (the money's code still names it: the transition, AGENTS.md). */
+export const MOVEMENTS = "t_movimiento";
 const DEBTS = "t_deuda";
 /** What the money itself keeps of a movement by name: the form has its own control for each, or none on purpose. */
 const OWN_LINKS = new Set(

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { seed } from "../apps/server/src/seed.test-util.ts";
+import { parseMessage } from "../packages/mail/src/mime.ts";
 import {
   ask,
   head,
@@ -21,7 +22,7 @@ import { type Server, startServer } from "./server.ts";
 /**
  * F16's criterion of done in the real desktop app over the real server (docs/automatizaciones.md §8): the mail
  * automation opens in the canvas with its pieces and reads mail as before, a page's chat answers through its
- * automation, and nothing says «Formato anterior».
+ * automation, and nothing says «Formato anterior». And a mail is answered from its own window, up to his drafts (D-146).
  *
  * The mail is invented and comes from a mailbox on this machine (mailbox.ts); the model is a script behind the
  * provider's own address (`ANTHROPIC_BASE_URL`): what a real one reads is evaluated by hand, never here.
@@ -38,8 +39,11 @@ const sent: string[] = [];
 
 /** What the chat's «Agente» answers, read letter by letter; a figure is never the model's (D-62), nor HTML let in. */
 const CHAT_SAYS = "Te quedan **tareas** pendientes";
+/** What it writes as the answer to a mail (D-146). */
+const ANSWER = "Hola, Lucía: te lo envío el jueves. Un saludo.";
 /** The script: one task in the mail that asks for something, and the chat's answer. */
 function modelSays(request: string): unknown {
+  if (/write the user's answer to one e-mail/.test(request)) return { text: ANSWER };
   if (/find what it asks of the user/.test(request))
     return {
       items: /informe/.test(request)
@@ -181,6 +185,45 @@ test("AU-127 AU-150 · the mail automation opens in the new canvas with its piec
   for (const subject of ["Entrega del informe", "Novedades de octubre"])
     expect(sent.filter((x) => x.includes(subject))).toHaveLength(1);
   await expect(w.locator("body")).not.toContainText("Formato anterior");
+});
+
+test("D-146 · a mail seen in its window: its answer is prepared from what he says, corrected there and left in his drafts, in the conversation; nothing else goes to the mailbox", async () => {
+  test.setTimeout(180_000);
+  const w = await window();
+  box?.arrive("Informe de noviembre", "Hola. Envíame el informe de noviembre, por favor.");
+  await ask(w, "POST", "api/mail/check");
+  await w.reload();
+  const bandeja = w.locator(".topbar").getByRole("button", { name: /^Bandeja/ });
+  await bandeja.click();
+  const asks = w.locator(".inbox-panel .inbox-card", { hasText: "Informe de noviembre" });
+  await expect(asks).toHaveCount(1, { timeout: 30_000 });
+  const waiting = await w.locator(".inbox-panel .inbox-card").count();
+  const opened = (app as ElectronApplication).waitForEvent("window");
+  await asks.getByRole("button", { name: "Ver correo" }).click();
+  const mail = await opened;
+  await expect(mail.locator(".mail-subject")).toHaveText("Informe de noviembre");
+  await mail.getByRole("button", { name: "Preparar respuesta" }).click();
+  await mail.getByRole("textbox", { name: "¿Qué quieres decirle?" }).fill("te lo envío el jueves");
+  await mail.getByRole("button", { name: "Preparar", exact: true }).click();
+  const card = mail.locator(".reply-card");
+  await expect(card).toContainText("lucia.ejemplo@example.com", { timeout: 30_000 });
+  const words = mail.getByRole("textbox", { name: "Texto de la respuesta" });
+  await expect(words).toHaveValue(ANSWER);
+  await words.fill(`${ANSWER}\n\nElena`);
+  expect(box?.drafts).toEqual([]);
+  await card.getByRole("button", { name: "Dejar en Borradores" }).click();
+  await expect(card).toHaveCount(0);
+  expect(box?.drafts).toHaveLength(1);
+  expect(parseMessage(Buffer.from(box?.drafts[0] ?? ""))).toMatchObject({
+    to: [{ name: "Lucía Ejemplo", address: "lucia.ejemplo@example.com" }],
+    subject: "Re: Informe de noviembre",
+    inReplyTo: "m3@example.com",
+    text: `${ANSWER}\n\nElena`,
+  });
+  // Decided there, it is not left in the Bandeja of the main window.
+  await expect(w.locator(".inbox-panel .reply-card")).toHaveCount(0);
+  await expect(w.locator(".inbox-panel .inbox-card")).toHaveCount(waiting);
+  await mail.close();
 });
 
 test("AU-137 · over the real server, a message in a page's chat starts its automation: the answer is read as plain text in the conversation, and its run is in «Ejecuciones» of the automation the block opens", async () => {

@@ -25,7 +25,14 @@ const path = require("node:path");
 const { allowedPath, timeoutFor } = require("./paths.cjs");
 const F = require("./files.cjs");
 const U = require("./uploads.cjs");
-const { linkIn, outsideLink, peekScreen, screenOfUrl, windowScreen } = require("./links.cjs");
+const {
+  calendarEvent,
+  linkIn,
+  outsideLink,
+  peekScreen,
+  screenOfUrl,
+  windowScreen,
+} = require("./links.cjs");
 const { createLive } = require("./live.cjs");
 const { createNotices, noticeBody } = require("./notices.cjs");
 const S = require("./settings.cjs");
@@ -39,7 +46,7 @@ const { createCopying } = require("./copying.cjs");
 const { changeMade, dropSent, madeWaiting, noteSent } = require("./made.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates } = require("./update.cjs");
-const { createVoice } = require("./voice.cjs");
+const { createVoice, MODEL, SPEECH } = require("./voice.cjs");
 
 const PACKAGED_UI = path.join(__dirname, "web", "index.html");
 const DEV_UI = path.join(__dirname, "..", "boni-web", "dist", "index.html");
@@ -1246,6 +1253,25 @@ ipcMain.handle("url:open", async (_e, url) => {
   return "opened";
 });
 
+// An event of an external calendar, which opens in Boni Calendar's app (task 386): the one running is told, or it starts.
+// Its id goes as one argument, never through a shell. "none": that app is not on this computer.
+/** Where its .deb puts it. */
+const CALENDAR_APP = "/usr/bin/boni-calendar";
+ipcMain.handle("calendar:open", (_e, event) => {
+  if (!calendarEvent(event)) return "error";
+  return new Promise((done) => {
+    const child = spawn(CALENDAR_APP, [`--event=${event}`], { detached: true, stdio: "ignore" });
+    child.once("spawn", () => {
+      child.unref();
+      done("opened");
+    });
+    child.once("error", (e) => {
+      log(`calendar: ${e.message}`);
+      done(e.code === "ENOENT" ? "none" : "error");
+    });
+  });
+});
+
 // ---------- small files of the page (queue, last chart answers, widget list) ----------
 const STORE_NAME = /^[A-Za-z0-9._-]+\.json$/;
 const storeFile = (name) => {
@@ -1343,7 +1369,7 @@ ipcMain.handle("apps:update", async (_e, wanted) => {
   // Boni Calendar's new program tells the one running to start again. Boni's window says when Boni does: it alone knows
   // whether something typed there would be lost. With no window there is nothing to lose.
   if (r.updated.includes("calendar") && calendarRuns())
-    spawn("/usr/bin/boni-calendar", ["--updated"], { detached: true, stdio: "ignore" })
+    spawn(CALENDAR_APP, ["--updated"], { detached: true, stdio: "ignore" })
       .on("error", (e) => log(`calendar: ${e.message}`))
       .unref();
   if (!windowsOpen()) startUpdated();
@@ -1370,29 +1396,36 @@ function calendarRuns() {
   }
 }
 
-// ---------- dictation (docs/conversacion.md §3.7, D-124): the sound stays in this computer ----------
-const voice = createVoice({
-  dir: path.join(app.getPath("userData"), "voice"),
-  fetch: (url, init) => net.fetch(url, init),
-  start: (files) =>
-    utilityProcess.fork(path.join(__dirname, "voice-worker.cjs"), [files], {
-      serviceName: "Boni voice",
-    }),
-  log,
-});
-ipcMain.handle("voice:state", () => voice.state());
-ipcMain.handle("voice:get", (e) => {
-  let told = -1;
-  return voice.get((have, bytes) => {
-    const percent = Math.floor((have / bytes) * 100);
-    if (percent === told || e.sender.isDestroyed()) return;
-    told = percent;
-    e.sender.send("boni:event", { type: "voice", have, bytes });
+// ---------- hearing and speaking (docs/conversacion.md §3.7, D-124): the sound stays in this computer ----------
+const local = (dir, model, worker) =>
+  createVoice({
+    dir: path.join(app.getPath("userData"), dir),
+    model,
+    fetch: (url, init) => net.fetch(url, init),
+    start: (files) =>
+      utilityProcess.fork(path.join(__dirname, worker), [files], { serviceName: `Boni ${dir}` }),
+    log,
   });
-});
-ipcMain.on("voice:cancel", () => voice.cancel());
-ipcMain.on("voice:warm", () => voice.warm());
-ipcMain.handle("voice:recognise", (_e, pcm) => voice.recognise(pcm));
+const voice = local("voice", MODEL, "voice-worker.cjs");
+const speech = local("speech", SPEECH, "speech-worker.cjs");
+for (const [name, its] of Object.entries({ voice, speech })) {
+  ipcMain.handle(`${name}:state`, () => its.state());
+  ipcMain.handle(`${name}:get`, (e) => {
+    let told = -1;
+    return its.get((have, bytes) => {
+      const percent = Math.floor((have / bytes) * 100);
+      if (percent === told || e.sender.isDestroyed()) return;
+      told = percent;
+      e.sender.send("boni:event", { type: name, have, bytes });
+    });
+  });
+  ipcMain.on(`${name}:cancel`, () => its.cancel());
+  ipcMain.on(`${name}:warm`, () => its.warm());
+}
+ipcMain.handle("voice:recognise", (_e, pcm) => voice.ask({ pcm }));
+ipcMain.handle("speech:speak", (_e, text, lang) =>
+  speech.ask({ text: String(text).slice(0, 1000), lang: lang === "en" ? "en" : "es" }),
+);
 /** Of the microphone and the camera, only the first, and only for Boni's own page; the rest, as Electron has it. */
 function allowMicrophone() {
   session.defaultSession.setPermissionRequestHandler((web, permission, answer, details) => {
@@ -1602,8 +1635,10 @@ if (!process.env.BONI_SCREENSHOT && !app.requestSingleInstanceLock()) {
     if (settled) return;
     settled = true;
     e.preventDefault();
-    voice.cancel();
-    voice.close();
+    for (const its of [voice, speech]) {
+      its.cancel();
+      its.close();
+    }
     void unsent.settle().then(() => {
       dropFiles();
       app.exit(0);

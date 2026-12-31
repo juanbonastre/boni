@@ -124,6 +124,7 @@ function all(s: UserStore): unknown {
       .changes({ after: 0, limit: 1000 })
       .changes.map(({ seq: _, ...c }) => ({ ...c, fields: [...c.fields].sort() })),
     page: s.logPage(0, 1000).map(({ seq: _, ...r }) => r),
+    recent: s.recentOps(1000).map(({ seq: _, ...r }) => r),
   };
 }
 
@@ -171,6 +172,27 @@ describe("a field of a collection", () => {
     expect(code(() => s.create("t_nota", w({ f_titulo: "a", f_clave: "x" }), bot))).toBe(
       "forbidden",
     );
+  });
+
+  it("D-100: of the last changes, one of hidden fields alone is not among them, and the others are", () => {
+    const s = seeded();
+    s.create("t_nota", w({ f_titulo: "uno" }), hand, "n1");
+    hideField(s, "f_clave");
+    const from = s.version();
+    for (const o of [{ f_clave: "a" }, { f_resumen: "b" }, { f_estado: "o1" }, { f_clave: "c" }])
+      s.update("n1", w(o), hand);
+    const seqs = (x: UserStore) => x.recentOps(10, from).map((op) => op.seq - from);
+    expect(seqs(s).sort()).toEqual([1, 2, 3, 4]);
+    expect(seqs(s.access.as([BOT])).sort()).toEqual([2, 3]);
+  });
+
+  it("D-100: a write is not told that a hidden field changed since it read the record", () => {
+    const s = seeded();
+    const { version } = s.create("t_nota", w({ f_titulo: "uno" }), hand, "n1").entity;
+    hideField(s, "f_clave");
+    s.update("n1", w({ f_clave: "secreto", f_estado: "o1" }), hand);
+    const done = s.access.as([BOT]).merge("n1", w({ f_resumen: "sí" }), bot, { version });
+    expect(done.unseen).toEqual(["f_estado"]);
   });
 
   it("D-100: a field only read, or changed by asking, is not written; accepted by the owner, it is", () => {
@@ -266,6 +288,8 @@ describe("the records a filter matches", () => {
     expect(String(naming("p2")).replace("p2", "nadie")).toBe(naming("nadie"));
     expect(code(() => mine.update("n1", w({ f_resumen: "privado" }), bot))).toBe("forbidden");
     expect(code(() => mine.create("t_nota", w({ f_resumen: "privado" }), bot))).toBe("forbidden");
+    // One it does see is named as anybody would.
+    expect(mine.update("n1", w({ f_jefe: "p1" }), bot).entity.values.f_jefe).toBe("p1");
     // What it does not see of a list stays in it.
     mine.update("n1", w({ f_gente: [] }), bot);
     expect(s.get("n1")?.entity.values.f_gente).toEqual(["p2"]);

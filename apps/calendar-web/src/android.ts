@@ -1,17 +1,65 @@
-import type { Host } from "./host.ts";
+import { type Host, type HostStorage, SERVER_TOKEN_KEY } from "./host.ts";
 import type { NotesBridge, NotesResult } from "./notesBridge.ts";
 
 /**
  * The Android app's side of the page (`window.boniAndroid`, apps/calendar-android/AndroidBridge.kt). A call
  * starts work on the phone and returns at once; when the answer is ready the app calls
- * `window.__boniReply(id)` and the page fetches it with `take(id)` (a JSON text).
+ * `window.__boniReply(id)` and the page fetches it with `take(id)` (a JSON text). The session is answered at once.
  */
 export interface AndroidNative {
   call(id: string, method: string, args: string): void;
   take(id: string): string;
+  /** The text of the session that the phone keeps sealed, or none. */
+  session(): string | null | undefined;
+  /** Another session, or "" for none. */
+  keepSession(text: string): void;
+  /** One the page kept in its own storage. False: the phone could not seal it. */
+  moveSession(text: string): boolean;
 }
 
 type Answer = NotesResult<unknown>;
+
+/** In the page's storage, instead of the token: which of the phone's sealed sessions is this page's. */
+const SEALED = "sealed:";
+
+/**
+ * The page's storage on the phone: `local`, but for the session's token, which the app keeps sealed with a key of the
+ * phone (D-147). `local` keeps only a mark in its place, sealed with the token too: `local` reaches the disk some seconds
+ * later, all at once, and an app that ends before would find the token of one account beside the name of another. A token
+ * that a version from before left in `local` is sealed the first time it is asked for, and stays as it was when the
+ * phone cannot seal it: an update signs nobody out.
+ */
+export function androidStorage(native: AndroidNative, local: HostStorage): HostStorage {
+  let tried = false;
+  const marked = (token: string) => {
+    // Not `randomUUID`: a phone's old WebView has none.
+    const mark = SEALED + crypto.getRandomValues(new Uint32Array(4)).join("-");
+    return { mark, text: `${mark} ${token}` };
+  };
+  return {
+    get(key) {
+      const has = local.get(key);
+      if (key !== SERVER_TOKEN_KEY || !has) return has;
+      if (has.startsWith(SEALED)) {
+        const text = native.session();
+        return text?.startsWith(`${has} `) ? text.slice(has.length + 1) : "";
+      }
+      // Once each time the app opens: this is asked before every request.
+      if (!tried) {
+        tried = true;
+        const { mark, text } = marked(has);
+        if (native.moveSession(text)) local.set(key, mark);
+      }
+      return has;
+    },
+    set(key, value) {
+      if (key !== SERVER_TOKEN_KEY) return local.set(key, value);
+      const { mark, text } = marked(value);
+      native.keepSession(value ? text : "");
+      local.set(key, value ? mark : "");
+    },
+  };
+}
 
 /**
  * The downloader, the network, the reminders and «Abrir en Boni» over the Android app: a record opens in Boni's own

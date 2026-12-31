@@ -2005,6 +2005,15 @@ button.refused {
 .access[data-collection] .setting-control > .input {
   max-width: 190px;
 }
+/* «IA», beside «Lo que Boni recoge solo»: as strong as each other. */
+.access-title {
+  margin: 18px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+h3 + .access-title {
+  margin-top: 8px; /* where any tab starts (problem 469) */
+}
 .access-apart {
   margin: 14px 0 2px;
   font-size: 12px;
@@ -2133,6 +2142,34 @@ button.refused {
 }
 .setting-note {
   margin: 0 0 8px;
+}
+/* «Dispositivos» (D-137): who has a session on the account; a name may be as long as whoever wrote it wanted. */
+.devices {
+  margin-top: 20px;
+}
+.devices h4 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  outline: none; /* only where the focus goes when the row that had it is gone */
+}
+.devices ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.devices .setting-label {
+  overflow-wrap: anywhere;
+}
+.devices .setting-control {
+  display: grid;
+  justify-items: end;
+}
+.devices .setting-control > .btn.room {
+  visibility: hidden;
+  height: 0;
+  min-height: 0;
+  border-block: 0;
 }
 /* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
 .bank-steps {
@@ -2498,6 +2535,22 @@ html.widget-page body {
 .day-line.done .day-title {
   color: var(--muted);
   text-decoration: line-through;
+}
+/* Whose an event of an external calendar is; its name first, when both do not fit. */
+.day-of-calendar {
+  flex: 0 1 auto;
+  max-width: 40%;
+  margin-left: 10px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* It opens in another app. */
+.outside-mark {
+  margin-left: 5px;
+  vertical-align: -1px;
 }
 .day-when {
   flex: none;
@@ -3765,6 +3818,9 @@ html.widget-page body {
   z-index: 30;
   display: flex;
   flex-direction: column;
+  /* As wide as its longest name with what is said beside it, never past the phone. */
+  width: max-content;
+  max-width: min(320px, calc(100vw - 100px));
   min-width: 240px;
   padding: 4px;
   background: var(--surface);
@@ -5238,6 +5294,10 @@ th.row-tools .add-col:hover {
   border: 1px dashed var(--bad);
   border-radius: 10px;
   color: var(--text);
+}
+/* Nothing is wrong with it: it waits for its data. */
+.data-blk-bad.unset {
+  border-color: var(--line-strong);
 }
 .data-blk-name {
   font-weight: 600;
@@ -7230,6 +7290,21 @@ textarea.db-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* «Con cambios», beside an automation's state (AU-95): under it where the column is narrow. */
+.db-changes {
+  display: inline-block;
+  padding-left: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+:is(td, .db-card-prop):has(> .db-changes) > :is(.db-cell, .db-ro) {
+  display: inline-flex;
+  width: auto;
+  max-width: 100%;
+  padding-right: 0;
+  vertical-align: middle;
+}
 .db-check {
   margin: 9px 8px;
   width: 16px;
@@ -7248,7 +7323,69 @@ textarea.db-input {
   overflow-wrap: anywhere;
 }
 .mail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0 0 12px;
+}
+.mail-answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Answering a mail (ReplyCard.tsx): what he wants to say, and its card with whom it goes to and the text to correct. */
+.reply-ask,
+.mail-view .reply-card {
+  margin: 0 0 16px;
+  padding: 12px;
+}
+.reply-ask label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.input.area.reply-say,
+.input.area.reply-words {
+  width: 100%;
+  height: auto;
+  min-height: 64px;
+  max-height: 50vh;
+  line-height: 1.5;
+  field-sizing: content;
+}
+.input.area.reply-words {
+  min-height: 120px;
+}
+.reply-card .reply-head {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.reply-head .mail-line dt {
+  flex-basis: 4rem;
+}
+.reply-name {
+  margin-right: 6px;
+  font-weight: 600;
+}
+/* Whole on its own line where it fits: it is what he says yes to. */
+.reply-address {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--muted);
+}
+.reply-warnings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.reply-warnings:empty {
+  display: none;
 }
 .mail-webmail {
   display: inline-flex;
@@ -8856,6 +8993,19 @@ textarea.db-input {
   flex: 1;
   min-width: 0;
 }
+/* The website of his a mail's card opens (D-142): one line, a long name cut at its end and whole in its title. */
+.btn.inbox-site {
+  align-self: flex-start;
+}
+.inbox-site > svg {
+  flex: none;
+}
+.inbox-site > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .inbox-why {
   margin: 0 0 4px;
   font-size: 12px;
@@ -9813,6 +9963,41 @@ button.barlist-row:hover .barlist-label {
 .m-app .audit-undo-by {
   min-height: 48px;
   margin-inline-start: 0;
+}
+/* One day of a repeated event: which ones it is for, as Boni Calendar asks it (`.scope` there). */
+.modal.scope {
+  width: min(440px, 92vw);
+}
+.modal.scope .modal-body {
+  padding-top: 14px;
+}
+.modal.scope .modal-body p {
+  margin: 0 0 8px;
+}
+.scope-which {
+  overflow-wrap: anywhere;
+}
+.scope-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+}
+.scope-options .btn {
+  justify-content: center;
+  height: 36px;
+}
+/* On the phone it comes from the bottom, as its menus do. */
+.m-app .modal.scope {
+  align-self: end;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  padding-top: 0;
+  border-radius: 16px 16px 0 0;
+}
+.m-app .scope-options .btn {
+  height: 48px;
 }
 .modal.undo-by .modal-body,
 .modal.undo-by .modal-body [role="status"] {
@@ -15912,6 +16097,9 @@ button.auto-log-line {
   font-size: 12px;
   color: var(--muted);
 }
+.auto-example-day {
+  align-self: flex-start;
+}
 /* A mail's words keep their mark (AU-255): the pill of «de fuera» of the Bandeja. */
 .auto-outside {
   padding: 0 6px;
@@ -16048,6 +16236,11 @@ button.auto-log-line {
 .auto-publish {
   white-space: nowrap;
 }
+/* Nothing to publish: at rest, with the focus that comes back to it on publishing (AU-95). */
+.auto-publish[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
 /* At 900 px «Publicar» was cut to «Publica»: what follows the name keeps its width and only the name gives way. */
 .auto-head > .auto-saved,
 .auto-head > .auto-published,
@@ -16101,6 +16294,19 @@ button.auto-log-line {
 }
 .instructions-text .run-asked-outside {
   margin-right: 6px;
+}
+/* An «Agente»'s examples (D-118): what came in and what to save of it, as they go in its panel. */
+.instructions-case dl {
+  margin: 0;
+}
+.instructions-case dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.instructions-case dd {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .instructions-new {
   margin-right: 6px;

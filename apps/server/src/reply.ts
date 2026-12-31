@@ -49,6 +49,13 @@ export function sendWritten(
   json: Uint8Array,
   kept: Record<string, string> = { "cache-control": "no-store" },
 ): void {
+  if (endedMeanwhile(res.req)) {
+    // A change that may be made is not answered at all, as when the network fails: «not signed in» would say it is not.
+    if ((status < 400 || status >= 500) && res.req.method !== "GET") return void res.destroy();
+    status = 401;
+    json = ENDED(res.req);
+    kept = { "cache-control": "no-store" };
+  }
   res.writeHead(status, {
     ...CORS,
     ...SAFE,
@@ -122,8 +129,11 @@ export class SessionEnded extends Error {
 
 /** Whether each request's session still stands; one with no session asks nothing. */
 const sessions = new WeakMap<IncomingMessage, () => boolean>();
+/** The requests whose session was open as they started. */
+const cameIn = new WeakSet<IncomingMessage>();
 export const watchSession = (req: IncomingMessage, stands: () => boolean): void => {
   sessions.set(req, stands);
+  if (stands()) cameIn.add(req);
 };
 /**
  * Whether the session a request came with is still open: it is checked as the request starts, and what takes long to
@@ -131,6 +141,32 @@ export const watchSession = (req: IncomingMessage, stands: () => boolean): void 
  * (A-61).
  */
 export const stillStands = (req: IncomingMessage): boolean => sessions.get(req)?.() ?? true;
+
+/**
+ * Whether the session a request came with was closed since it started, and so nothing of the account is answered to it
+ * (D-148). Not known (the server is closing, its database first) is no: a 401 makes a device delete its copy.
+ */
+export const endedMeanwhile = (req: IncomingMessage): boolean => {
+  if (!cameIn.has(req)) return false;
+  try {
+    return !stillStands(req);
+  } catch {
+    return false;
+  }
+};
+/** Stops a change that waited for something long, before it is made, if its session was closed meanwhile (D-148). */
+export const stillIn = (req: IncomingMessage): void => {
+  if (endedMeanwhile(req)) throw new SessionEnded();
+};
+/** What a request of a closed session is answered, in the words of each API (v1/http.ts has its own). */
+const ENDED = (req: IncomingMessage): Uint8Array =>
+  Buffer.from(
+    JSON.stringify({
+      error: req.url?.startsWith("/api/v1/")
+        ? { code: "unauthorized", message: "La sesión ha terminado: vuelve a entrar" }
+        : "unauthorized",
+    }),
+  );
 
 /** A request's body as JSON, whatever it is; nothing sent is an empty object. */
 export async function jsonOf(req: IncomingMessage): Promise<unknown> {

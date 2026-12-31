@@ -1,14 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { isDeepStrictEqual } from "node:util";
-import {
-  ancestors,
-  type FieldDef,
-  type Schema,
-  type SchemaOp,
-  type TypeId,
-  type Value,
-} from "@boni/entities";
+import { ancestors, type FieldDef, type Schema, type TypeId, type Value } from "@boni/entities";
 import { StoreError } from "./errors.ts";
 import { LEVELS, type Level, least, type PartLevel, reaches } from "./levels.ts";
 import { type ObservationStore, seriesOf } from "./observations.ts";
@@ -636,30 +628,29 @@ export function openAccess(
     /**
      * After a change of the collections (`prev`: as they were): what a guest was shown is these columns and this
      * collection, not whatever is called the same later, for both ids come from names. One gone takes its share with
-     * it. A column that changed its id is followed; one that went, that is defined in another collection now, or that is
-     * of a kind that cannot be shown is no longer among them, though it is of another again: its values are others (a
-     * link made text says another record's title). The title stays wherever it is defined: it is the record's name.
+     * it, and so does one in the trash: back from it, perhaps months later, it is shared again only if he says so. A
+     * column that went, that is defined in another collection now, or that is of a kind that cannot be shown is no
+     * longer among them, though it is of another again: its values are others (a link made text says another record's
+     * title). The title stays wherever it is defined: it is the record's name.
      */
-    reshaped(prev: Schema, op: SchemaOp): void {
+    reshaped(prev: Schema): void {
       if (some.get() === undefined) return;
       const { types } = o.schema();
       for (const x of api.shares()) {
         const [had, def] = [prev.types[x.type], types[x.type]];
-        if (!def) {
+        if (!def || def.archived) {
           db.prepare("DELETE FROM grants WHERE actor = ? AND type = ?").run(x.actor, x.type);
           continue;
         }
-        const fields = x.fields.flatMap((id) => {
-          if (id === TEXT) return id;
+        const fields = x.fields.filter((id) => {
+          if (id === TEXT) return true;
           const was = had?.fields.find((f) => f.id === id);
-          const at = was?.from ?? x.type;
-          const now = op.op === "set_field_id" && op.field === id && op.type === at ? op.to : id;
-          const is = def.fields.find((f) => f.id === now);
-          if (!was || !is || STAYS.has(is.type)) return [];
-          const title = was.id === had?.titleField && now === def.titleField;
-          return title || (is.from ?? x.type) === at ? now : [];
+          const is = def.fields.find((f) => f.id === id);
+          if (!was || !is || !canShow(is)) return false;
+          const title = id === had?.titleField && id === def.titleField;
+          return title || (is.from ?? x.type) === (was.from ?? x.type);
         });
-        if (isDeepStrictEqual(fields, x.fields)) continue;
+        if (fields.length === x.fields.length) continue;
         db.prepare("UPDATE grants SET shown = ? WHERE actor = ? AND type = ?").run(
           JSON.stringify(fields),
           x.actor,

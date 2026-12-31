@@ -21,6 +21,7 @@ import { callersOf } from "./automations/calls.ts";
 import { boniWaiting } from "./automations/convert.ts";
 import { packageBy, packageNames } from "./automations/packages.ts";
 import { type PageButton, pageButtons } from "./automations/pages.ts";
+import { unpublishedChanges } from "./automations/publish.ts";
 import { cancelWaits } from "./automations/runs.ts";
 import { PAGE_BY } from "./automations/service.ts";
 import { openToAssistant } from "./automations/starts.ts";
@@ -129,7 +130,8 @@ function typeOf(triggers: SelectOption[], whose: SelectOption[]): TypeDef {
 
 /**
  * The collection and its rows (AU-61): the automations, the newest first. Each is read from its row of the store (its
- * name and its trigger kept at save): no draft is parsed.
+ * name and its trigger kept at save): no draft is parsed but one saved or published since the last time, to know
+ * whether it is the version that runs (`unpublishedChanges`).
  */
 export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity[] } {
   const triggers = new Map<string, SelectOption>();
@@ -145,7 +147,9 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
   const called = callersOf(store);
   const asked = openToAssistant(store);
   const packages = packageNames(store);
-  const rows: Entity[] = store.journal.automations().map((a, i) => {
+  const automations = store.journal.automations();
+  const changed = unpublishedChanges(store, automations);
+  const rows: Entity[] = automations.map((a, i) => {
     const runs = counted.get(a.id);
     return {
       id: F.automation + a.id,
@@ -163,6 +167,7 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
         ),
         // AU-194: «Sin publicar» until its first version; then the switch says it.
         [F.state]: a.published === null ? F.unpublished : a.enabled ? F.on : F.off,
+        ...(changed.has(a.id) ? { [F.changes]: true } : {}),
         [F.runs]: runs?.runs ?? 0,
         ...(runs?.last != null ? { [F.last]: new Date(runs.last).toISOString() } : {}),
         // «De: Boni» for Boni's own (AU-221, by its author as `boniOf` reads it), else the user's; one of Boni's

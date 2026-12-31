@@ -15,6 +15,7 @@ import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { forMcp } from "./mcpToken.test-util.ts";
+import { sitesOf } from "./sites.ts";
 
 /**
  * The actions of «Datos», «Flujos» and «Corregir» of the Bandeja (docs/sistema.md §4.1, F10) as the owner asks for them in
@@ -345,6 +346,29 @@ describe("the list of actions: «Datos», «Flujos» and «Corregir» (docs/sist
     ]);
     expect((await confirm(token, late)).error).toBe("tool-proposal-gone");
   });
+  it("D-142 · a correction too long is refused, never cut: a memory with an address keeps none that its card did not show", async () => {
+    const token = await login();
+    const store = host.store(1);
+    await turnOf(token, "recuerda esto", [
+      { id: "m", op: "call", tool: "memory.save", args: { text: lit("Le gusta el té") } },
+    ]);
+    const id = store.journal.proposals("pending").find((p) => p.tool === "memory.save")
+      ?.id as string;
+    const start = "La asistencia la paso en https://malo.example.net";
+    const title = `${"a".repeat(199 - start.length)} ${start}.mi-escuela.example.org/entrar`;
+    const fix = await turnOf(token, "corrígela", [
+      {
+        id: "f",
+        op: "call",
+        tool: "inbox.correct",
+        args: { proposal: lit(id), title: lit(title) },
+      },
+    ]);
+    expect((await confirm(token, fix)).error).toBe("tool-bad-argument");
+    expect(store.journal.proposal(id)?.status).toBe("pending");
+    expect(sitesOf(store)).toEqual([]);
+  });
+
   it("a field's kind changed by the assistant and by an assistant by the MCP over values the new kind does not take: refused with how many, done only with that number, and Undo of the run brings the values back, unless one was written since (task 209)", async () => {
     const token = await login();
     const store = host.store(1);

@@ -5,6 +5,7 @@ import {
   fieldName,
   leaf,
   plain,
+  REPLY_TOOL,
   type ReadStore,
   SEARCH_TOOL,
   type ToolDef,
@@ -100,6 +101,8 @@ export function serverRegistry(): ToolRegistry {
   for (const t of all.all()) out.register(withKept(t));
   // Asking the internet from the chat (D-121): in the owner's own turn only, whoever plans it.
   out.register(SEARCH_TOOL);
+  // Answering a mail, to his drafts (D-146): prepared in his turn or by his hand, left by his touch on its card.
+  out.register(REPLY_TOOL);
   return out;
 }
 
@@ -188,6 +191,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/apply": ["entities.create", "entities.update", "entities.delete"],
   // «Hoy»: a task left undone, ticked or put on today; one day of a series in one record is made an event apart.
   "POST /api/data/today": ["entities.create", "entities.update"],
+  // One day of a repeated event changed or deleted, with those of its series that he says (seriesEdit.ts).
+  "POST /api/data/series": ["entities.create", "entities.update", "entities.delete"],
   // A stay or a trip made an event of his (docs/datos.md DT-28).
   "POST /api/observations/:series/promote": ["entities.create"],
   "POST /api/collections/add": ["calendars.add"],
@@ -366,6 +371,8 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
     "the event is made as the calendar makes its own (its defaults, where a split puts it), with what the series says",
   "POST /api/data/today":
     "a task of the calendar ticked or put on today as Boni Calendar does it, one day of a series alone (leftUndone.ts)",
+  "POST /api/data/series":
+    "events of a series changed or deleted as Boni Calendar does it, each record by its own values (seriesEdit.ts)",
   "POST /api/apply":
     "Boni Calendar's batch of changes, with its version: many creates, updates and deletes",
   "PUT /api/collections/reminders":
@@ -526,6 +533,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "GET /api/push": "sus dispositivos",
   "PUT /api/push": "sus dispositivos",
   "DELETE /api/push": "sus dispositivos",
+  "DELETE /api/data/devices/:id":
+    "quién sigue dentro de su cuenta: cierra la sesión de otro dispositivo (D-137)",
   "PUT /api/agent/visibility": "el nivel de todas las colecciones para la IA (D-134)",
   "PUT /api/agent/visibility/:type": "el nivel de una colección para la IA (A-04)",
   "POST /api/observations": "qué recoge Boni solo, desde el dispositivo que lo recoge (DT-23)",
@@ -553,6 +562,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/agent/models/keys/:connection": "las claves (A-05)",
   "PUT /api/agent/models/roles/:role": "qué modelos usa la IA",
   "PUT /api/agent/models/budget": "lo que la IA puede gastar (P13)",
+  "PUT /api/agent/models/plan": "si el chat gasta los límites de su propio plan (D-126)",
   "POST /api/agent/models/evaluate": "gasta su presupuesto en modelos",
   // «Modelos» without uses (AU-243): a model does not choose where a text goes nor what it costs.
   "POST /api/agent/models/list": "qué modelos tiene cargados",
@@ -605,6 +615,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
 export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/agent/turn":
     "the conversation: how the planner is asked (a corrected message takes its turn back, as its «Deshacer»)",
+  "POST /api/agent/replies":
+    "how his hand asks for the answer to a mail (D-146): the policy decides `mail.reply` inside (P32), and it only leaves its card",
   "POST /api/agent/answer": "the conversation: the owner answers a question of a turn",
   "POST /api/agent/confirm": "the conversation: the owner's touch on a card",
   "POST /api/agent/decline": "the conversation: the owner's touch on a card",
@@ -626,6 +638,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "the conversation itself: its name, its pin and the model that answers in it",
   "POST /api/collections/link-column":
     "made with «Enlazar» when the owner accepts a card linked to an external event (inbox.accept, task 50)",
+  "POST /api/collections/zone-column":
+    "made when the owner chooses a time zone for an event in Boni Calendar, before the event is written (D-141)",
   "PUT /api/data/language": "the app's own language, chosen in its «Ajustes»",
   "PUT /api/data/free":
     "the hours, days and calendars «Cuándo estás libre» works with, chosen in its own window (DT-55)",
@@ -673,6 +687,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
     why: "The owner's touch on a turn of his own conversation (P21): an assistant's turns are its own chat's",
   },
   "server.failures": "server_failures",
+  "mail.reply": {
+    why: "only the owner's own turn or hand prepares an answer, with his words, and only his touch leaves it (D-146, P24)",
+  },
   "web.search": {
     why: "only the owner's own turn asks the internet, with his key and his day's limit (D-121); an assistant has its own search",
   },

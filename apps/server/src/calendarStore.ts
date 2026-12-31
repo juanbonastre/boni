@@ -4,12 +4,17 @@ import {
   type CollectionDef,
   type CollectionSnapshot,
   type Column,
+  changeRecords,
+  columnToAdd,
   defsToModel,
   diffRows,
+  EVENT_ZONE_COLUMN,
   eventToRow,
   extendSeries,
   formatInstant,
+  formatRule,
   fromLocal,
+  inColumns,
   isoToDay,
   isProposalId,
   makeModel,
@@ -18,20 +23,26 @@ import {
   type PropValue,
   parseCollectionDef,
   parseReminderDefaults,
+  parseRule,
   REMINDER_KINDS,
   type ReminderTexts,
+  type Repeats,
   type Row,
   type RowChange,
   RULES_READ,
   reconcileRows,
+  recordDay,
   rowToEvent,
   type SeriesMade,
+  type SeriesRecord,
   seriesMade,
   todayIn,
+  type WhenMapping,
   withMovedRowProperties,
   withNewRowProperties,
 } from "@boni/calendar";
 import {
+  allTasks,
   ancestors,
   applySchemaOp,
   branch,
@@ -44,6 +55,7 @@ import {
   type Label,
   label,
   MAX_TEXT,
+  newId,
   plainTitle,
   rolesOf,
   type Schema,
@@ -57,7 +69,7 @@ import { BODY, SERVER_DEVICE, StoreError, type UserStore, type Writes } from "@b
 import { textMark } from "@boni/views";
 import { keyOf, optionIn } from "./byName.ts";
 import { offerClashes } from "./clashes.ts";
-import { ghostRows } from "./data.ts";
+import { ghostRows, writesOf } from "./data.ts";
 import { type KeptRules, keepRules } from "./olderApps.ts";
 import { timed } from "./perf.ts";
 
@@ -920,11 +932,14 @@ export function withRoles(
     };
   }
   // By roles alone, a branch with no `done` keeps no tasks, whatever its definition said (D-64).
-  const task = done
+  const named = done
     ? { column: col(taskType, done) as string }
     : strict
       ? undefined
       : def.mapping.task;
+  // Its tasks made in a daughter: which row is one goes by its own collection (`onlyTasks`), never by the calendar.
+  const all = done && taskType === type && allTasks(schema, type);
+  const task = named && all ? { ...named, all: true as const } : named;
   const { task: _t, ...mapping } = def.mapping;
   return { ...def, columns, mapping: { ...mapping, when, ...(task ? { task } : {}) } };
 }
@@ -966,6 +981,23 @@ export function taskDoneField(store: UserStore, type: string): FieldDef | null {
     .schema()
     .types[type]?.fields.find((x) => (x.name === name || x.key === col) && !x.archived);
   return f?.type === "checkbox" ? f : null;
+}
+
+/**
+ * Whether all that a collection keeps is something to do, so that a box never touched is «not done» (rule D-140): the one
+ * place that says it, for «Hoy», the phone's lists, Boni Calendar and what was left undone. False, a record is a task only
+ * once its box holds a value, done or not. A collection whose roles are not set yet goes by its calendar's definition.
+ */
+export function onlyTasks(store: UserStore, type: string): boolean {
+  const schema = store.schema();
+  if (rolesOf(schema, type).done) return allTasks(schema, type);
+  if (!taskDoneField(store, type)) return false;
+  const p = calendarDefs(store).find(
+    (x) => x.type === type || (x.where && branch(schema, x.type).includes(type)),
+  );
+  if (p?.make) return p.make.task === type && p.make.event !== type;
+  const w = p?.def.mapping.when;
+  return !!w && !(w.kind === "split" ? w.endTime || w.endDate : w.end);
 }
 
 /** The field of `type` that each column of its calendar is, by the column's id; null when it has no calendar. */
@@ -1010,6 +1042,153 @@ export function ruleFields(
   const c = calendarColumns(store, type);
   const rule = c?.of(c.mapping.recurrence, ["text"]);
   return rule ? { rule: rule.id, out: c?.of(c.mapping.exdates, ["dates"])?.id ?? null } : null;
+}
+
+/** The field its events say their zone in, by its name: with a number after it where another kind of field had it. */
+function zoneFieldNamed(fields: readonly FieldDef[]): FieldDef | undefined {
+  const { name } = EVENT_ZONE_COLUMN;
+  const texts = fields.filter((f) => f.type === "text" && !f.archived);
+  const plain = texts.find((f) => f.name === name);
+  const other = fields.some((f) => f.name === name && f.type !== "text");
+  const numbered = (f: FieldDef) =>
+    f.name.startsWith(`${name} `) && /^\d+$/.test(f.name.slice(name.length + 1));
+  return plain ?? (other ? texts.find(numbered) : undefined);
+}
+
+/** The field where the calendar of a collection keeps the zone chosen for one of its events (D-141). */
+export function zoneField(store: UserStore, type: string): string | null {
+  const c = calendarColumns(store, type);
+  return c?.of(c.mapping.when.timezone, ["text"])?.id ?? null;
+}
+
+/**
+ * How the events of a collection repeat, by the ids of its columns (`changeRecords`; D-143); null when they do not, or
+ * when no day could be taken out of a rule kept in one record.
+ */
+export function repeatsOf(store: UserStore, type: string): Repeats | null {
+  const c = calendarColumns(store, type);
+  if (!c) return null;
+  const { when: w, task, external } = c.mapping;
+  const id = (col: string | undefined, ...types: FieldType[]) => c.of(col, types)?.id;
+  const some = <T extends Record<string, string | undefined>>(o: T) =>
+    Object.fromEntries(Object.entries(o).filter(([, v]) => v)) as Record<string, string>;
+  const day = w.kind === "split" ? id(w.date, "date") : id(w.start, "date", "datetime");
+  const series = seriesFields(store, type);
+  const one = series ? null : ruleFields(store, type);
+  if (!day || !(series || one?.out)) return null;
+  const timezone = id(w.timezone, "text", "select");
+  const when: WhenMapping =
+    w.kind === "split"
+      ? {
+          kind: "split",
+          date: day,
+          ...some({
+            startTime: id(w.startTime, "time"),
+            endTime: id(w.endTime, "time"),
+            endDate: id(w.endDate, "date"),
+            allDay: id(w.allDay, "checkbox"),
+            timezone,
+          }),
+        }
+      : { kind: "range", start: day, ...some({ end: id(w.end, "date", "datetime"), timezone }) };
+  const alone = [taskDoneField(store, type)?.id, id(task?.column, "select"), id(external, "text")];
+  return {
+    when,
+    tz: store.zone,
+    ...(series ? { series: { id: series.id.id, rule: series.rule.id } } : {}),
+    ...(one?.out ? { master: { rule: one.rule, out: one.out } } : {}),
+    alone: [...new Set(alone.filter((x) => x !== undefined))],
+  };
+}
+
+/** The other records of the series called `sid`, of any calendar: one of its events may have been moved to another. */
+export function seriesRecords(
+  store: UserStore,
+  kinds: Readonly<Record<string, Repeats>>,
+  sid: string,
+): SeriesRecord[] {
+  const fields = new Set(Object.values(kinds).flatMap((k) => k.series?.id ?? []));
+  return [...fields].flatMap((f) =>
+    store.findByValue(f, sid).flatMap(({ id, type }) => {
+      const e = kinds[type]?.series?.id === f ? store.get(id, { body: false })?.entity : undefined;
+      return e ? [{ id, type, values: e.values }] : [];
+    }),
+  );
+}
+/** How every collection that repeats does it. */
+export const allRepeats = (store: UserStore): Record<string, Repeats> =>
+  Object.fromEntries(
+    Object.values(store.schema().types).flatMap((t) => {
+      const r = t.archived ? null : repeatsOf(store, t.id);
+      return r ? [[t.id, r]] : [];
+    }),
+  );
+
+/** The events of `was`'s series after it, which was the last one that a device without network knew of (D-143). */
+function unseenAfter(store: UserStore, kinds: Record<string, Repeats>, was: SeriesRecord) {
+  const kind = kinds[was.type];
+  const sid = kind?.series && String(was.values[kind.series.id] ?? "").trim();
+  const dayOf = ({ type, values }: SeriesRecord) => {
+    const w = kinds[type]?.when;
+    return w && isoToDay(String(values[w.kind === "split" ? w.date : w.start] ?? "").slice(0, 10));
+  };
+  const last = dayOf(was);
+  if (!sid || last == null) return [];
+  return seriesRecords(store, kinds, sid).filter((r) => r.id !== was.id && (dayOf(r) ?? 0) > last);
+}
+const untouched = (store: UserStore, id: string) => store.lastChange(id)?.device === TOPS_UP;
+
+/**
+ * `values` were written without network in `was` for the ones that follow it too: the later ones that the server had
+ * made, and that the device never saw, are changed the same way (D-143).
+ */
+export function changeUnseen(
+  store: UserStore,
+  was: SeriesRecord,
+  values: Record<string, unknown>,
+  device: string,
+  now: number,
+) {
+  const kinds = allRepeats(store);
+  const more = unseenAfter(store, kinds, was);
+  if (!more.length) return;
+  const { types } = store.schema();
+  const typeOf = new Map(more.map((r) => [r.id, r.type]));
+  const { zone: tz } = store;
+  const ask = { of: [{ id: was.id }], scope: "following", values } as const;
+  const ctx = { newId: () => newId("e"), now, today: todayIn(tz, now), tz };
+  for (const { id, values: its } of changeRecords(kinds, [was, ...more], ask, ctx).set) {
+    if (id === was.id) continue;
+    const type = typeOf.get(id) as string;
+    // One that nobody else touched goes on being the server's own.
+    const by = untouched(store, id) ? TOPS_UP : device;
+    const v = writesOf(store, type, inColumns(types[was.type], types[type], its), by);
+    if (Object.keys(v).length) store.update(id, v, { actor: "user", device: by });
+  }
+}
+
+/**
+ * `was`, and the ones that follow it, were deleted without network: the later ones that the device never saw go too.
+ * What somebody wrote in stays, as anything does that is deleted without having seen it (DT-48), and with `stays` so
+ * does `was`: the series ends in them, or it would go on from there.
+ */
+export function dropUnseen(store: UserStore, was: SeriesRecord, stays: boolean) {
+  const kinds = allRepeats(store);
+  const more = unseenAfter(store, kinds, was);
+  const left = [...(stays ? [was] : []), ...more.filter((r) => !untouched(store, r.id))];
+  for (const { id } of more)
+    if (untouched(store, id)) store.remove(id, { actor: "user", device: TOPS_UP });
+  const days = left.map((r) => recordDay(kinds[r.type] as Repeats, r.values) ?? 0);
+  for (const { id, type, values } of left) {
+    const field = kinds[type]?.series?.rule;
+    const rule = field && parseRule(values[field] as string);
+    if (!field || !rule) continue;
+    const ended = formatRule({ ...rule, until: Math.max(...days), count: null });
+    store.update(id, writesOf(store, type, { [field]: ended }, TOPS_UP), {
+      actor: "user",
+      device: TOPS_UP,
+    });
+  }
 }
 
 const WORDS: readonly FieldType[] = ["text", "longtext"];
@@ -1128,6 +1307,8 @@ export function addCalendar(store: UserStore, type: string): { id: string } | nu
   const title = field(t.titleField);
   const day = field(roles.date ?? roles.start);
   if (!title || !day) return null;
+  // Its events may say their zone already, as those of an account that comes back from its copy do (D-141).
+  const zone = zoneFieldNamed(t.fields);
   const defs = storedCalendarDefs(store);
   const used = new Set(defs.map((p) => String(p.raw.id ?? "")));
   const base = keyOf(t.name);
@@ -1148,10 +1329,14 @@ export function addCalendar(store: UserStore, type: string): { id: string } | nu
       ...(day.id === title.id
         ? []
         : [{ id: day.name, name: day.name, type: columnTypeOf(day.type) }]),
+      ...(zone && zone.id !== title.id ? [{ ...EVENT_ZONE_COLUMN, name: zone.name }] : []),
     ],
     mapping: {
       title: title.name,
-      when: roles.date ? { kind: "split", date: day.name } : { kind: "range", start: day.name },
+      when: {
+        ...(roles.date ? { kind: "split", date: day.name } : { kind: "range", start: day.name }),
+        ...(zone && zone.id !== title.id ? { timezone: EVENT_ZONE_COLUMN.id } : {}),
+      },
     },
   };
   if (!parseCollectionDef(raw).ok) return null;
@@ -1412,6 +1597,8 @@ export interface CalendarSource {
   setColor(calendarId: string, color: string): Promise<boolean>;
   /** The column that links a record to an external calendar's event, made and mapped if missing (task 50). */
   ensureLinkColumn(collectionId: string): Promise<string | null>;
+  /** The column a record says its own time zone in, made and mapped if missing (D-141). */
+  ensureZoneColumn(collectionId: string): Promise<string | null>;
   /** The field a record of `typeId` keeps that link in, made if missing (task 51: a card accepted with «Enlazar»). */
   ensureLinkField(typeId: string, device: string): Promise<{ key: string } | null>;
   /**
@@ -1569,10 +1756,37 @@ export class StoreCalendar implements CalendarSource {
     }
   }
 
+  /** The box of each collection whose records are all tasks (`onlyTasks`); null, of any other. For one reading of them. */
+  private boxes = new WeakMap<readonly Placed[], Map<string, string | null>>();
+  private boxOf(type: string): string | null {
+    const known = this.boxes.get(this.placed) ?? new Map<string, string | null>();
+    this.boxes.set(this.placed, known);
+    let box = known.get(type);
+    if (box === undefined) {
+      box = (onlyTasks(this.store, type) && taskDoneField(this.store, type)?.id) || null;
+      known.set(type, box);
+    }
+    return box;
+  }
+
+  /**
+   * A row as a device sent it, that says nothing of a box nobody has touched: the copy it was made on is from before that
+   * box was read as not done (`rowOf`). It is no word on it, so the record stays a task; one made an event says `null`.
+   */
+  private untouched(p: Placed, eid: string, row: Row): Row {
+    const e = this.store.get(eid, { body: false })?.entity;
+    const box = e && this.boxOf(e.type);
+    const prop = box && this.fieldsOf(p, e.type).find((x) => x.field.id === box)?.prop;
+    if (!prop || prop in row.values || (e.values[box] ?? null) !== null) return row;
+    return { ...row, values: { ...row.values, [prop]: false } };
+  }
+
   private rowOf(e: Entity, p: Placed): Row {
     const values: Record<string, PropValue> = {};
+    const box = this.boxOf(e.type);
     for (const { prop, field } of this.fieldsOf(p, e.type)) {
-      const v = this.toProp(field, e.values[field.id]);
+      // One never touched, where all is something to do, is read as not done (D-140); nothing is written for it.
+      const v = this.toProp(field, e.values[field.id]) ?? (field.id === box ? false : null);
       if (v !== null) values[prop] = v;
     }
     return {
@@ -2445,7 +2659,7 @@ export class StoreCalendar implements CalendarSource {
     if (others.some((f) => over(f).some((w) => w.by.person && w.by.seq <= known))) return null;
     // Another window of his wrote it, also under what an automation wrote after.
     const another = (f: string) => over(f).some((w) => w.by.person);
-    const row = this.wholeDays(p, c.row);
+    const row = this.untouched(p, eid, this.wholeDays(p, c.row));
     const dropped = new Set<string>();
     // What the row changes of the record with these fields as they were.
     const from = (was: (f: string) => Value) => {
@@ -2663,7 +2877,7 @@ export class StoreCalendar implements CalendarSource {
         if (isSet(c.row.values[prop])) left.push({ id: c.row.id, prop });
       };
       const sent = this.wholeDays(p, c.row);
-      const row = id === c.row.id ? sent : { ...sent, id };
+      let row = id === c.row.id ? sent : { ...sent, id };
       let eid = this.entityOf.get(id);
       let before = eid ? (this.rows.get(id) ?? null) : null;
       const trashed = eid ? undefined : this.store.get(id)?.entity;
@@ -2675,6 +2889,7 @@ export class StoreCalendar implements CalendarSource {
         eid = id;
         before = this.rowOf(trashed, was);
       }
+      if (eid && before) row = this.untouched(p, eid, row);
       if (eid && before && before.collectionId !== row.collectionId) {
         // Moved to another calendar: the same record (docs/clases.md §2.5: its id and its history stay; what both
         // share stays), in the collection it belongs in there (within one branch it may stay: only its field
@@ -2730,25 +2945,53 @@ export class StoreCalendar implements CalendarSource {
    * no definition of.
    */
   async ensureLinkColumn(collectionId: string): Promise<string | null> {
+    return this.ensureColumn(collectionId, EVENT_LINK_COLUMN, (mapping, id) =>
+      id ? { ...mapping, external: id } : mapping.external,
+    );
+  }
+
+  /**
+   * The column a record of `collectionId`'s calendar says its own time zone in (D-141): the one its definition maps as
+   * `when.timezone`, or «Zona horaria» added and mapped now. Null for a calendar this store has no definition of.
+   */
+  async ensureZoneColumn(collectionId: string): Promise<string | null> {
+    return this.ensureColumn(collectionId, EVENT_ZONE_COLUMN, (mapping, id) => {
+      const when = { ...((mapping.when as Record<string, unknown>) ?? {}) };
+      return id ? { ...mapping, when: { ...when, timezone: id } } : when.timezone;
+    });
+  }
+
+  /** The column of a calendar for one use: the one `mapped` finds in its mapping, or `column` added and mapped. */
+  private ensureColumn(
+    collectionId: string,
+    column: Column,
+    mapped: (mapping: Record<string, unknown>, id?: string) => unknown,
+  ): string | null {
     if (!this.writable) throw new Error("This server does not write (BONI_WRITE)");
     const kept = storedCalendarDefs(this.store);
     const p = definitionOf(this.store, kept, collectionId);
     if (!p) return null;
     const raw: Record<string, unknown> = { ...p.raw };
     const mapping = { ...((raw.mapping as Record<string, unknown>) ?? {}) };
-    if (typeof mapping.external === "string" && mapping.external) return mapping.external;
-    const columns = Array.isArray(raw.columns) ? [...raw.columns] : [];
-    if (!columns.some((c) => (c as { id?: unknown }).id === EVENT_LINK_COLUMN.id))
-      columns.push(EVENT_LINK_COLUMN);
+    const has = mapped(mapping);
+    if (typeof has === "string" && has) return has;
+    const columns: Column[] = Array.isArray(raw.columns) ? [...raw.columns] : [];
+    const others = this.store.schema().types[p.type]?.fields.filter((f) => f.type !== "text") ?? [];
+    const added = columnToAdd(
+      columns,
+      column,
+      others.map((f) => f.name),
+    );
+    if (!columns.includes(added)) columns.push(added);
     raw.columns = columns;
-    raw.mapping = { ...mapping, external: EVENT_LINK_COLUMN.id };
+    raw.mapping = mapped(mapping, added.id);
     if (!parseCollectionDef(raw).ok) return null;
     saveCalendarDefs(
       this.store,
       kept.map((x) => (x === p ? { ...x, raw } : x)),
     );
     this.poll();
-    return EVENT_LINK_COLUMN.id;
+    return added.id;
   }
 
   /**

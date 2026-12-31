@@ -17,6 +17,7 @@ import {
   Brain,
   ChevronDown,
   ChevronRight,
+  ExternalLink,
   HelpCircle,
   Inbox,
   Mail,
@@ -25,7 +26,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { abilityLine } from "../automations/publishing.ts";
 import { localeOf } from "../automations/words.ts";
 import type {
@@ -62,6 +63,7 @@ import { dayText } from "../core/recordLine.ts";
 import { forgetUnread } from "../core/unreadTyping.ts";
 import { webmailOf } from "../core/webmail.ts";
 import { coincide, saidWhen } from "../core/when.ts";
+import { openUrl, siteOf } from "../host.ts";
 import {
   acceptProposal,
   answerRequest,
@@ -84,6 +86,7 @@ import {
   showAutomation,
   showInbox,
   showRun,
+  toast,
   toggleInbox,
   useStore,
 } from "../store.ts";
@@ -99,6 +102,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { GmailMark, KeptMail } from "./MailIcons.tsx";
 import { Part, useKept } from "./Part.tsx";
 import { MenuRow, PointMenu } from "./Popover.tsx";
+import { ReplyProposalCard } from "./ReplyCard.tsx";
 import { AcceptedLines, RunProposalCard } from "./RunProposalCard.tsx";
 
 /**
@@ -695,6 +699,7 @@ function ProposalCardOf({ p, wide = false }: { p: Proposal; wide?: boolean }) {
   if (p.runAsked) return <RunProposalCard p={p} asked={p.runAsked} />;
   if (p.automation) return <AutomationProposalCard p={p} auto={p.automation} />;
   if (p.tool === MEMORY) return <MemoryProposalCard p={p} />;
+  if (p.reply) return <ReplyProposalCard p={p} reply={p.reply} />;
   if (p.clash) return <ClashCard p={p} clash={p.clash} />;
   if (p.drop) return <ClashCard p={p} drop={p.drop.who} />;
   if (p.card?.follow) return <FollowCard p={p} card={p.card} follow={p.card.follow} />;
@@ -1197,6 +1202,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
       )}
       {c?.invitation && <InvitationLines said={c.invitation} />}
       {c?.source?.kind === "mail" && <MailSource source={c.source} earlier={c.earlier} />}
+      {c?.site && <OpenSite address={c.site} />}
     </>
   );
   const mail = more && c?.source?.kind === "mail" && (c.source.subject || c.source.excerpt) && (
@@ -1742,8 +1748,10 @@ function sameOf(
   return null;
 }
 
-function DecideButtons({
+export function DecideButtons({
   id,
+  elsewhere,
+  between,
   accept,
   acceptLabel,
   acceptBlocked,
@@ -1753,6 +1761,10 @@ function DecideButtons({
   rejectLabel,
 }: {
   id: string;
+  /** Another device is taking it at this moment. */
+  elsewhere?: boolean;
+  /** What else its card offers, between taking it and leaving it («Copiar» of the answer to a mail). */
+  between?: ReactNode;
   accept: () => void;
   /** The proposal cannot be taken as it is (an automation's «Caducada», AU-140): only «Rechazar». */
   acceptBlocked?: boolean;
@@ -1767,7 +1779,7 @@ function DecideButtons({
   rejectLabel?: string;
 }) {
   const t = useStore((s) => s.t);
-  const busy = useStore((s) => s.deciding[id]);
+  const busy = useStore((s) => s.deciding[id]) ?? (elsewhere ? "accept" : undefined);
   const failed = useStore((s) => s.decideErrors[id]);
   return (
     <>
@@ -1807,6 +1819,7 @@ function DecideButtons({
           {busy === "done" && <span className="spinner" aria-hidden="true" />}
         </button>
       )}
+      {between}
       <button
         type="button"
         className={`btn decide-btn${busy === "reject" ? " busy" : ""}`}
@@ -2003,6 +2016,27 @@ function MailSource({
   );
 }
 
+/**
+ * The website of his where he does what the mail asks (D-142), opened outside. It says where it goes by the address
+ * itself, as the browser reads it (`siteOf`): one that opens nowhere draws nothing.
+ */
+function OpenSite({ address }: { address: string }) {
+  const t = useStore((s) => s.t);
+  const site = siteOf(address);
+  if (!site) return null;
+  return (
+    <button
+      type="button"
+      className="btn small inbox-site"
+      title={address}
+      onClick={() => void openUrl(address).then((r) => r === "error" && toast(t("row.linkFailed")))}
+    >
+      <ExternalLink size={13} strokeWidth={1.8} aria-hidden="true" />
+      <span>{t("inbox.openSite", { site })}</span>
+    </button>
+  );
+}
+
 /** Why the proposal was made: the mail's words (in quotes only when the server found them in the mail). */
 function Why({ why }: { why: NonNullable<InboxCard["why"]> }) {
   const t = useStore((s) => s.t);
@@ -2039,6 +2073,12 @@ export function ProposalPage({ id, onDone }: { id: string; onDone?: () => void }
     return (
       <div className="content proposal-page">
         <MemoryProposalCard p={p} />
+      </div>
+    );
+  if (p.reply)
+    return (
+      <div className="content proposal-page">
+        <ReplyProposalCard p={p} reply={p.reply} />
       </div>
     );
   if (p.clash || p.drop)
@@ -2140,6 +2180,7 @@ function ProposalPageOf({ p, onDone }: { p: Proposal; onDone?: () => void }) {
         )}
         {same && <p className="inbox-same">{t("inbox.same", { what: same.text })}</p>}
         {c?.invitation && <InvitationLines said={c.invitation} />}
+        {c?.site && <OpenSite address={c.site} />}
       </header>
       {rows && rows.rows.length > 0 && (
         <section className="pp-section">

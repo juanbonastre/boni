@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   widgetHide: () => ipcRenderer.send("widget:hide"),
   openFile: (sha, name) => ipcRenderer.invoke("file:open", sha, name),
   openUrl: (url) => ipcRenderer.invoke("url:open", url),
+  openCalendar: (event) => ipcRenderer.invoke("calendar:open", event),
   // A file the user dropped (A-24): its place on disk is read here, never from the page; the main process sends it.
   uploadFile: async (file, onProgress, place, name) => {
     const at = webUtils.getPathForFile(file);
@@ -73,4 +74,10 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   voiceCancel: () => ipcRenderer.send("voice:cancel"),
   voiceWarm: () => ipcRenderer.send("voice:warm"),
   voiceRecognise: (pcm) => ipcRenderer.invoke("voice:recognise", pcm),
+  // Boni's voice: the same, as "speech" events; a sentence comes back as its sound, `{ pcm, rate }`.
+  speechState: () => ipcRenderer.invoke("speech:state"),
+  speechGet: () => ipcRenderer.invoke("speech:get"),
+  speechCancel: () => ipcRenderer.send("speech:cancel"),
+  speechWarm: () => ipcRenderer.send("speech:warm"),
+  speechSpeak: (text, lang) => ipcRenderer.invoke("speech:speak", text, lang),
 });

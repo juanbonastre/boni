@@ -103,6 +103,10 @@ internal object WidgetCard {
         context, Intent(context, MainActivity::class.java).setAction("io.github.juanbonastre.boni.$action").putExtra(Launcher.EXTRA_TARGET, target),
     )
 
+    /** An event of an external calendar, in Boni Calendar. Its id names the intent: what it carries tells none from another. */
+    fun event(context: Context, id: String): PendingIntent =
+        PendingIntent.getActivity(context, 0, CalendarApp.event(id).setIdentifier(id), FLAGS)
+
     /** A record, by the link other apps open it with (Links). */
     fun record(context: Context, id: String): PendingIntent = window(
         context, Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse("boni://note?id=$id")),

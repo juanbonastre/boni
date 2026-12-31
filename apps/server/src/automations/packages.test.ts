@@ -652,13 +652,19 @@ describe("AU-145 · D-91 · what a file from outside cannot do", () => {
       ["Inicio", "manual"],
       ["Regla", "boni.mailRule", { rules: [{ sender: "ejemplo.ana@example.com", do: "skip" }] }],
       ["Lectora", "boni.mailReader", { examples: [{ mail: "correo de ejemplo", want: "[]" }] }],
+      [
+        "Ordenar",
+        "agent",
+        { instructions: "Ordena", examples: [{ read: "nota: de Ana", want: "" }] },
+      ],
       ["Avisar", "notify", { text: cite("$fn('nomina', { importe: 1 })") }],
     ]).id;
     const m = packed(a, { automations: [{ id }] });
-    for (const never of ["4321", "la de Ana", "example.com", "correo de ejemplo"])
+    for (const never of ["4321", "la de Ana", "example.com", "correo de ejemplo", "nota: de Ana"])
       expect(m.text).not.toContain(never);
     expect(m.left).toEqual([
       { what: "mail", name: "Revisar pedidos" },
+      { what: "examples", name: "Revisar pedidos" },
       { what: "tests", name: "nomina" },
     ]);
   });

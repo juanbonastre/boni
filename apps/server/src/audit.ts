@@ -429,6 +429,8 @@ const undoableHand = (
   type !== "page" &&
   (o.next === null || (o.undoes === null && !store.changedSince(o.seq)));
 
+/** As many as one press may write: a series of years changed or deleted whole (seriesEdit.ts). */
+const MOST_UNDONE = 10_000;
 /**
  * A person's own change taken back from «Auditoría»: its operations, newest first, of one record or, where one press
  * wrote several («Hoy», leftUndone.ts), of each. Only by hand and only while nothing changed any of them since, all of it
@@ -436,14 +438,17 @@ const undoableHand = (
  */
 export function undoHand(store: UserStore, device: string, body: unknown): number | null {
   const seqs = (body as { seqs?: unknown } | null)?.seqs;
-  if (!Array.isArray(seqs) || !seqs.length || seqs.length > 1000) return null;
+  if (!Array.isArray(seqs) || !seqs.length || seqs.length > MOST_UNDONE) return null;
   if (!seqs.every((s): s is number => Number.isInteger(s))) return null;
   const order = [...new Set(seqs)].sort((a, b) => b - a);
-  const mine = new Map(
-    store
-      .handOps({ before: (order[0] as number) + 1, limit: 1000 })
-      .map((o) => [o.seq, o] as const),
-  );
+  const mine = new Map<number, ReturnType<UserStore["handOps"]>[number]>();
+  // The store gives at most a thousand at a time: a series of years is more.
+  for (let before = (order[0] as number) + 1; before > (order.at(-1) as number); ) {
+    const part = store.handOps({ before, limit: 1000 });
+    for (const o of part) mine.set(o.seq, o);
+    if (part.length < 1000) break;
+    before = part.at(-1)?.seq ?? 0;
+  }
   // Of each record one change after another, with nobody else's between them, the newest still there to take back.
   const later = new Map<string, number>();
   for (const s of order) {

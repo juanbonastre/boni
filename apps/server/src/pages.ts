@@ -405,13 +405,17 @@ export function seedTemplates(store: UserStore): void {
   migrateTemplateLinks(store);
 }
 
-/** «Cambios de las IAs» as Boni wrote it summed everybody's changes, the person's and the import's too (task 225). */
-function aiChangesOnly(b: PageBlock): PageBlock {
+/**
+ * «Cambios de las IAs» and «Lecturas de las IAs» as Boni wrote them summed everybody's, what the person changed and
+ * read too (tasks 225 and 392).
+ */
+function aiOnly(b: PageBlock): PageBlock {
   const A = SYS.activity;
-  if (b.id !== "u4" || b.type !== "number" || b.collection !== A.id) return b;
-  if (b.field !== A.rows || b.filterField !== A.what || b.filterValue !== A.wrote) return b;
+  const was = b.id === "u3" ? A.read : b.id === "u4" ? A.wrote : null;
+  if (!was || b.type !== "number" || b.collection !== A.id) return b;
+  if (b.field !== A.rows || b.filterField !== A.what || b.filterValue !== was) return b;
   const { filterField: _f, filterValue: _v, ...rest } = b;
-  return { ...rest, field: A.byAi };
+  return { ...rest, field: b.id === "u3" ? A.readByAi : A.byAi };
 }
 
 /** The fixed destinations retired with ActivityView become real page links (or go away) once, without touching others. */
@@ -431,7 +435,7 @@ function migrateTemplateLinks(store: UserStore): void {
       .map((b) =>
         b.type === "link" && b.id === "a7" && b.to === "activity" ? { ...b, to: "registro" } : b,
       )
-      .map(aiChangesOnly);
+      .map(aiOnly);
     const spec = resolveTemplateLinks({ ...page.spec, blocks }, pages);
     if (JSON.stringify(spec) !== JSON.stringify(page.spec)) updatePage(store, page.id, { spec });
   }

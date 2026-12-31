@@ -30,6 +30,8 @@ export const SYS = {
     rows: "f_filas",
     /** Of «Filas», the ones an AI changed: not what a person did or accepted, nor what was imported. */
     byAi: "f_ia",
+    /** Of «Filas», the ones an AI read: not what a person opened. */
+    readByAi: "f_ia_leyo",
     /** «Qué»: read, changed or deleted. A figure that counts what changed counts what was deleted (blockData.ts). */
     read: "o_que_leyo",
     wrote: "o_que_cambio",
@@ -86,6 +88,8 @@ export const SYS = {
     runs: "f_ejecuciones",
     last: "f_ultima",
     version: "f_version",
+    /** No column: a row whose draft is not the version that runs, which the app says beside «Estado» (AU-61). */
+    changes: "f_cambios",
     /** «Estado»: on, off, or a draft with nothing published yet. */
     on: "o_estado_encendido",
     off: "o_estado_apagado",
@@ -177,10 +181,8 @@ const USO_IA: PageSpec = {
       title: "Lecturas de las IAs",
       collection: A.id,
       measure: "sum",
-      field: A.rows,
+      field: A.readByAi,
       period: "month",
-      filterField: A.what,
-      filterValue: A.read,
       bg: true,
       at: at("r1", 2, 3),
     },

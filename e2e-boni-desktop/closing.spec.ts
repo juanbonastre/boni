@@ -805,8 +805,7 @@ async function phoneLogin(p: Page) {
   await form.getByLabel("Contraseña").fill(PASSWORD);
   await form.getByLabel("Nombre de este equipo").fill("movil-ejemplo");
   await form.locator("button[type=submit]").tap();
-  await expect(p.locator(".modal")).toContainText("ejemplo");
-  await p.keyboard.press("Escape");
+  // In, its window goes (task 384).
   await expect(p.locator(".modal")).toHaveCount(0);
 }
 

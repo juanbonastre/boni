@@ -1,5 +1,5 @@
 import { fromLocal, systemTimeZone } from "@boni/calendar";
-import { type AndroidNative, androidHost } from "./android.ts";
+import { type AndroidNative, androidHost, androidStorage } from "./android.ts";
 import { initClock } from "./clock.ts";
 import { type Host, localStorageStore } from "./host.ts";
 import { mountApp } from "./mount.tsx";
@@ -33,7 +33,11 @@ async function boot() {
     root,
     w.boniAndroid
       ? // The Android app: its downloads and reminders through the phone.
-        { ...androidHost(w.boniAndroid), storage: localStorageStore, keys: "window" }
+        {
+          ...androidHost(w.boniAndroid),
+          storage: androidStorage(w.boniAndroid, localStorageStore),
+          keys: "window",
+        }
       : {
           notes: w.boniNotes ?? null,
           storage: localStorageStore,

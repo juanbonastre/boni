@@ -309,9 +309,19 @@ test("AU-113 · AU-117 · with a server from before neither is offered, and one 
 
 test("AU-113 · AU-117 · in English, all of it", async ({ page }) => {
   const starts = [{ collection: "libros", name: "Ordenar la estantería", back: true }];
-  await open(page, [longBooks({ published: { versions: 1 }, runs: runs(), publish: { starts } })], {
-    language: "en",
-  });
+  await open(
+    page,
+    [
+      longBooks({
+        published: { versions: 1, docs: { 1: { name: "Antes" } } },
+        runs: runs(),
+        publish: { starts },
+      }),
+    ],
+    {
+      language: "en",
+    },
+  );
   await page.locator(".sidebar").getByRole("button", { name: "Automations", exact: true }).click();
   await page
     .locator(".db-table tbody tr")

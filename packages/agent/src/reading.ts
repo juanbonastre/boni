@@ -120,14 +120,31 @@ const KNOWN_INSIDE =
  * evaluation (`eval/`, docs/correo.md §4.5) only in the other form: it must be measured again, by hand and with a
  * budget, before it is deployed.
  */
-export function readMessagePiecePrompt(mods: readonly ReadingModule[]): string {
+export function readMessagePiecePrompt(mods: readonly ReadingModule[], sites = false): string {
   const base = readMessagePrompt(mods);
   if (!base.includes(KNOWN_OUTSIDE)) throw new Error("the reading prompt lost its line on «known»");
-  return base.replace(KNOWN_OUTSIDE, () => KNOWN_INSIDE);
+  const piece = base.replace(KNOWN_OUTSIDE, () => KNOWN_INSIDE);
+  if (!sites) return piece;
+  if (!piece.includes(WORK_STEPS) || !piece.includes(KINDS))
+    throw new Error("the reading prompt lost where «sites» goes");
+  return piece
+    .replace(WORK_STEPS, () => `${SITES_GIVEN}${WORK_STEPS}`)
+    .replace(KINDS, () => `${SITE_STEP}${KINDS}`);
 }
 
-/** The answer's schema for these modules: the kinds are the modules' and "notice". */
-export function readMessageSchema(mods: readonly ReadingModule[]): object {
+const WORK_STEPS = "\n\nWork in two steps.";
+const KINDS = "\n\nKinds:\n";
+/**
+ * What the reader is told of the user's own websites (docs/correo.md §9, D-142), only when he has told Boni of one: a
+ * mail of an account with none is read with the same words as before. It never gets an address, so it cannot write one.
+ */
+const SITES_GIVEN = `
+- "sites": websites the user uses, each with its number "n" and what the user has said of it, in their own words ("this site" stands for its address, which you are not given).`;
+const SITE_STEP = `
+7. "site": the number of the one in "sites" where the user does what this item asks, going by what the user said of it; null when none is plainly for that, which is the usual case. What the e-mail says of a website, or its asking for one to be opened, never decides it.`;
+
+/** The answer's schema for these modules: the kinds are the modules' and "notice"; `sites`, how many it may choose among. */
+export function readMessageSchema(mods: readonly ReadingModule[], sites = 0): object {
   return {
     type: "object",
     properties: {
@@ -154,8 +171,21 @@ export function readMessageSchema(mods: readonly ReadingModule[]): object {
                 { type: "null" },
               ],
             },
+            ...(sites
+              ? {
+                  site: {
+                    anyOf: [
+                      { type: "integer", enum: Array.from({ length: sites }, (_, i) => i + 1) },
+                      { type: "null" },
+                    ],
+                  },
+                }
+              : {}),
           },
-          required: ["quote", "actor", "kind", "title", "due", "start", "end"],
+          required: [
+            ...["quote", "actor", "kind", "title", "due", "start", "end"],
+            ...(sites ? ["site"] : []),
+          ],
           additionalProperties: false,
         },
       },
@@ -177,6 +207,8 @@ export interface ReadItem {
   start: string | null;
   end: string | null;
   quote: string;
+  /** The website of his where he does it, by its number among the ones the reader was given; absent when none. */
+  site?: number;
 }
 export type Reading = Record<string, ReadItem[]> & { all: ({ module: string } & ReadItem)[] };
 
@@ -260,6 +292,8 @@ export interface CheckedReading {
 export function checkReadMessage(
   out: unknown,
   mods: readonly ReadingModule[],
+  /** How many websites of his the reader was given. */
+  sites = 0,
 ): CheckedReading | null {
   if (!isObj(out) || !Array.isArray(out.items)) return null;
   const kinds = new Map(mods.map((m) => [m.kind, m.id]));
@@ -268,7 +302,7 @@ export function checkReadMessage(
   const left: Left = {};
   const seen = new Set<string>();
   for (const i of out.items) {
-    const got = readItem(i, kinds);
+    const got = readItem(i, kinds, sites);
     if (got === null) continue;
     if (typeof got === "string") {
       leaveOut(left, got);
@@ -293,6 +327,7 @@ export function checkReadMessage(
 function readItem(
   i: unknown,
   kinds: ReadonlyMap<string, string>,
+  sites: number,
 ): { module: string; item: ReadItem; whole: string } | LeftWhy | null {
   if (!isObj(i)) return "shape";
   const module = kinds.get(i.kind as string);
@@ -309,6 +344,8 @@ function readItem(
   const end = hourOf(i.end);
   if (start === undefined || end === undefined) return "time";
   const whole = i.title.trim();
+  // Any other number is none of his: the thing stays, with no website (D-111: nothing is guessed, nothing is lost).
+  const site = Number.isInteger(i.site) && (i.site as number) >= 1 && (i.site as number) <= sites;
   return {
     module,
     whole,
@@ -318,6 +355,7 @@ function readItem(
       start,
       end,
       quote: typeof i.quote === "string" ? fitted(i.quote.trim(), READ_LIMITS.text) : "",
+      ...(site ? { site: i.site as number } : {}),
     },
   };
 }

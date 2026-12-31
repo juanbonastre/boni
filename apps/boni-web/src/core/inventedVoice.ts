@@ -3,10 +3,10 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** «Words» of an invented voice for 1.2 s, and a rest of 1.3 s: the browser plays it again and again. */
-export function inventedVoice(): string {
+/** «Words» of an invented voice for 1.2 s, and a rest (in seconds): the browser plays it again and again. */
+export function inventedVoice(rest = 1.3): string {
   const rate = 48_000;
-  const n = rate * 2.5;
+  const n = rate * (1.2 + rest);
   const wav = Buffer.alloc(44 + n * 2);
   wav.write("RIFF", 0);
   wav.writeUInt32LE(36 + n * 2, 4);

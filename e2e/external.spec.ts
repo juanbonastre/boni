@@ -193,6 +193,41 @@ test("the last copy shows without a connection, and a failed download says so", 
   await expect(page.locator(".ext-settings .setting", { hasText: "Mal" })).toHaveCount(0);
 });
 
+test("386 · opened from Boni on an event (`?event=`), it shows that one, also one day of a series; one that is gone is said, and a reload does not open it again", async ({
+  page,
+}) => {
+  await open(page);
+  await addCalendar(page, "Calendario de ejemplo", "https://example.com/ejemplo.ics");
+  await expect(taller(page).first()).toBeAttached();
+  const calendar = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __app: { getState(): { settings: { externals: { id: string }[] } } };
+        }
+      ).__app.getState().settings.externals[0]?.id,
+  );
+  const goTo = (id: string) =>
+    page.goto(
+      `/?sample&now=${NOW}&tz=Europe/Madrid&event=${encodeURIComponent(`ext:${calendar}:${id}`)}`,
+    );
+  // 2 October 2025, two weeks on from the week it opens in.
+  const day = Math.floor(Date.UTC(2025, 9, 2) / 86_400_000);
+  await goTo(`taller@example.com~${day}`);
+  const detail = page.locator(".popover");
+  await expect(detail).toHaveAccessibleName("Taller externo");
+  await expect(detail).toContainText("2 oct");
+  expect(new URL(page.url()).searchParams.has("event")).toBe(false);
+  await page.reload();
+  await page.waitForSelector(".ev");
+  await expect(detail).toHaveCount(0);
+  await goTo("fiesta@example.com");
+  await expect(detail).toHaveAccessibleName("Fiesta inventada");
+  await goTo("cancelado@example.com");
+  await expect(page.locator(".toast")).toContainText("ya no está en su calendario");
+  await expect(detail).toHaveCount(0);
+});
+
 test("external events are never edited or deleted with the calendar's own", async ({ page }) => {
   await page.addInitScript((feed) => {
     const ok = (value: unknown) => ({ ok: true, value });

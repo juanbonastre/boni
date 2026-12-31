@@ -1451,6 +1451,16 @@ select,
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* The hour of its own zone goes under the one of here, where there is room for a line more. */
+.ev-there {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (max-height: 50px) {
+  .ev-there {
+    display: none;
+  }
+}
 @container (max-height: 42px) {
   .ev-body {
     flex-direction: row;
@@ -2082,10 +2092,64 @@ textarea.field-input {
 .check {
   accent-color: var(--accent);
 }
+/* The zone its hours are told in, after «Todo el día»: a button as wide as its place leaves it, on one line. */
+.zone-picker {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
 .tz-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tz-chip:hover,
+.tz-chip[aria-expanded="true"] {
+  background: var(--hover);
+}
+.tz-chip.own {
+  color: var(--text);
+}
+.tz-chip svg {
+  flex: none;
+}
+.tz-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tz-gmt {
+  color: var(--muted);
+}
+.zone-menu {
+  right: 0;
+  top: 30px;
+  width: 270px;
+}
+.zone-menu .field-input {
+  width: 100%;
+}
+.zone-menu .menu-item .grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The same height whatever is found: the menu does not move under who types. */
+.zone-lines {
+  height: 224px;
+  margin-top: 5px;
+  overflow-y: auto;
+}
+.here-line {
+  min-height: 0;
+  padding: 0 8px 6px 34px;
 }
 .field-input.date-input {
   padding: 0 4px;
@@ -3190,6 +3254,7 @@ textarea.field-input {
   white-space: nowrap;
 }
 .app:is(.compact, .touch) .flags .tz-chip {
+  height: 48px;
   padding: 0 4px;
   font-size: 13px;
 }

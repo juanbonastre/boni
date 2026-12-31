@@ -19,7 +19,7 @@
  *   provider charged it (a provider error that carries `usage`) is kept too, with only its error code as response. What
  *   the provider said on an error never goes on: the step gets a fixed key.
  * - **What a model receives.** A reader: its prompt and schema of packages/agent, the texts between markers and what
- *   the owner set in the step; nothing else of the run (`docs/nucleo.md` §7.4). An «Agente»: `AGENT_PROMPT` and the
+ *   the owner set in the step; nothing else of the run (`docs/nucleo.md` §7.4). An «Agente»: its prompt (`agentPrompt`) and the
  *   round's request as packages/agent's `runRounds` builds it (AU-197); its plan is checked by the code, and every
  *   call it makes goes through the engine's gate and the server's policy (P29, policy.ts).
  *
@@ -28,7 +28,6 @@
  */
 import { createHash } from "node:crypto";
 import {
-  AGENT_PROMPT,
   type AgentRequest,
   type AgentCall as AgentRoundsCall,
   agentPrompt,
@@ -127,8 +126,15 @@ export const whoseKey = (refused: string, key: KeySource | undefined): string =>
   key && KEY_REFUSALS.has(refused) ? `${refused}-${key}` : refused;
 
 const hashOf = (s: string) => createHash("sha256").update(s).digest("hex");
-const READER_HASHES = new Map<string, string>();
-const AGENT_HASHES = new Map([AGENT_PROMPT, agentPrompt({ page: [] })].map((s) => [s, hashOf(s)]));
+const PROMPT_HASHES = new Map<string, string>();
+/** A prompt's hash, for the journal: made once for each of the few there are. */
+const promptHash = (system: string) => {
+  const had = PROMPT_HASHES.get(system);
+  if (had) return had;
+  const hash = hashOf(system);
+  PROMPT_HASHES.set(system, hash);
+  return hash;
+};
 
 /** A provider's error as a fixed key: what it said never goes on. */
 function errorKey(e: unknown, timedOut: boolean): string {
@@ -223,7 +229,8 @@ const DECIDE_INSTRUCTIONS =
  * - **«Lectora»** (`read_message`): the first text is the mail; the others are what that sender already has proposed
  *   (and an invitation's title), all from outside, in their own markers as «known» (`readMessagePiecePrompt`). Its
  *   prompt differs from the measured one only in that: it must be measured again by hand with the evaluation before
- *   it is deployed (docs/correo.md §4.5). «Ejemplos» go each between their own markers, as the guide's did.
+ *   it is deployed (docs/correo.md §4.5). «Ejemplos» go each between their own markers, as the guide's did. What he said
+ *   of each website of his goes numbered, with no address (D-142), and only when he has told Boni of one.
  * - **«Decisora»** (`decide`): the decision model (Jev) gets the text between markers as its state and one choice
  *   among the options in the order given; the piece asks twice, in both orders.
  * - **«Rellenadora»** (`fill`): the chosen collection's fields as the code reads them from its definition
@@ -244,6 +251,7 @@ export function pieceRequest(call: PieceCall, store: UserStore): ModelRequest | 
   if (call.reader === "read_message") {
     const mods = modulesOf(call.modules ?? []);
     const known = rest.length ? delimit(rest.join("\n")) : null;
+    const sites = call.sites ?? [];
     const examples = (call.examples ?? []).map((e) => {
       const d = delimit(e.mail);
       // What the guide's example wanted, as the conversion wrote it (a list, as JSON), or his text as it is.
@@ -263,18 +271,19 @@ export function pieceRequest(call: PieceCall, store: UserStore): ModelRequest | 
     return {
       role: "reader",
       kind: "read_message",
-      system: readMessagePiecePrompt(mods),
+      system: readMessagePiecePrompt(mods, !!sites.length),
       input: {
         marker,
         today,
         weekday: weekdayOf(today),
         user_in: call.userIn ?? "group",
         ...(guide ? { guide } : {}),
+        ...(sites.length ? { sites: sites.map((said, i) => ({ n: i + 1, said })) } : {}),
         content: text,
         ...(known ? { known: { marker: known.marker, content: known.text } } : {}),
         ...again,
       },
-      schema: readMessageSchema(mods),
+      schema: readMessageSchema(mods, sites.length),
       maxTokens: 4000,
     };
   }
@@ -434,12 +443,7 @@ export function serverAi(o: AiFor): AiPort {
       const p = providerOf("reading", call.model);
       if ("refused" in p) return { refused: p.refused };
       const req = readerRequest(call);
-      let hash = READER_HASHES.get(req.system);
-      if (!hash) {
-        hash = hashOf(req.system);
-        READER_HASHES.set(req.system, hash);
-      }
-      const got = await complete(p, req, hash);
+      const got = await complete(p, req, promptHash(req.system));
       return "refused" in got ? notAnswered(p, got) : { answer: got.json, ...answered(p, got) };
     },
     /**
@@ -488,7 +492,7 @@ export function serverAi(o: AiFor): AiPort {
             structured: false,
             maxTokens: 16000,
           },
-          AGENT_HASHES.get(system) as string,
+          promptHash(system),
         );
         return "refused" in got ? notAnswered(p, got) : { plan: got.json, ...answered(p, got) };
       });

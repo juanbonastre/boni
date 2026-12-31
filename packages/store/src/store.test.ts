@@ -116,6 +116,18 @@ describe("the store", () => {
     expect(store.list("t_persona").map((s) => s.entity.id)).toEqual(written);
   });
 
+  it("a record is never made over another with its id, not even over one in the trash", () => {
+    const { store } = fresh();
+    const make = (name: string) =>
+      store.create("t_persona", { f_nombre: { value: name, label: OWNER } }, me, "e_uno");
+    make("Ejemplo Uno");
+    expect(() => make("Otra persona")).toThrow(expect.objectContaining({ code: "conflict" }));
+    expect(store.get("e_uno")?.entity.values.f_nombre).toBe("Ejemplo Uno");
+    store.remove("e_uno", me);
+    expect(() => make("Otra persona")).toThrow(expect.objectContaining({ code: "conflict" }));
+    expect(store.get("e_uno")?.entity).toMatchObject({ values: { f_nombre: "Ejemplo Uno" } });
+  });
+
   it("lists runs by their start period and invalidates readers when one starts or finishes", () => {
     const { store } = fresh();
     expect(store.journal.lastRun()).toBe(0);

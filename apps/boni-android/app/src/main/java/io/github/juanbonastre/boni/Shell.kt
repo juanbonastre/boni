@@ -33,7 +33,11 @@ class Shell private constructor(context: Context) {
                 dropDatabases()
                 storeNames().filter(WidgetRules::figures).forEach(::storeRemove)
             }
-            if (over) clearScreen()
+            if (over) {
+                clearScreen()
+                // Nobody is signed in: nothing listens for him until he is back.
+                WakeService.follow(app)
+            }
         }
     @Volatile var liveUnsupported = false
 
@@ -186,6 +190,8 @@ class Shell private constructor(context: Context) {
         val recorder = Recorder.get(app)
         // Before the new token is there to send with: the server takes rows only of the device that records.
         recorder.renamed(str("device"), json!!.optString("device", device))
+        // Another one's: what the phone listened for, and when, was not his.
+        if (account() != "$url ${json.optString("user", user)}") Wake.get(app).forget()
         tokens.write(token)
         prefs.edit()
             .putString("serverUrl", url)
@@ -197,6 +203,7 @@ class Shell private constructor(context: Context) {
         recorder.claim()
         // Its session was closed from elsewhere, and is open again.
         recorder.listen()
+        WakeService.follow(app)
         live.start()
         QueueWorker.warm(app)
         CopyWorker.schedule(app)
@@ -213,6 +220,9 @@ class Shell private constructor(context: Context) {
         val recorder = Recorder.get(app)
         val recorded = recorder.on
         recorder.forget()
+        // Nor does it listen for anybody.
+        Wake.get(app).forget()
+        WakeService.follow(app)
         target()?.let { (server, token) ->
             // The server says so from now on, in Privacidad too.
             if (recorded) tell("PUT", RecorderLogic.SERIES_PATH, JSONObject().put("on", false).toString())
@@ -488,7 +498,8 @@ class Shell private constructor(context: Context) {
     /** The day, as the server says it now: null when it was not reached. */
     fun today(): HttpAnswer? {
         val zone = URLEncoder.encode(ZoneId.systemDefault().id, "UTF-8")
-        return read("api/data/today?tz=$zone")
+        // `can`: this app knows an event of an external calendar when it comes (task 386).
+        return read("api/data/today?tz=$zone&can=external")
     }
 
     private fun read(path: String): HttpAnswer? = target()?.let { (server, token) -> asked(server, token, "GET", path, null) }

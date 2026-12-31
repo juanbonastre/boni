@@ -6,7 +6,7 @@ import { branch, isDay, rolesOf, type Schema, type TypeDef } from "@boni/entitie
 import type { ProposalRow, UserStore } from "@boni/store";
 import { decisionHistory, wouldAccept } from "./autoAccept.ts";
 import { runRowOf } from "./automations/acceptRunName.ts";
-import { calendarDefs, taskDoneField } from "./calendarStore.ts";
+import { calendarDefs, onlyTasks, taskDoneField } from "./calendarStore.ts";
 import { DROP_ANYWAY, TAKE_OTHER, takenTitle } from "./clashes.ts";
 import type { ExternalItem } from "./externalItems.ts";
 import {
@@ -18,6 +18,7 @@ import {
 } from "./invitationEvents.ts";
 import { clockRows } from "./invitationWhen.ts";
 import { mailOfRun } from "./mailReview.ts";
+import { sitesOf } from "./sites.ts";
 import { nameOfActor } from "./systemCollections.ts";
 
 /** The source of the «Ejemplos» of a «Lectora» (packages/automations ai.ts), as a proposal keeps it. */
@@ -64,13 +65,21 @@ export interface InboxCard {
    * model's words are never trusted to be a quote).
    */
   why: { text: string; verbatim: boolean } | null;
+  /**
+   * The website of his where he does what the mail asks (sites.ts, D-142): its address as «Memoria» says it now, never
+   * anything of the mail. Null when he told Boni of none for that, or has taken it out since.
+   */
+  site: string | null;
   /** The assistant that proposes it through the MCP, where the owner lets it only propose (DT-20); null: not one. */
   by: string | null;
   /** Proposals like it (same collection and source) the owner accepted before. */
   familiar: number;
   /** It has what an entry of its kind needs (a title; a day for tasks and events). */
   complete: boolean;
-  /** "Ya lo hice": its collection has a task column, so it can be made already done. */
+  /**
+   * "Ya lo hice": its collection has a task column, so it can be made already done. Not an appointment that has not
+   * started: one with an hour, or one of days in a collection whose records may last several (D-145).
+   */
   canMarkDone: boolean;
   /**
    * Boni would have accepted it alone (decided 2026-10-23: measured first, turned on by him later): the rule of
@@ -335,6 +344,12 @@ function whyOf(p: ProposalRow): string | null {
     : null;
 }
 
+/** The website a mail's proposal keeps (`args.site`, an id), as its address now; null without one. */
+function siteOf(p: ProposalRow, ctx: InboxContext): string | null {
+  const id = (p.args as { site?: unknown } | null)?.site;
+  return typeof id === "string" && id ? (ctx.sites().get(id) ?? null) : null;
+}
+
 function addDays(day: string, n: number): string {
   const d = new Date(`${day}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -579,6 +594,8 @@ export interface InboxContext {
   tz: string;
   /** What the mail connector knows of his mails (invitationEvents.ts): how many days an invitation adds. */
   known: () => MailsKnown | null;
+  /** The address of each website of his, by its id (sites.ts). */
+  sites: () => Map<string, string>;
 }
 export function inboxContext(
   store: UserStore,
@@ -600,6 +617,7 @@ export function inboxContext(
   let linked: Map<string, OwnItem> | null = null;
   let accepted: Map<string, number> | null = null;
   let history: Map<string, boolean[]> | null = null;
+  let sites: Map<string, string> | null = null;
   const days = new Map<string, DayItem[]>();
   /**
    * A record linked to an external event and that event are one, at the event's hour, as Boni Calendar shows them
@@ -647,6 +665,10 @@ export function inboxContext(
       return accepted;
     },
     known: o.known ?? (() => null),
+    sites: () => {
+      sites ??= new Map(sitesOf(store).map((s) => [s.id, s.address]));
+      return sites;
+    },
   };
 }
 
@@ -711,6 +733,14 @@ export function recheck(
     ends = fromLocal(day, Math.max(e, s + 1), tz);
   } else ends = fromLocal(day + 1, 0, tz);
   return { fromToday, state: now >= ends ? "past" : null };
+}
+
+/** Whether its hour, or its day when it has none, has not come. */
+function toCome(day: string | null, start: string | null, now: number, tz: string) {
+  const on = day ? isoToDay(day) : null;
+  if (on === null) return false;
+  if (start && TIME.test(start)) return now < fromLocal(on, minutesOf(start), tz);
+  return now < fromLocal(on, 0, tz);
 }
 
 /**
@@ -922,10 +952,16 @@ export function inboxCard(
     end,
     source,
     why,
+    site: siteOf(p, ctx),
     by: assistantOf(store, p),
     familiar,
     complete,
-    canMarkDone: action === "create" && !!def && !!taskDoneField(store, def.id),
+    canMarkDone:
+      action === "create" &&
+      !!def &&
+      !!taskDoneField(store, def.id) &&
+      // Something to do may be done before its day; an appointment, not before it starts (D-140, D-145).
+      (onlyTasks(store, def.id) || !toCome(day, times[0] ?? null, ctx.now, ctx.tz)),
     wouldAccept:
       action === "create" &&
       complete &&

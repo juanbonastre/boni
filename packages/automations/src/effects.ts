@@ -227,6 +227,8 @@ export interface Asked {
    * (`CHOSEN.quote`): the text and its label, as the step resolved it for this write. Shown as text with the proposal, never applied.
    */
   why?: Labeled<Cell>;
+  /** The website of his where he does it (`CHOSEN.site`): its id, never an address. Shown with the proposal, never applied. */
+  site?: string;
 }
 
 /**

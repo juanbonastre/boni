@@ -165,6 +165,20 @@ const NOTE = (blocks: Record<string, unknown>[]): FakePage[] => [
   { id: "p_nota", title: "Huerto", spec: { version: 1, blocks } },
 ];
 
+test("D-145 · «/colección», begun or whole, finds the tables, which keep their names", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { pages: NOTE([{ id: "b1", type: "text", text: "" }]) });
+  await openInTree(page, "Huerto");
+  await page.locator(".doc-blocks .blk-input").first().click();
+  await page.keyboard.type("/colec", { delay: 30 });
+  const items = page.locator(".slash-menu").getByRole("menuitem");
+  await expect(items.first()).toHaveText("Tabla nueva");
+  await expect(items.filter({ hasText: "Libros" })).toHaveCount(1);
+  await page.keyboard.type("ción", { delay: 30 });
+  await expect(items.first()).toHaveText("Tabla nueva");
+});
+
 test("problem 305 · «/tabla» makes a small table in the page, its name open to be written over", async ({
   page,
 }) => {

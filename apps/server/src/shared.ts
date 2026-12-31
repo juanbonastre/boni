@@ -70,6 +70,7 @@ import {
   writesOf,
 } from "./data.ts";
 import { GUEST_RUN } from "./inboxCard.ts";
+import { purged } from "./trash.ts";
 
 /** Rows in one answer, as a table of the owner's gives them (data.ts `ROW_LIMIT`). */
 const PAGE = 2000;
@@ -287,6 +288,19 @@ export function sharedWithMe(db: SystemDb, host: AgentHost, account: number) {
     .sort((a, b) => a.name.localeCompare(b.name, "es") || a.owner.id - b.owner.id);
 }
 
+/** Another one when what `GET /api/shared` answers is; null with nothing. It says no more than that answer does. */
+export function sharedMark(db: SystemDb, host: AgentHost, account: number): string | null {
+  let open: SharedCollection[];
+  try {
+    open = sharedWithMe(db, host, account);
+  } catch {
+    // Another's store that does not open keeps nobody from what is their own, which this goes with.
+    return null;
+  }
+  if (!open.length) return null;
+  return createHash("sha256").update(JSON.stringify(open)).digest("base64url").slice(0, 22);
+}
+
 /** What an answer was made of, for the next one to be «the same» at no cost. The number is never told. */
 const last = new WeakMap<UserStore, Map<string, { of: string; mark: string }>>();
 
@@ -437,9 +451,10 @@ export async function sharing(a: SharedAsk): Promise<unknown> {
         for (let again = 0; ; again++) {
           made = idFor(o, b.id, again);
           const there = o.whole.get(made, { body: false })?.entity;
-          if (!there) break;
-          // One that was deleted, or moved, since is not theirs any more: it is made once more, and only once.
-          if (there.type === type && there.deleted === undefined) return back(made);
+          // One that was deleted, for good or not, or moved since is not theirs any more: it is made once more, and only
+          // once.
+          if (!there && !purged(o.whole, made)) break;
+          if (there?.type === type && there.deleted === undefined) return back(made);
         }
       if (!may("write"))
         return propose(host, o, "entities.create", null, { values: b.values, body: text });

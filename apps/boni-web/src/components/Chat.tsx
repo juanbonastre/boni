@@ -60,7 +60,7 @@ import { filterOf, litKeys, litNames } from "../core/screenReplies.ts";
 import { lineOfTalk, wordsOfTalk } from "../core/talkFound.ts";
 import { percent } from "../core/uploads.ts";
 import { maybeYear, yearColumn, yearFigure, yearInText } from "../core/years.ts";
-import { openUrl, phoneLayout, siteOf } from "../host.ts";
+import { host, openUrl, phoneLayout, siteOf } from "../host.ts";
 import { catText, type T } from "../i18n.ts";
 import {
   addFieldOption,
@@ -106,6 +106,7 @@ import {
   proposeFromMail,
   removeConversation,
   renameConversation,
+  restoreRejected,
   retryTurn,
   saveTurnAsAutomation,
   screenView,
@@ -129,11 +130,19 @@ import {
   watchTalk,
   writingInCard,
 } from "../store.ts";
+import { sendNow, useTalk } from "../talk.ts";
 import { stopVoice } from "../voice.ts";
 import { ActionIcon } from "./ActionIcon.tsx";
 import { AskFile } from "./AskFile.tsx";
 import { RenameInput } from "./CollectionTree.tsx";
-import { DictationLine, Microphone, useDictating } from "./Dictation.tsx";
+import {
+  Aloud,
+  DictationLine,
+  Microphone,
+  TalkButton,
+  useDictating,
+  useWoken,
+} from "./Dictation.tsx";
 import {
   InboxEmpty,
   learningKey,
@@ -757,7 +766,11 @@ function Composer({ inWindow }: { inWindow: boolean }) {
   }, [text]);
   // While he dictates, the last words are still to come: it is sent once they are there and he has read them (D-124).
   const talking = useDictating();
+  // Talking with Boni it goes by itself; touched, it goes now.
+  const aloud = useTalk((s) => s.on);
+  useWoken();
   const send = () => {
+    if (aloud) return sendNow();
     if (!text.trim() || uploading || talking || overMessage(text)) return;
     void sendTurn(text);
     setDraftText("");
@@ -869,7 +882,8 @@ function Composer({ inWindow }: { inWindow: boolean }) {
         onKeyDown={(e) => {
           if (talking && ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape")) {
             e.preventDefault();
-            stopVoice();
+            if (e.key === "Enter" && aloud) send();
+            else stopVoice();
           } else if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             send();
@@ -936,18 +950,22 @@ function Composer({ inWindow }: { inWindow: boolean }) {
           </button>
         )}
         {/* While Boni answers, what is written is sent too: it waits its turn. */}
-        {(!here || !!text.trim()) && (
+        {!here && !text.trim() && !uploading && !talking && host.speech ? (
+          <TalkButton />
+        ) : !here || text.trim() ? (
           <button
             type="submit"
             className="chat-send"
             onPointerDown={keepFocus}
-            disabled={!text.trim() || uploading || talking || overMessage(text)}
+            disabled={
+              (!text.trim() && !aloud) || uploading || (talking && !aloud) || overMessage(text)
+            }
             title={uploading ? t("drop.uploading") : t("chat.send")}
             aria-label={uploading ? t("drop.uploading") : t("chat.send")}
           >
             <ArrowUp size={16} strokeWidth={2.2} />
           </button>
-        )}
+        ) : null}
       </div>
     </form>
   );
@@ -995,8 +1013,9 @@ function ChatMode() {
 
 /**
  * The model this conversation plans with (AU-242): «El de la cuenta» and the models that answer as «Agente», no tags
- * (in the chat a model is chosen). It ends in «Añadir modelo», which opens Ajustes → Modelos, only where «Modelos» can
- * be changed: a personal device that is not the phone (AU-243).
+ * (in the chat a model is chosen), then those of the owner's own Claude plan, where it is on (D-126). It ends in
+ * «Añadir modelo», which opens Ajustes → Modelos, only where «Modelos» can be changed: a personal device that is not
+ * the phone (AU-243).
  */
 function ModelChip() {
   const t = useStore((s) => s.t);
@@ -1044,7 +1063,13 @@ function ModelChip() {
         title={t("chat.model")}
         onClick={() => setOpen(!open)}
       >
-        <span>{current ? current.name : (own ?? t("chat.model"))}</span>
+        <span>
+          {current
+            ? current.plan
+              ? t("chat.modelPlanChip", { model: current.name })
+              : current.name
+            : (own ?? t("chat.model"))}
+        </span>
         <ChevronDown size={12} strokeWidth={1.8} />
       </button>
       {open && (
@@ -1074,6 +1099,7 @@ function ModelChip() {
               }}
             >
               <span>{m.name}</span>
+              {m.plan && <span className="muted small">{t("chat.modelPlan")}</span>}
               {m === current && <Check size={13} strokeWidth={2} />}
             </button>
           ))}
@@ -1352,7 +1378,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
     return () => writingInCard(entry.id, `edit:${entry.id}`, "");
   }, [entry.id, editing]);
   // What this turn proposed that is answered here too: its automations (AU-140), inert until «Abrir borrador», and what
-  // it would remember («¿Lo recuerdo?», task 157).
+  // it would remember («¿Lo recuerdo?», task 157), and the answer to a mail (D-146).
   const inbox = useStore((s) => s.inbox);
   const proposed = useMemo(
     () =>
@@ -1361,7 +1387,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
             // The same words asked in an earlier turn and still waiting are this turn's question too.
             p.tool === MEMORY
               ? p.run === r.run || r.proposals.includes(p.id)
-              : p.automation && p.run === r.run,
+              : (p.automation || p.reply) && p.run === r.run,
           )
         : [],
     [inbox, r?.run, r?.proposals],
@@ -1490,6 +1516,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
           <p className="turn-stopped">{t(entry.working ? "chat.thinking" : "chat.runWaits")}</p>
         )}
         {r && <Notices t={t} result={r} />}
+        {!live && <Aloud entry={entry} />}
         {/* Done with nothing to say, as an automation that answers nothing (AU-142): never an empty turn. */}
         {!live &&
           r?.status === "done" &&
@@ -2462,6 +2489,7 @@ function Choices({
               key={i}
               type="button"
               className="pill"
+              data-option
               disabled={busy}
               onClick={() => void answerAsk(entryId, { choice: i })}
             >
@@ -3284,14 +3312,36 @@ export function LogView() {
           if ("rejected" in e)
             return (
               <li key={`no-${e.rejected.id}`} className="log-run">
-                <div className="log-head small">
-                  <span className="log-title">
-                    {t("log.what.rejected")} · «{e.rejected.title || t("page.untitled")}»
-                  </span>
-                  <span className="log-result muted">
-                    {when(e.rejected.at)}
-                    {e.rejected.collection ? ` · ${e.rejected.collection}` : ""}
-                  </span>
+                <div className="list-row">
+                  <div className="log-head list-main small">
+                    <span className="log-title">
+                      {t("log.what.rejected")} · «{e.rejected.title || t("page.untitled")}»
+                    </span>
+                    <span className="log-result muted">
+                      {when(e.rejected.at)}
+                      {e.rejected.collection ? ` · ${e.rejected.collection}` : ""}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    aria-label={`${t("page.restore")}: ${e.rejected.title || t("page.untitled")}`}
+                    onClick={(press) => {
+                      // Its line goes: the keyboard stays in the list, on the next one.
+                      const all = press.currentTarget.closest("ul");
+                      const at = press.currentTarget.closest("li")?.previousElementSibling;
+                      void restoreRejected(e.rejected.id).then(() => {
+                        if (document.activeElement !== document.body) return;
+                        const next = at?.isConnected
+                          ? at.nextElementSibling
+                          : all?.firstElementChild;
+                        (next ?? at)?.querySelector<HTMLElement>("button, a[href]")?.focus();
+                      });
+                    }}
+                  >
+                    <Undo2 size={13} strokeWidth={1.8} />
+                    {t("page.restore")}
+                  </button>
                 </div>
               </li>
             );

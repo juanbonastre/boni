@@ -1,3 +1,15 @@
+import {
+  changeRecords,
+  dayToIso,
+  inColumns,
+  isoToDay,
+  recordDay,
+  type Scope,
+  type SeriesDone,
+  type SeriesRecord,
+  sharedChange,
+  todayIn,
+} from "@boni/calendar";
 import { newId as entityId, MAX_LONGTEXT } from "@boni/entities";
 import {
   automationRowTarget,
@@ -29,6 +41,7 @@ import {
 } from "@boni/views";
 import { useMemo } from "react";
 import { create } from "zustand";
+import { automationsClient } from "./automations/client.ts";
 import { refusalFailure } from "./automations/failure.ts";
 import type { FunctionView } from "./automations/functions.ts";
 import { allLeft, editorsLeft } from "./automations/leftDrafts.ts";
@@ -62,6 +75,7 @@ import {
   type DataUsage,
   type DataValue,
   type DecisionsView,
+  type FoundOutside,
   type Found as FoundRecord,
   fieldEditable,
   type InboxRequest,
@@ -101,6 +115,7 @@ import {
   type RunDetail,
   type RunSummary,
   type ScreenRefs,
+  type SeriesAsked,
   type StepWords,
   saidToday,
   stalePage,
@@ -197,6 +212,7 @@ import { names, renamedIn, rowOfMade } from "./core/made.ts";
 import { mailError } from "./core/mailWords.ts";
 import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.ts";
 import { newest } from "./core/newest.ts";
+import { formStart } from "./core/newRow.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { forgetStarts } from "./core/once.ts";
@@ -246,6 +262,7 @@ import { whyText } from "./core/runText.ts";
 import { type OnScreen, ScreenReads } from "./core/screenReads.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { isTextBlock, rangeIds, withBlocksBack } from "./core/selection.ts";
+import { kindsOf, LAST_KNOWN, lastKnown, repeating } from "./core/series.ts";
 import type { OwnShares, SharedCollection } from "./core/shared.ts";
 import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcuts.ts";
 import { quick, wasCut, watchTransport } from "./core/slow.ts";
@@ -317,6 +334,7 @@ import { filterBack, movedTo, withoutField } from "./core/viewColumns.ts";
 import { type ViewOf, viewFile, viewOf } from "./core/viewWidget.ts";
 import { withSaid } from "./core/voice.ts";
 import { type Waiting, type Waits, waitingIn } from "./core/waits.ts";
+import { webmailOf } from "./core/webmail.ts";
 import { withItsEnd } from "./core/when.ts";
 import {
   type AppsState,
@@ -388,7 +406,14 @@ export type View =
   | { kind: "page"; id: string }
   /** A row of a collection opened as a page (its properties and its text), as Notion's. */
   /** What it was opened from inside of, to go back there (none: the sidebar, a search, a link: back to its collection). */
-  | { kind: "row"; type: string; id: string; from?: "collection" | "allPages" | "page" | "today" }
+  /** `day`: of a series kept in one record, which of its days was opened («Hoy»); none: its first. */
+  | {
+      kind: "row";
+      type: string;
+      id: string;
+      from?: "collection" | "allPages" | "page" | "today";
+      day?: string;
+    }
   /** «Todas las páginas» (decided 2026-10-28): the whole tree, to manage (filter, protection, the eye, move). */
   | { kind: "allPages" }
   /** «Hoy» on the computer (task 236): what the calendars hold today, as Inicio says it on the phone. */
@@ -732,6 +757,11 @@ export interface State {
   /** What was left undone before that day (task 323), the latest first, and how many there are, the ones not sent too. */
   todayLeft: LeftTask[];
   todayLeftTotal: number;
+  /**
+   * The external calendars whose events that list lacks, by name (task 386): their copy is on its way to the server. Null
+   * when he has none.
+   */
+  todayMissing: readonly string[] | null;
   /** When the server said that list (epoch ms), and why it has not said it again since it was asked to. */
   todayAt: number | null;
   todayMissed: NotLoaded | null;
@@ -848,6 +878,18 @@ export interface State {
   trashColumns: TrashedColumn[] | null;
   /** Files about to be deleted that `pages` pages show, waiting for the owner's word (FileUseDialog.tsx). */
   fileUse: { files: number; pages: number; answer: (remove: boolean) => void } | null;
+  /**
+   * A day of a repeated event about to be changed or deleted, waiting for which ones it is for (SeriesDialog.tsx,
+   * D-143). `n`: how many rows; `past`: the past ones are kept whatever is said; `title` and `day`, of one alone.
+   */
+  seriesAsk: {
+    kind: "edit" | "delete";
+    n: number;
+    past: boolean;
+    title: string;
+    day: string | null;
+    answer: (scope: Scope | null) => void;
+  } | null;
   /** Proposals waiting in the inbox, and the agent's latest runs (the log). */
   inbox: Proposal[];
   /** Questions from background work waiting for the owner (decided 2026-10-24: one queue with the proposals). */
@@ -1258,6 +1300,9 @@ export async function findRecords(
   q: string,
   told: (r: {
     rows: FoundRecord[];
+    /** Of his external calendars, and those not looked in (task 386). */
+    external?: readonly FoundOutside[];
+    missing?: readonly string[];
     kept?: { at: number; missing: readonly string[]; more: boolean };
   }) => void,
   still: () => boolean,
@@ -1279,8 +1324,8 @@ export async function findRecords(
   )
     return;
   try {
-    const rows = await agent.dataSearch(q);
-    if (on()) told({ rows });
+    const found = await agent.dataSearch(q, deviceZone());
+    if (on()) told(found);
   } catch (e) {
     if (!unanswered(e) || !on()) throw e;
     await here().catch(() => {
@@ -1410,6 +1455,7 @@ export const useStore = create<State>(() => ({
   todayKept: false,
   todayLeft: [],
   todayLeftTotal: 0,
+  todayMissing: null,
   memories: null,
   shared: null,
   shares: null,
@@ -1432,6 +1478,7 @@ export const useStore = create<State>(() => ({
   trashPurge: false,
   trashedPages: null,
   fileUse: null,
+  seriesAsk: null,
   trashColumns: null,
   dataTypes: null,
   dataUsage: null,
@@ -3796,6 +3843,8 @@ export const modelSilent = (code: string): boolean =>
   );
 
 /** Why a run stopped, in words: a fixed code from the server, never its data. */
+const REPLY_ERROR =
+  /^tool-reply-(not-a-mail|closed|no-sender|no-reply|gone|changed|left-day|other-box|other-text|unsure|auth|no-drafts|refused|mailbox|off|say|turn|day|text|gap)$/;
 export function agentErrorText(t: T, code: string): string {
   if (code === "agent-off") return t("agent.error.off");
   if (code === "page-changed") return t("button.start.page-changed");
@@ -3810,6 +3859,10 @@ export function agentErrorText(t: T, code: string): string {
     return t("agent.error.cardGone");
   // His «Sí» was to rows that changed, went or were closed to the models while the card waited (task 276).
   if (code === "card-stale" || code === "engine-row.changed") return t("agent.error.cardStale");
+  // The owner's own Claude plan did not answer, and no other model did in its place (D-126): why, as it can be mended.
+  // «Reintentar» asks again with the model the conversation has by then.
+  if (/^model-plan-[a-z-]{1,24}$/.test(code))
+    return t("agent.error.plan", { why: t(`run.why.${code.replace("-", ".")}`) });
   if (code === "plan-invalid") return t("agent.error.planInvalid");
   // A card accepted from the conversation whose state changed since it was seen (task 73).
   if (code === "changed") return t("inbox.changed");
@@ -3860,6 +3913,9 @@ export function agentErrorText(t: T, code: string): string {
   if (search) return t(`agent.error.search.${search}`);
   const notSearched = /^P33-(external-search|kept-from-models)$/.exec(code)?.[1];
   if (notSearched) return t(`agent.error.search.${notSearched}`);
+  // The answer to a mail that could not be prepared or left in his drafts (D-146).
+  const reply = REPLY_ERROR.exec(code)?.[1];
+  if (reply) return t(`agent.error.reply.${reply}`);
   // The mail's collections or guide asked for in the chat, once «Leer correo» holds them in its panels (task 287).
   if (code === "tool-mail-automation") return t("agent.error.mailAutomation");
   if (code === "automation-failed") return t("agent.error.automation.failed");
@@ -5608,15 +5664,27 @@ export async function loadInbox() {
     const fresh = inboxSeen !== null && ids.some((id) => !inboxSeen?.has(id));
     inboxSeen = new Set([...(inboxSeen ?? []), ...ids]);
     // A card whose decision failed stays, saying why, until the owner takes it out (the server no longer lists it).
-    const errors = get().decideErrors;
-    const kept = get().inbox.filter((p) => errors[p.id] && !inbox.some((x) => x.id === p.id));
-    const keptAsked = get().requests.filter(
-      (r) => errors[r.id] && !requests.some((x) => x.id === r.id),
+    // One taken for decided that the server has waiting again (it could not be left from another device) is not.
+    const errors = Object.fromEntries(
+      Object.entries(get().decideErrors).filter(
+        ([id, e]) => e.code !== "no-such-proposal" || !inbox.some((p) => p.id === id),
+      ),
     );
-    keepCorrections([...kept, ...inbox].map((p) => p.id));
+    // One being decided right now stays too, where it was and with what he corrected: it may come back to wait.
+    const under = get().deciding;
+    const stay = <T extends { id: string }>(had: T[], now: T[]): T[] => {
+      const gone = had.filter((p) => !now.some((x) => x.id === p.id));
+      const out = [...gone.filter((p) => errors[p.id]), ...now];
+      for (const p of gone)
+        if (under[p.id] && !errors[p.id]) out.splice(Math.min(had.indexOf(p), out.length), 0, p);
+      return out;
+    };
+    const cards = stay(get().inbox, inbox);
+    keepCorrections(cards.map((p) => p.id));
     set({
-      inbox: [...kept, ...inbox],
-      requests: [...keptAsked, ...requests],
+      inbox: cards,
+      decideErrors: errors,
+      requests: stay(get().requests, requests),
       cellNotices,
       instructionNotices,
       ...(fresh && !ownWindow ? { inboxOpen: true } : {}),
@@ -5628,6 +5696,28 @@ export async function loadInbox() {
   }
 }
 let inboxSeen: Set<string> | null = null;
+/** Read once, where nothing has yet (a mail in a window of its own). */
+export const firstInbox = () => {
+  if (!inboxSeen) void loadInbox();
+};
+/**
+ * «Preparar respuesta» on a mail (D-146): from what he says, a card that waits on the mail and in the Bandeja, which
+ * does not come out for it: he has it in front. Why it could not be, in words, or null.
+ */
+export async function prepareReply(mail: string, say: string): Promise<string | null> {
+  const t = get().t;
+  try {
+    const r = await agent.prepareReply(mail, say);
+    if (r.error) return agentErrorText(t, r.error);
+    for (const id of r.proposals) inboxSeen?.add(id);
+    await loadInbox();
+    return get().inbox.some((p) => r.proposals.includes(p.id)) ? null : t("mail.reply.inInbox");
+  } catch (e) {
+    if (e instanceof ApiError && SHARED_REFUSALS.has(e.code))
+      return t("mail.error.personal-device-only");
+    return errorText(t, e);
+  }
+}
 /** A pause lifted or a suggestion answered (AU-209, AU-210): its card goes. */
 export const dropLearning = (c: { automation: string } & CellName) =>
   set({
@@ -5780,7 +5870,18 @@ export function acceptProposal(
           view: { kind: "chat" },
         }));
       } else if (r.error) decideFailed(id, r.error);
-      else if (asked) {
+      else if (card?.reply) {
+        // It is in his mailbox: nothing here takes it back, so there is no «Deshacer» (IN-26), only the way to it.
+        const { mail } = card.reply;
+        dropProposal(id);
+        const host = await mailboxHost();
+        toast(
+          t("mail.reply.left"),
+          host && webmailOf(host) === "gmail"
+            ? { label: t("mail.inWebmail", { name: "Gmail" }), run: () => void openWebmail(mail) }
+            : undefined,
+        );
+      } else if (asked) {
         // What a run asked (AU-193) has no «Deshacer» of its own: it is undone with its run, which the toast opens.
         dropProposal(id);
         toast(
@@ -5944,12 +6045,20 @@ export async function openWebmail(id: string) {
 export function rejectProposal(id: string) {
   return decide(id, "reject", async () => {
     try {
-      const memory = get().inbox.find((p) => p.id === id)?.tool === "memory.save";
+      const asked = get().inbox.find((p) => p.id === id);
+      const memory = asked?.tool === "memory.save";
       await agent.reject(id);
       const his = memoryWords(id);
       dropProposal(id);
-      decidedToast(get().t(memory ? "inbox.memory.refused" : "inbox.rejected"), () =>
-        restoreProposal(id, undefined, his),
+      decidedToast(
+        get().t(
+          memory
+            ? "inbox.memory.refused"
+            : asked?.reply
+              ? "mail.reply.discarded"
+              : "inbox.rejected",
+        ),
+        () => restoreProposal(id, undefined, his),
       );
     } catch (e) {
       // Accepted meanwhile on another device: what it made stays, and it says so.
@@ -5966,9 +6075,11 @@ export function decidedToast(text: string, undo: () => unknown): () => void {
   return forget;
 }
 
-/** What he wrote in a «¿Lo recuerdo?» as it is decided: «Deshacer» brings it back with the question (task 157). */
-const memoryWords = (id: string): Correction | null =>
-  get().inbox.find((p) => p.id === id)?.tool === "memory.save" ? correctionNow(id) : null;
+/** What he wrote in a «¿Lo recuerdo?», or in the answer to a mail, as it is decided: «Deshacer» brings it back with the question (task 157). */
+const memoryWords = (id: string): Correction | null => {
+  const p = get().inbox.find((x) => x.id === id);
+  return p?.tool === "memory.save" || p?.reply ? correctionNow(id) : null;
+};
 
 /** A decision taken back: the proposal waits again (its acceptance undone), the inbox reloads and it is said. */
 async function restoreProposal(id: string, run?: string, his: Correction | null = null) {
@@ -5986,6 +6097,36 @@ async function restoreProposal(id: string, run?: string, his: Correction | null 
     // It did not get there: Ctrl+Z tries again. One the server refuses would only be refused again.
     if (!(e instanceof ApiError) || e.status >= 500)
       addStep(INBOX, { undo: () => restoreProposal(id, run, his) });
+  }
+}
+
+/** Those on their way back to the Bandeja: a second press asks nothing more. */
+const comingBack = new Set<string>();
+/** «Restaurar» of a refused proposal in the Registro, long after its notice went: it waits in the Bandeja again (task 384). */
+export async function restoreRejected(id: string) {
+  if (comingBack.has(id)) return;
+  comingBack.add(id);
+  const t = get().t;
+  try {
+    await agent.restore(id).catch(async (e) => {
+      // Brought back already on another device, it waits there: it is where it was asked to be.
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      await loadInbox();
+      if (!get().inbox.some((p) => p.id === id)) throw e;
+    });
+    set((s) => ({ refusals: s.refusals.filter((r) => r.id !== id) }));
+    await loadInbox();
+    toast(t("inbox.restored"), {
+      label: t("inbox.see"),
+      run: () => (phoneLayout() ? showTab("inbox") : toggleInbox(true)),
+    });
+  } catch (e) {
+    // Decided again elsewhere, or gone: the Registro as it is now.
+    const closed = e instanceof ApiError && (e.status === 404 || e.status === 409);
+    toast(closed ? t("inbox.gone") : errorText(t, e));
+    if (closed) void loadRuns();
+  } finally {
+    comingBack.delete(id);
   }
 }
 
@@ -6085,8 +6226,13 @@ export async function changeExtension(id: string, enabled: boolean): Promise<boo
 /** The mailbox's host, asked once per session (a mail's webmail link needs it, task 55); null without a mailbox. */
 let mailboxView: Promise<MailView | null | undefined> | null = null;
 export function mailboxHost(): Promise<string | null> {
-  mailboxView ??= loadMail();
-  return mailboxView.then((m) => m?.host ?? null);
+  const asked = mailboxView ?? loadMail();
+  mailboxView = asked;
+  return asked.then((m) => {
+    // What could not be read is no answer: it is asked again the next time.
+    if (m === undefined && mailboxView === asked) mailboxView = null;
+    return m?.host ?? null;
+  });
 }
 
 /** The account's mailbox: null when none is connected, undefined when it cannot be read (offline, shared device). */
@@ -7359,6 +7505,19 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
         set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
         return toast(t("db.restoredWith", { name: got.collection }));
       }
+    } else if (item.kind === "automation") {
+      // Off, as from «Eliminadas» (AU-191).
+      await broughtBack(automationsClient(agent).restore(item.id));
+      void loadRows(SYS.flows.id);
+      set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
+      return toast(t("auto.del.recovered", { name: item.title ?? "" }));
+    } else if (item.kind === "collection") {
+      await broughtBack(agent.restoreRow(SYS.data.row + item.id));
+      await afterMyData();
+      // Asked again: the ones it was in come back with it, and it says the name it has now.
+      if (get().trash) await loadTrash();
+      const now = get().dataTypes?.find((x) => x.id === item.id)?.name ?? item.title ?? "";
+      return toast(t("tree.restored", { name: now }));
     } else {
       await broughtBack(agent.restoreConversation(item.id));
       await loadConversations();
@@ -7366,7 +7525,7 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
     set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
     toast(t(item.kind === "row" ? "db.restored" : "chats.restored"));
   } catch (e) {
-    toast(whyNot(e, item.kind === "page" ? "page" : "row"));
+    toast(whyNot(e, item.kind === "page" || item.kind === "collection" ? item.kind : "row"));
   }
 }
 
@@ -7398,13 +7557,15 @@ export async function emptyTrash() {
   if (!latest) return;
   try {
     await agent.emptyTrash(latest.deleted);
-    toast(get().t("trash.emptied"));
     if (get().trashedPages) void loadTrashedPages();
+    // What went in it since. The automations and the collections stay (D-145): with one of them it is not said empty.
+    if (get().trash) await loadTrash();
+    const kept = get().trash?.some((x) => x.kind === "automation" || x.kind === "collection");
+    toast(get().t(kept ? "trash.purgedNow" : "trash.emptied"));
   } catch (e) {
     toast(purgeError(e));
+    if (get().trash) await loadTrash();
   }
-  // What went in it since, or what is left of it.
-  if (get().trash) await loadTrash();
 }
 
 /** A collection's rows read again wherever they are shown now: in its own table and in its mothers'. */
@@ -8104,6 +8265,7 @@ export async function trashNote(type: string, id: string) {
 
 /** A new note in a collection: a record of it, opened as a page to write in. */
 export async function newNoteIn(type: string) {
+  if (await newByForm(type)) return;
   const row = await addRow(type);
   if (!row) return;
   void loadTree();
@@ -9317,6 +9479,8 @@ export async function editCell(
   from?: DataValue,
   /** Undone or done again (Ctrl+Z), no new change: all it puts back, as it was. */
   again?: Record<string, DataValue>,
+  /** One day of a repeated event, and he said it is for that one. */
+  alone = false,
 ) {
   const knew = get().dataTypes ?? [];
   const def = knew.find((x) => x.id === type);
@@ -9339,6 +9503,11 @@ export async function editCell(
     return;
   }
   const had = (f: string) => (f === field ? start : (before.values[f] ?? null));
+  if (!again && !alone && asksSeries(type, before, Object.keys(values))) {
+    if (await changeOfSeries(type, before, field, values, had))
+      await editCell(type, id, field, value, start, undefined, true);
+    return;
+  }
   const forget = again ? undefined : cellStep(type, id, field, had, values);
   const was = OWN(type)
     ? undefined
@@ -9526,17 +9695,24 @@ async function removeRow(type: string, id: string): Promise<void> {
   await madeHere.settled(id);
   let no: unknown = null;
   const entry = newId();
-  dropNames.set(id, entry);
   if (!madeHere.row(id)) {
     const keeps = keepsRows(type);
     if (!keeps || !get().lost)
       try {
+        dropNames.set(id, entry);
         return await agent.deleteRow(id, keeps ? entry : undefined);
       } catch (e) {
         if (!keeps || !unreached(e)) throw e;
         no = e;
       }
   }
+  await removeLater(type, id, entry, no);
+  if (!get().lost && !unreachable) void sendUnsent();
+  else madeLater();
+}
+/** That deletion, called `entry`, waits on this device; `no`: why it did not go now, if it was sent. */
+async function removeLater(type: string, id: string, entry: string, no: unknown): Promise<void> {
+  dropNames.set(id, entry);
   const made = madeHere.row(id);
   const at = (await offlineCopy.point(id)) ?? (made ? { seen: 0, mark: "", own: [] } : null);
   const what = { type: made?.type ?? type, title: titleHere(type, id), entry };
@@ -9546,8 +9722,6 @@ async function removeRow(type: string, id: string): Promise<void> {
   // Answered while that was being read: a change of this device's all the same.
   void offlineCopy.point(id).then((now) => now && madeHere.own(id, now.own));
   if (made) neverSent.set(id, made);
-  if (!get().lost && !unreachable) void sendUnsent();
-  else madeLater();
 }
 /** Back from the trash, or from among what waits to be deleted. */
 async function bringRowBack(id: string): Promise<void> {
@@ -9584,6 +9758,40 @@ export async function addRow(type: string, values: Record<string, DataValue> = {
     toast((await notDone(e)) ?? (OWN(type) ? myDataError(e) : whyNot(e, "row")));
     return null;
   }
+}
+/**
+ * «Nuevo» in a collection whose records a form of the server makes (D-144): that form, with what the row would start
+ * with (`values`) and the names of the records in it (`titles`). False where a new row is an empty one: the caller
+ * makes it. A form of it with something typed in it already stays as it is.
+ */
+export async function newByForm(
+  type: string,
+  values: Record<string, DataValue> = {},
+  titles: Readonly<Record<string, string>> = {},
+): Promise<boolean> {
+  // Asked for from the tree, the collections may not be here yet.
+  if (!get().dataTypes) await loadDataTypes();
+  const def = get().dataTypes?.find((x) => x.id === type);
+  const id = def?.form;
+  if (!def || !id) return false;
+  const typed = () => {
+    const { panel, panelEdited } = get();
+    return panel?.kind === "screen" && panel.id === id && panelEdited;
+  };
+  if (typed()) return true;
+  const screen =
+    get().screens[id] ??
+    (await loadScreen(id).catch(async (e) => {
+      // Never an empty row instead: what is written in it would be kept with the wrong sign.
+      toast((await notDone(e)) ?? whyNot(e, "row"));
+      return null;
+    }));
+  const form = formOf(screen);
+  if (!form || typed()) return true;
+  const { options, recordTitles } = get();
+  const start = formStart(form, def, values, options, (x) => titles[x] || recordTitles[x]);
+  openScreen(id, Object.keys(start).length ? start : undefined);
+  return true;
 }
 /**
  * «Duplicar» of a row's menu (390): another one with its values and its text, its name said as a copy;
@@ -9801,8 +10009,22 @@ async function mayDeleteFiles(type: string, ids: string[]): Promise<boolean> {
  * Several rows to the trash at once (a table's selection), with one Undo for all of them. False when none went (the
  * owner kept files his pages show, or it failed).
  */
-export async function deleteRows(type: string, ids: string[], quiet = false): Promise<boolean> {
-  if (readOnly(type) || !ids.length || !(await mayDeleteFiles(type, ids))) return false;
+export async function deleteRows(
+  type: string,
+  ids: string[],
+  quiet = false,
+  /** Once nothing else is asked, before they go (the phone leaves the row's page). */
+  going?: () => void,
+): Promise<boolean> {
+  if (readOnly(type) || !ids.length) return false;
+  // One day of a repeated event: which ones go (D-143). What Boni takes back of its own asks nothing.
+  const days = new Map(ids.map((id) => [id, dayOpened(id)]));
+  const its = quiet ? [] : await repeatedOf(type, ids);
+  const scope = its.length ? await askSeries("delete", type, its, ids.length) : null;
+  if (its.length && !scope) return false;
+  if (!(await mayDeleteFiles(type, ids))) return false;
+  going?.();
+  const series = scope && (scope !== "this" || its.some((r) => repeatsHere(type, r) === "one"));
   const t = get().t;
   // What was typed in the open one goes first, to come back with it.
   const v = get().view;
@@ -9817,7 +10039,18 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
   // Several at once, each lot off the screen as it goes; Boni's own one by one (a mother goes after her daughters).
   const lot = OWN(type) ? 1 : 10;
   let failed = "";
-  for (let i = 0; i < ids.length && !failed; i += lot) {
+  let done: SeriesHere | null = null;
+  if (series) {
+    const of = ids.map((id) => ({ id, ...(days.get(id) ? { day: days.get(id) } : {}) }));
+    try {
+      done = await sendSeries(type, { of, scope });
+      gone.push(...done.gone);
+    } catch (e) {
+      toast(await seriesNot(type, e));
+      return false;
+    }
+  }
+  for (let i = 0; i < ids.length && !failed && !series; i += lot) {
     const now = ids.slice(i, i + lot);
     const done = await Promise.allSettled(
       // One in the trash already, sent there from another tab, goes from here too.
@@ -9829,7 +10062,7 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
     const no = done.find((d) => d.status === "rejected")?.reason;
     if (no) failed = (await notDone(no)) ?? (OWN(type) ? myDataError(no) : whyNot(no, "row"));
   }
-  if (!gone.length) {
+  if (!gone.length && !done) {
     toast(failed);
     return false;
   }
@@ -9846,7 +10079,8 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
   if (open) leaveRow(open);
   const wasBeside = beside && gone.includes(beside.id) && get().side?.id === beside.id;
   if (wasBeside) closePanel();
-  rowsChanged(type);
+  if (done) void seriesShown(type);
+  else rowsChanged(type);
   void loadTree();
   // From its own page, the place left for: Ctrl+Z is pressed there now.
   const place = open ? placeNow() : asked;
@@ -9854,7 +10088,18 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
     const left: string[] = [];
     const again: string[] = [];
     let why: unknown = null;
-    for (let i = 0; i < ids.length; i += lot) {
+    if (done)
+      try {
+        await done.undo();
+        for (const id of ids) isBack(id);
+        void seriesShown(type);
+      } catch (e) {
+        // Out of reach it can be asked for again; changed since, it is said once.
+        if (unreached(e)) addStep(place, { undo: () => back(ids) });
+        toast(e instanceof ApiError && e.status === 409 ? t("log.cannotUndo") : whyNot(e, "row"));
+        return;
+      }
+    for (let i = 0; i < ids.length && !done; i += lot) {
       const now = ids.slice(i, i + lot);
       const done = await Promise.allSettled(now.map((id) => bringRowBack(id)));
       for (const [k, d] of done.entries()) {
@@ -9869,7 +10114,7 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
     // What did not come back can be asked for again; deleted for good, it is said once and the keys go on to the
     // change before it (task 244).
     if (again.length) addStep(place, { undo: () => back(again) });
-    if (left.length === ids.length) return;
+    if (left.length === ids.length && !done) return;
     // In one read in parts, where they were on the screen: the parts are put together with what is there.
     const cur = get().rows[type];
     if (cur && was.length > FIRST_PART) {
@@ -9888,11 +10133,19 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
   // One notice at a time: what stays is said in the same one, with why.
   const said = failed
     ? `${t("db.deletedSome", { n: gone.length, of: ids.length })} ${failed}`
-    : gone.length === 1
-      ? type === SYS.flows.id && name
-        ? t("auto.removed", { name })
-        : t("db.deleted", { title: name || t("page.untitled") })
-      : t("db.deletedN", { n: gone.length });
+    : scope && scope !== "this"
+      ? t(
+          ids.length > 1
+            ? "series.deletedSeveral"
+            : scope === "all"
+              ? "series.deleted"
+              : "series.deletedFrom",
+        )
+      : ids.length === 1
+        ? type === SYS.flows.id && name
+          ? t("auto.removed", { name })
+          : t("db.deleted", { title: name || t("page.untitled") })
+        : t("db.deletedN", { n: series ? ids.length : gone.length });
   if (!quiet || failed) toastUndo(said, () => back(gone), place);
   return true;
 }
@@ -10009,7 +10262,347 @@ function leaveRow(v: Extract<View, { kind: "row" }>) {
   else showStart();
 }
 
-export const deleteRow = (type: string, id: string) => deleteRows(type, [id]);
+export const deleteRow = (type: string, id: string, going?: () => void) =>
+  deleteRows(type, [id], false, going);
+
+// ---------- one day of a repeated event (task 390, D-143; core/series.ts) ----------
+
+/** How `row`, of a table of `type`, repeats; null: it does not, and nothing is asked. */
+function repeatsHere(type: string, row: DataRow): "each" | "one" | null {
+  if (OWN(type)) return null;
+  const its = get().rows[type];
+  const kinds = kindsOf(get().dataTypes ?? []);
+  return repeating(kinds, row.type ?? type, row, its && !its.left ? its.rows : undefined);
+}
+/** Which day was opened of a series kept in one record («Hoy»). */
+const dayOpened = (id: string): string | undefined => {
+  const { view } = get();
+  return view.kind === "row" && view.id === id ? view.day : undefined;
+};
+/** Row `id` as it is on the screen; read, when its events may repeat and it is not here. */
+async function rowToAsk(type: string, id: string): Promise<DataRow | null> {
+  const here = rowOf(type, id) ?? openedRow(id);
+  if (here || OWN(type) || !get().dataTypes?.find((x) => x.id === type)?.repeats) return here;
+  return orKept(null, (a) => a.dataRow(id)).catch(() => null);
+}
+async function repeatedOf(type: string, ids: readonly string[]): Promise<DataRow[]> {
+  const rows = await Promise.all(ids.map((id) => rowToAsk(type, id)));
+  return rows.flatMap((r) => (r && repeatsHere(type, r) ? [r] : []));
+}
+
+/** Which ones it is for, asked as Boni Calendar does; null: it was let go. `its`: of the `n`, those that repeat. */
+function askSeries(
+  kind: "edit" | "delete",
+  type: string,
+  its: readonly DataRow[],
+  n: number,
+): Promise<Scope | null> {
+  const [one] = its;
+  const def = get().dataTypes?.find((x) => x.id === (one?.type ?? type));
+  const alone = n === 1 && one && def?.repeats;
+  const first = alone ? recordDay(alone, one.values) : null;
+  const day = alone ? (dayOpened(one.id) ?? (first === null ? null : dayToIso(first))) : null;
+  const title = alone ? String(one.values[def.titleField] ?? "") : "";
+  const past = kind === "delete" && its.some((r) => repeatsHere(type, r) === "each");
+  get().seriesAsk?.answer(null);
+  return new Promise((done) =>
+    set({
+      seriesAsk: {
+        kind,
+        n,
+        past,
+        title,
+        day,
+        answer: (scope) => {
+          set({ seriesAsk: null });
+          done(scope);
+        },
+      },
+    }),
+  );
+}
+
+/** What a change of a series did, here or on the server. */
+interface SeriesHere {
+  gone: string[];
+  made: string[];
+  /** How many events it reached. */
+  n: number;
+  undo: () => Promise<unknown>;
+}
+interface SeriesPart {
+  of: { id: string; day?: string | undefined }[];
+  scope: Scope;
+  values?: Record<string, DataValue>;
+  /** What each of `values` was written over. */
+  was?: Record<string, DataValue[]>;
+}
+/**
+ * Done on the server, all of it at once; out of its reach, on this device, each row as any that is changed or deleted
+ * here (DT-47, DT-48). Its answer lost, it is asked again by its name before anything else.
+ */
+async function sendSeries(type: string, part: SeriesPart): Promise<SeriesHere> {
+  const ids = part.of.map((x) => x.id);
+  // What was written in them a moment ago is there first.
+  await Promise.all(
+    ids.flatMap((id): Promise<unknown>[] => [madeHere.settled(id), ...(rowSaves.get(id) ?? [])]),
+  );
+  const { of, ...what } = part;
+  const ask: SeriesAsked = { ...what, rows: of, entry: newId(), make: entityId("e") };
+  const keeps = keepsRows(type);
+  let no: unknown = null;
+  if (!keeps || !(get().lost || ids.some((id) => madeHere.row(id)))) {
+    for (const again of [false, true]) {
+      try {
+        const r = await agent.changeSeries(ask, deviceZone());
+        return { ...r, undo: async () => agent.undoHand(r.undo, true) };
+      } catch (e) {
+        if (!unanswered(e)) throw e;
+        no = e;
+      }
+      await reach.settled();
+      if (again || get().lost) break;
+    }
+    if (!keeps || !get().lost) throw no;
+  }
+  return seriesLater(ask, no);
+}
+
+/** The rows of the collections whose events repeat one to a record, as this device has them, and those asked about. */
+async function seriesRows(kinds: ReturnType<typeof kindsOf>, ids: readonly string[]) {
+  const all = new Map<string, SeriesRecord>();
+  const take = (type: string, r: DataRow) => {
+    if (!r.type || !all.has(r.id))
+      all.set(r.id, { id: r.id, type: r.type ?? type, values: r.values });
+  };
+  for (const id of ids) {
+    const r = await keptAgent.dataRow(id);
+    if (r?.type) take(r.type, r);
+  }
+  if ([...all.values()].some((r) => repeating(kinds, r.type, r as DataRow) === "each"))
+    for (const [type, k] of Object.entries(kinds))
+      for (let after: string | undefined, more = !!k.series; more; ) {
+        const part = await keptAgent.dataRows(type, after);
+        for (const r of part.rows) take(type, r);
+        after = part.next ?? undefined;
+        more = !!after;
+      }
+  return all;
+}
+/** `ask` done on this device, worked out as the server does; `no`: why it was not done there, if it was sent. */
+async function seriesLater(ask: SeriesAsked, no: unknown): Promise<SeriesHere> {
+  const kinds = kindsOf(get().dataTypes ?? []);
+  const { scope, values, entry } = ask;
+  const all = await seriesRows(
+    kinds,
+    ask.rows.map((r) => r.id),
+  );
+  const records = [...all.values()];
+  const of = ask.rows.map(({ id, day }) => ({ id, ...(day ? { day: isoToDay(day) ?? 0 } : {}) }));
+  const [tz, now] = [deviceZone(), Date.now()];
+  let make: string | null = ask.make;
+  const nextId = () => {
+    const id = make ?? entityId("e");
+    make = null;
+    return id;
+  };
+  const ctx = { newId: nextId, now, today: todayIn(tz, now), tz };
+  const done: SeriesDone = changeRecords(
+    kinds,
+    records,
+    { of, scope, ...(values ? { values } : {}) },
+    ctx,
+  );
+  const [one] = ask.rows;
+  const columns = (id: string | undefined) =>
+    get().dataTypes?.find((x) => x.id === all.get(id ?? "")?.type);
+  for (const s of done.set) s.values = inColumns(columns(one?.id), columns(s.id), s.values);
+  // One in another collection may have no place for it.
+  done.set = done.set.filter((s) => Object.keys(s.values).length);
+  const n = done.gone.length + done.set.length + done.made.length;
+  if (!n) throw new ApiError(409, "changed", "changed");
+  const last = scope === "this" ? new Set<string>() : lastKnown(kinds, records, done);
+  const typeOf = (id: string) => (all.get(id) as SeriesRecord).type;
+  const back: (() => unknown)[] = [];
+  const undo = async () => {
+    // One by one: what fails can be asked for again, and it goes on from there.
+    for (let f = back.at(-1); f; f = back.at(-1)) {
+      await f();
+      back.pop();
+    }
+    goesLater();
+  };
+  try {
+    for (const m of done.made) {
+      const from = all.get(m.from);
+      if (!from) continue;
+      const row = filled({ ...(from.values as DataRow["values"]), ...m.values });
+      const { body } = (await keptAgent.dataRow(m.from)) ?? {};
+      if (!madeHere.add(from.type, row, body, m.id)) throw new OfflineError("not kept");
+      back.push(() => removeRow(from.type, m.id).then(() => dropRows(from.type, [m.id])));
+    }
+    for (const s of done.set) {
+      const r = all.get(s.id);
+      if (!r) continue;
+      const had = Object.fromEntries(
+        Object.keys(s.values).map((f) => [f, (r.values[f] ?? null) as DataValue]),
+      );
+      rowLater(r, s.values, had, last.has(s.id));
+      back.push(() =>
+        rowLater({ ...r, values: { ...r.values, ...s.values } }, had, s.values, last.has(s.id)),
+      );
+    }
+    // Off the screen together: there may be years of them, and each takes a moment to be kept as deleted.
+    for (const type of new Set(done.gone.map(typeOf)))
+      dropRows(
+        type,
+        done.gone.filter((id) => typeOf(id) === type),
+      );
+    for (const id of done.gone) {
+      await removeLater(typeOf(id), id, `${entry}:${id}${last.has(id) ? LAST_KNOWN : ""}`, no);
+      back.push(() => bringRowBack(id));
+    }
+  } catch (e) {
+    await undo();
+    await Promise.all([...new Set(done.gone.map(typeOf))].map((type) => loadRows(type)));
+    throw e;
+  }
+  goesLater();
+  return { gone: done.gone, made: done.made.map((m) => m.id), n, undo };
+}
+/** What was just left waiting on this device goes, or is said to wait. */
+function goesLater() {
+  keepUnsent();
+  if (!get().lost && !unreachable) void sendUnsent();
+  else madeLater();
+}
+/** `values` written in a row over `had`, to go with what waits; `last`: `LAST_KNOWN`. */
+function rowLater(
+  r: SeriesRecord,
+  values: Record<string, DataValue>,
+  had: Record<string, DataValue>,
+  last = false,
+) {
+  const was = Object.fromEntries(Object.entries(had).map(([f, v]) => [f, [v]]));
+  if (!madeHere.edit(r.id, values)) {
+    const w = asSeen(r.type, rowWrite(r.id, values, undefined, Date.now(), was));
+    unsent = merged(unsent, lateWrite(named(w, () => newId() + (last ? LAST_KNOWN : ""))));
+  }
+  const row = { id: r.id, values: { ...(r.values as DataRow["values"]), ...values } };
+  rowEverywhere({ ...row, updated: Date.now() }, Object.keys(values));
+}
+
+/** After a change of a series: what shows any of its events is read again. */
+async function seriesShown(type: string) {
+  // The day opened of one in a single record may be another record now, or none: from here on it is its next one.
+  const { view: open } = get();
+  if (open.kind === "row" && open.day) set({ view: { ...open, day: undefined } });
+  // One of them may be in another collection than the one on the screen.
+  rowsChanged();
+  await Promise.all([loadRows(type), loadTree()]);
+  const { view, side } = get();
+  for (const v of [view.kind === "row" ? view : null, side])
+    if (v?.type) void rowAgain(v.type, v.id);
+}
+/** Why it was not done, in words. */
+async function seriesNot(type: string, e: unknown): Promise<string> {
+  if (!(e instanceof ApiError && e.code === "changed"))
+    return (await notDone(e)) ?? whyNot(e, "row");
+  void seriesShown(type);
+  return get().t("series.moved");
+}
+
+/** Whether a change of these fields of `row` is asked about: its box and its rule are that one's alone. */
+function asksSeries(type: string, row: DataRow, fields: readonly string[]): boolean {
+  const { repeats } = get().dataTypes?.find((x) => x.id === (row.type ?? type)) ?? {};
+  return !!repeats && sharedChange(repeats, fields) && repeatsHere(type, row) !== null;
+}
+/** The last value whose change was answered to be for that day alone, `<row>/<field>`: it goes on as any other. */
+let onlyThat = "";
+const aloneHere = (id: string, field: string) => {
+  const it = onlyThat === `${id}/${field}`;
+  if (it) onlyThat = "";
+  return it;
+};
+/**
+ * `values` were written in a day of a repeated event, `row`: they show, and which ones they are for is asked. True: for
+ * that one, a row of its own, which changes as any other; false: it was let go, or it is done here.
+ */
+async function changeOfSeries(
+  type: string,
+  row: DataRow,
+  field: string,
+  values: Record<string, DataValue>,
+  had: (field: string) => DataValue,
+): Promise<boolean> {
+  const { id } = row;
+  const fields = Object.keys(values);
+  const was = Object.fromEntries(fields.map((f) => [f, had(f)]));
+  const [place, day] = [placeNow(), dayOpened(id)];
+  const shown = (now: Record<string, DataValue>, over: Record<string, DataValue>) => {
+    const here = rowOf(type, id);
+    // Changed elsewhere meanwhile, that is what it shows.
+    const its = fields.filter((f) => same(here?.values[f] ?? null, over[f] ?? null));
+    if (here) putRow(type, { ...here, values: { ...here.values, ...picked(now, its) } });
+    for (const f of fields) openRowBack(id, f, over[f] ?? null, now[f] ?? null);
+  };
+  // Put back where it was (a card in its own column), nothing is changed.
+  if (same(values, was)) return false;
+  shown(values, was);
+  const scope = await askSeries("edit", type, [row], 1);
+  const one = repeatsHere(type, row) === "one";
+  if (!scope || (scope === "this" && !one)) {
+    shown(was, values);
+    if (scope) onlyThat = `${id}/${field}`;
+    return scope !== null;
+  }
+  const over = Object.fromEntries(fields.map((f) => [f, [had(f)]]));
+  let done: SeriesHere;
+  try {
+    done = await sendSeries(type, {
+      of: [{ id, ...(day ? { day } : {}) }],
+      scope,
+      values,
+      was: over,
+    });
+  } catch (e) {
+    shown(was, values);
+    const changed = changedIn(e);
+    if (changed) {
+      const w = rowWrite(id, values, undefined, Date.now(), over);
+      showChanged(w, changed, w.at, leaving(w));
+    } else if (
+      !(await holdColumns(id, { [field]: values[field] ?? null }, e, get().dataTypes ?? []))
+    )
+      toast(await seriesNot(type, e));
+    return false;
+  }
+  // Its record goes on with the others: what was written is in another now.
+  if (one && done.made.length) shown(was, values);
+  await seriesShown(type);
+  const name = get()
+    .dataTypes?.find((x) => x.id === (row.type ?? type))
+    ?.fields.find((f) => f.id === field)?.name;
+  const t = get().t;
+  const back = async () => {
+    try {
+      await done.undo();
+    } catch (e) {
+      if (unreached(e)) addStep(place, { undo: back });
+      toast(e instanceof ApiError && e.status === 409 ? t("log.cannotUndo") : whyNot(e, "row"));
+    }
+    await seriesShown(type);
+  };
+  toastUndo(
+    // Of one in a single record, how many it reached is not known: it may have no end.
+    one || done.n < 2
+      ? t("row.changed", { name: name ?? "" })
+      : t("series.changed", { name: name ?? "", n: done.n }),
+    back,
+    place,
+  );
+  return false;
+}
 
 /**
  * A record opened from another app (Boni Calendar's "Abrir en Boni", by its id), as its page. Its place shows it
@@ -10150,8 +10743,8 @@ const openedIn = (kind: View["kind"]) =>
     : undefined;
 
 /** A row opened from a table or a list of the screen that is on (problem 104). */
-export const openRowHere = (type: string, id: string, known?: DataRow) =>
-  openRow(type, id, known, true);
+export const openRowHere = (type: string, id: string, known?: DataRow, day?: string | null) =>
+  openRow(type, id, known, true, undefined, day);
 
 /** A row opened as a page: its properties and its text (a note's body); `known`: the row, already read. */
 export async function openRow(
@@ -10162,6 +10755,8 @@ export async function openRow(
   inside = false,
   /** What was open before it, when it is not what is on the screen (a link's, that was finding out what it is). */
   before?: View,
+  /** Which day of it, where one record is a whole series. */
+  day?: string | null,
 ) {
   // A row of «Automatizaciones» opens its editor.
   if (type === SYS.flows.id) {
@@ -10189,9 +10784,11 @@ export async function openRow(
   const kind = now.kind;
   // From a link, where the owner was when it came (the note was loading in its place).
   // Of the one on the screen (a link's, one come back to), where it was opened from.
-  const from = now.kind === "row" && now.id === id ? now.from : inside ? openedIn(kind) : undefined;
+  const same = now.kind === "row" && now.id === id;
+  const from = same ? now.from : inside ? openedIn(kind) : undefined;
+  const its = day ?? (same ? now.day : undefined);
   set({
-    view: { kind: "row", type, id, ...(from ? { from } : {}) },
+    view: { kind: "row", type, id, ...(from ? { from } : {}), ...(its ? { day: its } : {}) },
     row: null,
     rowDoc: null,
     related: null,
@@ -10591,11 +11188,16 @@ export async function editRowValue(
   again?: Record<string, DataValue>,
   /** With `again`, what it was given then, all of it: a row not on the screen any more says nothing (task 354). */
   over?: Record<string, DataValue>,
+  /** One day of a repeated event, and he said it is for that one. */
+  alone = false,
 ) {
-  const row = openedRow(id);
+  const its = get().dataTypes?.find((x) => x.id === type)?.repeats;
+  // Changed from a list that has only its name (the sidebar): read, to know whether it is a day of several.
+  const away = !!its && !again && !rowOf(type, id) && !openedRow(id);
+  const row = away ? await rowToAsk(type, id) : openedRow(id);
   const from = base !== undefined ? base : row ? (row.values[field] ?? null) : undefined;
   openRowTakes(id, { [field]: value });
-  if (rowOf(type, id)) await editCell(type, id, field, value, from, again);
+  if (rowOf(type, id)) await editCell(type, id, field, value, from, again, alone);
   else {
     const knew = get().dataTypes ?? [];
     const def = knew.find((x) => x.id === type);
@@ -10609,6 +11211,11 @@ export async function editRowValue(
       return;
     }
     const had = (f: string) => (f === field ? (from ?? null) : ((before ?? over)?.[f] ?? null));
+    if (!again && !alone && row && asksSeries(type, row, Object.keys(values))) {
+      if (await changeOfSeries(type, row, field, values, had))
+        await editRowValue(type, id, field, value, from, undefined, undefined, true);
+      return;
+    }
     const forget = again ? undefined : cellStep(type, id, field, had, values);
     openRowTakes(id, values);
     try {
@@ -10635,8 +11242,26 @@ export function changeProp(
   value: DataValue,
   from?: DataValue,
 ) {
-  const before = openedRow(id)?.values;
+  const row = openedRow(id);
+  const before = row?.values;
   const sent = editRowValue(type, id, field.id, value, from);
+  // Which ones it is for is asked first, and it says what it did itself.
+  if (row && before && asksSeries(type, row, [field.id])) {
+    void sent.then(
+      () => aloneHere(id, field.id) && propChanged(type, id, field, value, before, sent),
+    );
+    return;
+  }
+  propChanged(type, id, field, value, before, sent);
+}
+function propChanged(
+  type: string,
+  id: string,
+  field: DataField,
+  value: DataValue,
+  before: DataRow["values"] | undefined,
+  sent: Promise<unknown>,
+) {
   const now = openedRow(id)?.values;
   // Not taken (an end before its start), which has said so; or the same it had.
   if (!before || !now || now[field.id] !== value || before[field.id] === value) return;
@@ -10793,14 +11418,23 @@ export async function putBack(
   }
   // The column changed or went since the history was read: nothing of before fits in it.
   if (!was || !(field in was.values)) return notBack();
-  const before = row.values[field] ?? null;
+  const had = row.values;
   const value = was.values[field] ?? null;
+  const asks = asksSeries(type, row, [field]);
   await editRowValue(type, id, field, value);
   // Refused, or changed elsewhere: the row shows what it has.
   if (JSON.stringify(get().row?.values[field] ?? null) !== JSON.stringify(value)) return false;
+  // For more days than this one, what was done is said, and taken back, as a change of a series.
+  if (asks && !aloneHere(id, field)) return true;
+  const now = get().row?.values ?? {};
+  const all = [...new Set([...Object.keys(had), ...Object.keys(now)])].filter(
+    (f) => !same(now[f] ?? null, had[f] ?? null),
+  );
+  const over = Object.fromEntries(all.map((f) => [f, now[f] ?? null]));
+  const back = Object.fromEntries(all.map((f) => [f, had[f] ?? null]));
   toast(t("history.putBackDone"), {
     label: t("toast.undo"),
-    run: () => void editRowValue(type, id, field, before, value),
+    run: () => void editRowValue(type, id, field, had[field] ?? null, value, back, over),
   });
   return true;
 }
@@ -13242,7 +13876,13 @@ async function showDay(day: string, at: number, got: Today | null, late: () => b
     todayAt: at,
     todayLeft: now?.left ?? [],
     todayLeftTotal: now?.leftTotal ?? 0,
+    todayMissing: now?.missing ?? null,
   });
+}
+/** An event of an external calendar, opened where it lives: Boni Calendar (task 386). */
+export async function openOutside(event: string) {
+  const got = await (hostRef.openCalendar?.(event).catch(() => "error" as const) ?? "none");
+  if (got !== "opened") toast(get().t(got === "none" ? "outside.noCalendar" : "outside.failed"));
 }
 /** The last list the server said, on the device for a widget to open on it (task 325): whose, of which day and when. */
 interface KeptToday {
@@ -13600,12 +14240,12 @@ async function undoLeft(of: string, seqs: number[], type: string, place: string)
 }
 
 /** A record by its id alone (a file just kept, something of «Hoy»): its page in «Páginas». */
-export async function openRowById(id: string, type?: string) {
+export async function openRowById(id: string, type?: string, day?: string | null) {
   try {
     const kind = type ?? (await orKept(null, (a) => a.dataRow(id)))?.type;
     if (!kind) return void toast(get().t("note.notFound"));
     if (!get().dataTypes) await loadDataTypes();
-    await inPages(() => openRow(kind, id));
+    await inPages(() => openRow(kind, id, undefined, false, undefined, day));
   } catch (e) {
     if (e instanceof NotHereError) return void toast(get().t("offline.notHere"));
     toast(get().t(e instanceof ApiError && e.status === 404 ? "note.notFound" : "note.offline"));

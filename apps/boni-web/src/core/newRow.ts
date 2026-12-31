@@ -12,6 +12,8 @@ import {
 } from "@boni/views";
 import { type DataField, type DataType, type DataValue, fieldEditable } from "./agent.ts";
 import { deviceZone, fromLocalInput } from "./clock.ts";
+import type { FormComponent, Json, Option } from "./contract.ts";
+import { fold } from "./formLogic.ts";
 
 /** The value a rule asks of its field; undefined when it names none. */
 function asked(f: DataField, r: DatabaseFilter, today: string): DataValue | undefined {
@@ -81,5 +83,45 @@ export function newRowValues(
     if (!isFilterGroup(x)) take(x);
     else if (x.join === "and") for (const r of x.rules) take(r);
     else x.rules.some(take);
+  return out;
+}
+
+/**
+ * What the form that makes the records of `type` (`DataType.form`) starts with for a row that would start with `row`:
+ * each field of the form takes its column's, known by its id or its key. A choice takes only what it offers
+ * (`options`, by source), by a record's or an option's name too (`nameOf`); an amount, nothing: its sign is asked apart.
+ */
+export function formStart(
+  form: FormComponent,
+  type: DataType,
+  row: Readonly<Record<string, DataValue>>,
+  options: Readonly<Record<string, readonly Option[]>>,
+  nameOf: (id: string) => string | undefined,
+): Record<string, Json> {
+  const out: Record<string, Json> = {};
+  for (const f of form.fields) {
+    const column =
+      type.fields.find((c) => c.id === f.id) ?? type.fields.find((c) => c.key === f.id);
+    const v = column && row[column.id];
+    if (!column || v === undefined || v === null || v === "") continue;
+    const offered = "source" in f && f.source ? options[f.source] : "options" in f ? f.options : [];
+    const chosen = (id: string) => {
+      const name = column.options?.find((o) => o.id === id)?.name ?? nameOf(id);
+      const one =
+        offered?.find((o) => o.value === id) ??
+        offered?.find((o) => name && fold(o.value) === fold(name));
+      // Of a relation with a field of its own, what is chosen is the record: one past those a list gives at once too.
+      return one?.value ?? (f.id === column.id ? id : undefined);
+    };
+    if (f.type === "date" && column.type === "date") out[f.id] = String(v);
+    else if (f.type === "text") out[f.id] = String(v);
+    else if (f.type === "choice") {
+      const one = chosen(String(Array.isArray(v) ? v[0] : v));
+      if (one !== undefined) out[f.id] = one;
+    } else if (f.type === "multi_choice") {
+      const some = (Array.isArray(v) ? v : [v]).flatMap((x) => chosen(String(x)) ?? []);
+      if (some.length) out[f.id] = some;
+    }
+  }
   return out;
 }

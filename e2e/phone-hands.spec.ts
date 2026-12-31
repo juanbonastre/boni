@@ -4,6 +4,7 @@
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type Ev, open, PHONE } from "./calendar-page.ts";
+import { withPhoneVault } from "./phone-vault.ts";
 
 test.use(PHONE);
 
@@ -18,6 +19,7 @@ async function inAndroid(page: Page) {
       take: () => JSON.stringify({ ok: true, value: null }),
     };
   });
+  await withPhoneVault(page);
 }
 /**
  * What the app asks when Back is pressed (MainActivity.kt); false sends it to the background. The page sets it last, a

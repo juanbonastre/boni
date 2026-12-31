@@ -2,16 +2,18 @@
  * «Papelera»: everything the user deleted that can come back (task 211, problems 9 and 15): his collections' rows (a
  * note, a row, a file), his pages and his conversations with Boni, the latest first and a page at a time. A deleted
  * record keeps its row in the store with its trash mark, so listing them is a query by collection over the index that
- * holds that mark (`entities_type`), each cut at the page's size: never a read of every record. Each kind comes back by
- * its own route (a row's, a page's, a conversation's). From here too each goes for good, or all of them («Vaciar»;
- * task 238, D-73). And in how many pages a file is used, asked before it goes.
+ * holds that mark (`entities_type`), each cut at the page's size: never a read of every record. His deleted automations
+ * and collections are in it too (D-145). Each kind comes back by its own route (a row's, a page's, a conversation's,
+ * an automation's, a collection's). From here too each of the first three goes for good, or all of them («Vaciar»;
+ * task 238, D-73); an automation's versions and a collection's columns are kept, so those two only come back. And in
+ * how many pages a file is used, asked before it goes.
  */
 import { CONVERSATION, trashedTurns } from "@boni/agent";
 import type { UserStore } from "@boni/store";
-import { DataError, trashTypes, userTypes } from "./data.ts";
+import { DataError, trashedCollections, trashTypes, userTypes } from "./data.ts";
 
 export interface TrashItem {
-  kind: "row" | "page" | "conversation";
+  kind: "row" | "page" | "conversation" | "automation" | "collection";
   id: string;
   title: string;
   /** Its own icon (a page's) or its collection's. */
@@ -19,7 +21,7 @@ export interface TrashItem {
   /** A row's collection: its id and its name. */
   type?: string;
   collection?: string;
-  /** When it was deleted (epoch ms). */
+  /** When it was deleted (epoch ms); 0 for an automation deleted before that was kept (D-145). */
   deleted: number;
   /** A file whose contents are no longer kept (files.ts `sweep`): its row comes back without them. */
   lost?: true;
@@ -41,8 +43,9 @@ function cursorOf(before: string | null): { deleted: number; id: string } | null
 }
 
 /**
- * The trash from `before` (a page's `next`; null: the start). `rows`: the collections' rows too, which only a personal
- * device reads (as `/api/data/`); any device of the account sees its pages and its conversations.
+ * The trash from `before` (a page's `next`; null: the start). `rows`: the collections' rows too, the collections and
+ * the automations, which only a personal device reads (as `/api/data/`); any device of the account sees its pages and
+ * its conversations.
  */
 export function trashOf(
   store: UserStore,
@@ -72,11 +75,7 @@ export function trashOf(
       )
       .map((r) => ({ t, r }));
   });
-  found.sort(
-    (a, b) =>
-      Number(b.r.deleted) - Number(a.r.deleted) || (String(a.r.id) < String(b.r.id) ? 1 : -1),
-  );
-  const items = found.slice(0, limit).map(({ t, r }): TrashItem => {
+  const kept = found.map(({ t, r }): TrashItem => {
     const row = t.id !== "page" && t.id !== CONVERSATION;
     const mark = typeof r.mark === "string" ? r.mark : "";
     const icon = t.id === "page" ? mark : row ? t.icon : "";
@@ -90,9 +89,33 @@ export function trashOf(
       ...(row && mark && !store.fileInfo(mark) ? { lost: true as const } : {}),
     };
   });
+  const all = [
+    ...kept,
+    ...(o.rows ? shapesIn(store) : []).filter(
+      (x) => !at || x.deleted < at.deleted || (x.deleted === at.deleted && x.id < at.id),
+    ),
+  ].sort((a, b) => b.deleted - a.deleted || (a.id < b.id ? 1 : -1));
+  const items = all.slice(0, limit);
   const last = items.at(-1);
-  return { items, next: found.length > limit && last ? `${last.deleted}.${last.id}` : null };
+  return { items, next: all.length > limit && last ? `${last.deleted}.${last.id}` : null };
 }
+
+/** The deleted automations and collections, which are no records: a few dozen at most, each read from its own list. */
+const shapesIn = (store: UserStore): TrashItem[] => [
+  ...store.journal.deletedAutomations().map((a) => ({
+    kind: "automation" as const,
+    id: a.id,
+    title: a.name,
+    deleted: a.deletedAt ?? 0,
+  })),
+  ...trashedCollections(store).map(({ id, name, icon, deleted }) => ({
+    kind: "collection" as const,
+    id,
+    title: name,
+    ...(icon ? { icon } : {}),
+    deleted,
+  })),
+];
 
 /**
  * The collections whose deleted records «Papelera» lists: the pages, the conversations and the user's own, a deleted

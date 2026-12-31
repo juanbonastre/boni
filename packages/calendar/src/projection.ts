@@ -18,11 +18,36 @@ import {
   type Row,
   type TaskMapping,
 } from "./collections.ts";
+import { isZone } from "./icalZones.ts";
 import type { CalEvent, PropValue, When } from "./model.ts";
 import { formatReminders, parseReminders } from "./reminders.ts";
 import { keptIn } from "./seen.ts";
 import { timedSpan } from "./shift.ts";
 import { fromLocal, MS_MIN, toLocal } from "./time.ts";
+
+/** The column an event's own time zone goes in, added to its calendar the first time one is chosen (D-141). */
+export const EVENT_ZONE_COLUMN = {
+  id: "zona-horaria",
+  name: "Zona horaria",
+  type: "text" as const,
+};
+
+/**
+ * `column` as a calendar with these columns gets it: the text one that has its name already, or a new one, with a
+ * number in its name when another kind of value has it (`taken`: the names its collection has for those).
+ */
+export function columnToAdd(
+  columns: readonly Column[],
+  column: Column,
+  taken: readonly string[] = [],
+): Column {
+  const named = (n: string) => columns.find((c) => c.name.toLowerCase() === n.toLowerCase());
+  const own = columns.find((c) => c.id === column.id) ?? named(column.name);
+  if (own?.type === "text") return own;
+  let name = column.name;
+  for (let n = 2; named(name) || taken.includes(name); n++) name = `${column.name} ${n}`;
+  return { ...column, name };
+}
 
 /** Length given to a timed row that has a start but no end. */
 export const DEFAULT_DURATION_MIN = 60;
@@ -48,10 +73,21 @@ export function keptZone(model: Model, calendarId: string): string | undefined {
   return view && !view.mapping.when.timezone ? zoneOf(model, view) : undefined;
 }
 
+/** The zone of the hours of a calendar's events that have none of their own. */
+export function homeZone(model: Model, calendarId: string): string | undefined {
+  const view = model.views.get(calendarId);
+  return view && zoneOf(model, view);
+}
+
+/** What a row says its zone is, when it is one: a text nobody can read as a zone counts as none, and stays (D-141). */
+const zoneIn = (w: CalendarMapping["when"], v: Values): string | undefined => {
+  const said = w.timezone ? str(v[w.timezone]).trim() : "";
+  return said && isZone(said) ? said : undefined;
+};
+
 function readWhen(model: Model, view: CalendarView, v: Values): When | null {
   const w = view.mapping.when;
-  const fallbackTz = zoneOf(model, view);
-  const tz = (w.timezone && str(v[w.timezone]).trim()) || fallbackTz;
+  const tz = zoneIn(w, v) ?? zoneOf(model, view);
 
   if (w.kind === "split") {
     const day = isoToDay(v[w.date]);
@@ -94,7 +130,8 @@ function readTask(
   v: PropValue | undefined,
 ): { isTask: boolean; done: boolean } {
   const no = { isTask: false, done: false };
-  if (!t || !col || !filled(v)) return no;
+  if (!t || !col) return no;
+  if (!filled(v)) return t.all && col.type === "checkbox" ? { isTask: true, done: false } : no;
   if (col.type === "checkbox") {
     return typeof v === "boolean" ? { isTask: true, done: v } : no;
   }
@@ -129,6 +166,7 @@ export function rowToEvent(model: Model, row: Row): CalEvent | null {
   const when = readWhen(model, view, v);
   if (!when) return null;
 
+  const zone = zoneIn(m.when, v);
   const mapped = mappedColumns(m);
   const props: Values = {};
   for (const c of coll.columns) {
@@ -150,6 +188,7 @@ export function rowToEvent(model: Model, row: Row): CalEvent | null {
     created: row.created,
     updated: row.updated,
   };
+  if (zone) ev.zone = zone;
   if (m.series) {
     const id = str(v[m.series.id]).trim();
     if (id) ev.series = { id, rule: parseRule(v[m.series.rule]) };
@@ -176,13 +215,21 @@ export function rowToEvent(model: Model, row: Row): CalEvent | null {
 
 // ---------------------------------------------------------------- writing
 
-function writeWhen(view: CalendarView, when: When, values: Values): void {
+function writeWhen(view: CalendarView, { when, zone }: CalEvent, home: string, values: Values) {
   const w = view.mapping.when;
+  /** The row says the event's own zone, or one its hours are in and is not the calendar's; a text that is none stays. */
+  const setZone = () => {
+    if (zone) set(w.timezone, zone);
+    else if (when.kind === "timed" && when.tz !== home) set(w.timezone, when.tz);
+    else if (zoneIn(w, values) && (zone === null || when.kind === "timed")) set(w.timezone, null);
+  };
   const set = (col: string | undefined, value: PropValue) => {
     if (!col) return;
     if (value === null && !(col in values)) return;
     values[col] = value;
   };
+  // Of a whole day too: it is that of its hours when it has them again.
+  setZone();
   if (w.kind === "split") {
     if (when.kind === "allday") {
       set(w.date, dayToIso(when.startDay));
@@ -199,7 +246,6 @@ function writeWhen(view: CalendarView, when: When, values: Values): void {
     set(w.endTime, minuteToHhmm(b.minute));
     set(w.endDate, b.day > a.day ? dayToIso(b.day) : null);
     set(w.allDay, null);
-    set(w.timezone, when.tz);
     return;
   }
   if (when.kind === "allday") {
@@ -209,7 +255,6 @@ function writeWhen(view: CalendarView, when: When, values: Values): void {
   }
   set(w.start, formatInstant(when.start));
   set(w.end, formatInstant(when.end));
-  set(w.timezone, when.tz);
 }
 
 /** Whether a repetition is one this app cannot read: the event shows none, and it is not that it has none (D-107). */
@@ -222,11 +267,14 @@ const emptyToNull = (s: string): PropValue => (s === "" ? null : s);
  * and rewrites every mapped column and every property of the event.
  */
 export function eventToRow(model: Model, prev: Row | null, event: CalEvent): Row {
-  // Without a column that says the zone, the hours are read in the calendar's: they are written in it.
-  const ev = keptIn(event, keptZone(model, event.calendarId));
-  const view = model.views.get(ev.calendarId);
+  const view = model.views.get(event.calendarId);
+  // The hours are read in the event's own zone or in the calendar's (the only one where no column says it): they are
+  // written in it, whatever zone they were typed or dragged in.
+  const own = view?.mapping.when.timezone ? event.zone : undefined;
+  const home = view && zoneOf(model, view);
+  const ev = keptIn(event, own ?? home);
   const coll = view && model.collections.get(view.collectionId);
-  if (!view || !coll) throw new Error(`Unknown calendar "${ev.calendarId}"`);
+  if (!view || !coll || !home) throw new Error(`Unknown calendar "${ev.calendarId}"`);
   const m: CalendarMapping = view.mapping;
   const sameCollection = prev?.collectionId === view.collectionId;
   const values: Values = sameCollection && prev ? { ...prev.values } : {};
@@ -239,7 +287,7 @@ export function eventToRow(model: Model, prev: Row | null, event: CalEvent): Row
   set(m.title, ev.title);
   set(m.location, emptyToNull(ev.location));
   if (m.description !== "$body") set(m.description, emptyToNull(ev.description));
-  writeWhen(view, ev.when, values);
+  writeWhen(view, ev, home, values);
   if (m.task) {
     set(m.task.column, writeTask(m.task, columnOf(coll, m.task.column), ev.isTask, ev.done));
   }

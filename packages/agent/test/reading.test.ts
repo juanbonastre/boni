@@ -10,6 +10,7 @@ import {
   modulesOf,
   readFix,
   readGuide,
+  readMessagePiecePrompt,
   readMessagePrompt,
   readMessageSchema,
   resolveModules,
@@ -201,6 +202,43 @@ describe("reading a message by modules (docs/nucleo.md 7.4b)", () => {
       }
     ).properties.items.items.properties.kind.enum;
     expect(kinds).toEqual(["notice", "event"]);
+  });
+
+  it("D-142 · a website of his is a number among the ones the reader was given: any other is none, and the thing stays", () => {
+    const of = (site: unknown, sites?: number) =>
+      checkReadMessage(
+        { items: [{ ...item("recipient", "task", "Mirar la asistencia"), site }] },
+        MODULES,
+        sites,
+      )?.reading.tasks;
+    const bare = { title: "Mirar la asistencia", due: null, start: null, end: null, quote: "…" };
+    expect(of(2, 2)).toEqual([{ ...bare, site: 2 }]);
+    for (const odd of [0, 3, -1, 1.5, "1", "https://trampa.example.com", null, undefined, [1]])
+      expect(of(odd, 2), String(odd)).toEqual([bare]);
+    // A reader given none cannot answer with one.
+    expect(of(1)).toEqual([bare]);
+  });
+
+  it("D-142 · with no website the reader's words and schema are the ones of always; with some, its answer is one of their numbers or none", () => {
+    expect(readMessagePiecePrompt(MODULES, false)).toBe(readMessagePiecePrompt(MODULES));
+    expect(readMessagePiecePrompt(MODULES)).not.toContain('"site"');
+    expect(readMessageSchema(MODULES, 0)).toEqual(readMessageSchema(MODULES));
+    expect(JSON.stringify(readMessageSchema(MODULES))).not.toContain('"site"');
+    const told = readMessagePiecePrompt(MODULES, true);
+    expect(told).toContain('"sites": websites the user uses');
+    expect(told).toContain("What the e-mail says of a website");
+    const items = (
+      readMessageSchema(MODULES, 3) as {
+        properties: {
+          items: { items: { properties: { site: { anyOf: unknown[] } }; required: string[] } };
+        };
+      }
+    ).properties.items.items;
+    expect(items.properties.site.anyOf).toEqual([
+      { type: "integer", enum: [1, 2, 3] },
+      { type: "null" },
+    ]);
+    expect(items.required).toContain("site");
   });
 
   it("knows the day of the week of a civil day", () => {

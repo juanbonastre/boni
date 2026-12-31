@@ -60,6 +60,7 @@ const L = {
     pageMenu: "Más opciones",
     collections: "Mis datos",
     number: "Cifra",
+    collection: "Colección",
     filterRows: "Solo algunas filas",
     add: "Añadir un bloque",
     blockMenu: /^Mover o modificar/,
@@ -78,6 +79,7 @@ const L = {
     pageMenu: "More options",
     collections: "My data",
     number: "Number",
+    collection: "Collection",
     filterRows: "Only some rows",
     add: "Add a block",
     blockMenu: /^Move or modify/,
@@ -156,6 +158,11 @@ for (const language of ["es", "en"] as const) {
         .getByRole("menuitem", { name: l.number, exact: true })
         .click();
       await page.locator(".side-panel .block-panel").waitFor();
+      issues.push(...(await audit(page, "block with no data chosen")));
+      await page
+        .locator(".side-panel")
+        .getByRole("combobox", { name: l.collection, exact: true })
+        .selectOption("t_libro");
       await page.locator(".blk-number .kpi-value").filter({ hasText: "3" }).waitFor();
       issues.push(...(await audit(page, "block panel")));
       await page.locator(".side-panel").getByRole("button", { name: l.filterRows }).click();
@@ -391,7 +398,15 @@ const AGENT = {
     {
       proposals: [
         ...PROPOSALS.proposals,
-        { ...CARD_DETAILED, card: { ...CARD_DETAILED.card, canMarkDone: true, wouldAccept: true } },
+        {
+          ...CARD_DETAILED,
+          card: {
+            ...CARD_DETAILED.card,
+            canMarkDone: true,
+            wouldAccept: true,
+            site: "https://asistencia-de-todos-los-grupos.departamento-de-ejemplo.example.org/hoy",
+          },
+        },
         CARD_COMPACT,
       ],
     },

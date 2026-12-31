@@ -1508,7 +1508,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     const prev = schema;
     const kept = op.op === "set_parent" ? closings() : null;
     schema = r.schema;
-    access.reshaped(prev, op);
+    access.reshaped(prev);
     /** The columns whose values say something else now: the filters that ask for them no longer read. */
     const said = new Set<string>();
     if (op.op === "set_parent")

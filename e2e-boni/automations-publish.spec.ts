@@ -44,6 +44,8 @@ const BEFORE = () => ({
 const FIVE_MIN = 5 * 60_000;
 /** «Revisar pendientes» published once and on: its draft is the version that runs. */
 const PUBLISHED = { ...TESTED, published: { versions: 1 } };
+/** The same with a draft that is not the version that runs: with the same one, «Publicar» rests (task 392). */
+const BEHIND = { ...PUBLISHED, published: { versions: 1, docs: { 1: { name: "Antes" } } } };
 /** «Libros nuevos», never published, beside it in the list. */
 const NEVER = { ...TESTED, id: "a_01jx8x0t2v4x6z8b0d2f4h6k9q", name: "Libros nuevos" };
 /** «Lo que podrá hacer» as the server says it (abilities of `@boni/automations`), for the screen to word. */
@@ -282,6 +284,107 @@ test.describe("the header and «Publicar»", () => {
     await nameBox(page).press("Enter");
     await expect(published(page)).toHaveText("Versión 1");
   });
+  test("AU-95 · with nothing to publish «Publicar» rests, and lights with a change", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { automations: [PUBLISHED], agent: BEFORE() });
+    await openCanvas(page, PUBLISHED.name);
+    await expect(publishButton(page)).toHaveAttribute("aria-disabled", "true");
+    await expect(publishButton(page)).toHaveAttribute("title", "Sin cambios");
+    await publishButton(page).press("Enter");
+    await nameBox(page).fill("Revisar pendientes cada semana");
+    await expect(publishButton(page)).not.toHaveAttribute("aria-disabled");
+    await expect(screen(page)).toHaveCount(0);
+  });
+  test("AU-95 · left with changes over the version that runs, it is said once with «Publicar» there, and the list says «Con cambios» until they are published", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { automations: [PUBLISHED, NEVER], agent: BEFORE() });
+    await openCanvas(page, PUBLISHED.name);
+    const mark = (name: string) => listState(page, name).locator(".db-changes");
+    // Left as it was, nothing is said.
+    await openList(page);
+    await expect(mark(PUBLISHED.name)).toHaveCount(0);
+    await expect(toast(page)).toHaveCount(0);
+    await openCanvas(page, PUBLISHED.name);
+    const name = "Revisar pendientes cada semana";
+    await nameBox(page).fill(name);
+    // At once, before its save has gone.
+    await openList(page);
+    await expect(toast(page)).toContainText(`«${name}»: cambios sin publicar`);
+    await expect(mark(name)).toHaveText("Con cambios");
+    await page.screenshot({ path: `${SHOTS}/automations-left-changes.png` });
+    // Opened and left again with the same changes: said already.
+    await openCanvas(page, name);
+    await expect(published(page)).toHaveText("Con cambios");
+    await expect(toast(page)).toHaveCount(0, { timeout: 15_000 });
+    await openList(page);
+    await expect(mark(name)).toHaveText("Con cambios");
+    await expect(toast(page)).toHaveCount(0);
+    // Put back as it runs, nothing is said; the same changes made again are told again.
+    await openCanvas(page, name);
+    await expect(published(page)).toHaveText("Con cambios");
+    await nameBox(page).fill(PUBLISHED.name);
+    await openList(page);
+    await expect(mark(PUBLISHED.name)).toHaveCount(0);
+    await expect(toast(page)).toHaveCount(0);
+    await openCanvas(page, PUBLISHED.name);
+    await expect(published(page)).toHaveText("Versión 1");
+    await nameBox(page).fill(name);
+    await openList(page);
+    await expect(toast(page)).toContainText(`«${name}»: cambios sin publicar`);
+    // Changed further, it is said again; its «Publicar» opens the editor on that screen.
+    await openCanvas(page, name);
+    await expect(published(page)).toHaveText("Con cambios");
+    await nameBox(page).fill(`${name}, los lunes`);
+    await openList(page);
+    await toast(page).getByRole("button", { name: "Publicar" }).click();
+    await expect(screen(page)).toContainText("Será la versión 2.");
+    await screen(page).getByRole("button", { name: "Publicar versión 2" }).click();
+    await expect(published(page)).toHaveText("Versión 2");
+    await openList(page);
+    await expect(mark(`${name}, los lunes`)).toHaveCount(0);
+  });
+  test("AU-95 · deleted with changes unpublished, only «Eliminada» is said; one never published says nothing on leaving", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { automations: [PUBLISHED, NEVER], agent: BEFORE() });
+    await openCanvas(page, NEVER.name);
+    await nameBox(page).fill("Otra cosa");
+    await openList(page);
+    await expect(listState(page, "Otra cosa")).toBeVisible();
+    await expect(toast(page)).toHaveCount(0);
+    await openCanvas(page, PUBLISHED.name);
+    await expect(published(page)).toHaveText("Versión 1");
+    await nameBox(page).fill("Con otro nombre");
+    await more(page, "Eliminar");
+    await expect(toast(page)).toContainText("Deshacer");
+    await expect(toast(page)).not.toContainText("cambios sin publicar");
+    await toast(page).getByRole("button", { name: "Deshacer" }).click();
+    await expect(listState(page, "Con otro nombre").locator(".db-changes")).toHaveText(
+      "Con cambios",
+    );
+  });
+  test("AU-95 · left with a change and no connection, it is said all the same, and the change arrives by itself once there is one", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { automations: [PUBLISHED], agent: BEFORE() });
+    await openCanvas(page, PUBLISHED.name);
+    await expect(published(page)).toHaveText("Versión 1");
+    await fault(page, { on: "PUT api/agent/automations" });
+    await nameBox(page).fill("Sin red");
+    await openList(page);
+    await expect(toast(page)).toContainText("«Sin red»: cambios sin publicar");
+    await fault(page, null);
+    // Sent again by itself once there is connection.
+    await expect(async () => {
+      await page.locator(".sidebar").getByRole("button", { name: "Hoy", exact: true }).click();
+      await openList(page);
+      await expect(listState(page, "Sin red")).toHaveCount(1, { timeout: 1000 });
+    }).toPass();
+    await openCanvas(page, "Sin red");
+    await expect(published(page)).toHaveText("Con cambios");
+  });
   for (const language of ["es", "en"] as const)
     test(`AU-62 AU-95 · in a narrow window the header takes a second line: the name keeps room to be read, the tabs, the switch, «Publicar» and «⋯» are whole in the window, and the page does not scroll (${language})`, async ({
       page,
@@ -383,7 +486,7 @@ test.describe("the header and «Publicar»", () => {
     await openApp(page, "/?still", {
       automations: [
         {
-          ...PUBLISHED,
+          ...BEHIND,
           publish: {
             same: false,
             diff: {
@@ -421,7 +524,7 @@ test.describe("the header and «Publicar»", () => {
   }) => {
     const looks = [{ code: "step.untested", step: "s_01jcombinar" }];
     await openApp(page, "/?still", {
-      automations: [{ ...PUBLISHED, publish: { looks } }],
+      automations: [{ ...BEHIND, publish: { looks } }],
       agent: BEFORE(),
     });
     await openCanvas(page, PUBLISHED.name);
@@ -472,8 +575,9 @@ test.describe("the header and «Publicar»", () => {
     await openApp(page, "/?still", {
       automations: [
         {
-          ...PUBLISHED,
-          publish: { looks: [{ code: "step.untested", step: "s_01jcombinar" }] },
+          ...BEHIND,
+          // Put back as the version that runs in another tab, with this one's header still of before.
+          publish: { same: true, looks: [{ code: "step.untested", step: "s_01jcombinar" }] },
         },
       ],
       agent: BEFORE(),
@@ -700,6 +804,24 @@ test.describe("the header on a phone", () => {
     await expect(page.locator(".mp-panel")).toContainText(PUBLISHED.name);
     await say("and the new books one?");
     await expect(page.locator(".toast")).toContainText("Not on the map: not published, or deleted");
+  });
+  test("AU-95 · AU-61 · in English, the list says «Changed» whole beside the state", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openApp(page, "/?still", {
+      automations: [BEHIND, NEVER],
+      agent: BEFORE(),
+      language: "en",
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Automations" }).tap();
+    const mark = page.locator(".db-changes");
+    await expect(mark).toHaveText("Changed");
+    await expect(mark).toBeInViewport({ ratio: 1 });
   });
   test("AU-95 AU-74 AU-97 AU-194 · on the phone the header has no «Publicar» and has the switch (decision 15): it is looked at, tested, turned off or on and, published, run there", async ({
     page,

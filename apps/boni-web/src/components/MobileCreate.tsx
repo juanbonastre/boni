@@ -12,6 +12,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import type { DataValue } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import type { Shortcut } from "../core/contract.ts";
 import { formOf, summary } from "../core/shortcuts.ts";
@@ -21,6 +22,8 @@ import {
   CAPTURE_SCREEN,
   configured,
   deleteShortcut,
+  listFilters,
+  newByForm,
   newFiles,
   newPageByPlus,
   openCollection,
@@ -35,6 +38,12 @@ import {
   useVisibleShortcuts,
 } from "../store.ts";
 import { BottomSheet, type Menu } from "./MobileParts.tsx";
+
+/** Made while «Pendientes» is what its list shows, a new record is a task there, though it keeps events too (D-140). */
+const taskHere = (type: string): Record<string, DataValue> => {
+  const def = useStore.getState().dataTypes?.find((d) => d.id === type);
+  return def?.done && def.events && listFilters.get(type) === "todo" ? { [def.done]: false } : {};
+};
 
 /**
  * The + button (Material 3's FAB), above the bar on the right of every place but Boni's (there the action is to
@@ -70,7 +79,8 @@ export function Fab({ openMenu }: { openMenu: (m: Menu) => void }) {
           adding.current = true;
           try {
             if (await newFiles(inCollection)) return;
-            const row = await addRow(inCollection);
+            if (await newByForm(inCollection)) return;
+            const row = await addRow(inCollection, taskHere(inCollection));
             if (row) await openRowByPlus(inCollection, row);
           } finally {
             adding.current = false;
@@ -117,6 +127,7 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
                     showTab("pages");
                     openCollection(d.id);
                     if (await newFiles(d.id)) return;
+                    if (await newByForm(d.id)) return;
                     const row = await addRow(d.id);
                     if (row) void openRowByPlus(d.id, row);
                   }}

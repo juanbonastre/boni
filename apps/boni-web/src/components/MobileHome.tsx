@@ -24,6 +24,7 @@ import {
   loadInbox,
   openCollection,
   openEditor,
+  openOutside,
   openPage,
   openRow,
   openRowById,
@@ -37,11 +38,12 @@ import {
 import { useChartData } from "./ChartCard.tsx";
 import { FreeButton } from "./FreeTime.tsx";
 import { MobileLeft } from "./LeftUndone.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { LargeTitle, Tick } from "./MobileParts.tsx";
 import { Part } from "./Part.tsx";
 import { RejectedList } from "./Rejected.tsx";
 import { SignedOut } from "./SignedOut.tsx";
-import { CalendarLink, dayWords, TodayLeft, useToday } from "./TodayView.tsx";
+import { CalendarLink, dayWords, OutsideOf, TodayLeft, useToday } from "./TodayView.tsx";
 
 const initials = (user: string) =>
   user
@@ -63,7 +65,7 @@ export function MobileHome() {
   const recent = useStore((s) => s.recent);
   const rejected = useStore((s) => s.rejected.length > 0);
   // The day it is, for the date on top and for its list.
-  const { day, items: today } = useToday();
+  const { day, items: today, failed, again } = useToday();
   const all = useVisibleCharts();
   const charts = all.filter((c) => c.home);
   // The others, folded: taken off Inicio, a chart was nowhere on the phone (task 219).
@@ -174,13 +176,16 @@ export function MobileHome() {
                   <button
                     type="button"
                     className="m-item-main"
-                    onClick={() => void openRowById(x.id, x.type)}
+                    onClick={() =>
+                      void (x.external ? openOutside(x.id) : openRowById(x.id, x.type, x.time))
+                    }
                   >
                     <span className={`m-item-title${x.done ? " done" : ""}`}>
                       {x.title || t("page.untitled")}
                     </span>
                     <span className="m-item-sub">
-                      {[x.start ?? t("home.allDay"), x.collection].join(" · ")}
+                      {`${x.start ?? t("home.allDay")} · `}
+                      {x.external ? <OutsideOf item={x} /> : x.collection}
                     </span>
                   </button>
                 </li>
@@ -192,6 +197,13 @@ export function MobileHome() {
           <TodayLeft className="m-hint" />
           <FreeButton className="m-off-home" />
           <CalendarLink className="m-off-home" />
+        </section>
+      )}
+      {/* Nothing of the day, not even of before: it is said, not left out (task 386). */}
+      {today === null && failed && (
+        <section>
+          <h2 className="m-label">{t("home.today")}</h2>
+          <LoadFailed failed={failed} again={again} />
         </section>
       )}
       <Part>

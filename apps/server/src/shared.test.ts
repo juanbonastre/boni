@@ -366,6 +366,39 @@ describe("a collection shared with another account (D-139)", () => {
     expect(store.get(pan)?.entity.values.f_n).toBe(2);
   });
 
+  it("D-139, DT-57 · what she writes over what a mail said is hers, not of the mail's sender, also when he accepts it", async () => {
+    const mail = label("external", "personal", [{ kind: "mail", id: "m_ejemplo" }]);
+    const sourcesOf = (id: string) => {
+      const { labels } = store.get(id) ?? {};
+      return [labels?.f_t?.sources, labels?.$body?.sources, labels?.f_n?.sources];
+    };
+    const HERS = [{ kind: "account", id: "2" }];
+    for (const level of ["write", "propose"] as const) {
+      await give(level, ["f_t", "f_n", "$body"]);
+      const said = Object.entries({ f_t: "Oferta", f_n: 3, $body: "Lo de siempre" });
+      const values = Object.fromEntries(said.map(([f, value]) => [f, { value, label: mail }]));
+      const { id } = store.create("t_compra", values, hand).entity;
+      const { row } = (await call("berta", "GET", `${ROWS}/${id}`)).body as {
+        row: { bodyMark: string };
+      };
+      const sent = await call("berta", "PUT", `${ROWS}/${id}`, {
+        values: { f_t: "Otra cosa" },
+        was: { f_t: ["Oferta"] },
+        body: "Entra en https://ejemplo.example/",
+        bodyWas: [row.bodyMark],
+      });
+      expect([level, sent.status]).toEqual([level, 200]);
+      if (level === "propose") {
+        expect(sourcesOf(id)).toEqual([mail.sources, mail.sources, mail.sources]);
+        const [waiting] = store.journal.proposals("pending");
+        const yes = await call("ana", "POST", `/api/agent/proposals/${waiting?.id}/accept`, {});
+        expect(yes.body.status).toBe("done");
+      }
+      expect(store.get(id)?.entity.body).toContain("ejemplo.example");
+      expect([level, ...sourcesOf(id)]).toEqual([level, HERS, HERS, mail.sources]);
+    }
+  });
+
   it("D-139 · the same record sent twice is made once, and one with an id of his is another", async () => {
     await give("write");
     const add = async (id: string, f_t: string) =>
@@ -386,6 +419,10 @@ describe("a collection shared with another account (D-139)", () => {
     const again = await add(id, "Una");
     expect(again.id).not.toBe(one.id);
     expect((await add(id, "Una")).id).toBe(again.id);
+    // Nor is the one of the trash made again under its own id once it is deleted for good.
+    store.purge([one.id], hand);
+    expect((await add(id, "Una")).id).toBe(again.id);
+    expect(store.get(one.id)).toBeNull();
   });
 
   it("D-139 · she brings back what she deleted, never what he did", async () => {
@@ -469,6 +506,8 @@ describe("a collection shared with another account (D-139)", () => {
     archive(true);
     expect(await at()).toEqual([404, 404, 0]);
     archive(false);
+    expect(await at()).toEqual([404, 404, 0]);
+    await give("write");
     const disable = (id: number, at: number | null) =>
       db.prepare("UPDATE accounts SET disabled = ? WHERE id = ?").run(at, id);
     disable(1, 1);
@@ -505,9 +544,33 @@ describe("a collection shared with another account (D-139)", () => {
     expect(await ask()).toBe(mark);
     expect((await call("ana", "GET", "/api/data/changes?since=0")).body.shared).toBeUndefined();
     await give("write");
-    expect(await ask()).not.toBe(mark);
-    await call("ana", "DELETE", "/api/shares/t_compra/2");
+    const changed = await ask();
+    expect(changed).not.toBe(mark);
+    // Shared again just as it was, it is not another; in the trash it is as when it is not shared.
+    await give("write");
+    expect(await ask()).toBe(changed);
+    const archive = (archived: boolean) =>
+      store.applySchema({ op: "archive_type", type: "t_compra", archived }, hand);
+    archive(true);
     expect(await ask()).toBeUndefined();
+    archive(false);
+    expect(await ask()).toBeUndefined();
+  });
+
+  it("D-139 · deleted and brought back from the trash, with a row of one inside it too, it is not shared until he says so", async () => {
+    await give("write");
+    const archive = (type: string) =>
+      store.applySchema({ op: "archive_type", type, archived: true }, hand);
+    store.remove(dentro, hand);
+    archive("t_dentro");
+    archive("t_compra");
+    const back = await call("ana", "POST", `/api/data/rows/${dentro}/restore`, {});
+    expect(back.status).toBe(200);
+    expect(store.schema().types.t_compra?.archived).toBeFalsy();
+    expect((await call("berta", "GET", ROWS)).status).toBe(404);
+    expect((await call("ana", "GET", "/api/shares")).body.shares).toEqual([]);
+    await give("write");
+    expect((await call("berta", "GET", ROWS)).status).toBe(200);
   });
 
   it("D-139 · an old copy of his data gives back no column that he hid since, nor a level that he lowered", async () => {

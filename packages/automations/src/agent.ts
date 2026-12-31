@@ -10,7 +10,7 @@
 import { isDay, join, type Label, type Labeled, plannerMaySee } from "@boni/entities";
 import { AiFault, type Instead, RETRY_PARAM, type ReaderField } from "./ai.ts";
 import type { CodeRead, Reader } from "./box.ts";
-import { CodeFault } from "./code.ts";
+import { AGENT_TYPE, CodeFault } from "./code.ts";
 import type { Connection } from "./connections.ts";
 import { type CollectionShape, Denied } from "./effects.ts";
 import { StepFault } from "./failures.ts";
@@ -46,7 +46,49 @@ export const AGENT_PARAMS = {
    * `$chat` (`AGENT_MEMORY`). Only under «Mensaje de chat» (`agent.memory.notChat` elsewhere).
    */
   memory: "memory",
+  /** «Ejemplos» (AU-211, D-118), behind «Añadir opción»: cases already decided, what came in and what to save of it. */
+  examples: "examples",
 } as const;
+/** «Ejemplos» (D-118): how many a step holds, and the characters of each side of one. */
+export const AGENT_EXAMPLES = { max: 5, text: 1500 } as const;
+/** One of «Ejemplos»: the day it came in, what came in, and what to save of it (empty: nothing). */
+export interface AgentExample {
+  day?: string;
+  read: string;
+  want: string;
+}
+
+/** The step's «Ejemplos» as the model receives them: within their limits, one with nothing read left out. */
+export function agentExamplesOf(v: unknown): AgentExample[] {
+  if (!Array.isArray(v)) return [];
+  const cut = (x: unknown) => (typeof x === "string" ? x.trim().slice(0, AGENT_EXAMPLES.text) : "");
+  return v.slice(0, AGENT_EXAMPLES.max).flatMap((e) => {
+    if (typeof e !== "object" || e === null || Array.isArray(e)) return [];
+    const { day, read, want } = e as Record<string, unknown>;
+    return cut(read) ? [{ ...(isDay(day) ? { day } : {}), read: cut(read), want: cut(want) }] : [];
+  });
+}
+/** A step without its «Ejemplos», for a model or an assistant: they hold values of the owner's rows. */
+export function withoutExamples(s: Step): Step {
+  if (s.type !== AGENT_TYPE) return s;
+  const { [AGENT_PARAMS.examples]: _his, ...params } = s.params;
+  return { ...s, params };
+}
+/** The steps a model or an assistant proposed: one with no «Ejemplos», which it was not told of, keeps those it had. */
+export function keepOwnExamples(before: readonly Step[], proposed: readonly Step[]): Step[] {
+  const had = new Map(
+    before.flatMap((s) => {
+      const examples = s.type === AGENT_TYPE ? s.params[AGENT_PARAMS.examples] : undefined;
+      return examples === undefined ? [] : [[s.id, examples] as const];
+    }),
+  );
+  return proposed.map((s) => {
+    const examples = s.type === AGENT_TYPE ? had.get(s.id) : undefined;
+    return examples === undefined || s.params[AGENT_PARAMS.examples] !== undefined
+      ? s
+      : { ...s, params: { ...s.params, [AGENT_PARAMS.examples]: examples } };
+  });
+}
 /** «Memoria» (AU-222): born at 10 messages of the chat, from 0 to 20. */
 export const AGENT_MEMORY = { born: 10, max: 20 } as const;
 /**
@@ -202,6 +244,8 @@ export interface AgentCall {
   rows: AgentValue[];
   /** What the model may know of each connected collection (`agentSchema`). */
   connections: Cell;
+  /** «Ejemplos» (D-118), when the step has any: fixed in the step as published, never from a row or a citation. */
+  examples?: AgentExample[];
   answer: { kind: "text" } | { kind: "fields"; fields: ReaderField[] };
   /**
    * Under «Mensaje de chat» with «Texto» (AU-137, D-62): the answer's `texto` is a template whose figures are the
@@ -289,6 +333,8 @@ export interface AgentUnit {
   lines: AgentLine[];
   /** Lines past `AGENT_LINES`: «y 12 más». */
   more: number;
+  /** Whether what its tools read had a value its model may not see (a handle); absent when they read nothing. */
+  handles?: boolean;
   seen: AgentSeen[];
 }
 export interface AgentRecord {

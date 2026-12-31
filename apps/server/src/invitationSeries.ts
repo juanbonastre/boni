@@ -31,12 +31,15 @@ import {
 } from "./invitation.ts";
 import {
   alike,
+  fieldsOf,
   fit,
   held,
   merged,
   momentOf,
   moved,
+  ownRule,
   spanIn,
+  turnOf,
   unlike,
   type WhenFields,
   whenFields,
@@ -184,10 +187,12 @@ function outOf(x: InOne, usual: Span, today: CivilDay): CivilDay[] {
   return [...daysOf(x.rule, from, Math.max(from, today), dayOf(x.first.day) - 1, []), ...x.out];
 }
 
-/** The rule and the days out, as the record keeps them, `by` days from the invitation's. */
-const ruleWrites = (fields: RuleFields, x: InOne, by: number): Record<string, unknown> => ({
-  [fields.rule]: formatRule(shiftRule(x.rule, by)),
-  ...(fields.out ? { [fields.out]: x.out.length ? x.out.map((d) => dayToIso(d + by)) : null } : {}),
+/** The rule and the days out, as the record keeps them, `by` days from the invitation's (and `turn` by its clock). */
+const ruleWrites = (fields: RuleFields, x: InOne, by: number, turn: number) => ({
+  [fields.rule]: ownRule(shiftRule(x.rule, by), turn),
+  ...(fields.out
+    ? { [fields.out]: x.out.length ? x.out.map((d) => dayToIso(d + by - turn)) : null }
+    : {}),
 });
 /** What an event of the series that is a record of its own has there: nothing. */
 const noRule = (fields: RuleFields): Record<string, unknown> => ({
@@ -223,8 +228,9 @@ export function growInOne(
   const x = fields && inOne(fields, r, days, f);
   if (!fields || !x) return null;
   const by = dayOf(at.day) - dayOf(before.day);
-  const on = (s: Span) => held(f, merged(at, before, s, moved(s.day, by)));
-  const series = { ...on(x.first), ...ruleWrites(fields, x, by) };
+  const his = (s: Span) => merged(at, before, s, moved(s.day, by));
+  const on = (s: Span) => held(f, his(s));
+  const series = { ...on(x.first), ...ruleWrites(fields, x, by, turnOf(f, his(x.first))) };
   const alone = past || x.more.some((s) => momentOf(s) === momentOf(before));
   const others = x.more.filter((s) => momentOf(s) !== momentOf(before)).map(on);
   // It is one the rule does not say: his record is the series, where a later mail finds it, and that one another.
@@ -260,19 +266,26 @@ function endedOnDay(rule: Recurrence, first: CivilDay): Recurrence {
 /** The next event of a series he keeps in one record, from the day `today`; null when nothing of it is ahead. */
 export function nextOfOne(store: UserStore, e: Mail, today: CivilDay) {
   const fields = wholeSeries(store, e);
-  const rule = fields && parseRule(e.entity.values[fields.rule]);
+  const own = fields && parseRule(e.entity.values[fields.rule]);
   const f = whenFields(store, e.entity.type, e.entity.values, "");
   const his = spanIn(f, e.entity.values);
-  if (!fields || !rule || !his.day) return null;
+  if (!fields || !own || !his.day) return null;
+  // Its rule goes by its own clock, and everything here by the account's.
+  const turn = turnOf(f, his);
+  const rule = shiftRule(own, turn, turn);
   const kept = fields.out && e.entity.values[fields.out];
-  const out = (Array.isArray(kept) ? kept : []).flatMap((d) => isoToDay(d) ?? []);
+  const out = (Array.isArray(kept) ? kept : []).flatMap((d) => {
+    const day = isoToDay(d);
+    return day === null ? [] : [day + turn];
+  });
   const first = dayOf(his.day);
   const ahead = daysOf(rule, first, Math.max(first, today), seriesHorizon(today), out);
   const [next] = ahead;
   if (next === undefined) return null;
   const by = next - first;
   const at = { ...his, day: dayToIso(next), endDay: his.endDay && moved(his.endDay, by) };
-  return { fields, rule: endedOnDay(rule, first), f, first, out, ahead, at, past: first < today };
+  const ended = endedOnDay(rule, first);
+  return { fields, rule: ended, f, first, out, ahead, at, past: first < today, turn };
 }
 
 /** What a record was at each of its changes: its title, and when. */
@@ -489,7 +502,8 @@ export function changeOfOne(
     else if (!to || his) loose.push({ id, writes: {} });
     else {
       const s = merged(n.at, old, to, moved(to.day, n.by));
-      loose.push({ id, writes: unlike(f, n.e.entity.values, held(f, s)) });
+      const v = n.e.entity.values;
+      loose.push({ id, writes: unlike(f, v, held(fieldsOf(f, v), s)) });
     }
   }
   // While its days are the same, it goes on by his: from where he began it, every two weeks if he made it so.
@@ -510,6 +524,12 @@ export function changeOfOne(
   const split =
     (apart && his.past) || !alike(after, at) || next[fields.rule] !== formatRule(his.rule);
   const sure = JSON.stringify;
+  const turn = turnOf(f, after);
+  if (turn) {
+    const said = parseRule(next[fields.rule]);
+    if (said) next[fields.rule] = ownRule(said, turn);
+    if (fields.out && left.length) next[fields.out] = left.map((d) => dayToIso(d - turn));
+  }
   const changed = Object.entries(next).filter(
     ([id, value]) =>
       (split || id !== fields.rule) && sure(e.entity.values[id] ?? null) !== sure(value ?? null),
@@ -549,7 +569,7 @@ export function followOne(
   if (!his) return;
   const writes = (values: Record<string, unknown>): Writes =>
     Object.fromEntries(Object.entries(values).map(([id, value]) => [id, { value, label }]));
-  const ended = { [his.fields.rule]: formatRule({ ...his.rule, until: today - 1 }) };
+  const ended = { [his.fields.rule]: ownRule({ ...his.rule, until: today - 1 }, his.turn) };
   for (const id of gone) store.remove(id, meta);
   if (!change) {
     if (his.past) store.update(e.entity.id, writes(ended), meta);

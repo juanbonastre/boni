@@ -22,6 +22,8 @@ import {
   NOT_LET,
   ProviderError,
   plain,
+  REPLY_LIMITS,
+  REPLY_TOOL,
   ROLES,
   type Role,
   SEARCH_LIMITS,
@@ -143,6 +145,7 @@ import {
 } from "./invitationEvents.ts";
 import { learningOn, setLearning } from "./learning.ts";
 import type { Mails } from "./mail.ts";
+import { leavingNow, reopenCutReplies, replyNow } from "./mailReplies.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { type AccountModels, type PlannerChoice, serveModels } from "./models.ts";
 import type { Dated } from "./observations/timeline.ts";
@@ -150,7 +153,7 @@ import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
 import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.ts";
 import { activate, previousVersion, proposals, reject, revert } from "./proposals.ts";
 import { acceptProblem } from "./proposalTimes.ts";
-import { bodyOf, send } from "./reply.ts";
+import { bodyOf, endedMeanwhile, send } from "./reply.ts";
 import {
   mailWhat,
   proposalsByRun,
@@ -197,6 +200,8 @@ import { countSearch, searchesLeft, searchOn, searchView, setSearchOn } from "./
  *   POST /api/agent/confirm  { run, confirmation, live?, query? } (query: a search's phrase as he left it on its card)
  *   POST /api/agent/decline  { run, confirmation }
  *   GET  /api/agent/proposals                -> { proposals } pending, with the view painted by the code
+ *   POST /api/agent/replies  { mail, say }   -> { run, status, error, proposals } the answer to a mail prepared from what
+ *                                               he says (D-146; a personal device only): its card waits with the proposals
  *   GET  /api/agent/requests                 -> { requests } questions and notices of his automations waiting for the owner
  *                                               (the panel of requests; expired ones end first)
  *   POST /api/agent/requests/:id/answer      { choice | text } -> TurnResult (the run goes on, as background work)
@@ -356,14 +361,65 @@ export class AgentHost {
   /** «Modelos» (models.ts): its routes are served here, under /api/agent/models. */
   models: AccountModels | null = null;
   /** The planners a conversation may use, and one of them by its id (models.ts); none: only the account's. */
-  plannerChoices: ((account: number) => PlannerChoice[]) | null = null;
-  plannerFor: ((account: number, id: string) => ModelProvider | null) | null = null;
+  plannerChoices: ((account: number, trust: string) => PlannerChoice[]) | null = null;
+  plannerFor: ((account: number, id: string, trust: string) => ModelProvider | null) | null = null;
   /** Turns going on, as their devices watch them, by the id the device gave (a quarter of an hour at most). */
   private lives = new Map<string, Live>();
   /** By the account too: two accounts' devices may give the same id. */
   private readonly liveKey = (account: number, id: string) => `${account}:${id}`;
   /** The messages being answered now, by the id their device gave them (`turnAsked`). */
-  readonly sends = new Map<string, Promise<{ status: number; body: unknown }>>();
+  readonly sends = new Map<
+    string,
+    { asked: Promise<{ status: number; body: unknown }>; waiting: Waiting }
+  >();
+  /** Who waits for each turn going on (`waitedFor`), by its run. */
+  private readonly waiting = new Map<string, Waiting>();
+
+  /**
+   * A turn, while the request `req` waits for it, with others maybe (D-148): once the sessions of all of them are closed it
+   * stops, as with «Parar», before its next step and cutting the model it was waiting for. While one of them is open it
+   * goes on. `turn` says its run as it starts, when it is a new one; `by`, who else will wait for that one.
+   */
+  async waitedFor<T>(
+    account: number,
+    req: IncomingMessage,
+    run: string | null,
+    turn: (started: (run: string) => void) => Promise<T>,
+    by: Waiting = (run && this.waiting.get(run)) || new Set(),
+  ): Promise<T> {
+    by.add(req);
+    let mine: string | null = null;
+    const started = (r: string) => {
+      mine = r;
+      this.waiting.set(r, by);
+    };
+    if (run) started(run);
+    const look = setInterval(() => {
+      if (mine && this.unwanted(mine)) this.agent(account).stop(mine);
+    }, ENDED_EVERY_MS);
+    look.unref();
+    try {
+      return await turn(started);
+    } finally {
+      clearInterval(look);
+      by.delete(req);
+      if (mine && !by.size) this.waiting.delete(mine);
+    }
+  }
+  /** What a turn tells as it goes: its run to who waits for it, and all of it to who watches it live. */
+  told(
+    started: (run: string) => void,
+    shown: ((e: LiveEvent) => void) | null,
+  ): (e: LiveEvent) => void {
+    return (e) => {
+      if (e.type === "start") started(e.run);
+      shown?.(e);
+    };
+  }
+  private unwanted(run: string): boolean {
+    const by = this.waiting.get(run);
+    return !!by?.size && [...by].every(endedMeanwhile);
+  }
 
   constructor(o: AgentHostOptions) {
     this.o = o;
@@ -516,6 +572,7 @@ export class AgentHost {
       const opening = (this.o.now ?? Date.now)();
       for (const [what, step] of [
         ["waits of before", endFlowWaits],
+        ["answers to mails", reopenCutReplies],
         ["conversion", convertFlows],
         ["converted lists", repairConvertedLists],
         ["converted buttons", openToButtons],
@@ -590,7 +647,9 @@ export class AgentHost {
           left: () => searchesLeft(this.store(account), this.now(), this.tz),
           asked: () => countSearch(this.store(account), this.now(), this.tz),
         },
+        replies: () => this.mails?.replies(account) ?? null,
         overBudget: (asking) => this.overBudget?.(account, asking) ?? false,
+        unwanted: (run) => this.unwanted(run),
         // A reader of mail in the conversation reads with the owner's guide, as the background reading does.
         readingGuide: () => this.readingGuideOf?.(account) ?? null,
         pieces: () => this.pieces?.(account) ?? null,
@@ -644,6 +703,8 @@ export class AgentHost {
         idle: () => [
           ...(this.health.past.any(account) ? [] : [FAILURES]),
           ...(searchOn(this.store(account)) && this.searcher(account) ? [] : [SEARCH_TOOL.name]),
+          // Nor answering a mail with no mailbox to leave it in (D-146).
+          ...(this.mails?.replies(account) ? [] : [REPLY_TOOL.name]),
         ],
         // A turn's automations.create or automations.edit (AU-140): the document the server makes, checks, tries
         // dry and keeps with every «Sí» lowered, or why not; never the model's words as they came (assistant.ts).
@@ -1151,6 +1212,11 @@ function askAnswer(b: Record<string, unknown>): AskAnswer | null {
 const str = (v: unknown, max: number) =>
   typeof v === "string" && v.length > 0 && v.length <= max ? v : null;
 
+/** The requests that wait for a turn. */
+export type Waiting = Set<IncomingMessage>;
+/** How often a turn that a model is answering looks whether anyone still waits for it. */
+export const ENDED_EVERY_MS = 1000;
+
 interface Live {
   events: LiveEvent[];
   run: string | null;
@@ -1436,7 +1502,7 @@ async function serveConversations(
       const model =
         b.model === undefined || b.model === ""
           ? (b.model as string | undefined)
-          : (host.plannerChoices?.(who.account) ?? []).some((p) => p.id === b.model)
+          : (host.plannerChoices?.(who.account, who.trust) ?? []).some((p) => p.id === b.model)
             ? (b.model as string)
             : null;
       if (title === null || model === null) return send(res, 400, { error: "bad-request" });
@@ -1523,6 +1589,8 @@ async function turnAsked(
   b: Record<string, unknown>,
   sent: string,
   told: (r: { run: string; proposals: string[]; changed?: boolean }) => object,
+  /** The run of the turn, as it starts. */
+  started: (run: string) => void,
 ): Promise<{ status: number; body: unknown }> {
   const text = str(b.text, 8000);
   if (!text) return NOT_ASKED;
@@ -1584,13 +1652,15 @@ async function turnAsked(
     if (typeof back === "string") return { status: 409, body: { error: back } };
     corrects = run as string;
   }
-  const planner = c.model ? (host.plannerFor?.(who.account, c.model) ?? undefined) : undefined;
+  const planner = c.model
+    ? (host.plannerFor?.(who.account, c.model, who.trust) ?? undefined)
+    : undefined;
   const live = liveId(b.live);
   const r = await agent.turn({
     text,
     origin: { kind: "turn", trust: who.trust, device: who.device },
     conversation: c.id,
-    ...(live ? { live: host.liveStart(who.account, live) } : {}),
+    live: host.told(started, live ? host.liveStart(who.account, live) : null),
     ...(planner ? { planner } : {}),
     ...(screen ? { screen } : {}),
     ...(chips.length ? { chips } : {}),
@@ -1643,7 +1713,7 @@ async function answerAgent(
   switch (route) {
     case "POST /api/agent/press": {
       // A page's button (D-60): what it runs and passes is read from the saved page.
-      const r = await pressButton(host, who, await bodyOf(req));
+      const r = await pressButton(host, who, await bodyOf(req), req);
       return send(res, r.status, r.body);
     }
     case "POST /api/agent/turn": {
@@ -1657,12 +1727,23 @@ async function answerAgent(
       const had =
         going || !sent ? null : turnSent(store, sent, (run) => host.keptUndoable(who.account, run));
       if (had) return send(res, 200, mayAnswerHere(store, [had], who.trust)[0]);
-      const asked = going ?? turnAsked(host, agent, who, b, sent, told);
-      if (sent && !going) host.sends.set(key, asked);
+      const by: Waiting = going?.waiting ?? new Set();
+      const asked =
+        going?.asked ??
+        host.waitedFor(
+          who.account,
+          req,
+          null,
+          (started) => turnAsked(host, agent, who, b, sent, told, started),
+          by,
+        );
+      if (sent && !going) host.sends.set(key, { asked, waiting: by });
+      by.add(req);
       try {
         const r = await asked;
         return send(res, r.status, r.body);
       } finally {
+        by.delete(req);
         if (!going) host.sends.delete(key);
       }
     }
@@ -1705,13 +1786,15 @@ async function answerAgent(
         res,
         200,
         told(
-          await agent.answer(
-            run,
-            ask,
-            answer,
-            { trust: who.trust },
-            live ? host.liveStart(who.account, live, run) : undefined,
-            seen,
+          await host.waitedFor(who.account, req, run, () =>
+            agent.answer(
+              run,
+              ask,
+              answer,
+              { trust: who.trust },
+              live ? host.liveStart(who.account, live, run) : undefined,
+              seen,
+            ),
           ),
           from,
         ),
@@ -1759,17 +1842,19 @@ async function answerAgent(
         200,
         route.endsWith("confirm")
           ? told(
-              await agent.confirm(
-                run,
-                c,
-                who.trust,
-                live ? host.liveStart(who.account, live, run) : undefined,
-                query,
+              await host.waitedFor(who.account, req, run, () =>
+                agent.confirm(
+                  run,
+                  c,
+                  who.trust,
+                  live ? host.liveStart(who.account, live, run) : undefined,
+                  query,
+                ),
               ),
               from,
             )
           : given
-            ? told(await given, from)
+            ? told(await host.waitedFor(who.account, req, run, () => given), from)
             : agent.decline(run, c),
       );
     }
@@ -1780,7 +1865,7 @@ async function answerAgent(
       });
     case "GET /api/agent/planners":
       return send(res, 200, {
-        planners: (host.plannerChoices?.(who.account) ?? []).map((p) => ({
+        planners: (host.plannerChoices?.(who.account, who.trust) ?? []).map((p) => ({
           id: p.id,
           model: p.model,
           connection: p.connection,
@@ -1795,8 +1880,8 @@ async function answerAgent(
       const mailAccount = host.mailAccountOf?.(who.account) ?? null;
       const acceptedOf = acceptedReader(store);
       return send(res, 200, {
-        proposals: store.journal
-          .proposals("pending")
+        proposals: [...store.journal.proposals("pending"), ...leavingNow(store)]
+          .sort((a, b) => a.created - b.created)
           .filter((p) => (!off || isRunProposal(store, p)) && stillThere(store, p))
           .map((p) => {
             let card: InboxCard | null = null;
@@ -1805,6 +1890,8 @@ async function answerAgent(
             } catch {
               // a proposal the card cannot read still shows with its rows
             }
+            // Its address is what «Memoria» says, which a shared device does not see.
+            if (card && who.trust !== "personal") card.site = null;
             const accepted = acceptedOf(p);
             return {
               id: p.id,
@@ -1822,6 +1909,8 @@ async function answerAgent(
               ...(p.tool === "memory.save"
                 ? { memory: { part: "fact", closed: closedToModels(p, store) } }
                 : {}),
+              // The answer to a mail (D-146): what its card says besides, as it is now.
+              ...(p.tool === REPLY_TOOL.name ? { reply: replyNow(store, p) } : {}),
               // An automation a model proposed (AU-140): its name, its steps in words and «Lo que podrá hacer».
               ...(isAutomationProposal(p) ? { automation: automationProposalView(store, p) } : {}),
             };
@@ -1927,6 +2016,16 @@ async function answerAgent(
         return send(res, 200, { dismissed });
       }
       return send(res, 200, { dismissed: false });
+    }
+    // «Preparar respuesta» on a mail (D-146): what he wrote there goes to who writes it; it leaves a card, and nothing else.
+    case "POST /api/agent/replies": {
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const b = await bodyOf(req);
+      const mail = str(b.mail, 80);
+      const say = str(b.say, REPLY_LIMITS.say)?.trim();
+      if (!mail || !say) return bad();
+      const r = await agent.prepareReply(mail, say, { trust: who.trust, device: who.device });
+      return send(res, 200, after(r));
     }
     case "POST /api/agent/proposals/:id/accept": {
       if (
@@ -2290,6 +2389,8 @@ export async function acceptCorrected(
   const p = store.journal.proposal(id);
   // An automation's proposal is opened by his hand alone, by its route (AU-140): never by a tool (inbox.accept).
   if (isAutomationProposal(p)) return { error: "automation-by-hand" };
+  // The answer to a mail is left from its own card, with the whole text there (D-146): never by a tool either.
+  if (p?.tool === REPLY_TOOL.name && seen === undefined) return { error: "proposal-by-hand" };
   // A card is checked again before acting (docs/conversacion.md): one whose word changed since the owner saw it («Ya
   // pasó», «Ya está en el calendario», «Ya hecho») is not accepted without his seeing it.
   if (p?.status === "pending") {

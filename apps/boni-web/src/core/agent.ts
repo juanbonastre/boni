@@ -1,4 +1,5 @@
 import type { Ability, StepsGraph } from "@boni/automations";
+import type { Repeats, Scope } from "@boni/calendar";
 import {
   type ControlBlock,
   type DatabaseFilter,
@@ -33,6 +34,7 @@ import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts
 import { type BodyPart, bodySender } from "./bodyPart.ts";
 import { formatLanguage } from "./format.ts";
 import { type DropRow, type NewRow, sentBefore, versionNames } from "./made.ts";
+import { type MailReply, parseMailReply } from "./mailReply.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./mapLayout.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
 import { parseRecorded, parseSeries } from "./observations.ts";
@@ -53,6 +55,7 @@ import {
 } from "./pageLinks.ts";
 import { type ControlRef, type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { type MadeOf, madeIn } from "./screenReads.ts";
+import { repeatsFrom } from "./series.ts";
 import {
   type OwnShares,
   parseOwnShares,
@@ -374,6 +377,8 @@ export interface Proposal {
    * from something he keeps from the models, so it is kept and none of them has it. Missing from an older server.
    */
   memory?: { closed: boolean };
+  /** The answer to a mail that waits to be left in his drafts (D-146). */
+  reply?: MailReply;
   /** A deletion made without network of something that changed afterwards: which device made it (docs/datos.md §11.6). */
   drop?: { who: string };
   /** A value that did not stay, a person and an automation or an assistant having written the same field at once (DT-16). */
@@ -403,6 +408,12 @@ const clashCard = (view: unknown): Pick<Proposal, "clash" | "drop"> => {
   const clash = parseClash(view);
   const who = isObj(view) && isObj(view.drop) ? str(view.drop.who, 200) : null;
   return { ...(clash ? { clash } : {}), ...(who ? { drop: { who } } : {}) };
+};
+
+/** The answer to a mail (D-146), as its card shows it. */
+const replyCard = (p: Record<string, unknown>): Pick<Proposal, "reply"> => {
+  const reply = p.tool === "mail.reply" ? parseMailReply(p.view, p.reply) : null;
+  return reply ? { reply } : {};
 };
 
 /** The tool of a run's proposal (apps/server/src/automations/proposal.ts `ACCEPT_RUN`). */
@@ -630,6 +641,11 @@ export interface InboxCard {
   now: { fromToday: -1 | 0 | 1 | null; state: CardState | null };
   /** Why it was made: the reader's quote of the mail (verbatim when the server found it in the mail). */
   why: { text: string; verbatim: boolean } | null;
+  /**
+   * The website of his where he does what the mail asks (D-142): the address he told Boni, from «Memoria», never the
+   * mail's. Null when there is none, or the server is one of before.
+   */
+  site: string | null;
   familiar: number;
   complete: boolean;
   /** "Marcar como hecha" can make it already done (its collection has a task column). */
@@ -851,6 +867,7 @@ function parseCard(v: unknown): InboxCard | null {
       isObj(v.why) && typeof v.why.text === "string" && v.why.text.trim()
         ? { text: v.why.text.slice(0, 300), verbatim: v.why.verbatim === true }
         : null,
+    site: typeof v.site === "string" && v.site.length <= 2000 ? v.site : null,
     familiar: typeof v.familiar === "number" ? v.familiar : 0,
     complete: v.complete === true,
     canMarkDone: v.canMarkDone === true,
@@ -1538,6 +1555,12 @@ export interface InstructionsExample {
   subject: string;
   want: string[];
 }
+/** An «Agente»'s example as «Ver el cambio» lists it (D-118): its day, what came in, and what to save of it (empty: nothing). */
+export interface InstructionsCase {
+  day?: string;
+  read: string;
+  want: string;
+}
 /**
  * What «Revisar instrucciones» suggests, waiting in the Bandeja (AU-211): a change of an automation's draft, with its
  * rules and examples before and what it adds, measured on his decisions. Every text is his or someone else's, painted
@@ -1557,6 +1580,8 @@ export interface InstructionsCard {
    * a model from outside text. Both painted as plain text.
    */
   text: { step: string; before: string; after: string } | null;
+  /** An «Agente»'s examples before and those it adds (D-118), as they go in its panel. */
+  cases: { step: string; before: InstructionsCase[]; added: InstructionsCase[] } | null;
   before: number;
   after: number;
   total: number;
@@ -1571,6 +1596,23 @@ const textOfWire = (x: unknown): InstructionsCard["text"] =>
         after: x.after.slice(0, 4000),
       }
     : null;
+const caseOfWire = (x: unknown): InstructionsCase[] =>
+  isObj(x) && typeof x.read === "string"
+    ? [
+        {
+          ...(typeof x.day === "string" && /^\d{4}-\d\d-\d\d$/.test(x.day) ? { day: x.day } : {}),
+          read: x.read.slice(0, 1500),
+          want: typeof x.want === "string" ? x.want.slice(0, 1500) : "",
+        },
+      ]
+    : [];
+const casesOfWire = (x: unknown): InstructionsCard["cases"] => {
+  if (!isObj(x)) return null;
+  const added = listOf(x.added, caseOfWire, 5);
+  return added.length
+    ? { step: plainName(x.step), before: listOf(x.before, caseOfWire, 5), added }
+    : null;
+};
 const ruleOfWire = (x: unknown): InstructionsRule[] =>
   isObj(x) && typeof x.sender === "string"
     ? [
@@ -1621,6 +1663,7 @@ export function instructionsCardOf(x: unknown): InstructionsCard[] {
         added: listOf(examples.added, exampleOfWire, 20),
       },
       text: textOfWire(x.text),
+      cases: casesOfWire(x.cases),
       before: counted(x.before),
       after: counted(x.after),
       total: counted(x.total),
@@ -1709,6 +1752,8 @@ export interface ModelsView {
   }[];
   /** The Claude models his own Anthropic key reaches, in dollars per million tokens (D-122); none from an older server. */
   direct: DirectModel[];
+  /** This account has its own Claude plan on the server, and this device may use it (D-126). */
+  plan: boolean;
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -1729,6 +1774,12 @@ export interface DirectModel {
   input: number;
   output: number;
   long?: { over: number; input: number; output: number };
+}
+/** The owner's Claude plan as the server finds it now (D-126): `state`, «ready» or why it cannot answer. */
+export interface ClaudePlan {
+  on: boolean;
+  state: string;
+  version: string;
 }
 export interface CatalogueModel {
   id: string;
@@ -1829,6 +1880,8 @@ export interface ModelChoices {
     state: "ok" | "no-model" | "expired";
   }[];
   models: (ModelChoice & { id: string; privacy: ModelPrivacy; server: boolean })[];
+  /** What only the chat may be answered with: the models of the owner's own Claude plan (D-126). */
+  chat: { id: string; model: string }[];
   personal: boolean;
 }
 /** What a change would leave without: the server's `409` before it is done (AU-233, AU-241). */
@@ -2179,6 +2232,7 @@ export function parseModels(b: unknown): ModelsView | null {
           : {}),
       }))
       .filter((m) => m.model),
+    plan: b.plan === true,
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
     usdToEur: num(b.usdToEur, 0.9),
@@ -2382,9 +2436,18 @@ export function parseModelChoices(b: unknown): ModelChoices | null {
             ]
           : [];
       }),
+    chat: (Array.isArray(b.chat) ? b.chat : [])
+      .filter(isObj)
+      .slice(0, 10)
+      .map((m) => ({ id: s200(m.id, 120), model: s200(m.model, 120) }))
+      .filter((m) => m.id && m.model),
     personal: b.personal !== false,
   };
 }
+export const parseClaudePlan = (b: unknown): ClaudePlan | null =>
+  isObj(b) && typeof b.state === "string"
+    ? { on: b.on === true, state: s200(b.state, 30), version: s200(b.version, 20) }
+    : null;
 export const parseModelWhere = (v: unknown): ModelWhere => ({
   ...usesOf(v),
   tagsLeft: (isObj(v) && Array.isArray(v.tagsLeft) ? v.tagsLeft : [])
@@ -2806,7 +2869,14 @@ export interface TodayItem {
   /** Of a series kept in one record, which of its times and that time's day (task 325): it is ticked alone. */
   time: string | null;
   day: string | null;
+  /**
+   * An event of an external calendar (task 386): `id` is its own in Boni Calendar, `collection` its calendar's name and
+   * `type` empty. It has no box and opens there.
+   */
+  external?: true;
 }
+/** An event's id in Boni Calendar may carry the whole of what its calendar calls it. */
+const MAX_EVENT_ID = 1000;
 
 /** A task whose day passed with its box unticked, under «Hoy» (task 323). */
 export interface LeftTask {
@@ -2860,12 +2930,43 @@ export interface LeftNotice {
   next: number;
   zone: string;
 }
+/** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
+export interface SignedInDevice {
+  id: string;
+  name: string;
+  lastSeen: number;
+  sessions: number;
+  here: boolean;
+  assistant: boolean;
+  /** The apps that signed in there; none from a server of before, or while it does not know (task 395). */
+  apps: ("boni" | "calendar")[];
+}
+function parseDevices(b: unknown): SignedInDevice[] {
+  if (!isObj(b) || !Array.isArray(b.devices)) throw new ApiError(502, "bad-answer", "bad-answer");
+  return b.devices.flatMap((d) => {
+    const id = isObj(d) ? str(d.id, 80) : null;
+    if (!isObj(d) || !id) return [];
+    return {
+      id,
+      name: str(d.name, 80) ?? "",
+      lastSeen: typeof d.lastSeen === "number" ? d.lastSeen : 0,
+      sessions: typeof d.sessions === "number" ? d.sessions : 1,
+      here: d.here === true,
+      assistant: d.assistant === true,
+      apps: (["boni", "calendar"] as const).filter(
+        (a) => Array.isArray(d.apps) && d.apps.includes(a),
+      ),
+    };
+  });
+}
 /** What the calendars hold today, and what was left undone before it. */
 export interface Today {
   items: TodayItem[];
   total: number;
   left: LeftTask[];
   leftTotal: number;
+  /** The external calendars whose events are not there yet, by name; null when he has none, or the server says nothing. */
+  missing: string[] | null;
 }
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const hourIn = (v: unknown): string | null =>
@@ -2894,21 +2995,27 @@ function parseLeft(v: unknown): Pick<Today, "left" | "leftTotal"> {
 }
 /** «Hoy»'s answer, from the server or as a widget kept it: checked, and with nothing in it what it does not say. */
 export function parseToday(b: unknown): Today {
-  if (!isObj(b) || !Array.isArray(b.items)) return { items: [], total: 0, left: [], leftTotal: 0 };
+  if (!isObj(b) || !Array.isArray(b.items))
+    return { items: [], total: 0, left: [], leftTotal: 0, missing: null };
   const items = b.items.slice(0, 50).flatMap((x): TodayItem[] => {
     if (!isObj(x)) return [];
-    const id = str(x.id, 80);
-    const type = str(x.type, 80);
-    if (!id || !type) return [];
+    const external = x.external === true;
+    const id = str(x.id, external ? MAX_EVENT_ID : 80);
+    const type = external ? "" : str(x.type, 80);
+    if (!id || (!type && !external)) return [];
+    const said = { title: cut(x.title, 300), start: hourIn(x.start) };
+    if (external) {
+      const none = { task: false, done: false, doneField: null, time: null, day: null };
+      return [{ id, type: "", collection: cut(x.collection, 200), ...said, ...none, external }];
+    }
     const time = dayIn(x.time);
     const day = dayIn(x.day);
     return [
       {
         id,
-        type,
+        type: type ?? "",
         collection: str(x.collection, 80) ?? "",
-        title: cut(x.title, 300),
-        start: hourIn(x.start),
+        ...said,
         task: x.task === true,
         done: x.done === true,
         doneField: str(x.doneField, 80),
@@ -2918,13 +3025,15 @@ export function parseToday(b: unknown): Today {
     ];
   });
   const total = typeof b.total === "number" ? b.total : items.length;
-  return { items, total, ...parseLeft(b.left) };
+  const missing = Array.isArray(b.missing) ? strs(b.missing) : null;
+  return { items, total, ...parseLeft(b.left), missing };
 }
 /** The same, as `parseToday` reads it: what a widget keeps on the device. */
 export const saidToday = (x: Today) => ({
   items: x.items,
   total: x.total,
   left: { items: x.left, total: x.leftTotal },
+  ...(x.missing ? { missing: x.missing } : {}),
 });
 
 /** A line of a widget with a view he saved (task 336): a row's name and what tells it from another. */
@@ -3382,15 +3491,17 @@ function parsePageInfo(v: unknown): PageInfo | null {
   };
 }
 
-/** Something in «Papelera»: a row of a collection (a note, a file), a page or a conversation. */
+/** What «Papelera» lists: a row of a collection (a note, a file), a page, a conversation, an automation, a collection. */
+const TRASH_KINDS = ["row", "page", "conversation", "automation", "collection"] as const;
 export interface TrashItem {
-  kind: "row" | "page" | "conversation";
+  kind: (typeof TRASH_KINDS)[number];
   id: string;
   title: string;
   icon: string;
   /** A row's collection: its id and its name. */
   type: string;
   collection: string;
+  /** When it was deleted (epoch ms); 0 when that is not known. */
   deleted: number;
   /** A file whose contents are no longer kept. */
   lost: boolean;
@@ -3398,9 +3509,10 @@ export interface TrashItem {
 function parseTrashItem(v: unknown): TrashItem | null {
   if (!isObj(v)) return null;
   const id = str(v.id, 80);
-  if (!id || (v.kind !== "row" && v.kind !== "page" && v.kind !== "conversation")) return null;
+  const kind = TRASH_KINDS.find((k) => k === v.kind);
+  if (!id || !kind) return null;
   return {
-    kind: v.kind,
+    kind,
     id,
     title: typeof v.title === "string" ? v.title.slice(0, 300) : "",
     icon: str(v.icon, 16) ?? "",
@@ -3654,6 +3766,8 @@ export interface DataType {
   givenRoles?: string[];
   /** Boni Calendar shows it as a calendar (what taking its day away stops). */
   calendar?: boolean;
+  /** The field where one of its events says its own time zone, the one of its hours (D-141). */
+  zoneField?: string;
   /** A collection a connector fills (the mail's): shown, never edited (D-22). */
   readOnly?: boolean;
   /** Its rows open as a mail (who, to whom, when, the text) instead of as a page. */
@@ -3681,6 +3795,33 @@ export interface DataType {
    * the phone's lists tick and filter by. None when the collection keeps no tasks.
    */
   done?: string;
+  /**
+   * The server's screen whose form makes its records (D-144): where an amount's sign says whether it is spent or
+   * earned, the form asks which. None: a new one is an empty row (a server from before says none either).
+   */
+  form?: string;
+  /** It keeps events too (D-140): a record is one of its tasks only once that box holds a value. */
+  events?: true;
+  /** How its events repeat, where its calendar keeps it (core/series.ts). */
+  repeats?: Repeats;
+}
+/** What is asked of the server about a day of a repeated event (apps/server/src/seriesEdit.ts). */
+export interface SeriesAsked {
+  rows: { id: string; day?: string }[];
+  scope: Scope;
+  values?: Record<string, DataValue>;
+  was?: Record<string, DataValue[]>;
+  /** Its name: sent twice, it is done once. */
+  entry: string;
+  /** The id of the record it may make. */
+  make: string;
+}
+export interface SeriesChange {
+  undo: number[];
+  gone: string[];
+  made: string[];
+  /** How many records it left another way. */
+  n: number;
 }
 export interface ProtectionRule {
   id: string;
@@ -3711,6 +3852,8 @@ export interface DataRow {
   fixed?: string[];
   /** An automation only Boni's code starts: it has no «Ejecutar» (AU-220). */
   byBoni?: boolean;
+  /** An automation whose draft is not the version that runs (AU-95): it says «Con cambios». */
+  changes?: boolean;
 }
 
 /**
@@ -3748,6 +3891,7 @@ export interface TrashedColumn {
 
 function parseDataType(v: unknown): DataType | null {
   if (!isObj(v) || typeof v.id !== "string" || !Array.isArray(v.fields)) return null;
+  const repeats = repeatsFrom(v.repeats);
   return {
     id: v.id,
     ...(typeof v.parent === "string" ? { parent: v.parent } : {}),
@@ -3763,6 +3907,8 @@ function parseDataType(v: unknown): DataType | null {
       ? { editable: v.editable.filter((x): x is string => typeof x === "string").slice(0, 20) }
       : {}),
     ...(typeof v.done === "string" ? { done: v.done } : {}),
+    ...(typeof v.form === "string" ? { form: v.form } : {}),
+    ...(v.events === true ? { events: true as const } : {}),
     ...(Array.isArray(v.hiddenKeys)
       ? { hiddenKeys: v.hiddenKeys.filter((x): x is string => typeof x === "string") }
       : {}),
@@ -3783,6 +3929,8 @@ function parseDataType(v: unknown): DataType | null {
         }
       : {}),
     ...(v.calendar === true ? { calendar: true } : {}),
+    ...(typeof v.zoneField === "string" ? { zoneField: v.zoneField } : {}),
+    ...(repeats ? { repeats } : {}),
     rules: Array.isArray(v.rules)
       ? v.rules.flatMap((r): ProtectionRule[] =>
           isObj(r) && typeof r.id === "string" && filterErrors(r.filter).length === 0
@@ -3987,6 +4135,30 @@ export function parseFound(v: unknown): Found[] {
   });
 }
 
+/** An event «Buscar» found in one of his external calendars (task 386): it opens in Boni Calendar. */
+export interface FoundOutside {
+  id: string;
+  title: string;
+  /** Its calendar's name. */
+  calendar: string;
+  day: string;
+  start: string | null;
+  inTitle: boolean;
+}
+/** Those, and the calendars that are not looked in, by their names; none from a server before it. */
+export function parseOutside(v: unknown): { external: FoundOutside[]; missing: string[] } {
+  const b = isObj(v) ? v : {};
+  const external = (Array.isArray(b.external) ? b.external.slice(0, 30) : []).flatMap((x) => {
+    if (!isObj(x)) return [];
+    const [id, day] = [str(x.id, MAX_EVENT_ID), dayIn(x.day)];
+    if (!id || !day) return [];
+    const title = cut(x.title, 300);
+    const calendar = cut(x.calendar, 200);
+    return [{ id, title, calendar, day, start: hourIn(x.start), inTitle: x.inTitle === true }];
+  });
+  return { external, missing: strs(b.missing) };
+}
+
 /** The collections an answer of this device's copy says are not in it, by their names (DT-46). */
 const namesMissing = (b: Record<string, unknown>): string[] =>
   (Array.isArray(b.missing) ? b.missing : []).filter((x) => typeof x === "string");
@@ -4041,6 +4213,7 @@ function parseRow(v: unknown): DataRow | null {
       ? { fixed: v.fixed.filter((x): x is string => typeof x === "string").slice(0, 20) }
       : {}),
     ...(v.byBoni === true ? { byBoni: true } : {}),
+    ...(v.changes === true ? { changes: true } : {}),
   };
 }
 
@@ -4482,6 +4655,7 @@ export class AgentApi {
             : {}),
           ...runCard(p.tool, p.view, p.accepted),
           ...clashCard(p.view),
+          ...replyCard(p),
           ...(p.tool === "memory.save" && isObj(p.memory)
             ? { memory: { closed: p.memory.closed === true } }
             : {}),
@@ -4762,6 +4936,10 @@ export class AgentApi {
     parseModels(await this.call("PUT", `models/keys/${connection}`, { key }));
   setModelBudget = async (b: { monthlyEur?: number; warnAt?: number; usdToEur?: number }) =>
     parseModels(await this.call("PUT", "models/budget", b));
+  /** The owner's Claude plan (D-126): asked of the server, which asks Claude Code beside it. */
+  claudePlan = async () => parseClaudePlan(await this.call("GET", "models/plan"));
+  setClaudePlan = async (on: boolean) =>
+    parseClaudePlan(await this.call("PUT", "models/plan", { on }));
   dismissRequest = async (id: string) =>
     void (await this.call("POST", `requests/${encodeURIComponent(id)}/dismiss`));
   /** Boni's decisions counted per area (an older server: none). */
@@ -5041,9 +5219,12 @@ export class AgentApi {
     );
     return isObj(b) && typeof b.undo === "number" ? b.undo : null;
   };
-  /** A change of his made by hand, taken back: its operations (409 when it changed since). */
-  undoHand = async (seqs: number[]) =>
-    void (await this.call("POST", "undo", { seqs }, "api/data/audit/"));
+  /**
+   * A change of his made by hand, taken back: its operations (409 when it changed since). `rows`: it says what
+   * each record is left as, for the device's copy (offline/sent.ts).
+   */
+  undoHand = async (seqs: number[], rows = false) =>
+    void (await this.call("POST", "undo", { seqs, ...(rows ? { rows } : {}) }, "api/data/audit/"));
   /** Who changed something since a moment, and all one of them did since, taken back (DT-17); `dry`: only what it would do. */
   undoByActors = async (since: number) =>
     parseActors(await this.call("GET", `undo-by?since=${since}`, undefined, "api/data/audit/"));
@@ -5355,6 +5536,12 @@ export class AgentApi {
       throw new ApiError(502, "bad-answer", "bad-answer");
     return { on: b.on === true, at: b.at, next: b.next, zone: str(b.zone, 80) ?? "" };
   };
+  /** Who has a session on the account (D-137), and who still has once that device's is ended. */
+  devices = async () => parseDevices(await this.call("GET", "", undefined, "api/data/devices"));
+  closeDevice = async (id: string) =>
+    parseDevices(
+      await this.call("DELETE", `/${encodeURIComponent(id)}`, undefined, "api/data/devices"),
+    );
   /** «Cuándo estás libre» (the server's free.ts) for some days of this device's zone, and what it goes by. */
   free = async (q: { from: string; to: string; tz: string }): Promise<FreeTimeView> => {
     const b = await this.call("GET", `?${new URLSearchParams(q)}`, undefined, "api/data/free");
@@ -5396,7 +5583,9 @@ export class AgentApi {
   today = async (tz: string): Promise<Today | null> => {
     let b: unknown;
     try {
-      b = await this.call("GET", `?tz=${encodeURIComponent(tz)}`, undefined, "api/data/today");
+      // `can`: this app knows an event of an external calendar when it comes.
+      const q = `?tz=${encodeURIComponent(tz)}&can=external`;
+      b = await this.call("GET", q, undefined, "api/data/today");
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
@@ -5430,6 +5619,20 @@ export class AgentApi {
     const b = await this.call("POST", path, what, "api/data/today");
     const undo = isObj(b) && Array.isArray(b.undo) ? b.undo : [];
     return undo.filter((n): n is number => Number.isInteger(n));
+  };
+  /**
+   * A day of a repeated event changed (`values`, over `was`) or deleted, and those of its series that he says; what it
+   * did, for its «Deshacer».
+   */
+  changeSeries = async (ask: SeriesAsked, tz: string): Promise<SeriesChange> => {
+    const path = `?tz=${encodeURIComponent(tz)}`;
+    const b = await this.call("POST", path, ask, "api/data/series");
+    const list = (v: unknown) => (Array.isArray(v) ? v : []);
+    const ids = (v: unknown) => list(v).filter((x): x is string => typeof x === "string");
+    if (!isObj(b)) throw new ApiError(502, "bad-answer", "bad-answer");
+    const undo = list(b.undo).filter((n): n is number => Number.isInteger(n));
+    const n = Array.isArray(b.rows) ? b.rows.length : undo.length;
+    return { undo, gone: ids(b.gone), made: ids(b.made), n };
   };
   /** A collection's rows, the latest changed first: a part of them, `next` the `after` of the one that follows. */
   dataRows = async (type: string, after?: string) => {
@@ -5724,9 +5927,15 @@ export class AgentApi {
   /** Of the titles a note mentions, what the records that had them are called now (task 341). */
   dataNamed = async (titles: readonly string[]) =>
     parseNamed(await this.call("POST", "", { titles }, "api/data/named"));
-  /** What «Buscar» (Ctrl+K) finds among the records and pages by the words typed (task 169). */
-  dataSearch = async (q: string) =>
-    parseFound(await this.call("GET", `?q=${queryValue(q)}`, undefined, "api/data/search"));
+  /**
+   * What «Buscar» (Ctrl+K) finds by the words typed among the records and pages (task 169), and in his external
+   * calendars, whose days are those of this device's timezone.
+   */
+  dataSearch = async (q: string, tz: string) => {
+    const path = `?q=${queryValue(q)}&tz=${encodeURIComponent(tz)}`;
+    const b = await this.call("GET", path, undefined, "api/data/search");
+    return { rows: parseFound(b), ...parseOutside(b) };
+  };
   /** `entry`: the name of this deletion, for the server to know it if it comes late (D-119). */
   deleteRow = async (id: string, entry?: string) => {
     const q = entry ? `?entry=${encodeURIComponent(entry)}` : "";
@@ -6028,6 +6237,9 @@ export class AgentApi {
   ) => this.call(method, path, body, "api/agent/banks", quiet);
   forgetMail = async () => void (await this.call("POST", "/forget", {}, "api/mail"));
   /** Where a mail of the collection opens in its webmail (task 68): Gmail's own address of it, or null. */
+  /** «Preparar respuesta» on a mail (D-146): from what he says there, a card that waits; nothing is left nor sent. */
+  prepareReply = async (mail: string, say: string) =>
+    parseTurn(await this.call("POST", "replies", { mail, say }));
   mailWebmail = async (id: string): Promise<string | null> => {
     const b = await this.call("GET", `/webmail/${encodeURIComponent(id)}`, undefined, "api/mail");
     const url = isObj(b) && typeof b.url === "string" ? b.url : null;

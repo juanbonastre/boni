@@ -32,7 +32,7 @@ function localRequires(file, seen = new Set()) {
 
 test("every module the shell loads goes into the package, tests do not", () => {
   // The recogniser's process is started by its name, not required.
-  const own = ["main.cjs", "preload.cjs", "voice-worker.cjs"];
+  const own = ["main.cjs", "preload.cjs", "voice-worker.cjs", "speech-worker.cjs"];
   const needed = own.flatMap((f) => [...localRequires(f)]);
   for (const f of needed) assert.ok(included(f), `${f} is not in build.files`);
   assert.ok(included("icon.png") && included("tray.png") && included("web/index.html"));

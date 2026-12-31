@@ -192,7 +192,7 @@ test.describe("on a computer", () => {
     await expect(toast(page)).toContainText("allí ya hay otra columna «Estado»");
   });
 
-  test("problem 396 · a collection that counts none but has another inside is not deleted, and the notice names it", async ({
+  test("problem 396 · D-145 · a collection that counts none but has another inside is not deleted: its bin and the sidebar's menu are off and say why, and the key's notice names it", async ({
     page,
   }) => {
     await openMine(page);
@@ -200,14 +200,22 @@ test.describe("on a computer", () => {
     await newInside(page, "Fuera", "Dentro");
     await sidebar(page).getByRole("button", { name: "Mis datos" }).click();
     await expect(line(page, "Fuera").locator("td.num")).toHaveText("0");
-    const bin = line(page, "Fuera").getByRole("button", { name: "Borrar: Fuera" });
-    await bin.click();
+    await expect(
+      line(page, "Fuera").getByRole("button", { name: "Borrar: Fuera · 1 colección dentro" }),
+    ).toBeDisabled();
+    await expect(
+      line(page, "Dentro").getByRole("button", { name: "Borrar: Dentro" }),
+    ).toBeEnabled();
+    // Chosen and deleted with the key, the server refuses it and it is named.
+    await line(page, "Fuera").locator("td.sel-col input").check({ force: true });
+    await page.keyboard.press("Delete");
     await expect(toast(page)).toHaveText(/Tiene dentro «Dentro»: mueve o borra antes/);
     await expect(line(page, "Fuera")).toBeVisible();
     // The sidebar's menu says the same.
     await sidebar(page).getByRole("button", { name: "Más opciones: Fuera" }).click();
-    await page.getByRole("menuitem", { name: "Borrar colección" }).click();
-    await expect(toast(page)).toHaveText(/Tiene dentro «Dentro»/);
+    await expect(
+      page.getByRole("menuitem", { name: "Borrar colección 1 colección dentro" }),
+    ).toBeDisabled();
   });
 
   test("problem 397 · Boni's own rows have no box: choosing them all, the margin and the right button leave them out", async ({
@@ -237,7 +245,7 @@ test.describe("on a computer", () => {
     await openMine(page);
     await sidebar(page).getByRole("button", { name: "Más opciones: Libros" }).click();
     const rows = page.getByRole("dialog", { name: "Más opciones: Libros" }).getByRole("menuitem");
-    await expect(rows.last()).toHaveText("Borrar colección");
+    await expect(rows.last()).toHaveText(/^Borrar colección/);
     await expect(rows.locator(".menu-icon svg")).toHaveCount(await rows.count());
   });
 

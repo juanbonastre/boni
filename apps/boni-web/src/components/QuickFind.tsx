@@ -1,7 +1,17 @@
-import { Database, FileText, MessageCircle, RotateCcw, Search, Trash2, X } from "lucide-react";
+import {
+  CalendarDays,
+  Database,
+  FileText,
+  MessageCircle,
+  RotateCcw,
+  Search,
+  Trash2,
+  Workflow,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { whenWords } from "../automations/runWords.ts";
-import type { Found as FoundRow, TrashItem } from "../core/agent.ts";
+import type { FoundOutside, Found as FoundRow, TrashItem } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { deviceZone } from "../core/clock.ts";
 import { fileName, titleShown } from "../core/fileName.ts";
@@ -20,6 +30,7 @@ import {
   openCollection,
   openConversation,
   openFind,
+  openOutside,
   openPage,
   openSettings,
   openTalkAt,
@@ -35,7 +46,7 @@ import {
 } from "../store.ts";
 import { ActionIcon, useActionIcons } from "./ActionIcon.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
-import { FIND_PLACES } from "./findPlaces.ts";
+import { FIND_PLACES, settingsPlaces } from "./findPlaces.ts";
 import { fold, pathOf, wordsOf } from "./findWords.ts";
 import { useKeptWords } from "./KeptNote.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
@@ -89,7 +100,7 @@ interface Found {
  * aside; tasks 169 and 221), the best first, arrows and Enter to run or open one, Esc to close. The records come from the
  * server's index after a pause in the typing, and last the conversations where it was said, each with its line (D-93);
  * the wait is shown where they will appear. The rest at once, from this device. Records of one name are told apart by
- * their day.
+ * their day. The events of his external calendars come with them, and open in Boni Calendar (task 386).
  */
 export function QuickFind() {
   useBackLayer();
@@ -97,6 +108,7 @@ export function QuickFind() {
   const lang = useStore((s) => s.settings.language);
   const pages = useStore((s) => s.pages) ?? [];
   const types = useStore((s) => s.dataTypes);
+  const settings = useStore((s) => s.settings);
   const icons = useActionIcons();
   const phone = phoneLayout();
   const [query, setQuery] = useState("");
@@ -106,6 +118,9 @@ export function QuickFind() {
   const [records, setRecords] = useState<{
     q: string;
     rows: FoundRow[];
+    /** Events of his external calendars, and those the server has no copy of yet, by name (task 386). */
+    external?: readonly FoundOutside[];
+    missing?: readonly string[];
     /** The records could not be asked for: that is said, never «Sin resultados» (problem 296). */
     failed?: NotLoaded;
     /** From this device's copy (docs/datos.md §11.5): of when it is, what is not in it, and whether more may come. */
@@ -139,6 +154,7 @@ export function QuickFind() {
   const keptWords = useKeptWords(kept?.at ?? null);
   // From the copy, which has no conversation: said with what else is not in it.
   const failed = typed ? (records.failed ?? (kept ? undefined : talks.failed)) : undefined;
+  const coming = typed && records.q === typed ? (records.missing ?? []) : [];
   const missing = [...(kept?.missing ?? []), ...(talks.failed ? [t("chats.title")] : [])];
   const found = useMemo((): Found[] => {
     const words = wordsOf(typed);
@@ -161,12 +177,13 @@ export function QuickFind() {
       const base = { key: a.name, name, action: a.name, run: a.run, fit };
       return [{ ...base, icon: <ActionIcon name={icons[a.name]} size={15} /> }];
     });
-    const places = FIND_PLACES.flatMap((p): Found[] => {
+    const places = [...FIND_PLACES, ...settingsPlaces(settings)].flatMap((p): Found[] => {
       const name = t(p.name);
       const also = p.also && t(p.also);
       const fit = fits(fold(name), words) ?? (also ? fits(fold(also), words) : null);
       if (fit === null) return [];
-      const base = { key: p.name, name, beside: also, run: p.run, fit };
+      const beside = join([p.inside && t(p.inside), also]);
+      const base = { key: p.name, name, beside, run: p.run, fit };
       return [{ ...base, icon: <p.icon size={15} strokeWidth={1.8} /> }];
     });
     // Boni's own records have no list on the phone; «Mis datos» and «Automatizaciones» are screens, above.
@@ -205,6 +222,13 @@ export function QuickFind() {
         fit,
       };
     });
+    // After the records that fit as well: his own first. They open in Boni Calendar.
+    const outside = (records.external ?? []).map((e): Found => {
+      const base = { key: e.id, name: e.title, run: () => void openOutside(e.id) };
+      const beside = join([dayText(e.day, lang), e.start ?? undefined, e.calendar]);
+      const fit = e.inTitle ? (fits(fold(e.title), words) ?? 2) : 3;
+      return { ...base, beside, fit, icon: <CalendarDays size={15} strokeWidth={1.8} /> };
+    });
     const conversation = (c: { conversation: string; title: string }, at?: TalkFound): Found => ({
       key: c.conversation,
       icon: <MessageCircle size={15} strokeWidth={1.8} />,
@@ -222,7 +246,7 @@ export function QuickFind() {
       ...talks.titled.filter((c) => !saidIn.has(c.conversation)).map((c) => conversation(c)),
       ...talks.found.map((f) => conversation(f, f)),
     ].slice(0, MAX_TALKS);
-    const list = [...actions, ...places, ...shown, ...collections, ...rows, ...said]
+    const list = [...actions, ...places, ...shown, ...collections, ...rows, ...outside, ...said]
       .sort((a, b) => a.fit - b.fit)
       .slice(0, MAX_SHOWN);
     // Two that say the same are told apart by when each last changed (379).
@@ -235,7 +259,7 @@ export function QuickFind() {
       const when = whenWords(t, lang === "en" ? "en" : "es", deviceZone(), at, Date.now());
       return { ...f, beside: join([f.beside, when]) };
     });
-  }, [typed, pages, types, records, talks.found, talks.titled, t, lang, icons, phone]);
+  }, [typed, pages, types, records, talks.found, talks.titled, t, lang, icons, phone, settings]);
   const active = Math.max(
     0,
     found.findIndex((f) => f.key === chosen),
@@ -354,6 +378,11 @@ export function QuickFind() {
             ].join(" · ")}
           </p>
         )}
+        {coming.length > 0 && (
+          <p className="find-kept muted small" role="status">
+            {t("outside.missing", { names: coming.join(", ") })}
+          </p>
+        )}
         {failed && (
           <LoadFailed
             failed={failed}
@@ -366,20 +395,34 @@ export function QuickFind() {
   );
 }
 
+/** What each kind is called, and its icon when it has none of its own. */
+const TRASH_KIND = {
+  page: "page.trashPage",
+  conversation: "page.trashChat",
+  automation: "point.kind.flow",
+  collection: "point.kind.collection",
+} as const;
+const TRASH_ICON = {
+  row: FileText,
+  page: FileText,
+  conversation: MessageCircle,
+  automation: Workflow,
+  collection: Database,
+};
+/** An automation's versions and a collection's columns are kept: those two only come back (D-145). */
+const forGood = (x: TrashItem) => x.kind !== "automation" && x.kind !== "collection";
+
 /** What is said of something in the trash: where it was (its collection, or what it is) and when it was deleted. */
 function TrashWhere({ item }: { item: TrashItem }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language) === "en" ? "en" : "es";
-  const where =
-    item.kind === "row"
-      ? item.collection
-      : t(item.kind === "page" ? "page.trashPage" : "page.trashChat");
+  const where = item.kind === "row" ? item.collection : t(TRASH_KIND[item.kind]);
   return (
     <span className="find-path trash-where">
       {[
         where,
         ...(item.lost ? [t("page.trashLost")] : []),
-        whenWords(t, lang, deviceZone(), item.deleted, Date.now()),
+        ...(item.deleted ? [whenWords(t, lang, deviceZone(), item.deleted, Date.now())] : []),
       ].join(" · ")}
     </span>
   );
@@ -390,16 +433,10 @@ function TrashRow({ item: p }: { item: TrashItem }) {
   const t = useStore((s) => s.t);
   const purge = useStore((s) => s.trashPurge);
   const [asked, setAsked] = useState(false);
+  const Icon = TRASH_ICON[p.kind];
   return (
     <div className="find-row static">
-      <span className="find-icon">
-        {p.icon ||
-          (p.kind === "conversation" ? (
-            <MessageCircle size={15} strokeWidth={1.8} />
-          ) : (
-            <FileText size={15} strokeWidth={1.8} />
-          ))}
-      </span>
+      <span className="find-icon">{p.icon || <Icon size={15} strokeWidth={1.8} />}</span>
       <span className={`find-name${p.title ? "" : " untitled"}`}>
         {(p.kind === "row" ? fileName(p.title) : p.title) ||
           t(p.kind === "conversation" ? "chats.untitled" : "page.untitled")}
@@ -417,7 +454,7 @@ function TrashRow({ item: p }: { item: TrashItem }) {
           </button>
         </>
       )}
-      {purge && (
+      {purge && forGood(p) && (
         <Sure
           asked={asked}
           setAsked={setAsked}
@@ -432,7 +469,7 @@ function TrashRow({ item: p }: { item: TrashItem }) {
 }
 
 /**
- * Notion's Trash: everything deleted (pages, rows, conversations), the latest first, each with Restore and, where the
+ * Notion's Trash: everything deleted (pages, rows, conversations, automations, collections), the latest first, each with Restore and, where the
  * server can, deleted for good; «Vaciar» takes them all.
  */
 export function TrashDialog() {
@@ -462,7 +499,7 @@ export function TrashDialog() {
       >
         <div className="find-head">
           <h2>{t("page.trash")}</h2>
-          {purge && trash.length > 0 && (
+          {purge && (more || trash.some(forGood)) && (
             <Sure
               asked={asked}
               setAsked={setAsked}

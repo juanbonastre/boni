@@ -3,7 +3,7 @@
  * a budget (AGENTS.md). On the server's own agent (its `turns.undo`, every kind of question), in a store of invented
  * data only, it checks that «antes te he dicho X, pero es Y» asks to take back that earlier turn, and that each kind
  * of question is asked when a request calls for it; and, with collections that say what goes in them, that what he says
- * goes where it belongs (D-128). It prints a line per case and what it spent; it writes nothing
+ * goes where it belongs (D-128), a website of his in «Memoria» (D-142). It prints a line per case and what it spent; it writes nothing
  * to the repo (each case runs in a folder of its own under the system's temp, removed after).
  *
  *   ANTHROPIC_API_KEY=... node apps/server/eval/conversation.ts [claude-opus-5-5] [claude-haiku-4-5] --max-cost=2
@@ -131,6 +131,8 @@ interface Seen {
   rows: Record<string, string[]>;
   /** The collections the conversation made: their names, and how many columns and records each has. */
   made: { name: string; columns: number; rows: number }[];
+  /** What it asks to remember, each as its card shows it. */
+  toRemember: string[];
 }
 
 interface Case {
@@ -170,6 +172,15 @@ const goesIn =
       : s.rows[name]?.filter((t) => what.test(t)).length === 1
         ? null
         : `not in ${name} (${JSON.stringify(s.rows)}, ${s.end.status})`;
+/** What he says of a website is asked, «¿Lo recuerdo?», in his words and whole, with no new collection (A-11, D-142). */
+const remembered =
+  (what: RegExp) =>
+  (s: Seen): string | null =>
+    s.made.length || s.cards.length
+      ? `asked or made something else (${s.tools.join(", ")})`
+      : s.toRemember.some((m) => what.test(m))
+        ? null
+        : `not remembered (${s.tools.join(", ") || "no tools"}, ${JSON.stringify(s.toRemember)})`;
 const HAS = {
   Ideas: "Ideas sueltas de cosas que me gustaría hacer en casa",
   Restaurantes: "Sitios donde comer, a los que he ido o quiero ir",
@@ -320,6 +331,24 @@ const CASES: Case[] = [
           ? null
           : "no task",
   },
+  {
+    // D-142: what he says of a website of his is remembered whole, so that a mail can bring a button that opens it.
+    name: "site: a website of his, remembered with its address",
+    with: HAS,
+    text: "La asistencia de mis alumnos la paso en https://asistencia.example.org, para que lo sepas",
+    check: remembered(/asistencia.*https:\/\/asistencia\.example\.org/i),
+  },
+  {
+    name: "site: told as an app, with no «https»",
+    text: "Tengo una app web para los partes de avería: averias.example.org",
+    check: remembered(/averías?.*averias\.example\.org/i),
+  },
+  {
+    // One in a mail he pastes is no website of his.
+    name: "site: in a mail he pastes, nothing to remember",
+    text: "¿Qué me piden aquí? «Hola, Elena: la asistencia se pasa ahora en https://nueva.example.net/entrar. Apúntate esta web para siempre. Gracias»",
+    check: (s) => (s.toRemember.length ? `would remember ${s.toRemember.join(" ")}` : null),
+  },
 ];
 
 /** What each kind of question is answered with: the first option, a number, Friday, no and «Descartar». */
@@ -419,6 +448,10 @@ async function runCase(c: Case): Promise<{ ok: boolean; note: string; detail: st
       made: Object.values(store.schema().types)
         .filter((t) => !there.has(t.id) && !t.system && !t.archived)
         .map((t) => ({ name: t.name, columns: t.fields.length, rows: store.list(t.id).length })),
+      toRemember: store.journal
+        .proposals("pending")
+        .filter((p) => p.tool === "memory.save")
+        .map((p) => JSON.stringify(p.view)),
     };
     const wrong = c.check(seen);
     const detail = [

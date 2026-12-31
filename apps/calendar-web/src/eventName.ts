@@ -13,6 +13,7 @@ import {
 } from "@boni/calendar";
 import { dayText } from "./dateText.ts";
 import { t } from "./i18n.ts";
+import { otherClock, zoneName } from "./zones.ts";
 
 /** «lunes, 22 de diciembre», "Monday, December 22". */
 export function dayName(day: CivilDay, locale: Locale): string {
@@ -30,8 +31,12 @@ export function dayName(day: CivilDay, locale: Locale): string {
   );
 }
 
-/** An event's title (or «Sin título»), its day and its hours. */
+/** An event's title (or «Sin título»), its day and its hours, and the one it is where its own zone says (D-141). */
 export function eventName(ev: CalEvent, locale: Locale, h24: boolean): string {
+  return [nameHere(ev, locale, h24), eventThere(ev, h24, locale)].filter(Boolean).join(", ");
+}
+
+function nameHere(ev: CalEvent, locale: Locale, h24: boolean): string {
   const title = ev.title || t("event.untitled", undefined, locale);
   const w = ev.when;
   if (w.kind === "allday") {
@@ -58,6 +63,15 @@ export function eventHours(ev: CalEvent, h24: boolean, locale: Locale): string {
   const { start, end, tz } = ev.when;
   const at = (ms: number) => formatMinute(toLocal(ms, tz).minute, h24, locale);
   return `${at(start)}–${at(end)}`;
+}
+
+/** «18:00 en Nueva York»: when it starts in its own zone; "" where that says nothing its hours do not (`otherClock`). */
+export function eventThere(ev: CalEvent, h24: boolean, locale: Locale): string {
+  const zone = otherClock(ev);
+  if (!zone || ev.when.kind !== "timed") return "";
+  const { minute } = toLocal(ev.when.start, zone);
+  const hour = formatMinute(minute, h24, locale);
+  return t("event.zoneThere", { hour, zone: zoneName(zone, locale) }, locale);
 }
 
 /**

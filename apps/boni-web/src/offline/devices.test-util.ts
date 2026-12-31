@@ -29,7 +29,7 @@ const { openDb } = await load("apps/server/src/db.ts");
 const { Feeds } = await load("apps/server/src/feeds.ts");
 const { makeApp, serve } = await load("apps/server/src/http.ts");
 const { LoginGuard } = await load("apps/server/src/limits.ts");
-const { seed } = await load("apps/server/src/seed.test-util.ts");
+const { calendarDef, seed } = await load("apps/server/src/seed.test-util.ts");
 const { issueSession } = await load("packages/identity/src/index.ts");
 const { label } = await load("packages/entities/src/index.ts");
 const shell = createRequire(import.meta.url);
@@ -91,9 +91,12 @@ function pageTimers(): () => void {
 
 /**
  * `providers`: the models of a world where Boni answers in the conversation (talk.test-util.ts); none, he is off.
- * `money`: the account keeps its movements, for what is noted down (captures.test.ts).
+ * `money`: the account keeps its movements, for what is noted down (captures.test.ts). `calendars`: it has those
+ * whose events repeat, one record to each day (in two collections) and one to them all (series.test.ts).
  */
-export async function world(o: { providers?: Any; money?: boolean } = {}): Promise<World> {
+export async function world(
+  o: { providers?: Any; money?: boolean; calendars?: boolean } = {},
+): Promise<World> {
   const endTimers = pageTimers();
   const dir = mkdtempSync(join(tmpdir(), "boni-devices-"));
   const db = openDb(join(dir, "system.db"));
@@ -116,6 +119,7 @@ export async function world(o: { providers?: Any; money?: boolean } = {}): Promi
       },
       { key: "evento", name: "Evento", folder: "", fields: { sala: "text" } },
       ...(o.money ? MONEY : []),
+      ...(o.calendars ? CALENDARS : []),
     ],
     o.money ? { "categorias/cafe.md": "---\nnombre: cafe\n---\n\n# cafe\n" } : {},
   );
@@ -129,7 +133,7 @@ export async function world(o: { providers?: Any; money?: boolean } = {}): Promi
     feeds: new Feeds(async () => ""),
     guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
     agent: host,
-    ...(o.money ? { write: true } : {}),
+    ...(o.money || o.calendars ? { write: true } : {}),
   });
   const http: HttpServer = serve(app, "tailnet");
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", () => r()));
@@ -202,6 +206,26 @@ const MONEY = [
     name: "Movimiento",
     folder: "movimientos/",
     fields: { date: "date", amount: "number", category: { type: "relation", to: "categoria" } },
+  },
+];
+const EACH = calendarDef("clase", "Clases", "clases");
+const CALENDARS = [
+  { key: "clase", name: "Clases", folder: "clases/", fields: { aula: "text" }, calendar: EACH },
+  {
+    key: "taller",
+    name: "Talleres",
+    folder: "talleres/",
+    calendar: calendarDef("taller", "Talleres", "talleres"),
+  },
+  {
+    key: "habito",
+    name: "Rutinas",
+    folder: "habitos/",
+    calendar: {
+      ...calendarDef("habito", "Rutinas", "habitos"),
+      columns: [...EACH.columns, { id: "sin", name: "Sin", type: "dates" }],
+      mapping: { ...EACH.mapping, series: undefined, recurrence: "series_rule", exdates: "sin" },
+    },
   },
 ];
 const FAILED = { status: 500, text: JSON.stringify({ error: "internal" }) };

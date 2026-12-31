@@ -1,8 +1,9 @@
 import { atLeast, join, type Label, modelMaySee } from "@boni/entities";
 import { type FilterItem, matchesFilters } from "@boni/views";
+import { saysAddress } from "./addresses.ts";
 import { CHAT_UNASKED, type ChatScope } from "./chat.ts";
 import { DESTINATION_ROLES, type ToolDef } from "./tools.ts";
-import { deepLabel, type Val } from "./values.ts";
+import { deepLabel, plain, type Val } from "./values.ts";
 
 /**
  * The policy engine (docs/nucleo.md, 7.5): a pure function from a call, its labelled arguments and
@@ -230,6 +231,10 @@ const leaves = (v: Val): Label[] =>
     : [v.label, ...(v.t === "list" ? v.items : Object.values(v.fields)).flatMap(leaves)];
 /** A value that is the owner's own words, as he said them: his in every part, and not made from pieces of them. */
 const told = (v: Val): boolean => !v.derived && leaves(v).every((l) => l.integrity === "user");
+const addressed = (v: Val): boolean => {
+  const text = plain(v);
+  return saysAddress(typeof text === "string" ? text : JSON.stringify(text));
+};
 /** Those words said in this very turn, not read from his data nor from his screen, which are his too. */
 const saidNow = (v: Val): boolean =>
   told(v) &&
@@ -257,6 +262,25 @@ function bySearch(call: Call, tool: ToolDef, origin: Origin): Decision {
   return call.first === true && !call.control && values.every(saidNow)
     ? allow("P33")
     : confirm("P33");
+}
+/**
+ * The answer to a mail (P32, docs/internet.md IN-21, D-146): it goes to that mail's sender, whom the code takes and no
+ * argument says, so what is judged is who asks and with whose words. The owner's turn or his hand on a personal device
+ * only prepare it, on a card; leaving it in his drafts is his yes to that card, there too. Nothing else does either: an
+ * automation, an assistant, a page's chat, another device.
+ */
+function byDraft(call: Call, origin: Origin): Decision {
+  if (origin.trust !== "personal") return deny("P32", "draft-device");
+  if (origin.kind === "accepted") return allow("P32");
+  if ((origin.kind !== "turn" && origin.kind !== "hand") || call.flow || call.scope)
+    return deny("P32", "draft-outside-turn");
+  // The text he says yes to is the card's: no plan brings one written.
+  if (Object.keys(call.args).some((k) => call.tool?.args[k]?.acceptedOnly))
+    return deny("P32", "draft-written");
+  const say = call.args.say;
+  if (!say || !(origin.kind === "turn" ? saidNow(say) : told(say)))
+    return deny("P32", "not-his-words");
+  return propose("P32");
 }
 const ambientTurn = (l: Label) => l.integrity === "ambient";
 
@@ -470,6 +494,8 @@ function ruled(call: Call, origin: Origin, counters: RunCounters, limits: Limits
 
   const personal = origin.trust === "personal";
   if (tool.search) return bySearch(call, tool, origin);
+  if (tool.effect === "draft" && origin.kind !== "assistant" && origin.kind !== "automation")
+    return byDraft(call, origin);
   if (origin.kind === "hand") return byHand(tool);
   if (origin.kind === "assistant")
     return byAssistant(tool, personal, externalArgs || controlExternal);
@@ -511,7 +537,11 @@ function ruled(call: Call, origin: Origin, counters: RunCounters, limits: Limits
       // What the owner told Boni, in his words, is kept; anything else (a model's words, words put together, what a
       // record says) asks him first, «¿Lo recuerdo?», and his yes is what keeps it (A-11).
       if (origin.kind === "accepted") return allow("P9");
-      return Object.values(call.args).every(told) ? allow("P1") : propose("P9");
+      // A web address opens something later (D-142), and what he pastes or half quotes is his too by its label: he sees it
+      // whole first.
+      return Object.values(call.args).every((v) => told(v) && !addressed(v))
+        ? allow("P1")
+        : propose("P9");
     case "schema":
       if (origin.kind === "accepted" && personal) return allow("P10");
       if (externalArgs || controlExternal) return propose("P10");

@@ -53,7 +53,9 @@ export function linkExternals(
         location: target.location,
         description: target.description,
       };
-      replaced.set(ev.id, { ...ev, when: target.when, linked });
+      // At that event's hours, no zone chosen for the record counts.
+      const { zone: _, ...rest } = ev;
+      replaced.set(ev.id, { ...rest, when: target.when, linked });
       if (target.seriesId && target.occurrenceDay !== undefined) {
         const days = exceptions.get(target.seriesId) ?? [];
         days.push(target.occurrenceDay);

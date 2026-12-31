@@ -356,6 +356,10 @@ export interface Options {
    * files stay across its reloads.
    */
   sharedPages?: boolean;
+  /** The card that «Preparar respuesta» on a mail leaves (D-146), as `GET proposals` has it. */
+  reply?: object;
+  /** Another device is leaving it as it is pressed here (`no-such-proposal`): how long until that one could not. */
+  leftElsewhere?: number;
   /** Pending proposals of Libros drawn as ghost rows (`{ id, proposal, values }`); deciding one takes it out. */
   ghosts?: { id: string; proposal: string; values: Record<string, unknown>; updated: number }[];
   /** The desktop apps installed here (A-52), and how an update goes as the page opens; none: a shell without it. */
@@ -368,6 +372,8 @@ export interface Options {
    * its download), and what it says of each piece in turn: null, that one fails; then nothing. None: an older shell.
    */
   voice?: { here: boolean; says?: (string | null)[] };
+  /** Its voice too: whether it is here, how long each sentence lasts, and whether it fails (`mute`). */
+  speech?: { here?: boolean; ms: number; mute?: boolean };
   /** How long accepting a proposal takes (ms; default as any request, 20). */
   acceptMs?: number;
   /**
@@ -396,12 +402,33 @@ export interface Options {
   /** How many things there are today, the ones «Hoy» leaves out too (task 245); without it, the answer does not say. */
   todayTotal?: number;
   /**
+   * His external calendars (task 386), as the server gives them: their events among `today`'s items (`external`), only to
+   * an app that says it knows them, those with no copy yet (`missing`), and what «Buscar» finds in them (`found`), by the
+   * words in the name. A test changes them while the page is open through `window.__outside`.
+   */
+  outside?: { missing?: string[]; found?: { title: string; [k: string]: unknown }[] };
+  /**
    * What was left undone before today (`left` of the same answer, task 323), kept here as the server keeps it: ticked or
    * put on today it goes from it, and its «Deshacer» brings it back. Without it, a server of before.
    */
   left?: (Record<string, unknown> & { id: string; day: string; time: string | null })[];
   /** Its notice of each day (`/api/data/left-notice`, task 331), kept as it is changed; null: a server before it. */
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
+  /**
+   * Who else has a session on the account (`/api/data/devices`, D-137), after this device, kept here as the server keeps
+   * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
+   */
+  devices?:
+    | {
+        id: string;
+        name: string;
+        lastSeen: number;
+        sessions?: number;
+        assistant?: boolean;
+        /** None said: a session that has not come back since its server keeps it. */
+        apps?: ("boni" | "calendar")[];
+      }[]
+    | null;
   /** «Cuándo estás libre» (`/api/data/free`, task 372): what only he is told, and his calendars; null: a server before it. */
   free?: { aside?: string[]; calendars?: { id: string; name: string }[] } | null;
   /** Collections others share with this account (`/api/shared`, D-139), kept as they are changed; null: a server before it. */
@@ -1113,6 +1140,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const memoryUndos = new Map<number, Memory[]>();
       // «Hoy» as apps/server/src/leftUndone.ts changes it; each change's «Deshacer» is what there was before it.
       let left = structuredClone(opts.left ?? null);
+      let devices: NonNullable<typeof opts.devices> | null = null;
       let freePrefs = {
         start: "09:00",
         end: "21:00",
@@ -3335,6 +3363,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           )
             ? { byBoni: true }
             : {}),
+          // Its draft is not the version that runs (AU-95), as `unpublishedChanges` says it.
+          ...(a.versions.length && !sameDoc(a.versions.at(-1)!.doc, a.doc)
+            ? { changes: true }
+            : {}),
         }));
       const deletedAutoRows = () =>
         autos
@@ -3574,6 +3606,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             col.calendar = !!(next.date || next.start);
           return [200, JSON.stringify({ roles: next })];
         }
+        const device = /^api\/data\/devices(?:\/([^/]+))?$/.exec(p);
+        if (device && method === (device[1] ? "DELETE" : "GET")) {
+          if (opts.devices === null) return [404, '{"error":"not-found"}'];
+          if (opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
+          devices ??= opts.devices ?? [];
+          const id = device[1] && decodeURIComponent(device[1]);
+          // Closed already is as good as closed; of this device's own, only the others with its name go.
+          if (id && id !== "d-this" && !(opts.devices ?? []).some((d) => d.id === id))
+            return [404, '{"error":"not-found"}'];
+          const closed = devices.filter((d) => d.id === id).length;
+          devices = devices.filter((d) => d.id !== id);
+          const mine = { id: "d-this", name: settings.device, lastSeen: Date.now() };
+          const list = [
+            { ...mine, sessions: 1, here: true, assistant: false, apps: ["boni"] },
+            ...devices
+              .toSorted((a, b) => b.lastSeen - a.lastSeen)
+              .map((d) => ({ sessions: 1, assistant: false, apps: [], ...d, here: false })),
+          ];
+          return [200, JSON.stringify({ ...(id ? { closed } : {}), devices: list })];
+        }
         if (p === "api/data/left-notice") {
           if (opts.leftNotice === null) return [404, '{"error":"not-found"}'];
           const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -3623,6 +3675,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             }),
           ];
         }
+        const outside = (w.__outside as Options["outside"]) ?? opts.outside;
+        const outsideToo = new URLSearchParams(path.split("?")[1] ?? "").get("can") === "external";
         if (p === "api/data/today")
           return opts.today === null
             ? [404, '{"error":"not-found"}']
@@ -3636,13 +3690,16 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                       opts.today ??
                       []),
                     ...movedToday,
-                  ].map((x) => {
-                    // As the row's box was left since.
-                    const it = x as { id: string; doneField?: string | null };
-                    const on = boxes.get(`${it.id} ${it.doneField}`);
-                    return on === undefined ? it : { ...it, done: on };
-                  }),
+                  ]
+                    .filter((x) => outsideToo || !(x as { external?: true }).external)
+                    .map((x) => {
+                      // As the row's box was left since.
+                      const it = x as { id: string; doneField?: string | null };
+                      const on = boxes.get(`${it.id} ${it.doneField}`);
+                      return on === undefined ? it : { ...it, done: on };
+                    }),
                   ...(opts.todayTotal !== undefined ? { total: opts.todayTotal } : {}),
+                  ...(outside && outsideToo ? { missing: outside.missing ?? [] } : {}),
                   ...(left
                     ? {
                         left: {
@@ -3943,6 +4000,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               columns: {},
             }),
           ];
+        if (extra && method === "POST") {
+          const row = { id: `x${extra.rows.length + 1}`, values: { ...(b.values ?? {}) } };
+          extra.rows.push(row);
+          return [200, JSON.stringify({ row: { updated: 1, type: extra.type.id, ...row } })];
+        }
         const extraOf = opts.collections?.find((c) =>
           c.rows.some((r) => p === `api/data/rows/${r.id}/related`),
         );
@@ -4344,6 +4406,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         body: unknown,
         path: string,
       ): [number, string] | null => {
+        // An automation or a collection is deleted by its own route or as a row of Boni's: only when is kept here.
+        const shape =
+          /^api\/(?:agent\/automations\/|data\/types\/|data\/rows\/(?:sys_auto_|sys_data_))([^/]+)$/.exec(
+            p,
+          );
+        if (shape && method === "DELETE")
+          deletedAt[shape[1]!] = Date.now() + Object.keys(deletedAt).length;
         const target = /^api\/(data\/rows|pages|agent\/conversations)\/([^/]+)(\/restore)?$/.exec(
           p,
         );
@@ -4457,6 +4526,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           collection,
           icon,
         });
+        // The deleted automations and collections (D-145): they are not deleted for good.
+        const shapes = () => [
+          ...autos
+            .filter((a) => a.deleted)
+            .map((a) => ({ kind: "automation", id: a.id, title: a.doc.name })),
+          ...goneMine.map((c) => ({ kind: "collection", id: c.id, title: c.name })),
+        ];
         const items = [
           ...trash.map((x) => ({ kind: "page", id: String(x.id), title: x.title, icon: x.icon })),
           ...gone.map((r) => row(r.id, r.values.f_titulo, "t_libro", "Libros", "📚")),
@@ -4467,12 +4543,18 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ...chats()
             .filter((c) => goneChats.has(c.id))
             .map((c) => ({ kind: "conversation", id: c.id, title: c.title })),
+          ...shapes(),
         ]
           .map((x) => ({ ...x, deleted: deletedAt[x.id] ?? 1 }))
           .sort((a, b) => b.deleted - a.deleted);
         if (purging) {
           const until = Number(new URLSearchParams(path.split("?")[1] ?? "").get("until"));
-          const going = items.filter((x) => (one ? x.id === one : x.deleted <= until));
+          const going = items.filter(
+            (x) =>
+              x.kind !== "automation" &&
+              x.kind !== "collection" &&
+              (one ? x.id === one : x.deleted <= until),
+          );
           if (one && !going.length)
             return purged.has(one) ? [404, '{"error":"not-found"}'] : [409, '{"error":"conflict"}'];
           for (const { id } of going) {
@@ -4659,7 +4741,19 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               .filter((h) => !has(h.title) && has(h.text))
               .map((h) => ({ ...h, inTitle: false })),
           ].map(({ text: _, ...h }) => h);
-          return [200, JSON.stringify({ rows: found.slice(0, 30) })];
+          const outside = (w.__outside as Options["outside"]) ?? opts.outside;
+          const external = new URLSearchParams(path.split("?")[1] ?? "").has("tz")
+            ? (outside?.found ?? [])
+                .filter((e) => words.length && has(e.title))
+                .map((e) => ({ ...e, inTitle: true }))
+            : null;
+          return [
+            200,
+            JSON.stringify({
+              rows: found.slice(0, 30),
+              ...(external ? { external, missing: outside?.missing ?? [] } : {}),
+            }),
+          ];
         }
         // «Eliminadas» (AU-191): the list's own read with `deleted=1`, the deleted automations' rows.
         if (
@@ -4773,7 +4867,20 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const answered = /^api\/agent\/requests\/([^/]+)\//.exec(p);
         if (answered && asked) asked = asked.filter((x) => x.id !== answered[1]);
         const decided = /^api\/agent\/proposals\/([^/]+)\/(accept|reject)$/.exec(p);
-        if (decided && inbox) inbox = inbox.filter((x) => x.id !== decided[1]);
+        // «Preparar respuesta» on a mail (D-146): its card waits with the others.
+        if (p === "api/agent/replies" && method === "POST" && opts.reply) {
+          const made = opts.reply as { id: string; run?: string };
+          inbox = [...(inbox ?? []).filter((x) => x.id !== made.id), made];
+          return [
+            200,
+            JSON.stringify({
+              run: made.run ?? "run_reply",
+              status: "done",
+              proposals: [made.id],
+              error: null,
+            }),
+          ];
+        }
         if (decided) {
           // The run whose proposal it is moves with it (AU-193), unless the answer given is an error.
           const key = `POST api/agent/proposals/:id/${decided[2]}`;
@@ -4781,6 +4888,39 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           const item = list?.[Math.min(agentCalls[key] ?? 0, list.length - 1)] as
             | { __status?: unknown; error?: unknown }
             | undefined;
+          // An answer that could not be left in his drafts still waits; cut half way, it says that it may be there.
+          const left = String(item?.error ?? "").startsWith("tool-reply-") || !!opts.leftElsewhere;
+          if (inbox && opts.leftElsewhere) {
+            const is = (reply: object) =>
+              (inbox ?? []).map((x) => (x.id === decided[1] ? { ...x, reply } : x));
+            inbox = is({ leaving: true, text: "Lo del otro" });
+            setTimeout(() => {
+              inbox = is({ text: "Lo del otro" });
+            }, opts.leftElsewhere);
+          }
+          if (inbox && !left) inbox = inbox.filter((x) => x.id !== decided[1]);
+          if (inbox && left && !opts.leftElsewhere && decided[2] === "accept") {
+            const said = (body as { edits?: { values?: { text?: string } } } | undefined)?.edits
+              ?.values?.text;
+            const next = (x: { id: string }) =>
+              x.id !== decided[1]
+                ? x
+                : {
+                    ...x,
+                    reply: {
+                      ...(item?.error === "tool-reply-unsure" ? { unsure: true } : {}),
+                      ...(said ? { text: said } : {}),
+                    },
+                  };
+            // While it is being left it does not wait: it comes back when it could not be.
+            const all = inbox.map(next);
+            if (opts.acceptMs) {
+              inbox = all.filter((x) => x.id !== decided[1]);
+              setTimeout(() => {
+                inbox = all;
+              }, opts.acceptMs - 100);
+            } else inbox = all;
+          }
           runProposalDecided(
             decided[1] as string,
             decided[2] as "accept" | "reject",
@@ -5144,6 +5284,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               },
             }
           : {}),
+        ...(opts.speech
+          ? {
+              speechState: async () => ({
+                ready: w.__speechHere ?? opts.speech?.here ?? true,
+                bytes: 128_774_318,
+                have: 0,
+              }),
+              speechGet: async () => {
+                w.__speechHere = true;
+                return "ready";
+              },
+              speechCancel: () => undefined,
+              speechWarm: () => undefined,
+              speechSpeak: async (text: string, lang: string) => {
+                record("__calls", `speechSpeak ${lang} ${text}`);
+                if (opts.speech?.mute) throw new Error("ended");
+                return { pcm: new ArrayBuffer((opts.speech?.ms ?? 0) * 16), rate: 8000 };
+              },
+            }
+          : {}),
         async request(method: string, path: string, body?: unknown) {
           record(
             "__requests",
@@ -5268,6 +5428,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         setWidgets: (list: unknown[]) => record("__calls", `setWidgets ${list.length}`),
         broadcastRefresh: () => record("__calls", "broadcastRefresh"),
         openMain: (screen?: string) => record("__calls", `openMain ${screen ?? ""}`.trim()),
+        // `__calendarSays`: what became of it («none»: Boni Calendar is not on this computer).
+        openCalendar: async (event: string) => {
+          record("__calls", `openCalendar ${event}`);
+          return (w as Record<string, unknown>).__calendarSays ?? "opened";
+        },
         setLabels: () => undefined,
         widgetDragStart: (kind: string) => record("__calls", `dragStart ${kind}`),
         widgetDragMove: () => record("__calls", "dragMove"),

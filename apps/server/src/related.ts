@@ -179,7 +179,7 @@ export async function titlesLearnt(store: UserStore): Promise<void> {
   while (store.learnTitles()) await new Promise((go) => setImmediate(go));
 }
 
-const MAX_QUERY = 200;
+export const MAX_QUERY = 200;
 
 /**
  * What «Buscar» (Ctrl+K) finds among the user's records and pages (task 169; decided 2026-11-30: it did not find the
@@ -187,7 +187,12 @@ const MAX_QUERY = 200;
  * case aside, through the search index (A-15), those with them all in the title first; at most thirty, each with its
  * collection.
  */
-export function foundRows(store: UserStore, q: string): { rows: FoundRow[] } {
+export function foundRows(
+  store: UserStore,
+  q: string,
+  /** Records found some other way: by the event of an external calendar that they are (D-36). */
+  also: readonly string[] = [],
+): { rows: FoundRow[] } {
   if (q.length > MAX_QUERY) throw new DataError("bad-request");
   const schema = store.schema();
   const shown = mentioned(store);
@@ -203,6 +208,7 @@ export function foundRows(store: UserStore, q: string): { rows: FoundRow[] } {
         .slice(0, limit)
         .map((h) => h.id)
     : store.search(q, { types, limit });
+  for (const id of also) if (!ids.includes(id)) ids.push(id);
   const inTitle = new Set(signs ? ids : store.search(q, { in: "title", types, limit }));
   const rows: FoundRow[] = [];
   const says = sayerOf(store);

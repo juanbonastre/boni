@@ -90,11 +90,18 @@ function writeWhole(file, text) {
   fs.renameSync(`${file}.tmp`, file);
 }
 
+/** The event a start of the app asks for (`--event=<its id>`): one of an external calendar, from Boni (task 386). */
+function eventIn(argv) {
+  const said = argv.find((a) => a.startsWith("--event="))?.slice("--event=".length) ?? "";
+  return said.startsWith("ext:") && said.length <= 1004 ? said : null;
+}
+
 module.exports = {
   writeWhole,
   DEFAULTS,
   boniOrigin,
   serverOrigin,
+  eventIn,
   loadPrefs,
   savePrefs,
   autostartDir,

@@ -172,7 +172,8 @@ slate `#94a3b8`.
   «22:30-01:00» over midnight), makes exactly what the preview says (there is none while `Enter` would open an event found), and names a «#calendario» that does not exist
   (task 218; every form in `quick.test.ts`). Opened to look for something (the lens, `Ctrl+K`, `/`), the events found come
   before «Crear evento», so `Enter` opens one instead of making another; opened with `N`, to make one, «Crear evento» is
-  first. The sidebar's pencil makes the event at once, as the phone's «+» does (task 375).
+  first. The sidebar's pencil makes the event at once, as the phone's «+» does (task 375), in the days in sight: today
+  when it is one of them, else the first (task 384).
 - Toasts at the bottom centre with an Undo action; one stays 6 s, as in Boni, and while the pointer or the focus is on it (task 218). In Boni Calendar the one whose step is already taken back
   (`Ctrl+Z`, or something undone after it) goes with it: its «Deshacer» never takes back anything else (task 216). A floating selection bar appears with two or more selected events.
 - **Text never wraps inside a control** (buttons, segmented options, chips, menu items, selects) and never sticks out of
@@ -203,6 +204,13 @@ slate `#94a3b8`.
 - **Time zone** (task 239): an event keeps its real moment. In another zone («Ajustes» › «Zona horaria») it shows at the
   hour it is there, on the day it falls there, in every view, in its detail and in its reminders; the detail says the
   zone its hours are told in. An hour typed or dragged is of the zone chosen. An all-day event is the same day everywhere.
+- **An event's own time zone** (task 388, D-141): the zone beside «Todo el día» is a button, muted, and in the text's
+  colour when it is the event's own. Its menu starts with a search (city, country or the zone's own name; Enter takes the
+  first found; with a finger the keyboard waits to be asked for) over «Tu zona (Madrid)», which takes it away, and the
+  usual ones; the list keeps its height whatever is found. The hours stay and are that place's. With one, the detail tells
+  that place's hours and, muted under them, «En Madrid: Jue 18 sept, 00:00–02:00»; the grid's block adds a line «18:00 en
+  Nueva York» where it fits, the phone's list says it after the hours, and so do its name and its reminder. Where both
+  clocks say the same nothing is added. With no connection, or a server from before, it says so and changes nothing.
 - **Second time zone:** its hours sit on the lines of the first's from the moment it is added; both zones' offsets are
   those of the days in view (today's when today is), so the weeks between two changes of hour read right.
 - **Shortcuts:** `T` today, `D` `W` `M` views, `1` to `9` N days, arrows or `J`/`K` previous and next, `N` or `/` palette,
@@ -327,6 +335,12 @@ slate `#94a3b8`.
   events" (cancel is always possible), or, with several chosen, "Only the selected events" and so on; the notice says how many
   went when a series is deleted (one with no end has no number). Several of one series dragged with «…and the following of
   their series» move it once, by the earliest (task 244). A repetition cannot end before its event starts (task 224). Changing the repetition rule itself applies to the whole series.
+- **The same question in Boni** (task 390, D-143): deleting or changing a day of a repeated event from a table, its page,
+  its panel, «Hoy» or the phone asks it with the calendar's words (`SeriesDialog.tsx`), under the event's name and day. The
+  first answer has the focus; Esc, the ✕ or a press outside leaves everything as it was, also the cell just written. With
+  several rows chosen it asks once for all of them. On the phone it comes from the bottom. One notice says what went, with
+  one «Deshacer». The done box, the row's own text, «Mover a» and an event that does
+  not repeat ask nothing.
 - **Every second Tuesday** (task 306): beside «Cada mes», «Repetir» offers the weekday of the month by the
   event's own day: «Cada mes, el segundo martes», and «el último martes» when it is the last one (a fifth one only as
   the last). In the dialog, «Cae» chooses among the same for a repetition by months. One of these put on another day goes
@@ -725,7 +739,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **Four places at the bottom, always in view:** Inicio, Páginas, Boni and Bandeja (its count on a badge). Capturing
     is not a tab: it is the **+ button** (56 px, `--accent`, 18 px radius, bottom right above the bar) on every place's
     own screen but Boni's, where the action is to write. Inside a collection it makes a record there and opens it (in
-    one of files, the phone's own picker: what is chosen is added there, its lines over the list);
+    one of files, the phone's own picker: what is chosen is added there, its lines over the list; in the money's, the
+    form of «Apuntar gasto», D-144);
     what it made and is left with nothing written goes to the trash unsaid (task 225); anywhere else it opens **«Crear»**: «Apuntar» first (the server's capture buttons, then the shortcuts, each with
     its menu by ⋮ or a long press: edit, on the launcher, delete with Undo) and «Nuevo» (a page, a record in a
     collection, a file kept in Boni). From «¿En qué colección?» Back returns to it; the cross closes both.
@@ -758,15 +773,17 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     on Inicio, not a gear on every screen.
   - **Inicio is the day:** the date over its title, what waits in the Bandeja (an `--accent-soft` banner), «Seguir con»
     (a row of 136 px tiles of what was open last), «Hoy» (what the calendars hold today, as Boni Calendar reads them:
-    all day first, then by the hour, done last; a task with its box; at midnight it changes with the date on top, and
-    a list of another day never shows, task 220), «Sin hacer de días anteriores» when there is any (task 323, below: each
+    all day first, then by the hour, done last; a task with its box, and the events of his external calendars among them,
+    task 386, below; at midnight it changes with the date on top, and a list of another day never shows, task 220), «Sin hacer de días anteriores» when there is any (task 323, below: each
     with its box, its day under its name and «Pasar a hoy» in `--accent`, 48 px high) and the charts kept on Inicio (each with its
     total; its menu takes it off or puts it back; those off it wait folded under «Fuera de Inicio (2)», each with a
     pin that brings it back).
   - **Lists for a thumb:** grouped lists (16 px radius, `--surface`, a hairline between rows); each row two lines
     (its title on one line, cut with «…»; its date and its first choice below in `--muted`), at least 56 px high. A
     collection that keeps tasks (its calendar says which box) shows the box in the row and chips to see what is to do,
-    done or all; ticking one says so in a notice with Undo, as on Inicio. Dragged left a row shows its actions (done
+    done or all; ticking one says so in a notice with Undo, as on Inicio. Where it keeps events too (D-140) an event has
+    no box, there, in its swipe or in its menu, it is neither to do nor done, and the list opens on all of it; «+» with
+    «Pendientes» on makes a task. Dragged left a row shows its actions (done
     in `--good`, delete in `--bad`, with Undo); held for half a second it opens its menu from below («Abrir», «Duplicar», «Eliminar»; «Duplicar» is in an open
     record's «Más» too, task 242). No sentence says so.
     What tells a record apart is chosen by its fields' types, never their names (task 221, `recordSays`): its money,
@@ -834,7 +851,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     closes on Esc says so with `useBackLayer` (`core/back.ts`).
 - **Nobody in** (task 221; `core/account.ts`): signed out, here or in another tab, or with a session the server no
   longer takes, the screen keeps nothing of the account, nor does the device: «Sesión cerrada» or «La sesión ha terminado»
-  and «Entrar», the only step there is: no places in the sidebar, no tabs, no Boni over it (task 225). What was typed and not sent is put aside and is back when the same account is, never shown to another.
+  and «Entrar», the only step there is: no places in the sidebar, no tabs, no Boni over it (task 225).
+  Once in, the window it was asked in goes and the app is there (task 384); refused, it stays and says why. What was typed and not sent is put aside and is back when the same account is, never shown to another.
   A message that was on its way as the session ended, the words of an answer to a card and a message being corrected are
   back in their conversation's bar, and that conversation is the one open. An automation with something unsaved goes on
   with it when it is opened, and a toast says it when it is not on the screen: «“Libros” tiene cambios sin guardar» with
@@ -865,8 +883,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
 - **The widget of «Hoy»** (task 325) is the day on the computer's desktop and on the phone's home screen, to look at and
   tick without opening anything. The same card and the same line in both: the date; what the calendars hold today, in
   «Hoy»'s order; and «Sin hacer de días anteriores» under it, when there is any. One line each: its box, or a 3 px
-  `--accent` bar for an event; its name, cut with «…»; and at the right its hour, or its day for one left undone. Done,
-  it is struck and in `--muted`. A name opens its note in Boni. A press on a box shows at once, and without a
+  `--accent` bar for an event; its name, cut with «…»; one of an external calendar, that calendar's name in `--muted` (task 386; on
+  the computer with the sign of what opens elsewhere, on Android after its own, the first to be cut); and at the right its hour, or its day for one left undone. Done,
+  it is struck and in `--muted`. A name opens its note in Boni, an external event in Boni Calendar. A press on a box shows at once, and without a
   connection it is kept on the device and sent when it is back, once (on the computer, not one time of a task kept in one
   record that repeats: it goes back and says so). A list of another day never shows.
   - **On the computer** (`TodayCard.tsx`) it is added in Ajustes → Escritorio → «Añadir widget» → «Hoy», first in the
@@ -955,9 +974,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Recientes» (the last five pages, collections and notes opened here, newest first, a page just made too, each by its name of now, hidden while there are none) and
   «Páginas», only to open, add and delete: the user's pages as a tree (each row's "…": «Cambiar nombre», add a
   subpage, duplicate, delete with Undo; "+" by the name of the section makes a page), then the collections, each
-  inside its mother and folded by default, with its records that have a note under it when its eye says so (on hover:
-  the eye, "…" with «Nueva nota», «Nueva colección dentro» typed in place, «Cambiar nombre», «Ver en el mapa» and
-  «Borrar colección», each with its icon, the verb «Mis datos» uses (task 223), only an empty one; "+" makes a note; notes by name, «Artículo 2» before «Artículo 10»; a note's "…": «Cambiar nombre», «Copiar enlace», «Mover a la papelera»), then
+  inside its mother and folded by default, with its records that have a note under it when it is told to (on hover:
+  two chevrons beside a list, apart to show its notes and together to hide them, since an eye crossed out read as «hidden»: task 392; "…" with «Nueva nota», «Nueva colección dentro» typed in place, «Cambiar nombre», «Ver en el mapa» and
+  «Borrar colección», each with its icon, the verb «Mis datos» uses (task 223), off while it has something inside, which is said under it («45 elementos», «3 colecciones dentro»; D-145); "+" makes a note; notes by name, «Artículo 2» before «Artículo 10»; a note's "…": «Cambiar nombre», «Copiar enlace», «Mover a la papelera»), then
   «Boni», folded: Boni's template pages and its own collections, read only. **The right button** on a row (task 42,
   as Notion's) opens the same menu as its "…", where the pointer is, the row lit while it is open; «Cambiar nombre»
   writes the name in place, all of it chosen (Enter or leaving it keeps it, Esc does not; a collection's name is used
@@ -978,18 +997,19 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   something is opened in it, a click outside or Esc. A window of 860 px or less folds the sidebar by itself, and unfolds
   it when there is room again; its button opens it meanwhile (task 219). What is deleted leaves «Recientes». The trash,
   settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages,
-  rows, notes, files and conversations, each with its title, in `--muted` where it was and when it went («Tareas · hoy,
+  rows, notes, files, conversations, automations and collections (D-145), each with its title, in `--muted` where it was and when it went («Tareas · hoy,
   09:12»; a file whose contents are no longer kept adds «sin contenido») and «Restaurar», which puts it back where it
   was (its collection with it, when that was deleted too, and the notice says so; task 244); fifty at a time, with
   «Cargar más». **«Borrar para siempre»** (a bin at each row's end) and **«Vaciar»** (by the
   cross) have no «Deshacer» (task 238, D-73), so each is pressed twice: the first press turns the button, in its place,
-  into the question in `--bad` («¿Para siempre? Pulsa otra vez»), with nothing else to press in that row; a double click
+  into the question in `--bad` («¿Para siempre? Pulsa otra vez»), with nothing else to press in that row (an automation
+  and a collection have no bin and «Vaciar» leaves them, so its notice is then «Borrado para siempre»); a double click
   and Enter held down are one press; leaving it (Tab, a press elsewhere) takes the question back. They are not there on
   a shared device nor with a server of before. Deleting never asks (the notice has «Deshacer», and `Ctrl+Z` does the same,
   also once the notice is gone, on the screen that the deletion left, while no text is being written: task 220), except
   a file that pages show: «Fichero en uso», «En 2 páginas», «Cancelar» and «Borrar». **Every dialog over the
   page** (these two, «Buscar», «Ajustes», an image, an automation's windows, the phone's sheets) takes the focus as it
-  opens («Fichero en uso» on «Cancelar»), keeps Tab inside, keeps the focus when what had it goes («Entrar»), and gives
+  opens («Fichero en uso» on «Cancelar»), keeps Tab inside, keeps the focus when what had it goes, and gives
   it back where it was (`dialogFocus.ts`). **Nothing on screen is fixed by the app** (decided 2026-10-21): no home of charts, no "Apuntar
   gasto" button, no list of charts. The window opens on the last page seen on this device (else the first), and a reload comes back to the
   screen it was on, with Back as it was (`placeKept.ts`, task 225; on the phone too); with no
@@ -1068,6 +1088,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   its «Tipo», «Colección» and «Campo»: under it, «No se puede cambiar: lo usa «Por cuenta». Quítalo antes de ahí.»
   (task 219). A value that is not in the user's data (a field removed, an AI's mistake) is shown in the block («No se
   puede mostrar: …», «Modifícalo») and in the panel as it is, marked, never as another value.
+  **A new number, bar list or chart has no collection chosen** (task 384): in its place, quiet (`--line-strong`, never
+  `--bad`), «Sin datos elegidos» and «Elegir datos», which opens its panel; there, what depends on the collection waits
+  for it. Over a collection with nothing to group by it says so («Lecturas» no tiene nada por lo que agrupar). A new
+  «Control» takes the first collection with a list. The page is saved with a block like that (D-138); what a page cannot
+  keep at all (a name emptied, a button with nothing to start) waits in the open panel, and the page keeps what the
+  block had.
 - **Buttons** (decided 2026-10-24; the catalogue's «Botón»): «Nombre», «Qué abre» (Apuntar gasto), «Al pulsarlo»
   (Abrir vacío / Abrir con datos / Apuntar al momento), «Con estos datos» (the capture's own form, as the phone's
   shortcut editor; «Guardar los datos») and «Color». A button of the first pages that ran a saved shortcut keeps its
@@ -1263,7 +1289,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   values, accents or not, nothing kept; Esc closes it), the view's settings
   (Ajustes de la vista), then «Nuevo»: the new row opens with the caret in its name, holding what the view's filter
   asks for («Estado es Leído»: it is «Leído», so it is seen; task 219), and where the view still does not show it (a
-  filter that names no one value, a search, a calendar) its page opens, on its name (task 217). An icon
+  filter that names no one value, a search, a calendar) its page opens, on its name (task 217). **In the collection of the
+  money «Nuevo» opens the form of «Apuntar gasto»** in the panel (D-144, task 391), Gasto or Ingreso first, with the day
+  and the account set and what the filter or the calendar's day asks for: an empty row took 14,50 as income. So do the
+  row under the table, the tree's «Nueva nota» and the phone's + inside it. With something typed in the form, «Nuevo» leaves it as it is; saved,
+  it is a row of the table, and its notice has «Deshacer». An icon
   whose part of the view is on (a filter, an order) is in the accent's colour. Filtro and Ordenar show **the bar**
   under the head, Notion's: the order on the left with a vertical line after it, then the filters and «+ Filtro» (at
   the table's edge when there is no order, and with only the table's own line under it; task 223), each a
@@ -1335,6 +1365,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   it, F2 renames a title; Enter and Esc leave the focus on the cell, and Esc on a cell stays in the collection. Back
   from a row's page, that row has the focus. A menu or a list goes by its arrows too, Home and End to its ends. A cell
   is heard as «Estado: Leyendo», «Estado: vacío».
+  `Tab` in a row's last cell goes to the next row's title, never to the bin at its end, which has no stop of Tab: the
+  arrows, the row's menu and the bar of the ticked ones reach it (task 384). In the row just written, when no other
+  follows it, `Tab` saves the cell and makes the next row, its title being written, as «Nuevo» does, and what is typed
+  while it comes goes in that title; one only gone through makes nothing, and Tab goes on out of the table. A group's
+  head and «Cargar más» are stops of Tab as any button. If the new row cannot be made, it is said and the cell stays
+  open with what was typed.
   **Ctrl+Z** (and Ctrl+Shift+Z) takes back what was changed here last, after its notice is gone too: a cell, a row
   made or deleted (and a page, task 220: from where its deletion left the user), a view, a column, what «Mis datos»
   changed, a chart; each place its own, so nothing changes where
@@ -1479,7 +1515,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   where to unlock it; a level chosen says so, ««Libros» ahora es Opaca», with
   «Deshacer», and Privada how to go back («desbloquéala en su página») instead of it; on the collection's own page
   (its name in the tree) "Desbloquear…" opens a dialog that asks for the new level and its name typed. A collection's
-  page shows its mother above its name and in the crumbs; Esc goes up to the mother (from the top, to «Mis datos»).
+  page shows its mother above its name and in the crumbs, which go up to it. Esc on a collection's page only closes what
+  is open (a menu, a panel, the ticked rows): it never leaves for its mother nor «Mis datos» (task 384). From a row,
+  Esc goes back to its table.
   "Una parte con otro nivel…" (in the pill's menu) opens the collection's rules: each is Notion's filter editor and a
   level, listed in words ("Título contiene Tutoría · Restringida"); the pill shows "+N" when there are rules. One whose
   column was deleted, made another kind or lost the option it asks for says under its words, small and muted, never cut,
@@ -1682,7 +1720,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   1000 × 760 px the first time, then the size of the last one closed; each opens 32 px off the one before. Inside, the same page with its top bar: the
   place on the left and, on the right, «Abrir en Boni» (`.btn.ghost.small`, as the peek's) where the main window has
   «Bandeja» and the icon. No sidebar and no button for it, no circle, no Bandeja; `Ctrl+E`, `Ctrl+,` and whatever opens the
-  conversation bring the main window up with it. Esc on its collection does nothing: nothing is behind it. A
+  conversation bring the main window up with it. Esc on its collection does nothing, as in the main window. A
   page's chat whose answer failed stays in it, with «Reintentar»: Esc or the page's name in the bar go back, and «Abrir en
   Boni» says that something is saved nowhere else instead of closing.
 - **Speed** (2026-10-22): formatters (dates, money) are made once, never per cell; the server counts and finds by
@@ -1735,7 +1773,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   only in their text, each with its collection's name; titles of mail and anything written by others as plain text).
   Their text is all they say (D-93): the phones, addresses and webs of a record, its options by their names, its numbers
   and amounts (as a table writes them or plain), and every word of a page's blocks, also one with a format in a part of it.
-  It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them. The best first: the whole
+  It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them; also each section of
+  Ajustes by its name, with «Ajustes» beside («Privacidad», «Avisos»), and «Exportar todo» where it is (task 384). The best first: the whole
   title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Last,
   ten at most, the **conversations** (task 333): those with it in the title alone, then those where it was said,
   «Conversación · Boni: …» beside the title, opened at the message. Two
@@ -1802,6 +1841,15 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Ticked without a connection it stays ticked and says «Hecha, y se guardará al volver la red», with «Deshacer», here
   and among those left undone (task 325). Of a task kept in one record that repeats only that day is ticked: that needs
   the connection in the app, and it says so.
+- **The events of his external calendars** (task 386, D-140) are in «Hoy», in Inicio's and in both widgets, each in its
+  hour: no box, and where a record says its collection, its calendar's name with a 12 px «opens elsewhere» sign. It is
+  read only: pressed, it opens in Boni Calendar on that event (its page in a browser, its app on the computer and the
+  phone), and a toast says when that app is not there or did not open. One linked to a record (D-36) is there once, as
+  the record. A calendar whose events have not come is said under the list, by its name, and they show by themselves
+  when they do; Android's widget says it in its last line. Inicio opened with nothing of the day to show says why, as
+  «Hoy» does, with «Reintentar». «Buscar» has them after his own records, with a calendar's sign and «30 dic · 20:00 · Conciertos» at the
+  right, one line for a series (its next time, or its last); without a connection it says those calendars are not on
+  this device.
 - **«Sin hacer de días anteriores»** (task 323, `LeftUndone.tsx`): under «Hoy», here and on the phone's Inicio, the tasks
   of the calendars whose day passed with their box unticked, the latest first; never an event, nor a task with no day.
   Each says its day where the hour is, and its hour by its collection; its box ticks it and «Pasar a hoy» puts it on
@@ -1818,6 +1866,15 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Outside the app: a fixed notification of the lowest kind Android allows (channel «Conexión de los avisos», no sound, at
   the end of the list) that says only whether it is connected, and a channel «Avisos del servidor» for what the server's machine
   says (what it marks as minor, silent, in «Novedades del servidor»), with its own title and text as plain text.
+- **«Dispositivos»** (task 383, `Devices.tsx`, D-137): in Ajustes › **Cuenta**, under the account, who has a session on it:
+  this one first («Boni · Este dispositivo», with no button) and then by last use, each with its name and, in `--muted`,
+  which app it is and since when it is not used: «Boni y Boni Calendar · 2 sesiones · Último uso: Hoy, 13:20» (task 395; a
+  phone gives both apps its one name, so it is one row; a computer is a row for each). A session of before says no app
+  until that app opens again. An assistant's key says «Asistente» first. «Cerrar sesión» of a row is pressed twice
+  («¿Cerrarla? Pulsa otra vez»), as there is no Undo; the row goes, a toast says whose it was, and the focus goes to the
+  list's title. Refused or with no connection the row stays and the toast says why. A server of before, or a shared
+  device, has no list. The row keeps the room of the button's question from the start: one that changes height as its
+  button asks moves the next row, and the press on it is lost.
 - **«Avisarme de lo que quedó sin hacer»** (task 331, `NoticesSettings.tsx`, A-17): in Ajustes › **Avisos**, a switch, off
   until it is turned on, and under it, once on, «Hora» (every half hour; 09:00 at first) with «Siguiente: Hoy, 20:30» in
   `--muted`, and whose hour it is when the server is in another zone («Es la hora de Asia/Tokyo»). It is the account's, the same on
@@ -1934,6 +1991,17 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     «Sin conexión», «Sin espacio», «Faltan palabras», with «Reintentar»), and a «×». Only the installed apps have it. Material
     Design 3, «Icon buttons»: a toggle shows its selected state; Apple HIG, «Privacy»: make it plain when the
     microphone is on, and ask for it when it is first used; NN/g, «Visibility of system status».
+  - **Talking with Boni** (task 81, D-124; `Dictation.tsx`, `talk.ts`; docs/conversacion.md §3.7): with nothing written, the
+    round button of «Enviar» is «Hablar», its icon the bars of a sound, in the same place and size; with a letter in the box
+    it is «Enviar» again. While they talk, the microphone's button is lit and named «Dejar de hablar», and one line over
+    the box says whose turn it is: «Te escucho», «Pensando…», «Hablando» with «Callar», and «· Sin voz» when Boni's
+    voice failed. What he says is seen in the box before it goes; `Enter` or «Enviar» send it at once and `Escape` ends;
+    what is typed or corrected by hand waits for them. What
+    is missing is offered in one download, «Hablar · 617 MB». Only the installed apps have it. Apple HIG,
+    «Playing audio» and NN/g, «Visibility of system status»: who speaks is always seen, and one touch makes it quiet.
+  - **«Oye Boni»** (task 81, D-124; `Wake.tsx`; docs/conversacion.md §3.7): a group of its own in Ajustes → Privacidad, only on
+    a phone that can. Closed, it says «Apagado», «Escuchando», «En pausa» or «Falta un paso»; inside, the switch, what the phone still
+    needs with the button that goes there, and the last times it was heard, so that one that wakes by itself is noticed.
 - **What Boni acts on, lit** (F9, task 85, fifth part; `App.tsx` `ScreenLight`, `store.ts` `screenActs`; docs/sistema.md
   §4.7; I-34): what `screen.highlight` or `screen.scroll` names (rows, blocks, an automation's steps, paragraphs), and the
   step that stopped a run opened over the map, get a 2 px `--accent` outline, 2 px away, held for half the time and
@@ -2035,7 +2103,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   written, up to about eight lines, with no resize grip; inside, below the text, the model the conversation plans with, by its name
   («Claude Opus 5.5»; `calledModel`, wherever a model is named; one the code does not know is said by its id)
   (a quiet chip; its menu lists «El de la cuenta» with the model that answers it and the models offered for «Agente»,
-  never a tag, and on a personal device off the phone ends in «Añadir modelo», which opens Ajustes → Modelos; §5.16
+  never a tag, then those of the owner's own Claude plan where it is on, each with a muted «de tu plan», the chip then saying
+  «Claude Opus 5.6 · tu plan» (D-126), and on a personal device off the phone ends in «Añadir modelo», which opens Ajustes → Modelos; §5.16
   AU-242; what it offers follows a change in Modelos with the chat left open, as a step's «Modelo» does) and a round
   button on the right: an arrow that sends, or a square that stops the turn («Parar»; the turn then says «Parado.» in
   muted text, never as an error). **What is sent while Boni answers waits its turn** (task 222): its bubble at 65 %
@@ -2165,7 +2234,11 @@ AU-222). Who answers it or puts it away is what the server
   already ticked), «En el calendario: …», or «Pasado» (its hour ended; a task without a time, its day).
   The words are the state, never a sentence; nothing leaves the Bandeja by itself. «Aceptar» on a card whose word
   changed since it was drawn is not taken: «Modificada» under the buttons, and the card read again shows its
-  word; pressed again, it goes. The proposal's own page says the same line under its title. The mail's line ends
+  word; pressed again, it goes. The proposal's own page says the same line under its title. A mail that asks for
+  something done in a website the user has told Boni of has, under the mail's line, a small button with the outside
+  link's icon and the site's name, «Abrir asistencia.example.org» (D-142, `docs/correo.md` §9), on the card small or
+  whole and on its page: one line, a long name cut at its end, the whole address in its title. It opens the site and
+  decides nothing: the card stays. The mail's line ends
   in «· Leído» (never cut by a long sender) once the owner opened that mail in his mailbox. Where it came
   from once (the mailbox and the sender, or the note's path; never "Viene de fuera" on every row), its day and times,
   and a mini calendar: the day (detailed) or the day before, the day and the day after (compact), each a short list in
@@ -2208,7 +2281,7 @@ AU-222). Who answers it or puts it away is what the server
   which a mail app opens whole: task 26) and the text as it came, paragraphs
   kept, never as markup; after it the mail's own images (its files as `data:` addresses, never anything from the
   net) and a reply's quoted part folded behind a «···» pill (`--muted`, `--line` border) that opens it in place, as
-  Gmail and Apple Mail do (task 48); nothing
+  Gmail and Apple Mail do (task 48); its one action is «Preparar respuesta» (D-146, below); nothing
   on it edits, and nothing says so (no explanations in the app, §5); the mail's collection is read only in every
   table and page (its cells plain text). Its ⤢ button opens the **proposal's page** (decided 2026-10-23), read only, like a row's page:
   the "Propuesta" tag and what it does, the title large, then sections (small upper-case labels): Propiedades (every
@@ -2227,10 +2300,12 @@ AU-222). Who answers it or puts it away is what the server
   (both off meanwhile) while the server answers; decisions queue in order, so the next card can be decided at
   once; a decided card leaves and the toast says «Aceptada» / «Rechazada» with «Deshacer» for a while (decided
   2026-11-02): taking it back undoes the acceptance's run and the card returns, pending again (the next decision's
-  toast replaces it), as does «Deshacer lo que hizo» of that run in the Registro (task 217); a failed one says why under its buttons in `--bad`
+  toast replaces it), as does «Deshacer lo que hizo» of that run in the Registro (task 217), and there each rejected one
+  has «Restaurar» for as long as it is listed: «De vuelta en la Bandeja», with «Ver» (task 384); a failed one says why under its buttons in `--bad`
   ("Caducada…" for a stale one, "Decidida") with "Quitar", and stays until taken out. The buttons are one row in the
   panel and on a phone. **"Hecha"** («Marcar como hecha» for its tooltip and a screen reader; decided 2026-10-23), between Aceptar and Rechazar, only on a proposal to create something in a collection whose
-  calendar has a task column: it is saved already done (struck through in the calendar), with the same spinner;
+  calendar has a task column, and not for an appointment that has not started, by its hour or its day (in a collection
+  of things to do only, D-140, it is always there; task 392): it is saved already done (struck through in the calendar), with the same spinner;
   the toast says "Marcada como hecha". **"Aceptación prevista"**: a quiet muted mark with a small sparkle,
   beside the actions (and on the proposal's page next to its headline), when the code's rule says Boni would have
   accepted it alone; the Registro says on top, in one muted line, how often it would have been right («Aceptación
@@ -2268,7 +2343,9 @@ AU-222). Who answers it or puts it away is what the server
   focus, which goes to «Abrir» when nothing is left to undo; none on a shared device) and «Abrir», which closes Settings on that cell. **Modelos**: below.
 
   An extension with a version before the active one has «Volver a la versión N» under it: one click, both ways.
-  **Privacidad**: «Todas las colecciones» with one select (no «Privada»: that is one by one) and, under «Distintas», only the
+  **Privacidad**: after its switches, two headings as strong as each other: «Lo que Boni recoge solo» and, under it, «IA»,
+  over what the AI may see. The section is not called «IA»: with that name nobody looked there for the places Boni records.
+  «IA» has «Todas las colecciones» with one select (no «Privada»: that is one by one) and, under «Distintas», only the
   collections with something of their own: another level, or less for one of those who reach them. «Otra colección» finds
   any other by its name. Each select starts with «Como todas (…)» or «Como «Diario» (…)», and one inside another does not
   offer a level more open than its mother's; what is put back to follow the rest stays in sight until that tab is left. A
@@ -2423,7 +2500,10 @@ AU-222). Who answers it or puts it away is what the server
   action («Crea filas en Tareas · las guarda · con datos de fuera»; «Nada» with no step that reads or writes). Opening
   it marks the empty required parameters on the cards, as a test that could not start. The button says «Publicar
   versión 5», or «Sin cambios» disabled when the draft is the version that runs; something that stops it
-  disables it too. Published, the notice says «Publicada la versión 5» with «Ejecutar». **«Ejecutar»** runs the
+  disables it too. The header's «Publicar» rests then too (half its strength, «Sin cambios» in its tooltip; it keeps the
+  focus). Leaving the editor with changes over a version that runs says «nombre»: cambios sin publicar» with
+  «Publicar», which opens this screen; the same changes are said once (task 392), and the list has «Con cambios» in small
+  `--muted` letters beside the state, on the phone too. Published, the notice says «Publicada la versión 5» with «Ejecutar». **«Ejecutar»** runs the
   published version: with «Campos que pide», a modal with the same fields as «Probar» and «Ejecutar»; with changes
   not published, the modal says «Versión publicada: 4» first; off, the notice says «Apagada» with
   «Encender»; one in progress, «En ejecución». With several triggers the modal asks «Ejecutar desde» first (the
@@ -2618,6 +2698,22 @@ AU-222). Who answers it or puts it away is what the server
   control with the part of «Memoria» it goes to, «Sobre ti» or «Hechos», on «Hechos» unless he picks the other (task 241); «Deshacer» brings back
   what he picked. What comes from a collection he closed to the models says under it that it will be kept and not used.
   A server from before the parts shows neither.
+- **The answer to a mail** (task 393, `ReplyCard.tsx`; docs/internet.md §5, D-146). On a mail, beside «En Gmail», the
+  button «Preparar respuesta», only with a mailbox connected; it opens a box in its place, «¿Qué quieres decirle?», with
+  «Preparar» (`Ctrl+Enter` too) and «Cancelar» (`Esc`, which closes the box and never the mail; his words are there when
+  he opens it again, also after going elsewhere in the app). What comes of it is one card, the same on the mail, in the Bandeja and under the turn where he
+  asked for it; asked on the mail, the Bandeja counts it and does not come out. The card: «Respuesta a un correo» with the
+  reply arrow on its small line; «Para», the name in bold and the whole address, on a line of its own where both do not
+  fit, never cut; «Asunto»; the text in a box, always open to be corrected, that grows with it. What is odd goes in 12 px
+  lines, in `--bad` what he should look at (nobody proved who sent it, the mail was changed here since it came, the mail asked for another address, addresses in the
+  text that nobody gave, a gap, a list that is itself the sender, that it may be in the drafts already) and muted what he should only know (a list, a mail from before the other address was kept,
+  a later mail of the conversation, what the mail asks for that he did not say): what is about whom it goes to over the text, what is about the text under it.
+  «Dejar en Borradores» (primary), «Copiar», «Descartar», under the text also on the phone. With a gap («[falta: la
+  hora]») the first one leaves nothing and selects the gap. What could not be left says why under the buttons, the text
+  stays, the one he had corrected on any device, and the first button is «Otra vez». While it is being left the card stays where
+  it was, on every device: busy, with nothing to press, until it is known. Left, the card goes and the toast says «Está en tus Borradores. Envíala desde
+  tu correo.» with «En Gmail» where there is one, and no «Deshacer»: it is deleted in the mail. Discarded, «Deshacer»
+  brings it back with what he wrote.
 - **«Memoria»** (task 241, `MemoryView.tsx`; docs/preferencias.md §8): what Boni remembers, a page as «Hoy» is, opened
   from the pills over the conversation (on the phone, from the foot of its list) and from «Buscar»; no row of the
   sidebar. Under its title, one muted line says what it is for and how to have something remembered. Then its groups,
@@ -2895,7 +2991,10 @@ AU-222). Who answers it or puts it away is what the server
   with the «de fuera» chip (`run-asked-outside`), since a model wrote it from someone else's mail, and stays so until
   he publishes it; no text says «Ninguno». A suggestion for an «Agente» (part 2b's second PR) has only its text:
   «Texto de «Ordenar»» (the step's name) before and after, the new one «de fuera», and no «Reglas» or «Ejemplos»
-  (the server says `mail: false`). Under them [Aceptar] (primary) [No]. «Aceptar» puts the change in the draft («Cambio en el
+  (the server says `mail: false`). When it adds examples (D-118) each side has «Ejemplos de «Ordenar»»: every one whole,
+  its day, «Llega» and «Debe guardar» as labels in 12 px `--muted` over plain text that keeps its line breaks, «Nada»
+  when nothing is to be saved, the added ones first with «Nuevo». They carry no «de fuera»: code wrote them from what the
+  step could already see, and «…» stands for a value it could not. Under them [Aceptar] (primary) [No]. «Aceptar» puts the change in the draft («Cambio en el
   borrador» in a toast) and opens the automation, where he publishes it himself; never a «Sí», never a publish. On a
   device that may not decide only [Ver el cambio], and «Solo desde un dispositivo personal» on the card and in the
   modal. Every sender, subject and title is someone else's text, painted as plain text.
@@ -3034,6 +3133,10 @@ AU-222). Who answers it or puts it away is what the server
   cell the count of his answers («18 de 20 aceptadas»), and under a «Sí» with «Solo conocidos» on, «Solo conocidos». No
   «Leer», no «Conectar» nor «Desconectar»; «No» takes the cell away. On the phone everything is disabled and there is no
   «Añadir» nor «Borrar» (AU-74).
+- **«Ejemplos» of an «Agente»** (task 187, AU-211, D-118; `AgentExamples` in `AutomationMail.tsx`): an option, behind
+  «Añadir opción», with the list of «Leer correo»'s «Ejemplos»: each one its «Día» (a date field), «Llega» and «Debe
+  guardar» (plain text boxes; empty, the placeholder «Nada»), «Borrar» under it and «Añadir» under the list, up to 5. No
+  «de fuera» pill and no «{ }»: they are the owner's fixed text.
 - **The steps of Boni's other three** (task 130, AU-127; `automations/boni.ts`, `AutomationMail.tsx` `BoniCap`): each
   panel shows only what its step lets change, nothing else: «Cuando tus decisiones lo piden» «Cada cuántas decisiones» (a
   number, 10 to 500), «Medir repitiendo» «Cuántos casos repite» (up to 20), «Avisar», a step as anyone's, the notice's «Texto» with «Acción» and «Por dónde». A step whose
@@ -3255,7 +3358,11 @@ AU-222). Who answers it or puts it away is what the server
   per million tokens and providers; each group cheapest first; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
   enters at the end «Sin evaluar», asking for its connection's key in «Claves» when missing. On the phone and on a
   shared device the page only reads: no grip, no «Mover», «Cambiar», «Quitar», «Evaluar», «Añadir modelo» nor tag
-  field, and a muted «Solo lectura en este dispositivo» (AU-243). Then the month's spending against the budget (a
+  field, and a muted «Solo lectura en este dispositivo» (AU-243). **«Tu plan de Claude»** (task 363, D-126), only for the
+  account whose plan the server has and on a personal device: one box with a switch, «Contestar en el chat con mi plan de
+  Claude»; under it, muted, what it spends and where it is used, what Anthropic keeps, with «Verlo en Claude», and its state in
+  a line («Listo: Claude Code 2.1.358, con la sesión iniciada», «Falta iniciar sesión: …», «El contenedor de Claude Code no
+  contesta en tu servidor»). Not ready, it cannot be turned on and «Mirar otra vez» asks again. Then the month's spending against the budget (a
   tile with its bar; each model's € is on its row) and «Cambiar el presupuesto», by the line that says the budget and
   its warning («Presupuesto: 10,00 € al mes, aviso al 80 %»; with Boni's «Aviso del presupuesto» turned off, «…,
   aviso apagado»; with a budget of 0 €, «Sin presupuesto», and the tile's bar never in its warning colour: states in
@@ -3307,17 +3414,18 @@ AU-222). Who answers it or puts it away is what the server
   collection (each mother before her daughters, by name), then Boni's own (its template pages and its records). Its
   columns: Nombre, Tipo (Página, Colección, De Boni), Padre («Madre» until task 77, as it read
   oddly; it offers only what the row can go inside: never itself, what is inside it, or another kind of thing), Nivel
-  (the level's pill), Elementos, En la barra (the eye: its notes in the sidebar), Leída por, Escrita por and Origen
+  (the level's pill), Elementos, En la barra (its notes in the sidebar), Leída por, Escrita por and Origen
   (hidden at first). Nombre, Padre, Nivel and En la
   barra change in place and are done to what the row is, with their usual rules and toasts: a name used once, a
   private collection lowered only from its own page («Una colección privada solo se abre a la IA desde su página.»),
   only an empty collection deleted (one with others inside says them by name, since it may count none: «Tiene dentro
   «Dentro»: mueve o borra antes lo que tiene dentro.»), a new Padre said in a toast with «Deshacer», as the diagram
   says it (task 223); a name left empty stays as it was, saying «Hace falta un nombre: se queda
-  el que tenía.»; what does not apply to a row is plain text (a page has no level nor eye; Boni's
+  el que tenía.»; what does not apply to a row is plain text (a page has no level nor «En la barra»; Boni's
   rows have no box and no bin, and choosing them all leaves them out); a level or an origin is the same pill where it
   is only read. «Nuevo» makes «Nueva colección» (then «… 2»); a row's bin deletes it, with
-  «Deshacer». A click on a row's name opens what it is: the collection's page, or the page. Its views (each its
+  «Deshacer», and is off, its tooltip saying what is inside, in a collection that has something, as in the right
+  button's menu (D-145). A click on a row's name opens what it is: the collection's page, or the page. Its views (each its
   layout, filters, order, columns) are kept in the account as any collection's (task 69; until then, one view on the
   device, which became its first). Below the block, what the collections take (the last item of this list).
 - **«Mis datos» as a diagram** (task 59a; decided 2026-11-04: the collections as a database diagram, how they relate

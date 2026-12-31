@@ -161,13 +161,13 @@ describe("a shared collection (D-139)", () => {
     s.update(pan, w({ f_nota: otra }), hand);
     s.applySchema({ op: "change_field_type", type: "t_compra", field: "f_nota", to: "text" }, hand);
     expect(seen()).toEqual(["f_t", "f_n"]);
-    // One in the trash is not shown; back from it, it is as it was.
+    // One in the trash is not shown, nor when it is back from it, until he ticks it again.
     const archive = (archived: boolean) =>
       s.applySchema({ op: "archive_field", type: "t_compra", field: "f_n", archived }, hand);
     archive(true);
     expect(seen()).toEqual(["f_t"]);
     archive(false);
-    expect(seen()).toEqual(["f_t", "f_n"]);
+    expect(seen()).toEqual(["f_t"]);
   });
 
   it("D-139: a collection or a column made again with the name of one that went is not the one he shared", () => {
@@ -191,7 +191,7 @@ describe("a shared collection (D-139)", () => {
     expect(shown(s)).toEqual(["f_t", "f_n"]);
   });
 
-  it("D-139: put inside another, what he showed is followed by its column, never taken by the mother's of that name", () => {
+  it("D-139: put inside another, a column he showed and put in the trash is not taken by the mother's of that name", () => {
     const { s, pan } = seeded();
     share(s, ["f_n", "f_nota"]);
     const mother = type("madre", { fields: [field("t", "text"), field("n", "text")] });
@@ -201,9 +201,7 @@ describe("a shared collection (D-139)", () => {
     s.update(pan, w({ f_n: "secreto" }), hand);
     expect(LEVEL(s, "t_compra")).toBe("write");
     expect(s.access.as([GUEST]).get(pan)?.entity.values).toEqual({ f_t: "Pan", f_nota: "sin sal" });
-    // His own, in the trash under its new id, is the one he showed.
-    const own = s.schema().types.t_compra?.fields.find((f) => f.archived && !f.from);
-    expect(s.access.shares()).toMatchObject([{ fields: ["f_t", own?.id, "f_nota"] }]);
+    expect(s.access.shares()).toMatchObject([{ fields: ["f_t", "f_nota"] }]);
   });
 
   it("D-139: with one inside it shared too, each shows its own columns", () => {
@@ -225,12 +223,15 @@ describe("a shared collection (D-139)", () => {
     expect(s.access.shares()).toMatchObject([{ key: b, fields: ["f_t"] }]);
   });
 
-  it("D-139: taken back, or with the collection in the trash, it closes at once", () => {
+  it("D-139: taken back, or with the collection in the trash, it closes at once, and it is not open again with it back", () => {
     const { s, pan } = seeded();
     share(s);
     s.applySchema({ op: "archive_type", type: "t_compra", archived: true }, hand);
     expect(LEVEL(s, "t_compra")).toBe("none");
     s.applySchema({ op: "archive_type", type: "t_compra", archived: false }, hand);
+    expect(LEVEL(s, "t_compra")).toBe("none");
+    expect(s.access.shares()).toEqual([]);
+    share(s);
     expect(LEVEL(s, "t_compra")).toBe("write");
     s.access.share(GUEST, "t_compra", null, BY);
     expect(LEVEL(s, "t_compra")).toBe("none");

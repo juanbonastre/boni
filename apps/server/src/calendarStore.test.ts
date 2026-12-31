@@ -8,6 +8,7 @@ import {
   type RowChange,
 } from "@boni/calendar";
 import { type FieldDef, label, type SchemaOp, type TypeDef } from "@boni/entities";
+import { exportZip, importExport, readZip } from "@boni/export";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAction } from "./actions.ts";
@@ -24,10 +25,12 @@ import {
   storedCalendarDefs,
   taskDoneField,
   windowsOf,
+  zoneField,
 } from "./calendarStore.ts";
 import { acceptEdits } from "./proposalEdits.ts";
 import { calendarDef, seed, type TypeSpec } from "./seed.test-util.ts";
 import { applySplit, splitPlan, undoSplit } from "./split.ts";
+import { typesShown } from "./typeList.ts";
 
 /** Invented notes (never real ones): one calendar and its definition, as `_system/colecciones/` had it. */
 const RAW = {
@@ -264,6 +267,9 @@ describe("the calendar asks often and reads little (A-15, task 35)", () => {
     store.update(suelto, { [area]: { value: docenciaId, label: u } }, { actor: "user" });
     expect(calendarDefs(store).map((p) => p.def.name)).not.toContain("Sin area");
     expect(reads()).toBeGreaterThan(at);
+    // A value nobody else has, of a record whose own others keep: its calendar comes back.
+    store.update(suelto, { [area]: { value: null, label: u } }, { actor: "user" });
+    expect(calendarDefs(store).map((p) => p.def.name)).toContain("Sin area");
     const again = reads();
     store.update(
       docenciaId,
@@ -1249,6 +1255,67 @@ describe("the calendar over Boni's collections", () => {
     expect(await cal.ensureLinkColumn("nada")).toBeNull();
   });
 
+  it("D-141 · keeps the column an event says its zone in, once, and so does a calendar made again (task 388)", async () => {
+    const { store, cal } = env();
+    expect(await cal.ensureZoneColumn("docencia")).toBe("zona-horaria");
+    expect(await cal.ensureZoneColumn("docencia")).toBe("zona-horaria");
+    const { def } = calendarDefs(store)[0] ?? {};
+    expect(def?.columns.filter((c) => c.name === "Zona horaria")).toEqual([
+      { id: "zona-horaria", name: "Zona horaria", type: "text" },
+    ]);
+    expect(def?.mapping.when).toEqual({ ...RAW.mapping.when, timezone: "zona-horaria" });
+    expect(await cal.ensureZoneColumn("nada")).toBeNull();
+    // An event of that calendar says its zone in a field of its collection, which goes in the account's copy.
+    const { rows, version } = await cal.snapshot();
+    const row = rows.find((r) => r.values.title === "Clase de ejemplo") as Row;
+    const zoned = { ...row, values: { ...row.values, "zona-horaria": "America/New_York" } };
+    const change = { op: "upsert" as const, row: zoned };
+    expect(await cal.apply(version, [change], "a", "a")).toMatchObject({ ok: true });
+    const t = store.schema().types.t_docencia as TypeDef;
+    const f = t.fields.find((x) => x.name === "Zona horaria") as FieldDef;
+    expect(f.type).toBe("text");
+    expect(store.get(row.id)?.entity.values[f.id]).toBe("America/New_York");
+    expect(typesShown(store, null).find((x) => x.id === t.id)).toMatchObject({ zoneField: f.id });
+    // In the account's copy, and its calendar made again from the collection alone there: read the same.
+    const day = t.fields.find((x) => x.name === "Fecha")?.id as string;
+    store.applySchema({ op: "set_roles", type: t.id, roles: { date: day } }, { actor: "import" });
+    const back = openUserStore(":memory:");
+    try {
+      importExport(readZip(exportZip(store)), back, { apply: true });
+      expect(back.get(row.id)?.entity.values[f.id]).toBe("America/New_York");
+      saveCalendarDefs(back, []);
+      expect(addCalendar(back, t.id)).not.toBeNull();
+      expect(calendarDefs(back)[0]?.def.mapping.when.timezone).toBe("zona-horaria");
+    } finally {
+      back.close();
+    }
+  });
+
+  it("D-141 · with a number in its name, as another kind of field had it, it is found again too (task 388)", async () => {
+    const { store, cal } = env();
+    const type = "t_docencia";
+    const field = {
+      id: "f_zh",
+      key: "zh",
+      name: "Zona horaria",
+      type: "number" as const,
+      label: label("user", "personal", []),
+    };
+    store.applySchema({ op: "add_field", type, field }, { actor: "user" });
+    await cal.ensureZoneColumn("docencia");
+    const row = (await cal.snapshot()).rows.find((r) => r.values.title === "Clase de ejemplo");
+    const zoned = { ...(row as Row), values: { ...row?.values, "zona-horaria": "Asia/Tokyo" } };
+    const { version } = await cal.snapshot();
+    await cal.apply(version, [{ op: "upsert", row: zoned }], "a", "a");
+    const day = store.schema().types[type]?.fields.find((x) => x.name === "Fecha")?.id as string;
+    store.applySchema({ op: "set_roles", type, roles: { date: day } }, { actor: "import" });
+    saveCalendarDefs(store, []);
+    addCalendar(store, type);
+    const f = store.schema().types[type]?.fields.find((x) => x.name === "Zona horaria 2");
+    expect(zoneField(store, type)).toBe(f?.id);
+    expect(store.get(zoned.id)?.entity.values[f?.id as string]).toBe("Asia/Tokyo");
+  });
+
   it("makes the field a record keeps that link in, in the calendar's collection, once (task 51)", async () => {
     const { store, cal } = env();
     const typeId = Object.values(store.schema().types).find((t) => t.key === "docencia")
@@ -1481,7 +1548,8 @@ describe("a calendar reads its collection's roles (docs/clases.md §6, D-20)", (
       date: "dia",
       startTime: "startTime",
     });
-    expect(snap.views[0]?.mapping.task).toEqual({ column: "lista" });
+    // No end: all of it is something to do (D-140).
+    expect(snap.views[0]?.mapping.task).toEqual({ column: "lista", all: true });
     expect(snap.collections[0]?.columns.filter((c) => c.id === "dia" || c.id === "lista")).toEqual([
       { id: "dia", name: "dia", type: "date", field: true },
       { id: "lista", name: "lista", type: "checkbox", field: true },
@@ -1549,7 +1617,7 @@ describe("a calendar reads its collection's roles (docs/clases.md §6, D-20)", (
     const back = calendarDefs(store)[0]?.def;
     expect(back?.id).toBe(was?.id);
     expect(back?.color).toBe(was?.color);
-    expect(back?.mapping.task).toEqual({ column: "lista" });
+    expect(back?.mapping.task).toEqual({ column: "lista", all: true });
     expect(taskDoneField(store, "t_docencia")?.id).toBe("f_lista");
     // Only the box taken away: a calendar still, with no tasks (not the definition's column).
     store.applySchema(

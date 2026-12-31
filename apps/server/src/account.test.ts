@@ -206,9 +206,15 @@ describe("the account on the server", () => {
 
   it("A-61 · tells nothing more to a session closed from elsewhere: its stream ends (task 319)", async () => {
     const t = await session();
+    const app = () =>
+      db.prepare("SELECT app FROM sessions WHERE token_hash = ?").get(tokenHash(t))?.app;
+    expect(app()).toBe("calendar");
+    // One from before its app was kept is told by the stream, which only Boni Calendar opens (D-137, task 395).
+    db.prepare("UPDATE sessions SET app = NULL WHERE token_hash = ?").run(tokenHash(t));
     const stream = await fetch(`${base}/api/stream`, { headers: { authorization: `Bearer ${t}` } });
     const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
     await reader.read();
+    expect(app()).toBe("calendar");
     db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash(t));
     await call(await session(), "PUT", "/api/account/prefs", { prefs: { firstDay: 1 } });
     expect(await reader.read()).toEqual({ done: true, value: undefined });

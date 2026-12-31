@@ -21,6 +21,9 @@ describe("why a save was not taken", () => {
     expect(says("row", 400, "too-long")).toBe("No se pudo guardar el cambio");
     expect(says("page", 400, "bad-title")).toBe("Máximo 120 caracteres");
     expect(says("column", 400, "too-many", { max: 200 })).toBe("Máximo 200 valores en una lista");
+    expect(says("row", 400, "too-many", { max: 5_000 })).toBe(
+      "Demasiadas filas: hasta 5000 a la vez",
+    );
     expect(says("row", 400, "bad-values", { kind: "date" })).toBe("Fecha no válida");
     expect(says("row", 400, "bad-values", { kind: "select" })).toBe(
       "Ese valor ya no está en la lista",

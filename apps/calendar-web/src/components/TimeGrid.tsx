@@ -36,7 +36,7 @@ import {
   useState,
 } from "react";
 import { type DayIndex, isDoneDay } from "../engine/dayIndex.ts";
-import { eventHours, eventName } from "../eventName.ts";
+import { eventHours, eventName, eventThere } from "../eventName.ts";
 import { useCalendarMap, useDayIndex, useNow } from "../hooks.ts";
 import { t } from "../i18n.ts";
 import { alignForView, useApp, useVisible, visibleDays } from "../store.ts";
@@ -814,6 +814,7 @@ const EventBlock = memo(function EventBlock(p: {
 }) {
   const { ev, seg } = p;
   const minutes = Math.max(seg.end - seg.start, 20);
+  const there = eventThere(ev, p.h24, p.locale);
   const style = {
     "--c": p.color,
     "--c2": p.color2,
@@ -830,7 +831,7 @@ const EventBlock = memo(function EventBlock(p: {
       className={`ev ${p.selected ? "selected" : ""} ${p.dragging ? "dragging" : ""} ${p.draft ? "draft" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""} ${seg.continuesBefore ? "cut-top" : ""} ${seg.continuesAfter ? "cut-bottom" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
       data-id={ev.id}
       // Several at once leave no room for the words.
-      title={[ev.title, eventHours(ev, p.h24, p.locale)].filter(Boolean).join("\n")}
+      title={[ev.title, eventHours(ev, p.h24, p.locale), there].filter(Boolean).join("\n")}
       style={style}
     >
       <span className="ev-body">
@@ -850,6 +851,7 @@ const EventBlock = memo(function EventBlock(p: {
           )}
         </span>
         <span className="ev-time">{eventHours(ev, p.h24, p.locale)}</span>
+        {there && <span className="ev-time ev-there">{there}</span>}
       </span>
       {!seg.continuesBefore && (
         <span className="ev-resize top" data-resize={ev.id} data-edge="start" />

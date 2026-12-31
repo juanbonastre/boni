@@ -8,6 +8,7 @@ import {
   dayToIso,
   formatReminderDefaults,
   isZone,
+  occurrenceKey,
   ownReminders,
   parseReminderDefaults,
   type RowChange,
@@ -15,7 +16,7 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
-import { assistantSession, keepsServer, sharedMark } from "@boni/identity";
+import { assistantSession, closeDevice, keepsServer, signedInDevices } from "@boni/identity";
 import { languageOf, setLanguage, type UserStore } from "@boni/store";
 import { automationRowTarget, dataRowTarget, readShow } from "@boni/views";
 import {
@@ -48,6 +49,7 @@ import {
   listUsers,
   login,
   logout,
+  sessionApp,
   sessionUser,
   standing,
   tokenHash,
@@ -108,7 +110,7 @@ import {
 } from "./data.ts";
 import type { Db } from "./db.ts";
 import { receiveDrop } from "./drops.ts";
-import { ExternalItems } from "./externalItems.ts";
+import { ExternalItems, recordsOf } from "./externalItems.ts";
 import { failuresShown } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
 import {
@@ -120,7 +122,7 @@ import {
 import { type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
-import { changeLeft } from "./leftUndone.ts";
+import { changeLeft, modelOf, ownEvents } from "./leftUndone.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
 import { MailError, type Mails } from "./mail.ts";
 import { mcpAnswer } from "./mcp.ts";
@@ -161,6 +163,7 @@ import { readFor, rowsRead } from "./reads.ts";
 import { ReadThreads } from "./readThreads.ts";
 import {
   foundRows,
+  MAX_QUERY,
   namedNow,
   relatedReads,
   relatedTo,
@@ -181,13 +184,15 @@ import {
   send,
   sendFileChunks,
   sendWritten,
+  stillIn,
   TooLarge,
   tokenOf,
   watchSession,
 } from "./reply.ts";
 import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
-import { sharing } from "./shared.ts";
+import { changeSeries, writtenIn } from "./seriesEdit.ts";
+import { sharedMark, sharing } from "./shared.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { openStream } from "./streams.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
@@ -237,6 +242,8 @@ const COPY_IDLE_MS = 120_000;
  *        out, and no field and no record is touched
  *   POST /api/collections/link-column { collectionId } -> { column } (with BONI_WRITE): the column a record keeps
  *        its link to an external calendar's event in, made and mapped if missing (task 50)
+ *   POST /api/collections/zone-column { collectionId } -> { column } (with BONI_WRITE): the column an event says its
+ *        own time zone in, made and mapped if missing (D-141)
  *   PUT  /api/collections/reminders { collectionId, reminders?, eventColumn? } -> {} (with BONI_WRITE):
  *        a calendar's own reminders, kept in its definition; a list left out follows the ones for all calendars
  *   GET  /api/reminders?tz=&hours=&locale=&h24= -> { notices }: the account's reminders of the coming hours
@@ -252,6 +259,8 @@ const COPY_IDLE_MS = 120_000;
  *        POST /api/mail/forget: the account's mailbox (mail.ts; a personal device; the password never comes back)
  *   GET  /api/backups -> the account's sealed copies · GET /api/backups/part?name=&from= -> bytes of one: for its desktop
  *        app, which keeps them on another computer (copiesOut.ts, D-115; a personal device, on the tailnet only)
+ *   GET  /api/data/devices -> { devices }: who has a session on the account · DELETE /api/data/devices/:id -> { closed,
+ *        devices }: that device's ended, never the one that asks (D-137; a personal device, on the tailnet only)
  *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
@@ -508,6 +517,25 @@ export function makeApp(opts: ServerOptions): App {
     return got;
   };
   const external = new ExternalItems(opts.feeds, tz);
+  const externalsOf = (account: number) => readAccount(db, key, account).externals;
+  /**
+   * What «Buscar» finds in the account's external calendars (task 386), without those that are a record of his: that
+   * record is found in their place (`records`).
+   */
+  const outsideFound = async (user: { id: number }, q: string, tz: string, now: number) => {
+    const calendars = q.length <= MAX_QUERY ? externalsOf(user.id) : [];
+    const { events: hits, missing } = external.found(user.id, calendars, q, {
+      tz,
+      today: todayIn(tz, now),
+    });
+    const calendar = hits.length ? calendarOf(user) : null;
+    const snap = await calendar?.snapshot();
+    const own = snap ? recordsOf(ownEvents(modelOf(snap, tz), snap.rows)) : new Map();
+    return {
+      records: hits.flatMap((h) => own.get(occurrenceKey(h.id)) ?? []),
+      said: { external: hits.filter((h) => !own.has(occurrenceKey(h.id))), missing },
+    };
+  };
   /** What «Cuándo estás libre» is worked out from (free.ts), with the days as they are in `tz`; null without a store. */
   const freeSource = (account: number, tz: string): FreeSource | null => {
     const calendar = calendarOf({ id: account });
@@ -684,8 +712,8 @@ export function makeApp(opts: ServerOptions): App {
     // Before anything else, login included: on the public entry only the allow-list exists.
     if (!allowed(route, listener, routes)) return send(res, 404, { error: "not-found" });
     const said = tokenOf(req);
-    // What signs in brings no session, or one that is over.
-    if (said && !route.endsWith("/login")) watchSession(req, standing(db, said));
+    // What signs in brings no session, or one that is over; what signs out ends its own.
+    if (said && !/\/log(in|out)$/.test(route)) watchSession(req, standing(db, said));
     // An assistant's token (one with a scope) is good for the MCP and nothing else: what it may do, what it is not shown and
     // what waits for the owner are kept there, and these routes are his own hand's (A-10).
     if (!route.endsWith(" /api/mcp") && sessionUser(db, tokenOf(req))?.scope)
@@ -1120,6 +1148,20 @@ export function makeApp(opts: ServerOptions): App {
       }
       return send(res, 404, { error: "not-found" });
     }
+    if (route === "GET /api/data/devices" || route === "DELETE /api/data/devices/:id") {
+      // Who has a session on his account, and closing another's (D-137): only his own account's, from a personal device.
+      const token = tokenOf(req) ?? "";
+      const s = sessionUser(db, token);
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const closed = params.id ? closeDevice(db, s.user.id, params.id, token) : 0;
+      if (closed === null) return send(res, 404, { error: "not-found" });
+      if (closed) console.log(`${closed} session(s) of a device closed from another one`);
+      return send(res, 200, {
+        ...(params.id ? { closed } : {}),
+        devices: signedInDevices(db, s.user.id, token),
+      });
+    }
     if (route.endsWith(" /api/mcp")) {
       // Boni's MCP (mcp.ts): the assistants' tools over the account's collections. JSON answers only (no
       // stream to open), a personal device's session (`cli.ts token`).
@@ -1309,16 +1351,33 @@ export function makeApp(opts: ServerOptions): App {
             linked: (own: CalEvent[]) =>
               external.linked(s.user.id, readAccount(db, key, s.user.id).externals, own),
           };
-          if (route === "GET /api/data/today")
+          if (route === "GET /api/data/today") {
+            if (!calendar) return send(res, 200, { day: null, items: [], total: 0 });
+            // Only to an app that knows what an event of an external calendar is: another would open it as a record.
+            const calendars = url.searchParams.get("can") === "external" && externalsOf(s.user.id);
+            const outside = calendars && {
+              calendars,
+              merged: (own: readonly CalEvent[]) => external.merged(s.user.id, calendars, own),
+            };
             return send(
               res,
               200,
-              calendar ? await todayOf(store, calendar, at) : { day: null, items: [], total: 0 },
+              await todayOf(store, calendar, { ...at, ...(outside ? { external: outside } : {}) }),
             );
+          }
           // A task left undone, ticked or put on today (leftUndone.ts, task 323).
           const body = await bodyOf(req);
           const r = await changeLeft(store, calendar, body, at);
           return send(res, "error" in r ? (LEFT_STATUS[r.error] ?? 409) : 200, r);
+        }
+        // One day of a repeated event, changed or deleted with those that he says it is for (seriesEdit.ts, D-143).
+        if (route === "POST /api/data/series") {
+          const tz = url.searchParams.get("tz") ?? "UTC";
+          if (!isZone(tz)) return send(res, 400, { error: "tz" });
+          if (!calendarOf(s.user)?.writable) return send(res, 403, { error: "read-only" });
+          const at = { tz, now: now(), device: s.device };
+          const done = changeSeries(store, await bodyOf(req), at);
+          return send(res, 200, { ...done, seq: store.version() });
         }
         // «Cuándo estás libre» (free.ts, DT-55): its text for some days, and what he chooses for it.
         if (route === "GET /api/data/free") {
@@ -1495,7 +1554,7 @@ export function makeApp(opts: ServerOptions): App {
           });
           // What the automations show in his pages is not in the version: its own mark, for a page back in front (AU-134).
           const mark = store.journal.pageShownMark();
-          const theirs = sharedMark(db, s.user.id);
+          const theirs = opts.agent?.hasData ? sharedMark(db, opts.agent, s.user.id) : null;
           return send(res, 200, {
             ...got,
             types: Object.fromEntries(shown),
@@ -1520,6 +1579,7 @@ export function makeApp(opts: ServerOptions): App {
               device: s.device,
               mailType: opts.agent?.mailTypeOf?.(s.user.id) ?? null,
               zone: opts.tz ?? "Europe/Madrid",
+              external: externalsOf(s.user.id).map((c) => c.name),
             },
             gzip: String(req.headers["accept-encoding"] ?? "").includes("gzip"),
           };
@@ -1596,8 +1656,13 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, namedNow(store, body));
         }
         // What «Buscar» (Ctrl+K) finds among the records and pages (task 169).
-        if (route === "GET /api/data/search")
-          return send(res, 200, foundRows(store, url.searchParams.get("q") ?? ""));
+        if (route === "GET /api/data/search") {
+          const q = url.searchParams.get("q") ?? "";
+          const tz = url.searchParams.get("tz") ?? "";
+          // An app from before says no zone, and shows only records.
+          const events = isZone(tz) ? await outsideFound(s.user, q, tz, now()) : null;
+          return send(res, 200, { ...foundRows(store, q, events?.records), ...events?.said });
+        }
         // «Memoria» (memories.ts): what Boni remembers, by part, for him to correct, move or take out.
         if (route === "GET /api/data/memories")
           return send(res, 200, { memories: memoriesView(store) });
@@ -1626,10 +1691,15 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "GET /api/data/audit/actions")
           return send(res, 200, auditActions(store, url));
         if (route === "POST /api/data/audit/undo") {
-          const n = undoHand(store, s.device, await bodyOf(req));
-          return n === null
-            ? send(res, 409, { error: "cannot-undo" })
-            : send(res, 200, { undone: n });
+          const b = await bodyOf(req);
+          const from = store.version();
+          const n = undoHand(store, s.device, b);
+          if (n === null) return send(res, 409, { error: "cannot-undo" });
+          // What each record is left as, for the device's copy (DT-45), to the app that asks for it.
+          if (b.rows !== true) return send(res, 200, { undone: n });
+          const ids = store.changesSince(from).entities.map((e) => e.entity.id);
+          const rows = writtenIn(store, ids, madeSince(store, from));
+          return send(res, 200, { undone: n, rows, seq: store.version() });
         }
         if (route === "GET /api/data/audit/undo-by") {
           const since = Number(url.searchParams.get("since") ?? Number.NaN);
@@ -2066,15 +2136,19 @@ export function makeApp(opts: ServerOptions): App {
         const b = await bodyOf(req);
         if (Array.isArray(b.collections) && inSteps())
           return send(res, 409, { error: "mail-automation" });
-        const mail = await mails.save(id, {
-          ...(typeof b.host === "string" ? { host: b.host } : {}),
-          ...(typeof b.port === "number" ? { port: b.port } : {}),
-          ...(typeof b.user === "string" ? { user: b.user } : {}),
-          ...(typeof b.password === "string" && b.password ? { password: b.password } : {}),
-          ...(typeof b.folder === "string" ? { folder: b.folder } : {}),
-          ...(Array.isArray(b.collections) ? { collections: b.collections as string[] } : {}),
-          ...(typeof b.on === "boolean" ? { on: b.on } : {}),
-        });
+        const mail = await mails.save(
+          id,
+          {
+            ...(typeof b.host === "string" ? { host: b.host } : {}),
+            ...(typeof b.port === "number" ? { port: b.port } : {}),
+            ...(typeof b.user === "string" ? { user: b.user } : {}),
+            ...(typeof b.password === "string" && b.password ? { password: b.password } : {}),
+            ...(typeof b.folder === "string" ? { folder: b.folder } : {}),
+            ...(Array.isArray(b.collections) ? { collections: b.collections as string[] } : {}),
+            ...(typeof b.on === "boolean" ? { on: b.on } : {}),
+          },
+          () => stillIn(req),
+        );
         if (mail.on) void mails.check(id);
         return send(res, 200, { mail });
       } catch (e) {
@@ -2149,7 +2223,14 @@ export function makeApp(opts: ServerOptions): App {
         res.setHeader("retry-after", "900");
         return send(res, 429, { error: "too-many" });
       }
-      const r = login(db, name, String(b.password ?? ""), String(b.device ?? ""), listener);
+      const r = login(
+        db,
+        name,
+        String(b.password ?? ""),
+        String(b.device ?? ""),
+        listener,
+        "calendar",
+      );
       if (!r) {
         console.warn(`login failed: ${JSON.stringify(name)} from ${from}`);
         guard.failed(name, from);
@@ -2319,6 +2400,7 @@ export function makeApp(opts: ServerOptions): App {
         if (!hasStore) break;
         if (!calendar && !keepsNone()) return send(res, 503, { error: "no-store" });
         await calendar?.snapshot();
+        sessionApp(db, tokenOf(req) ?? "", "calendar");
         const stream = openStream(res, standing(db, tokenOf(req)));
         const follow = (c: CalendarSource) =>
           stream.closed(c.subscribe((changes) => stream.say("changes", changes)));
@@ -2428,6 +2510,14 @@ export function makeApp(opts: ServerOptions): App {
         const b = await bodyOf(req);
         if (typeof b.collectionId !== "string") return send(res, 400, { error: "bad-request" });
         const column = await calendar.ensureLinkColumn(b.collectionId);
+        return column ? send(res, 200, { column }) : send(res, 404, { error: "no-such-calendar" });
+      }
+      case "POST /api/collections/zone-column": {
+        // D-141: the column an event says its own time zone in, made and mapped if missing.
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        if (typeof b.collectionId !== "string") return send(res, 400, { error: "bad-request" });
+        const column = await calendar.ensureZoneColumn(b.collectionId);
         return column ? send(res, 200, { column }) : send(res, 404, { error: "no-such-calendar" });
       }
       case "POST /api/collections/color": {

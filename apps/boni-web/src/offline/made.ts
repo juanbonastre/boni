@@ -101,8 +101,12 @@ export class MadeHere {
 
   // ---------------------------------------------------------------- written here
   /** A row made here, with its id from the start; null when this device could not keep it. */
-  add(type: string, values: Record<string, DataValue>, body = ""): NewRow | null {
-    const id = newId("e");
+  add(
+    type: string,
+    values: Record<string, DataValue>,
+    body = "",
+    id: string = newId("e"),
+  ): NewRow | null {
     const at = Date.now();
     if (!this.change({ do: "new", ...this.of(id), type, values, body, at })) return null;
     return this.row(id) ?? null;

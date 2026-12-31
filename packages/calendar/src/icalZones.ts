@@ -179,13 +179,22 @@ export interface ZoneText {
   daylight: Clock[];
 }
 
+/** What was asked already: every row of a calendar whose events say their zone asks, each time it is read. */
+const asked = new Map<string, boolean>();
+const ASKED_MAX = 1_000;
 export const isZone = (tz: string): boolean => {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
+  let is = asked.get(tz);
+  if (is === undefined) {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: tz });
+      is = true;
+    } catch {
+      is = false;
+    }
+    if (asked.size >= ASKED_MAX) asked.clear();
+    asked.set(tz, is);
   }
+  return is;
 };
 
 /** "+0200" or "-033000" in milliseconds. */

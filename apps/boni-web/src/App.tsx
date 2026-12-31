@@ -440,8 +440,8 @@ function useShortcuts(mobile: boolean) {
         (s.view.kind === "proposal" || !s.inboxOpen) &&
         s.view.kind !== "home" &&
         s.view.kind !== "page" &&
-        // A window of its own was opened for that collection: nothing is behind it.
-        !(inOwnWindow() && s.view.kind === "collection")
+        // On a collection Esc only closes what is open over it: it never leaves for another screen (task 384).
+        s.view.kind !== "collection"
       ) {
         e.preventDefault();
         if (s.view.kind === "proposal") closeProposal();
@@ -456,13 +456,7 @@ function useShortcuts(mobile: boolean) {
           void openPage(s.page.id);
         // A note still loading from a link has no collection yet: Esc waits for it.
         else if (s.view.kind === "row" && s.view.type) openCollection(s.view.type);
-        else if (s.view.kind === "collection") {
-          // Up the tree: her mother, or «Todas las páginas» from the top.
-          const type = s.view.type;
-          const mother = s.dataTypes?.find((x) => x.id === type)?.parent;
-          if (mother) openCollection(mother);
-          else showAllPages();
-        } else if (s.view.kind === "audit") showLog();
+        else if (s.view.kind === "audit") showLog();
         else showStart();
       }
     };
