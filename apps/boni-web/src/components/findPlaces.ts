@@ -6,12 +6,14 @@ import {
   type LucideIcon,
   MessageSquare,
   Settings,
+  Shapes,
   ShieldCheck,
   Trash2,
   Workflow,
 } from "lucide-react";
 import { type ClientSettings, host, phoneLayout } from "../host.ts";
 import {
+  askYourViews,
   loadTrash,
   openSettings,
   showAllPages,
@@ -54,6 +56,7 @@ export const FIND_PLACES: readonly FindPlace[] = [
   },
   { name: "nav.flows", icon: Workflow, run: on("pages", () => showFlows()) },
   { name: "settings.title", icon: Settings, run: () => openSettings() },
+  { name: "views.yours", icon: Shapes, run: () => askYourViews("") },
   { name: "page.trash", icon: Trash2, run: () => void loadTrash() },
   { name: "log.title", icon: ListChecks, run: on("boni", showLog) },
   { name: "audit.title", icon: ShieldCheck, run: on("boni", () => showAudit({})) },

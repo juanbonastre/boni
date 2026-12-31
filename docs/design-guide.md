@@ -998,6 +998,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the usual ones in the layout's list, and «Huecos» («3 de 4») among the view's settings, where a slot offers only the columns
   that fit. An empty slot or value leaves no gap; a missing image keeps its background, so the cards stay level. One deleted,
   unread or of a newer Boni is a gallery with a line that says so. On the phone, one or two cards a line by their size, and a collection's list has «Tus vistas» beside its filter (a sheet: his views, and the slots of the one open).
+- **«Tus vistas»** (task 418, D-170; docs/vistas.md §3, `YourViews.tsx`): a window over any screen, opened by «Ver todas» under
+  his views in the layout's list, by «Ver «…»» under «Huecos», by «Buscar» and by asking Boni. On the left his views, each
+  with «Se usa en 2 sitios» or «No se usa»; beside it the one chosen: drawn with three real rows, **«Dónde se usa»** (a press
+  opens the place and closes the window) and **«Versiones»**, the one of now first, each with what it changed. An older one is
+  only looked at until «Volver a esta», the window's one accent button. «Borrar vista» asks in its own place, saying in how many places
+  it is used, and its notice has «Deshacer». On the phone the list and then the view, each the whole screen, and Back a step
+  at a time. **«Solo aquí»** (under «Huecos», while others use it too) gives that place a view of its own; in the
+  conversation a change of a view used in several places offers «Cambiar en los 3» and, quieter, «Solo en Libros».
 - **Boni's main window** is laid out as this app: the sidebar, the main area and the right side panel. The sidebar
   (decided 2026-10-28; docs/clases.md §2.7): Buscar, «Hoy», the conversation, «Mis datos» and «Automatizaciones» at the top,
   always in view (only what is under them scrolls: task 225); then two
@@ -1027,7 +1035,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   page would have less than 640 px (`sidebarOver.ts`); its button or `[` then brings it over the page, until
   something is opened in it, a click outside or Esc. A window of 860 px or less folds the sidebar by itself, and unfolds
   it when there is room again; its button opens it meanwhile (task 219). What is deleted leaves «Recientes». The trash,
-  settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages,
+  settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages, the views he built,
   rows, notes, files, conversations, automations and collections (D-145), each with its title, in `--muted` where it was and when it went («Tareas · hoy,
   09:12»; a file whose contents are no longer kept adds «sin contenido») and «Restaurar», which puts it back where it
   was (its collection with it, when that was deleted too, and the notice says so; task 244); fifty at a time, with

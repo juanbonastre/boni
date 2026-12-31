@@ -2790,6 +2790,71 @@ export interface OwnPlace {
   type: string;
   slots: Record<string, string>;
 }
+/** A place that draws its rows with a view: a tab of the collection `type`, or a table of a page over it. */
+export interface OwnViewUse {
+  type: string;
+  slots: Record<string, string>;
+  tab?: { id: string; name: string };
+  page?: { id: string; title: string; block: string };
+}
+/** One of his views for «Tus vistas»: its places and the drawings it had, the one of now first. */
+export interface OwnViewDetail {
+  view: OwnView;
+  /** The collection it was made for. */
+  madeFor: string | null;
+  uses: OwnViewUse[];
+  versions: { seq: number; at: number; name: string; spec: OwnViewSpec | null }[];
+  /** How many versions there are before those. */
+  older: number;
+}
+function parseOwnDetail(b: unknown): OwnViewDetail | null {
+  const view = isObj(b) ? parseOwnView(b.view) : null;
+  if (!isObj(b) || !view) return null;
+  const all = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : []);
+  return {
+    view,
+    madeFor: str(b.madeFor, 80) ?? null,
+    uses: all(b.uses).flatMap((u): OwnViewUse[] => {
+      const type = str(u.type, 80);
+      const slots = Object.fromEntries(
+        Object.entries(isObj(u.slots) ? u.slots : {}).filter(
+          (e): e is [string, string] => typeof e[1] === "string",
+        ),
+      );
+      if (!type) return [];
+      if (isObj(u.tab))
+        return [
+          { type, slots, tab: { id: str(u.tab.id, 80) ?? "", name: str(u.tab.name, 80) ?? "" } },
+        ];
+      if (!isObj(u.page)) return [];
+      const { id, title, block } = u.page;
+      return [
+        {
+          type,
+          slots,
+          page: {
+            id: str(id, 80) ?? "",
+            title: str(title, 200) ?? "",
+            block: str(block, 80) ?? "",
+          },
+        },
+      ];
+    }),
+    versions: all(b.versions).flatMap((v) =>
+      typeof v.seq === "number" && typeof v.at === "number"
+        ? [
+            {
+              seq: v.seq,
+              at: v.at,
+              name: str(v.name, OWN_LIMITS.name) ?? "",
+              spec: ownViewErrors(v.spec).length ? null : (v.spec as OwnViewSpec),
+            },
+          ]
+        : [],
+    ),
+    older: typeof b.older === "number" ? b.older : 0,
+  };
+}
 function parseOwnView(v: unknown): OwnView | null {
   if (!isObj(v) || typeof v.version !== "number") return null;
   const id = str(v.id, 80);
@@ -6037,12 +6102,34 @@ export class AgentApi {
     const [tab] = savedViewsOf([b.tab]);
     return { view, ...(tab ? { tab } : {}) };
   };
-  saveOwnView = (input: { id: string; name: string; spec: OwnViewSpec } & OwnPlace) =>
-    this.ownView("POST", "", input);
+  /** `instead`: the view its place had («Solo aquí»); `from`, the one it is made from. With no place, only the view is made. */
+  saveOwnView = (
+    input: { id: string; name: string; spec: OwnViewSpec } & (
+      | (OwnPlace & { instead?: string; from?: string })
+      | { madeFor: string; from: string }
+    ),
+  ) => this.ownView("POST", "", input);
+  ownViewDetail = async (id: string): Promise<OwnViewDetail> => {
+    const got = parseOwnDetail(
+      await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/views"),
+    );
+    if (!got) throw new ApiError(0, "bad-answer", "bad-answer");
+    return got;
+  };
+  /** To the Papelera; `base`, the version he saw. */
+  removeOwnView = async (id: string, base: number) =>
+    void (await this.call(
+      "DELETE",
+      `/${encodeURIComponent(id)}?base=${base}`,
+      undefined,
+      "api/views",
+    ));
+  restoreOwnView = async (id: string): Promise<OwnView> =>
+    (await this.ownView("POST", `/${encodeURIComponent(id)}/restore`, {})).view;
   /** `base`: the version it was changed from; refused as «stale» when it is another by now. */
   changeOwnView = (
     id: string,
-    input: { name: string; spec: OwnViewSpec; base: number } & OwnPlace,
+    input: { name?: string; spec?: OwnViewSpec; base: number } & Partial<OwnPlace>,
   ) => this.ownView("PUT", `/${encodeURIComponent(id)}`, input);
   placeOwnView = (id: string, input: OwnPlace) =>
     this.ownView("POST", `/${encodeURIComponent(id)}/tab`, input);

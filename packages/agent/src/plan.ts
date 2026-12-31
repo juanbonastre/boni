@@ -35,7 +35,7 @@ export const CODE_READERS: readonly ReaderKind[] = ["fill", "read_message", "rev
 /** The questions whose options may be a property's (`field`): a choice among categories. */
 const FIELD_ASKS: readonly AskControl[] = ["choice", "several"];
 /** The places of the app `screen.open` may name (F9): the Bandeja, «Flujos», the Registro, «Mis datos». */
-export const OPEN_PLACES = ["inbox", "flows", "log", "data"] as const;
+export const OPEN_PLACES = ["inbox", "flows", "log", "data", "views"] as const;
 /**
  * The action that takes back what a past turn of the conversation did (C1: «antes te he dicho X, pero es Y»): its
  * `turn` is a ref to `$history[i].turn`, the code's own value for that turn.

@@ -190,7 +190,7 @@ import { DataDiagram, FlowMap } from "./Later.tsx";
 import { ListShown, tickRow } from "./ListShown.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { tellApart } from "./mentionLines.ts";
-import { OwnSlots } from "./OwnSlots.tsx";
+import { OnlyHere, OwnSlots } from "./OwnSlots.tsx";
 import { OwnPieces, ownClass } from "./OwnView.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
@@ -1582,7 +1582,7 @@ function ViewOptions({
               value={count(rules.length)}
               onClick={() => setPanel("filter")}
             />
-            {ownSpec && ownSpec.slots.length > 0 && (
+            {ownSpec && (
               <NextRow
                 label={LABEL.slots}
                 value={t("views.slotsFilled", {
@@ -1674,7 +1674,7 @@ function ViewOptions({
         ) : panel === "layout" ? (
           <div className="menu-list">
             {head}
-            <LayoutTiles type={type} layouts={layouts} view={view} onPick={onView} />
+            <LayoutTiles close={close} type={type} layouts={layouts} view={view} onPick={onView} />
           </div>
         ) : panel === "slots" && ownSpec && view.own ? (
           <div className="menu-list scroll">
@@ -1686,6 +1686,12 @@ function ViewOptions({
               onSlots={(slots) =>
                 view.own && onView({ ...view, own: { view: view.own.view, slots } })
               }
+            />
+            <OnlyHere
+              close={close}
+              type={type.id}
+              own={view.own}
+              onOwn={(own) => onView({ ...view, own })}
             />
           </div>
         ) : panel === "filter" ? (

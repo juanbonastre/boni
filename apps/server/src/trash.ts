@@ -1,6 +1,6 @@
 /**
  * «Papelera»: everything the user deleted that can come back (task 211, problems 9 and 15): his collections' rows (a
- * note, a row, a file), his pages and his conversations with Boni, the latest first and a page at a time. A deleted
+ * note, a row, a file), his pages, the views he built and his conversations with Boni, the latest first and a page at a time. A deleted
  * record keeps its row in the store with its trash mark, so listing them is a query by collection over the index that
  * holds that mark (`entities_type`), each cut at the page's size: never a read of every record. His deleted automations
  * and collections are in it too (D-145). Each kind comes back by its own route (a row's, a page's, a conversation's,
@@ -13,6 +13,7 @@ import { CONVERSATION, trashedTurns } from "@boni/agent";
 import type { TrashKind } from "@boni/entities/shared";
 import type { UserStore } from "@boni/store";
 import { DataError, trashedCollections, trashTypes, userTypes } from "./data.ts";
+import { VIEW_TYPE } from "./ownViews.ts";
 
 export interface TrashItem {
   kind: TrashKind;
@@ -57,7 +58,13 @@ export function trashOf(
   const limit = o.limit ?? TRASH_PAGE;
   const types = store.schema().types;
   const mine = o.rows ? trashTypes(store) : [];
-  const kinds = [types.page, types[CONVERSATION], ...mine].flatMap((t) => (t ? [t] : []));
+  // The views he built (docs/vistas.md) come back on the devices that make them: his own.
+  const kinds = [
+    types.page,
+    types[CONVERSATION],
+    ...(o.rows ? [types[VIEW_TYPE]] : []),
+    ...mine,
+  ].flatMap((t) => (t ? [t] : []));
   const found = kinds.flatMap((t) => {
     // A page's own icon, or the file a row holds; a collection that holds none has neither.
     const mark =
@@ -78,11 +85,11 @@ export function trashOf(
       .map((r) => ({ t, r }));
   });
   const kept = found.map(({ t, r }): TrashItem => {
-    const row = t.id !== "page" && t.id !== CONVERSATION;
+    const row = t.id !== "page" && t.id !== CONVERSATION && t.id !== VIEW_TYPE;
     const mark = typeof r.mark === "string" ? r.mark : "";
     const icon = t.id === "page" ? mark : row ? t.icon : "";
     return {
-      kind: t.id === "page" ? "page" : row ? "row" : "conversation",
+      kind: row ? "row" : t.id === "page" || t.id === VIEW_TYPE ? t.id : "conversation",
       id: String(r.id),
       title: typeof r.title === "string" ? r.title : "",
       ...(icon ? { icon } : {}),
@@ -124,7 +131,7 @@ const shapesIn = (store: UserStore): TrashItem[] => [
  * one too (task 244: its rows were nowhere, and «Vaciar» left them in the store).
  */
 const listed = (store: UserStore): Set<string> =>
-  new Set(["page", CONVERSATION, ...trashTypes(store).map((t) => t.id)]);
+  new Set(["page", CONVERSATION, VIEW_TYPE, ...trashTypes(store).map((t) => t.id)]);
 
 /**
  * Whether it was deleted for good: what a «Restaurar» or a «Deshacer» still on a screen is told, which is not that
