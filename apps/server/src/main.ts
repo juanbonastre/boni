@@ -327,6 +327,8 @@ const automationScheduler = new AutomationScheduler({
   hasStore: (account) => agent.hasData && agent.hasStore(account),
   store: (account) => agent.store(account),
   zone: () => tz,
+  happening: (account, signs, from, to) =>
+    agent.happening?.(account, signs, from, to) ?? Promise.resolve(new Map()),
   log: (line) => console.log(line),
   // His personal devices, by name as the operation log keeps them (automations/learning.ts, AU-207).
   personal: (account) => {

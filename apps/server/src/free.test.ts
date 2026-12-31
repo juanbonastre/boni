@@ -874,3 +874,37 @@ it("D-127 · he is taken during an event with an hour of any calendar that count
   expect(await busy(nine, { missing })).toBe(true);
   expect(await busy(nine, { missing, without: ["x3"] })).toBe(false);
 });
+
+it("D-179 · a situation goes on by an event of the calendars he chose: with an hour, whole days or both, by its title, the outside ones too; one that cannot be read is not known", async () => {
+  const id = (name: string) => calendars.find((c) => c.name === name)?.id ?? "";
+  const { calendars } = (await get({})).body;
+  const sign = (names: string[], more: object = {}) => ({
+    id: `g_${JSON.stringify([names, more])}`,
+    kind: "event" as const,
+    calendars: names.map(id),
+    lasts: "both" as const,
+    ...more,
+  });
+  const at = (day: string, hour: number) => Date.parse(`${day}T00:00:00+01:00`) + hour * 3_600_000;
+  const [from, to] = [at("2027-01-04", 0), at("2027-01-06", 0)];
+  const lesson = { from: at("2027-01-04", 12), to: at("2027-01-04", 14), outside: false };
+  const trip = { from: at("2027-01-05", 0), to: at("2027-01-06", 0), outside: false };
+  const faculty = { from: at("2027-01-05", 9), to: at("2027-01-05", 11.5), outside: true };
+  const cases: [ReturnType<typeof sign>, unknown][] = [
+    [sign(["Agenda"]), [lesson, trip]],
+    [sign(["Agenda"], { lasts: "timed" }), [lesson]],
+    [sign(["Agenda"], { lasts: "allDay" }), [trip]],
+    [sign(["Agenda"], { title: "tutoria" }), [lesson]],
+    [sign(["Agenda", "Facultad"], { title: "claustro" }), [faculty]],
+    [sign(["Agenda", "Caído"]), null],
+    // One he deleted since has nothing.
+    [{ ...sign([]), calendars: ["cal_borrado"] }, []],
+  ];
+  const got = await host.happening?.(
+    1,
+    cases.map(([s]) => s),
+    from,
+    to,
+  );
+  for (const [s, is] of cases) expect([s.id, got?.get(s.id)]).toEqual([s.id, is]);
+});

@@ -15,6 +15,7 @@ import { MS_DAY as DAY, fromLocal, toLocal } from "@boni/calendar";
 import { type AppLanguage, languageOf, type UserStore } from "@boni/store";
 import { momentOf, stillDue } from "./automations/moment.ts";
 import { answerRunGoing, askGivenOf, cancelWaits, runAsks } from "./automations/runs.ts";
+import { runMayRing } from "./automations/situation.ts";
 import type { PeopleEvent } from "./automations/waits.ts";
 
 const SETTING = "calls/setting";
@@ -353,7 +354,8 @@ export class Calls {
     });
     if (!id) return;
     // Something from outside decided that it asks: a mail does not make his phone ring.
-    if (e.outside) return this.instead(account, store, id, "from outside");
+    if (e.outside || !runMayRing(store, e.run))
+      return this.instead(account, store, id, "from outside");
     // Its hour was missed (the server was off, or he took hours to answer what it asked before): its moment is gone,
     // though the run went on.
     const began = r ? (r.started ?? r.at) : now;
@@ -386,7 +388,11 @@ export class Calls {
     const { minute } = toLocal(this.now(), this.o.tz);
     if (minute < minutes(k.from) || minute >= minutes(k.to)) return "hours";
     // Put off, it is for the moment he chose.
-    if (!c.again && !stillDue(this.o.host.store(account), c.run, this.now())) return "over";
+    if (!c.again) {
+      const store = this.o.host.store(account);
+      if (!stillDue(store, c.run, this.now())) return "over";
+      if (!runMayRing(store, c.run)) return "from outside";
+    }
     // A calendar that cannot be read says nothing of whether he can talk: it does not ring.
     const leaving = c.again ? 0 : (c.leaving ?? 0);
     return (await this.o.busy(account, leaving).catch(() => true)) ? "event" : null;

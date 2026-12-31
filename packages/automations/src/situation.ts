@@ -13,6 +13,8 @@ export const SITUATION_PARAMS = {
   days: "days",
   from: "from",
   to: "to",
+  /** Another one that has to go on then, or have gone on until just before (D-179). */
+  only: "only",
 } as const;
 export const SITUATION_WHEN = ["began", "ended"] as const;
 export type SituationWhen = (typeof SITUATION_WHEN)[number];
@@ -31,6 +33,15 @@ export function situationOf(
   if (s.type !== SITUATION_TYPE || typeof id !== "string" || !id) return null;
   return { id, when: textOf(s, "when") === "ended" ? "ended" : "began" };
 }
+
+/** The situation without which a trigger does not start («Solo si también está en curso»); null for any other step. */
+export function onlyOf(s: Pick<Step, "type" | "params">): string | null {
+  const id = s.params[SITUATION_PARAMS.only];
+  return s.type === SITUATION_TYPE && typeof id === "string" && id ? id : null;
+}
+/** Every situation that decides whether a trigger starts. */
+export const situationsIn = (s: Pick<Step, "type" | "params">): string[] =>
+  [situationOf(s)?.id, onlyOf(s)].flatMap((id) => id ?? []);
 
 /** The hours of a step whose end is not after its start: it would never begin. */
 export const situationHoursWrong = (s: Pick<Step, "params">): boolean =>

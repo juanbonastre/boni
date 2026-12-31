@@ -1947,9 +1947,22 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   row's place, Esc leaves it, and the focus goes back to what opened it. «Con ella empieza: …» names its automations, and
   «Eliminar», pressed twice, says there while it asks what will not start any more.
   «Nueva situación» everywhere. The form: the
-  name, then, on the phone, what it connects to; with none chosen he begins it and ends it, and the form says so. Before Android's question, one line says what it is for and that the choice stays on the
-  phone; after it, the devices paired for calls or music as boxes, each a whole line of 44 px. «Crear» waits for a name. In an
-  automation, the trigger's «Situación» is a list with «Ver en Ajustes» beside it; with none, «Crear en Ajustes».
+  name, then each of its signs in a box of its own (what kind it is, an × that takes it away from any device, and its
+  fields), and a list, «Qué dice que empieza y que acaba», that adds one; with none he begins it and ends it, and the form
+  says so. Taking one away leaves the focus on that list. With two or more, «Cuándo cuenta»: one is enough, or all at once.
+  The phone's two are offered only on the phone; a computer says where they are added. Of Bluetooth: before Android's question, one line says what it is for and that the choice stays on the
+  phone; after it, the devices paired for calls or music as boxes, each a whole line of 44 px. Of a place: his places in a
+  list and «Poner nombre a donde estoy ahora», whose name is kept with Enter without sending the form. Of the calendar: its
+  calendars as boxes, a text of the title, what counts, and a line that such a one never makes the phone ring. Of hours: the
+  seven days as buttons and two hours, which say when the end is of the next day. «Crear» waits for a name and whole signs. In the row, a sign that is alone
+  is not said to be on or off, since the line below says it; with several, each says «ahora sí», «ahora no» or «no se sabe».
+  A situation begun more than six times in an hour says that it starts nothing for a while.
+  In an automation, the trigger's «Situación» is a list with «Ver en Ajustes» beside it; with none, «Crear en Ajustes»; and
+  «Solo si también está en curso», the same list with «Siempre» first.
+- **«Sitios»** (D-179; `SituationPlaces.tsx`): folded under the situations, his places by name with «Cambiar el nombre»
+  (a box in the row's place; Enter keeps it, Esc leaves it, and the focus goes back to the button) and «Olvidar», pressed twice, which says that there is no undo
+  and whether a situation uses it. No coordinates and no map are shown. On deleting a stretch of «Dónde has estado», the
+  places where he was then are boxes, none ticked, under how many points there are (`Recorded.tsx`).
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears

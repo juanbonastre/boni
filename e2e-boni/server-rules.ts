@@ -938,9 +938,53 @@ const changedCalls = (b: Rec) =>
           : key === "gapMin" && [30, 60, 120, 180].includes(v as number),
   );
 
+/** A sign as the server's situations.ts and signTimes.ts take it: one that is there by its id alone, or a new one whole. */
+const askedSign = (x: unknown): boolean => {
+  const b = (x ?? {}) as Rec;
+  const only = (...keys: string[]) => Object.keys(b).every((k) => k === "kind" || keys.includes(k));
+  const words = (v: unknown, most: number) =>
+    Array.isArray(v) &&
+    v.length > 0 &&
+    v.length <= most &&
+    new Set(v).size === v.length &&
+    v.every((w) => typeof w === "string" && w !== "");
+  const hour = (h: unknown) => typeof h === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
+  if ("id" in b) return typeof b.id === "string" && Object.keys(b).length === 1;
+  if (b.kind === "bluetooth") return only();
+  if (b.kind === "place") return only("place") && typeof b.place === "string";
+  if (b.kind === "hours")
+    return (
+      only("days", "from", "to") &&
+      words(b.days, 7) &&
+      (b.days as string[]).every((d) => /^(mon|tues|wednes|thurs|fri|satur|sun)day$/.test(d)) &&
+      hour(b.from) &&
+      hour(b.to)
+    );
+  const title = typeof b.title === "string" ? b.title.trim() : null;
+  return (
+    b.kind === "event" &&
+    only("calendars", "title", "lasts") &&
+    words(b.calendars, 50) &&
+    ["timed", "allDay", "both"].includes(b.lasts as string) &&
+    (b.title === undefined || (!!title && title.length <= 100))
+  );
+};
+/** One of his places (places.ts): a name of 60 letters at most and, made, where it is. */
+const askedPlace = (b: Rec, made: boolean) => {
+  const name = typeof b.name === "string" ? b.name.trim() : "";
+  const at = (v: unknown, most: number) => typeof v === "number" && Math.abs(v) <= most;
+  const keys = made ? ["name", "lat", "lon"] : ["name"];
+  return (
+    !!name &&
+    name.length <= 60 &&
+    Object.keys(b).every((k) => keys.includes(k)) &&
+    (!made || (at(b.lat, 90) && at(b.lon, 180)))
+  );
+};
+
 /**
- * One of his situations (situations.ts): a name of 60 letters at most and, changed, the device that tells of it; or, by
- * itself, that it goes on or not (`now`).
+ * One of his situations (situations.ts): a name of 60 letters at most, five signs at most and whether it takes all of
+ * them; or, changed, that it goes on or not (`now`), by itself.
  */
 const askedSituation = (b: Rec, made: boolean) => {
   if (!made && b.now !== undefined && Object.keys(b).length === 1) return saidByHand(b.now);
@@ -948,10 +992,11 @@ const askedSituation = (b: Rec, made: boolean) => {
   const keys = Object.keys(b);
   return (
     keys.length > 0 &&
-    keys.every((k) => k === "name" || (made ? k === "hand" : k === "here")) &&
+    keys.every((k) => ["name", "signs", "every"].includes(k)) &&
     (b.name === undefined ? !made : !!name && name.length <= 60) &&
-    (b.here === undefined || b.here === true) &&
-    (b.hand === undefined || b.hand === true)
+    (b.every === undefined || typeof b.every === "boolean") &&
+    (b.signs === undefined ||
+      (Array.isArray(b.signs) && b.signs.length <= 5 && b.signs.every(askedSign)))
   );
 };
 const saidByHand = (x: unknown) => {
@@ -985,6 +1030,9 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
   if (method === "POST" && p === "situations") return askedSituation(b, true) ? null : badRequest();
   if (method === "PUT" && p.startsWith("situations/"))
     return askedSituation(b, false) ? null : badRequest();
+  if (method === "POST" && p === "places") return askedPlace(b, true) ? null : badRequest();
+  if (method === "PUT" && p.startsWith("places/"))
+    return askedPlace(b, false) ? null : badRequest();
   if (method === "POST" && p === "today") return asksLeft(b) ? null : badRequest();
   const memory = at(/^memories\/([^/]+)$/);
   if (memory && method === "PUT") return changedMemory(memory[1] as string, b, held);

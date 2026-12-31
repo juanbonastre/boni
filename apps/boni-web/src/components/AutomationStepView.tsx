@@ -1129,7 +1129,15 @@ function PickerControl({ param, value, set, label, marked }: ControlProps) {
       />
     );
   if (param.of === "situation")
-    return <SituationPicker value={now} set={set} label={label} marked={!!marked} />;
+    return (
+      <SituationPicker
+        value={now}
+        set={set}
+        label={label}
+        marked={!!marked}
+        {...(param.key === SITUATION_PARAMS.only ? { none: v.t("situations.only.none") } : {})}
+      />
+    );
   const place = placeOf(param);
   if (place)
     return (
@@ -1984,6 +1992,9 @@ export function AutomationStepView({
                 )}
                 {step?.type === SITUATION_TYPE && param.key === SITUATION_PARAMS.to && (
                   <p className="muted small">{t("situations.starts")}</p>
+                )}
+                {step?.type === SITUATION_TYPE && param.key === SITUATION_PARAMS.only && (
+                  <p className="muted small">{t("situations.only.help")}</p>
                 )}
                 {param.key === START_FROM && <StartedByButtons id={state.id} />}
                 {param.key === START_FROM && <CalledBy id={state.id} />}

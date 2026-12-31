@@ -78,7 +78,7 @@ import { controlsOf } from "@boni/views";
 import { automationLabel, handLabel } from "../ownerLabels.ts";
 import { getPage } from "../pages.ts";
 import { sha256 } from "../sha256.ts";
-import { situationNames } from "../situations.ts";
+import { situationNames, situationRings } from "../situations.ts";
 import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
@@ -192,6 +192,7 @@ export function contextOf(
     calls: (to) => calledShape(store, id, to),
     web: true,
     situation: (of) => situationNames(store).some((s) => s.id === of),
+    rings: (of) => situationRings(store, of),
   };
 }
 

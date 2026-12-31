@@ -45,8 +45,10 @@ const reader = {
 async function privacy(
   page: Page,
   recorded?: NonNullable<Parameters<typeof openApp>[2]>["recorded"],
+  more: Pick<NonNullable<Parameters<typeof openApp>[2]>, "situations" | "named"> = {},
 ) {
   await openApp(page, "/?still", {
+    ...more,
     ...(recorded ? { recorded } : {}),
     agent: { "GET api/agent/visibility": [VISIBILITY], "GET api/agent/access": [reader] },
   });
@@ -165,6 +167,53 @@ for (const [how, broken, words] of [
     await modal.getByRole("button", { name: "Recuperar" }).click();
     await expect(modal).toContainText(/12[.\s]345 apuntes/);
   });
+
+test("D-99 · a stretch with named places asks which are forgotten with it, none ticked, and «Deshacer» brings them back; what does not get there stays ticked", async ({
+  page,
+}) => {
+  const named = [
+    { id: "p_1", name: "Oficina", lat: 40, lon: -3, used: false },
+    { id: "p_2", name: "Consulta", lat: 41, lon: -3, used: false },
+  ];
+  const series = { series: [{ ...LOCATION }], known: ["location"] };
+  const modal = await privacy(page, series, { situations: [], named });
+  await modal.getByRole("button", { name: title }).click();
+  await modal.getByRole("button", { name: "Borrar un tramo: Dónde has estado" }).click();
+  await expect(modal).toContainText("Marca los que quieres olvidar también");
+  await expect(modal.getByRole("checkbox", { name: "Oficina" })).not.toBeChecked();
+  await modal.getByRole("checkbox", { name: "Consulta" }).check();
+  await page.screenshot({ path: `${SHOTS}/recorded-places.png` });
+  const cut = modal.getByRole("button", { name: "Borrar", exact: true });
+  await fault(page, { on: "POST api/observations/location/cuts" });
+  await cut.click();
+  await expect(page.locator(".toast").last()).toContainText(/conexión|conectar/i);
+  await expect(modal.getByRole("checkbox", { name: "Consulta" })).toBeChecked();
+  await fault(page, null);
+  await cut.click();
+  await expect(page.locator(".toast").last()).toContainText("Tramo borrado");
+  const undo = page.locator(".toast").last().getByRole("button", { name: "Deshacer" });
+  await modal.getByRole("tab", { name: "Situaciones" }).click();
+  await modal.getByRole("button", { name: "Sitios" }).click();
+  await expect(modal.getByRole("region", { name: "Oficina" })).toBeVisible();
+  await expect(modal.getByRole("region", { name: "Consulta" })).toHaveCount(0);
+  await undo.click();
+  await modal.getByRole("tab", { name: "Privacidad" }).click();
+  await modal.getByRole("tab", { name: "Situaciones" }).click();
+  await modal.getByRole("button", { name: "Sitios" }).click();
+  await expect(modal.getByRole("region", { name: "Consulta" })).toBeVisible();
+});
+
+test("D-99 · a server with no situations asks of no place, and the stretch goes as before", async ({
+  page,
+}) => {
+  const modal = await privacy(page, { series: [{ ...LOCATION }], known: ["location"] });
+  await modal.getByRole("button", { name: title }).click();
+  await modal.getByRole("button", { name: "Borrar un tramo: Dónde has estado" }).click();
+  await expect(modal).toContainText("Hay 10 apuntes");
+  await expect(modal).not.toContainText("Marca los que quieres olvidar también");
+  await modal.getByRole("button", { name: "Borrar", exact: true }).click();
+  await expect(page.locator(".toast")).toContainText("Tramo borrado");
+});
 
 test("«Deshacer» of a stretch that another device deleted for good meanwhile says it is gone", async ({
   page,

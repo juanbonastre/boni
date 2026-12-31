@@ -33,7 +33,6 @@ export const LOCATION: SeriesDef = {
   sensitivity: "sensitive",
   thirdParty: false,
   keepMonths: null,
-  places: [],
 };
 
 /** Stays of some hours in the places, with the way between them, points every `every` minutes and some bad ones. */

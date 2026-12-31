@@ -377,6 +377,8 @@ export interface Host {
   calls?: CallsHost;
   /** What this phone notices of his situations: only an Android app with Bluetooth has it. */
   signs?: SignsHost;
+  /** The places that begin them: only an Android app has it. */
+  places?: PlacesHost;
   /** Who brings Boni's notices to this device (D-114). Only Android chooses: the desktop's come with its live connection. */
   notices?: PhoneNotices;
 }
@@ -509,6 +511,21 @@ export interface SignsHost {
   paired(sign: string | null): Promise<BluetoothSigns & { paired: BluetoothDevice[] }>;
   /** Those of the list are what begins that sign, and no other; none, it is forgotten. */
   choose(sign: string, ids: string[]): Promise<BluetoothSigns>;
+}
+
+/** What the phone lets Boni see of where it is, and the signs whose place it looks at (D-179). */
+export interface PlacesState {
+  allowed: RecorderState["allowed"];
+  signs: string[];
+}
+export interface PlacesHost {
+  state(): Promise<PlacesState>;
+  /** Asks for the phone's permission if it is missing. */
+  ready(): Promise<PlacesState>;
+  /** Where the phone is now, asking for its permission too; null when it cannot be told. */
+  here(): Promise<{ lat: number; lon: number; accuracy: number | null } | null>;
+  /** That sign is of that place; null, of none any more. */
+  watch(sign: string, at: { lat: number; lon: number } | null): Promise<PlacesState>;
 }
 
 /** How this phone stands with recording where it is. */

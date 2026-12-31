@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Label } from "@boni/entities";
 import {
   type AiLevel,
@@ -5,6 +6,7 @@ import {
   type FileWriter,
   MAX_OBS_ROWS,
   type ObsInput,
+  type Place,
   type Series,
   type SeriesDef,
   StoreError,
@@ -19,29 +21,42 @@ import { type ZipArchive, type ZipEntry, ZipError } from "./zip.ts";
  *   observaciones/<serie>/<mes>.parquet a closed month, the same file Boni keeps (any tool of data opens it)
  *   observaciones/<serie>/<mes>.json    one whose rows expired: what was worked out of them
  *   observaciones/<serie>/abierto.ndjson the rows of no file yet, one per line
+ *   observaciones/sitios.json           the places he gave a name to, a list of the account (D-179)
  * A stretch in the trash is not in `abierto.ndjson`; in its month's file it still is until its time ends, so the
  * series says it and an import deletes it again.
  */
 export const OBSERVATIONS_FOLDER = "observaciones";
 
+const PLACES = `${OBSERVATIONS_FOLDER}/sitios.json`;
+
+/** A place as an export has it; one of before does not say how it was made. */
+type Said = Omit<Place, "own"> & Partial<Pick<Place, "own">>;
 interface Exported extends Series {
+  /** Those of the account again, where an importer of before looks for them. */
+  places?: Said[];
   months: Omit<ClosedMonth, "upto" | "clean" | "bytes">[];
   deleted: { from: number; to: number }[];
 }
 const nameOf = (id: string, m: { month: string; summary: boolean }) =>
   `${OBSERVATIONS_FOLDER}/${id}/${m.month}.${m.summary ? "json" : "parquet"}`;
 
-/** The series' files, read when each one's turn comes. None, when there is no series. */
+/** The series' files, read when each one's turn comes, and the places. None, when there is neither. */
 export function observationFiles(store: UserStore): ZipEntry[] {
   const { observations: obs } = store;
   const series = obs.series();
-  if (!series.length) return [];
+  const places = obs.places();
+  const list = places.length
+    ? [{ path: PLACES, data: Buffer.from(`${JSON.stringify(places, null, 2)}\n`) }]
+    : [];
+  if (!series.length) return list;
   const all: Exported[] = series.map((s) => ({
     ...s,
+    places: places.map(({ own: _, ...p }) => p),
     months: obs.months(s.id).map(({ upto: _, clean: __, bytes: ___, ...m }) => m),
     deleted: obs.cuts(s.id).map(({ from, to }) => ({ from, to })),
   }));
   const out: ZipEntry[] = [
+    ...list,
     {
       path: `${OBSERVATIONS_FOLDER}/series.json`,
       data: Buffer.from(`${JSON.stringify(all, null, 2)}\n`),
@@ -102,6 +117,16 @@ export function importObservations(
   report: ReimportReport,
 ): void {
   const raw = zip.read(`${OBSERVATIONS_FOLDER}/series.json`);
+  const listed = zip.read(PLACES);
+  if (!raw && !listed) return;
+  try {
+    const said = listed
+      ? (JSON.parse(listed.toString("utf8")) as Said[])
+      : (JSON.parse((raw as Buffer).toString("utf8")) as Exported[]).flatMap((s) => s.places ?? []);
+    if (o.apply) bringPlaces(store, said);
+  } catch {
+    if (listed) report.failed.push({ id: PLACES, error: "damaged" });
+  }
   if (!raw) return;
   let all: unknown;
   try {
@@ -135,6 +160,24 @@ export function importObservations(
       });
     }
   }
+}
+
+/** The places that are not here: one that is, by its id or by its name where it was, is left as it is. */
+function bringPlaces(store: UserStore, said: readonly Said[]): void {
+  const { observations: obs } = store;
+  const same = (a: Said, b: Said) => a.name === b.name && a.lat === b.lat && a.lon === b.lon;
+  store.batch(() => {
+    for (const p of said)
+      if (!obs.hasPlace(p.id) && !obs.places().some((x) => same(x, p)))
+        obs.putPlace({
+          // An id of before was where it is (observations.ts of the store).
+          id: /^p_/.test(p.id) ? p.id : `p_${randomUUID()}`,
+          name: p.name,
+          lat: p.lat,
+          lon: p.lon,
+          own: p.own === true,
+        });
+  });
 }
 
 const linesOf = (zip: Reader, id: string): string[] =>

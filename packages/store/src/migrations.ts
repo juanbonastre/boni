@@ -18,7 +18,7 @@ import { conversionsMigration, conversionsWasOn } from "./conversions.ts";
 import { FORMER_TITLES_MIGRATION } from "./formerTitles.ts";
 import { historyMigration } from "./history.ts";
 import { gistSql } from "./journal.ts";
-import { OBSERVATIONS_MIGRATION } from "./observations.ts";
+import { OBSERVATIONS_MIGRATION, placesMigration } from "./observations.ts";
 import { pageShownMigration } from "./pageShown.ts";
 import { partsMigration } from "./parts.ts";
 import { SAVED_FUNCTIONS_MIGRATION } from "./savedFunctions.ts";
@@ -631,6 +631,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   automationsDeletedAtMigration,
   // The fields a guest sees of a collection shared with them (docs/datos.md §12.3, D-139, task 385).
   shareMigration,
+  // The places with a name out of the series and into a list of the account (D-179, task 425); `openObservations` takes them.
+  placesMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

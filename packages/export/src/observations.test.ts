@@ -24,8 +24,8 @@ const WHERE: SeriesDef = {
   sensitivity: "sensitive",
   thirdParty: false,
   keepMonths: 24,
-  places: [{ id: "casa", name: "Casa inventada", lat: 40, lon: -3 }],
 };
+const HOME = { id: "p_casa", name: "Casa inventada", lat: 40, lon: -3, own: true };
 const all = { from: 0, to: Number.MAX_SAFE_INTEGER, limit: 100 };
 let dir: string;
 let from: UserStore;
@@ -45,6 +45,7 @@ afterEach(() => {
 function seeded(): string {
   const obs = from.observations;
   obs.open("location", WHERE);
+  obs.putPlace(HOME);
   const file = Buffer.alloc(300_000, "PAR1");
   const w = from.fileWriter("application/vnd.apache.parquet", file.length);
   w.write(file);
@@ -95,6 +96,7 @@ it("DT-23: a series goes out as files any program reads, and comes back with its
   expect(to.observations.months("location")).toMatchObject([
     { month: "2026-01", sha256: sha, rows: 7 },
   ]);
+  expect(to.observations.places()).toEqual([HOME]);
   expect(to.fileInfo(sha)?.size).toBe(300_000);
   expect(to.observations.rows("location", all)).toEqual(from.observations.rows("location", all));
   // What he had deleted is deleted there too, also in the month's file.

@@ -183,6 +183,7 @@ import {
   screenOf,
   screenRefs,
 } from "./screen.ts";
+import type { EventSign, Stretch } from "./signTimes.ts";
 import { openStream } from "./streams.ts";
 import type { LeftItem } from "./today.ts";
 import { purged } from "./trash.ts";
@@ -328,6 +329,15 @@ export class AgentHost {
   datedOf: ((account: number, from: number, to: number) => Promise<Dated[]>) | null = null;
   /** The text of when he is free (free.ts); none without a calendar. Set by the server. */
   freeOf: ((account: number, asked: FreeAsked) => Promise<FreeAnswer | null>) | null = null;
+  /** What of his calendars makes his situations go on (happening.ts, D-179). Set by the server. */
+  happening:
+    | ((
+        account: number,
+        signs: readonly EventSign[],
+        from: number,
+        to: number,
+      ) => Promise<ReadonlyMap<string, readonly Stretch[] | null>>)
+    | null = null;
   /** The devices of the account that can still ask in its name, by name (accessList.ts); set by the server. */
   devicesOf: ((account: number) => ReadonlySet<string>) | null = null;
   /** The accounts' mailboxes (mail.ts), for the actions of «Conectores» (connectorActions.ts); set by the server. */

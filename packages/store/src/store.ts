@@ -707,7 +707,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   catchUp = history.catchUp;
   const index = searchIndex(db);
   const titles = formerTitles(db, { now, tx });
-  const observations = openObservations(db, { now, tx, files });
+  const observations = openObservations(db, { now, tx, files, readOnly });
   const access = openAccess(db, {
     now,
     tx,

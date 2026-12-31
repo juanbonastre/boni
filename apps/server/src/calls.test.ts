@@ -824,9 +824,10 @@ describe("when a situation of his begins: he gets in his car (D-127)", () => {
     );
   });
 
+  const BLUETOOTH = [{ kind: "bluetooth" }];
   /** The situation he made on his phone, and its sign. */
   const made1 = (w: World, me = PHONE) => {
-    const r = addSituation(w.store, me, { name: "En el coche" });
+    const r = addSituation(w.store, me, { name: "En el coche", signs: BLUETOOTH });
     if (typeof r === "string") throw new Error(r);
     return { id: r.id, sign: viewed(w).find((s) => s.id === r.id)?.signs[0]?.id ?? "" };
   };
@@ -896,7 +897,7 @@ describe("when a situation of his begins: he gets in his car (D-127)", () => {
     expect([runs(w, c.auto).length, runs(w, its.id).length]).toEqual([2, 0]);
   });
   const made1Named = (w: World, name: string) => {
-    const r = addSituation(w.store, PHONE, { name });
+    const r = addSituation(w.store, PHONE, { name, signs: BLUETOOTH });
     return typeof r === "string" ? r : r.id;
   };
 
@@ -1029,6 +1030,7 @@ describe("when a situation of his begins: he gets in his car (D-127)", () => {
       [{ name: " " }, "bad"],
       [{ name: "a".repeat(61) }, "bad"],
       [{ name: "Otra", on: true }, "bad"],
+      [{ name: "Otra", signs: ["bluetooth"] }, "bad"],
       [null, "bad"],
     ] as const)
       expect(addSituation(w.store, PHONE, body), JSON.stringify(body)).toBe(why);
@@ -1041,11 +1043,11 @@ describe("when a situation of his begins: he gets in his car (D-127)", () => {
     await joins(w, c.sign, w.now, 0, "ended");
     expect(viewed(w)[0]).toMatchObject({ on: false, since: w.now });
     // Another device takes its place: the first tells of nothing.
-    expect(changeSituation(w.store, LAPTOP, c.id, { here: true })).toBe("ok");
+    expect(changeSituation(w.store, LAPTOP, c.id, { signs: BLUETOOTH })).toBe("ok");
     expect(await joins(w, c.sign, w.now)).toEqual({ gone: true });
     expect(viewed(w)[0]).toMatchObject({ on: null, signs: [{ here: false }] });
     expect(changeSituation(w.store, PHONE, c.id, { name: "Conduciendo" })).toBe("ok");
-    expect(changeSituation(w.store, PHONE, c.id, { here: false })).toBe("bad");
+    expect(changeSituation(w.store, PHONE, c.id, { signs: [{ id: c.sign }] })).toBe("bad");
     expect(changeSituation(w.store, PHONE, "s_otra", { name: "Otra" })).toBe("gone");
     for (let i = 1; i < 30; i++) addSituation(w.store, PHONE, { name: `Otra ${i}` });
     expect(addSituation(w.store, PHONE, { name: "Una más" })).toBe("full");
@@ -1074,7 +1076,7 @@ describe("when a situation of his begins: he gets in his car (D-127)", () => {
 
   it("D-127 · he begins and ends it by hand, with an end or without; until its hour it goes on, and then it ends by itself", async () => {
     const w = await world();
-    const made = addSituation(w.store, LAPTOP, { name: "Estudiando", hand: true });
+    const made = addSituation(w.store, LAPTOP, { name: "Estudiando" });
     if (typeof made === "string") throw new Error(made);
     const s = both(w, { id: made.id, sign: "" });
     expect(viewed(w)).toMatchObject([{ on: false, since: null, by: null, signs: [] }]);
@@ -1382,7 +1384,8 @@ it("D-127 · by the server's routes: his phone turns it on, hears it sealed for 
     expect((await call(phone, "GET", at)).status).toBe(404);
     SITUATIONS.on = true;
     expect((await call(phone, "POST", at, { name: "" })).status).toBe(400);
-    const here = await call(phone, "POST", at, { name: "En el coche" });
+    const signs = [{ kind: "bluetooth" }];
+    const here = await call(phone, "POST", at, { name: "En el coche", signs });
     const [car] = here.body.situations;
     expect(car).toMatchObject({ id: here.body.made, signs: [{ here: true, reached: true }] });
     expect((await call(laptop, "POST", at, { name: "En el coche" })).status).toBe(409);

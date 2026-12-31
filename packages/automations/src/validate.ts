@@ -122,10 +122,15 @@ import { CONTROL_PARAMS } from "./pageControls.ts";
 import { type PageTarget, SHOW_PARAMS } from "./pageShow.ts";
 import { isExpr, type ParamValue } from "./paramValue.ts";
 import { ASK_LIMITS, ASK_PARAMS, ASK_TYPE } from "./people.ts";
-import { callFaults } from "./phoneCall.ts";
+import { asksByCall, callFaults } from "./phoneCall.ts";
 import type { Cell } from "./rows.ts";
 import { functionReads } from "./savedFunctions.ts";
-import { SITUATION_PARAMS, SITUATION_TYPE, situationHoursWrong } from "./situation.ts";
+import {
+  SITUATION_PARAMS,
+  SITUATION_TYPE,
+  situationHoursWrong,
+  situationsIn,
+} from "./situation.ts";
 import {
   aboveWeb,
   addressFault,
@@ -198,6 +203,7 @@ export const PROBLEMS = [
   "situation.hours", // «Cuando empieza o acaba una situación» ends before it begins. param
   "situation.unknown", // he has none with that id (any more). param
   "call.start", // something besides a «Programada», a situation or his own hand may start it. detail: name
+  "call.situation", // a situation that starts it has a sign that others may write (D-179). param
   "call.fixed", // what it says aloud holds an expression. param
   "call.long", // too long to be said, or to be shown as its name. param
   "call.answer", // an answer that is not given by voice. param
@@ -269,6 +275,8 @@ export interface ValidationContext {
   web?: boolean;
   /** Whether he has that situation (D-127); null while it is not known yet, and unchecked without it. */
   situation?(id: string): boolean | null;
+  /** Whether all that begins that situation may make his phone ring; unchecked without it. */
+  rings?(id: string): boolean | null;
   /**
    * The automation is a turn's, made by the translator (`RunDeps.turn`, AU-258): «Fin de rama» is a step type.
    * Without it, it is `step.unknownType`: no saved automation has one.
@@ -282,6 +290,11 @@ export function boniTyped(type: string, context: Pick<ValidationContext, "boni">
   const owner = boniOwner(type);
   return owner === undefined || owner === context.boni.automation;
 }
+
+/** Whether a trigger waits for a situation that may not make his phone ring. */
+const ringless = (s: Step, context: ValidationContext): boolean =>
+  // One that is not there is said by itself.
+  situationsIn(s).some((id) => context.situation?.(id) && context.rings?.(id) === false);
 
 /**
  * Every problem of an automation, in a fixed order (the automation's, then each step's in the steps' id order with
@@ -379,6 +392,8 @@ export function validate(
     if (step.type === AGENT_TYPE || isReaderType(step.type)) retryParam(step, add);
     if (step.type === ASK_TYPE) askParams(step, add);
     for (const { code, ...where } of callFaults(automation, step)) add(code, { ...at, ...where });
+    if (asksByCall(step) && automation.steps.some((s) => ringless(s, context)))
+      add("call.situation", { ...at, param: ASK_PARAMS.via });
     if (step.type === CALL_TYPE) callParams(step, context, add);
     if (step.type === WAIT_TYPE) waitParams(step, add);
     if (step.type === BATCH_TYPE) batchSize(step, add);

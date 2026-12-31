@@ -10,6 +10,7 @@ import type {
   Host,
   LoginAnswer,
   PhoneNoticesState,
+  PlacesState,
   RecorderState,
   ShellEvent,
   VoiceFiles,
@@ -43,6 +44,7 @@ export interface AndroidNative {
   hasWake?(): boolean;
   hasCalls?(): boolean;
   hasSigns?(): boolean;
+  hasPlaces?(): boolean;
 }
 
 type Answer = { ok: true; value: unknown } | { ok: false; code: string; message: string };
@@ -256,6 +258,18 @@ export function androidHost(native: AndroidNative): Host {
             paired: (sign) =>
               call<BluetoothSigns & { paired: BluetoothDevice[] }>("pairedDevices", sign ?? ""),
             choose: (sign, ids) => call<BluetoothSigns>("setSign", sign, JSON.stringify(ids)),
+          },
+        }
+      : {}),
+    ...(native.hasPlaces?.()
+      ? {
+          places: {
+            state: () => call<PlacesState>("places"),
+            ready: () => call<PlacesState>("readyPlaces"),
+            here: () =>
+              call<{ lat: number; lon: number; accuracy: number | null } | null>("placeHere"),
+            watch: (sign, at) =>
+              call<PlacesState>("setPlace", sign, at?.lat ?? null, at?.lon ?? null),
           },
         }
       : {}),

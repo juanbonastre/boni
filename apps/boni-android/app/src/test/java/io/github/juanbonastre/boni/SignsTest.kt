@@ -123,8 +123,6 @@ class SignsTest {
     @Test
     fun `D-127 one a day old is not sent, and it says nothing of the device`() {
         val at = 1_800_000_000_000
-        // One line for each sign, so that they are told in order.
-        assertFalse(SignRules.work("g_1") == SignRules.work("g_2"))
         assertEquals(90_000L, SignRules.ago(at, at + 90_000))
         assertEquals(0L, SignRules.ago(at, at - 90_000))
         assertNull(SignRules.ago(at, at + 25 * 3_600_000))

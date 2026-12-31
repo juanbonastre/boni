@@ -294,7 +294,7 @@ tal fuente». Se llama serie y no flujo porque «flujo» ya es otra cosa en Boni
   memoria, que arranca cuando hace falta y se va cuando no; si se cae, el servidor sigue. Lo reciente lo lee el
   servidor de su SQLite.
 - **DT-26** (D5, hecho) · Las observaciones se borran por serie y tramo de tiempo: primero a la papelera (30
-  días, se deshace), después se rehace el fichero del mes sin ellas. La retención por niveles la aplica el sistema al
+  días, se deshace), después se rehace el fichero del mes sin ellas. Los sitios con nombre se olvidan aparte, y se pregunta (§6.5). La retención por niveles la aplica el sistema al
   compactar, y cada vez queda dicho como un cambio (qué serie, qué tramo, qué regla).
 
 Medido (tarea 178, cinco años inventados): Parquet ocupa un tercio (503 MB frente a 1.650), las preguntas de cinco
@@ -802,7 +802,25 @@ pregunta falla, el servidor sigue y la siguiente arranca otro.
 **Lo derivado** (`segments.ts`, `derived.ts`). De los puntos salen estancias (a menos de 150 m durante diez minutos o más) y
 trayectos entre ellas, en `users/<id>/derived.db`. No entra en la copia; `restore` lo quita y el servidor lo rehace. Si no se
 sabe nada durante doce horas, la estancia acaba ahí y ningún trayecto cruza el hueco. Si se borran los puntos de un tramo,
-sus estancias se van con él, y el nombre de un sitio, cuando no queda allí ninguna.
+sus estancias se van con él, y los sitios que él marque al borrarlo.
+
+**Los sitios con nombre** (D-179, tarea 425) no son de ninguna serie: son una lista de la cuenta (tabla `places`), que las
+estancias leen para llamarse así y que las situaciones usan (`situaciones.md` §4.1). Hay sitios aunque «Dónde has estado»
+no se haya encendido nunca.
+
+- **Al borrar un tramo**, la app enseña en qué sitios con nombre estuvo entonces y pregunta cuáles olvida también; ninguno
+  viene marcado. Los que no marca se quedan para siempre, haya o no
+  estancias allí. Los marcados dejan de verse al momento, esperan en la papelera con el tramo, vuelven con «Recuperar» y se
+  van con él a los 30 días. Una app de antes no pregunta, y entonces vale la regla de antes: pasados los 30 días se va el
+  nombre del sitio donde ya no queda ninguna estancia. Uno que él añadió estando allí, sin estancia, no se va por esa regla. Al exportar no van los que esperan en la papelera: en otra cuenta, el tramo se recupera sin ellos.
+- **La mudanza** (`placesMigration`) saca los nombres de la serie la primera vez que se abre el almacén. No quita nada de
+  donde estaban: la serie sigue llevando una copia de la lista, que el servidor nuevo mantiene al día y no lee.
+- **Volver a un servidor anterior** funciona por esa copia: conserva los sitios y sus nombres, y no sabe de situaciones. Lo que él
+  cambie allí (un nombre, uno nuevo, uno olvidado) entra en la lista al volver al servidor nuevo. Hay una excepción: si ya
+  hay un tramo borrado para siempre, aquel servidor también olvida por su cuenta los sitios sin estancias, y no se puede
+  saber quién fue; los que él añadió estando allí, o dijo que se quedaban, vuelven. Si nunca hubo una
+  serie, el servidor anterior no enseña los sitios, y siguen ahí a la vuelta. Un tramo borrado con sus sitios sigue borrado; si
+  allí se recupera, los sitios vuelven con el servidor nuevo.
 
 **Quién lo lee.** Cada serie tiene lo que ven los modelos, como una colección, y cada asistente su nivel en ella (DT-20). La
 herramienta `timeline` del MCP contesta por interfaz: lo que hay entre dos días, de los calendarios, de las colecciones con
@@ -844,7 +862,7 @@ minutos, para salir de ella. Parquet por mes y no por día, porque muchos ficher
 
 **Cuando falla (D5):**
 
-- **Límites**: 5.000 filas por envío, 40 columnas y 500 sitios con nombre por serie. La app pide como mucho 400 días de una
+- **Límites**: 5.000 filas por envío, 40 columnas y 500 sitios con nombre por cuenta. La app pide como mucho 400 días de una
   vez. En el móvil esperan hasta 20.000 puntos (más de dos meses); después se pierden los más viejos.
   Con 500 sitios con nombre, el siguiente no se guarda y se dice; hay que vaciar otro.
 - **Errores**: sin memoria para el análisis, o con un fichero dañado, el mes se queda sin cerrar y se intenta más tarde: las
