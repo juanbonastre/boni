@@ -180,6 +180,24 @@ test("task 384 · typed at once after Tab, while the server makes the row, it go
   await expect(pagesOf(page, last)).toHaveText("7");
 });
 
+test("task 384 · on a slow screen, Enter pressed as the new title takes the focus is the title's", async ({
+  page,
+}) => {
+  await books(page);
+  const last = (await rows(page).locator(".db-title-open").last().textContent()) as string;
+  await pagesOf(page, last).focus();
+  await page.keyboard.type("7", { delay: 20 });
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (f) => frame(() => setTimeout(() => f(0), 400));
+  });
+  await page.keyboard.press("Tab");
+  await expect(naming(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(naming(page)).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(4);
+});
+
 test("task 384 · Tab makes a row only after what was written in the last one: a value picked counts, one taken back with Esc or written before does not", async ({
   page,
 }) => {

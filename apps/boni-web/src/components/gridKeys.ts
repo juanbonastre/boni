@@ -64,7 +64,19 @@ const PEN_MS = 2000;
 function addKeeping(add: () => Promise<boolean>) {
   const over = new AbortController();
   let typed = "";
+  const from = document.activeElement;
+  /** The new title has the focus: it takes what was typed, and its keys from here on. */
+  const pen = (): boolean => {
+    if (over.signal.aborted) return false;
+    const at = document.activeElement;
+    if (at === from || !at?.matches("input, textarea, [contenteditable='true']")) return false;
+    over.abort();
+    if (typed) document.execCommand("insertText", false, typed);
+    return true;
+  };
   const take = (e: globalThis.KeyboardEvent) => {
+    // Pressed before the frame below: an Enter there is the title's.
+    if (pen()) return;
     if (e.key === "Escape") return over.abort();
     if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if ([...e.key].length === 1) typed += e.key;
@@ -79,13 +91,6 @@ function addKeeping(add: () => Promise<boolean>) {
     capture: true,
     signal: over.signal,
   });
-  const from = document.activeElement;
-  const pen = () => {
-    const at = document.activeElement;
-    if (at === from || !at?.matches("input, textarea, [contenteditable='true']")) return;
-    over.abort();
-    if (typed) document.execCommand("insertText", false, typed);
-  };
   // Once the focus has settled: the field selects its text as it takes it.
   window.addEventListener("focusin", () => requestAnimationFrame(pen), { signal: over.signal });
   void add().then((made) => {
