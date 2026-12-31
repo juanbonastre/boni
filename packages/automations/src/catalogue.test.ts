@@ -511,6 +511,13 @@ describe("the rules of the steps", () => {
       { k: 1, a: "uno", b: "B2" },
       { k: 2, a: "dos", b: "B4" },
     ]);
+    // «Quedarse con» the rest of «a», or of both: what has no pair comes out alone, none is lost.
+    for (const keep of ["a", "both"])
+      expect(await combined({ by: "position", keep }), keep).toEqual([
+        { k: 1, a: "uno", b: "B2" },
+        { k: 2, a: "dos", b: "B4" },
+        { k: 3, a: "tres" },
+      ]);
     expect(await combined({ by: "all" })).toHaveLength(6);
     // Two branches into one input join with no step (AU-11): «Combinar» is only for crossing.
     expect(stepType("combine")?.inputs).toEqual(["a", "b"]);

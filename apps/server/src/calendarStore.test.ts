@@ -264,6 +264,9 @@ describe("the calendar asks often and reads little (A-15, task 35)", () => {
     store.update(suelto, { [area]: { value: docenciaId, label: u } }, { actor: "user" });
     expect(calendarDefs(store).map((p) => p.def.name)).not.toContain("Sin area");
     expect(reads()).toBeGreaterThan(at);
+    // A value nobody else has, of a record whose own others keep: its calendar comes back.
+    store.update(suelto, { [area]: { value: null, label: u } }, { actor: "user" });
+    expect(calendarDefs(store).map((p) => p.def.name)).toContain("Sin area");
     const again = reads();
     store.update(
       docenciaId,

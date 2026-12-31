@@ -157,6 +157,17 @@ describe("a row made without network (DT-47)", () => {
     expect(waits(id)).toHaveLength(1);
   });
 
+  it("DT-47 · its answers lost, a text put back as it was first goes in over the one sent in between", async () => {
+    const id = newId("e");
+    const one = { values: { [f("titulo")]: "Pan" }, body: "a" };
+    const two = { ...one, body: "a b" };
+    await call("POST", `data/types/${T}/rows`, { id, ...one });
+    await call("POST", `data/types/${T}/rows`, { id, ...two, sent: [one] });
+    expect(store.get(id)?.entity.body).toBe("a b");
+    await call("POST", `data/types/${T}/rows`, { id, ...one, sent: [one, two] });
+    expect(store.get(id)?.entity.body).toBe("a");
+  });
+
   it("DT-47 · an older request that a slow network brings after the one that made the row writes over nothing", async () => {
     const id = newId("e");
     const one = { values: { [f("titulo")]: "Pan" }, body: "a" };

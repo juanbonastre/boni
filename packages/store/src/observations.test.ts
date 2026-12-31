@@ -383,6 +383,19 @@ describe("what is kept (DT-26)", () => {
   });
 });
 
+describe("a closed month that goes (DT-26)", () => {
+  it("takes the rows still here that its file had: they do not come back with no month to say so", () => {
+    o().open("location", WHERE);
+    o().append("location", [row(START), row(START + 1)]);
+    clock = Date.UTC(2026, 1, 5);
+    closeMonth("location", "2026-01", o().due(clock)[0]?.upto as number);
+    const m = o().months("location")[0] as ClosedMonth;
+    expect(o().drop("location", "2026-01", m.sha256)).toBe(true);
+    expect(o().rows("location", all)).toEqual([]);
+    expect(o().usage("location").rows).toBe(0);
+  });
+});
+
 describe("what is worked out of it knows what changed", () => {
   it("from the earliest instant that may be different", () => {
     o().open("location", WHERE);

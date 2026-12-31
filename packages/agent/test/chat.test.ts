@@ -11,11 +11,12 @@ import {
   chatPlan,
   chatTrigger,
 } from "../src/chat.ts";
+import { confirmView } from "../src/confirm.ts";
 import { type Call, decide } from "../src/policy.ts";
-import { coreTools } from "../src/tools.ts";
+import { coreTools, readStore } from "../src/tools.ts";
 import { runnableNames } from "../src/trigger.ts";
 import { leaf } from "../src/values.ts";
-import { type Env, PERSONAL } from "./fixture.ts";
+import { type Env, makeEnv, PERSONAL } from "./fixture.ts";
 
 let env: Env | null = null;
 afterEach(() => {
@@ -180,6 +181,33 @@ describe("P26 and P27: a block the chat adds to its page (docs/sistema.md §4.6 
         counters,
       ),
     ).toMatchObject({ kind: "allow" });
+  });
+
+  it("its card says all that the block is, the collection and the field by their names", () => {
+    env = makeEnv();
+    const store = readStore(env.store);
+    const def = Object.values(store.schema().types).find((t) => t.id === "t_mov");
+    const [field] = def?.fields ?? [];
+    if (!def || !field) throw new Error("no collection to show");
+    env.store.applySchema(
+      {
+        op: "rename_field",
+        type: def.id,
+        field: field.id,
+        key: field.key,
+        name: "Cuánto",
+        label: field.label,
+      },
+      { actor: "user" },
+    );
+    const block = { type: "number", collection: def.key, measure: "sum", field: field.key };
+    const card = confirmView(addBlock, { block: v({ ...block, title: "" }) }, store);
+    expect(card.rows.map((r) => [r.arg, r.value, r.detail])).toEqual([
+      ["block.type", "number", undefined],
+      ["block.collection", def.key, def.name],
+      ["block.measure", "sum", undefined],
+      ["block.field", field.key, "Cuánto"],
+    ]);
   });
 
   it("is denied over another collection, an unknown one, or another page (P26)", () => {
