@@ -2303,7 +2303,9 @@ AU-222). Who answers it or puts it away is what the server
   focus, which goes to «Abrir» when nothing is left to undo; none on a shared device) and «Abrir», which closes Settings on that cell. **Modelos**: below.
 
   An extension with a version before the active one has «Volver a la versión N» under it: one click, both ways.
-  **Privacidad**: «Todas las colecciones» with one select (no «Privada»: that is one by one) and, under «Distintas», only the
+  **Privacidad**: after its switches, two headings as strong as each other: «Lo que Boni recoge solo» and, under it, «IA»,
+  over what the AI may see. The section is not called «IA»: with that name nobody looked there for the places Boni records.
+  «IA» has «Todas las colecciones» with one select (no «Privada»: that is one by one) and, under «Distintas», only the
   collections with something of their own: another level, or less for one of those who reach them. «Otra colección» finds
   any other by its name. Each select starts with «Como todas (…)» or «Como «Diario» (…)», and one inside another does not
   offer a level more open than its mother's; what is put back to follow the rest stays in sight until that tab is left. A
