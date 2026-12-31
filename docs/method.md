@@ -86,7 +86,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-30 · method · AGENTS.md, .claude/skills/change-cycle/SKILL.md, docs/agents/project.md · the session that finishes a task marks it done once it is in main, its criterion is met and nothing is left, and one that needs an installation, a real phone or a decision stays open and says what for; when only the owner could call a task done, about 150 finished ones had piled up among the few that needed him
 - 2026-12-30 · method · packages/pace/src/rule.test.ts · a check refuses a fixed limit of 5 s or less in a unit test, in its package's configuration or written in it, and asks for one that follows the machine's load; because such a limit fails on a loaded machine with the code right, and holds back a change that has nothing to do with it.
 - 2026-12-30 · project · Makefile, docs/agents/calendar.md · the calendar's two benches build with the invented calendar they measure, and the guide says how to ask for it; because a published build no longer has it (A-64)
-- 2026-12-30 · project · docs/agents/calendar.md · several days of a month (`on`) are moved with `moveRule` too (D-116).
+- 2026-12-30 · project · docs/agents/project.md · the page no longer repeats the number of pnpm, which `package.json` says and pnpm fetches by itself
 
 ## Last audit
 

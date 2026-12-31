@@ -1380,6 +1380,11 @@ select,
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.allday-more {
+  width: calc(var(--colw) - 4px);
+  height: 20px;
+  padding-top: 2px;
+}
 .ev-crowd:hover {
   background: color-mix(in srgb, var(--text) 8%, var(--surface-2));
 }

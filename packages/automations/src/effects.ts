@@ -223,8 +223,8 @@ export interface Asked {
    */
   values: Labelled;
   /**
-   * Why the plan did it (`COLLECTION_WHY`, a turn's write): the text and its label, as the step resolved it for this
-   * write. Shown as text with the proposal, never applied.
+   * Why the plan did it (`COLLECTION_WHY`, a turn's write), or the mail's words a row of «Crear en la elegida» comes from
+   * (`CHOSEN.quote`): the text and its label, as the step resolved it for this write. Shown as text with the proposal, never applied.
    */
   why?: Labeled<Cell>;
 }

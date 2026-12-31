@@ -49,7 +49,7 @@ import { deleteAutomationRow, flowsCollection } from "./flowsCollection.ts";
 import { HEALTH } from "./health.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
-import { AccountModels, catalogueOf, serveModels } from "./models.ts";
+import { AccountModels, catalogueOf, provider, serveModels } from "./models.ts";
 
 // A provider that refuses is asked again at once here (A-53).
 Object.assign(HEALTH, { askAgainMs: 1 });
@@ -306,6 +306,49 @@ describe("«Modelos»", () => {
       steps: [{ id: "x", op: "read", reader: "summarize", input: { lit: "texto inventado" } }],
     });
     expect([r.status, r.error]).toEqual(["stopped", "P13-month-budget"]);
+  });
+
+  it("D-122 · a Claude model he adds with his own key is called as that model takes it, and the view offers them without OpenRouter", async () => {
+    const asked: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) => {
+      expect(String(url)).toBe(
+        "https://api.anthropic.com/v1/messages".concat(asked.length ? "?beta=true" : ""),
+      );
+      const body = JSON.parse(String(init?.body));
+      asked.push(body);
+      return new Response(
+        JSON.stringify({
+          model: body.model,
+          content: [{ type: "text", text: "{}" }],
+          stop_reason: "end_turn",
+          usage: { input_tokens: 1_000_000, output_tokens: 0 },
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
+    });
+    try {
+      const call = (role: "reader" | "planner", model: string) =>
+        provider(
+          { role, connection: "anthropic", model, zdr: false },
+          "clave-inventada-0001",
+        ).complete({
+          role,
+          system: "Lee.",
+          input: {},
+          schema: { type: "object", properties: {} },
+          maxTokens: 4000,
+          structured: role === "reader",
+        });
+      await call("reader", "claude-haiku-5-5");
+      const opus = await call("planner", "claude-opus-5-6");
+      expect(asked[0]).toMatchObject({ output_config: { effort: "low" } });
+      expect(asked[0]).not.toHaveProperty("fallbacks");
+      expect(asked[1]).toMatchObject({ output_config: { effort: "medium" }, fallbacks: "default" });
+      const offered = models.view(1).direct;
+      expect(opus.usage.cost).toBe(offered.find((m) => m.model === "claude-opus-5-6")?.input);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("reads OpenRouter's lists as the catalogue: only models some provider serves keeping nothing", () => {

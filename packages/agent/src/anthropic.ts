@@ -265,6 +265,9 @@ export class AnthropicProvider implements ModelProvider {
     // Cut off or refused, it is charged as any answer (D-109): one that ran out of room is the dearest there is.
     if (res.stop_reason === "max_tokens") throw charged(new ProviderError("max-tokens"), usage);
     if (res.stop_reason === "refusal") throw charged(new ProviderError("refusal"), usage);
+    // The API could not hold the answer to the schema (Opus and Sonnet 5.6): it says to throw it away.
+    if (res.stop_reason === "schema_enforcement_failed")
+      throw charged(new ProviderError("not-json"), usage);
     const text = res.content
       .filter((b) => b.type === "text")
       .map((b) => b.text ?? "")
