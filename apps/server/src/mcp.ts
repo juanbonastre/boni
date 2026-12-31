@@ -94,6 +94,7 @@ import { offerClashes } from "./clashes.ts";
 import { createCollection, DataError } from "./data.ts";
 import { CATALOGUE, installed } from "./extensions.ts";
 import type { FailuresOf } from "./failureActions.ts";
+import { freeAskable, freeSeen, MOST_FREE_DAYS } from "./free.ts";
 import { applyChangeSet, callFunction, decideApply, dryRun, runTests } from "./functions.ts";
 import { type InboxCard, type InboxContext, inboxCard, inboxContext } from "./inboxCard.ts";
 import { fitArgs, unknownIn } from "./mcpArgs.ts";
@@ -983,12 +984,16 @@ export const MCP_READS: ReadonlySet<string> = new Set([
   "inbox",
   "recent_changes",
   "timeline",
+  "free_time",
   "server_status",
   "server_measures",
   "server_failures",
   "extensions_describe",
 ]);
 const PROPOSES = new Set(["extensions_propose", "extensions_test"]);
+/** Said with every answer of `free_time`, the same whether something is kept from who asks or not (DT-55). */
+const MAY_BE_BUSY =
+  "Only the collections in `counted`, and of them only the calendars he chose and what you may read. His external calendars and anything he keeps from you are never in it, and you are always told so, whether there is any or not: he may be busy in an hour that is free here. «Cuándo estás libre», in «Hoy» of his app, counts everything.";
 const scopeOf = (name: string): Scope =>
   MCP_READS.has(name) ? "read" : PROPOSES.has(name) ? "extensions:propose" : "write";
 const mayUse = (c: Ctx, name: string) => !c.scope || c.scope.includes(scopeOf(name));
@@ -2159,6 +2164,66 @@ const TOOLS: Tool[] = [
         ),
         ...(series.some((s) => s.late) ? { late: "still being worked out: ask again" } : {}),
       };
+    },
+  },
+  {
+    name: "free_time",
+    actions: ["calendar.free"],
+    description: `When the owner is free on some days (at most ${MOST_FREE_DAYS}): the hours of each day that no event or timed task of his calendars takes, and nothing about them. Counted from only what you may read, as timeline gives it, between the hours and on the days he gives in his app; what lasts all day takes no hours. He may be busy in an hour said to be free: give him \`beware\` with the answer, and tell nobody else an hour he has not looked at.`,
+    inputSchema: obj(
+      {
+        from: { type: "string", description: "The first day, 'YYYY-MM-DD'" },
+        to: { type: "string", description: "The last day, included ('YYYY-MM-DD')" },
+        start: {
+          type: "string",
+          description: "From this hour of each day (HH:MM), only when he says it",
+        },
+        end: {
+          type: "string",
+          description: "To this hour of each day (HH:MM; 00:00 is midnight), only when he says it",
+        },
+        minutes: {
+          type: "number",
+          description: "The shortest time worth saying (15 to 720), only when he says it",
+        },
+      },
+      ["from", "to"],
+    ),
+    async call(c, a) {
+      const [from, to] = [a.from, a.to].map((x) =>
+        typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? isoToDay(x) : null,
+      );
+      if (from === null || from === undefined || to === null || to === undefined || to < from)
+        throw new ToolFail("from and to: two days, 'YYYY-MM-DD'");
+      if (to - from >= MOST_FREE_DAYS)
+        throw new ToolFail(`at most ${MOST_FREE_DAYS} days at a time`);
+      for (const k of ["start", "end"] as const)
+        if (a[k] !== undefined && !freeAskable(k, a[k])) throw new ToolFail(`${k}: an hour, HH:MM`);
+      if (a.minutes !== undefined && !freeAskable("min", a.minutes))
+        throw new ToolFail("minutes: a whole number, 15 to 720");
+      const v = view(c);
+      const free = await freeSeen(
+        {
+          base: c.base,
+          store: c.store,
+          whole: v.whole,
+          types: v.types(),
+          calendars: c.dated,
+          tz: c.tz,
+          now: c.now(),
+          open: (t) => v.level(t) === "visible",
+        },
+        {
+          from,
+          to,
+          ...(a.start === undefined ? {} : { start: a.start as string }),
+          ...(a.end === undefined ? {} : { end: a.end as string }),
+          ...(a.minutes === undefined ? {} : { min: a.minutes as number }),
+        },
+      );
+      if (!free)
+        throw new ToolFail("those days are over, or no hour is left between start and end");
+      return { ...free, beware: MAY_BE_BUSY };
     },
   },
   {
