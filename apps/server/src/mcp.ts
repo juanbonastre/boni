@@ -2,10 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   type Decision,
   decide,
-  fieldByName,
   fieldSaid,
   leaf,
-  namedValue,
   plain,
   readStore,
   readWhole,
@@ -96,7 +94,13 @@ import { CATALOGUE, installed } from "./extensions.ts";
 import type { FailuresOf } from "./failureActions.ts";
 import { freeAskable, freeSeen, MOST_FREE_DAYS } from "./free.ts";
 import { applyChangeSet, callFunction, decideApply, dryRun, runTests } from "./functions.ts";
-import { type InboxCard, type InboxContext, inboxCard, inboxContext } from "./inboxCard.ts";
+import {
+  ASSISTANT_RUN,
+  type InboxCard,
+  type InboxContext,
+  inboxCard,
+  inboxContext,
+} from "./inboxCard.ts";
 import { fitArgs, unknownIn } from "./mcpArgs.ts";
 import { modelMeasures, type StoreMeasures } from "./measures.ts";
 import { bankFeed } from "./money/bankState.ts";
@@ -114,8 +118,10 @@ import { proposals, propose } from "./proposals.ts";
 import type { McpRead } from "./reads.ts";
 import { keptTypes, undoable, undoKept } from "./runUndo.ts";
 import { codeHash } from "./sandbox.ts";
+import { blockFigures } from "./screen.ts";
 import type { Slow, SlowView } from "./slowDays.ts";
 import { type ServerUpdate, UpdateError, type UpdateRun, VERSION } from "./update.ts";
+import { proposalRows, type Unknown } from "./wouldBe.ts";
 
 /**
  * Boni's MCP server (decided 2026-10-22: everything done through vault-mcp moves to Boni). The assistants that
@@ -862,7 +868,7 @@ function hiddenKeys(c: Ctx, collection: string): ReadonlySet<string> {
  * Whether a proposal says nothing of what is hidden by parts from this assistant (§6.6): the record it would make or
  * leave is not one of those hidden from it, and it writes no hidden field.
  */
-function partOpen(c: Ctx, proposal: string): boolean {
+function partOpen(c: Ctx, proposal: string, rowOf: ReturnType<typeof proposalRows>): boolean {
   const row = c.base.journal.proposal(proposal);
   // A run that asks for many, or for one of them: its count and its words are of whatever rows there are.
   const asked = row ? runOf(row) : null;
@@ -871,40 +877,27 @@ function partOpen(c: Ctx, proposal: string): boolean {
       asked.counts.every((x) => !hidesIn(c, x.collection)) &&
       !readsHidden(automationsCtx(c), asked.automation, asked.version)
     );
-  const kept = row?.args as
-    | { values?: Record<string, Partial<Val> & { value?: unknown }> }
-    | undefined;
-  const args: Record<string, unknown> = Object.fromEntries(
-    Object.entries(kept?.values ?? {}).map(([k, x]) => [k, x?.t ? plain(x as Val) : x?.value]),
-  );
-  const types = c.base.schema().types;
-  // The answer to a mail is of that mail.
-  const of = args.id ?? args.mail;
-  const about = typeof of === "string" ? c.base.get(of, { body: false }) : null;
-  const kinds = Object.values(types);
-  const byKey = kinds.find((x) => x.key === args.type || x.id === args.type);
-  const [t, ...more] = about
-    ? [types[about.entity.type]]
-    : byKey
-      ? [byKey]
-      : called(kinds, String(args.type), (x) => ({ name: x.name, key: x.key }));
+  const who = [whoOf(c)];
+  // With nothing kept from it there is nothing to look for.
+  if (!c.base.access.limited(who)) return true;
+  const w = row && rowOf(row);
+  if (!w) return true;
   // It may be one it is not told of.
-  if (more.length) return false;
-  const limits = t && c.base.access.limits([whoOf(c)], t.id);
-  if (!t || !limits?.hides) return true;
-  const said = args.values && typeof args.values === "object" ? Object.entries(args.values) : [];
-  const values: Record<string, unknown> = { ...about?.entity.values };
-  const ro = readStore(c.base, c.now, c.tz);
-  for (const [k, x] of said) {
-    const live = t.fields.filter((y) => !y.archived);
-    const f = live.find((y) => y.key === k || y.id === k || y.name === k) ?? fieldByName(t, k);
-    if (limits.field(f?.id ?? BODY) === "none") return false;
-    // A column renamed since, or gone: it may be the one that is hidden.
-    if (!f && k !== BODY && k !== "body") return false;
-    if (!f) continue;
-    values[f.id] = namedValue(ro, f, x);
-  }
-  return limits.record({ values: values as StoredEntity["entity"]["values"] }) !== "none";
+  const known = ({ oneOf }: Unknown) =>
+    (oneOf.length ? oneOf : Object.values(c.base.schema().types)).every(
+      (t) => c.base.access.granted(who, t.id) !== "none" && !c.base.access.limits(who, t.id)?.hides,
+    );
+  if ("oneOf" in w) return known(w);
+  // Where it takes its record is a collection it may not know of either.
+  if (w.to && !known(w.to)) return false;
+  // A change of the collection itself is of none of its records.
+  if (w.bare) return true;
+  const limits = c.base.access.limits(who, w.type.id);
+  if (!limits?.hides) return true;
+  if (w.writes.some((f) => limits.field(f) === "none")) return false;
+  // A column renamed since, or gone: it may be the one that is hidden.
+  if (w.lost || w.unsure.length) return false;
+  return limits.record({ values: w.values }) !== "none";
 }
 
 /** What the owner keeps from the models: a closed or opaque Movimientos or Deudas is not reconciled here either. */
@@ -1038,7 +1031,28 @@ const ACTION_TOOLS: readonly {
     name: "pages_add_block",
     action: "pages.add_block",
     description:
-      'Adds a block at the end of a page, as the owner does with «/». block: a text {"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text"} or {"type": "divider"}; or what reads a collection, by its name and its properties\' names: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": property}, a chart {"type": "graph", ..., "groupBy": property or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField", "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": property | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [properties], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" for an option (a select or a relation property), "value"}: a number, bar list or chart names it as "filterValue": "$<its name>" or "period": "$<its name>" (a month control), a table\'s rule as {"field", "op", "from": "<its name>"}.',
+      'Adds a block at the end of a page, as the owner does with «/». block: a text {"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text"} or {"type": "divider"}; or what reads a collection, by its name and its properties\' names: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": property}, a chart {"type": "graph", ..., "groupBy": property or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField", "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": property | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [properties], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" for an option (a select or a relation property), "value"}: a number, bar list or chart names it as "filterValue": "$<its name>" or "period": "$<its name>" (a month control), a table\'s rule as {"field", "op", "from": "<its name>"}. Or a button he presses {"type": "action", "label", "does": "action", "action": "entities.create" | "entities.update" | "entities.delete", "collection", "set": {property: value} and, to change or delete, "record": "$<name of a control over a relation to that collection>"}, one that opens a page {"type": "action", "label", "does": "page", "to": page id}, or a link {"type": "link", "title", "to": page id}; a value of set may be "$<a control\'s name>", and pass: {a control of that page: value} gives it values.',
+    required: ["page", "block"],
+  },
+  {
+    name: "pages_change_block",
+    action: "pages.change_block",
+    description:
+      'Changes one block of a page (block: the id pages_add_block gave, or its title). set: only what changes, with the names pages_add_block writes it with (a chart\'s "shape", a text\'s "text", a table\'s "view": {"group"}, a button\'s "label"); null leaves a setting out, the rest stays. "type" turns a text into another text, and a number, a bar list or a chart into another of those; "width" is 1 to 12 (12: the whole page), "height" "s" | "m" | "l".',
+    required: ["page", "block", "set"],
+  },
+  {
+    name: "pages_move_block",
+    action: "pages.move_block",
+    description:
+      'Puts a block of a page elsewhere on it, with what is nested under it (alone, into a column). where: "above", "below", "left" or "right" of another block (by: its id or its title), or "start" or "end" of the page. "left" and "right" make columns side by side; above or below a block that is in a column goes in that column.',
+    required: ["page", "block", "where"],
+  },
+  {
+    name: "pages_remove_block",
+    action: "pages.remove_block",
+    description:
+      "Takes a block off a page, with what is nested under it (its rows stay in their collection). A control that other blocks follow goes after them.",
     required: ["page", "block"],
   },
   {
@@ -1283,6 +1297,9 @@ const TO_DO: Record<string, string> = {
   "ambiguous-value": "several have that name: give its exact name, or its id",
   "no-such-page": "there is no such page, or it is one of Boni's own: the id pages_create gave",
   "no-such-block": "that page has no such block or control",
+  "ambiguous-block": "several blocks of the page are called that: give its id",
+  "no-room":
+    "that row of columns has no room beside it: put the block above or below, or make the others narrower (width)",
   "no-such-view": "that collection has no tab of that name",
   "no-such-calendar": "there is no such calendar: its id, as calendars gives it",
   "bad-reminders":
@@ -1367,6 +1384,12 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
               store: c.base,
               seen: c.store,
               meta,
+              figures: (page: string, block: string) =>
+                blockFigures(c.store, page, block, { zone: c.tz }),
+              presses: (type: string | null) =>
+                type === null
+                  ? !c.base.access.limited([whoOf(c)])
+                  : reaches(c.base.access.granted([whoOf(c)], type), "write"),
               ...(c.failures ? { failures: c.failures } : {}),
             },
           } as never,
@@ -1796,6 +1819,12 @@ const TOOLS: Tool[] = [
         const e = id === null ? null : v.ro.get(id);
         return id === null || (!!e && !Object.values(e.labels).some((l) => l.noModel));
       };
+      const rowOf = proposalRows(c.base);
+      // What it proposed itself it goes on seeing, whatever the row would be closed by (D-175).
+      const mine = (id: string) => {
+        const by = c.base.journal.run(c.base.journal.proposal(id)?.run ?? "");
+        return by?.origin === ASSISTANT_RUN && by.device === c.device;
+      };
       // Each card checked again now, as the Bandeja shows it (task 73): its day and its state word.
       // Over the store as it has it: its day is compared with no record hidden from it.
       const ctx = c.inbox?.(c.store) ?? inboxContext(c.store, { now: c.now() });
@@ -1804,10 +1833,10 @@ const TOOLS: Tool[] = [
           // One that carries what the models may not have is not there, as one of an opaque collection.
           .filter(
             (p) =>
-              !p.closed &&
+              (!p.closed || (!!p.byRow && mine(p.id))) &&
               seen(p.type) &&
               open(aboutOf(p.id)) &&
-              partOpen(c, p.id) &&
+              partOpen(c, p.id, rowOf) &&
               words.every((w) => fold(p.title).includes(w)),
           )
           .slice(0, limit)
