@@ -42,7 +42,7 @@ import {
   reviewAfterAnswer,
   rightFor,
 } from "./automations/agentReview.ts";
-import { wireAutomationModels } from "./automations/ai.ts";
+import { modelsOf, wireAutomationModels } from "./automations/ai.ts";
 import { boniEnabled, boniOf, stepErrorCode, wireBoni } from "./automations/boni.ts";
 import { CELL_AREA, cellArea, learnAnswer } from "./automations/learning.ts";
 import { AGAIN, downUntil, notFailures, unreadMails } from "./automations/mailAgain.ts";
@@ -4024,6 +4024,60 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       expect(m.reviewOff(1)).toBe(true);
       expect(await m.reviewNow(1)).toBeNull();
       expect(said.asked).toBe(asked);
+    } finally {
+      close();
+    }
+  });
+
+  it("AU-245 · the «Modelo» he chose for the «Revisora» is the one that reviews, and only that; one that cannot be used now stops the review, and the account's does not review in its place", async () => {
+    const { m, store, said, clock, close } = await reviewScene();
+    try {
+      const OTHER = "openrouter:modelo-de-ejemplo";
+      const asked: ModelRequest[] = [];
+      const other = new ScriptedProvider("otro", (req) => {
+        asked.push(req);
+        return { rules: [], examples: ["d1"] };
+      });
+      let there = true;
+      const of = modelsOf(store);
+      if (!of) throw new Error("no models");
+      wireAutomationModels({
+        models: {
+          ...of.models,
+          stepProvider: (a, kind, value) =>
+            value !== OTHER
+              ? of.models.stepProvider(a, kind, value)
+              : there
+                ? { provider: other, model: "modelo-de-ejemplo", tag: null, key: "account" }
+                : { refused: "no-key" },
+        },
+        accountOf: () => 1,
+      });
+      // With the account's, the account's reviewer: none of its own, so the reader.
+      said.reviewer = { rules: [], examples: [] };
+      await m.reviewNow(1);
+      expect([said.asked, asked.length]).toEqual([1, 0]);
+
+      const doc = openAutomation(store, REVIEW_FLOW)?.automation as Automation;
+      const steps = doc.steps.map((s) =>
+        s.type === "boni.guideReviewer" ? { ...s, params: { ...s.params, model: OTHER } } : s,
+      );
+      const { rev } = ok(keepDraft(store, REVIEW_FLOW, { ...doc, steps }, OWNER));
+      ok(publish(store, REVIEW_FLOW, { rev }, { ...OWNER, trust: "personal" }));
+      const read = said.read;
+      clock.now += 2 * 86_400_000;
+      await m.reviewNow(1);
+      expect([said.asked, asked.length]).toEqual([1, 1]);
+      expectBetweenMarkers(asked[0] ?? null, ["noticias0@lista.example.com"]);
+      // What it measures repeats the «Lectora», with her own model.
+      expect(said.read).toBeGreaterThan(read);
+
+      there = false;
+      clock.now += 10 * 86_400_000;
+      expect(await m.reviewNow(1)).toBeNull();
+      expect([said.asked, asked.length]).toEqual([1, 1]);
+      const [last] = store.journal.automationRuns(REVIEW_FLOW, { filter: "all", limit: 1 });
+      expect(last?.state).toBe("failed");
     } finally {
       close();
     }

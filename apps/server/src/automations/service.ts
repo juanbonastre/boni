@@ -1280,6 +1280,9 @@ export async function tryOnly(
   }
   const sum = (x: Record<string, number | readonly unknown[]>) =>
     Object.values(x).reduce<number>((n, v) => n + (typeof v === "number" ? v : v.length), 0);
+  // What a «Código» or an «Agente» would ask is in its record's writes, not in its count, which is a real run's.
+  const byCode = (r: StepRecord | undefined) =>
+    r?.writes?.kind === "tested" && r.writes.asks ? r.writes.records.length : 0;
   const byId = new Map(a.steps.map((s) => [s.id, s]));
   return {
     state: execution.state,
@@ -1297,12 +1300,15 @@ export async function tryOnly(
           in: sum(r.in),
           out: sum(r.out),
           failed: r.failed,
-          asked: r.asked,
+          asked: r.asked + byCode(r),
           ...(typeof why === "string" ? { error: why } : {}),
         },
       ];
     }),
-    asked: execution.asked.length,
+    asked: execution.ran.reduce(
+      (n, step) => n + byCode(execution.steps[step]),
+      execution.asked.length,
+    ),
     ...(execution.error ? { failedAt: execution.error.step } : {}),
   };
 }

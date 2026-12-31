@@ -7,7 +7,7 @@
 // triggers and every action of the list), so a new piece of it cannot arrive without its row; they check each
 // function's expression against the function of before on the same values, the shape of `when`, `each` and `zip`, and
 // run converted flows on the new engine with collections shaped like a user's (generated keys and ids) and no model.
-// Still pending: the differential test against the old engine's dry run (S1 builds it with the server's ports).
+// What a turn's plan does on this engine and on the turn's own is compared in `apps/server/src/automations/turn.test.ts`.
 
 import {
   ASK_TYPE,
@@ -676,10 +676,6 @@ describe("a plan translated to an automation (F16)", () => {
     expect(convert(given).cited).toBeUndefined();
     expect(stepIds(convert(given).automation)).not.toContain("p-c-own");
   });
-
-  it.todo(
-    "AU-143 · a turn's plan is validated as today, translated by the same function and saved as a draft by «Guardar como automatización», every «Sí» lowered",
-  );
 
   it("AU-223 · a path into a list reads as before: `items` is the list itself, a number one of its items and a key that key of every item; what is not there is nothing (task 356)", () => {
     const J = label("user", "personal", []);

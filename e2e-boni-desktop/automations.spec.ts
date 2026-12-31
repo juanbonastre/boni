@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { clock, under } from "@boni/pace";
 import {
   type ElectronApplication,
   _electron as electron,
@@ -15,7 +16,7 @@ import { seed } from "../apps/server/src/seed.test-util.ts";
 import { openUserStore } from "../packages/store/src/index.ts";
 import { type Server, startServer } from "./server.ts";
 
-// The second test opens what the first made.
+// The second and the third test open what the first made.
 test.describe.configure({ mode: "serial" });
 
 /**
@@ -23,7 +24,7 @@ test.describe.configure({ mode: "serial" });
  * server, a profile and a store of its own (never the owner's), with data shaped like his (seed.test-util.ts: generated
  * ids, his collections' keys and names) and his volume: a collection of 3,000 rows. The server starts as
  * desktop.spec.ts starts it (`startServer`, the agent on with an invented key: nothing here calls a model); dragging
- * and typing go at a person's pace. The tests run in order: the second opens what the first made.
+ * and typing go at a person's pace. The tests run in order: the others open what the first made.
  */
 
 const ROOT = join(import.meta.dirname, "..");
@@ -467,6 +468,50 @@ test("AU-62 AU-05 · the draft made in the desktop app is on the server: after a
   await expect.poll(() => placesByName(w)).toEqual(left);
 });
 
-test.fixme("AU-75 · in the desktop app over the real server no step of the catalogue, with any of its actions, shows more than seven rows of «Parámetros» before «Añadir opción»", async () => {});
-
-test.fixme("AU-71 AU-20 · with a test of 3,000 rows, opening a step, asking for more rows and «Probar paso» answer within their time (A-15), and typing in an expression at a person's pace asks the server for nothing", async () => {});
+test("AU-71 AU-15 · A-15 · in the desktop app over the real server, with a test of 3,000 rows: opening a step, «N filas más» and «Probar paso» answer within the time written here", async () => {
+  const w = await (app as ElectronApplication).firstWindow();
+  await openAutomations(w);
+  await list(w).getByText(NAME, { exact: true }).click();
+  await expect(cards(w)).toHaveCount(4);
+  const id = (await cardNamed(w, "Filtrar").getAttribute("data-step")) as string;
+  const took: Record<string, number> = {};
+  /** How long `act` takes until `done` holds, from `@boni/pace`'s clock. */
+  const timed = async (what: string, act: () => Promise<unknown>, done: () => Promise<unknown>) => {
+    const t = clock();
+    await act();
+    await done();
+    took[what] = Math.round(clock() - t);
+  };
+  const lines = entrada(w).locator(".auto-table tbody tr");
+  await timed(
+    "a step",
+    () => openStep(w, id),
+    () => expect(salida(w)).toContainText(rowsIn(FILTERED)),
+  );
+  await timed(
+    "its table",
+    () => entrada(w).getByRole("radio", { name: "Tabla", exact: true }).click(),
+    () => expect(lines).toHaveCount(50),
+  );
+  await timed(
+    "more rows",
+    () =>
+      entrada(w)
+        .getByRole("button", { name: /filas más$/ })
+        .click(),
+    () => expect(lines).toHaveCount(100),
+  );
+  const go = view(w).getByRole("button", { name: "Probar paso" }).first();
+  await timed(
+    "«Probar paso»",
+    () => go.click(),
+    async () => {
+      await expect(view(w).getByText("Probando…").first()).toBeHidden();
+      await expect(go).toBeEnabled();
+      await expect(salida(w)).toContainText(rowsIn(FILTERED));
+    },
+  );
+  console.log(`F14b at volume (ms): ${JSON.stringify(took)}`);
+  for (const [what, ms] of Object.entries(took)) under(ms, 1_500, "clock", what);
+  await w.keyboard.press("Escape");
+});

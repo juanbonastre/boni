@@ -8,7 +8,7 @@
 // provider (`makeProvider`) that answers each request from the test and keeps what it was sent. The rule's id is kept
 // in each test's name (`make check` reads them, T-10).
 import { randomBytes } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -63,11 +63,13 @@ import {
   OWNER,
   ok,
   ran,
+  SCHEDULE,
   SHARED,
   START,
   type StepSpec,
   scheduler,
   seeded as seedOrders,
+  TRASH,
   ZONE,
 } from "./run.test-util.ts";
 import {
@@ -86,7 +88,7 @@ import {
   undoAutomationRun,
   unpinStep,
 } from "./runs.ts";
-import { automationView, setDeleted, testAutomation } from "./service.ts";
+import { automationView, setDeleted, testAutomation, tryOnly } from "./service.ts";
 import {
   type AskPlace,
   askCardId,
@@ -1350,6 +1352,140 @@ describe("a collection no model may read (AU-166)", () => {
 describe("what an «Agente» writes on the real store (AU-204, AU-42)", () => {
   const NEW = "pedido propuesto por el agente";
   const BEA = "Bea Ejemplo";
+
+  it("AU-204 · a scheduled run that writes what a model wrote in a step of IA before it («Redactar») saves it with «Sí», labelled as a model's and undone with the run, and with «Preguntar» leaves it in the run's proposal", async () => {
+    const t = server({ read: () => ({ text: "Un resumen inventado" }) });
+    const nombre = fieldOf(t.s, CLIENTE, "nombre");
+    const written = () =>
+      t.s.list(CLIENTE).filter((e) => e.entity.values[nombre] === "Un resumen inventado");
+    const unattended = async (permission: "yes" | "ask", at: number) => {
+      const a = made(t.s, [
+        SCHEDULE(),
+        ["Buscar", "collection", { collection: "pedido", action: "find", limit: 1 }],
+        WRITE(null),
+        [
+          "Guardar",
+          "collection",
+          {
+            collection: "cliente",
+            action: "create",
+            fields: [{ field: "nombre", value: cite("$json.texto") }],
+            permission,
+          },
+        ],
+      ]);
+      ok(a.publish());
+      await scheduler(t.s).at(at);
+      const [r] = ok(runsOf(t.s, a.id, {})).runs;
+      expect(r).toMatchObject({ state: "done", startedBy: "schedule" });
+      ok(setEnabled(t.s, a.id, false, OWNER));
+      return { a, r: r as NonNullable<typeof r> };
+    };
+    const yes = await unattended("yes", Date.UTC(2026, 10, 17, 10, 5));
+    expect(yes.r.proposal).toBeNull();
+    expect(written()).toHaveLength(1);
+    expect(t.s.get(written()[0]?.entity.id as string)?.labels[nombre]?.integrity).toBe("model");
+    expect(t.s.runOps(yes.r.id).map((o) => o.kind)).toEqual(["create"]);
+    ok(undoAutomationRun(t.s, yes.a.id, yes.r.id, OWNER));
+    expect(written()).toEqual([]);
+
+    const ask = await unattended("ask", Date.UTC(2026, 10, 17, 11, 5));
+    expect(written()).toEqual([]);
+    expect(t.s.runOps(ask.r.id)).toEqual([]);
+    expect(t.s.journal.proposals("pending").map((p) => p.id)).toEqual([ask.r.proposal]);
+  });
+
+  it("AU-186 · nothing in an automation deletes for ever, whatever its cells say: what a «Código», a «Colección» and an «Agente» with «Sí» remove is in the trash, and comes back with the run undone; no file of the automations names the store's deletion for good", async () => {
+    const t = server();
+    const [row] = t.s.list(PEDIDO).map((e) => e.entity.id) as [string];
+    const purge = vi.spyOn(t.s, "purge");
+    const box: Box = {
+      run: async () => ({
+        evaluations: [
+          {
+            state: "done",
+            values: [[]],
+            clock: false,
+            random: false,
+            writes: [{ collection: "Pedido", action: "remove", id: row }],
+          },
+        ],
+        console: [],
+        dropped: 0,
+        ms: 1,
+      }),
+    };
+    t.answers.plan = (_, n) =>
+      n === 1
+        ? plan(
+            FIND("s1", "pedido", {}),
+            call("s2", "trash", { collection: lit("pedido"), id: lit(row) }),
+          )
+        : plan(answer("s1"));
+    const REMOVES = [conn("pedido", { remove: YES })];
+    const ways: StepSpec[] = [
+      [
+        "Código",
+        "code",
+        { mode: "all", source: "$col('Pedido').remove('x')\nreturn []" },
+        { connections: REMOVES },
+      ],
+      TRASH("primero", "yes"),
+      AGENT(REMOVES),
+    ];
+    for (const way of ways) {
+      const a = made(t.s, [START, way]);
+      ok(a.publish());
+      const r = await ran(t.s, a.id, a.step("Inicio"), { nota: "x" }, { box });
+      expect(r, way[0]).toMatchObject({ state: "done", proposal: null });
+      expect(t.s.get(row)?.entity.deleted, way[0]).toBeTruthy();
+      expect(
+        t.s.runOps(r.id).map((o) => o.kind),
+        way[0],
+      ).toEqual(["delete"]);
+      ok(undoAutomationRun(t.s, a.id, r.id, OWNER));
+      expect(t.s.get(row)?.entity.deleted, way[0]).toBeFalsy();
+    }
+    expect(purge).not.toHaveBeenCalled();
+    const engine = join(import.meta.dirname, "../../../../packages/automations/src");
+    for (const [dir, least] of [
+      [import.meta.dirname, 30],
+      [engine, 20],
+    ] as const) {
+      const own = readdirSync(dir).filter(
+        (f) => f.endsWith(".ts") && !/\.test(-util)?\.ts$/.test(f),
+      );
+      expect(own.length).toBeGreaterThan(least);
+      expect(
+        own.filter((f) => /\bpurge\w*\(|\bemptyTrash\(/.test(readFileSync(join(dir, f), "utf8"))),
+      ).toEqual([]);
+    }
+  });
+
+  it("AU-144 · tried dry by an assistant, an «Agente» that would ask says how many writes it would ask for, and one with «Sí» none; neither writes", async () => {
+    const t = server();
+    const [row] = t.s.list(PEDIDO).map((e) => e.entity.id) as [string];
+    t.answers.plan = (_, n) =>
+      n % 2 === 1
+        ? plan(
+            FIND("s1", "pedido", {}),
+            call("s2", "trash", { collection: lit("pedido"), id: lit(row) }),
+          )
+        : plan(answer("s1"));
+    const at = t.s.version();
+    for (const [cell, asked] of [
+      [ASK, 1],
+      [YES, 0],
+    ] as const) {
+      const a = made(t.s, [START, AGENT([conn("pedido", { remove: cell })])]);
+      const tried = ok(
+        await tryOnly(t.s, a.id, { fields: { nota: "x" } }, OWNER, label("model", "personal", [])),
+      );
+      expect(tried).toMatchObject({ state: "done", asked });
+      expect(t.s.get(row)?.entity.deleted).toBeFalsy();
+    }
+    expect(t.s.version()).toBe(at);
+  });
 
   it(
     "AU-204 · the rows of the table on the real store: what is saved keeps its label and is undone with the run, and what is proposed waits in the run's proposal",

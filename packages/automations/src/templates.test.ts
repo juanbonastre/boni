@@ -83,8 +83,3 @@ describe("AU-146: templates", () => {
     expect(new Set(TEMPLATES.map((t) => t.key)).size).toBe(TEMPLATES.length);
   });
 });
-
-// What is left of the phase F19 (T-10): one pending test for each of its rules; AU-141 and AU-39 are in ask.test.ts.
-describe("F19, not built yet", () => {
-  it.todo("AU-145: a package brings automations not published, and templates of its own (AU-146)");
-});

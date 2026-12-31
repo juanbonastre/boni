@@ -26,8 +26,7 @@ import { type Server, startServer } from "./server.ts";
  * a profile and a store of its own, with data shaped like the user's (seed.test-util.ts) and its volume. The server
  * starts as automations-code.spec.ts starts it, on the real clock: a scheduled hour is the next minute, and its
  * scheduler (one round a minute) runs it as it would at eight in the morning. Nothing here calls a model, and typing
- * goes at a person's pace. Pending: the phase's first PR brings them, and its builders make each real, the rule's id
- * kept in its name (`make check` reads them).
+ * goes at a person's pace.
  */
 
 // The three groups of this file run at the same time where there are workers for them (outside CI), each with its
@@ -151,8 +150,6 @@ test.describe("the criterion of F14d in the desktop app", () => {
   });
 });
 
-test.fixme("AU-97 AU-17 · in the desktop app over the real server, «Ejecutar» on a published automation that modifies 3,000 rows stops at the default limit saying which; with the limit raised and published it saves them, the window answers meanwhile, and the run is undone from «Ejecuciones»", async () => {});
-
 const tareas = async (w: Page) =>
   ((await ask(w, "GET", "api/data/types")).types as { key?: string; count: number }[]).find(
     (t) => t.key === "tarea",
@@ -183,17 +180,17 @@ function tasks(dir: string, env: NodeJS.ProcessEnv, n: number) {
   store.close();
 }
 /** «Publicar» from its header, saying what stops it if something does: a disabled button alone says nothing. */
-async function publish(w: Page) {
+async function publish(w: Page, n = 1) {
   await head(w).getByRole("button", { name: "Publicar", exact: true }).click();
   const modal = w.locator(".auto-modal");
-  const button = modal.getByRole("button", { name: "Publicar versión 1" });
+  const button = modal.getByRole("button", { name: `Publicar versión ${n}` });
   await expect(button)
     .toBeEnabled({ timeout: 10_000 })
     .catch(async () => {
       throw new Error(`«Publicar» is stopped: ${await modal.innerText()}`);
     });
   await button.click();
-  await expect(head(w).locator(".auto-published")).toHaveText("Versión 1");
+  await expect(head(w).locator(".auto-published")).toHaveText(`Versión ${n}`);
 }
 
 /**
@@ -379,6 +376,108 @@ test.describe("«Ejecuciones» in the desktop app (F14d P2)", () => {
     under(open, 1_500, "clock");
     under(step, 1_500, "clock");
     under(read, 1_500, "clock");
+  });
+
+  test("AU-97 AU-17 · in the desktop app over the real server, «Ejecutar» on a published automation that modifies 3,000 rows stops at the default limit saying which; with the limit raised and published it saves them, the window answers meanwhile, and the run is undone from «Ejecuciones»", async () => {
+    const w = await (app as ElectronApplication).firstWindow();
+    const MARK = "Marcar las tareas";
+    await ask(w, "POST", "api/agent/automations", {
+      automation: {
+        format: FORMAT,
+        id: "",
+        version: 0,
+        name: MARK,
+        steps: [
+          {
+            id: "s_01kx7inicio00",
+            name: "Disparado por el usuario",
+            type: "manual",
+            params: { fields: [] },
+          },
+          {
+            id: "s_01kx7marcar00",
+            name: "Modificar filas en Tareas",
+            type: "collection",
+            params: {
+              collection: "tarea",
+              action: "update",
+              target: "matching",
+              where: [{ field: "nota", op: "contains", value: "Nota de ejemplo" }],
+              fields: [{ field: "nota", value: "Marcada" }],
+              permission: "yes",
+            },
+          },
+        ],
+        arrows: [
+          {
+            from: { step: "s_01kx7inicio00", output: "main" },
+            to: { step: "s_01kx7marcar00", input: "main" },
+          },
+        ],
+        settings: {},
+      },
+    });
+    const go = async () => {
+      await head(w).getByRole("button", { name: "Más" }).click();
+      await w.getByRole("menuitem", { name: "Ejecutar", exact: true }).click();
+    };
+    /** How many rows are marked on the server, read a page of rows at a time. */
+    const marked = async () => {
+      let n = 0;
+      let after: string | undefined;
+      do {
+        const from = after === undefined ? "" : `?after=${encodeURIComponent(after)}`;
+        const page = (await ask(w, "GET", `api/data/types/t_tarea/rows${from}`)) as {
+          rows: { values: Record<string, unknown> }[];
+          next?: string | null;
+        };
+        n += page.rows.filter((r) => Object.values(r.values).includes("Marcada")).length;
+        after = page.next ?? undefined;
+      } while (after);
+      return n;
+    };
+    await openAutomation(w, MARK, 2);
+    await publish(w);
+    await go();
+    await expect(runBar(w)).toContainText(
+      /Paró: iba a escribir 3\.?000 filas y el límite son 1\.?000/,
+      { timeout: 30_000 },
+    );
+    expect(await marked()).toBe(0);
+    // The limit raised where the run says it, and published: only then does a run have it.
+    await runBar(w).getByRole("button", { name: "Cambiar el límite" }).click();
+    const limit = w.getByLabel("Filas escritas");
+    await expect(limit).toBeFocused();
+    await limit.press("Control+a");
+    await limit.pressSequentially("3000", { delay: 60 });
+    await limit.press("Enter");
+    await w.keyboard.press("Escape");
+    await expect(limit).toHaveCount(0);
+    await publish(w, 2);
+    await go();
+    // While it saves, the window goes on answering: the longest it kept a frame waiting.
+    const frames = w.evaluate(async () => {
+      const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
+      let worst = 0;
+      let last = await frame();
+      while (!document.querySelector(".auto-run-bar")?.textContent?.includes("Completada")) {
+        const now = await frame();
+        worst = Math.max(worst, now - last);
+        last = now;
+      }
+      return Math.round(worst);
+    });
+    await expect(runBar(w)).toContainText("Completada", { timeout: 60_000 });
+    const worst = await frames;
+    await expect(runBar(w)).toContainText(/Modificó 3\.?000 filas en Tareas/);
+    expect(await marked()).toBe(ROWS);
+    await runBar(w).getByRole("button", { name: "Deshacer lo que hizo" }).click();
+    await expect(runBar(w)).toContainText("Deshecha", { timeout: 60_000 });
+    expect(await marked()).toBe(0);
+    console.log(
+      `AU-97 at volume: the window's longest frame while 3,000 rows are saved ${worst} ms`,
+    );
+    under(worst, 500, "clock", "a frame of the window while a run saves 3,000 rows");
   });
 });
 

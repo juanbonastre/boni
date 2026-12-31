@@ -1015,6 +1015,8 @@ interface RunState {
   pressed?: boolean;
   /** The run is one step of an automation (`boniCall`), tried or not: it starts no automation. */
   flowRun?: boolean;
+  /** The model that reviews in this run, when its step chose one («Modelo» of «Revisora»); without it, the account's. */
+  reviewer?: ModelProvider | undefined;
   abort?: AbortController | undefined;
   expiresAt: number;
 }
@@ -1427,7 +1429,16 @@ const readingIn = (r: ReturnType<typeof readingOut>): Reading => ({
 });
 /** A waiting run as JSON for the journal (its maps as entries), and back. */
 function saveState(st: RunState): unknown {
-  const { live: _l, planner: _p, abort: _a, engine: _e, checking: _c, would: _w, ...rest } = st;
+  const {
+    live: _l,
+    planner: _p,
+    reviewer: _r,
+    abort: _a,
+    engine: _e,
+    checking: _c,
+    would: _w,
+    ...rest
+  } = st;
   return {
     ...rest,
     format: TURN_STATE,
@@ -2473,7 +2484,7 @@ export class Agent {
     plan: unknown,
     bind: Record<string, Val>,
     origin: Origin,
-    o: { whole?: boolean; as?: readonly string[] } = {},
+    o: { whole?: boolean; as?: readonly string[]; reviewer?: ModelProvider | undefined } = {},
   ): Promise<{ r: TurnResult; st: RunState }> {
     const run = randomUUID();
     this.o.store.journal.startRun({
@@ -2487,6 +2498,7 @@ export class Agent {
     st.dry = true;
     if (o.whole) st.whole = true;
     if (o.as) st.as = o.as;
+    st.reviewer = o.reviewer;
     st.would = new Map();
     st.flowRun = true;
     const v = validatePlan(plan, this.catalogView(origin, true), "", Object.keys(bind));
@@ -2581,6 +2593,7 @@ export class Agent {
     /** A step of an automation: Boni's pieces may be in it, and it starts no other. */
     inFlow: boolean,
     as?: readonly string[],
+    reviewer?: ModelProvider,
   ): Promise<{ r: TurnResult; st: RunState }> {
     const origin: Origin = { kind: "background", trust: "personal" };
     const run = randomUUID();
@@ -2594,6 +2607,7 @@ export class Agent {
     const st = this.newState(run, { id: run, text: "" }, origin, { version: 1, steps: [] }, null);
     if (inFlow) st.flowRun = true;
     if (as) st.as = as;
+    st.reviewer = reviewer;
     const v = validatePlan(plan, this.catalogView(origin, inFlow), "", Object.keys(bind));
     if (!v.ok) return { r: this.finish(st, "stopped", "plan-invalid"), st };
     for (const [k, val] of Object.entries(bind)) st.env.set(k, val);
@@ -2611,7 +2625,8 @@ export class Agent {
    * label the tool or the reader gave it, or null when it stopped (`error`, a fixed code). Kept in the journal as
    * a background run. `whole`: a test a model asked for, which reads
    * only the records the models read whole (`readWhole`). `as`: the actors it is for, the automation, those that called
-   * it and the assistant that tries it: it reaches no more than the owner lets every one of them (DT-21).
+   * it and the assistant that tries it: it reaches no more than the owner lets every one of them (DT-21). `reviewer`:
+   * the model the step chose, when it is the one that reviews (AU-245).
    */
   async boniCall(
     plan: unknown,
@@ -2619,6 +2634,7 @@ export class Agent {
     test: boolean,
     whole = false,
     as: readonly string[] = [],
+    reviewer?: ModelProvider,
   ): Promise<{
     status: TurnResult["status"];
     error: string | null;
@@ -2628,7 +2644,7 @@ export class Agent {
   }> {
     if (test) {
       const origin: Origin = { kind: "background", trust: "personal" };
-      const d = await this.runDry(plan, bind, origin, { whole, as });
+      const d = await this.runDry(plan, bind, origin, { whole, as, reviewer });
       return {
         status: d.r.status,
         error: d.r.error,
@@ -2637,7 +2653,7 @@ export class Agent {
         would: d.st.would?.get("a") ?? [],
       };
     }
-    const { r, st } = await this.runBackground(plan, bind, true, as);
+    const { r, st } = await this.runBackground(plan, bind, true, as, reviewer);
     return {
       status: r.status,
       error: r.error,
@@ -4538,7 +4554,7 @@ export class Agent {
       const reviewing = step.reader === "review_reading";
       const out = await this.model(
         st,
-        (reviewing && this.o.reviewer) || this.o.reader,
+        (reviewing && (st.reviewer ?? this.o.reviewer)) || this.o.reader,
         {
           role: reviewing ? "reviewer" : "reader",
           kind: step.reader,
