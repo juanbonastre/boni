@@ -10,7 +10,7 @@
  * - **All first** (IN-05): `ask` makes every request of the run at once, retries included, before any step starts, and
  *   only once. A run for real does it outside the account's lane (runs.ts).
  * - **Looked at each time** (IN-04, §4.3): just before each request, a retry too, the switch of Ajustes, the document that
- *   counts now (the version published; in his test, the draft), its permission and the policy (P31).
+ *   counts now (the version published; in his test, the draft), its permission and the policy (P34).
  * - **Counted** (IN-10): `WEB_LIMITS.perDay` requests a day for the account, in the store, so a restart does not reset it.
  */
 import { codeLabel, decide, leaf, type ToolDef } from "@boni/agent";
@@ -91,7 +91,7 @@ export function websView(store: UserStore): { on: boolean; askers: WebAsker[] } 
   return { on: websOn(store), askers: askers.sort((x, y) => x.name.localeCompare(y.name)) };
 }
 
-// ---------------------------------------------------------------- the policy (IN-08, P31)
+// ---------------------------------------------------------------- the policy (IN-08, P34)
 
 /** The request as the policy is told it: the address as he allowed it, and the day, which is the code's. */
 export const WEB_ASK: ToolDef = {

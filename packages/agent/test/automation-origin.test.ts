@@ -285,7 +285,7 @@ describe("a notice of a run (AU-201, F15 S2)", () => {
     }
     expect(ruled({ tool: SEND, args: pick(SEND, {}), control: null, flow: true })).toBe("deny P28");
   });
-  it("IN-08 · D-120 · P31: a web the server says the owner allowed goes out from the origin `automation`, and only with nothing from outside in it, nothing chosen by a model and no path that decided it", () => {
+  it("IN-08 · D-120 · P34: a web the server says the owner allowed goes out from the origin `automation`, and only with nothing from outside in it, nothing chosen by a model and no path that decided it", () => {
     const asked = (more: Partial<Call> = {}, address: Label = own): Call => ({
       tool: FETCH,
       args: { url: leaf("https://api.example.org/", address) },
@@ -294,7 +294,7 @@ describe("a notice of a run (AU-201, F15 S2)", () => {
       web: true,
       ...more,
     });
-    expect(ruled(asked())).toBe("allow P31");
+    expect(ruled(asked())).toBe("allow P34");
     expect(ruled(asked({ web: false }))).toBe("deny P28");
     expect(ruled(asked({ byAgent: true }))).toMatch(/^deny/);
     for (const path of [user, own, ext, model])
