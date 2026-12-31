@@ -196,7 +196,7 @@ const serviceOf = (s: unknown): FilesService => {
 };
 const code = codeLabel("files");
 /** A row of his files from the screen: the screen's own place (`at`), never an id a model or a mail wrote. */
-const rowOf = (v: Val | undefined): string => {
+export const rowOf = (v: Val | undefined): string => {
   const at = v?.t === "rec" ? v.fields.at : undefined;
   if (
     at?.t !== "v" ||

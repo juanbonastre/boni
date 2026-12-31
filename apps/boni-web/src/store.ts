@@ -3933,6 +3933,12 @@ export function agentErrorText(t: T, code: string): string {
   // The answer to a mail that could not be prepared or left in his drafts (D-146).
   const reply = REPLY_ERROR.exec(code)?.[1];
   if (reply) return t(`agent.error.reply.${reply}`);
+  // A month closed by talking (D-152): what he answered is of something that moved on, or that file is no statement.
+  const month =
+    /^tool-(money-(?:not-found|settled|bad-answer|changed|foreign)|not-a-statement|bad-month)$/.exec(
+      code,
+    )?.[1];
+  if (month) return t(`agent.error.month.${month.replace("money-", "")}`);
   // The mail's collections or guide asked for in the chat, once «Leer correo» holds them in its panels (task 287).
   if (code === "tool-mail-automation") return t("agent.error.mailAutomation");
   if (code === "automation-failed") return t("agent.error.automation.failed");
@@ -5565,6 +5571,15 @@ export function newConversation() {
     pointing: false,
     view: { kind: "chat" },
   }));
+}
+/** Something asked of Boni by a button of another screen, in a conversation of its own, which opens. */
+export function askBoni(text: string) {
+  openSettings(false);
+  if (phoneLayout()) showTab("boni");
+  // Kept where he is while a message of the open one is still leaving.
+  if (!canLeaveChat()) return;
+  newConversation();
+  void sendTurn(text);
 }
 /** False when it could not be saved: what was typed is not in the list. */
 export async function renameConversation(id: string, title: string): Promise<boolean> {

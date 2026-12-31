@@ -25,6 +25,12 @@ export type Val =
       from?: From;
       /** Entities whose fields code put into this value (an option naming some titles): only for the audit. */
       refs?: From[];
+      /**
+       * Of a write that was only proposed: the record as it was asked, each value with its own label, so that a step
+       * after it that names one of its fields has it (D-158). Read by its field alone (`at`): the value itself says only
+       * which proposal it is, and that is all that is painted or given to a model.
+       */
+      asked?: Record<string, Val>;
     }
   | { t: "list"; items: Val[]; label: Label; derived: boolean }
   | { t: "rec"; fields: Record<string, Val>; label: Label; derived: boolean };
@@ -55,16 +61,47 @@ export const rec = (fields: Record<string, Val>, l: Label, derived = false): Val
   derived,
 });
 
-/** The label of everything in `v`: its own and all of its items'. */
+/** The label of everything in `v`: its own and all of its items'; and of what was asked for with it (`asked`). */
 export function deepLabel(v: Val): Label {
-  if (v.t === "v") return v.label;
-  const parts = v.t === "list" ? v.items : Object.values(v.fields);
+  if (v.t === "v" && !v.asked) return v.label;
+  const parts =
+    v.t === "list" ? v.items : Object.values((v.t === "rec" ? v.fields : v.asked) ?? {});
   return parts.length ? join(v.label, ...parts.map(deepLabel)) : v.label;
 }
 
+/** `fields` with `f` done to each value. */
+export const eachField = (fields: Record<string, Val>, f: (v: Val) => Val): Record<string, Val> =>
+  Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, f(v)]));
+
+/**
+ * `v` without what only the steps of its own plan may name of it (`asked`): as a conversation keeps it, and as another
+ * call is given it, whose card would not show it.
+ */
+export function unasked(v: Val): Val {
+  if (v.t === "list") return { ...v, items: v.items.map(unasked) };
+  if (v.t === "rec") return { ...v, fields: eachField(v.fields, unasked) };
+  const { asked: _, ...said } = v;
+  return said;
+}
+
+/** Every value `v` was read from, by record and field, for the audit of what is made of it (`refs`). */
+export const readFrom = (v: Val): From[] =>
+  v.t === "v"
+    ? [...(v.from ? [v.from] : []), ...(v.refs ?? [])]
+    : (v.t === "list" ? v.items : Object.values(v.fields)).flatMap(readFrom);
+
+/** A record's field, or that of a record that was only asked for (`asked`). */
+export const partOf = (v: Val, key: string): Val | undefined =>
+  v.t === "rec" ? v.fields[key] : v.t === "v" && v.asked ? v.asked[key] : undefined;
+
 /** `v` with `extra` joined into every label in it (a control label, the label of the call's inputs). */
 export function taint(v: Val, extra: Label): Val {
-  if (v.t === "v") return { ...v, label: join(v.label, extra) };
+  if (v.t === "v")
+    return {
+      ...v,
+      label: join(v.label, extra),
+      ...(v.asked ? { asked: eachField(v.asked, (f) => taint(f, extra)) } : {}),
+    };
   if (v.t === "list")
     return { ...v, label: join(v.label, extra), items: v.items.map((i) => taint(i, extra)) };
   return {
@@ -98,7 +135,7 @@ export function at(v: Val, path: (string | number)[]): Val | null {
     if (typeof p === "number") cur = cur.t === "list" ? (cur.items[p] ?? null) : null;
     else if (p === "items" && cur.t === "list") continue;
     else if (cur.t === "list") cur = through(cur, p);
-    else cur = cur.t === "rec" ? (cur.fields[p] ?? null) : null;
+    else cur = partOf(cur, p) ?? null;
   }
   return cur;
 }
@@ -116,7 +153,7 @@ function through(l: Extract<Val, { t: "list" }>, key: string): Val | null {
   let found = false;
   for (const i of l.items) {
     labels.push(i.label);
-    const f = i.t === "rec" ? i.fields[key] : undefined;
+    const f = partOf(i, key);
     if (!f) continue;
     found = true;
     if (f.t === "list") {
@@ -175,9 +212,7 @@ export function atOrNull(v: Val, path: (string | number)[]): Val {
           : undefined
         : cur.t === "list"
           ? (through(cur, p) ?? undefined)
-          : cur.t === "rec"
-            ? cur.fields[p]
-            : undefined;
+          : partOf(cur, p);
     if (!next) return leaf(null, deepLabel(cur), true);
     cur = next;
   }

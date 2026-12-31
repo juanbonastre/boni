@@ -142,7 +142,12 @@ describe("connecting a bank", () => {
   it("D-123: keeps the application's key sealed, and gives neither it nor the consent back", async () => {
     await connect();
     const r = await ask("GET", "");
-    expect(r.json.banks).toMatchObject({ configured: true, redirect: ADDRESS, money: true });
+    expect(r.json.banks).toMatchObject({
+      configured: true,
+      redirect: ADDRESS,
+      money: true,
+      closes: true,
+    });
     for (const secret of [APP, "PRIVATE KEY", "session-", "uid-", "cuenta-1", "0000000001234"])
       expect(r.text).not.toContain(secret);
     const kept = ["ext/bancos/settings", "ext/bancos/state"].map((k) => store().setting(k));

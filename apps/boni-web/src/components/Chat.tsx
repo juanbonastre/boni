@@ -1222,6 +1222,12 @@ function wordsText(t: T, w: StepWords): string | null {
       return t("chat.w.web");
     case "web.read":
       return t("chat.w.webPage");
+    case "money.month":
+    case "money.bring":
+    case "money.line":
+    case "money.settle":
+    case "money.close":
+      return t(`chat.w.${w.tool}`);
     default:
       return null;
   }
@@ -2919,6 +2925,8 @@ export function CallRows({ view }: { view: ConfirmView }) {
   const fmt = useDayFormat();
   // «Ejecutar automatización» (AU-142): which one, by its name alone, never «Elemento» and its id.
   const whichOne = (r: { arg: string }) => view.tool === "automations.run" && r.arg === "id";
+  // A month closed by talking (D-152): what each is in words, never the number or the id it goes by.
+  const inWords = view.tool.startsWith("money.");
   // A date it is given is said as the day and the hour it is, never as the number the automation takes.
   const dated = (r: ConfirmRow) => view.tool === "automations.run" && !r.detail && r.when;
   return (
@@ -2931,7 +2939,7 @@ export function CallRows({ view }: { view: ConfirmView }) {
             {r.name ??
               (whichOne(r) ? t("argname.automation") : null) ??
               functionRowName(t, r.arg) ??
-              (r.role === "definition" ? knownArg(t, r.arg) : null) ??
+              (r.role === "definition" || inWords ? knownArg(t, r.arg) : null) ??
               rowName(t, r)}
           </dt>
           <dd>
@@ -2941,7 +2949,7 @@ export function CallRows({ view }: { view: ConfirmView }) {
               ) : r.detail ? (
                 <>
                   {reveal(r.detail)}
-                  {r.role !== "type" && !whichOne(r) && (
+                  {r.role !== "type" && !whichOne(r) && !inWords && (
                     <span className="muted small"> {reveal(r.value)}</span>
                   )}
                 </>

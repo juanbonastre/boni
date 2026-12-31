@@ -7,6 +7,7 @@ import {
   type Json,
   leaf,
   list,
+  partOf,
   plain,
   rec,
   truthy,
@@ -42,7 +43,7 @@ const key = (v: Val): string => {
   if (typeof x !== "string") throw new FnError("not-a-key");
   return x;
 };
-const fieldOf = (v: Val, k: string): Val | null => (v.t === "rec" ? (v.fields[k] ?? null) : null);
+const fieldOf = (v: Val, k: string): Val | null => partOf(v, k) ?? null;
 /** A value that says something: not null, not an empty text, not an empty list (false and 0 do). */
 const present = (v: Val): boolean =>
   !(v.t === "v" && (v.value === null || v.value === "")) && !(v.t === "list" && !v.items.length);

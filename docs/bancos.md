@@ -94,6 +94,38 @@ para siempre, se hace de nuevo y «Apuntar solo» se apaga. Para que Boni deje d
 **Cerrar el mes** (`finanzas_close`) dice cuántas líneas del banco de ese mes están sin apuntar, y qué movimientos de una
 cuenta leída no tienen línea, solo desde el día en que entra.
 
+### Cerrar un mes hablando con Boni (tarea 89, D-152)
+
+«Cierra noviembre» en el chat, o el botón «Cerrar noviembre» de Ajustes → Bancos, que abre una conversación nueva con esa
+petición. «Buscar» lleva a ese botón. En una sola conversación, y en este orden:
+
+1. **Mira el mes** (`money.month`): cuántos movimientos están listos, cuáles no y qué le falta a cada uno, y qué falta
+   por traer, de los extractos guardados y de lo que Boni lee solo. Un extracto que el dueño suelta en el chat cuenta
+   como uno más, y con su primer «Sí» se guarda con los otros.
+2. **Apunta lo del banco** (`money.bring`), con el «Sí» del dueño en una tarjeta que dice cuántos son nuevos y cuántos
+   ya estaban, los cinco primeros y lo que suman. Si algo de eso cambia antes de ese «Sí», la tarjeta vuelve con lo que
+   hay.
+3. **Pregunta lo que no sabe**, hasta cinco preguntas por petición, primero la que resuelve más movimientos: la
+   categoría (de una vez para varios movimientos del mismo comercio); cómo se reparte un gasto con otras personas; y de
+   un ingreso, qué devuelve o, si no devuelve nada, su categoría. Cada respuesta (`money.settle`) se guarda al momento.
+4. **Pregunta por una línea dudosa** (`money.line`), con su tarjeta. Las que parecen repetidas van al final, y si el
+   dueño dice que son dos distintas no se le vuelve a preguntar.
+5. **Cierra** (`money.close`): pone como conciliado lo que está completo, deja lo demás y dice cuánto queda, también del
+   banco, y qué deben al dueño. Con más de veinte movimientos, pide su «Sí».
+
+Todo es una ejecución y «Deshacer» la quita entera.
+
+**Por qué acciones del chat y no un paquete.** El código de la conciliación trabaja con las colecciones de dinero de Boni, y
+las preguntas necesitan a alguien que conteste. Un paquete añadiría un manifiesto y una copia del mismo código sin que el
+dueño ganara nada. La función de `docs/extensiones.md` (E4a) sigue como está.
+
+**Quién decide qué.** Las cuentas, las preguntas y las respuestas posibles las hace el código. El modelo solo las lleva
+de una acción a otra por su id y no lee lo que escribió el banco. Traer lo del banco y decir qué es una línea son del
+dueño (`touch`): un texto de fuera no puede pedirlo, ni ser la respuesta a una pregunta sin el «Sí» del dueño. Con los
+movimientos, las deudas o «Banco» cerrados a los modelos, el chat no ofrece nada de esto. Con solo una parte cerrada (un
+movimiento, un campo, los nombres de las personas) sí se ofrece y el dueño lo ve entero, pero nada de lo que dice llega
+a un modelo. Una automatización no puede cerrar un mes, porque no tiene a quién preguntar.
+
 ## 6. El servidor
 
 - **Las claves** (la de la aplicación y las de cada permiso) van selladas con la clave de datos de la cuenta, en
@@ -118,6 +150,7 @@ bancos de su país. Con un banco:
 - «Apuntar solo», apagado al empezar;
 - cada banco con los días que le quedan, «Renovar» y «Desconectar», y cada cuenta con su interruptor, su nombre y desde
   qué día entra;
+- «Cerrar un mes», con el último mes entero (§5); también sin ningún banco, para quien guarda extractos;
 - «Leer ahora», otro banco, y la aplicación, con «Cambiar la clave» (con otra clave de la misma aplicación, los bancos
   siguen conectados) y «Quitar».
 
@@ -160,6 +193,19 @@ La dirección de vuelta tiene que ser https.
 - **Móvil**: la misma pantalla en una columna, con botones de dedo. La web del banco se abre fuera de la app, y al volver
   Boni lo ve solo.
 
+### Cuando falla (cerrar un mes, D-152)
+
+- **Límites**: cinco preguntas y una línea dudosa por petición. Lo que queda se dice, y pidiéndolo otra vez se sigue
+  por ahí. Más de veinte movimientos de una vez piden el «Sí» del dueño. Una pregunta ofrece
+  ocho respuestas como mucho; de categorías, las veinte que más usa.
+- **Errores**: sin red, la petición y la respuesta se quedan y se puede reintentar. Lo ya contestado está guardado aunque
+  el resto se corte: al pedirlo otra vez no se vuelve a preguntar. Un archivo que no es un extracto se dice y no se guarda.
+- **Conflicto**: si entra otra cosa del banco antes del «Sí», la tarjeta vuelve con lo que hay. Un movimiento, una deuda o una línea
+  resueltos o cambiados en otro sitio después de la pregunta no se escriben encima: se dice, y se pide otra vez. Algo que ya
+  se devolvió no se devuelve dos veces, y un reparto que no cuadra con lo que ya está apuntado no se ofrece ni se escribe.
+- **Vacío**: sin una colección «Movimiento» o sin «Deudas», ni el botón ni las acciones. Un mes sin movimientos, o ya cerrado, lo dice.
+- **Móvil**: el botón abre la pestaña de Boni, y las respuestas son botones que caben enteros.
+
 ## 10. Sin comprobar y fuera
 
 **Sin comprobar** hasta conectar un banco de verdad:
@@ -181,4 +227,5 @@ La dirección de vuelta tiene que ser https.
 Lo que se sabe de Enable Banking viene de su documentación y de su ejemplo público, vistos el 2026-12-30.
 
 **Fuera, a propósito:** los saldos, que no hacen falta para apuntar; herramientas del chat para leer o conectar un banco;
-y conciliar por los papeles de las colecciones, que cambiará el cierre del mes (tarea 89).
+conciliar por los papeles de las colecciones, no por sus nombres; hacer una regla con lo que el dueño contesta (la categoría
+de un comercio se vuelve a preguntar); y recordar solo que hay un mes por cerrar.

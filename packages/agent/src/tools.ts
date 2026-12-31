@@ -17,6 +17,7 @@ import {
   newId,
   newOption,
   plannerMaySee,
+  raiseSensitivity,
   relationIds,
   relationTargets,
   sameName,
@@ -64,6 +65,7 @@ import {
   list,
   originsOf,
   plain,
+  readFrom,
   rec,
   type Val,
 } from "./values.ts";
@@ -417,6 +419,11 @@ export interface ToolDef<E extends Effect = Effect> {
    * what goes in it is proposed for it, and accepted after it (D-128).
    */
   proposed?(args: Readonly<Record<string, Val>>): Val | undefined;
+  /**
+   * The record it would leave, by field, when it was only proposed: what a step after it that names one of its fields
+   * has (D-158). With no id when there is no record yet.
+   */
+  asked?(args: Readonly<Record<string, Val>>, store: ReadStore): Record<string, Val> | undefined;
   /** How the confirmation names the action ("Borrar", "Enviar correo"). */
   title: string;
   /** A piece that changes something (the inbox): «Probar» says what it would do instead of running it. */
@@ -439,6 +446,12 @@ export interface ToolDef<E extends Effect = Effect> {
    * a reader of the run is shown.
    */
   sees?: boolean;
+  /**
+   * What it gives joins values of its own code with texts from outside, each with its label (`money.month`: how many
+   * lines are left, and what the bank wrote on them), and the next steps go by the first. A turn's rows label an
+   * action's answer whole, so its plan runs step by step (`TURN_STEPS`, «tool»).
+   */
+  mixed?: boolean;
   /**
    * It asks the internet through the account's own searcher (`web.search`, docs/internet.md IN-32): where it goes is the
    * code's and no argument, and P33 alone decides it.
@@ -697,6 +710,68 @@ export function entityVal(s: StoredEntity, def: TypeDef | undefined): Val {
     fields.body = leafFrom(s.entity.body, s.labels[BODY] ?? code, { ...at, f: BODY });
   return rec(fields, code);
 }
+
+/**
+ * A record as a write would leave it (`entityVal`), for a write that was only proposed: the one there is, if any, with
+ * each value asked for by its field's name and its own label. A field with nothing is null, not missing: the answer may
+ * name it, and the card is there all the same.
+ */
+function askedFields(
+  store: ReadStore,
+  def: TypeDef | undefined,
+  values: Val | undefined,
+  had?: StoredEntity,
+): Record<string, Val> | undefined {
+  if (!def || values?.t !== "rec") return undefined;
+  const now = had ? entityVal(had, def) : null;
+  const fields: Record<string, Val> =
+    now?.t === "rec" ? { ...now.fields } : { type: leaf(typeName(def), codeLabel("store")) };
+  // Which fields a closed record has filled in is something of it (D-133).
+  const shut = had
+    ? Object.values(had.labels).some((l) => l.noModel)
+    : !!store.opaqueIn?.([def.id]);
+  // As the store would label it, and as the models would read it from there.
+  const seen = (l: Label, f?: FieldDef | null): Label => ({
+    ...raiseSensitivity(raiseSensitivity(l, def.sensitivity), f?.sensitivity ?? "public"),
+    ...(shut || l.noModel ? { noModel: true as const } : {}),
+  });
+  const none = seen(codeLabel("store"));
+  for (const f of def.fields)
+    if (!f.hidden && !f.archived) fields[fieldName(f)] ??= leaf(null, none);
+  for (const [k, v] of Object.entries(values.fields)) {
+    const l = deepLabel(v);
+    const f = k === "body" || k === "$body" ? null : fieldByName(def, k);
+    if (f === undefined) return undefined;
+    const said = f ? namedValue(store, f, plain(v)) : plain(v);
+    const options = (Array.isArray(said) ? said : [said]).map((id) =>
+      f?.options?.find((o) => o.id === id),
+    );
+    const named = (id: unknown, i: number) => options[i]?.name ?? id;
+    const value = Array.isArray(said) ? said.map(named) : named(said, 0);
+    const refs = readFrom(v);
+    const kept: Val =
+      v.t === "v" ? v : { ...leaf(null, l, v.derived), ...(refs.length ? { refs } : {}) };
+    // The text it had is in how the new one is made safe, so it is made of both.
+    const was = f ? undefined : had?.labels[BODY];
+    fields[f ? fieldName(f) : "body"] = {
+      ...(kept as Extract<Val, { t: "v" }>),
+      value: (typeof value === "string" && lowIntegrity(l)
+        ? neutralize(value, f ? undefined : had?.entity.body)
+        : value) as Json,
+      label: seen(
+        join(l, ...(was ? [was] : []), ...options.flatMap((o) => (o ? [o.label] : []))),
+        f,
+      ),
+    };
+  }
+  return fields;
+}
+
+/** The record an argument names by its id, if it is there. */
+const recordAt = (store: ReadStore, id: Val | undefined): StoredEntity | undefined => {
+  const s = id?.t === "v" && typeof id.value === "string" ? store.get(id.value) : undefined;
+  return s && s.entity.deleted === undefined ? s : undefined;
+};
 
 /** A name the planner may not see (it came from outside) is known to it by its id only (view.ts). */
 export const fieldName = (f: FieldDef) => (plannerMaySee(f.label) ? f.key : `field_${f.id}`);
@@ -1464,6 +1539,11 @@ export function coreTools(): ToolRegistry {
     run({ writer }, a, extra) {
       return writer.create(str(a.type), a.values as Val, extra);
     },
+    asked(a, store) {
+      const type = a.type ? plain(a.type) : null;
+      const def = Object.values(store.schema().types).find((t) => typeName(t) === type);
+      return askedFields(store, def, a.values);
+    },
   });
   r.register({
     name: "entities.update",
@@ -1481,6 +1561,10 @@ export function coreTools(): ToolRegistry {
       const id = str(a.id);
       const read = originsOf(a.id as Val).find((o) => o.e === id)?.v;
       return writer.update(id, a.values as Val, extra, read);
+    },
+    asked(a, store) {
+      const s = recordAt(store, a.id);
+      return s && askedFields(store, store.schema().types[s.entity.type], a.values, s);
     },
   });
   r.register({
@@ -1509,6 +1593,16 @@ export function coreTools(): ToolRegistry {
       const l = deepLabel(a.text as Val);
       const body = leaf(appendMarkdown(s.entity.body ?? "", text), had ? join(had, l) : l);
       return writer.update(id, rec({ body }, codeLabel("append")), extra, s.entity.version);
+    },
+    asked(a, store) {
+      const s = recordAt(store, a.id);
+      if (!s || !a.text) return undefined;
+      const text = appendMarkdown(s.entity.body ?? "", String(plain(a.text)).trim());
+      // The note it had is in it: it goes by that record, also if he closes it before a model reads this (task 252).
+      const at = { e: s.entity.id, v: s.entity.version, t: s.entity.type, f: BODY };
+      const body = { ...leafFrom(text, deepLabel(a.text), at), refs: readFrom(a.text) };
+      const def = store.schema().types[s.entity.type];
+      return askedFields(store, def, rec({ body }, codeLabel("append")), s);
     },
   });
   r.register({
@@ -1856,6 +1950,8 @@ export const UNNAMED_READS: ReadonlySet<string> = new Set([
   "entities.dated",
   "entities.changes",
   "calendar.free",
+  "money.month",
+  "money.close",
 ]);
 
 /**

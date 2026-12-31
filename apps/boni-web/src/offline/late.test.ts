@@ -29,6 +29,12 @@ const back = () => {
   d.net = "up";
   d.tick();
 };
+/** Minutes pass until it holds. One that passes with a request still on its way sends nothing more: the next one does. */
+const minutes = (holds: () => void) =>
+  until(() => {
+    d.tick();
+    holds();
+  });
 const allSent = () => until(() => expect(d.waits()).toEqual([]));
 const seedRow = async (values: Any = {}) => {
   const r = await app.addRow(w.T, { [f("titulo")]: "Una", ...values });
@@ -158,11 +164,10 @@ describe("D-119 · a row", () => {
     const id = r?.id as string;
     for (const v of ["oficina", "casa"]) {
       await app.editCell(w.T, id, f("lugar"), v);
-      d.tick();
-      await until(() => expect(d.slow).toBeGreaterThan(v === "oficina" ? 1 : 2));
+      await minutes(() => expect(d.slow).toBeGreaterThan(v === "oficina" ? 1 : 2));
     }
     back();
-    await allSent();
+    await minutes(() => expect(d.waits()).toEqual([]));
     await lastFirst();
     expect(place(id)).toBe("casa");
   });
