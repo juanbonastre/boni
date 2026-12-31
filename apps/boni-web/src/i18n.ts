@@ -3658,7 +3658,7 @@ const es = {
   "home.waiting.one": "1 espera en la Bandeja",
   "home.continue": "Seguir con",
   "home.today": "Hoy",
-  "home.todayNone": "Nada en tus calendarios para hoy.",
+  "home.todayNone": "Nada para hoy.",
   "home.allDay": "Todo el día",
   // A collection of one account that another one reaches (docs/datos.md §12.3): who shares it, and who receives it.
   "shared.menu": "Compartir…",
@@ -9373,7 +9373,7 @@ const en: Record<Key, string> = {
   "home.waiting.one": "1 waiting in the inbox",
   "home.continue": "Continue with",
   "home.today": "Today",
-  "home.todayNone": "Nothing in your calendars today.",
+  "home.todayNone": "Nothing today.",
   "home.allDay": "All day",
   "shared.menu": "Share…",
   "shared.title": "Share “{name}”",

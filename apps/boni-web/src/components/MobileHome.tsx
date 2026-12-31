@@ -55,7 +55,7 @@ const initials = (user: string) =>
 
 /**
  * Inicio (decided 2026-10-31: Inicio is today): what waits in the Bandeja, what he was in a moment ago («Seguir
- * con»), what his calendars hold today (a task with its box) and the charts he keeps on Inicio. The account's
+ * con»), what his calendars hold today and his tasks (each with its box) and the charts he keeps on Inicio. The account's
  * initial opens the settings; captures the server could not take wait at the top until he dismisses them.
  */
 export function MobileHome() {
