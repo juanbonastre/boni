@@ -1712,9 +1712,17 @@ function applySettings(settings: ClientSettings) {
   const t = get().t;
   hostRef.desktop?.setLabels(
     Object.fromEntries(
-      ["open", "capture", "widgets", "autostart", "refresh", "settings", "quit", "copyLate"].map(
-        (k) => [k, t(`tray.${k}`)],
-      ),
+      [
+        "open",
+        "capture",
+        "widgets",
+        "autostart",
+        "refresh",
+        "settings",
+        "quit",
+        "copyLate",
+        "noPassword",
+      ].map((k) => [k, t(`tray.${k}`)]),
     ),
   );
 }

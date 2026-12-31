@@ -3364,6 +3364,9 @@ AU-222). Who answers it or puts it away is what the server
   Boni Calendar …», what will happen in one muted sentence (GitHub, the password once, they open again by themselves) and
   «Actualizar» as the primary; both apps go at once. While it goes, that sentence is the step («Descargando… 45 %»,
   «Instalando. Escribe tu contraseña en la ventana del sistema.»); an error is said under the row and the button stays.
+  The password's window could not show (D-174, 2026-12-31): the sentence says that Boni asks again and to close any
+  open menu if it is not seen; when it gives up, the error says that it never showed, or that the system has nothing to ask with, and
+  that trying again downloads nothing. With Boni behind another program, a system notice says it too and opens this row.
   Installed, Boni starts again at once; with something typed that is saved nowhere, the sentence says so and the button is
   «Reiniciar ahora». Closing Ajustes does not stop it: opened again it shows the step, and closed, how it ended is a
   notice. A notice says once per version and window that there is one, with «Ver»; it never updates by itself, and there

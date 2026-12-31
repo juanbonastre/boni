@@ -232,13 +232,22 @@ const es = {
   "apps.see": "Ver",
   "apps.phase.downloading": "Descargando… {n} %",
   "apps.phase.installing": "Instalando. Escribe tu contraseña en la ventana del sistema.",
+  "apps.phase.again":
+    "Boni vuelve a pedir la contraseña. Si no ves su ventana, cierra los menús que tengas abiertos.",
   "apps.phase.restart":
     "Instalada. Falta volver a abrir Boni: antes guarda o cierra lo que estés escribiendo.",
   "apps.error.not-published":
     "La versión nueva aún no está publicada. Prueba dentro de unos minutos.",
   "apps.error.download": "No se pudo descargar de GitHub. No se ha cambiado nada.",
   "apps.error.bad-file": "Lo descargado no era la versión publicada. No se ha instalado.",
-  "apps.error.cancelled": "No se escribió la contraseña. No se ha cambiado nada.",
+  "apps.error.cancelled":
+    "Se cerró la ventana de la contraseña sin escribirla. No se ha cambiado nada, y al volver a intentarlo no se descarga otra vez.",
+  "apps.error.unseen":
+    "La ventana de la contraseña no llegó a salir, o se cerró enseguida. Suele pasar si otro programa tiene un menú abierto o el teclado cogido: ciérralo y pulsa «Actualizar». No se descarga otra vez.",
+  "apps.error.no-agent":
+    "Este ordenador no puede pedir ahora la contraseña: no responde la parte del sistema que abre esa ventana. Cierra Boni y ábrelo; si sigue igual, cierra la sesión del ordenador y vuelve a entrar.",
+  "apps.error.refused":
+    "El sistema no dio permiso para instalar. No se ha cambiado nada, y al volver a intentarlo no se descarga otra vez.",
   "apps.error.install": "El sistema no pudo instalarla. Sigue la versión de antes.",
   "apps.error.partial": "Solo se pudo instalar una de las dos. Prueba otra vez con la que falta.",
   "apps.restart": "Reiniciar ahora",
@@ -289,6 +298,8 @@ const es = {
   "tray.refresh": "Actualizar",
   "tray.settings": "Ajustes",
   "tray.quit": "Salir",
+  "tray.noPassword":
+    "No se pudo pedir la contraseña para actualizar. Abre Boni para volver a intentarlo.",
   "tray.copyLate":
     "Las copias del servidor en este equipo llevan {days} días sin ponerse al día. En Ajustes, «Tus datos», pone por qué.",
   "sidebar.label": "Navegación",
@@ -5949,12 +5960,21 @@ const en: Record<Key, string> = {
   "apps.see": "See",
   "apps.phase.downloading": "Downloading… {n} %",
   "apps.phase.installing": "Installing. Type your password in the system's window.",
+  "apps.phase.again":
+    "Boni is asking for the password again. If you don't see its window, close any open menu.",
   "apps.phase.restart":
     "Installed. Boni has to open again: save or close what you are writing first.",
   "apps.error.not-published": "The new version is not published yet. Try in a few minutes.",
   "apps.error.download": "It could not be downloaded from GitHub. Nothing has changed.",
   "apps.error.bad-file": "What was downloaded was not the published version. It was not installed.",
-  "apps.error.cancelled": "The password was not given. Nothing has changed.",
+  "apps.error.cancelled":
+    "The password's window was closed without typing it. Nothing has changed, and trying again does not download it again.",
+  "apps.error.unseen":
+    "The password's window never showed, or was closed at once. It happens when another program has a menu open or holds the keyboard: close it and press «Update». It is not downloaded again.",
+  "apps.error.no-agent":
+    "This computer cannot ask for the password now: the part of the system that opens that window does not answer. Close Boni and open it; if it goes on, log out of the computer and in again.",
+  "apps.error.refused":
+    "The system did not allow the installation. Nothing has changed, and trying again does not download it again.",
   "apps.error.install": "The system could not install it. The version before goes on.",
   "apps.error.partial": "Only one of the two could be installed. Try again with the other.",
   "apps.restart": "Restart now",
@@ -6006,6 +6026,7 @@ const en: Record<Key, string> = {
   "tray.refresh": "Refresh",
   "tray.settings": "Settings",
   "tray.quit": "Quit",
+  "tray.noPassword": "The password to update could not be asked for. Open Boni to try again.",
   "tray.copyLate":
     "The server's backups on this computer have not been brought up to date for {days} days. Settings, «Your data», says why.",
   "sidebar.label": "Navigation",
