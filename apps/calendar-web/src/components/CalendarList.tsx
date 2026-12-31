@@ -3,11 +3,12 @@ import { ChevronDown, Eye, EyeOff, Plus, SlidersHorizontal, TriangleAlert, X } f
 import { useEffect, useRef, useState } from "react";
 import { EXTERNAL_ACCOUNT, type ExternalStatus, isExternalCalendar } from "../external.ts";
 import { t } from "../i18n.ts";
-import type { CalendarCandidates } from "../remote.ts";
+import type { CalendarCandidates, UndatedCandidate } from "../remote.ts";
 import { useApp } from "../store.ts";
 import { useWhere } from "../where.ts";
 import { statusText } from "./ExternalSettings.tsx";
 import { Menu } from "./Menu.tsx";
+import { focusMenu } from "./useMenuKeys.ts";
 
 /** The sidebar's groups: Boni's calendars as one («Calendarios»; decided 2026-11-02) and the external ones. */
 const BONI = "boni";
@@ -155,22 +156,31 @@ function TaskOffer() {
       document.querySelector<HTMLElement>(".add-calendar > button")?.focus();
   }, [shown]);
   if (!c) return null;
+  // One button; with several dates and none chosen, one for each (an older server does not say which there are).
+  const days = ready ? [undefined] : ((c as UndatedCandidate).days ?? []);
+  const text =
+    ready || days.length === 1
+      ? "sidebar.offer"
+      : days.length
+        ? "sidebar.offerDays"
+        : "sidebar.offerUndated";
   return (
     <section className="task-offer" aria-label={c.name}>
-      <p>{t(ready ? "sidebar.offer" : "sidebar.offerUndated", { name: c.name })}</p>
-      {ready && (
+      <p>{t(text, { name: c.name })}</p>
+      {days.map((d) => (
         <button
+          key={d?.id ?? ""}
           type="button"
           className="btn"
           data-boni-action="calendars.add"
           onClick={() => {
             answered.current = true;
-            void useApp.getState().addCalendar(c.type);
+            void useApp.getState().addCalendar(c.type, d?.id);
           }}
         >
-          {t("sidebar.offerAdd")}
+          {days.length > 1 ? d?.name : t("sidebar.offerAdd")}
         </button>
-      )}
+      ))}
       <button
         type="button"
         className="icon-btn tiny"
@@ -189,24 +199,53 @@ function TaskOffer() {
 
 /**
  * «+ Añadir calendario»: a menu of the server's collections with a day and no calendar yet (asked when it opens);
- * choosing one makes it a calendar, and the server's new snapshot lists it.
+ * choosing one makes it a calendar, and the server's new snapshot lists it. One with several dates and none chosen as its
+ * day asks which (D-173).
  */
 function AddCalendar() {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<CalendarCandidates | null>(null);
+  /** The one whose day is being chosen. */
+  const [dating, setDating] = useState<UndatedCandidate | null>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  // Its lines are others: the focus goes to the first of them.
+  useEffect(() => {
+    if (dating) focusMenu(menu.current?.querySelector("[role='menu']") ?? null);
+  }, [dating]);
+  const add = (type: string, day?: string) => {
+    setOpen(false);
+    void useApp.getState().addCalendar(type, day);
+  };
   const show = async () => {
     setOpen(true);
+    setDating(null);
     setList(null);
     setList((await useApp.getState().calendarCandidates()) ?? { candidates: [] });
   };
   return (
-    <div className="add-calendar">
+    <div className="add-calendar" ref={menu}>
       <button type="button" className="add-account" onClick={() => void show()}>
         <Plus size={15} strokeWidth={1.8} />
         <span>{t("sidebar.addCalendar")}</span>
       </button>
       <Menu open={open} onClose={() => setOpen(false)} className="add-calendar-menu">
-        {list === null ? (
+        {dating ? (
+          <>
+            <div className="menu-note">{t("sidebar.whichDay", { name: dating.name })}</div>
+            {dating.days?.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                role="menuitem"
+                className="menu-item"
+                data-boni-action="calendars.add"
+                onClick={() => add(dating.type, d.id)}
+              >
+                {d.name}
+              </button>
+            ))}
+          </>
+        ) : list === null ? (
           <div className="menu-note">…</div>
         ) : list.candidates.length === 0 && !list.undated?.length ? (
           <div className="menu-note">{t("sidebar.noCandidates")}</div>
@@ -218,10 +257,7 @@ function AddCalendar() {
               role="menuitem"
               className="menu-item"
               data-boni-action="calendars.add"
-              onClick={() => {
-                setOpen(false);
-                void useApp.getState().addCalendar(c.type);
-              }}
+              onClick={() => add(c.type)}
             >
               <span className="add-calendar-name">
                 {c.icon ? `${c.icon} ` : ""}
@@ -231,18 +267,31 @@ function AddCalendar() {
             </button>
           ))
         )}
-        {!!list?.undated?.length && (
+        {!dating && !!list?.undated?.length && (
           <>
             {list.candidates.length > 0 && <div className="menu-sep" />}
             {list.undated.map((c) => (
-              <button key={c.type} type="button" role="menuitem" className="menu-item" disabled>
+              <button
+                key={c.type}
+                type="button"
+                role="menuitem"
+                className="menu-item"
+                disabled={!c.days?.length}
+                data-boni-action="calendars.add"
+                onClick={() => {
+                  if (c.days?.length === 1) add(c.type, c.days[0]?.id);
+                  else setDating(c);
+                }}
+              >
                 <span className="add-calendar-name">
                   {c.icon ? `${c.icon} ` : ""}
                   {c.name}
                 </span>
               </button>
             ))}
-            <div className="menu-note">{t("sidebar.undated")}</div>
+            {list.undated.some((c) => !c.days?.length) && (
+              <div className="menu-note">{t("sidebar.undated")}</div>
+            )}
           </>
         )}
       </Menu>

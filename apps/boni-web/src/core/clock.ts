@@ -28,6 +28,14 @@ export function untilTomorrow(now = Date.now(), tz = deviceZone()): number {
   return fromLocal(toLocal(now, tz).day + 1, 0, tz) - now;
 }
 
+/** The next instant at which this device's clock says that time ("HH:MM"): today's, or tomorrow's once it has passed. */
+export function nextAt(time: string, now = Date.now(), tz = deviceZone()): number {
+  const [h = 0, m = 0] = time.split(":").map(Number);
+  const { day } = toLocal(now, tz);
+  const at = fromLocal(day, h * 60 + m, tz);
+  return at > now ? at : fromLocal(day + 1, h * 60 + m, tz);
+}
+
 /** The instant a day has a time ("HH:MM") on this device's clock, as a «Fecha y hora» keeps it. */
 export const instantOf = (day: string, time: string): string =>
   new Date(`${day}T${time}`).toISOString();

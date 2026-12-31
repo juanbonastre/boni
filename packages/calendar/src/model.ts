@@ -2,6 +2,7 @@
  * The calendar's own model of what it paints: accounts, calendars and their properties, projects, events (timed or
  * all-day, with their repetition) and the proposal rows of Boni's inbox (`ghost:` ids).
  */
+import type { CalendarTicks } from "./collectionDef.ts";
 import type { Reminder } from "./reminders.ts";
 import type { CivilDay } from "./time.ts";
 
@@ -53,6 +54,8 @@ export interface CalendarDef {
   path?: { id: string; name: string; field: string; fieldName: string }[];
   /** The field the definition is split by (null when whole) and the fields that could split it. */
   split?: { field: string | null; choices: { id: string; name: string }[] };
+  /** What marks its entries done (`CalendarTicks`, D-173). */
+  ticks?: CalendarTicks;
 }
 
 export interface Project {

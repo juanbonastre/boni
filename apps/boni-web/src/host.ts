@@ -378,6 +378,8 @@ export interface Host {
   wake?: WakeHost;
   /** Boni's calls: only an Android app that can ring has it. */
   calls?: CallsHost;
+  /** What this phone notices of his situations: only an Android app with Bluetooth has it. */
+  signs?: SignsHost;
   /** Who brings Boni's notices to this device (D-114). Only Android chooses: the desktop's come with its live connection. */
   notices?: PhoneNotices;
 }
@@ -487,6 +489,29 @@ export interface CallsHost {
   openScreen(): void;
   /** Rings in a few seconds, to hear how it goes; "" or why it cannot. Nothing of it is kept. */
   try(language: string): Promise<string>;
+}
+
+/** The Bluetooth devices that begin his situations on this phone (docs/llamadas.md §12, D-127). No address ever comes here. */
+export interface BluetoothSigns {
+  /** The phone lets Boni see its paired devices. */
+  allowed: boolean;
+  /** Its Bluetooth is on. */
+  on: boolean;
+  /** Those he chose for each sign, by its id, as the phone calls them. */
+  names: Record<string, string[]>;
+}
+/** A paired device to choose from: `id` is good only for the list it came in; `mine`, chosen already for that sign. */
+export interface BluetoothDevice {
+  id: string;
+  name: string;
+  mine: boolean;
+}
+export interface SignsHost {
+  state(): Promise<BluetoothSigns>;
+  /** The paired devices, asking the phone's permission if it is missing; none without it or with Bluetooth off. */
+  paired(sign: string | null): Promise<BluetoothSigns & { paired: BluetoothDevice[] }>;
+  /** Those of the list are what begins that sign, and no other; none, it is forgotten. */
+  choose(sign: string, ids: string[]): Promise<BluetoothSigns>;
 }
 
 /** How this phone stands with recording where it is. */

@@ -364,19 +364,29 @@ slate `#94a3b8`.
   takes the place of the colour dot; a click on the box marks it done or not (task 44). A
   calendar offers this only if its view maps a task column: a checkbox column (empty = event, unchecked = open task,
   checked = done) or a status column with chosen done states. Calendars without one show no Event / Task controls.
+- **«Marcar como hecho»** (task 421, D-173), in a calendar's properties, with a server: a line says it is for the whole
+  collection and for Boni too. «Casilla» is a select: «No se marcan», the collection's checkboxes and «Casilla nueva»,
+  which makes one called «Hecha». With a box chosen there are two rows of pills under it: «Cuáles son tareas» («Todas»: an
+  unticked one is still to do; «Solo algunas»: each one is an event or a task) and «Una vez hecha» («Tachada», «Atenuada»:
+  faded and not struck; «Igual»: only its box says it). Each choice is saved at once. A box that the mother collection
+  gives is shown disabled, with where it is chosen. How a done one looks is the same in the grid, the month, the phone's
+  week, Boni's «Hoy», Inicio and the lists (also a list view that goes by the box that means done; a calendar over several collections paints the look of the one its tasks are
+  made in; a guest of a shared collection still sees them struck; the class `look-dim` or `look-plain` beside `done`); the date and the hours stay
+  disabled there, and a line says they are chosen on the collection's page in Boni.
 - **Read-only calendars** can be selected but not edited or dragged: their detail shows every field disabled, and
   `Delete` on them only says "Read-only calendar" (no scope question).
 - **Calendars** (the sidebar's first group, «Calendarios», whatever account the definitions carry; decided 2026-11-02,
   D-23): every collection of Boni with a day is a candidate (its `date` or `start` role, docs/clases.md §6). «+ Añadir
   calendario» under the group opens a menu of the candidates (name and count; «Ninguna colección con fecha» when none
-  is left; the collections without one, disabled, with «Sin fecha de Calendario: elígela en Boni», task 218) and one click makes the collection a calendar with its title, its day and the first free colour of the
+  is left) and one click makes the collection a calendar with its title, its day and the first free colour of the
   palette (its roles give the times, the end and the task box). «Quitar calendario» in a calendar's properties takes
   the calendar away, never its records, and a toast's «Deshacer» or adding it again brings it back with its colour and its split. Only with a server (the invented calendar
   of the tests has no collections to offer), and also with no calendar at all: the first is added there, and the account's external
-  calendars show meanwhile (task 338). **A collection of tasks that is no calendar** (it has its done box and at least one task) is
+  calendars show meanwhile (task 338). One with dates and none chosen as its day is offered too: with one date it is
+  added by it, and with several the menu asks which (task 421, D-173). **A collection of tasks that is no calendar** (it has its done box and at least one task) is
   offered under the calendars, one at a time, in a box with a `--line` border: ««Tareas» no está en el calendario» with
   «Añadir», which does the same as the menu, and a cross, «Ahora no», that puts it away on this device; with no day
-  chosen it says to choose it in Boni and has no button. It is never added by itself, and one taken away with «Quitar
+  chosen, «Añadir» goes by its only date, or there is a button for each of them (D-173). It is never added by itself, and one taken away with «Quitar
   calendario» is not offered again (task 236). A definition can be **split by a field** (D-24; «Separar por» in its properties: the
   collection's lists and single relations, or «Ninguno»): the sidebar shows it as a folded row with its name and the
   field («Agenda · por área») and one calendar per value inside, indented, each with its colour and eye, plus «Sin
@@ -923,7 +933,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - A line is one button, that opens the row in Boni: its name, cut with «…», and at the right its amount and its day,
     of several the one the view goes by, or a word of it when it has neither. Under 240 px of card the amount goes and
     the day stays whole. Its hint and a screen reader have it all. A row of a collection with a box «hecha» is struck
-    when done. A hidden column says nothing.
+    when done, or as its collection says (D-173). A hidden column says nothing.
   - Of a table that is grouped, each group's name over its rows, in the table's words, held at the top while they go by;
     of a board, its columns one after another, as the board has them. What Boni proposes and is not yet accepted is not
     there: it is in the table and in the Bandeja.
@@ -962,15 +972,28 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     that names nothing: «Sin enviar: toca para entrar en Boni».
   - **The text is text:** at most 500 characters (the server cuts it), never bold or a link (on Linux its markup shows
     as it was typed), and it travels sealed for each device (the distributor never reads it).
-- **Boni's call** (task 373, D-127; `CallActivity.kt`; docs/llamadas.md §11): the phone rings with its own ringtone and shows
-  Boni's screen, also over the lock, in the app's dark tokens with nothing drawn on it: Boni's circle (96 dp), «Boni», the
-  name he gave the call («Una pregunta» at first; never the question) and, at the bottom, where the thumb is, «Contestar»
-  in the accent over «Ahora no», 72 dp high. With the phone in use it is Android's own call notice, with the same two.
-  «Ahora no» turns the same screen into «¿Te llamo más tarde?» with «En 15 minutos», «Esta tarde», «Hoy no» and, quieter,
-  «No me llames más para esto», which asks to unlock. In the call it says «Boni habla» or «Boni te escucha», with
-  «Altavoz» and «Colgar»; at the end, «Llamada terminada» with «Seguir en Boni», and it goes by itself in 6 s. Nothing of
-  it has to be read or touched while he talks. From Android's «Call style» notices and Apple's CallKit: a call looks and
-  is answered as any other.
+- **Boni's call** (task 373, D-127; `CallActivity.kt`, `CallOrb.kt`; docs/llamadas.md §11): the phone rings with its own
+  ringtone and shows Boni's screen, also over the lock, in the app's dark tokens. From top to bottom: «Boni» (20 sp) and the
+  name he gave the call («Una pregunta» at first; never the question); the circle (260 dp, in the accent, it shrinks to 96
+  where the words need the room, 64 on a low screen); whose turn it is (16 sp, `--muted`); the words (21 sp); the answers;
+  and, always in sight where the thumb is, two round buttons of 72 dp with their name under them.
+  - **The circle says whose turn it is**, with no reading: full, Boni speaks; hollow, a ring with a thin one around it, he is
+    listened to. Its edge waves with the voice of whoever speaks, and is almost still in a quiet room. Pale and slowly
+    breathing, «Un momento…»; a thin faint ring, it is over. As it rings, Boni's bubble in three circles. With the phone's
+    animations off nothing moves.
+  - **It rings:** «Boni te llama», with «Ahora no» (a clock) and «Contestar» (the accent). With the phone in use it is
+    Android's own call notice, with the same two. «Ahora no» turns the screen into «¿Te llamo más tarde?» with «En 15
+    minutos», «Esta tarde», «Hoy no» and, quieter, «No me llames más para esto», which asks to unlock.
+  - **In the call:** «Boni habla» with what it says; «Te escucho» with the question alone and its answers as pills (52 dp,
+    `--surface-2`): two short ones side by side, as «Sí» and «No», any others one under the other. «Altavoz», on from the
+    start (the accent over its soft tint), and «Colgar», in `--bad`. With the phone locked, only Boni's fixed phrases, «Sí»
+    and «No» are seen. What went wrong takes the place of «Te escucho» («Hay mucho ruido»), what he can do the place of the words
+    («No te oigo bien. Dilo más cerca o tócalo aquí.»), and the question stays under it in `--muted`.
+  - **At the end**, «Llamada terminada» with «Seguir en Boni», and it goes by itself in 6 s. When it could not go on, the
+    reason is read there, for 30 s, or in a quiet notice when its screen is not open.
+  - On its side, the circle goes beside the words. Nothing of it has to be read or touched while he talks. From Android's
+    «Call style» notices and Apple's CallKit, a call is answered as any other; from the voice modes of today's assistants, one
+    shape that lives with the voice instead of a page of text.
 - **A row beside its table** (task 231, I-45; Notion's side peek and Linear's are the model). In Boni, pressing a row in
   a table, a board, a list, a gallery or a calendar opens its page in the right side panel, and the table stays where it
   was, the open row marked in it (`--beside`, a faint accent, and an accent
@@ -989,6 +1012,24 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the text stays, to go with the next letter; a note over the limit says so in the panel; with no network the row says
   it could not be opened, with the table still there, or what is typed waits and goes later; a row deleted elsewhere says
   so, with «Restaurar» and «Descartar».
+- **A view of his own** (task 418, D-170; docs/vistas.md): a row drawn from Boni's own pieces, as cards or as wide rows,
+  with the look the gallery already has: the same tokens, the same values written in place, the title that opens the row.
+  Stars and a bar only show, and say their number to a screen reader. **In the conversation** Boni shows it as a card
+  («Vista nueva: «…»») with the first four real rows, «Huecos» folded under them (which column fills each) and «Aún no se ha
+  guardado. Para cambiar algo, dilo.», with one accent button, «Guardar vista»; a change of one saved says in how many places
+  it is used, with «Guardar cambios» and, quieter, «Guardar como otra»; one he has, for another collection, only «Usar en …».
+  Saved, the card says where and opens it. **Everywhere else** it is one more layout: «Tus vistas», by their names, under
+  the usual ones in the layout's list, and «Huecos» («3 de 4») among the view's settings, where a slot offers only the columns
+  that fit. An empty slot or value leaves no gap; a missing image keeps its background, so the cards stay level. One deleted,
+  unread or of a newer Boni is a gallery with a line that says so. On the phone, one or two cards a line by their size, and a collection's list has «Tus vistas» beside its filter (a sheet: his views, and the slots of the one open).
+- **«Tus vistas»** (task 418, D-170; docs/vistas.md §3, `YourViews.tsx`): a window over any screen, opened by «Ver todas» under
+  his views in the layout's list, by «Ver «…»» under «Huecos», by «Buscar» and by asking Boni. On the left his views, each
+  with «Se usa en 2 sitios» or «No se usa»; beside it the one chosen: drawn with three real rows, **«Dónde se usa»** (a press
+  opens the place and closes the window) and **«Versiones»**, the one of now first, each with what it changed. An older one is
+  only looked at until «Volver a esta», the window's one accent button. «Borrar vista» asks in its own place, saying in how many places
+  it is used, and its notice has «Deshacer». On the phone the list and then the view, each the whole screen, and Back a step
+  at a time. **«Solo aquí»** (under «Huecos», while others use it too) gives that place a view of its own; in the
+  conversation a change of a view used in several places offers «Cambiar en los 3» and, quieter, «Solo en Libros».
 - **Boni's main window** is laid out as this app: the sidebar, the main area and the right side panel. The sidebar
   (decided 2026-10-28; docs/clases.md §2.7): Buscar, «Hoy», the conversation, «Mis datos» and «Automatizaciones» at the top,
   always in view (only what is under them scrolls: task 225); then two
@@ -1018,7 +1059,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   page would have less than 640 px (`sidebarOver.ts`); its button or `[` then brings it over the page, until
   something is opened in it, a click outside or Esc. A window of 860 px or less folds the sidebar by itself, and unfolds
   it when there is room again; its button opens it meanwhile (task 219). What is deleted leaves «Recientes». The trash,
-  settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages,
+  settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages, the views he built,
   rows, notes, files, conversations, automations and collections (D-145), each with its title, in `--muted` where it was and when it went («Tareas · hoy,
   09:12»; a file whose contents are no longer kept adds «sin contenido») and «Restaurar», which puts it back where it
   was (its collection with it, when that was deleted too, and the notice says so; task 244); fifty at a time, with
@@ -1565,12 +1606,15 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the columns, and keeps the rule being edited.
   Beside the pill, a collection's page shows what it can do as tags (2026-11-13, `docs/clases.md` §6): Calendario,
   Tareas, Dinero, one word each, filled when it has it and faint (an outline) when it only could (it has a date, a
-  checkbox, or a number and a date). A tag opens its roles, a row each with its field on the right (Día, Hora, Hora de
+  checkbox, or a number and a date; Tareas also with a date alone, as its box can be made there, task 421). A tag opens its roles, a row each with its field on the right (Día, Hora, Hora de
   fin, Día de fin or Fin; Hecha; Importe, Categoría), each row a panel of the fields that can play it («Ninguno» for
   the optional ones; without «Hora», «Hora de fin» goes with it, said in one line, task 222); a role its mother gives shows «…, de Madre» and is not a row to open. «Quitar» takes the tag
   away at once with «Deshacer» in a toast; if that hides something (the collection from Boni Calendar, its tasks) one
   line under it says so before the click, and a field list whose choice moves its records in Boni Calendar says that
-  in one line under the fields. No dialog.
+  in one line under the fields. No dialog. **Tareas** has two rows more once it has its box (D-173): «Cuáles son tareas»
+  («Todos», «Solo algunos», each with a line of what it means) and «Una vez hechos» («Tachados», «Atenuados», «Igual»); and
+  the list of its boxes ends with «Casilla nueva», which makes a column «Hecha» and gives it the role. «Deshacer» takes
+  back the choice, and the column it made.
   After them, **«Formulario rápido»** (D-177, `components/QuickFormTag.tsx`), filled while the collection is in the «+»: a line
   on what it is for, «Mostrar en el «+»», its name there in a box (its own collection's until it is changed) and, under
   «Qué pregunta», its columns, ticked those it asks for; the last one ticked cannot be taken out. In the money's, a line
@@ -1934,6 +1978,21 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the button that gives it (the microphone, the notices, the download of the voices with its «%», the screen over the lock),
   then «Probar una llamada», which rings in a few seconds and keeps nothing. Then the hours, how many a day and the time
   between two. A server or an app from before shows none of it.
+- **«Situaciones»** (task 373, D-127; `SituationSettings.tsx`, docs/llamadas.md §12; shown only where the server has them
+  turned on, `SITUATIONS`): a section of its own in Ajustes, after
+  Avisos. A line says what they are for; then each one with its name, what begins it («Al conectarse este móvil a: …», or
+  «Lo nota «pixel»» from elsewhere, or «La empiezas y la acabas tú») and how it stands with who says so («Ahora sí. Desde:
+  Hoy, 14:03. Lo dice el Bluetooth», «Ahora sí. La empezaste: … Acaba: …», «Ahora no…», «No se sabe si está pasando»). What
+  stops its sign takes the place of that last line, in `--bad`, with the button that mends it, but for one begun by hand, which keeps both.
+  Its first button is the one that corrects it, always one alone: «Empezar», «Acabar» (begun by hand) or «No es así» (by its sign;
+  the line then says when it would begin again). «Empezar» opens under the row «Hasta cuándo» (until he ends it, an hour, or
+  a set time) and closes with Esc. «Cambiar» opens the form in the
+  row's place, Esc leaves it, and the focus goes back to what opened it. «Con ella empieza: …» names its automations, and
+  «Eliminar», pressed twice, says there while it asks what will not start any more.
+  «Nueva situación» everywhere. The form: the
+  name, then, on the phone, what it connects to; with none chosen he begins it and ends it, and the form says so. Before Android's question, one line says what it is for and that the choice stays on the
+  phone; after it, the devices paired for calls or music as boxes, each a whole line of 44 px. «Crear» waits for a name. In an
+  automation, the trigger's «Situación» is a list with «Ver en Ajustes» beside it; with none, «Crear en Ajustes».
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
@@ -2450,7 +2509,8 @@ AU-222). Who answers it or puts it away is what the server
   it appears again Boni always asks; with no server in his mail the select is disabled and a line says so; a pick
   saves at once with a toast «Autenticación guardada»; under it three closed groups, each with a summary on its right:
   "Colecciones de destino" (the marked ones, or «Sin guardar: …»; open when none is marked, as it needs doing): one switch per
-  collection tasks from mail may go to, never "Correos" itself nor a hidden one, and one primary button that sends them
+  collection tasks from mail may go to, never "Correos" itself nor a hidden one (with none, one line says so and «Mis
+  datos» goes to where they are made, task 421), and one primary button that sends them
   all at once, «Empezar a leer» the first time and «Guardar colecciones» after (D-117; what is typed in the guide and not
   saved goes with them); what is marked or typed and not sent outlives another tab and closing Ajustes, in memory; "Guía de lectura" (docs/nucleo.md 7.4b; summary
   "Con indicaciones · Reglas: n · Ejemplos: n"): "Tus indicaciones" (a textarea over the whole row, "Guardar" enabled

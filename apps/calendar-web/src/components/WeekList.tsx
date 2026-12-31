@@ -23,6 +23,7 @@ import {
   useRef,
 } from "react";
 import { monthWord } from "../dateText.ts";
+import { doneClass } from "../doneLook.ts";
 import type { DayIndex } from "../engine/dayIndex.ts";
 import { dayName, eventName, eventSpan, eventThere } from "../eventName.ts";
 import { useCalendarMap, useDayIndex, useToday } from "../hooks.ts";
@@ -265,6 +266,7 @@ export function WeekList() {
                     seg={seg}
                     day={day}
                     color={calMap.get(ev.calendarId)?.color ?? "#888"}
+                    done={doneClass(ev, calMap)}
                     color2={ev.linked ? calMap.get(ev.linked.calendarId)?.color : undefined}
                     selected={selectedIds.includes(ev.id)}
                     draft={ev.id === newId && !ev.title}
@@ -310,6 +312,8 @@ function Row(p: {
   color: string;
   /** The colour of the external calendar a linked record follows (task 50). */
   color2?: string;
+  /** `doneClass`. */
+  done: string;
   selected: boolean;
   /** Just made and with no title yet: only its place and its hours show. */
   draft: boolean;
@@ -321,7 +325,7 @@ function Row(p: {
   const is = [
     p.selected && "selected",
     p.draft && "draft",
-    ev.done && "done",
+    p.done,
     isProposalId(ev.id) && "proposal",
     ev.linked && "linked",
   ];

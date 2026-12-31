@@ -73,7 +73,7 @@ import { formerTitles, type TitledBefore } from "./formerTitles.ts";
 import { type Content, type HistoryMode, type HistoryStore, openHistory } from "./history.ts";
 import { type Journal, openJournal } from "./journal.ts";
 import { openFile, sealedHash, sealFile } from "./keys.ts";
-import { type Merger, openMerger } from "./merge.ts";
+import { type Merger, openMerger, PAGED } from "./merge.ts";
 import { migrate, migrated } from "./migrations.ts";
 import { type ObservationStore, openObservations } from "./observations.ts";
 import { withoutChange } from "./options.ts";
@@ -2904,10 +2904,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         .map(logRow);
     },
     handOps({ before, type, by, byPrefix, run, records, limit }) {
-      // A page, or what Boni remembers, is written by code for the device that asked (apps/server/src/pages.ts,
-      // memories.ts): that person's.
-      const paged =
-        "(o.actor = 'system' AND o.by = 'system' AND o.device IS NOT NULL AND e.type IN ('page', 'memory'))";
+      // A page, a view or what Boni remembers is written by code for the device that asked (`PAGED`): that person's.
+      const paged = `(o.actor = 'system' AND o.by = 'system' AND o.device IS NOT NULL AND e.type IN (${[...PAGED].map((x) => `'${x}'`).join(", ")}))`;
       // Older rows say who only by the actor and the device (`byOf`).
       // What an automation's run wrote is the automation's, whatever name its row keeps (DT-19).
       const who = `CASE WHEN r.automation IS NOT NULL THEN 'automation:' || r.automation WHEN ${paged} THEN 'user:' || o.device
@@ -3031,6 +3029,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const out: BackupFiles = { files: 0, added: 0, missing: 0 };
       try {
         db.prepare("VACUUM INTO ?").run(tmp);
+        dropLive(tmp);
         // The files the copy names whose bytes are on disk only, from the copy itself: what restoring it needs.
         const names: string[] = [];
         if (filesTo) {
@@ -3123,6 +3122,19 @@ function diskOnly(dbPath: string): { sha256: string }[] {
     return db.prepare("SELECT sha256 FROM files WHERE inside = 0 ORDER BY sha256").all() as {
       sha256: string;
     }[];
+  } finally {
+    db.close();
+  }
+}
+
+/** What a setting's key begins with when it says how something stands now: no daily copy has it (docs/situaciones.md §7). */
+export const LIVE = "live:";
+/** A copy not sealed yet, without them, nor a trace of them in its free space. */
+function dropLive(dbPath: string): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA secure_delete = ON");
+    db.prepare("DELETE FROM settings WHERE substr(key, 1, ?) = ?").run(LIVE.length, LIVE);
   } finally {
     db.close();
   }

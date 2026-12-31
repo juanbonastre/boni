@@ -5,6 +5,7 @@ import {
   MessageCircle,
   RotateCcw,
   Search,
+  Shapes,
   Trash2,
   Workflow,
   X,
@@ -111,6 +112,7 @@ export function QuickFind() {
   const pages = useStore((s) => s.pages) ?? [];
   const types = useStore((s) => s.dataTypes);
   const settings = useStore((s) => s.settings);
+  const knows = useStore((s) => s.pageLinks?.knows);
   const icons = useActionIcons();
   const phone = phoneLayout();
   const [query, setQuery] = useState("");
@@ -179,7 +181,7 @@ export function QuickFind() {
       const base = { key: a.name, name, action: a.name, run: a.run, fit };
       return [{ ...base, icon: <ActionIcon name={icons[a.name]} size={15} /> }];
     });
-    const places = [...FIND_PLACES, ...settingsPlaces(settings)].flatMap((p): Found[] => {
+    const places = [...FIND_PLACES, ...settingsPlaces(settings, knows)].flatMap((p): Found[] => {
       const name = t(p.name);
       const also = p.also && t(p.also);
       const fit = fits(fold(name), words) ?? (also ? fits(fold(also), words) : null);
@@ -261,7 +263,20 @@ export function QuickFind() {
       const when = whenWords(t, lang === "en" ? "en" : "es", deviceZone(), at, Date.now());
       return { ...f, beside: join([f.beside, when]) };
     });
-  }, [typed, pages, types, records, talks.found, talks.titled, t, lang, icons, phone, settings]);
+  }, [
+    typed,
+    pages,
+    types,
+    records,
+    talks.found,
+    talks.titled,
+    t,
+    lang,
+    icons,
+    phone,
+    settings,
+    knows,
+  ]);
   const active = Math.max(
     0,
     found.findIndex((f) => f.key === chosen),
@@ -403,6 +418,7 @@ const TRASH_KIND = {
   conversation: "page.trashChat",
   automation: "point.kind.flow",
   collection: "point.kind.collection",
+  view: "views.one",
 } as const;
 const TRASH_ICON = {
   row: FileText,
@@ -410,6 +426,7 @@ const TRASH_ICON = {
   conversation: MessageCircle,
   automation: Workflow,
   collection: Database,
+  view: Shapes,
 };
 /** An automation's versions and a collection's columns are kept: those two only come back (D-145). */
 const forGood = (x: TrashItem) => x.kind !== "automation" && x.kind !== "collection";

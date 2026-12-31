@@ -153,7 +153,10 @@ const HANGING = new Set(
 );
 /** How long he has to be silent for what he said to be sent. */
 export const turnRest = (said: string) =>
-  HANGING.has(wordsOf(said).at(-1) ?? "") || /[,…]\s*$/.test(said) ? 3000 : 1300;
+  // A «sí» alone is not the «si» that something follows.
+  /[,…]\s*$/.test(said) || (yesOrNo(said) === null && HANGING.has(wordsOf(said).at(-1) ?? ""))
+    ? 3000
+    : 1300;
 
 /** Boni's own voice, come back by the microphone: the words heard are, in their order, what it was saying. */
 export function isEcho(heard: string, saying: string): boolean {

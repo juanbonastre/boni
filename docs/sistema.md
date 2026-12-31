@@ -312,7 +312,7 @@ con Deshacer.
   «Recordar algo», «Nueva automatización», «Ajustes del correo», «Activar o quitar extensiones»). Tras un turno que cambió
   algo, y tras Deshacer, la app vuelve a leer las páginas y la Bandeja. Ya no hay acciones sin control: la prueba de
   paridad sola guarda D-41.
-- **MCP:** `pages_create`, `pages_add_block`, `pages_change_block`, `pages_move_block`, `pages_remove_block`, `pages_set_view`, `pages_update`, `rename_collection`,
+- **MCP:** `views_list` (las vistas propias, `vistas.md` §3), `pages_create`, `pages_add_block`, `pages_change_block`, `pages_move_block`, `pages_remove_block`, `pages_set_view`, `pages_update`, `rename_collection`,
   `move_collection`, `change_property`, `move_note`, `collection_view`, `notes_in_tree`, `quick_form`, `calendars`,
   `calendars_add`, `calendars_split`, `calendars_color`, `calendars_reminders`, cada una con su Deshacer (`undo`
   devuelve también lo que guardó `runUndo.ts`) y solo sobre lo que está del todo

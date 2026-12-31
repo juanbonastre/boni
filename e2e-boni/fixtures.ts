@@ -4,11 +4,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { CallSettings } from "../apps/boni-web/src/core/agent.ts";
+import type { CallSettings, SituationView } from "../apps/boni-web/src/core/agent.ts";
 import type { TypeDef } from "../packages/entities/src/schema.ts";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
 import { type MoneyEdits, moneyEngine, moneyTypes } from "./money-records.ts";
+import type { FakeOwnView } from "./own-views.ts";
 import type { Held } from "./server-rules.ts";
 import type { SharedSeed, SharesSeed } from "./shared-rules.ts";
 
@@ -200,6 +201,8 @@ export interface Options {
     /** In «Páginas» too, to be opened from there. */
     inTree?: boolean;
   }[];
+  /** The views he built with Boni (docs/vistas.md), as `GET api/views` gives them. */
+  ownViews?: FakeOwnView[];
   /** Files on the device (store), by name. */
   files?: Record<string, string>;
   /**
@@ -425,6 +428,8 @@ export interface Options {
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
   /** Boni's calls (`/api/data/calls`, D-127), kept as they are changed; null: a server before them. Default: off, as seen from a device that takes notices. */
   calls?: Partial<CallSettings> | null;
+  /** His situations (`/api/data/situations`, D-127), kept as they are changed. Default: a server that has none of it (its switch is off, or it is from before). */
+  situations?: SituationView[];
   /**
    * Who else has a session on the account (`/api/data/devices`, D-137), after this device, kept here as the server keeps
    * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
@@ -637,8 +642,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
   await page.addInitScript(
     ({ examples, opts, pages, boni, money }) => {
       const w = window as unknown as Record<string, unknown>;
-      const { refusal, sameName, nameWith, nameKey, kept, textMark, placeOf, sharedServer } =
-        w.__serverRules as typeof import("./server-rules.ts");
+      const {
+        refusal,
+        sameName,
+        nameWith,
+        nameKey,
+        kept,
+        textMark,
+        placeOf,
+        sharedServer,
+        ownViewsServer,
+      } = w.__serverRules as typeof import("./server-rules.ts");
       const record = (key: string, v: string) => {
         const list = (w[key] as string[] | undefined) ?? [];
         list.push(v);
@@ -1160,6 +1174,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         without: [] as string[],
       };
       let calls: CallSettings | null = null;
+      let situations: SituationView[] | null = null;
       let leftNotice: { on: boolean; at: string; next: number; zone: string } | null = null;
       let movedToday: unknown[] = [];
       const leftUndos = new Map<number, () => void>();
@@ -1400,6 +1415,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(opts.filesInTree || opts.archive ? [archivos] : []),
         ...madeCols,
       ];
+      const ownViews = ownViewsServer(
+        structuredClone(opts.ownViews ?? []),
+        () => [...userCols(), ...(opts.collections ?? []).map((c) => c.type)] as never,
+        () => pageList as never,
+      );
       /** The kind each column of a part's conditions had when it was set (`filterReads`). */
       const askedOf = new Map<string, (string | undefined)[]>();
       type Rule = { id: string; filter: { field: string }[]; level: string; holds?: string };
@@ -2328,6 +2348,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         buttons: Object.fromEntries(autos.map((a) => [a.id, buttonsOf(a.id)])),
         ...(opts.beforeEvents ? {} : { events: true }),
         ...(opts.beforeEvents || opts.beforeCalls ? {} : { callable: callable() }),
+        ...(!opts.situations
+          ? { situations: null }
+          : {
+              situations: (situations ?? opts.situations).map(({ id, name }) => ({
+                id,
+                name,
+              })),
+            }),
         ...(opts.beforeEvents || opts.beforeFeeds
           ? {}
           : {
@@ -2339,6 +2367,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 ...(opts.beforeAssistant ? [] : ["assistant"]),
                 ...(opts.beforeCalls || opts.beforeChanges ? [] : ["changes"]),
                 ...(opts.calls === null || opts.beforeCalls ? [] : ["calls"]),
+                ...(opts.situations ? ["situations"] : []),
                 ...(opts.beforeWebs
                   ? []
                   : [
@@ -3714,20 +3743,53 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const rolesFor = /^api\/data\/types\/([^/]+)\/roles$/.exec(p);
         if (rolesFor && method === "PUT") {
           const col = userCols().find((c) => c.id === rolesFor[1]) as
-            | { roles?: Record<string, string>; calendar?: boolean; done?: string }
+            | {
+                roles?: Record<string, string>;
+                calendar?: boolean;
+                done?: string;
+                fields: Record<string, unknown>[];
+                events?: boolean;
+                doneLook?: string;
+                ticks?: { all?: boolean; look?: string };
+              }
             | undefined;
           if (!col) return [404, '{"error":"not-found"}'];
-          const want = ((body ?? {}) as { roles?: Record<string, string | null> }).roles ?? {};
+          const { roles: want = {}, ticks } = (body ?? {}) as {
+            roles?: Record<string, string | null | { new: string }>;
+            ticks?: Record<string, string | boolean | null>;
+          };
           const next = { ...(col.roles ?? {}) };
           for (const [r, f] of Object.entries(want))
             if (f === null) delete next[r];
-            else next[r] = f;
+            else if (typeof f === "string") next[r] = f;
+            else {
+              // The box made with the role: a column of the collection.
+              next[r] = `f_${nameKey(f.new)}`;
+              col.fields.push({ id: next[r], name: f.new, type: "checkbox" });
+            }
           col.roles = next;
+          if (ticks) {
+            const kept = Object.entries({ ...col.ticks, ...ticks }).filter(([, v]) => v !== null);
+            col.ticks = kept.length ? Object.fromEntries(kept) : undefined;
+            col.doneLook = col.ticks?.look === "strike" ? undefined : col.ticks?.look;
+          }
+          // Which are tasks, as he says; while he does not, those of «Eventos» are events until their box is touched.
+          col.events =
+            next.done && !(col.ticks?.all ?? rolesFor[1] !== "t_eventos") ? true : undefined;
           // Its done box, which the phone's list ticks and filters by.
           col.done = next.done;
           if (["t_tareas", "t_eventos"].includes(rolesFor[1] ?? ""))
             col.calendar = !!(next.date || next.start);
           return [200, JSON.stringify({ roles: next })];
+        }
+        const out = /^api\/data\/types\/([^/]+)\/fields\/([^/]+)$/.exec(p);
+        if (out && out[1] !== "t_libro" && method === "DELETE") {
+          const col = userCols().find((c) => c.id === out[1]) as
+            | { fields: { id: string }[] }
+            | undefined;
+          if (!col?.fields.some((f) => f.id === out[2])) return [404, '{"error":"not-found"}'];
+          col.fields = col.fields.filter((f) => f.id !== out[2]);
+          return [200, "{}"];
         }
         const device = /^api\/data\/devices(?:\/([^/]+))?$/.exec(p);
         if (device && method === (device[1] ? "DELETE" : "GET")) {
@@ -3763,6 +3825,66 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             leftNotice.next = next.getTime();
           }
           return [200, JSON.stringify(leftNotice)];
+        }
+        // His situations (the server's situations.ts): a new one is told of by this device, or by his hand alone.
+        const situation = /^api\/data\/situations(?:\/([^/]+))?$/.exec(p);
+        if (situation) {
+          if (!opts.situations) return [404, '{"error":"not-found"}'];
+          situations ??= opts.situations;
+          const id = situation[1] && decodeURIComponent(situation[1]);
+          if (id && !situations.some((s) => s.id === id)) return [404, '{"error":"not-found"}'];
+          const b = (body ?? {}) as {
+            name?: string;
+            here?: true;
+            hand?: true;
+            now?: { on: boolean; until?: number };
+          };
+          const name = b.name?.trim();
+          const { now } = b;
+          if (name && situations.some((s) => s.id !== id && s.name === name))
+            return [409, '{"error":"taken"}'];
+          if (method === "POST" && situations.length >= 30) return [409, '{"error":"full"}'];
+          const n = situations.length + 1;
+          const signs = [{ id: `g_${n}`, device: settings.device, here: true, reached: true }];
+          if (method === "POST")
+            situations = [
+              ...situations,
+              {
+                id: `s_${n}`,
+                name: name ?? "",
+                on: b.hand ? false : null,
+                since: null,
+                by: null,
+                until: null,
+                waits: false,
+                starts: [],
+                signs: b.hand ? [] : signs,
+              },
+            ];
+          else if (method === "PUT")
+            situations = situations.map((s) =>
+              s.id === id
+                ? {
+                    ...s,
+                    ...(name ? { name } : {}),
+                    ...(b.here ? { signs } : {}),
+                    ...(now
+                      ? {
+                          on: now.on,
+                          since: now.on && s.on ? s.since : Date.now(),
+                          by: "hand",
+                          until: now.until ?? null,
+                          waits: !now.on && s.by === "sign",
+                        }
+                      : {}),
+                  }
+                : s,
+            );
+          else if (method === "DELETE") situations = situations.filter((s) => s.id !== id);
+          return [
+            200,
+            JSON.stringify({ ...(method === "POST" ? { made: `s_${n}` } : {}), situations }),
+          ];
         }
         // Boni's calls (the server's calls.ts): turned on, it is this device that rings.
         if (p === "api/data/calls") {
@@ -4692,6 +4814,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ...chats()
             .filter((c) => goneChats.has(c.id))
             .map((c) => ({ kind: "conversation", id: c.id, title: c.title })),
+          ...ownViews.gone.map((v) => ({ kind: "view", id: v.id, title: v.name })),
           ...shapes(),
         ]
           .map((x) => ({ ...x, deleted: deletedAt[x.id] ?? 1 }))
@@ -4709,7 +4832,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           for (const { id } of going) {
             purged.add(id);
             goneChats.delete(id);
-            for (const list of [trash, gone, goneNotes, goneFiles] as { id?: unknown }[][]) {
+            const lists = [trash, gone, goneNotes, goneFiles, ownViews.gone];
+            for (const list of lists as { id?: unknown }[][]) {
               const i = list.findIndex((x) => String(x.id) === id);
               if (i >= 0) list.splice(i, 1);
             }
@@ -4979,6 +5103,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const feeding = /^api\/pages\/([^/]+)\/feed$/.exec(p);
         if (feeding && method === "POST") return feedAnswer(feeding[1] as string);
         if (p === "api/pages" || p.startsWith("api/pages/")) return pageAnswer(method, p, body);
+        if (p === "api/views" || p.startsWith("api/views/"))
+          return ownViews.answer(method, path, body);
         const started =
           p === "api/agent/press" && method === "POST" ? pressedAutomation(body) : null;
         if (started) return started;

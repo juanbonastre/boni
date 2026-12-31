@@ -3,7 +3,14 @@
  * views as tabs on the left with «+» (a new view by its layout), and under the head the bar of the view's order and
  * filters (the order on the left, the filters on the right, a line between them), each a chip that opens its editor.
  */
-import { type DatabaseView, type FilterItem, isFilterGroup, type SavedView } from "@boni/views";
+import {
+  type DatabaseView,
+  type FilterItem,
+  fillSlots,
+  isFilterGroup,
+  type OwnUse,
+  type SavedView,
+} from "@boni/views";
 import {
   ArrowDown,
   ArrowLeft,
@@ -13,11 +20,13 @@ import {
   ListFilter,
   Pencil,
   Plus,
+  Shapes,
   Trash2,
 } from "lucide-react";
 import { type ReactNode, useContext, useState } from "react";
 import type { DataType } from "../core/agent.ts";
-import { useStore } from "../store.ts";
+import { ownColumnsOf, useOwnViews } from "../ownViews.ts";
+import { askYourViews, useStore } from "../store.ts";
 import { RenameInput } from "./CollectionTree.tsx";
 import {
   FilterEditor,
@@ -28,40 +37,184 @@ import {
   PageControls,
   useFilterTitles,
 } from "./DatabaseBlock.tsx";
+import { OnlyHere, OwnSlots } from "./OwnSlots.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
 import { useReorder } from "./reorder.ts";
 import { SortEditor, sortWords } from "./SortEditor.tsx";
 
 /** The layouts a view may take, each with its icon and, where a collection names it its own way («Mapa»), its name. */
 export type Layouts = { id: DatabaseView["layout"]; icon: ReactNode; name?: string }[];
+/** The ones that are a tile: his own are listed by their names. */
+const usual = (layouts: Layouts) => layouts.filter((l) => l.id !== "own");
+
+/**
+ * The views he built with Boni (docs/vistas.md), under the usual layouts: pressed, it draws the rows, each slot with the
+ * column it had, the one called the same or the only one that fits.
+ */
+function OwnChoices({
+  type,
+  own,
+  onPick,
+  bare,
+  close,
+}: {
+  type: DataType | undefined;
+  own?: OwnUse;
+  /** Under a title that says already what they are. */
+  bare?: boolean;
+  /** Shuts the menu they are in, as «Tus vistas» opens over it. */
+  close: () => void;
+  onPick: (own: OwnUse, name: string) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const types = useStore((s) => s.dataTypes);
+  const wanted = !!type && !type.system;
+  const { list } = useOwnViews(wanted);
+  const there = wanted ? (list ?? []).filter((v) => v.spec) : [];
+  if (!type || !there.length) return null;
+  const columns = ownColumnsOf(type, types);
+  return (
+    <fieldset className="own-choices" aria-label={t("views.yours")} data-boni-action="views.list">
+      {!bare && <p className="menu-head">{t("views.yours")}</p>}
+      {there.map((v) => (
+        <MenuRow
+          key={v.id}
+          icon={<Shapes size={15} strokeWidth={1.8} />}
+          label={v.name}
+          on={own?.view === v.id}
+          onClick={() =>
+            onPick(
+              {
+                view: v.id,
+                slots: fillSlots(
+                  v.spec?.slots ?? [],
+                  columns,
+                  own?.view === v.id ? own.slots : undefined,
+                ),
+              },
+              v.name,
+            )
+          }
+        />
+      ))}
+      <MenuRow
+        label={t("views.all")}
+        boniAction="views.list"
+        onClick={() => {
+          close();
+          askYourViews("");
+        }}
+      />
+    </fieldset>
+  );
+}
+
+/**
+ * On the phone, where a collection is a list with no layouts to choose: his views, each its tab once chosen (the one it
+ * has is opened, a new one goes beside the rest), and what fills the slots of the one open. Nothing while he has none.
+ */
+export function PhoneOwnViews({
+  type,
+  view,
+  onView,
+  views,
+}: {
+  type: DataType;
+  view: DatabaseView;
+  onView: (v: DatabaseView) => void;
+  views: ViewsControl;
+}) {
+  const t = useStore((s) => s.t);
+  const { list } = useOwnViews(!type.system);
+  const own = view.layout === "own" ? view.own : undefined;
+  const spec = list?.find((v) => v.id === own?.view)?.spec;
+  if (type.system || !list?.some((v) => v.spec)) return null;
+  return (
+    <PopButton
+      className={`m-icon m-filter${own ? " on" : ""}`}
+      title={t("views.yours")}
+      align="end"
+      width={300}
+      sheet="fit"
+      label={<Shapes size={20} strokeWidth={1.8} />}
+    >
+      {(close) => (
+        <div className="menu-list">
+          <OwnChoices
+            bare
+            close={close}
+            type={type}
+            own={own}
+            onPick={(next, name) => {
+              const has = views.list.find((v) => v.layout === "own" && v.own?.view === next.view);
+              if (has) views.onSwitch(has.id);
+              else views.onAdd({ layout: "own", own: next }, name);
+              close();
+            }}
+          />
+          {own && spec && (
+            <>
+              {spec.slots.length > 0 && <p className="menu-head">{t("views.slots")}</p>}
+              <OwnSlots
+                type={type}
+                spec={spec}
+                slots={own.slots}
+                onSlots={(slots) => onView({ ...view, own: { view: own.view, slots } })}
+              />
+              <OnlyHere
+                close={close}
+                type={type.id}
+                own={own}
+                onOwn={(own) => onView({ ...view, own })}
+              />
+            </>
+          )}
+        </div>
+      )}
+    </PopButton>
+  );
+}
 
 /** The layouts as tiles, the view's one marked: the settings' «Diseño» and a page block's tab. */
 export function LayoutTiles({
+  type,
   layouts,
-  current,
+  view,
   onPick,
+  close,
 }: {
+  type: DataType | undefined;
   layouts: Layouts;
-  current: DatabaseView["layout"];
-  onPick: (layout: DatabaseView["layout"]) => void;
+  view: DatabaseView;
+  close: () => void;
+  /** The view with that layout, and the name of his own one when it is one of them. */
+  onPick: (v: DatabaseView, name?: string) => void;
 }) {
   const t = useStore((s) => s.t);
   return (
-    <div className="db-layout-tiles" role="radiogroup" aria-label={t("db.layout")}>
-      {layouts.map((l) => (
-        <button
-          key={l.id}
-          type="button"
-          role="radio"
-          aria-checked={current === l.id}
-          className={`db-layout-tile${current === l.id ? " on" : ""}`}
-          onClick={() => onPick(l.id)}
-        >
-          {l.icon}
-          <span>{l.name ?? t(`db.layouts.${l.id}`)}</span>
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="db-layout-tiles" role="radiogroup" aria-label={t("db.layout")}>
+        {usual(layouts).map((l) => (
+          <button
+            key={l.id}
+            type="button"
+            role="radio"
+            aria-checked={view.layout === l.id}
+            className={`db-layout-tile${view.layout === l.id ? " on" : ""}`}
+            onClick={() => onPick({ ...view, layout: l.id })}
+          >
+            {l.icon}
+            <span>{l.name ?? t(`db.layouts.${l.id}`)}</span>
+          </button>
+        ))}
+      </div>
+      <OwnChoices
+        close={close}
+        type={type}
+        own={view.layout === "own" ? view.own : undefined}
+        onPick={(own, name) => onPick({ ...view, layout: "own", own }, name)}
+      />
+    </>
   );
 }
 
@@ -70,15 +223,19 @@ export function LayoutTiles({
  * the layouts were radios in the head).
  */
 export function LayoutTab({
+  type,
   view,
   onView,
   layouts,
 }: {
+  type: DataType | undefined;
   view: DatabaseView;
-  onView: (v: DatabaseView) => void;
+  onView: (v: DatabaseView, name?: string) => void;
   layouts: Layouts;
 }) {
   const t = useStore((s) => s.t);
+  const { list } = useOwnViews(view.layout === "own");
+  const own = view.layout === "own" && list?.find((v) => v.id === view.own?.view)?.name;
   return (
     <div className="db-views">
       <PopButton
@@ -91,7 +248,8 @@ export function LayoutTab({
           <>
             {layouts.find((l) => l.id === view.layout)?.icon}
             <span>
-              {layouts.find((l) => l.id === view.layout)?.name ?? t(`db.layouts.${view.layout}`)}
+              {own ||
+                (layouts.find((l) => l.id === view.layout)?.name ?? t(`db.layouts.${view.layout}`))}
             </span>
           </>
         }
@@ -99,10 +257,12 @@ export function LayoutTab({
         {(close) => (
           <div className="menu-list">
             <LayoutTiles
+              close={close}
               layouts={layouts}
-              current={view.layout}
-              onPick={(layout) => {
-                onView({ ...view, layout });
+              type={type}
+              view={view}
+              onPick={(next, name) => {
+                onView(next, name);
                 close();
               }}
             />
@@ -117,7 +277,7 @@ export interface ViewsControl {
   list: SavedView[];
   active: string;
   onSwitch: (id: string) => void;
-  onAdd: (layout: DatabaseView["layout"]) => void;
+  onAdd: (view: DatabaseView, name?: string) => void;
   onRename: (id: string, name: string) => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
@@ -130,7 +290,15 @@ export interface ViewsControl {
  * name, Escape does not), a drag puts it in another's place, the right button opens its menu (rename, move, duplicate,
  * delete: never the last one); «+» chooses the new one's layout.
  */
-export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Layouts }) {
+export function ViewTabs({
+  type,
+  views,
+  layouts,
+}: {
+  type: DataType | undefined;
+  views: ViewsControl;
+  layouts: Layouts;
+}) {
   const t = useStore((s) => s.t);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -195,13 +363,13 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
           <div className="menu-list">
             <p className="menu-head">{t("db.view.new")}</p>
             <div className="db-layout-tiles">
-              {layouts.map((l) => (
+              {usual(layouts).map((l) => (
                 <button
                   key={l.id}
                   type="button"
                   className="db-layout-tile"
                   onClick={() => {
-                    views.onAdd(l.id);
+                    views.onAdd({ layout: l.id });
                     close();
                   }}
                 >
@@ -210,6 +378,14 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
                 </button>
               ))}
             </div>
+            <OwnChoices
+              close={close}
+              type={type}
+              onPick={(own, name) => {
+                views.onAdd({ layout: "own", own }, name);
+                close();
+              }}
+            />
           </div>
         )}
       </PopButton>

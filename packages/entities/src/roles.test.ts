@@ -1,7 +1,7 @@
-// Which collections keep only things to do (rule D-140): `allTasks`, from the roles alone.
+// Which collections keep only things to do (rules D-140 and D-173): `allTasks`, from the roles and what was chosen.
 import { describe, expect, it } from "vitest";
 import { label } from "./label.ts";
-import { allTasks, type Roles } from "./roles.ts";
+import { allTasks, type Roles, type Ticks, ticksOf } from "./roles.ts";
 import type { FieldDef, FieldType, Schema } from "./schema.ts";
 
 const L = label("user", "public", [{ kind: "turn", id: "t1" }]);
@@ -18,7 +18,9 @@ const FIELDS = [
   field("f_hasta", "date"),
   field("f_hecha", "checkbox"),
 ];
-const schemaOf = (types: Record<string, { parent?: string; roles?: Roles }>): Schema => ({
+const schemaOf = (
+  types: Record<string, { parent?: string; roles?: Roles; ticks?: Ticks }>,
+): Schema => ({
   types: Object.fromEntries(
     Object.entries(types).map(([id, t]) => [
       id,
@@ -58,5 +60,31 @@ describe("whether all that a collection keeps is something to do", () => {
     });
     const all = Object.keys(s.types).filter((t) => allTasks(s, t));
     expect(all).toEqual(["t_tarea", "t_recado"]);
+  });
+
+  it("D-173 · what was chosen of its box goes before what is worked out, down to the daughter with a box of her own", () => {
+    const s = schemaOf({
+      t_agenda: { roles: { ...SPAN, done: "f_hecha" }, ticks: { all: true, look: "dim" } },
+      t_clase: { parent: "t_agenda" },
+      t_examen: { parent: "t_agenda", ticks: { look: "plain" } },
+      // Worked out again: her mother has an end and a box, so she keeps events too.
+      t_suya: { parent: "t_agenda", roles: { done: "f_hecha" } },
+      t_lista: { roles: { ...DAY, done: "f_hecha" }, ticks: { all: false } },
+      // Its box taken away: what was chosen of it says nothing until it has one again.
+      t_sin: { roles: SPAN, ticks: { all: true, look: "dim" } },
+    });
+    expect(Object.keys(s.types).filter((t) => allTasks(s, t))).toEqual([
+      "t_agenda",
+      "t_clase",
+      "t_examen",
+    ]);
+    expect(Object.keys(s.types).map((t) => ticksOf(s, t))).toEqual([
+      { all: true, look: "dim" },
+      { all: true, look: "dim" },
+      { all: true, look: "plain" },
+      {},
+      { all: false },
+      {},
+    ]);
   });
 });

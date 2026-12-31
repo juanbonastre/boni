@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   type CalEvent,
+  type CalendarTicks,
   type CollectionDef,
   type CollectionSnapshot,
   type Column,
@@ -63,6 +64,7 @@ import {
   sameName,
   type TypeDef,
   theCalled,
+  ticksOf,
   type Value,
 } from "@boni/entities";
 import { BODY, SERVER_DEVICE, StoreError, type UserStore, type Writes } from "@boni/store";
@@ -444,7 +446,7 @@ export function splitChoices(schema: Schema, type: string): { id: string; name: 
 
 /** A text that only links: `[[name]]`. */
 const LINK = /^\s*\[\[([^\]]+)\]\]\s*$/;
-const isEmptyValue = (v: unknown) =>
+export const isEmptyValue = (v: unknown) =>
   v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -753,7 +755,7 @@ function readCalendarDefs(
       split.sig.set(e.id, sig);
       split.count.set(sig, (split.count.get(sig) ?? 0) + 1);
     }
-  return placed.map((p) => withFields(schema, p));
+  return placed.map((p) => withTicks(schema, withFields(schema, p)));
 }
 
 /** The types the properties screen offers and a definition can keep (never a relation: it needs its target's rows). */
@@ -949,7 +951,7 @@ export function withRoles(
 }
 
 /** Whether a record's field holds what a condition asks: the value (a relation may hold several), or nothing. */
-function matches(e: { values: Record<string, unknown> }, w: Where): boolean {
+export function matches(e: { values: Record<string, unknown> }, w: Where): boolean {
   const v = e.values[w.field];
   if (isEmptyValue(v)) return !!w.orEmpty;
   return Array.isArray(v) ? v.includes(w.value) : v === w.value;
@@ -963,6 +965,54 @@ function inCalendar(
   if (e.type !== p.type && !(p.where && branch(schema, p.type).includes(e.type))) return false;
   if (!p.where) return true;
   return matches(e, p.where) && (p.where.also ?? []).every((w) => matches(e, w));
+}
+
+/** The checkboxes of a collection: those that could mark its records done. */
+export const boxesOf = (def: TypeDef | undefined) =>
+  (def?.fields ?? []).filter((f) => f.type === "checkbox" && !f.archived && !f.hidden);
+
+/** How a done one of that collection looks, for who paints it, when it is not struck through (D-173). */
+export function doneLookOf(schema: Schema, type: string): "dim" | "plain" | undefined {
+  const { look } = ticksOf(schema, type);
+  return look === "strike" ? undefined : look;
+}
+
+/** The nearest collection above that names its box, when it is not its own; undefined with its own or none. */
+export function boxGiver(schema: Schema, type: string): TypeDef | undefined {
+  if (!rolesOf(schema, type).done || schema.types[type]?.roles?.done) return undefined;
+  const by = ancestors(schema, type).find((t) => schema.types[t]?.roles?.done);
+  return by ? schema.types[by] : undefined;
+}
+
+/**
+ * A calendar with what marks its entries done, for its properties (D-173). Not said for one still marked by a list (a
+ * status of an account from before the roles): that is no box, and its screen shows it as it was.
+ */
+function withTicks(schema: Schema, p: Placed): Placed {
+  const type = p.make?.task ?? p.type;
+  const def = schema.types[type];
+  // From the definition read here: `taskDoneField` asks for the calendars, which are being read.
+  const col = p.def.mapping.task?.column;
+  const byRole = rolesOf(schema, type).done;
+  const name = p.def.columns.find((c) => c.id === col)?.name ?? col;
+  // The one that says «all day» is no box of a task.
+  const when = p.def.mapping.when;
+  const allDay = when.kind === "split" ? when.allDay : undefined;
+  const allDayName = p.def.columns.find((c) => c.id === allDay)?.name ?? allDay;
+  const boxes = boxesOf(def).filter((f) => f.name !== allDayName);
+  const field = byRole ?? boxes.find((f) => f.name === name || f.key === col)?.id ?? null;
+  if (!def || (col && !field)) return p;
+  const look = doneLookOf(schema, type);
+  const from = boxGiver(schema, type);
+  const ticks: CalendarTicks = {
+    field,
+    choices: boxes.map((f) => ({ id: f.id, name: f.name })),
+    all: byRole ? allTasks(schema, type) : !!p.def.mapping.task?.all,
+    ...(look ? { look } : {}),
+    ...(from ? { from: from.name } : {}),
+    ...(type !== p.type ? { of: def.name } : {}),
+  };
+  return { ...p, def: { ...p.def, ticks } };
 }
 
 /**
@@ -1280,22 +1330,26 @@ export function calendarCandidates(store: UserStore): CalendarCandidate[] {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The user's collections with a field for a day and none chosen as its day: they could be calendars once it is. */
-export function undatedCollections(store: UserStore): Omit<CalendarCandidate, "count">[] {
+/** A collection with a field for a day and none chosen as its day: `days`, the fields that could be. */
+export interface UndatedCollection extends Omit<CalendarCandidate, "count"> {
+  days: { id: string; name: string }[];
+}
+const daysOf = (t: TypeDef) =>
+  t.fields.filter((f) => !f.archived && !f.hidden && (f.type === "date" || f.type === "datetime"));
+
+/** The user's collections with no day chosen that have a field for one: they are calendars once it is (`dayRoles`). */
+export function undatedCollections(store: UserStore): UndatedCollection[] {
   const schema = store.schema();
   const taken = new Set(storedCalendarDefs(store).map((s) => s.type));
   return Object.values(schema.types)
     .filter((t) => !t.system && !t.archived && !taken.has(t.id) && !dated(schema, t.id))
-    .filter((t) =>
-      t.fields.some(
-        (f) => !f.archived && !f.hidden && (f.type === "date" || f.type === "datetime"),
-      ),
-    )
+    .filter((t) => daysOf(t).length > 0)
     .map((t) => ({
       type: t.id,
       name: t.name,
       icon: t.icon ?? "",
       tasks: hasTasks(store, schema, t.id),
+      days: daysOf(t).map((f) => ({ id: f.id, name: f.name })),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

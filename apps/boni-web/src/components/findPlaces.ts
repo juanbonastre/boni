@@ -6,12 +6,14 @@ import {
   type LucideIcon,
   MessageSquare,
   Settings,
+  Shapes,
   ShieldCheck,
   Trash2,
   Workflow,
 } from "lucide-react";
 import { type ClientSettings, host, phoneLayout } from "../host.ts";
 import {
+  askYourViews,
   loadTrash,
   openSettings,
   showAllPages,
@@ -54,6 +56,7 @@ export const FIND_PLACES: readonly FindPlace[] = [
   },
   { name: "nav.flows", icon: Workflow, run: on("pages", () => showFlows()) },
   { name: "settings.title", icon: Settings, run: () => openSettings() },
+  { name: "views.yours", icon: Shapes, run: () => askYourViews("") },
   { name: "page.trash", icon: Trash2, run: () => void loadTrash() },
   { name: "log.title", icon: ListChecks, run: on("boni", showLog) },
   { name: "audit.title", icon: ShieldCheck, run: on("boni", () => showAudit({})) },
@@ -65,8 +68,8 @@ const HOLDS: Partial<Record<Section, () => string | undefined>> = {
 };
 
 /** The sections of «Ajustes», each a place (task 384); the mail's is an action of the list, «Ajustes del correo». */
-export const settingsPlaces = (settings: ClientSettings): FindPlace[] =>
-  settingsSections(settings)
+export const settingsPlaces = (settings: ClientSettings, knows?: readonly string[]): FindPlace[] =>
+  settingsSections(settings, knows)
     .filter((s) => s !== "mail")
     .map((s) => ({
       name: `settings.section.${s}`,

@@ -125,7 +125,7 @@ campos):
 | Interfaz | En la app | Papeles | Se usa en |
 |---|---|---|---|
 | *Fechable* | Calendario | `fecha` (o `inicio`), y si los tiene `hora`, `fin`, `zona` | el calendario, «Hoy» (con *Completable*, también sin estar en el calendario, D-167), los avisos |
-| *Completable* | Tareas | `hecha` (una casilla) | las listas, «Hoy», las tareas del calendario |
+| *Completable* | Tareas | `hecha` (una casilla), con cuáles son tareas y cómo se ven hechas | las listas, «Hoy», las tareas del calendario |
 | *Importe* | Dinero | `importe`, `fecha` y `categoría` | las gráficas de dinero, la conciliación |
 
 Desde D5 (`docs/datos.md` DT-27, 2026-12-24) hay dos más, que también declara una serie de observaciones:
@@ -180,9 +180,22 @@ maqueta antes (I-09).
     `done`: es el único sitio que dice qué columna significa «hecho», y una vista de lista lo sigue (D-168);
   - si una colección guarda eventos además de tareas (`allTasks`, D-140, tarea 386): los guarda si tiene un papel de fin
     (`end`, `endTime` o `endDate`), salvo la hija cuya casilla es suya y cuyo fin es heredado de su madre;
+  - lo que se elige de esa casilla (`ticks`, D-173, tarea 421; `ticksOf`): `all`, si todo es algo por hacer, que manda
+    sobre la regla anterior, y `look`, cómo se ve lo hecho (`strike`, `dim`, `plain`). Lo guarda la colección, sus hijas
+    lo heredan y cada una puede decir otra cosa. Se cambia con la operación `set_ticks`. Sin elegir, todo es como antes;
   - `GET /api/data/types` da los papeles de cada colección;
   - la herramienta `collections` del MCP dice qué sabe hacer cada colección («Calendario», «Tareas», «Dinero») y qué
     papel tiene cada propiedad que el modelo puede ver.
+- **Cuando falla** lo que se elige de la casilla (D-173):
+  - **Límites**: no se escribe nada; la casilla nueva se llama «Hecha», con un número si ya hay una. El servidor rechaza un
+    nombre de más de 80 caracteres y un aspecto que no conoce.
+  - **Errores**: sin red o con un «no» del servidor se dice en un aviso, y lo elegido vuelve a ser lo que había.
+  - **Conflicto**: cada elección envía solo lo suyo, así que lo que cambia otro dispositivo se queda; de lo mismo, vale lo
+    último. «Deshacer» de la página de la colección pone lo que había al elegir.
+  - **Vacío**: sin casilla no se enseña lo demás, y las entradas son eventos. Un calendario marcado por una lista de
+    estados (de antes de los papeles) no enseña esta parte y sigue igual.
+  - **Móvil**: en Boni Calendar está entero en las propiedades del calendario; Boni no tiene en el móvil la página de una
+    colección.
 - **El paso 2, la reestructuración, preparado:** `cli.ts roles <cuenta>` deduce los papeles de la definición de cada
   calendario y de los movimientos del dinero. Sin `--apply` solo los lista. Con `--apply` los pone en una sola
   ejecución, y `--undo <run>` la deshace entera.

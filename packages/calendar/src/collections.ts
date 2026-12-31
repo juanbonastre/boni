@@ -1,3 +1,4 @@
+import type { CalendarTicks } from "./collectionDef.ts";
 import type { Account, PropValue, SelectOption } from "./model.ts";
 import type { ReminderDefaults } from "./reminders.ts";
 
@@ -128,6 +129,8 @@ export interface CalendarView {
   path?: { id: string; name: string; field: string; fieldName: string }[];
   /** The field the definition is split by (null when whole) and the fields that could split it. */
   split?: { field: string | null; choices: { id: string; name: string }[] };
+  /** What marks its entries done, as the server says it (`CalendarTicks`, D-173). */
+  ticks?: CalendarTicks;
 }
 
 export interface CollectionSnapshot {
