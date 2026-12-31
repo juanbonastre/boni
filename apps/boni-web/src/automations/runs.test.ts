@@ -385,6 +385,11 @@ describe("what «Ejecuciones» says of a run", () => {
     expect(
       didWords(es, "es", summary({ line: { writes: [], asked: [], outside: false } }), names),
     ).toBe("Sin cambios");
+    // IN-25: an answer that waits in the Bandeja is something it did.
+    const prepared = { writes: [], asked: [], outside: false, prepared: true as const };
+    expect(didWords(es, "es", summary({ line: prepared }), names)).toBe(
+      "Dejó una respuesta en la Bandeja",
+    );
     expect(didWords(es, "es", summary({ test: true }), names)).toBeNull();
     expect(didWords(es, "es", summary({ state: "running" }), names)).toBeNull();
     // AU-203: while it waits for an answer, its proposal is not made yet; what it saved so far is said.

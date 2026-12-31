@@ -47,6 +47,24 @@ export const BONI_READER_TYPE = "boni.reader";
 /** The readers «Lector de Boni» may name (AU-223): the others have a step of their own, or a piece. */
 export const BONI_READERS = ["extract_tasks", "answer_about"] as const;
 
+/**
+ * «Preparar respuesta» (docs/internet.md IN-25, D-157, P36): Boni writes the answer to the mail that started the run, from
+ * that mail and the words fixed in the step, and leaves it on its card in the Bandeja. Nothing is sent, nor left in his
+ * drafts without his touch. Any automation of his whose every start is «Llega un correo» may have it.
+ */
+export const MAIL_REPLY_TYPE = "boni.mailReply";
+/** What it leaves in its row: the answer's text, or null when it prepared none (`PreparedReply.why`). */
+export const MAIL_REPLY_FIELD = "respuesta";
+/** Why no answer was prepared, though nothing failed: nobody to answer, or an answer to that mail that already waits. */
+export const NOT_PREPARED = ["no-sender", "no-reply", "waits"] as const;
+/**
+ * What the step did: whom the answer is for, or why there is none. `left`: its card is in the Bandeja; a test leaves none,
+ * so it says the `text` it wrote.
+ */
+export type PreparedReply =
+  | { to: string; left: boolean; text?: string }
+  | { why: (typeof NOT_PREPARED)[number] };
+
 /** The parameters of the Boni steps, by key. */
 export const BONI_PARAMS = {
   /** «Acción de Boni»: the action's name, a literal (AU-26). */
@@ -79,6 +97,8 @@ export const BONI_PARAMS = {
   mails: "mails",
   /** «Cuando tus decisiones lo piden»: every how many decisions. */
   every: "every",
+  /** «Preparar respuesta»: what to answer, his words, fixed in the step. */
+  say: "say",
   /** «Mensaje de chat»: the page, its welcome and its buttons (`{ label, text }`). */
   page: "page",
   welcome: "welcome",
@@ -105,6 +125,10 @@ export const BONI_LIMITS = {
   label: 40,
   text: 300,
   why: 2000,
+  /** «Qué contestar» of «Preparar respuesta»: as long as what he says of a mail by hand (packages/agent `REPLY_LIMITS`). */
+  say: 2000,
+  /** Answers that all his automations prepare in one day, apart from the ones he asks for himself. */
+  repliesPerDay: 20,
 } as const;
 
 /**
@@ -218,6 +242,7 @@ export const BONI_TYPES: readonly string[] = [
   ...Object.values(BONI_TRIGGERS),
   BONI_ACTION_TYPE,
   BONI_READER_TYPE,
+  MAIL_REPLY_TYPE,
   ...BONI_PIECES.map((p) => p.type),
 ];
 const ALL = new Set(BONI_TYPES);
@@ -291,6 +316,8 @@ export interface BoniCall {
    * decided it. A turn's Boni code gives it to its acts as the old engine gives a step's control (AU-143).
    */
   control?: Label | null;
+  /** «Preparar respuesta»: the row the run started with, as Boni's code gave it to its trigger. */
+  begun?: Readonly<Record<string, Cell>>;
   /**
    * A piece that reads (`BoniPieceDef.reads`): its one way to a model, through `RunDeps.ai` (AU-249, AU-255). The
    * engine counts each call first (AU-206), refuses a value no model may receive or one of his outside the panel
@@ -314,7 +341,12 @@ export interface BoniCall {
  */
 export type BoniAnswer =
   | { value: Cell; label: Label }
-  | { rows: { output?: string; json: Record<string, Cell> }[]; label: Label }
+  | {
+      rows: { output?: string; json: Record<string, Cell> }[];
+      label: Label;
+      /** «Preparar respuesta»: what it did, for the step's record. */
+      prepared?: PreparedReply;
+    }
   /**
    * In a turn (`RunDeps.confirms`), the policy confirms what the action does (P5, `alwaysConfirm`, P11), or a step asks
    * him something (AU-267): Boni's code made the owner's card, and the step waits on it, giving nothing; his «Sí» or

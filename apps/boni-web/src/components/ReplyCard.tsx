@@ -100,6 +100,9 @@ export function ReplyProposalCard({ p, reply }: { p: Proposal; reply: MailReply 
         <Reply size={12} strokeWidth={1.8} aria-hidden="true" />
         {t("inbox.kind.reply")}
       </p>
+      {reply.by !== null && (
+        <p className="reply-by">{t("mail.reply.by", { name: reveal(reply.by) })}</p>
+      )}
       <dl className="mail-head reply-head">
         <div className="mail-line">
           <dt>{t("mail.to")}</dt>

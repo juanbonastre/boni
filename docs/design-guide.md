@@ -2741,6 +2741,14 @@ AU-222). Who answers it or puts it away is what the server
   it was, on every device: busy, with nothing to press, until it is known. Left, the card goes and the toast says «Está en tus Borradores. Envíala desde
   tu correo.» with «En Gmail» where there is one, and no «Deshacer»: it is deleted in the mail. Discarded, «Deshacer»
   brings it back with what he wrote.
+  One that an automation prepared (task 404, D-157) says so under its small line, muted, over «Para»: «La preparó la
+  automatización «…»». Its step, «Preparar respuesta» (`AutomationPeople.tsx`, reply arrow), is among «Preguntar o avisar»;
+  it and «Llega un correo» are offered only with a mailbox, and an empty canvas, which asks the server nothing, says «Antes
+  hay que conectar un buzón en Ajustes › Correo» when one is chosen without it. Its panel: its cap, a muted line that says
+  where the answer waits and that Boni sends nothing, and «Qué contestar», a box of several lines with no «{ }». What starts
+  the automation besides a mail, and too many letters, are said under that box in `--bad`. «Salida» says «Dejaría una
+  respuesta en la Bandeja», whom it is for and the whole text after a test; «Dejó una respuesta en la Bandeja» in a run;
+  «Sin respuesta» and why when there is none, which is no failure. «Publicar» says it among «Lo que podrá hacer».
 - **«Memoria»** (task 241, `MemoryView.tsx`; docs/preferencias.md §8): what Boni remembers, a page as «Hoy» is, opened
   from the pills over the conversation (on the phone, from the foot of its list) and from «Buscar»; no row of the
   sidebar. Under its title, one muted line says what it is for and how to have something remembered. Then its groups,
