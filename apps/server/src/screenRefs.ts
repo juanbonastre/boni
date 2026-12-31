@@ -1,8 +1,9 @@
 /**
  * The app's references to what is on its screen (docs/sistema.md §4.7, F9), as a turn brings them: their shape, bounded.
- * What they stand for is read in screen.ts. It imports nothing, so the stand-in server of Boni's browser tests refuses
- * what this refuses (T-28).
+ * What they stand for is read in screen.ts. It imports only the lists the app shares (`@boni/entities/shared`), so the stand-in
+ * server of Boni's browser tests refuses what this refuses (T-28).
  */
+import { MAP_NODE, OPEN_KINDS, OPEN_SCREENS, PANEL_KINDS } from "@boni/entities/shared";
 
 /** The most cards and rows a screen gives: what a person sees at once, not a list to read. */
 const MAX_CARDS = 20;
@@ -13,38 +14,12 @@ export const MAX_POINTED = 20;
 export const MAX_VISIBLE = 30;
 /** The most controls in view given with a message; the app says how many more there were. */
 export const MAX_CONTROLS = 20;
-/** What may be open in the right panel (the app's `Panel`). */
-const PANELS = new Set([
-  "screen",
-  "edit",
-  "shortcut",
-  "block",
-  "opening",
-  "rows",
-  "chartRows",
-  "row",
-]);
+const PANELS: ReadonlySet<string> = new Set(PANEL_KINDS);
 /** A kind the app may have and this server not know yet: said as nothing, never the message refused for it (task 287). */
 const KIND = /^[A-Za-z]{1,40}$/;
-/** A node of the map that is none of the account's records: a connector, a piece of Boni, someone, the devices. */
-const MAP_NODE = /^(conn|boni|actor|dev)(:[A-Za-z0-9_.-]{1,60}){0,2}$/;
-/** What may be open (the app's views). */
-const KINDS = new Set([
-  "home",
-  "chat",
-  "inbox",
-  "log",
-  "audit",
-  "page",
-  "row",
-  "allPages",
-  "flows",
-  "collection",
-  "proposal",
-  "chart",
-]);
-/** Screens said beside `kind`, as a server from before refuses the whole message for a kind it does not know (task 351). */
-const SCREENS = new Set(["today", "memory"]);
+const KINDS: ReadonlySet<string> = new Set(OPEN_KINDS);
+/** Said beside `kind` (task 351). */
+const BESIDE: ReadonlySet<string> = new Set(OPEN_SCREENS);
 /** The most of a table's search given: words to look for, not a text. */
 const MAX_SEARCH = 200;
 
@@ -236,7 +211,7 @@ export function screenRefs(b: unknown): ScreenRefs | null {
           ...(view ? { view } : {}),
           ...(automation ? { automation } : {}),
           ...(run ? { run } : {}),
-          ...(typeof o.screen === "string" && SCREENS.has(o.screen) ? { screen: o.screen } : {}),
+          ...(typeof o.screen === "string" && BESIDE.has(o.screen) ? { screen: o.screen } : {}),
           ...(filter.length ? { filter } : {}),
           ...(search ? { search } : {}),
           ...(o.before === true ? { before: true as const } : {}),

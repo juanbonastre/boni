@@ -1,3 +1,4 @@
+import type { RunAction } from "@boni/entities/shared";
 import type { ProposalRow, RunGist, RunRow, UserStore } from "@boni/store";
 import { mailOfPlan } from "./mailReview.ts";
 import { screenAt } from "./screenRefs.ts";
@@ -27,7 +28,7 @@ export type RunWhat =
   | { kind: "other" };
 
 export interface RunChange {
-  action: "create" | "update" | "delete" | "restore";
+  action: RunAction;
   title: string;
   collection: string;
   undone: boolean;

@@ -1,5 +1,6 @@
 import { spanOf } from "./dates.ts";
-import type { DatabaseFilter, FilterItem, PageBlock } from "./page.ts";
+import type { DatabaseFilter, FilterItem } from "./filterShape.ts";
+import type { PageBlock } from "./page.ts";
 import type { PageEvent } from "./pageEvents.ts";
 
 /**

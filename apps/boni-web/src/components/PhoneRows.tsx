@@ -1,11 +1,19 @@
 // A collection's records on the phone, in its own list and in a page's table of it (docs/design-guide.md, «El móvil»).
 import { Check, Copy, FileText, Trash2, Workflow } from "lucide-react";
 import { Fragment, useState } from "react";
-import { type DataRow, type DataType, doneClass } from "../core/agent.ts";
+import {
+  type DataField,
+  type DataRow,
+  type DataType,
+  doneClass,
+  fieldEditable,
+} from "../core/agent.ts";
+import { lookBy, rowBox } from "../core/listBox.ts";
 import type { PhoneSection } from "../core/phoneList.ts";
 import { rowLine } from "../core/recordLine.ts";
-import { deleteRow, duplicateRow, editCell, openRow, toast, useStore } from "../store.ts";
-import { BottomSheet, boxOf, SwipeRow, Tick, titleOf } from "./MobileParts.tsx";
+import { deleteRow, duplicateRow, openRow, useStore } from "../store.ts";
+import { tickRow } from "./ListShown.tsx";
+import { BottomSheet, SwipeRow, Tick, titleOf } from "./MobileParts.tsx";
 import { RowStartList, useRowStarts } from "./RowStart.tsx";
 
 /**
@@ -18,6 +26,7 @@ export function PhoneRows({
   sections,
   titles,
   hide,
+  box,
   inside = false,
 }: {
   def: DataType;
@@ -25,6 +34,8 @@ export function PhoneRows({
   titles: Readonly<Record<string, string>>;
   /** The fields its view hides: not said here either. */
   hide?: readonly string[];
+  /** The box that marks one done (`phoneBox`), if any. */
+  box: DataField | null;
   /** In a page: a record opened from it goes back there. */
   inside?: boolean;
 }) {
@@ -34,32 +45,27 @@ export function PhoneRows({
   // The automations its menu starts with it (AU-138), in the menu's place.
   const [starting, setStarting] = useState(false);
   const starts = useRowStarts(menu?.type ?? def.id, menu !== null);
+  const boxOf = (r: DataRow) => (box ? rowBox(def, r, box) : undefined);
   const isDone = (r: DataRow) => {
-    const box = boxOf(def, r);
-    return !!box && r.values[box.id] === true;
+    const own = boxOf(r);
+    return !!own && r.values[own.id] === true;
   };
   const nameOf = (r: DataRow) => rowLine(def, r, titles, lang, hide).title || t("page.untitled");
   const open = (r: DataRow) => void openRow(r.type ?? def.id, r.id, undefined, inside);
-  // Done or not, at once, with Undo in the notice (a swipe is easy to make by mistake).
   const toggle = (r: DataRow) => {
-    const done = boxOf(def, r);
-    if (!done) return;
-    const was = isDone(r);
-    void editCell(def.id, r.id, done.id, !was);
-    toast(t(was ? "today.undone" : "today.done", { title: nameOf(r) }), {
-      label: t("toast.undo"),
-      run: () => void editCell(def.id, r.id, done.id, was),
-    });
+    const own = boxOf(r);
+    if (own) tickRow(def, r, own, titles, hide);
   };
   const item = (r: DataRow) => {
     const { sub } = rowLine(def, r, titles, lang, hide);
     const tick = isDone(r) ? t("list.undone") : t("list.done");
-    const done = boxOf(def, r);
+    const done = boxOf(r);
+    const can = !!done && fieldEditable(def, done.id, r);
     return (
       <SwipeRow
         key={r.id}
         actions={[
-          ...(done ? [{ label: tick, kind: "good" as const, run: () => toggle(r) }] : []),
+          ...(done && can ? [{ label: tick, kind: "good" as const, run: () => toggle(r) }] : []),
           {
             label: t("list.delete"),
             kind: "bad" as const,
@@ -71,9 +77,11 @@ export function PhoneRows({
           setMenu(r);
         }}
       >
-        {done && <Tick on={isDone(r)} label={tick} toggle={() => toggle(r)} />}
+        {done && <Tick on={isDone(r)} label={tick} toggle={() => toggle(r)} disabled={!can} />}
         <button type="button" className="m-item-main" onClick={() => open(r)}>
-          <span className={`m-item-title${doneClass(isDone(r), def.doneLook)}`}>{nameOf(r)}</span>
+          <span className={`m-item-title${doneClass(isDone(r), lookBy(def, done))}`}>
+            {nameOf(r)}
+          </span>
           {sub && <span className="m-item-sub">{sub}</span>}
         </button>
       </SwipeRow>
@@ -108,7 +116,7 @@ export function PhoneRows({
                 <span className="m-item-title">{t("list.open")}</span>
               </button>
             </li>
-            {boxOf(def, menu) && (
+            {boxOf(menu) && fieldEditable(def, boxOf(menu)?.id ?? "", menu) && (
               <li className="m-item">
                 <button
                   type="button"

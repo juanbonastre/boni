@@ -38,6 +38,7 @@ import { BODY, languageOf, type StoredEntity, type UserStore, wholeOf } from "@b
 import {
   blockDateField,
   blockRows,
+  boxOfView,
   type ChartData,
   type ChartSpec,
   type ControlBlock,
@@ -58,6 +59,7 @@ import {
   rulesWithValues,
   sortsOf,
 } from "@boni/views";
+import { taskDoneField } from "./calendarStore.ts";
 import { rowUiOf } from "./data.ts";
 import { fileFacts } from "./fileActions.ts";
 import type { MoneyReads } from "./money/book.ts";
@@ -863,6 +865,9 @@ function screenReader(
     if (name) out.name = leaf(name, by);
     const group = key(def, v.group);
     if (group) out.group = leaf(fieldName(group), code);
+    // The box a list ticks to mark a row done (D-168).
+    const box = key(def, boxOfView(v, taskDoneField(store, def.id)?.id) ?? undefined);
+    if (box) out.box = leaf(fieldName(box), code);
     // What it sorts by, and in `more` what breaks its ties (a column that is gone says nothing).
     const [sort, ...ties] = sortsOf(v).flatMap((s) => {
       const f = key(def, s.field);

@@ -72,8 +72,8 @@ import {
 import type { AgentHost, Providers } from "./agent.ts";
 import { type BoniRow, boniEnabled, boniOf } from "./automations/boni.ts";
 import { type BoniDrawing, keepBoni } from "./automations/convert.ts";
+import { publishedOf } from "./automations/published.ts";
 import { runBoni } from "./automations/runs.ts";
-import { publishedOf } from "./automations/service.ts";
 import { BUDGET_FLOW } from "./boniIds.ts";
 import type { Db } from "./db.ts";
 import { watched } from "./health.ts";

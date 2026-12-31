@@ -7,7 +7,7 @@ import type { DataRow } from "../core/agent.ts";
 /** What opens over the rows while they are used, drawn elsewhere on the page: pressing in it is not leaving them. */
 const OVER = ".pop-box, .modal, .toast, .db-selinfo, .m-scrim, .m-bottom-sheet";
 /** Their head, its search, its chips and the bar of what is asked: going there is leaving the rows. */
-const HEAD = ".db-head, .db-bar, .m-searchrow, .m-chips";
+const HEAD = ".db-head, .db-bar, .db-shown, .m-searchrow, .m-chips";
 
 /** Whether the person is in the rows of `ref`: the last thing pressed, or that took the focus, is of them. */
 function useInUse(ref: RefObject<HTMLElement | null>): boolean {

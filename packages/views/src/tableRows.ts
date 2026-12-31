@@ -8,7 +8,7 @@
 import type { Entity, TypeDef } from "@boni/entities";
 import type { DayClock } from "./dates.ts";
 import { liveRules, matchesFilters } from "./filter.ts";
-import type { FilterItem } from "./page.ts";
+import type { FilterItem } from "./filterShape.ts";
 import { type ControlBlock, rulesWithValues } from "./pageValues.ts";
 
 /** A table's rules as they filter now: the page's values in them, the waiting ones out. */

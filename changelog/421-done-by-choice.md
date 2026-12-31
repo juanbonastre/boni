@@ -4,3 +4,4 @@
   or left as it is. What you do not choose stays as it was.
 - «Añadir calendario» also offers a collection whose day is not chosen yet: with several dates it asks which.
 - Ajustes › Correo with no collection yet says where they are made and goes there, instead of a list with nothing to mark.
+- With two list views that tick by different boxes, choosing «Hechas» in the second one works at once.

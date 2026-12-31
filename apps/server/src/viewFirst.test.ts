@@ -88,6 +88,51 @@ const table = (more: Partial<SavedView> = {}): SavedView => ({
 });
 
 describe("the first rows of a saved view (task 336)", () => {
+  it("D-168 · of a list that ticks a box, the ones it opens on; its own filter goes first", () => {
+    const { store, add, views, names, got } = open();
+    store.applySchema(
+      { op: "add_field", type: "t_pagos", field: f("f_ok", "Hecho", "checkbox") },
+      { actor: "user" },
+    );
+    add({ f_que: "Luz", f_ok: true });
+    add({ f_que: "Agua", f_ok: false });
+    add({ f_que: "Gas" });
+    const list = table({ layout: "list", box: "f_ok" });
+    views([
+      list,
+      { ...list, id: "v_b", filter: [{ field: "f_ok", op: "checked" }] },
+      { ...list, id: "v_c", layout: "table" },
+    ]);
+    expect(names()).toEqual(["Agua", "Gas"]);
+    expect(got().total).toBe(2);
+    expect(got("v_b").rows).toMatchObject([{ title: "Luz", done: true }]);
+    expect(names("v_c")).toHaveLength(3);
+  });
+  it("D-168 · with no order of its own it has the list's: by title, or by day where the collection has one; and marks done by its own box alone", () => {
+    const { store, add, views, names, got } = open();
+    for (const [id, name] of [
+      ["f_ok", "Hecho"],
+      ["f_otra", "Otra"],
+    ] as const)
+      store.applySchema(
+        { op: "add_field", type: "t_pagos", field: f(id, name, "checkbox") },
+        { actor: "user" },
+      );
+    add({ f_que: "Agua", f_vence: "2026-10-01", f_ok: true });
+    add({ f_que: "Luz", f_vence: "2030-01-02" });
+    add({ f_que: "Gas", f_vence: "2030-01-01" });
+    const list = table({ layout: "list", box: "f_otra", hide: ["f_otra"] });
+    const none = { ...list, id: "v_b", box: false };
+    views([list, none]);
+    expect(names()).toEqual(["Agua", "Gas", "Luz"]);
+    const roles = { date: "f_vence", done: "f_ok" };
+    store.applySchema({ op: "set_roles", type: "t_pagos", roles }, { actor: "user" });
+    views([{ ...list, box: true, hide: ["f_ok"] }, none]);
+    expect(names()).toEqual(["Gas", "Luz"]);
+    // «Ninguna»: nothing is done there, though the collection has its box.
+    expect(got("v_b").rows).toHaveLength(3);
+    expect(got("v_b").rows.some((r) => r.done)).toBe(false);
+  });
   it("gives the rows its filter keeps, in its order, and what each line says", () => {
     const { add, views, got } = open();
     const luz = add({ f_nombre: "Luz del Norte" }, "t_quien");
@@ -271,6 +316,13 @@ describe("the first rows of a saved view (task 336)", () => {
     expect([was.rows[0]?.done, was.look]).toEqual([true, undefined]);
     store.applySchema({ op: "set_ticks", type: "t_pagos", ticks: { look: "dim" } }, by);
     expect(got("v_a", { had: was.mark })).toMatchObject({ look: "dim" });
+    // A list by another box of its own strikes through (D-168).
+    store.applySchema(
+      { op: "add_field", type: "t_pagos", field: f("f_otro", "Otro", "checkbox") },
+      by,
+    );
+    views([table({ layout: "list", box: "f_otro" })]);
+    expect(got().look).toBeUndefined();
   });
 
   it("a view or a collection that is gone gives nothing", () => {

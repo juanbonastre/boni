@@ -3,6 +3,7 @@
 // pieces behind the port, and the reviewer that needs a model (AU-127, AU-211, AU-220, AU-221).
 //
 // The same with real mail and a year of it is in `mail.test.ts`, here and in `apps/server/src`.
+
 import { type Agent, leaf } from "@boni/agent";
 import {
   type Automation,
@@ -17,13 +18,13 @@ import { BUDGET_FLOW, FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "../boniIds.ts";
 import {
   BONI_AUTHOR,
   BONI_STORED,
-  BoniFault,
   boniContextFor,
   boniOf,
   boniPortFor,
   unitPlan,
   wireBoni,
 } from "./boni.ts";
+import { BoniFault } from "./boniFault.ts";
 import { drawReadMail } from "./mailAutomation.ts";
 import { drawReview } from "./review.ts";
 import { folder, OUTSIDE } from "./run.test-util.ts";

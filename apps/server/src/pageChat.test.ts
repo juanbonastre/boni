@@ -3,6 +3,7 @@
  * automation of the person's, on and published from the start, that reads the collections its page shows and nothing
  * else. What a message of it does is in automations/page.test.ts.
  */
+
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chatAutomationOf } from "./automations/chatTurn.ts";
 import { newChat } from "./automations/newChat.ts";
 import { contextOf } from "./automations/publish.ts";
-import { publishedOf } from "./automations/service.ts";
+import { publishedOf } from "./automations/published.ts";
 import { createCollection } from "./data.ts";
 import { pageTypes } from "./pageChat.ts";
 import { createPage, updatePage } from "./pages.ts";

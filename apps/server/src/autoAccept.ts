@@ -1,10 +1,11 @@
 // Accepting a mail's proposals alone: the code's rule, measured over the owner's decisions, and the area «Aceptar solas» of the procedure (docs/fiabilidad.md).
+
 import { backOff, type CostClass } from "@boni/agent";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { runRowOf } from "./automations/acceptRunName.ts";
-import { likeKey } from "./inboxCard.ts";
 import { CELL_AREA } from "./learning.ts";
 import { corrected } from "./proposalEdits.ts";
+import { likeKey } from "./proposalReading.ts";
 
 /**
  * When Boni accepts a proposal alone ("pseudoaceptado", decided 2026-10-23: measure first; he turns it on when it is
@@ -126,7 +127,7 @@ function decided(
         // One row of a run's proposal (AU-251) is decided as one of before: the same key (`likeKey`).
         (p.tool === "entities.create" || runRowOf(p) !== null) &&
         p.decided !== null &&
-        // A mail's: its sender is among its sources, not always the first (inboxCard.ts `sourceKey`).
+        // A mail's: its sender is among its sources, not always the first (proposalReading.ts `sourceKey`).
         p.sources.some((s) => s.startsWith("mail:")) &&
         like(p),
     )

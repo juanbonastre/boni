@@ -3,6 +3,7 @@
 // and the builder turns each into a real one, keeping the rule's id in its name (`make check` reads them). Real
 // tests open a store with the repo's invented seeds (seed.test-util.ts: generated ids, keys and names like the owner's)
 // and, where a rule is about volume, thousands of rows. Bounds on time are in this thread's CPU time, at the machine's pace (@boni/pace, T-11).
+
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
@@ -47,6 +48,7 @@ import {
 import { makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
 import { mcpAnswer, mcpToolNames } from "../mcp.ts";
+import { automationLabel } from "../ownerLabels.ts";
 import { ROUTES } from "../routes.ts";
 import { seed } from "../seed.test-util.ts";
 import { systemCollections } from "../systemCollections.ts";
@@ -68,7 +70,6 @@ import { AUTOMATION_ACTIONS, AUTOMATION_ROUTES } from "./routes.ts";
 import * as running from "./runs.ts";
 import * as service from "./service.ts";
 import {
-  automationLabel,
   automationView,
   createAutomation,
   duplicateAutomation,
