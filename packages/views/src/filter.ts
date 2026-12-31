@@ -63,6 +63,16 @@ export function filterErrors(x: unknown, refs = false): string[] {
 /** The operators that need no value: a rule with one of them never waits for its value. */
 const NO_VALUE: ReadonlySet<string> = new Set(["empty", "not_empty", "checked", "unchecked"]);
 
+/**
+ * Whether what somebody writes for a done box says it is ticked, or that it is not; undefined when it says neither. A
+ * model writes a value where the app only offers «checked» and «unchecked» (D-156).
+ */
+export function boxSaid(v: unknown): boolean | undefined {
+  if (v === true || v === "true" || v === "checked") return true;
+  if (v === false || v === "false" || v === "unchecked") return false;
+  return undefined;
+}
+
 /** The operators that fit a column by its kind, as Notion offers them: the only ones the app lets anybody choose. */
 export function opsOf(kind: string): DatabaseFilter["op"][] {
   switch (kind) {
@@ -203,7 +213,8 @@ const IN_SPAN: ReadonlySet<string> = new Set([
 function isAmount(v: unknown, want: unknown): boolean {
   if (!isObj(v) || typeof v.amount !== "number") return false;
   const text = String(want).trim();
-  return text !== "" && (v.amount === Number(text) || text === `${v.amount} ${String(v.currency)}`);
+  const [, figure, currency] = /^(\S+) ([A-Z]{3})$/.exec(text) ?? [null, text, v.currency];
+  return figure !== "" && v.amount === Number(figure) && currency === v.currency;
 }
 
 function matchesRule(raw: unknown, type: string, r: DatabaseFilter, clock: DayClock): boolean {
@@ -212,6 +223,10 @@ function matchesRule(raw: unknown, type: string, r: DatabaseFilter, clock: DayCl
   const v = dated(raw, asked, type, clock.zone);
   const want = dated(asked, raw, type, clock.zone);
   const empty = v == null || v === "" || (Array.isArray(v) && v.length === 0);
+  // A done box is or is not ticked, and one nobody has ever ticked holds no value (D-156).
+  const box = type === "checkbox" ? boxSaid(r.value) : undefined;
+  if (box !== undefined && (r.op === "is" || r.op === "is_not"))
+    return ((v === true) === box) === (r.op === "is");
   // A relation is or is not a record (the value a page's control holds: docs/sistema.md §4.6): one of those it points
   // to, folded as any «is» (the MCP compares the titles it shows, an id folds to itself).
   if (type === "relation" && (r.op === "is" || r.op === "is_not"))

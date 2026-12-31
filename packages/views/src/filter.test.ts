@@ -1,6 +1,6 @@
 import { cpu, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
-import { filterErrors, matchesFilters, ruleFits } from "./filter.ts";
+import { boxSaid, filterErrors, matchesFilters, ruleFits } from "./filter.ts";
 import type { DatabaseFilter } from "./page.ts";
 
 const TYPES: Record<string, string> = {
@@ -59,10 +59,32 @@ describe("filters", () => {
     expect([fits("text", "is", "7"), fits("number", "is", "7")]).toEqual([true, true]);
   });
 
+  it("D-156 · «is» of a done box is whether it is ticked, and one nobody has ever ticked is not", () => {
+    expect(["true", "checked", true].map(boxSaid)).toEqual([true, true, true]);
+    expect(["false", "unchecked", false].map(boxSaid)).toEqual([false, false, false]);
+    expect(["Casa", "", 0, null, undefined].map(boxSaid)).toEqual(Array(5).fill(undefined));
+    const rows = { ticked: true, unticked: false, untouched: undefined };
+    const kept = (op: "is" | "is_not", value: string) =>
+      Object.entries(rows)
+        .filter(([, v]) =>
+          matchesFilters({ f_hecha: v }, typeOf, [{ field: "f_hecha", op, value }], ON),
+        )
+        .map(([k]) => k);
+    for (const no of ["false", "unchecked"]) {
+      expect(kept("is", no)).toEqual(["unticked", "untouched"]);
+      expect(kept("is_not", no)).toEqual(["ticked"]);
+    }
+    for (const yes of ["true", "checked"]) {
+      expect(kept("is", yes)).toEqual(["ticked"]);
+      expect(kept("is_not", yes)).toEqual(["unticked", "untouched"]);
+    }
+  });
+
   it("an amount of money is the one asked for by its figure, and with a currency only in that one (task 249)", () => {
     const m = (op: "is" | "is_not", value: string | number) =>
       matchesFilters(row, typeOf, [{ field: "f_importe", op, value }], ON);
     expect([m("is", -40), m("is", "-40"), m("is", "-40 EUR")]).toEqual([true, true, true]);
+    expect([m("is", "-40.00 EUR"), m("is", "")]).toEqual([true, false]);
     expect([m("is", 7), m("is", "-40 USD"), m("is", "[object Object]")]).toEqual([
       false,
       false,

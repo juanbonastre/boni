@@ -375,8 +375,9 @@ describe("the general chat reaches what an assistant does (D-113)", () => {
     ]);
     for (const [args, error] of [
       [{ where: { nada: 1 } }, "tool-unknown-field"],
-      [{ where: { dia: { before: "octubre" } } }, "tool-bad-value"],
-      [{ where: {} }, "tool-bad-argument"],
+      // How a filter is written is told to the planner before anything runs (D-156).
+      [{ where: { dia: { before: "octubre" } } }, "plan-invalid"],
+      [{ where: {} }, "plan-invalid"],
       [{ sort: "nada" }, "tool-unknown-field"],
     ] as const)
       expect((await run([call("q", "entities.query", args)])).error, JSON.stringify(args)).toBe(

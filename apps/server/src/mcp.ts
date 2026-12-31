@@ -65,6 +65,7 @@ import {
 } from "@boni/store";
 import {
   appendMarkdown,
+  boxSaid,
   type DatabaseFilter,
   FILTER_OPS,
   type FilterItem,
@@ -72,6 +73,7 @@ import {
   filterRulesOf,
   isFilterGroup,
   matchesFilters,
+  ruleFits,
 } from "@boni/views";
 import { ACTIONS } from "./actions.ts";
 import {
@@ -1599,6 +1601,21 @@ const TOOLS: Tool[] = [
         if (!NO_VALUE.has(String(r.op)) && (r.value === undefined || r.value === null))
           throw bad(`${r.property}, ${String(r.op)}: without its value`);
         const f = propertyOf(t, String(r.property));
+        // What cannot be so would quietly find nothing (D-156): a done box is ticked or not, a day is a day.
+        if (NO_VALUE.has(String(r.op)) && !["", true, null, undefined].includes(r.value as string))
+          throw bad(`${r.property}, ${String(r.op)}: it takes no value`);
+        if (
+          !["contains", "not_contains"].includes(String(r.op)) &&
+          ["date", "datetime", "number", "money", "duration"].includes(f.type) &&
+          !ruleFits({ field: f.id, op: "is", value: r.value as string }, f.type)
+        )
+          throw bad(`${r.property}: "${String(r.value).slice(0, 40)}" is no ${f.type}`);
+        if (f.type === "checkbox" && !NO_VALUE.has(String(r.op))) {
+          const box = boxSaid(r.value);
+          if (box === undefined || (r.op !== "is" && r.op !== "is_not"))
+            throw bad(`${r.property} is a checkbox: op checked or unchecked, with no value`);
+          return { field: f.id, op: box === (r.op === "is") ? "checked" : "unchecked" };
+        }
         return {
           field: f.id,
           op: r.op as DatabaseFilter["op"],
