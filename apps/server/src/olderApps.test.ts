@@ -3,7 +3,7 @@ import {
   diffRows,
   type EventChange,
   editSeries,
-  isNthDay,
+  isMonthDay,
   isoToDay,
   makeModel,
   parseRule,
@@ -24,6 +24,8 @@ const DAY = 86_400_000;
 const START = Date.UTC(2026, 11, 1, 11);
 const SECOND = "FREQ=MONTHLY;BYDAY=2TU";
 const second = parseRule(SECOND) as Recurrence;
+/** Several days of the month, which an app that reads «the second Tuesday» does not (task 365). */
+const TWICE = "FREQ=MONTHLY;BYDAY=2TU,4TU";
 
 describe("an app older than the server, and a repetition it cannot read (task 306)", () => {
   const done: (() => void)[] = [];
@@ -33,7 +35,7 @@ describe("an app older than the server, and a repetition it cannot read (task 30
   });
 
   /** An agenda with a series of the second Tuesday, one record per event or (`one`) all in one record. */
-  async function agenda(one = false) {
+  async function agenda(one = false, SECOND = "FREQ=MONTHLY;BYDAY=2TU") {
     vi.useFakeTimers({ toFake: ["Date"], now: START });
     const store: UserStore = openUserStore(":memory:");
     const def = calendarDef("agenda", "Agenda", "agenda");
@@ -82,16 +84,30 @@ describe("an app older than the server, and a repetition it cannot read (task 30
     };
     type Open = Awaited<ReturnType<typeof open>>;
     const send = async (o: Open, after: CalEvent[], reads = 1) => {
-      const rows = reconcileRows(o.model, o.copy.rows, o.events, after);
+      const was = new Map(o.copy.rows.map((r) => [r.id, r.values]));
+      const rows = reconcileRows(o.model, o.copy.rows, o.events, after).map((r) => {
+        // From 2 on it gives back as it was a repetition that it cannot read, and the days taken out.
+        const had = was.get(r.id);
+        const kept = Object.entries(had ?? {}).filter(([k]) => /rule|repite|quitados/.test(k));
+        const several = kept.some(([, v]) => !!parseRule(v)?.on);
+        return reads < 2 || !several
+          ? r
+          : { ...r, values: { ...r.values, ...Object.fromEntries(kept) } };
+      });
       const r = await cal.apply(o.copy.version, diffRows(o.copy.rows, rows), "w", "m", [], reads);
       expect(r.ok).toBe(true);
       return rows;
     };
-    const edit = async (at: number, scope: Scope, change: (e: CalEvent) => EventChange) => {
+    const edit = async (
+      at: number,
+      scope: Scope,
+      change: (e: CalEvent) => EventChange,
+      reads = 1,
+    ) => {
       const o = await open();
       const e = o.events[at] as CalEvent;
       const ctx = { newId: () => "x", now: START, today: isoToDay("2026-12-01") as number };
-      return { o, rows: await send(o, editSeries(o.events, e.id, scope, change(e), ctx)) };
+      return { o, rows: await send(o, editSeries(o.events, e.id, scope, change(e), ctx), reads) };
     };
     return { store, cal, values, open, send, edit };
   }
@@ -107,7 +123,7 @@ describe("an app older than the server, and a repetition it cannot read (task 30
     expect(values().filter((v) => v.f_title === "Otro")).toHaveLength(1);
     vi.setSystemTime(START + 62 * DAY);
     expect(await cal.topUpSeries()).toBe(2);
-    expect(days(values()).every((d) => isNthDay(second, d))).toBe(true);
+    expect(days(values()).every((d) => isMonthDay(second, d))).toBe(true);
     expect(new Set(values().map((v) => v.f_location ?? v.f_lugar)).size).toBe(1);
   });
 
@@ -123,7 +139,7 @@ describe("an app older than the server, and a repetition it cannot read (task 30
       days(values())
         .slice(-2)
         .map((d) => d - 1)
-        .every((d) => isNthDay(second, d)),
+        .every((d) => isMonthDay(second, d)),
     ).toBe(true);
   });
 
@@ -186,5 +202,80 @@ describe("an app older than the server, and a repetition it cannot read (task 30
       "FREQ=MONTHLY;BYDAY=2WE",
       ["2027-01-13"],
     ]);
+  });
+
+  it("D-116 · several days of the month, in an app that reads only one: renamed, moved and cut it goes on with both", async () => {
+    const { cal, values, edit } = await agenda(false, TWICE);
+    expect(values()).toHaveLength(24);
+    await edit(3, "this", () => ({ patch: { title: "Otro" } }), 2);
+    expect(rules(values())).toEqual([TWICE]);
+    await edit(0, "all", (e) => ({ patch: { when: shiftWhenByDays(e.when, 1) } }), 2);
+    expect(rules(values())).toEqual([`${TWICE};X-OFFSET=1`]);
+    vi.setSystemTime(START + 62 * DAY);
+    expect(await cal.topUpSeries()).toBe(4);
+    const twice = parseRule(TWICE) as Recurrence;
+    expect(days(values()).every((d) => isMonthDay(twice, d - 1))).toBe(true);
+    await edit(4, "following", () => ({ remove: true }), 2);
+    expect(rules(values())).toEqual([`${TWICE};UNTIL=2027-01-27;X-OFFSET=1`]);
+    expect(await cal.topUpSeries()).toBe(0);
+    expect(values()).toHaveLength(4);
+  });
+
+  it("D-116 · the 8th and the 22nd, which that app gives back as they were, go with the series it moves", async () => {
+    const dates = "FREQ=MONTHLY;BYMONTHDAY=8,22;X-DAYS";
+    const { cal, values, edit } = await agenda(false, dates);
+    await edit(0, "all", (e) => ({ patch: { when: shiftWhenByDays(e.when, 1) } }), 2);
+    vi.setSystemTime(START + 62 * DAY);
+    expect(await cal.topUpSeries()).toBe(4);
+    expect(new Set(values().map((v) => String(v.f_date).slice(8)))).toEqual(new Set(["09", "23"]));
+  });
+
+  it("D-116 · in one record, moved by that app both go with it, and so do the days taken out", async () => {
+    const { values, open, send } = await agenda(true, TWICE);
+    const o = await open();
+    await send(
+      o,
+      o.events.map((e) => ({ ...e, title: "Otro", when: shiftWhenByDays(e.when, 1) })),
+      2,
+    );
+    const [v] = values();
+    expect([v?.f_title, v?.f_date, v?.f_repite, v?.f_quitados]).toEqual([
+      "Otro",
+      "2026-12-09",
+      "FREQ=MONTHLY;BYDAY=2WE,4WE",
+      ["2027-01-13"],
+    ]);
+  });
+
+  it("D-116 · days by their number written without the mark: an app that reads them as each month does not make them so", async () => {
+    const plain = "FREQ=MONTHLY;BYMONTHDAY=8,22";
+    for (const one of [false, true]) {
+      const { values, open, cal } = await agenda(one, plain);
+      const o = await open();
+      const rows = o.copy.rows.map((r) => {
+        const rule = one ? "f_repite" : "f_series_rule";
+        const column = Object.keys(r.values).find((k) => rule.endsWith(k)) as string;
+        return { ...r, values: { ...r.values, [column]: "FREQ=MONTHLY" } };
+      });
+      const r = await cal.apply(o.copy.version, diffRows(o.copy.rows, rows), "w", "m", [], 1);
+      expect(r.ok).toBe(true);
+      const now = values().map((v) => parseRule(String(v.f_repite ?? v.f_series_rule)));
+      expect(new Set(now.map((x) => JSON.stringify(x?.on)))).toEqual(
+        new Set([JSON.stringify(parseRule(plain)?.on)]),
+      );
+      expect(values()).toHaveLength(one ? 1 : 24);
+      // Another repetition chosen there is its change.
+      const again = await open();
+      const weekly = rows.map((x) => ({
+        ...x,
+        values: Object.fromEntries(
+          Object.entries(x.values).map(([k, v]) => [k, v === "FREQ=MONTHLY" ? "FREQ=WEEKLY" : v]),
+        ),
+      }));
+      await cal.apply(again.copy.version, diffRows(again.copy.rows, weekly), "w", "m2", [], 1);
+      expect(new Set(values().map((v) => v.f_repite ?? v.f_series_rule))).toEqual(
+        new Set(["FREQ=WEEKLY"]),
+      );
+    }
   });
 });

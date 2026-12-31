@@ -558,6 +558,17 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/agent/learning": "lo que Boni aprende solo (D-54)",
   "PUT /api/account/externals": "sus calendarios de fuera: su dirección es su clave (A-05)",
   "POST /api/mail/forget": "la cuenta de correo, su servidor y su contraseña (A-05)",
+  // The banks: a key, a consent at his bank, and what of it becomes his money. None of it is any model's to ask.
+  "PUT /api/agent/banks/app": "la clave con la que Boni lee sus bancos (A-05)",
+  "DELETE /api/agent/banks/app": "la clave con la que Boni lee sus bancos (A-05)",
+  "POST /api/agent/banks/link": "el permiso para leer un banco lo da él, en la web de su banco",
+  "DELETE /api/agent/banks/:id": "el permiso para leer un banco lo quita él",
+  "POST /api/agent/banks/sync": "lee sus bancos ahora: hay pocas lecturas al día",
+  "PUT /api/agent/banks/alone": "lo que Boni hace solo (docs/fiabilidad.md)",
+  "PUT /api/agent/banks/accounts/:key": "qué cuentas del banco lee Boni y desde cuándo",
+  "POST /api/agent/banks/enter": "lo que dio el banco pasa a ser dinero suyo cuando él lo dice",
+  "POST /api/agent/banks/lines/:id": "qué movimiento es cada línea del banco lo dice él",
+  "POST /api/agent/banks/undo": "deshace lo que él apuntó de sus bancos",
   "PUT /api/mail/authserv":
     "de qué servidor de correo se fía Boni para saber quién escribe un correo (AU-250): lo elige él",
   "POST /api/agent/extensions/:id/activate":

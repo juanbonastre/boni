@@ -169,7 +169,9 @@ enteros en `ops`: son pocos y pequeños. Las etiquetas de un registro se leen de
 - **DT-13** (D2, hecho) · La migración del historial sigue los pasos del §6.2: copia antes, conversión por
   tramos, comprobación registro a registro, las dos formas escritas a la vez durante un plazo y vuelta atrás probada.
 - **DT-14** (D2, hecho) · La historia de un registro se lee por su índice, nunca recorriendo la tabla (A-47), y
-  se mide con el volumen del dueño antes de publicarse (A-15).
+  se mide con el volumen del dueño antes de publicarse (A-15). Los cambios se leen de uno en uno, y ninguno se queda
+  dos veces en memoria, como está en `ops` y ya leído: la historia de un texto de 95 KB cambiado 400 veces pedía más
+  de 200 MB de los 256 del servidor y ahora pide unos 110 (tarea 382).
 
 **De dónde sale la forma de los textos.** Es la de los programas que guardan versiones (un texto entero y, detrás, una
 cadena de diferencias con tope): Mercurial midió que limitar la cadena a 15 cuesta un 6 % más de sitio y a 10 un 15 %,
