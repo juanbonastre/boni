@@ -225,6 +225,19 @@ describe("filters", () => {
     expect(matchesFilters(row, typeOf, allGone, ON, "fail")).toBe(false);
   });
 
+  it("a text with nothing in it holds no letter, and is only the same as nothing", () => {
+    for (const empty of [undefined, null, ""]) {
+      const m = (op: string, value: string) =>
+        matchesFilters({ f: empty }, () => "text", [{ field: "f", op, value }] as never, ON);
+      // The letters of the words the code itself would write for it.
+      for (const letter of ["u", "n", "l"]) {
+        expect(m("contains", letter)).toBe(false);
+        expect(m("not_contains", letter)).toBe(true);
+      }
+      expect([m("is", "null"), m("is", "undefined"), m("is", "")]).toEqual([false, false, true]);
+    }
+  });
+
   it("a view saved before groups (a list of plain rules) checks and matches as before", () => {
     const old = JSON.parse(
       '[{"field":"f_cat","op":"is","value":"o_salud"},{"field":"f_hecha","op":"checked"}]',
@@ -241,6 +254,9 @@ describe("filters", () => {
     expect(filterErrors([{ join: "or", rules: [r], extra: 1 }])).not.toEqual([]);
     expect(filterErrors([{ join: "or", rules: [{ join: "and", rules: [r] }] }])).not.toEqual([]);
     expect(filterErrors([{ join: "or", rules: [{ field: "f_cat", op: "drop" }] }])).not.toEqual([]);
+    expect(filterErrors([{ join: "or", rules: [r, { field: "f_cat", op: "drop" }] }])).not.toEqual(
+      [],
+    );
     expect(
       filterErrors([...new Array(10).fill(r), { join: "or", rules: new Array(11).fill(r) }]),
     ).not.toEqual([]);

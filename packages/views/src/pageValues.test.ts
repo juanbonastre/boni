@@ -254,10 +254,11 @@ describe("a page's values (D-59)", () => {
     expect((out.blocks[0] as ControlBlock).value).toBe(CAFE);
     expect((out.blocks[1] as ControlBlock).value).toBe("2026-10");
     expect(withPassed(out.blocks, passed).changed).toBe(false);
-    // An empty source empties the target; a value of the wrong kind is left out.
-    expect(
-      withPassed(out.blocks, passedValues({ b_cat: "$b_cat" }, [control()])).blocks[0],
-    ).toEqual(control());
+    // An empty source empties the target, and the page is saved with it; a value of the wrong kind is left out.
+    const emptied = withPassed(out.blocks, passedValues({ b_cat: "$b_cat" }, [control()]));
+    expect(emptied.blocks[0]).toEqual(control());
+    expect(emptied.changed).toBe(true);
+    expect(withPassed(emptied.blocks, { b_cat: null }).changed).toBe(false);
     expect(withPassed(target, { b_mes: "no es un mes" }).changed).toBe(false);
   });
 

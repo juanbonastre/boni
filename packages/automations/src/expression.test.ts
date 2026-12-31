@@ -30,6 +30,10 @@ describe("simple citations", () => {
   it("anything else between {{ }} is code, and text with no {{ }} is text", () => {
     for (const code of [
       "$json.total * 2",
+      // Half written, or with a name that is no text in quotes.
+      "$(",
+      "$(Uno).item.a",
+      "$('Uno",
       "$('Uno').all()",
       "$json",
       "$jsonx.a",
