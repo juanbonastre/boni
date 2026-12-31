@@ -3,76 +3,22 @@
  * today, what comes first and what is past under it, the nearest first; anything else by its title. A birthday is not
  * a collection's day: only the field with that role is (docs/clases.md §6).
  */
-import { compareWords } from "@boni/entities";
+import { listSections, type Section } from "@boni/views";
 import type { DataRow, DataType } from "./agent.ts";
 import { shownText } from "./cellText.ts";
-import { deviceZone, localInput, today } from "./clock.ts";
+import { deviceZone, today } from "./clock.ts";
 import { fold, wordsOf } from "./formLogic.ts";
 import { rowLine } from "./recordLine.ts";
 
-export interface PhoneSection {
-  /** `all`: one list with no heading. */
-  key: "all" | "next" | "past" | "undated";
-  rows: DataRow[];
-}
+export type PhoneSection = Section<DataRow>;
 
-/** When a row is, to compare by («2026-12-21 09:30»; "": no day), and the last day it takes up. */
-function whenOf(
-  def: DataType,
-  zone: string,
-): ((r: DataRow) => { at: string; last: string }) | null {
-  const { date, start, time, endDate, end } = def.roles ?? {};
-  const text = (r: DataRow, f: string | undefined) => {
-    const v = f ? r.values[f] : null;
-    return typeof v === "string" ? v : "";
-  };
-  if (date)
-    return (r) => {
-      const day = text(r, date).slice(0, 10);
-      const last = text(r, endDate).slice(0, 10);
-      return { at: day && `${day} ${text(r, time)}`, last: last > day ? last : day };
-    };
-  if (start)
-    return (r) => {
-      const at = localInput(text(r, start), zone).replace("T", " ");
-      const last = localInput(text(r, end), zone).slice(0, 10);
-      return { at, last: last > at ? last : at.slice(0, 10) };
-    };
-  return null;
-}
-
-export function phoneSections(
+/** `phoneSections` of the core (`packages/views/src/listOrder.ts`), here and now. */
+export const phoneSections = (
   def: DataType,
   rows: readonly DataRow[],
-  /** `todo`: what is still to do goes in one list, the soonest first, late or not. */
   o: { todo?: boolean; now?: string; zone?: string } = {},
-): PhoneSection[] {
-  const when = whenOf(def, o.zone ?? deviceZone());
-  if (!when) {
-    // Boni's own records have no title to go by: the latest first, as they come.
-    if (def.system) return [{ key: "all", rows: [...rows] }];
-    const title = (r: DataRow) => String(r.values[def.titleField] ?? "");
-    const sorted = [...rows].sort(
-      (a, b) => +!title(a) - +!title(b) || compareWords(title(a), title(b)),
-    );
-    return [{ key: "all", rows: sorted }];
-  }
-  const now = o.now ?? today();
-  const dated = rows.map((row) => ({ row, ...when(row) }));
-  const up = (a: { at: string }, b: { at: string }) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
-  const take = (xs: typeof dated) => xs.map((x) => x.row);
-  const undated = take(dated.filter((x) => !x.at));
-  const known = dated.filter((x) => x.at).sort(up);
-  if (o.todo) return [{ key: "all", rows: [...take(known), ...undated] }];
-  const sections: PhoneSection[] = [
-    { key: "next", rows: take(known.filter((x) => x.last >= now)) },
-    { key: "past", rows: take(known.filter((x) => x.last < now).reverse()) },
-    { key: "undated", rows: undated },
-  ];
-  const some = sections.filter((s) => s.rows.length);
-  // Alone, what there is needs no heading.
-  return some.length === 1 ? [{ key: "all", rows: some[0]?.rows ?? [] }] : some;
-}
+): PhoneSection[] =>
+  listSections(def, rows, { todo: o.todo, now: o.now ?? today(), zone: o.zone ?? deviceZone() });
 
 /** The first `limit` rows of the sections. */
 export function firstRows(sections: readonly PhoneSection[], limit: number): PhoneSection[] {

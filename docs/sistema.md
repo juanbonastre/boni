@@ -1348,7 +1348,8 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     - `calendar.free` (tarea 372): el texto con sus ratos libres para que lo envíe él. Cuenta también los calendarios cerrados,
       así que llega cerrado al modelo, que solo lo coloca (`datos.md` §12.2, DT-55): `onlyShown` hace que un plan que lo use para
       otra cosa se rechace. En la respuesta, un `text` con
-      `copy` va aparte, en su recuadro y con «Copiar».
+      `copy` va aparte, en su recuadro y con «Copiar». Un asistente del MCP recibe otras horas, solo de lo que puede leer
+      (`free_time`).
     Las cuatro últimas miran en toda la cuenta, así que solo existen en un turno suyo desde un dispositivo personal (P30):
     ni un flujo, ni una automatización, ni un botón las tienen. Una prueba (D-113) compara lo que lee el MCP con lo que lee
     Boni: una lectura nueva allí pide aquí la suya o su porqué.
