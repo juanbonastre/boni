@@ -107,8 +107,8 @@ internal object WidgetCard {
     fun event(context: Context, id: String): PendingIntent =
         PendingIntent.getActivity(context, 0, CalendarApp.event(id).setIdentifier(id), FLAGS)
 
-    /** A record, by the link other apps open it with (Links). */
-    fun record(context: Context, id: String): PendingIntent = window(
-        context, Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse("boni://note?id=$id")),
+    /** A record, by the link other apps open it with (Links); `day`: which one, of an event that repeats in one record. */
+    fun record(context: Context, id: String, day: String? = null): PendingIntent = window(
+        context, Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse("boni://note?id=$id${day?.let { "&day=$it" } ?: ""}")),
     )
 }

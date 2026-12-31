@@ -118,9 +118,9 @@ async function kept(collection: string, title: string): Promise<Record<string, u
   const r = await fetch(`${url}/api/data/types/t_${collection}/rows`, {
     headers: { authorization: `Bearer ${token}` },
   });
-  const { rows } = (await r.json()) as { rows: { values: Record<string, unknown> }[] };
+  const { rows } = (await r.json()) as { rows: { id: string; values: Record<string, unknown> }[] };
   return rows
-    .map((x) => x.values)
+    .map((x): Record<string, unknown> => ({ ...x.values, id: x.id }))
     .filter((v) => v.f_title === title)
     .sort((a, z) => String(a.f_date).localeCompare(String(z.f_date)));
 }
@@ -250,6 +250,29 @@ test("D-143 · a habit kept in one record: only its next day goes, or all of it"
     .toEqual([thursday(1)]);
   await undo(w).click();
   await expect(line(w, "Yoga", thursday(0))).toHaveCount(1);
+});
+
+test("D-143 · a habit kept in one record, opened from the widget of «Hoy»: «Solo este evento» is that day, not its first (task 406)", async () => {
+  const a = app as ElectronApplication;
+  const w = await a.firstWindow();
+  await open(w, "Hábitos");
+  const { id } = (await kept("habitos", "Yoga"))[0] as { id: string };
+  // What the widget asks the main window for.
+  await a.evaluate(
+    ({ BrowserWindow }, screen) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send("boni:event", {
+        type: "navigate",
+        screen,
+      }),
+    `note:${id}@${thursday(2)}`,
+  );
+  await expect(w.locator(".row-doc .doc-title")).toHaveValue("Yoga");
+  await w.getByRole("button", { name: "Más opciones", exact: true }).click();
+  await w.getByRole("menuitem", { name: "Borrar", exact: true }).click();
+  await answer(w, "Solo este evento").click();
+  await expect
+    .poll(async () => (await kept("habitos", "Yoga")).map((v) => [v.f_date, v.f_sin]))
+    .toEqual([[thursday(0), [thursday(2)]]]);
 });
 
 test("D-143 · without a connection it asks too, and what was answered goes when it is back", async () => {

@@ -297,3 +297,19 @@ test("problem 425 · in a browser «Hoy» has the way to Boni Calendar, on the p
   expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(48);
   await tab.screenshot({ path: "e2e-boni/screenshots/today-phone.png" });
 });
+
+test("D-143 · the widget of «Hoy» opens an event that repeats in one record on its day (task 406)", async ({
+  page,
+}) => {
+  const today = [
+    { ...item("r1", "Rayuela", "10:00"), time: "2026-11-16", day: "2026-11-16" },
+    TODAY[0],
+  ];
+  await page.setViewportSize({ width: 380, height: 260 });
+  await openApp(page, "/?widget=w-dia&chart=%40today&still", { today });
+  const calls = async () => (await recorded(page)).calls;
+  await page.locator(".day-title", { hasText: "Rayuela" }).click();
+  await expect.poll(calls).toContain("openMain note:r1@2026-11-16");
+  await page.locator(".day-title", { hasText: "Ficciones" }).click();
+  await expect.poll(calls).toContain("openMain note:r2");
+});
