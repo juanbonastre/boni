@@ -287,6 +287,8 @@ describe("P33 · the policy of a search", () => {
       say(leaf("el título de una nota suya", his("public", "user-edit"))),
       say(leaf("una pregunta", { ...his(), integrity: "model" })),
       say(leaf("una pregunta", his(), true)),
+      // Words nobody can say where they came from are not taken for the ones he has just said.
+      say(leaf("una pregunta", { ...his(), sources: [] })),
     ])
       expect(d).toEqual({ kind: "confirm", rule: "P33" });
     for (const d of [

@@ -18,7 +18,7 @@ import { BankError } from "@boni/banks";
 import type { sessionUser } from "./auth.ts";
 import { type Banks, BanksError } from "./banks.ts";
 import { backPage } from "./bankWords.ts";
-import { bodyOf, SAFE, send } from "./reply.ts";
+import { bodyOf, SAFE, send, stillIn } from "./reply.ts";
 
 export const BANK_ROUTES = "/api/agent/banks";
 type Session = NonNullable<ReturnType<typeof sessionUser>>;
@@ -66,7 +66,7 @@ export async function bankRoutes(
       case "GET /api/agent/banks":
         return seen();
       case "PUT /api/agent/banks/app":
-        await banks.saveApp(account, await bodyOf(req));
+        await banks.saveApp(account, await bodyOf(req), () => stillIn(req));
         return seen();
       case "DELETE /api/agent/banks/app":
         return seen(await banks.forget(account));

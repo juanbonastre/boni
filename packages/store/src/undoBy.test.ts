@@ -306,6 +306,29 @@ describe.each([{}, { history: "ops" as const }])("with the history as %o", (mode
     expect(s.get(x)?.entity.body).toBe(said.replace("nueve", "diez"));
   });
 
+  it("DT-17: of a text another changed before the actor's words, those words are still said", () => {
+    const { s, now } = start(mode);
+    const x = s.create("t_tarea", w({ a: "1", [BODY]: "Uno." }), ana).entity.id;
+    const since = now();
+    s.update(x, w({ [BODY]: "Uno. Del robot" }), bot("r1"));
+    s.update(x, w({ [BODY]: "Primero. Del robot" }), ana);
+    s.update(x, w({ [BODY]: "Primero. Del robot\n\nFin" }), bot("r2"));
+    expect(s.undoBy(BOT, since, back).kept).toEqual([
+      { target: x, field: BODY, by: "user:portatil" },
+    ]);
+  });
+
+  it("DT-17: of a text another wrote whole again, with none of its words left, nothing is said", () => {
+    const { s, now } = start(mode);
+    const x = s.create("t_tarea", w({ a: "1", [BODY]: "Uno." }), ana).entity.id;
+    const since = now();
+    s.update(x, w({ [BODY]: "Uno. Del robot" }), bot("r1"));
+    s.update(x, w({ [BODY]: "Uno. Mío" }), ana);
+    s.update(x, w({ [BODY]: "Uno. Mío\n\nFin" }), bot("r2"));
+    expect(s.undoBy(BOT, since, back).kept).toEqual([]);
+    expect(s.get(x)?.entity.body).toBe("Uno. Mío");
+  });
+
   it("DT-17: what it wrote in a text under another's words stays with them, and it is said", () => {
     const { s, now } = start(mode);
     const x = s.create("t_tarea", w({ a: "1", [BODY]: "Uno.\n\nDos." }), ana).entity.id;

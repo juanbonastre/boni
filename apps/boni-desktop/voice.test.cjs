@@ -5,7 +5,7 @@ const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createVoice, MODEL } = require("./voice.cjs");
+const { createVoice, MODEL, SPEECH } = require("./voice.cjs");
 
 const PACK = Buffer.from("an invented recogniser, packed");
 const MODEL_FILES = { "encoder.int8.onnx": 4, "tokens.txt": 3 };
@@ -59,7 +59,7 @@ function world(t, o = {}) {
         if (o.silent) return;
         setImmediate(() => {
           if (o.dies) return w.emit("exit", 139);
-          w.emit("message", { id, text: `${pcm.byteLength} bytes` });
+          w.emit("message", { id, answer: `${pcm.byteLength} bytes` });
         });
       };
       workers.push(w);
@@ -118,7 +118,7 @@ test("what is not the recogniser is thrown away, and nothing half made is taken 
   const short = world(t, { short: true });
   assert.equal(await short.voice.get(() => {}), "error");
   assert.equal(short.voice.state().ready, false);
-  await assert.rejects(short.voice.recognise(new ArrayBuffer(2)));
+  await assert.rejects(short.voice.ask({ pcm: new ArrayBuffer(2) }));
 });
 
 test("no room and no network say so, and nothing is downloaded without room", async (t) => {
@@ -132,33 +132,35 @@ test("each piece gets its words, and the process goes when nothing is asked of i
   const { voice, workers } = world(t);
   await voice.get(() => {});
   voice.warm();
-  const said = [voice.recognise(new ArrayBuffer(2)), voice.recognise(new ArrayBuffer(4))];
+  const said = [voice.ask({ pcm: new ArrayBuffer(2) }), voice.ask({ pcm: new ArrayBuffer(4) })];
   assert.deepEqual(await Promise.all(said), ["2 bytes", "4 bytes"]);
   assert.equal(workers.length, 1);
   await new Promise((ok) => setTimeout(ok, 90));
   assert.equal(workers[0].killed, true);
-  assert.equal(await voice.recognise(new ArrayBuffer(6)), "6 bytes");
+  assert.equal(await voice.ask({ pcm: new ArrayBuffer(6) }), "6 bytes");
   assert.equal(workers.length, 2);
 });
 
 test("a process that dies or never answers fails its piece, and the next one gets a new process", async (t) => {
   const dies = world(t, { dies: true });
   await dies.voice.get(() => {});
-  await assert.rejects(dies.voice.recognise(new ArrayBuffer(2)));
+  await assert.rejects(dies.voice.ask({ pcm: new ArrayBuffer(2) }));
   dies.o.dies = false;
-  assert.equal(await dies.voice.recognise(new ArrayBuffer(2)), "2 bytes");
+  assert.equal(await dies.voice.ask({ pcm: new ArrayBuffer(2) }), "2 bytes");
   const silent = world(t, { silent: true });
   await silent.voice.get(() => {});
-  await assert.rejects(silent.voice.recognise(new ArrayBuffer(2)), /too long/);
+  await assert.rejects(silent.voice.ask({ pcm: new ArrayBuffer(2) }), /too long/);
   assert.equal(silent.workers[0].killed, true);
 });
 
-test("the phone's app downloads the same recogniser", () => {
+test("the phone's app downloads the same recogniser and the same voice", () => {
   const kotlin = path.join(
     __dirname,
     "../boni-android/app/src/main/java/io/github/juanbonastre/boni/Voice.kt",
   );
-  const text = fs.readFileSync(kotlin, "utf8").replaceAll("_", "");
-  for (const v of [MODEL.url, MODEL.sha256, MODEL.bytes, ...Object.entries(MODEL.files).flat()])
-    assert.ok(text.includes(String(v)), `Voice.kt has not ${v}`);
+  const plain = (v) => String(v).replaceAll("_", "");
+  const text = plain(fs.readFileSync(kotlin, "utf8"));
+  for (const m of [MODEL, SPEECH])
+    for (const v of [m.url, m.sha256, m.bytes, ...Object.entries(m.files).flat()])
+      assert.ok(text.includes(plain(v)), `Voice.kt has not ${v}`);
 });

@@ -25,6 +25,12 @@ export interface HostStorage {
 }
 
 /**
+ * The session token of this device on the server: in the device's storage, never in the settings. On Android that storage
+ * keeps it sealed (`androidStorage`, D-147).
+ */
+export const SERVER_TOKEN_KEY = "boni-calendar:server-token";
+
+/**
  * What the app needs from the place it runs in. The standalone app (a browser tab or the desktop
  * shell) owns the whole window, keeps its settings in localStorage and finds where notes open on
  * `window.boniNotes`. Another host (a page that embeds it, like the e2e's) mounts it inside one of its own

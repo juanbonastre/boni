@@ -29,6 +29,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 import { RecordedSection } from "./Recorded.tsx";
 import { beforeIsNull, offIsNull, useRead } from "./useRead.ts";
+import { WakeSection } from "./Wake.tsx";
 
 const closed = (l: AiLevel) => AI_LEVELS.indexOf(l);
 /** Whether it says something of its own that the rest, or the collection it is in, does not. */
@@ -111,6 +112,7 @@ export function AiLevels() {
           reread={() => void access.again()}
         />
       )}
+      <WakeSection />
       {access.failed && !failed && <LoadFailed failed={access.failed} again={access.again} />}
       {failed ? (
         // Both, or the list, which came to nothing with it, would not hear that the connection is back.

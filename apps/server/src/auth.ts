@@ -1,4 +1,5 @@
 import {
+  type App,
   addAccount,
   hashPassword,
   login as identityLogin,
@@ -7,6 +8,7 @@ import {
   listAccounts,
   type Scope,
   SESSION_IDLE_MS,
+  sessionApp,
   sessionOf,
   sessionStands,
   tokenHash,
@@ -24,7 +26,7 @@ export interface User {
   name: string;
 }
 
-export { hashPassword, SESSION_IDLE_MS, tokenHash, verifyPassword };
+export { hashPassword, SESSION_IDLE_MS, sessionApp, tokenHash, verifyPassword };
 
 export function addUser(db: Db, name: string, password: string): User {
   const a = addAccount(db, name, password);
@@ -42,8 +44,9 @@ export function login(
   password: string,
   device: string,
   listener: Listener = "tailnet",
+  app?: App,
 ): { token: string; user: User } | null {
-  const r = identityLogin(db, name, password, device, { listener });
+  const r = identityLogin(db, name, password, device, { listener, ...(app ? { app } : {}) });
   return r
     ? {
         token: r.token,

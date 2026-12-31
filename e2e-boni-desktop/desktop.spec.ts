@@ -1114,7 +1114,8 @@ test("Boni's window after a restart (F9, task 85, I-35): where the owner dragged
   await box(w).fill("¿qué hay hoy?");
   await box(w).press("Enter");
   await expect(win(w).locator(".turn-request").last()).toHaveText("¿qué hay hoy?");
-  await expect(win(w).getByRole("button", { name: "Enviar" })).toBeVisible();
+  // It ended: with nothing written, the button is the one to talk.
+  await expect(win(w).getByRole("button", { name: "Hablar", exact: true })).toBeVisible();
   // Dragged by its bar to the left and up, then a message begun.
   const placed = async (p: Page) => {
     await expect.poll(async () => Math.round((await win(p).boundingBox())?.width ?? 0)).toBe(400);

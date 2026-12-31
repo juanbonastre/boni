@@ -107,7 +107,7 @@ import {
   saveFeed,
 } from "./external.ts";
 import { idNow, type Step, stepOf, takeBack } from "./history.ts";
-import { appRoot, getHost, openUrl } from "./host.ts";
+import { appRoot, getHost, openUrl, SERVER_TOKEN_KEY } from "./host.ts";
 import { setLocale } from "./i18n.ts";
 import { notesBridge } from "./notesBridge.ts";
 import { serverProblem } from "./problems.ts";
@@ -249,8 +249,6 @@ export interface LostEvent {
 }
 
 const SETTINGS_KEY = "boni-calendar:settings";
-/** The session token of this device on the server (device storage, never in settings or the vault). */
-export const SERVER_TOKEN_KEY = "boni-calendar:server-token";
 const DEVICE_KEY = "boni-calendar:device-name";
 /**
  * Preferences shared by all the devices of a server account (phase 4). The theme, the density and the
@@ -2860,6 +2858,9 @@ export const useApp = create<AppState>((set, get) => {
     loadServer: async () => {
       const cfg = get().settings.server;
       const token = getHost().storage.get(SERVER_TOKEN_KEY);
+      // Nobody logged out, and the session is gone all the same (a phone that cannot open what it sealed, D-147): as one
+      // closed from elsewhere, what was not sent waits for its account.
+      if (cfg && !token) return sessionOver(true);
       // Logged out by a version of the app that left the account's calendars on the device (task 209).
       if (!token && get().heldAccount) {
         const some = get().settings.externals.length > 0;

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Boni as the phone's assistant (BoniAssistant.kt): not from the lock screen, and it asks not to be given what is on the screen. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService="io.github.juanbonastre.boni.NoRecognition"
+    android:sessionService="io.github.juanbonastre.boni.BoniAssistantSessions"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false" />

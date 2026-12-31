@@ -110,6 +110,9 @@ describe("labels", () => {
     expect(join(packed, own)).toMatchObject({ integrity: "external", within: "user" });
     const model = label("model", "public", []);
     expect(join(model, packed)).toMatchObject({ integrity: "external", within: "model" });
+    // The lowest of them all, in whatever order they come.
+    for (const l of [join(packed, own, model), join(packed, model, own), join(model, own, packed)])
+      expect(l.within).toBe("model");
     expect(join(packed, label("external", "public", []))).not.toHaveProperty("within");
     expect(join(own, model)).not.toHaveProperty("within");
   });

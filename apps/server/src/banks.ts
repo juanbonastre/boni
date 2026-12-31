@@ -351,7 +351,12 @@ export class Banks {
   }
 
   /** His application's id and key, kept once they work; another application's consents are not this one's. */
-  async saveApp(account: number, input: Record<string, unknown>): Promise<void> {
+  async saveApp(
+    account: number,
+    input: Record<string, unknown>,
+    /** Asked again once the bank's service answered, which takes long: it throws if the change no longer goes in (D-148). */
+    still: () => void = () => {},
+  ): Promise<void> {
     const app = String(input.id ?? "")
       .trim()
       .toLowerCase();
@@ -361,6 +366,7 @@ export class Banks {
     if (!redirect) throw new BanksError("bad-address");
     if (!readKey(key)) throw new BanksError("bad-key");
     await this.provider(account, { app, key }).institutions("ES");
+    still();
     const old = this.secrets(account);
     const same = old?.app === app;
     // Its consents go with it, taken back with its own key while it is here.

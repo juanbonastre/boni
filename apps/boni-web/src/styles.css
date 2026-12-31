@@ -2161,6 +2161,16 @@ h3 + .access-title {
 .devices .setting-label {
   overflow-wrap: anywhere;
 }
+.devices .setting-control {
+  display: grid;
+  justify-items: end;
+}
+.devices .setting-control > .btn.room {
+  visibility: hidden;
+  height: 0;
+  min-height: 0;
+  border-block: 0;
+}
 /* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
 .bank-steps {
   display: flex;

@@ -79,15 +79,22 @@ function Device({ d, close }: { d: SignedInDevice; close: () => Promise<void> })
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
   const [asked, setAsked] = useState(false);
-  const about = d.here
-    ? t("devices.here")
-    : [
-        d.assistant && t("devices.assistant"),
-        d.sessions > 1 && t("devices.sessions", { n: d.sessions }),
-        t("devices.seen", { when: moment(d.lastSeen, localeOf(lang)) }),
-      ]
-        .filter(Boolean)
-        .join(" · ");
+  // A phone gives both apps its one name: they are one row, and closing it signs out the two.
+  const apps = new Intl.ListFormat(localeOf(lang), { type: "conjunction" }).format(
+    d.apps.map((a) => t(`devices.app.${a}`)),
+  );
+  const about = [
+    d.assistant && t("devices.assistant"),
+    apps,
+    ...(d.here
+      ? [t("devices.here")]
+      : [
+          d.sessions > 1 && t("devices.sessions", { n: d.sessions }),
+          t("devices.seen", { when: moment(d.lastSeen, localeOf(lang)) }),
+        ]),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <li className="setting">
       <div className="setting-label">
@@ -104,6 +111,11 @@ function Device({ d, close }: { d: SignedInDevice; close: () => Promise<void> })
             of={d.name}
             onSure={close}
           />
+          {/* The room of the question, kept from the start: a row that changed height would move the next one from under
+              the finger that presses it, and that press would be lost. */}
+          <span className="btn small room" aria-hidden="true">
+            {t("devices.sure")}
+          </span>
         </div>
       )}
     </li>
