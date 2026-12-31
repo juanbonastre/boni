@@ -41,7 +41,8 @@ faltan las tres últimas filas.
   la etiqueta de algo oído alrededor (`ambient`), con la que nada se escribe solo: llega a la Bandeja como propuesta,
   para aceptarla después con un toque.
 - **Con el móvil desbloqueado**, la respuesta vale como la escrita, y al acabar puede seguir hablando con Boni.
-- **Conduciendo.** Nada de la llamada pide mirar o tocar la pantalla después de contestar. Lo que necesita un «Sí»
+- **Conduciendo.** Nada de la llamada obliga a mirar o tocar la pantalla después de contestar: tocar una respuesta es otra
+  manera de darla, y Boni la nombra solo cuando no le oye y la pantalla está abierta. Lo que necesita un «Sí»
   espera en la Bandeja; una confirmación sigue sin darse hablando (D-124).
 
 Contestar una pregunta con el móvil bloqueado es una excepción a A-45, y hablar con él bloqueado, a D-124. D-127 las
@@ -124,12 +125,15 @@ Son topes del código, no consejos al modelo. Se cambian en Ajustes → Avisos, 
   del paso (AU-203).
 - **Conflicto**: si dos coinciden, suena la primera y la otra deja un aviso, porque una hora después ya no tendría
   sentido. Contestada desde otro dispositivo, el móvil deja de sonar.
-- **Móvil**: la pantalla de la llamada se desplaza si no cabe (de lado, o con la letra grande). El botón de atrás la
+- **Móvil**: si no cabe todo (un móvil pequeño, o la letra grande), el círculo se encoge y lo demás se desplaza hasta la
+  pregunta y sus respuestas; de lado, el círculo va junto a las palabras. «Altavoz» y «Colgar» están siempre a la vista. El botón de atrás la
   quita y la llamada sigue, en su aviso. Bloqueado o no se ve lo mismo antes de contestar.
 - **Vacío**: si contesta y no dice nada, Boni repite la pregunta una vez y cuelga.
 - **Ruido**: donde lo hay no se oye cuándo calla. Lo dicen las palabras: Boni lee varias veces lo que va oyendo, y termina
   cuando no llega ninguna nueva o cuando el ruido no tenía ninguna. A un «sí», un «no» o una opción les escucha 20 segundos como mucho; a una
-  respuesta con sus palabras, 90. Dice que hay ruido antes de repetir la pregunta.
+  respuesta con sus palabras, 90. Dice que hay ruido antes de repetir la pregunta, y que se puede tocar la respuesta.
+- **Sin micrófono**: con la pantalla de la llamada abierta y unas respuestas que tocar, lo dice y las espera 20 segundos.
+  Si no, lo dice y cuelga. Tras un ruido, o si no le entendió, también tiene 20 segundos para tocarla.
 - **Nunca muda**: lo que Boni dice se lee también en la pantalla, y si no puede hablar, no se le oye, no le llega el
   micrófono, no entiende, no llega al servidor, pasan los diez minutos o algo se corta, la pantalla dice cuál de ellas es,
   medio minuto o hasta que se cierre. Sin su pantalla delante, lo dice un aviso. Mientras espera a su voz o al servidor
@@ -156,7 +160,8 @@ puede contestar (2026-12-31); esa llamada se quedó muda, y de ahí salen el alt
 un teléfono están por probar. Falta además: que suene con el móvil dormido, que el micrófono se abra al contestar desde el coche o unos auriculares con Boni cerrado (si no se abre,
 Boni lo dice, cuelga y la pregunta espera en su aviso), y cómo se oye. De la del coche: cuánto tarda en sonar desde que se
 conecta, si el sonido sale ya por el coche, que la conexión se note con Boni cerrado y tras reiniciar el móvil, que lo repita
-cada tres horas, y qué hace el modo de conducir: si pone «No molestar», no suena y queda el aviso, y Boni no lo puede saber antes.
+cada tres horas, y qué hace el modo de conducir: si pone «No molestar», no suena y queda el aviso, y Boni no lo puede saber antes. De la pantalla nueva: el
+círculo con una voz de verdad, tocar una respuesta con ruido, girar el móvil a mitad y oírla con TalkBack.
 
 ## 11. La fase 1, como está hecha
 
@@ -186,8 +191,16 @@ cada tres horas, y qué hace el modo de conducir: si pone «No molestar», no su
 - **Por dónde se oye.** Por el altavoz, y por el auricular mientras el móvil está en la oreja, con la pantalla apagada
   para la mejilla. Unos auriculares, el coche y lo que él elija con «Altavoz» se quedan como están, y al quitar los
   auriculares no sale en alto por sí sola; si los hay y la llamada aún no va por ellos, espera segundo y medio a que vaya. Android empieza las llamadas por el auricular: con el móvil en la mano no se oía.
-- **Qué se lee en la pantalla.** Lo que Boni va diciendo. Con el móvil bloqueado, solo sus frases fijas: ni la pregunta,
-  ni las opciones, ni lo que ha entendido.
+- **Qué se ve en la pantalla** (`CallActivity.kt`, `CallOrb.kt`). Un círculo que dice a quién le toca: lleno, habla Boni;
+  hueco, le escucha a él; y se mueve con la voz de quien habla. Con las animaciones del móvil quitadas, no se mueve. Debajo,
+  lo que Boni va diciendo y, cuando le escucha, solo la pregunta. Con el móvil bloqueado, solo sus frases fijas: ni la
+  pregunta, ni las opciones, ni lo que ha entendido.
+- **Tocar en vez de decir.** Mientras le escucha salen las respuestas para tocarlas: «Sí» y «No», las opciones o cuándo
+  volver a llamar. Tocada, es la misma respuesta que dicha, con la misma etiqueta de si el móvil estaba bloqueado; Boni dice
+  «Has elegido…» cuando ya la ha enviado, así que colgar justo después no la pierde. Un toque vale solo para la pregunta en
+  la que se dio, y el segundo de dos toques seguidos no cuenta: donde estaba «Contestar» aparece «Colgar». Con el móvil bloqueado salen «Sí» y «No», que no
+  cuentan nada, y no sus opciones. Una respuesta con sus palabras se dice. Si hubo ruido o no le entendió, la pantalla lo
+  dice y qué puede hacer, con la pregunta debajo.
 - **Qué etiqueta lleva lo contestado.** Lo decide el servidor con lo que dice el móvil de si estaba bloqueado en algún
   momento de esa respuesta; si no lo dice, cuenta como bloqueado. Bloqueado, la respuesta es de algo oído alrededor
   (`ambient`), y desde ella toda la ejecución pregunta: cada «Sí» se lee como «Preguntar», también en otra rama, sin
