@@ -34,14 +34,14 @@
     <string name="chat_widget_label">Conversation</string>
     <!-- The day on the home screen (task 325). -->
     <string name="today_label">Today</string>
-    <string name="today_description">Today in your calendars, and what was left undone</string>
+    <string name="today_description">What there is today, and what was left undone</string>
     <!-- Invented, in the picture of the widget in the launcher's list. -->
     <string name="today_sample_event">Team meeting</string>
     <string name="today_sample_task">Buy fruit</string>
     <string name="today_sample_left">Renew the library card</string>
     <string name="today_sample_day">23 Dec</string>
     <string name="today_left">Left undone from earlier days</string>
-    <string name="today_none">Nothing in your calendars today.</string>
+    <string name="today_none">Nothing today.</string>
     <!-- What did not fit, of today and of earlier days; both go one after the other. -->
     <string name="today_more">%1$d more today</string>
     <string name="today_more_left">%1$d more undone</string>

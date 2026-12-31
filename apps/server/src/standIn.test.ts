@@ -38,6 +38,7 @@ import { Mails } from "./mail.ts";
 import { AccountModels } from "./models.ts";
 import { bankState, saveBankState } from "./money/bankState.ts";
 import { Push } from "./reminders.ts";
+import { SITUATIONS } from "./situations.ts";
 
 const PASSWORD = "una contraseña larga de ejemplo";
 const L = label("user", "personal", [{ kind: "user-edit", id: "test" }]);
@@ -145,6 +146,8 @@ function seed() {
 }
 
 beforeAll(async () => {
+  // Their routes are held to the stand-in also while they are turned off.
+  SITUATIONS.on = true;
   dir = mkdtempSync(join(tmpdir(), "boni-stand-in-"));
   db = openDb(join(dir, "system.db"));
   addUser(db, "ana", PASSWORD);

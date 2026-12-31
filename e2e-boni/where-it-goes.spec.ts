@@ -111,14 +111,20 @@ test("D-128 · one made with that name while the card waited: his «Sí» makes 
   const refused = (error: string) => ({ ...DONE, status: "stopped", replies: [], error });
   await openApp(page, "/?still", {
     agent: {
-      "POST api/agent/turn": [WINE, { ...WINE, run: "run-w3" }],
-      "POST api/agent/confirm": [refused("tool-type-exists"), refused("tool-column-taken")],
+      "POST api/agent/turn": [WINE, { ...WINE, run: "run-w3" }, { ...WINE, run: "run-w5" }],
+      "POST api/agent/confirm": [
+        refused("tool-type-exists"),
+        refused("tool-column-taken"),
+        refused("tool-not-found"),
+      ],
     },
   });
   await page.getByRole("button", { name: /^Conversación/ }).click();
   for (const why of [
     "Ya hay una colección con ese nombre.",
     "Dos de sus propiedades se llaman igual.",
+    // What it was to change went before it got to it (D-163).
+    "No he encontrado eso. Puede que ya no esté.",
   ]) {
     await send(page, "Escribe a Boni…", "el Viña Ejemplo del 2019 me encantó");
     await page.getByRole("button", { name: "Sí, crear colección" }).click();
@@ -151,7 +157,7 @@ test("D-161 · a turn that found nothing says so, never «Hecho» nor an error, 
   await page.screenshot({ path: `${SHOTS}/nothing-found-phone.png` });
 });
 
-test("D-161 · in English, on a phone: what it did not find, beside what it did say, and nothing to do", async ({
+test("D-161 · D-163 · in English, on a phone: what it did not find, beside what it did say, nothing to do, and where it stopped", async ({
   page,
 }) => {
   const none = (code: string, replies: object[] = []) => ({
@@ -175,6 +181,7 @@ test("D-161 · in English, on a phone: what it did not find, beside what it did 
         none("nothing-found"),
         none("part-not-found", [said]),
         none("nothing-to-do"),
+        none("stopped-there"),
       ],
     },
   });
@@ -185,6 +192,7 @@ test("D-161 · in English, on a phone: what it did not find, beside what it did 
     ["I found nothing of that, so I did nothing."],
     ["You have two orders.", "Some of what you asked for, I did not find."],
     ["There was nothing to do, or to tell you."],
+    ["Some of what you asked for, I did not find, and I stopped there."],
   ]) {
     await write.fill("what does the last mail ask for?");
     await write.press("Enter");

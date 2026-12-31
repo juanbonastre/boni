@@ -13,6 +13,12 @@ const HOUR = 60 * 60_000;
 export const SIGN_KINDS = ["bluetooth"] as const;
 export const SITUATION_LIMITS = { most: 30, name: 60 } as const;
 
+/**
+ * Whether there are situations at all (docs/situaciones.md §9): off until all that goes with them is in main, and then
+ * turned on here for everyone. Off, the server is as before them: no route, no trigger, and nothing of them is looked at.
+ */
+export const SITUATIONS = { on: false };
+
 const SETTING = "situations";
 /** Going on with no news of it for so long, it is not known any more: its end was lost. */
 const SILENT_MS = 12 * HOUR;
@@ -30,6 +36,7 @@ interface Situation {
 }
 
 function listOf(store: UserStore): Situation[] {
+  if (!SITUATIONS.on) return [];
   try {
     const all = JSON.parse(store.setting(SETTING) ?? "[]") as unknown;
     return Array.isArray(all) ? (all as Situation[]) : [];

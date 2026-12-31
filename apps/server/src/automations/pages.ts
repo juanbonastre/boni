@@ -42,7 +42,7 @@ import {
   takesResult,
 } from "@boni/views";
 import { getPage, listPages } from "../pages.ts";
-import { situationNames } from "../situations.ts";
+import { SITUATIONS, situationNames } from "../situations.ts";
 import { mailHooksOf } from "./boni.ts";
 import { type Callable, callables } from "./calls.ts";
 import { closedLabel } from "./closed.ts";
@@ -427,7 +427,6 @@ export const KNOWS = [
   "web",
   "web-page",
   "calls",
-  "situations",
 ] as const;
 /** On a personal device, also this: only there he allows a web's address (IN-07). */
 export const ALLOWS_WEB = "web-allow";
@@ -456,8 +455,13 @@ export function pagesAndAutomations(
     events: true,
     callable: callables(store),
     // Their names say what he does: only on a device of his own.
-    situations: personal ? situationNames(store) : null,
-    knows: [...KNOWS, ...(personal ? [ALLOWS_WEB] : []), ...(mailHooksOf(store) ? [HAS_MAIL] : [])],
+    situations: personal && SITUATIONS.on ? situationNames(store) : null,
+    knows: [
+      ...KNOWS,
+      ...(SITUATIONS.on ? ["situations"] : []),
+      ...(personal ? [ALLOWS_WEB] : []),
+      ...(mailHooksOf(store) ? [HAS_MAIL] : []),
+    ],
     feeds: Object.fromEntries(fedBlocks(store)),
     startable: store.journal
       .automations()

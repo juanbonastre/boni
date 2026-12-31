@@ -157,10 +157,14 @@ test.describe("on a phone", () => {
   });
 });
 
-test("D-127 · with a server from before it is said, and in English", async ({ page }) => {
-  await openApp(page, "/?still", { agent: AGENT, language: "en", situations: null });
-  await openSituations(page, "Situations");
-  await expect(modal(page)).toContainText("Your server does not know situations yet");
+test("D-127 · with a server that has no situations, or has them turned off, nothing shows them", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { agent: AGENT });
+  await page.locator(".topbar").waitFor();
+  await page.keyboard.press("Control+,");
+  await expect(modal(page).getByRole("tab", { name: "Avisos" })).toBeVisible();
+  await expect(modal(page).getByRole("tab", { name: "Situaciones" })).toHaveCount(0);
 });
 
 const DRIVING = {
@@ -197,7 +201,11 @@ test("D-127 · «Cuando empieza o acaba una situación» waits for one of his, o
   await page.screenshot({ path: "e2e-boni/screenshots/situations-step.png" });
 
   const none = await browser.newPage();
-  await openApp(none, "/?still", { automations: [DRIVING as never], agent: BEFORE() });
+  await openApp(none, "/?still", {
+    automations: [DRIVING as never],
+    agent: BEFORE(),
+    situations: [],
+  });
   await openCanvas(none, DRIVING.name, 1);
   await openStep(none, "s_situacion");
   await expect(param(none, "situation")).toContainText("Aún no tienes ninguna situación");

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- In the widget of the day, in place of its lines: the calendars hold nothing today. -->
+<!-- In the widget of the day, in place of its lines: there is nothing today. -->
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/today_note"
     android:layout_width="match_parent"

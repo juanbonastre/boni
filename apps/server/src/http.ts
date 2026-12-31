@@ -197,7 +197,13 @@ import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts
 import type { SecretKey } from "./secret.ts";
 import { changeSeries, writtenIn } from "./seriesEdit.ts";
 import { sharedMark, sharing } from "./shared.ts";
-import { addSituation, changeSituation, removeSituation, situationsView } from "./situations.ts";
+import {
+  addSituation,
+  changeSituation,
+  removeSituation,
+  SITUATIONS,
+  situationsView,
+} from "./situations.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { openStream } from "./streams.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
@@ -572,9 +578,7 @@ export function makeApp(opts: ServerOptions): App {
       external.has(account, readAccount(db, key, account).externals, id);
     // Task 331: the notice of each day takes the very list of «Hoy», in the account's zone.
     agentHost.leftUndone = async (account) => {
-      const calendar = calendarOf({ id: account });
-      if (!calendar) return null;
-      return leftOf(agentHost.store(account), calendar, {
+      return leftOf(agentHost.store(account), calendarOf({ id: account }), {
         tz: agentHost.tz,
         now: (opts.now ?? Date.now)(),
         linked: (own) => external.linked(account, readAccount(db, key, account).externals, own),
@@ -1373,7 +1377,6 @@ export function makeApp(opts: ServerOptions): App {
               external.linked(s.user.id, readAccount(db, key, s.user.id).externals, own),
           };
           if (route === "GET /api/data/today") {
-            if (!calendar) return send(res, 200, { day: null, items: [], total: 0 });
             // Only to an app that knows what an event of an external calendar is: another would open it as a record.
             const calendars = url.searchParams.get("can") === "external" && externalsOf(s.user.id);
             const outside = calendars && {
@@ -1427,7 +1430,7 @@ export function makeApp(opts: ServerOptions): App {
         if (url.pathname.startsWith("/api/data/situations")) {
           const token = tokenOf(req) ?? "";
           const device = sessionOf(db, token)?.device;
-          if (!device) return send(res, 404, { error: "not-found" });
+          if (!device || !SITUATIONS.on) return send(res, 404, { error: "not-found" });
           if (req.method !== "GET" && s.trust !== "personal")
             return send(res, 403, { error: "personal-device-only" });
           if (route === "POST /api/data/situations/signs") {

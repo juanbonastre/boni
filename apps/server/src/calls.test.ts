@@ -53,6 +53,7 @@ import {
   addSituation,
   changeSituation,
   removeSituation,
+  SITUATIONS,
   situationNames,
   situationsView,
 } from "./situations.ts";
@@ -798,6 +799,27 @@ const WHILE = (situation: string, params: object = {}): StepSpec => [
 ];
 
 describe("when a situation of his begins: he gets in his car (D-127)", () => {
+  beforeEach(() => {
+    SITUATIONS.on = true;
+  });
+  afterEach(() => {
+    SITUATIONS.on = false;
+  });
+
+  it("D-127 · turned off, there are none: not told to the page, not read, and nothing that waits for one is published or begins", async () => {
+    const w = await world();
+    const c = inCar(w);
+    expect(pagesAndAutomations(w.store, true).knows).toContain("situations");
+    SITUATIONS.on = false;
+    expect(pagesAndAutomations(w.store, true)).toMatchObject({ situations: null });
+    expect(pagesAndAutomations(w.store, true).knows).not.toContain("situations");
+    expect(situationNames(w.store)).toEqual([]);
+    expect(changeSituation(w.store, PHONE, c.id, { name: "Otra" })).toBe("gone");
+    expect(JSON.stringify(made(w.store, [WHILE(c.id), ASK()]).publish())).toContain(
+      "situation.unknown",
+    );
+  });
+
   /** The situation he made on his phone, and its sign. */
   const made1 = (w: World, me = PHONE) => {
     const r = addSituation(w.store, me, { name: "En el coche" });
@@ -1122,8 +1144,11 @@ it("D-127 · by the server's routes: his phone turns it on, hears it sealed for 
       taken: true,
     });
     expect((await call(phone, "POST", path, { what: "over" })).body).toEqual({ ok: true });
-    // A situation, by its own routes: the laptop's word counts for nothing.
+    // A situation, by its own routes: the laptop's word counts for nothing. Turned off, there are no such routes.
     const at = "/api/data/situations";
+    expect((await call(phone, "POST", at, { name: "En el coche" })).status).toBe(404);
+    expect((await call(phone, "GET", at)).status).toBe(404);
+    SITUATIONS.on = true;
     expect((await call(phone, "POST", at, { name: "" })).status).toBe(400);
     const here = await call(phone, "POST", at, { name: "En el coche" });
     const [car] = here.body.situations;
@@ -1155,6 +1180,7 @@ it("D-127 · by the server's routes: his phone turns it on, hears it sealed for 
     ]);
     expect((await call(laptop, "DELETE", `${at}/${car.id}`)).body).toEqual({ situations: [] });
   } finally {
+    SITUATIONS.on = false;
     push.close();
     server.closeAllConnections();
     await new Promise((r) => server.close(r));

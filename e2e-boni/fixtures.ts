@@ -421,8 +421,8 @@ export interface Options {
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
   /** Boni's calls (`/api/data/calls`, D-127), kept as they are changed; null: a server before them. Default: off, as seen from a device that takes notices. */
   calls?: Partial<CallSettings> | null;
-  /** His situations (`/api/data/situations`, D-127), kept as they are changed; null: a server before them. Default: none. */
-  situations?: SituationView[] | null;
+  /** His situations (`/api/data/situations`, D-127), kept as they are changed. Default: a server that has none of it (its switch is off, or it is from before). */
+  situations?: SituationView[];
   /**
    * Who else has a session on the account (`/api/data/devices`, D-137), after this device, kept here as the server keeps
    * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
@@ -2241,10 +2241,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         buttons: Object.fromEntries(autos.map((a) => [a.id, buttonsOf(a.id)])),
         ...(opts.beforeEvents ? {} : { events: true }),
         ...(opts.beforeEvents || opts.beforeCalls ? {} : { callable: callable() }),
-        ...(opts.situations === null
-          ? {}
+        ...(!opts.situations
+          ? { situations: null }
           : {
-              situations: (situations ?? opts.situations ?? []).map(({ id, name }) => ({
+              situations: (situations ?? opts.situations).map(({ id, name }) => ({
                 id,
                 name,
               })),
@@ -2260,7 +2260,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 ...(opts.beforeAssistant ? [] : ["assistant"]),
                 ...(opts.beforeCalls || opts.beforeChanges ? [] : ["changes"]),
                 ...(opts.calls === null || opts.beforeCalls ? [] : ["calls"]),
-                ...(opts.situations === null || opts.beforeCalls ? [] : ["situations"]),
+                ...(opts.situations ? ["situations"] : []),
                 ...(opts.beforeWebs
                   ? []
                   : [
@@ -3674,8 +3674,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         // His situations (the server's situations.ts): a new one is told of by this device.
         const situation = /^api\/data\/situations(?:\/([^/]+))?$/.exec(p);
         if (situation) {
-          if (opts.situations === null) return [404, '{"error":"not-found"}'];
-          situations ??= opts.situations ?? [];
+          if (!opts.situations) return [404, '{"error":"not-found"}'];
+          situations ??= opts.situations;
           const id = situation[1] && decodeURIComponent(situation[1]);
           if (id && !situations.some((s) => s.id === id)) return [404, '{"error":"not-found"}'];
           const b = (body ?? {}) as { name?: string; here?: true };

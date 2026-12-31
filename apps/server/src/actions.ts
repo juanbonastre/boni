@@ -379,7 +379,7 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
   "POST /api/observations/:series/promote":
     "the event is made as the calendar makes its own (its defaults, where a split puts it), with what the series says",
   "POST /api/data/today":
-    "a task of the calendar ticked or put on today as Boni Calendar does it, one day of a series alone (leftUndone.ts)",
+    "a task, in a calendar or in none, ticked or put on today as Boni Calendar does it, one day of a series alone (leftUndone.ts)",
   "POST /api/data/series":
     "events of a series changed or deleted as Boni Calendar does it, each record by its own values (seriesEdit.ts)",
   "POST /api/apply":

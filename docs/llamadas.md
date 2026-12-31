@@ -193,6 +193,10 @@ Que Boni sepa que él está en el coche es una pieza aparte: ni la llamada sabe 
 llamadas. En medio hay una automatización suya. Es la primera parte de
 `situaciones.md`, que dice hacia dónde va lo demás; aquí, lo que hay.
 
+**Está apagado.** Un interruptor del código del servidor (`SITUATIONS` en `apps/server/src/situations.ts`), y no de Ajustes, lo tiene
+sin encender hasta que estén las demás partes de `situaciones.md`. Apagado, un servidor es como uno de antes: no hay
+«Situaciones» en Ajustes ni disparador, sus rutas no existen, no se mira nada suyo y a ningún modelo se le cuenta.
+
 - **Una situación es suya** (`apps/server/src/situations.ts`): el nombre que él le da («En el coche») y su señal, lo que
   dice que empieza y que acaba. La lista nace vacía y ningún código conoce ninguna por su nombre. En código solo están
   cerrados los tipos de señal; hoy hay uno, `bluetooth`: el móvil se conecta a un aparato, o a uno de varios, que él eligió
@@ -237,7 +241,7 @@ no se le diga cuál era (hoy guarda el momento y que la empezó una situación; 
   un día no se manda.
 - **Errores**: sin red, el móvil guarda la señal hasta un día (arriba); en Ajustes se dice y queda lo que él escribió. Con el
   Bluetooth apagado al ir a elegir, se dice y se vuelve a mirar. Sin el permiso, la situación lo dice con «Permitir». Con la
-  sesión del móvil cerrada, dice que ya no lo puede decir. Un servidor de antes: que falta actualizarlo.
+  sesión del móvil cerrada, dice que ya no lo puede decir. Con un servidor de antes, o apagado, no se enseña nada.
 - **Conflicto**: eliminada desde otro dispositivo mientras se cambiaba, se dice «Ya no existe» y se ven las que hay. El
   mismo aviso dos veces (el coche conecta las llamadas y la música por separado) cuenta una vez.
 - **Vacío**: sin ninguna, una frase dice para qué sirven y «Nueva situación»; en el disparador, «Crear en Ajustes». Sin

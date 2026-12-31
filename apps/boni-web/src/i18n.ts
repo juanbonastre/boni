@@ -1483,7 +1483,7 @@ const es = {
   "auto.problem.situation.hours": "La hora de fin va después de la de inicio",
   "auto.problem.situation.unknown": "Esa situación ya no existe: elige otra",
   "auto.problem.call.start":
-    "Con «Llamada», solo pueden iniciarla «Programada», una situación o tú a mano, y también puede hacerlo «{name}»",
+    "Con «Llamada» no puede iniciarla «{name}»: solo lo que decides tú, como «Programada» o a mano",
   "auto.problem.call.fixed": "En una llamada este texto es fijo: no puede llevar datos",
   "auto.problem.call.long": "Demasiado largo para una llamada",
   "auto.problem.mailReply.start":
@@ -3677,7 +3677,7 @@ const es = {
   "home.waiting.one": "1 espera en la Bandeja",
   "home.continue": "Seguir con",
   "home.today": "Hoy",
-  "home.todayNone": "Nada en tus calendarios para hoy.",
+  "home.todayNone": "Nada para hoy.",
   "home.allDay": "Todo el día",
   // A collection of one account that another one reaches (docs/datos.md §12.3): who shares it, and who receives it.
   "shared.menu": "Compartir…",
@@ -4861,6 +4861,7 @@ const es = {
   "notice.nothing-found": "No he encontrado nada de eso, así que no he hecho nada.",
   "notice.part-not-found": "Algo de lo que pedías no lo he encontrado.",
   "notice.nothing-to-do": "No había nada que hacer ni que contarte.",
+  "notice.stopped-there": "Algo de lo que pedías no lo he encontrado, y ahí he parado.",
   "notice.where.name": "«{name}»",
   "notice.where.more": "{where} y {n} más",
   "notice.budget": "Se ha llegado al límite de hoy para el trabajo en segundo plano.",
@@ -5079,7 +5080,6 @@ const es = {
   "settings.section.situations": "Situaciones",
   "situations.help":
     "Lo que haces, con el nombre que le des. Cuando empieza o acaba, tus automatizaciones pueden hacer algo: por ejemplo, llamarte al subirte al coche.",
-  "situations.old": "Tu servidor todavía no conoce las situaciones: actualízalo en Servidor.",
   "situations.new": "Nueva situación",
   "situations.fromPhone":
     "Una situación nueva se crea en la aplicación del móvil: es él quien nota cuándo empieza.",
@@ -5535,6 +5535,7 @@ const es = {
   "agent.error.limit.bytes": "Demasiado texto de vuelta para una petición",
   "agent.error.limit.tokens": "Demasiado texto para una petición",
   "agent.error.notSaved": "No se ha guardado nada.",
+  "agent.error.notFound": "No he encontrado eso. Puede que ya no esté.",
   "agent.error.cutShort": "El servidor se reinició mientras Boni contestaba.",
   "agent.error.turnCannotUndo":
     "No se puede deshacer lo que hizo ese mensaje: algo ha cambiado después. No se ha hecho nada.",
@@ -7262,7 +7263,7 @@ const en: Record<Key, string> = {
   "auto.problem.situation.hours": "The end time goes after the start time",
   "auto.problem.situation.unknown": "That situation is gone: choose another",
   "auto.problem.call.start":
-    "With “Phone call”, only “Scheduled”, a situation or you by hand can start it, and “{name}” can too",
+    "With “Phone call”, “{name}” cannot start it: only what you decide, such as “Scheduled” or by hand",
   "auto.problem.call.fixed": "In a call this text is fixed: it cannot hold data",
   "auto.problem.call.long": "Too long for a call",
   "auto.problem.mailReply.start":
@@ -9455,7 +9456,7 @@ const en: Record<Key, string> = {
   "home.waiting.one": "1 waiting in the inbox",
   "home.continue": "Continue with",
   "home.today": "Today",
-  "home.todayNone": "Nothing in your calendars today.",
+  "home.todayNone": "Nothing today.",
   "home.allDay": "All day",
   "shared.menu": "Share…",
   "shared.title": "Share “{name}”",
@@ -10634,6 +10635,7 @@ const en: Record<Key, string> = {
   "notice.nothing-found": "I found nothing of that, so I did nothing.",
   "notice.part-not-found": "Some of what you asked for, I did not find.",
   "notice.nothing-to-do": "There was nothing to do, or to tell you.",
+  "notice.stopped-there": "Some of what you asked for, I did not find, and I stopped there.",
   "notice.where.name": "“{name}”",
   "notice.where.more": "{where} and {n} more",
   "notice.budget": "Today's limit for background work was reached.",
@@ -10852,7 +10854,6 @@ const en: Record<Key, string> = {
   "settings.section.situations": "Situations",
   "situations.help":
     "What you do, by the name you give it. When it begins or ends, your automations can do something: for example, call you when you get in the car.",
-  "situations.old": "Your server does not know situations yet: update it in Server.",
   "situations.new": "New situation",
   "situations.fromPhone":
     "A new situation is made in the phone app: the phone is what notices when it begins.",
@@ -11305,6 +11306,7 @@ const en: Record<Key, string> = {
   "agent.error.limit.bytes": "Too much text back for one request",
   "agent.error.limit.tokens": "Too much text for one request",
   "agent.error.notSaved": "Nothing was saved.",
+  "agent.error.notFound": "I did not find that. It may not be there any more.",
   "agent.error.cutShort": "The server restarted while Boni was answering.",
   "agent.error.turnCannotUndo":
     "What that message did can't be undone: something changed since. Nothing was done.",

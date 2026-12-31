@@ -131,7 +131,10 @@ async function openAndroid(
           w.__calls = { ...now, ...b, ...(b.on ? mine : {}) };
           return [200, JSON.stringify(w.__calls)];
         }
-        // His situations (D-127), each told of by this phone.
+        // What this server has: his situations only where they are turned on (D-127).
+        if (p === "api/agent/automations/pages" && w.__hasSituations)
+          return [200, '{"knows":["rows","situations"],"situations":[]}'];
+        // His situations, each told of by this phone.
         const situation = /^api\/data\/situations(?:\/([^/]+))?$/.exec(p);
         if (situation) {
           const all = (w.__situations ?? []) as { id: string }[];
@@ -1368,6 +1371,9 @@ test("D-127 · a situation is made with its name and the devices that begin it; 
     }, state);
   const asked = async (what: string) =>
     (await calls(page)).filter((c) => c.startsWith(what)).length;
+  await page.evaluate(() => {
+    (window as unknown as Record<string, boolean>).__hasSituations = true;
+  });
   await phone({ allowed: false });
   await page.getByRole("button", { name: "Ajustes" }).first().tap();
   const settings = page.getByRole("dialog", { name: "Ajustes" });

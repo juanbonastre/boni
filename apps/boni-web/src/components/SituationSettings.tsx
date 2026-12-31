@@ -50,7 +50,7 @@ export function SituationSettings() {
   }, []);
   if (failed) return <LoadFailed failed={failed} again={again} />;
   if (value === undefined) return <Loading />;
-  if (value === null) return <p className="muted">{t("situations.old")}</p>;
+  if (value === null) return null;
 
   /** Shown as the server has them after; what it refuses is said, and null given. */
   const ask = async <V extends { situations: SituationView[] }>(asked: Promise<V>) => {
