@@ -10,6 +10,8 @@ import {
   endedLine,
   endSessions,
   hashPassword,
+  keepsServer,
+  listAccounts,
   login,
   openSystemDb,
   revokeDevice,
@@ -17,6 +19,7 @@ import {
   SESSION_IDLE_MS,
   type SystemDb,
   sessionOf,
+  setKeepsServer,
   setPassword,
   setTrust,
   tokenHash,
@@ -175,6 +178,34 @@ describe("accounts and sessions", () => {
     setTrust(db, tvId, "ambient", { device: tvId }); // lowering is always allowed
   });
 
+  it("D-125 · the first account keeps the server and one made after it does not, until the administrator says so; one always does", () => {
+    const db = system();
+    const [ana, bea] = [addAccount(db, "ana", PASS), addAccount(db, "bea", PASS)];
+    const keep = () => [keepsServer(db, ana.id), keepsServer(db, bea.id), keepsServer(db, 99)];
+    expect(keep()).toEqual([true, false, false]);
+    expect(() => setKeepsServer(db, "ana", false)).toThrow(/only account/);
+    setKeepsServer(db, "bea", true);
+    setKeepsServer(db, "ana", false);
+    expect(keep()).toEqual([false, true, false]);
+    expect(() => setKeepsServer(db, "nadie", true)).toThrow(/No account/);
+  });
+
+  it("D-125 · the accounts of a server from before go on as they were, all of them", () => {
+    const d = mkdtempSync(join(tmpdir(), "boni-identity-"));
+    dirs.push(d);
+    const path = join(d, "system.db");
+    const was = openSystemDb(path);
+    addAccount(was, "ana", PASS);
+    addAccount(was, "bea", PASS);
+    // As that server left it.
+    was.exec("ALTER TABLE accounts DROP COLUMN keeps_server; PRAGMA user_version = 3;");
+    was.close();
+    const db = openSystemDb(path);
+    expect([keepsServer(db, 1), keepsServer(db, 2)]).toEqual([true, true]);
+    expect(keepsServer(db, addAccount(db, "carla", PASS).id)).toBe(false);
+    db.close();
+  });
+
   it("keeps each account's data key only wrapped, for the user's store", () => {
     const db = system();
     addAccount(db, "ana", PASS);
@@ -310,6 +341,20 @@ describe("importing the two old servers", () => {
     const boni = oldBoni(dir, now / 1000);
     const db = system();
     importAccounts(db, { calendar, boni, now, passwordFrom: "boni", apply: true });
+    // They keep the server they come to when it has nobody yet, and not one that has its own (D-125).
+    const keep = (of: SystemDb) => listAccounts(of).map((a) => [a.name, keepsServer(of, a.id)]);
+    expect(keep(db)).toEqual([
+      ["ana", true],
+      ["luis", true],
+    ]);
+    const kept = system();
+    addAccount(kept, "elena", PASS);
+    importAccounts(kept, { calendar, boni, now, apply: true });
+    expect(keep(kept)).toEqual([
+      ["ana", false],
+      ["elena", true],
+      ["luis", false],
+    ]);
     const pass = (
       db.prepare("SELECT pass FROM accounts WHERE name = 'ana'").get() as { pass: string }
     ).pass;

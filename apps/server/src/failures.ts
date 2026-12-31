@@ -383,6 +383,8 @@ export function failureFacts(
     tz: string;
     language: AppLanguage;
     nameOf: NameOf;
+    /** With what the server itself was slow at then, everybody's work (DT-54). */
+    server: boolean;
   },
 ): { kept_since: string; more: number; failures: FailureFacts[] } {
   const { now, tz } = o;
@@ -414,7 +416,7 @@ export function failureFacts(
     kept_since: local(k.since, tz),
     more: Math.max(0, all.length - SAID),
     failures: all.slice(0, SAID).map((f) => {
-      const held = f.held && (!f.held.by || unrecordedName(f.held.by)) ? f.held : null;
+      const held = o.server && f.held && (!f.held.by || unrecordedName(f.held.by)) ? f.held : null;
       return {
         ...wordsOf(f, o.language, o.nameOf),
         kind: f.kind,
@@ -426,10 +428,10 @@ export function failureFacts(
         sure: f.sure,
         tries: f.tries,
         told: f.told === undefined ? null : local(f.told, tz),
-        slowest_write_ms: f.write ?? null,
+        slowest_write_ms: (o.server && f.write) || null,
         server_held_ms: held?.ms ?? null,
         held_by: held?.by ?? null,
-        slow: (f.slow ?? []).filter((s) => unrecordedName(s.name)),
+        slow: (o.server ? (f.slow ?? []) : []).filter((s) => unrecordedName(s.name)),
       };
     }),
   };

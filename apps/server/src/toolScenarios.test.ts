@@ -36,6 +36,10 @@ const RUNS_TEST =
 /** The pieces of «Revisar instrucciones», all three in one review (D-51). */
 const REVIEW_TEST =
   "AU-211 D-51 · his decisions start «Revisar instrucciones»: a run of its five steps reviews the panels, measures dry from its own cap and leaves a change of the draft, never of the published version; at most one a day, and off with «Aprender» or its switch";
+/** The text with his free hours, closed to every model (task 372). */
+const FREE = "apps/server/src/free.test.ts";
+const FREE_TEST =
+  "DT-55 · in the conversation he gets the same text, and no model does: not the one that asked, nor a reader, nor the next turn";
 /** The list of actions in the conversation (F10): pages, their blocks and views, the Bandeja's cards. */
 const ACTIONS = "apps/server/src/pageActions.test.ts";
 const PAGE_TEST =
@@ -77,6 +81,7 @@ const EXT_TEST =
 const MAIL_ACTIONS_TEST =
   "«lee también Gestiones, y escribe en la guía…»: the owner's touch on the mail's settings and guide, the mail brought and read again from his turn, and Undo of the run";
 const SCENARIOS: Record<string, { file: string; test: string }[]> = {
+  "calendar.free": [{ file: FREE, test: FREE_TEST }],
   "calendars.list": [
     { file: CAL_ACTIONS, test: CAL_TEST },
     { file: CAL_ACTIONS, test: CAL_MCP_TEST },
@@ -429,7 +434,7 @@ describe("every tool a model can call has its scenario (A-18)", () => {
   });
 });
 
-/** What he only asks for in a turn, never a step: the mail's own work sooner, starting an automation (AU-142), what failed. */
+/** What he only asks for in a turn, never a step: the mail's own work sooner, starting an automation (AU-142), what failed, when he is free. */
 const TURN_ONLY = new Set([
   "connectors.mail_check",
   "connectors.mail_propose",
@@ -437,6 +442,7 @@ const TURN_ONLY = new Set([
   "connectors.mail_review",
   "automations.run",
   "server.failures",
+  "calendar.free",
 ]);
 
 describe("every step a flow may have says in one line what it does (I-27)", () => {
