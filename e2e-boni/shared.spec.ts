@@ -438,6 +438,69 @@ test("D-139 · what someone shares, or stops sharing, meanwhile is in the sideba
   await expect(mine).toContainText("Compras");
 });
 
+test("D-144 · a new record with an amount asks if it was spent or earned, and that gives it its sign (task 397)", async ({
+  page,
+}) => {
+  const seed = LIST("write");
+  const money = { id: "f_importe", name: "Importe", type: "number" };
+  Object.assign(seed.collection, { signed: money.id, fields: [...seed.collection.fields, money] });
+  await openShared(page, seed);
+  // Never by its name alone, which would leave out whether it was spent.
+  await expect(page.locator(".shared-add input")).toHaveCount(0);
+  const choice = (name: string) => form(page).getByRole("button", { name, exact: true });
+  const pressed = (name: string) => expect(choice(name)).toHaveAttribute("aria-pressed", "true");
+  const note = async (name: string, amount: string, kind?: string) => {
+    await page.locator(".shared-add").getByRole("button", { name: "Añadir…" }).click();
+    await pressed("Gasto");
+    if (kind) await choice(kind).click();
+    await form(page).getByLabel("Qué").fill(name);
+    await form(page).getByLabel("Importe").fill(amount);
+    if (kind) await pressed(kind);
+    await form(page).getByRole("button", { name: "Añadir", exact: true }).click();
+    await expect(form(page)).toHaveCount(0);
+  };
+  await note("Cena", "14,50");
+  await note("Vuelta", "3", "Ingreso");
+  await note("Taxi", "-8");
+  const made = (await sent(page, `POST ${row}`)).map((r) => JSON.parse(r.slice(r.indexOf("{"))));
+  expect(made.map((m) => m.values.f_importe)).toEqual([-14.5, 3, -8]);
+  // One there is says its amount as it is, with nothing to choose.
+  await line(page, "s1").getByRole("button", { name: "Pan" }).click();
+  await expect(form(page).getByLabel("Importe")).toBeVisible();
+  await expect(choice("Gasto")).toHaveCount(0);
+});
+
+test("D-144 · on the phone and in English, one refused keeps whether it was earned, also closed and opened again (task 397)", async ({
+  page,
+}) => {
+  const seed = LIST("write");
+  const money = { id: "f_importe", name: "Importe", type: "number" };
+  Object.assign(seed.collection, { signed: money.id, fields: [...seed.collection.fields, money] });
+  await page.setViewportSize(PHONE);
+  await openApp(page, "/", { shared: [seed], language: "en" });
+  await page.getByRole("button", { name: "Pages" }).click();
+  await page.getByRole("button", { name: /Compras/ }).click();
+  const earned = form(page).getByRole("button", { name: "Income", exact: true });
+  const add = page.locator(".shared-add").getByRole("button", { name: "Add…" });
+  await add.click();
+  await earned.click();
+  await form(page).getByLabel("Qué").fill("Vuelta");
+  await form(page).getByLabel("Importe").fill("3");
+  await fault(page, { on: `POST ${row}`, status: 500 });
+  await form(page).getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form(page).locator(".form-error")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(form(page)).toHaveCount(0);
+  await add.click();
+  await expect(earned).toHaveAttribute("aria-pressed", "true");
+  await expect(form(page).getByLabel("Importe")).toHaveValue("3");
+  await fault(page, null);
+  await form(page).getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form(page)).toHaveCount(0);
+  const last = (await sent(page, `POST ${row}`)).at(-1) as string;
+  expect(JSON.parse(last.slice(last.indexOf("{"))).values.f_importe).toBe(3);
+});
+
 test("D-139 · in English", async ({ page }) => {
   await openApp(page, "/?still", { shared: [LIST("propose")], shares: TWO, language: "en" });
   await page

@@ -2330,6 +2330,7 @@ const leftToast = (t: State["t"], name: string, n: number) =>
 function comeBack(user: string) {
   const mine = leftBy?.user === user ? leftBy : null;
   leftBy = null;
+  const form = mine !== null && get().panelAway;
   if (get().panelAway) set({ panelAway: false, ...(mine ? {} : { panel: null, ...FRESH_PANEL }) });
   showGone();
   if (holdsCells) void heldKept().then((cells) => account === user && addHeld(cells));
@@ -2350,7 +2351,7 @@ function comeBack(user: string) {
       })
       .catch(() => undefined);
   // Where it was, unless a page it wrote in is no more.
-  if (mine && mine.at.view.kind !== "home") returnTo(mine.at, [], []);
+  if (mine && mine.at.view.kind !== "home") returnTo(mine.at, [], [], form);
   else if (mine) set({ tab: mine.at.tab });
   // The conversation he was in, where what he was writing is.
   const { conversationId } = get();
@@ -2591,9 +2592,10 @@ export const listSearches = new Map<string, string>();
 
 /**
  * Back on a screen visited before, as opening it by a click would be: what was being written is saved. `trail` and
- * `ahead`: what is before and after it.
+ * `ahead`: what is before and after it. `form`: the one being filled in over it stays, as for an account that is back
+ * after its session was over (task 397).
  */
-function returnTo(to: Visited, trail: readonly Visited[], ahead: readonly Visited[]) {
+function returnTo(to: Visited, trail: readonly Visited[], ahead: readonly Visited[], form = false) {
   leaveTyping();
   flushPage();
   void flushRowBody();
@@ -2604,7 +2606,7 @@ function returnTo(to: Visited, trail: readonly Visited[], ahead: readonly Visite
     trail,
     ahead,
     ...(view.kind === "row" ? { row: null, rowDoc: null, related: null } : {}),
-    ...(view.kind === "page" ? {} : { panel: null }),
+    ...(view.kind === "page" || form ? {} : { panel: null }),
   });
   if (view.kind === "page") void openPage(view.id);
   else if (view.kind === "row") void openRow(view.type, view.id);
@@ -3861,6 +3863,8 @@ export function agentErrorText(t: T, code: string): string {
     return t("agent.error.cardGone");
   // His «Sí» was to rows that changed, went or were closed to the models while the card waited (task 276).
   if (code === "card-stale" || code === "engine-row.changed") return t("agent.error.cardStale");
+  // A condition or a sum is worked out in the box, a part of the server of its own, and it does not answer (task 397).
+  if (code === "engine-code.unavailable") return t("agent.error.box");
   // The owner's own Claude plan did not answer, and no other model did in its place (D-126): why, as it can be mended.
   // «Reintentar» asks again with the model the conversation has by then.
   if (/^model-plan-[a-z-]{1,24}$/.test(code))
@@ -5121,7 +5125,9 @@ export async function addFieldOption(
   const options = def.options ?? [];
   const had = options.find((o) => o.name.toLocaleLowerCase() === name.toLocaleLowerCase());
   if (had) return had.name;
-  return (await changeColumn(home.id, field, { options: [...options, { name }] })) ? name : null;
+  return (await changeColumn(home.id, field, { options: [...options, { name }], was: options }))
+    ? name
+    : null;
 }
 /**
  * A value typed in a list's cell that the list does not have: added to it, and its id to put in the cell; null when
@@ -5138,7 +5144,9 @@ export async function addFieldValue(
   const def = get()
     .dataTypes?.find((x) => x.id === type)
     ?.fields.find((f) => f.id === field);
-  return def?.options?.find((o) => o.name === name)?.id ?? null;
+  // Another window may have added it meanwhile, written another way: that one it is.
+  const is = (o: { name: string }) => o.name.toLocaleLowerCase() === name.toLocaleLowerCase();
+  return (def?.options?.find((o) => o.name === name) ?? def?.options?.find(is))?.id ?? null;
 }
 /** A row made from a question (§3.4, «Nueva…» among rows), with what the owner wrote as its title: its id, or null. */
 export async function addOptionRow(type: string, title: string): Promise<string | null> {
@@ -7999,6 +8007,8 @@ export async function changeColumn(
     name?: string;
     type?: string;
     options?: { id?: string; name: string; color?: string }[];
+    /** The options those were made from (D-150). */
+    was?: { id?: string; name: string; color?: string }[];
   },
 ): Promise<boolean> {
   try {
@@ -8038,11 +8048,12 @@ export async function removeOption(
   field: string,
   name: string,
   options: { id?: string; name: string; color?: string }[],
+  was: { id?: string; name: string; color?: string }[],
 ) {
   const place = placeNow();
   // The server says in how many rows it is, and takes it out when told that number.
   const send = (empty?: number) =>
-    agent.changeColumn(type, field, { options, ...(empty ? { empty } : {}) });
+    agent.changeColumn(type, field, { options, was, ...(empty ? { empty } : {}) });
   try {
     const { undo, emptied } = await send().catch((e) => {
       if (e instanceof ApiError && e.code === "would-empty" && isCount(e.body))
@@ -10814,7 +10825,8 @@ export async function openRow(
     row: null,
     rowDoc: null,
     related: null,
-    panel: null,
+    // The same row read again (its account is back): what is being filled in over it stays.
+    ...(same && get().panelEdited ? {} : { panel: null }),
     rowHistory: false,
   });
   void askRelated(id);
@@ -13450,6 +13462,8 @@ function titlesCame(type: string, titles: Record<string, string>) {
 let listsAt: number | null = null;
 /** The mark of what the automations show in the pages, as that answer said it (AU-134). */
 let shownMark: string | undefined;
+/** The mark of how his collections look (views, widths, what is hidden), which is not in the version either (D-150). */
+let looksMark: string | undefined;
 /** Some of the lists could not be read since then: the next time reads them all again, whatever the version says. */
 let listsMissed = false;
 let catchingUp = false;
@@ -13477,6 +13491,7 @@ async function learnVersion() {
   const got = await agent.dataChanges([], Number.MAX_SAFE_INTEGER).catch(() => null);
   listsAt = got?.version ?? null;
   shownMark = got?.shown;
+  looksMark = got?.looks;
   sharedMark = got?.shared;
 }
 
@@ -13500,11 +13515,20 @@ async function catchUp() {
       shownIn(got);
       sharedIn(got);
     }
-    if (!got || (got.version === listsAt && !listsMissed)) return;
+    if (!got) return;
+    if (got.version === listsAt && !listsMissed) {
+      // Only how his collections look: a view made in another window (D-150).
+      if (got.looks === looksMark || typingInCell()) return;
+      looksMark = got.looks;
+      await Promise.all([loadTree(), loadDataTypes()]);
+      return;
+    }
     listsAt = got.version;
     listsMissed = false;
     flushPage();
     const typing = typingInCell();
+    // Not read under a cell being typed in: the next time.
+    if (!typing) looksMark = got.looks;
     await Promise.all([loadPages(), loadTree(), typing ? undefined : loadDataTypes()]);
     await recentAgain(got);
     const v = get().view;

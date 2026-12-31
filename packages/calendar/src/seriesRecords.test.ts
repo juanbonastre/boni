@@ -242,6 +242,24 @@ it("D-143: another zone alone is written as it is, and moves no event nor its ho
   );
 });
 
+it("D-143: a zone given to a whole day is written where it was given too, alone or with its series (task 397)", () => {
+  const zoned = {
+    ...kinds,
+    each: { ...kinds.each, when: { ...when, timezone: "zone" } },
+  } as Record<string, Repeats>;
+  const ctx = { newId: () => "new", now: 1, today: day(TODAY), tz: TZ };
+  const values = { zone: "America/New_York" };
+  const reached = (scope: SeriesAsk["scope"]) =>
+    changeRecords(
+      zoned,
+      klass({ from: null, to: null }),
+      { of: [{ id: "c1" }], scope, values },
+      ctx,
+    ).set;
+  expect(reached("this")).toEqual([{ id: "c1", values }]);
+  expect(reached("following")).toEqual(["c1", "c2", "c3"].map((id) => ({ id, values })));
+});
+
 describe("D-141: a series with a zone in some of its rows", () => {
   const zoned = {
     ...kinds,

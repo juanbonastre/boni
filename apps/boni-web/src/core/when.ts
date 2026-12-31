@@ -4,6 +4,7 @@
  * taken (task 222, problems 116, 132, 137 and 302). By the roles its fields play (docs/clases.md §6).
  */
 import {
+  clockIn,
   dayToIso,
   END_PARTS,
   endsBeforeStart,
@@ -79,8 +80,20 @@ export function saidWhen(
   };
 }
 
+/** The same by the clock of `tz`, of one whose day and hours are told by the clock of its own zone (D-141). */
+export function seenWhen(v: WhenParts, own: unknown, tz: string, whole = false) {
+  const { day, start, end } = saidWhen(v, tz);
+  // Ticked to last the whole day, no hour it keeps counts: it is that day everywhere.
+  if (whole && v.date) return { day, start: null, end: null };
+  // A day and an hour in one field are an instant: it is told by the clock of here already.
+  return day === null || !v.date ? { day, start, end } : clockIn({ day, start, end }, own, tz);
+}
+
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
-/** Whether two entries of one day coincide: an entry with no end lasts an hour, as the server reads it. */
+/**
+ * Whether two entries of one day coincide, as the server reads it: an entry with no end lasts an hour, and one that ends
+ * before it starts goes on past midnight.
+ */
 export function coincide(
   a: { start: string | null; end: string | null },
   b: { start: string | null; end: string | null },
@@ -88,7 +101,8 @@ export function coincide(
   if (!a.start || !b.start) return false;
   const span = (x: { start: string | null; end: string | null }): [number, number] => {
     const s = minutes(x.start as string);
-    return [s, Math.max(x.end ? minutes(x.end) : s + 60, s + 1)];
+    const e = x.end ? minutes(x.end) : s + 60;
+    return [s, e < s ? 24 * 60 : Math.max(e, s + 1)];
   };
   const [as, ae] = span(a);
   const [bs, be] = span(b);

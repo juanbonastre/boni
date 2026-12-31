@@ -40,6 +40,8 @@ export interface SharedCollection {
   title: string;
   /** Whether the text of its records is shown. */
   text: boolean;
+  /** The column whose sign says whether it was spent or earned: a new record asks which (D-144). */
+  signed?: string;
   fields: DataField[];
 }
 export interface SharedRow {
@@ -98,6 +100,7 @@ export function parseShared(v: unknown): SharedCollection | null {
     level: levelOf(v.level),
     title: text(v.title),
     text: v.text === true,
+    ...(text(v.signed) ? { signed: text(v.signed) } : {}),
     fields: list(v.fields).flatMap((f): DataField[] =>
       isObj(f) && text(f.id) && text(f.type)
         ? [
@@ -159,6 +162,8 @@ export interface SharedDraft {
   /** Only the fields touched: the text of an input, or the value of a box or a choice. */
   typed: Record<string, string | string[] | boolean>;
   body?: string;
+  /** Of a new one whose amount has a sign: earned, not spent. */
+  earned?: boolean;
   /** The record as it was when they began: what the server compares with what there is (none: a new one). */
   from: SharedRow | null;
   /** The id a new one is asked with, the same each time: an answer that was lost makes no second one. */

@@ -246,7 +246,7 @@ export function changeRecords(
       const to = rowToEvent(model, rowOf(row, { ...row.values, ...values }))?.when;
       if (same(to, now.when) || !to) {
         for (const f of whenFields(when)) delete out[f];
-        for (const f of here) out[f] = values[f] as PropValue;
+        for (const f of whenFields(when)) if (f in values) out[f] = values[f] as PropValue;
       }
     }
     return out;

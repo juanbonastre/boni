@@ -259,12 +259,11 @@ function visible(html: string, page: boolean) {
   let gathered = 0;
   let title: string | null = null;
   // In a page, what looks like one inside a script or a title is part of it, and it also ends as a browser lets it end.
-  const plain = page
+  const src = page
     ? html.replace(PAGE_COMMENT, (_, kept?: string) => kept ?? "")
     : html.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
-  // What a page says it is written in («<!doctype html>», «<?xml …?>») is nothing it says.
-  const src = page ? plain.replace(/<[!?][^<>]{0,500}>/g, "") : plain;
-  const re = /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/g;
+  // Also what a browser reads and draws nothing of: «<!doctype …>», «<?xml …?>», «<![if …]>».
+  const re = /<(?:(\/?)([a-zA-Z][a-zA-Z0-9:-]*)|[!?](?=[a-zA-Z[]))/g;
   const failed = new Uint8Array(src.length);
   let at = 0;
   const put = (s: string) => {
@@ -297,8 +296,9 @@ function visible(html: string, page: boolean) {
     const whole = src.slice(m.index, end + 1);
     at = end + 1;
     re.lastIndex = at;
+    if (!m[2]) continue;
     const closing = m[1] === "/";
-    const tag = (m[2] as string).toLowerCase();
+    const tag = m[2].toLowerCase();
     if (blocks.has(tag) && hiddenDepth === 0 && !(page && closing && PAGE_LINES.has(tag)))
       put("\n");
     /** Closes what the next of its kind closes, unless it is of another list or table around this one. */

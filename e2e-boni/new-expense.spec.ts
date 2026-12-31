@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   addFilter,
   EXAMPLES,
+  emit,
   fault,
   inBrowser,
   type Options,
@@ -70,6 +71,16 @@ async function open(page: Page, opts: Options = {}) {
   await openInTree(page, "Cuentas");
   await expect(page.locator(".db-table tbody tr[data-row]")).toHaveCount(1);
 }
+/** The session of this device is over, as closed from another one, or the same account signs in again. */
+const session = (page: Page, over: boolean) =>
+  page.evaluate(async (sessionEnded) => {
+    const app = window as unknown as {
+      boniDesktop: { getSettings(): Promise<object> };
+      __emit(e: unknown): void;
+    };
+    const settings = await app.boniDesktop.getSettings();
+    app.__emit({ type: "settings", settings: { ...settings, sessionEnded } });
+  }, over);
 async function choose(page: Page) {
   const category = panel(page).locator(".field", { hasText: "Categor" }).locator("input");
   await category.fill(CATEGORY.label.slice(0, 3));
@@ -176,6 +187,20 @@ test("D-144 · a reload with an expense typed is asked about first; Tab goes to 
   expect(await captured(page)).toEqual([]);
 });
 
+test("A-61 · half filled over its table as the session is over: the same account back, it is there (task 397)", async ({
+  page,
+}) => {
+  await open(page);
+  await press(page);
+  await amount(page).fill("14,50");
+  await session(page, true);
+  await expect(page.locator(".empty-state")).toContainText("La sesión ha terminado");
+  await expect(amount(page)).toBeHidden();
+  await session(page, false);
+  await expect(page.locator(".db-table tbody tr[data-row]")).toHaveCount(1);
+  await expect(amount(page)).toHaveValue("14,50");
+});
+
 test.describe("on the phone", () => {
   test.use({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
   test("D-144 · the + inside the money's collection opens the same form, in English too", async ({
@@ -189,5 +214,27 @@ test.describe("on the phone", () => {
     await expect(sheet.getByRole("radio", { name: "Gasto" })).toBeChecked();
     await expect(sheet.getByRole("button", { name: "Save as shortcut" })).toBeVisible();
     expect(await sent(page, "POST api/data/types/t_cuentas/rows")).toEqual([]);
+  });
+
+  test("A-61 · an expense half filled over a row, its session over: the same account back, both are there (task 397)", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { collections: [MONEY] });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Páginas/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Cuentas" }).tap();
+    await page.getByText("Cine").first().tap();
+    await expect(page.locator(".row-doc .doc-title")).toHaveText("Cine");
+    await emit(page, { type: "navigate", screen: "capture" });
+    const typed = page.locator(".m-sheet").getByLabel("Importe");
+    await typed.fill("14,50");
+    await session(page, true);
+    await expect(page.locator(".empty-state")).toContainText("La sesión ha terminado");
+    await expect(typed).toBeHidden();
+    await session(page, false);
+    await expect(page.locator(".row-doc .doc-title")).toHaveText("Cine");
+    await expect(typed).toHaveValue("14,50");
   });
 });

@@ -246,6 +246,26 @@ describe("a collection shared with another account (D-139)", () => {
     });
   });
 
+  it("D-144 · she is told which column has a sign, of the collection of the money alone and only when she sees it (task 397)", async () => {
+    const fields = [field("t", "text"), field("eur", "number"), field("dia", "date")];
+    const def = type("movimiento", "Movimientos", fields, {
+      roles: { date: "f_dia", amount: "f_eur" },
+    });
+    store.applySchema({ op: "create_type", type: def }, hand);
+    const share = (shown: string[]) =>
+      call("ana", "PUT", "/api/shares/t_movimiento/2", { level: "write", fields: shown });
+    const signed = async () =>
+      ((await call("berta", "GET", "/api/shared")).body.collections as Record<string, unknown>[])
+        .filter((c) => "signed" in c)
+        .map((c) => [c.id, c.signed]);
+    await give();
+    await share(["f_t", "f_eur"]);
+    expect(await signed()).toEqual([["t_movimiento", "f_eur"]]);
+    await share(["f_t", "f_dia"]);
+    expect(await signed()).toEqual([]);
+    await call("ana", "DELETE", "/api/shares/t_movimiento/2");
+  });
+
   it("D-139 · what changes in what is hidden changes no answer of hers", async () => {
     await give("write");
     const before = await call("berta", "GET", ROWS);

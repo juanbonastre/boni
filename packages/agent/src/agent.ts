@@ -14,6 +14,7 @@ import {
   type GivenAnswer,
   type Labelled,
   type Row,
+  type StepError,
 } from "@boni/automations";
 import {
   type FieldDef,
@@ -1569,6 +1570,10 @@ interface Confirmed {
   result: Promise<TurnResult>;
 }
 
+/** Why the new engine stopped a turn, as its code: with the box that works out its conditions away, that (task 397). */
+const engineStop = (e: StepError | null | undefined): string =>
+  `engine-${e?.rule ?? e?.why?.code ?? e?.failure?.code ?? "failed"}`;
+
 export class Agent {
   private o: AgentOptions;
   private limits: RunLimits;
@@ -2272,11 +2277,7 @@ export class Agent {
         waitsAt(exec, { ask: id });
         return this.askOnNew(st, question, record.ask as AskRecord);
       }
-      const code =
-        stopped ??
-        (exec.state === "waiting"
-          ? "turn-waiting"
-          : `engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`);
+      const code = stopped ?? (exec.state === "waiting" ? "turn-waiting" : engineStop(exec.error));
       const at = exec.error ? stepOf(exec.error.step) : null;
       if (at) this.log(st, at, "error", "stopped", null, { code });
       return this.finish(st, "stopped", code);
@@ -2324,10 +2325,7 @@ export class Agent {
       return this.waiting(st);
     }
     // The engine stopped it by itself (its time).
-    return this.endedBy(
-      st,
-      new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`),
-    );
+    return this.endedBy(st, new Stop(engineStop(exec.error)));
   }
 
   /**
@@ -5274,8 +5272,7 @@ export class Agent {
     }
     const threw = doing.threw();
     if (threw) throw threw.e;
-    if (exec.state !== "done" && exec.state !== "waiting")
-      throw new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`);
+    if (exec.state !== "done" && exec.state !== "waiting") throw new Stop(engineStop(exec.error));
   }
 
   /** The card of a call as he would see it now. */
