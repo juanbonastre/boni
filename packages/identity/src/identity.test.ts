@@ -6,10 +6,12 @@ import { wrappedKeyProvider } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   addAccount,
+  closeDevice,
   devicesOf,
   endedLine,
   endSessions,
   hashPassword,
+  issueSession,
   keepsServer,
   listAccounts,
   login,
@@ -22,6 +24,7 @@ import {
   setKeepsServer,
   setPassword,
   setTrust,
+  signedInDevices,
   tokenHash,
   verifyPassword,
   wrappedKeysIn,
@@ -155,6 +158,47 @@ describe("accounts and sessions", () => {
     expect(sessionOf(db, other?.token)).not.toBeNull();
     expect(() => endSessions(db, "ana", "Portatil")).toThrow("No device");
     expect(endedLine(endSessions(db, "ana"))).toBe("1 sessions ended (every device of ana)");
+  });
+
+  it("D-137 · the list of who is in leaves out a session idle for too long, and says the last use of each device", () => {
+    const db = system();
+    const ana = addAccount(db, "ana", PASS);
+    const enter = (device: string) =>
+      login(db, "ana", PASS, device, { listener: "tailnet" })?.token ?? "";
+    const here = enter("portatil");
+    const old = enter("movil viejo");
+    const tablet = enter("tableta");
+    const phone = enter("movil");
+    const second = enter("movil");
+    const now = Date.now();
+    const used = (token: string, at: number) =>
+      db
+        .prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?")
+        .run(at, tokenHash(token));
+    used(old, now - SESSION_IDLE_MS - 1);
+    used(tablet, now - 60_000);
+    used(phone, now - 5000);
+    used(second, now - 90_000);
+    const list = signedInDevices(db, ana.id, here, now);
+    expect(list.map((d) => [d.name, d.here, d.sessions])).toEqual([
+      ["portatil", true, 1],
+      ["movil", false, 2],
+      ["tableta", false, 1],
+    ]);
+    expect(list[1]?.lastSeen).toBe(now - 5000);
+    // The key of an assistant made with a device's name is said, not hidden behind the app's session.
+    issueSession(db, "ana", "movil", { listener: "tailnet", scope: ["read"] });
+    expect(signedInDevices(db, ana.id, here, now + 1).map((d) => [d.name, d.assistant])).toEqual([
+      ["portatil", false],
+      ["movil", true],
+      ["tableta", false],
+    ]);
+    // Both of its sessions, as both apps of a phone sign in with its name.
+    expect(closeDevice(db, ana.id, list[1]?.id ?? "", here)).toBe(3);
+    expect(signedInDevices(db, ana.id, here, now).map((d) => d.name)).toEqual([
+      "portatil",
+      "tableta",
+    ]);
   });
 
   it("a shared screen cannot make itself personal", () => {

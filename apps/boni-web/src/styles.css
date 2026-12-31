@@ -2134,6 +2134,24 @@ button.refused {
 .setting-note {
   margin: 0 0 8px;
 }
+/* «Dispositivos» (D-137): who has a session on the account; a name may be as long as whoever wrote it wanted. */
+.devices {
+  margin-top: 20px;
+}
+.devices h4 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  outline: none; /* only where the focus goes when the row that had it is gone */
+}
+.devices ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.devices .setting-label {
+  overflow-wrap: anywhere;
+}
 /* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
 .bank-steps {
   display: flex;

@@ -1726,8 +1726,10 @@ Está a medias: hay tres niveles de confianza y el servidor ya no deja confirmar
 sea personal, pero ninguna app dice qué clase de aparato es al entrar y nada llama a `setTrust`. Todos quedan como
 personales, también un navegador por la entrada pública (decidido: se queda así).
 
-- **DT-58** (D6d, pendiente) · En Ajustes se ven los dispositivos con la sesión abierta; se cierra la de uno, y se marca
+- **DT-58** (D6d, en parte) · En Ajustes se ven los dispositivos con la sesión abierta; se cierra la de uno, y se marca
   como compartido. Bajarlo es inmediato y vacía su copia; volver a hacerlo personal se hace desde otro que lo sea.
+  Hecho: verlos y cerrar la de uno, solo desde un dispositivo personal (tarea 383, D-137). Falta marcarlo, sobre esa
+  misma lista («Dispositivos», en Ajustes › Cuenta).
 - **DT-59** (D6d, pendiente) · Un dispositivo compartido enseña solo las páginas elegidas para él, empieza sin ninguna, no
   confirma nada y su chat no lee lo demás.
 
