@@ -1,5 +1,5 @@
-// «Hoy» (docs/design-guide.md, «El móvil»): what the calendars hold today, read as Boni Calendar reads them, and what was
-// left undone before it.
+// «Hoy» (docs/design-guide.md, «El móvil»): what the calendars hold today, read as Boni Calendar reads them, the tasks of
+// today that are in no calendar (tasksOutside.ts), and what was left undone before it.
 import {
   type CalEvent,
   daysAround,
@@ -18,11 +18,12 @@ import type { UserStore } from "@boni/store";
 import { recordUserRead } from "./audit.ts";
 import { type CalendarSource, taskDoneField } from "./calendarStore.ts";
 import { daysApart, type Left, lastDay, leftUndone, modelOf, ownEvents } from "./leftUndone.ts";
+import { tasksOutside } from "./tasksOutside.ts";
 
 /**
- * Inicio's «Hoy» on the phone (docs/design-guide.md, «El móvil»): what the owner's calendars hold today, read as Boni
- * Calendar reads them (the same model: times in the device's timezone, all-day items as civil days, series
- * expanded), with what a tap needs: the record's collection and, for a task, its done box. Today's few, never a
+ * Inicio's «Hoy» on the phone (docs/design-guide.md, «El móvil»): what the owner's calendars hold today and his tasks
+ * of today that are in none (D-167), read as Boni Calendar reads them (the same model: times in the device's timezone,
+ * all-day items as civil days, series expanded), with what a tap needs: the record's collection and, for a task, its done box. Today's few, never a
  * whole collection; what is shown is recorded as read, like any list of rows.
  */
 export interface TodayItem {
@@ -101,11 +102,24 @@ export interface TodayExternal {
   };
 }
 
-/** The day it is there, and the user's own events as the calendar has them now. */
-async function eventsNow(calendar: Pick<CalendarSource, "snapshot">, opts: When) {
-  const snap = await calendar.snapshot();
-  const model = modelOf(snap, opts.tz);
-  return { model, events: ownEvents(model, snap.rows, opts.linked) };
+/** The user's own events as the calendar has them now, and the tasks that are in none (an account may have no calendar). */
+async function eventsNow(
+  store: UserStore,
+  calendar: Pick<CalendarSource, "snapshot"> | null,
+  opts: When,
+) {
+  const snap = (await calendar?.snapshot()) ?? { collections: [], views: [], rows: [] };
+  const outside = tasksOutside(store, snap.rows);
+  const model = modelOf(
+    {
+      collections: [...snap.collections, ...outside.collections],
+      views: [...snap.views, ...outside.views],
+    },
+    opts.tz,
+  );
+  const tasks = ownEvents(model, outside.rows).filter((e) => e.isTask);
+  const own = [...ownEvents(model, snap.rows), ...tasks];
+  return { model, events: opts.linked?.(own) ?? own };
 }
 
 /** What was left undone as «Hoy» lists it, the first ones, and how many there are in all. */
@@ -145,17 +159,17 @@ function leftList(
 /** The same list alone, for its notice of each day (leftNotice.ts, task 331). */
 export async function leftOf(
   store: UserStore,
-  calendar: Pick<CalendarSource, "snapshot">,
+  calendar: Pick<CalendarSource, "snapshot"> | null,
   opts: When,
 ): Promise<{ items: LeftItem[]; total: number }> {
   const day = todayIn(opts.tz, opts.now);
-  const { model, events } = await eventsNow(calendar, opts);
+  const { model, events } = await eventsNow(store, calendar, opts);
   return leftList(store, leftUndone(events, model, day, opts.tz), opts.tz);
 }
 
 export async function todayOf(
   store: UserStore,
-  calendar: Pick<CalendarSource, "snapshot">,
+  calendar: Pick<CalendarSource, "snapshot"> | null,
   opts: When & { device: string; external?: TodayExternal },
 ): Promise<{
   day: string;
@@ -170,7 +184,7 @@ export async function todayOf(
 }> {
   const day = todayIn(opts.tz, opts.now);
   const { external } = opts;
-  const now = await eventsNow(calendar, external ? { tz: opts.tz, now: opts.now } : opts);
+  const now = await eventsNow(store, calendar, external ? { tz: opts.tz, now: opts.now } : opts);
   const { model } = now;
   const all = external?.merged(now.events);
   const events = all ? all.events.filter((e) => !isExternalId(e.id)) : now.events;

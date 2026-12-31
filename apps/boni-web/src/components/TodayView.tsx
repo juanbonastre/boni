@@ -1,7 +1,7 @@
 /**
- * «Hoy» on the computer (task 236, problem 303): what the owner's calendars hold today, one click from anywhere, as
- * Inicio says it on the phone, and under it what was left undone (LeftUndone.tsx); in a browser, also the way to Boni
- * Calendar's page (problem 425).
+ * «Hoy» on the computer (task 236, problem 303): what the owner's calendars hold today and his tasks of
+ * today, one click from anywhere, as Inicio says it on the phone, and under it what was left undone (LeftUndone.tsx); in
+ * a browser, also the way to Boni Calendar's page (problem 425).
  */
 import { CalendarDays, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";

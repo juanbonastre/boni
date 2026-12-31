@@ -122,7 +122,7 @@ export type ApplyResult =
 /** The calendars of an account in Boni: each type and the definition the apps read. */
 export const CALENDAR_DEFS = "calendar/defs";
 /** The definitions taken away, one per collection: added again, its calendar is as it was (task 218). */
-const REMOVED_DEFS = "calendar/removed";
+export const REMOVED_DEFS = "calendar/removed";
 const KEEP = 500;
 /** The column added the first time an event gets reminders of its own (as the apps' writer did). */
 const EVENT_REMINDERS_COLUMN = { id: "avisos", name: "Avisos", type: "text" as const };
@@ -1318,9 +1318,43 @@ function restored(store: UserStore, type: string): { id: string } | null {
 }
 
 /**
- * Adds a candidate as a calendar («+ Añadir calendario»): a definition with its title and its day (its roles fill the
- * times, the end and the task box: `withRoles`), the first colour of the palette no calendar has, under the account
- * the others have. One taken away before comes back as it was. Null when the collection is no candidate.
+ * What a calendar's definition says of a collection that has none, from the roles of its fields: its title and its day
+ * (its roles fill the times, the end and the task box: `withRoles`). Null when it has no day.
+ */
+export function plainDefinition(
+  schema: Schema,
+  type: string,
+): { columns: Record<string, unknown>[]; mapping: Record<string, unknown> } | null {
+  const t = schema.types[type];
+  const roles = rolesOf(schema, type);
+  const field = (id: string | undefined) => (id ? t?.fields.find((f) => f.id === id) : undefined);
+  const title = field(t?.titleField);
+  const day = field(roles.date ?? roles.start);
+  if (!t || !title || !day) return null;
+  // Its events may say their zone already, as those of an account that comes back from its copy do (D-141).
+  const zone = zoneFieldNamed(t.fields);
+  return {
+    columns: [
+      { id: title.name, name: title.name, type: "text" },
+      ...(day.id === title.id
+        ? []
+        : [{ id: day.name, name: day.name, type: columnTypeOf(day.type) }]),
+      ...(zone && zone.id !== title.id ? [{ ...EVENT_ZONE_COLUMN, name: zone.name }] : []),
+    ],
+    mapping: {
+      title: title.name,
+      when: {
+        ...(roles.date ? { kind: "split", date: day.name } : { kind: "range", start: day.name }),
+        ...(zone && zone.id !== title.id ? { timezone: EVENT_ZONE_COLUMN.id } : {}),
+      },
+    },
+  };
+}
+
+/**
+ * Adds a candidate as a calendar («+ Añadir calendario»): its definition (`plainDefinition`), the first colour of the
+ * palette no calendar has, under the account the others have. One taken away before comes back as it was. Null when the
+ * collection is no candidate.
  */
 export function addCalendar(store: UserStore, type: string): { id: string } | null {
   const back = restored(store, type);
@@ -1328,13 +1362,8 @@ export function addCalendar(store: UserStore, type: string): { id: string } | nu
   const schema = store.schema();
   const t = schema.types[type];
   if (!t || !calendarCandidates(store).some((c) => c.type === type)) return null;
-  const roles = rolesOf(schema, type);
-  const field = (id: string | undefined) => (id ? t.fields.find((f) => f.id === id) : undefined);
-  const title = field(t.titleField);
-  const day = field(roles.date ?? roles.start);
-  if (!title || !day) return null;
-  // Its events may say their zone already, as those of an account that comes back from its copy do (D-141).
-  const zone = zoneFieldNamed(t.fields);
+  const plain = plainDefinition(schema, type);
+  if (!plain) return null;
   const defs = storedCalendarDefs(store);
   const used = new Set(defs.map((p) => String(p.raw.id ?? "")));
   const base = keyOf(t.name);
@@ -1350,20 +1379,7 @@ export function addCalendar(store: UserStore, type: string): { id: string } | nu
     folder: t.key,
     account: typeof defs[0]?.raw.account === "string" ? defs[0].raw.account : "Boni",
     color,
-    columns: [
-      { id: title.name, name: title.name, type: "text" },
-      ...(day.id === title.id
-        ? []
-        : [{ id: day.name, name: day.name, type: columnTypeOf(day.type) }]),
-      ...(zone && zone.id !== title.id ? [{ ...EVENT_ZONE_COLUMN, name: zone.name }] : []),
-    ],
-    mapping: {
-      title: title.name,
-      when: {
-        ...(roles.date ? { kind: "split", date: day.name } : { kind: "range", start: day.name }),
-        ...(zone && zone.id !== title.id ? { timezone: EVENT_ZONE_COLUMN.id } : {}),
-      },
-    },
+    ...plain,
   };
   if (!parseCollectionDef(raw).ok) return null;
   saveCalendarDefs(store, [...defs, { type, raw }]);
