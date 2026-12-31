@@ -106,8 +106,16 @@ test.beforeAll(async () => {
     dir,
     "sara",
     PASSWORD,
-    [{ key: "viajes", name: "Viajes", folder: "viajes/", fields: { salida: "date" } }],
-    { "viajes/lisboa.md": "---\nsalida: 2025-09-18\n---\n\n# Lisboa\n" },
+    [
+      { key: "viajes", name: "Viajes", folder: "viajes/", fields: { salida: "date" } },
+      // Two dates, none chosen, and no box (D-173).
+      { key: "huerto", name: "Huerto", folder: "huerto/", fields: { riego: "date", poda: "date" } },
+    ],
+    {
+      "viajes/lisboa.md": "---\nsalida: 2025-09-18\n---\n\n# Lisboa\n",
+      "huerto/higuera.md": "---\npoda: 2025-09-18\n---\n\n# Higuera\n",
+      "huerto/olivo.md": "---\npoda: 2025-09-19\n---\n\n# Olivo\n",
+    },
   );
   setRoles(dir, 2, "viajes", { date: "salida" });
   // Two proposals waiting in the inbox (as a mail read in the background leaves them: values by field key).
@@ -409,10 +417,10 @@ test("«Calendarios»: a dated collection is offered under «Añadir calendario�
   await expect(item).toBeVisible();
   await item.click();
   await expect(list.locator(".cal-name", { hasText: "Movimiento" })).toBeVisible();
-  // Nothing else with a day is left to offer; the rest are named with what they lack.
+  // Nothing else has its day chosen; one with dates of its own can be added by one of them (D-173).
   await list.getByRole("button", { name: "Añadir calendario", exact: true }).click();
-  await expect(list.getByRole("menuitem", { name: "Persona" })).toBeDisabled();
-  await expect(list.locator(".menu")).toContainText("Sin fecha de Calendario");
+  await expect(list.getByRole("menuitem", { name: "Persona" })).toBeEnabled();
+  await expect(list.locator(".menu")).not.toContainText("Sin fecha de Calendario");
   await page.keyboard.press("Escape");
   // Its properties take the calendar away; the movements stay in Boni, and «Deshacer» brings it back as it was.
   const row = list.locator(".cal-row", { hasText: "Movimiento" });
@@ -450,16 +458,17 @@ test("«Calendarios»: a dated collection is offered under «Añadir calendario�
   expect((await rowsOf("t_movimiento", h)).rows.length).toBeGreaterThan(0);
 });
 
-test("problem 61 · a collection of tasks that is no calendar is offered under the calendars: its day first, then «Añadir», and «Ahora no» puts it away", async ({
+test("problem 61 · a collection of tasks that is no calendar is offered under the calendars, whether its day is chosen or not (D-173), and «Ahora no» puts it away", async ({
   page,
 }) => {
   await connect(page);
   const offer = page.locator(".cal-list .task-offer");
-  await expect(offer).toContainText("«Tareas» no está en el calendario: elige su fecha en Boni");
-  await expect(offer.getByRole("button", { name: "Añadir" })).toHaveCount(0);
+  await expect(offer).toHaveText("«Tareas» no está en el calendario Añadir", {
+    useInnerText: true,
+  });
   // Nothing was added by itself.
   await expect(page.locator(".bar", { hasText: "Comprar pilas" })).toHaveCount(0);
-  // Its day is chosen in Boni; back in this window, it can be added.
+  // Its day is chosen in Boni meanwhile; back in this window, it is offered as before.
   const h = { authorization: `Bearer ${await token()}` };
   const types = (await (await fetch(`${url}/api/data/types`, { headers: h })).json()) as {
     types: { id: string; fields: { id: string; name: string }[] }[];
@@ -597,6 +606,112 @@ test("an account with no calendar adds its first one here, and signing out ends 
   await expect.poll(async () => (await fetch(`${url}/api/account`, { headers })).status).toBe(401);
 });
 
+test("D-173 · from a table with no box: it becomes a calendar by the day chosen, a box is made for it, and which entries are tasks and how a done one looks are his, here and in Boni", async ({
+  page,
+}) => {
+  await connect(page, "sara", "Ningún calendario tiene una columna de fecha");
+  const list = page.locator(".cal-list");
+  const add = list.getByRole("button", { name: "Añadir calendario", exact: true });
+  // Two dates and none chosen: which one is asked, with the keyboard too.
+  await add.click();
+  await list.getByRole("menuitem", { name: "Huerto" }).press("Enter");
+  await expect(list.locator(".menu")).toContainText("Qué fecha usa «Huerto»");
+  await expect(list.getByRole("menuitem")).toHaveText(["riego", "poda"]);
+  await expect(list.getByRole("menuitem", { name: "riego" })).toBeFocused();
+  await list.getByRole("menuitem", { name: "poda" }).click();
+  const row = list.locator(".cal-row", { hasText: "Huerto" });
+  await expect(row).toHaveCount(1);
+  const fig = page.locator(".bar", { hasText: "Higuera" });
+  await expect(fig).toHaveCount(1);
+  await expect(fig.locator(".ev-check")).toHaveCount(0);
+
+  const modal = page.locator(".modal");
+  const box = modal.getByRole("combobox", { name: "Casilla" });
+  const pick = (name: string) => modal.getByText(name, { exact: true }).click();
+  await row.locator(".gear").click();
+  await expect(modal).toContainText("Vale para toda la colección «Huerto», también en Boni.");
+  await expect(box.locator("option")).toHaveText(["No se marcan", "Casilla nueva"]);
+  await expect(modal.getByText("Una vez hecha")).toHaveCount(0);
+
+  // Refused, with no network, or never answered in time: said, and nothing is marked.
+  for (const broken of [500, null]) {
+    await page.route("**/api/collections/done", (r) =>
+      broken ? r.fulfill({ status: broken, body: "{}" }) : r.abort(),
+    );
+    await box.selectOption({ label: "Casilla nueva" });
+    await expect(page.locator(".toast")).toContainText("No se pudo guardar");
+    await expect(box).toHaveValue("");
+    await page.unroute("**/api/collections/done");
+    await page.locator(".toast").waitFor({ state: "hidden" });
+  }
+  await box.selectOption({ label: "Casilla nueva" });
+  await expect(box.locator("option:checked")).toHaveText("Hecha");
+  await expect(modal.getByText("Una vez hecha")).toBeVisible();
+  // Every entry is something to do; another tab sees it, and so does this one opened again.
+  const other = await page.context().newPage();
+  await other.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await expect(other.locator(".bar", { hasText: "Higuera" }).locator(".ev-check")).toHaveCount(1);
+  await pick("Atenuada");
+  await expect(modal.getByRole("radio", { name: "Atenuada" })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await fig.locator(".ev-check").click();
+  await expect(fig).toHaveClass(/look-dim/);
+  const struck = (p: Page) =>
+    p
+      .locator(".bar", { hasText: "Higuera" })
+      .evaluate((e) =>
+        [e, ...e.querySelectorAll("*")].some((x) =>
+          getComputedStyle(x).textDecorationLine.includes("line-through"),
+        ),
+      );
+  await expect(other.locator(".bar", { hasText: "Higuera" })).toHaveClass(/look-dim/);
+  expect([await struck(page), await struck(other)]).toEqual([false, false]);
+  await page.reload();
+  await expect(fig).toHaveClass(/look-dim/);
+
+  // Only some: one whose box nobody touched is an event again; the ticked one stays a task.
+  await row.locator(".gear").click();
+  await pick("Solo algunas");
+  await expect(modal.getByRole("radio", { name: "Solo algunas" })).toBeChecked();
+  await expect(modal).toContainText("Cada una es evento o tarea");
+  await page.keyboard.press("Escape");
+  const olive = page.locator(".bar", { hasText: "Olivo" });
+  await expect(olive.locator(".ev-check")).toHaveCount(0);
+  await expect(fig.locator(".ev-check")).toHaveCount(1);
+  // As it was in the other tab.
+  await expect(other.locator(".bar", { hasText: "Olivo" }).locator(".ev-check")).toHaveCount(0);
+  await other.close();
+
+  // On a phone, in English: whole, and struck through when he says so.
+  await page.evaluate(() =>
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    (window as any).__app.getState().setSettings({ locale: "en" }),
+  );
+  await expect(list.getByRole("button", { name: "Add calendar", exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".sidebar")).toBeHidden();
+  await page.locator(".topbar .icon-btn").first().click();
+  await row.locator(".gear").click();
+  await expect(modal).toContainText("Mark as done");
+  await modal.getByText("Struck through", { exact: true }).scrollIntoViewIfNeeded();
+  for (const el of await modal.locator(".seg, select").all()) {
+    const at = await el.boundingBox();
+    expect(at && at.x >= 0 && at.x + at.width <= 390).toBe(true);
+  }
+  // The same as any other: its box alone says it is done, also in the week of a phone.
+  await pick("The same");
+  await expect(modal.getByRole("radio", { name: "The same" })).toBeChecked();
+  await expect(page.locator(".done.look-plain", { hasText: "Higuera" }).first()).toBeAttached();
+  await pick("Struck through");
+  await expect(modal.getByRole("radio", { name: "Struck through" })).toBeChecked();
+  // None: its entries are events, and the column stays to be chosen again.
+  const english = modal.getByRole("combobox", { name: "Checkbox" });
+  await english.selectOption({ label: "Not marked" });
+  await expect(modal.getByText("Once done")).toHaveCount(0);
+  await expect(english.locator("option")).toHaveText(["Not marked", "Hecha", "New checkbox"]);
+});
+
 test("«Separar por»: a calendar split by a field is a folded group with one calendar per value, their colours kept; whole again", async ({
   page,
 }) => {
@@ -688,7 +803,7 @@ test.describe("on a phone, in English", () => {
     await page.locator(".topbar .icon-btn").first().tap();
     const list = page.locator(".cal-list");
     await list.getByRole("button", { name: "Add calendar", exact: true }).tap();
-    await expect(list.locator(".menu")).toContainText("No calendar date: choose it in Boni");
+    await expect(list.locator(".menu")).not.toContainText("No calendar date: choose it in Boni");
     await list.getByRole("menuitem", { name: "Movimiento" }).tap();
     const row = list.locator(".cal-row", { hasText: "Movimiento" });
     await expect(row).toHaveCount(1);

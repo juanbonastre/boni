@@ -3,7 +3,7 @@
  * what was left undone, each task with its box. What it says is the server's or says of when it is, never another day's.
  */
 import { type ReactNode, useState } from "react";
-import type { LeftTask, TodayItem } from "../core/agent.ts";
+import { doneClass, type LeftTask, type TodayItem } from "../core/agent.ts";
 import { dayText } from "../core/recordLine.ts";
 import { host } from "../host.ts";
 import { changeLeft, leftKey, openOutside, tickToday, useStore } from "../store.ts";
@@ -93,7 +93,7 @@ function DayLine({
   when,
   tick,
 }: {
-  item: Pick<TodayItem, "id" | "title" | "external" | "time"> & { collection: string };
+  item: Pick<TodayItem, "id" | "title" | "external" | "time" | "look"> & { collection: string };
   done: boolean;
   box: boolean;
   when: string;
@@ -102,7 +102,7 @@ function DayLine({
   const t = useStore((s) => s.t);
   const title = item.title || t("page.untitled");
   return (
-    <li className={`day-line${done ? " done" : ""}`}>
+    <li className={`day-line${doneClass(done, item.look)}`}>
       {box ? (
         <label className="day-box">
           <input

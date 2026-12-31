@@ -218,6 +218,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/collections/add": ["calendars.add"],
   "POST /api/collections/remove": ["calendars.remove"],
   "POST /api/collections/split": ["calendars.split"],
+  "POST /api/collections/done": ["schema.set_roles"],
   "POST /api/collections/color": ["calendars.color"],
   "POST /api/collections/definition": ["calendars.edit"],
   "PUT /api/collections/reminders": ["calendars.reminders"],
@@ -311,6 +312,7 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "POST /api/collections/add": "calendars.add",
   "POST /api/collections/remove": "calendars.remove",
   "POST /api/collections/split": "calendars.split",
+  "POST /api/collections/done": "schema.set_roles",
   "POST /api/collections/color": "calendars.color",
   "POST /api/collections/definition": "calendars.edit",
   "PUT /api/data/types/:type/tree": "schema.set_tree",
@@ -423,13 +425,20 @@ export function argNames(store: UserStore): {
   field: (type: string | undefined, id: string) => string;
   /** The collection a calendar shows (any calendar it makes, or its definition). */
   calendarType: (id: string) => string | undefined;
+  /** The one its tasks are kept in: another when it makes them in a daughter (`make.task`). */
+  taskType: (id: string) => string | undefined;
 } {
   const none = (id: string) => `\u0000${id}`;
   const { types } = store.schema();
   const typeOf = (id: string) => (Object.hasOwn(types, id) ? types[id] : undefined);
+  const placed = (id: string) =>
+    calendarDefs(store).find((p) => p.def.id === id || p.path?.some((x) => x.id === id));
   return {
-    calendarType: (id) =>
-      calendarDefs(store).find((p) => p.def.id === id || p.path?.some((x) => x.id === id))?.type,
+    calendarType: (id) => placed(id)?.type,
+    taskType: (id) => {
+      const p = placed(id);
+      return p?.make?.task ?? p?.type;
+    },
     type: (id) => {
       const t = typeOf(id);
       return t && !t.system && !t.archived ? id : none(id);

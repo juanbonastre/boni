@@ -264,9 +264,11 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
                 }
                 if (n < 0 || played.stuck(now(), track.playbackHeadPosition)) throw CallTalk.Cannot(CallWhy.NO_SOUND)
                 at += n
+                call.loud = Loudness.at(said.pcm, track.playbackHeadPosition, said.rate / 20)
                 if (n == 0) Thread.sleep(20)
             }
         } finally {
+            call.loud = 0f
             track.release()
         }
     }
@@ -314,19 +316,58 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
         Voice.get(app).recognise(bytes.array())
     }
 
-    override fun listen(waitMs: Long, longestMs: Long): CallTalk.Words {
+    /** Its screen is open and shows the answers: a locked phone does not show his. */
+    private fun touchable(asking: CallTalk.Asking) =
+        asking.names.isNotEmpty() && Calls.changed != null && !(asking.hisNames && locked())
+
+    override fun listen(waitMs: Long, longestMs: Long, asking: CallTalk.Asking): CallTalk.Words {
         check()
+        call.asking = asking
         does(LiveCall.Does.LISTENS)
         return try {
-            hear(waitMs, longestMs)
+            // Told what went wrong, he has time to read it and to look for the answer.
+            hear(if (asking.trouble != null && touchable(asking)) TOUCHES_MS else waitMs, longestMs, asking)
+        } catch (e: CallTalk.Cannot) {
+            if (e.why != CallWhy.NO_MICROPHONE || !touchable(asking)) throw e
+            touched(asking, longestMs)
         } catch (e: ExecutionException) {
             throw CallTalk.Cannot(CallWhy.CUT, e.cause)
         } catch (e: TimeoutException) {
             throw CallTalk.Cannot(CallWhy.CUT, e)
+        } finally {
+            call.asking = null
+            call.loud = 0f
         }
     }
 
-    private fun hear(waitMs: Long, longestMs: Long): CallTalk.Words {
+    /** With no microphone, his answer can still be touched: he is told so first, and then it is waited for. */
+    private fun touched(asking: CallTalk.Asking, longestMs: Long): CallTalk.Words {
+        var locked = locked()
+        val end = now() + if (asking.trouble == CallWhy.NO_MICROPHONE) minOf(TOUCHES_MS, longestMs) else 0
+        while (asking.picked < 0 && now() < end) {
+            check()
+            Thread.sleep(50)
+            locked = locked || locked()
+        }
+        return CallTalk.Words("", locked || locked(), flat = true, picked = asking.picked, touch = true)
+    }
+
+    /** The words of what was heard; the answers are still there to be touched, and a touch is not kept waiting for them. */
+    private fun read(of: Future<String>, asking: CallTalk.Asking): String {
+        val since = now()
+        while (asking.picked < 0) {
+            check()
+            try {
+                return of.get(100, TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                if (now() - since >= MAKES_MS) throw e
+                if (now() - since >= 200) does(LiveCall.Does.WAITS)
+            }
+        }
+        return ""
+    }
+
+    private fun hear(waitMs: Long, longestMs: Long, asking: CallTalk.Asking): CallTalk.Words {
         var locked = locked()
         val listening = Listening(waitMs, longestMs, ::words)
         val samples = ShortArray(Cutter.RATE / 10)
@@ -338,15 +379,16 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
                 // The system keeps it from an app that it does not take to be in front, and gives nothing but silence.
                 val kept = listening.flat && listening.ms >= SILENCED_MS && microphone.activeRecordingConfiguration?.isClientSilenced == true
                 if (n <= 0 || kept) throw CallTalk.Cannot(CallWhy.NO_MICROPHONE)
+                call.loud = Loudness.of(n) { samples[it].toInt() }
                 locked = locked || locked()
-            } while (!listening.push(samples, n))
+            } while (asking.picked < 0 && !listening.push(samples, n))
         } finally {
             samples.fill(0)
             microphone.release()
         }
-        val text = listening.text(::whole)
+        val text = if (asking.picked < 0) listening.text { read(it, asking) } else ""
         check()
-        return CallTalk.Words(text, locked || locked(), listening.noisy, listening.flat)
+        return CallTalk.Words(text, locked || locked(), listening.noisy, listening.flat, asking.picked, touchable(asking))
     }
 
     override fun send(q: CallQuestion, answer: JSONObject, locked: Boolean): CallTalk.Sent {
@@ -393,6 +435,9 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
 
         /** For the sound to go where it is to be heard. */
         const val SETTLES_MS = 2_000L
+
+        /** For his answer to be touched, when he could not be heard. */
+        const val TOUCHES_MS = 20_000L
 
         /** With no sound at all for this long, whether the system took the microphone away is asked. */
         const val SILENCED_MS = 1_500L

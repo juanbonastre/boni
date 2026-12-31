@@ -118,7 +118,15 @@
     <string name="call_going">In a call</string>
     <string name="call_waits">One moment…</string>
     <string name="call_speaks">Boni is speaking</string>
-    <string name="call_listens">Boni is listening</string>
+    <string name="call_listens">Listening to you</string>
+    <string name="call_noise">It is very noisy</string>
+    <string name="call_noise_say">I cannot hear you well. Say it closer.</string>
+    <string name="call_noise_touch">I cannot hear you well. Say it closer, or touch it here.</string>
+    <string name="call_unclear">I did not get that</string>
+    <string name="call_unclear_say">Say it again.</string>
+    <string name="call_unclear_touch">Say it again, or touch it here.</string>
+    <string name="call_deaf">Your voice does not reach me</string>
+    <string name="call_deaf_touch">Touch your answer here.</string>
     <string name="call_speaker">Speaker</string>
     <string name="call_hang_up">Hang up</string>
     <string name="call_over">Call ended</string>

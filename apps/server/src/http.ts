@@ -252,13 +252,17 @@ const COPY_IDLE_MS = 120_000;
  *   PUT  /api/account/prefs     { prefs }      -> { updated }
  *   PUT  /api/account/externals { externals }  -> { updated } (stored encrypted)
  *   GET  /api/external?id=X[&fresh=1] -> { text, at }: that external calendar, downloaded by the server
- *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count, tasks }], undated: [{ type, name, icon, tasks }] }
- *        (collections with a day and no calendar, and those with a field for one that is not chosen as their day)
- *   POST /api/collections/add { type } -> { id } (with BONI_WRITE): the collection as a calendar
+ *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count, tasks }], undated: [{ type, name, icon, tasks, days }] }
+ *        (collections with a day and no calendar, and those with a field for one, `days`, and none chosen)
+ *   POST /api/collections/add { type, day? } -> { id } (with BONI_WRITE): the collection as a calendar; `day`, the
+ *        field it goes by when none is chosen yet
  *   POST /api/collections/remove { id } -> { type } (with BONI_WRITE): the calendar's definition gone, its records kept;
  *        added again (its collection's `type`), it is as it was
  *   POST /api/collections/split { id, field | null } -> { version } (with BONI_WRITE): one calendar per value of the
  *        field; the version is the first whose snapshot has the change, here and in the two below
+ *   POST /api/collections/done { id, box?: field id | null | { new: name }, all?: true | false | null, look?: "strike" |
+ *        "dim" | "plain" | null } -> { version } (with BONI_WRITE): what marks a calendar's entries done, whether every
+ *        one has it and how a done one looks, kept in the collection its tasks are in (D-173)
  *   POST /api/collections/color { id, color } -> { version } (with BONI_WRITE): a calendar's colour, kept in its definition
  *   POST /api/collections/definition { id, name?, was?, set?: [{ id, name?, type?, options? }], remove?: [ids],
  *        external?: id | null } -> { version, over? } (`over`: the name replaced, when it is not `was`) | 400 { error }
@@ -432,6 +436,12 @@ const CONFLICTS = new Set([
   "stale",
   "unreadable",
 ]);
+
+/** The name of a checkbox asked for with a collection's role («Casilla nueva»), `{ new: name }`; undefined, it is not that. */
+const newBox = (v: unknown): string | undefined => {
+  const name = v && typeof v === "object" && "new" in v ? v.new : undefined;
+  return typeof name === "string" && name.trim() ? name : undefined;
+};
 
 /** The changes a request has just made, for the device to know them as its own when it deletes (DT-48). */
 const madeSince = (store: UserStore, from: number) =>
@@ -1657,21 +1667,27 @@ export function makeApp(opts: ServerOptions): App {
           return done === null ? undefined : send(res, 200, {});
         }
         if (route === "PUT /api/data/types/:type/roles") {
-          // {roles: {role: field id | null}}: the page's controls name fields by id, the action by name.
+          // {roles: {role: field id | null, done: {new: name}}, ticks: {all, look}}: the page's controls name fields by
+          // id, the action by name.
           const b = await bodyOf(req);
-          const raw = b.roles;
+          const raw = b.roles ?? (b.ticks === undefined ? null : {});
           if (!raw || typeof raw !== "object" || Array.isArray(raw))
             return send(res, 400, { error: "bad-request" });
           const fields = Object.entries(raw as Record<string, unknown>);
-          if (fields.some(([, f]) => f !== null && typeof f !== "string"))
+          const isNew = (r: string, f: unknown) => r === "done" && !!newBox(f);
+          if (fields.some(([r, f]) => f !== null && typeof f !== "string" && !isNew(r, f)))
             return send(res, 400, { error: "bad-request" });
           const done = await hand(
             "schema.set_roles",
             (n) => ({
               type: n.type(params.type ?? ""),
               roles: Object.fromEntries(
-                fields.map(([r, f]) => [r, f === null ? null : n.field(params.type, String(f))]),
+                fields.map(([r, f]) => [
+                  r,
+                  f === null || typeof f === "object" ? f : n.field(params.type, String(f)),
+                ]),
               ),
+              ...(b.ticks === undefined ? {} : { ticks: b.ticks }),
             }),
             { "unknown-type": "not-found" },
           );
@@ -2573,8 +2589,13 @@ export function makeApp(opts: ServerOptions): App {
         if (!writable) return send(res, 403, { error: "read-only" });
         const b = await bodyOf(req);
         if (typeof b.type !== "string") return send(res, 400, { error: "bad-request" });
+        // With no day chosen yet, which of its dates it goes by (D-173).
+        const { day } = b;
+        if (day !== undefined && typeof day !== "string")
+          return send(res, 400, { error: "bad-request" });
         const r = await calendarAction(user, "calendars.add", (n) => ({
           type: n.type(b.type as string),
+          ...(day === undefined ? {} : { day: n.field(b.type as string, day) }),
         }));
         if (!("out" in r)) return r.status;
         return send(res, 200, { id: (r.out as { id: string }).id });
@@ -2734,6 +2755,37 @@ export function makeApp(opts: ServerOptions): App {
                 field: n.field(n.calendarType(b.id as string), field),
               }
             : {}),
+        }));
+        return "out" in r ? send(res, 200, { version: calendar.changed() }) : r.status;
+      }
+      case "POST /api/collections/done": {
+        // D-173: what marks its entries done: {id, box?: a checkbox's id | null | {new: name}, all?, look?}.
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        const { box, all, look } = b;
+        const asked = [box, all, look].some((x) => x !== undefined);
+        if (
+          typeof b.id !== "string" ||
+          !asked ||
+          !(box === undefined || box === null || typeof box === "string" || newBox(box))
+        )
+          return send(res, 400, { error: "bad-request" });
+        const store = (opts.agent as NonNullable<typeof opts.agent>).store(user.id);
+        const type = argNames(store).taskType(b.id);
+        if (!type) return send(res, 404, { error: "no-such-calendar" });
+        const r = await calendarAction(user, "schema.set_roles", (n) => ({
+          type: n.type(type),
+          ...(box === undefined
+            ? {}
+            : { roles: { done: typeof box === "string" ? n.field(type, box) : box } }),
+          ...(all === undefined && look === undefined
+            ? {}
+            : {
+                ticks: {
+                  ...(all === undefined ? {} : { all }),
+                  ...(look === undefined ? {} : { look }),
+                },
+              }),
         }));
         return "out" in r ? send(res, 200, { version: calendar.changed() }) : r.status;
       }

@@ -302,6 +302,29 @@ describe("the first rows of a saved view (task 336)", () => {
       expect(ask("v_a", { had: x })).toHaveProperty("rows");
   });
 
+  it("D-173 · says how a done one looks once its collection chooses it, and is no longer the same", () => {
+    const { store, add, views, got } = open();
+    const by = { actor: "user" } as const;
+    store.applySchema(
+      { op: "add_field", type: "t_pagos", field: f("f_visto", "Visto", "checkbox") },
+      by,
+    );
+    store.applySchema({ op: "set_roles", type: "t_pagos", roles: { done: "f_visto" } }, by);
+    views([table()]);
+    add({ f_que: "Luz", f_visto: true });
+    const was = got();
+    expect([was.rows[0]?.done, was.look]).toEqual([true, undefined]);
+    store.applySchema({ op: "set_ticks", type: "t_pagos", ticks: { look: "dim" } }, by);
+    expect(got("v_a", { had: was.mark })).toMatchObject({ look: "dim" });
+    // A list by another box of its own strikes through (D-168).
+    store.applySchema(
+      { op: "add_field", type: "t_pagos", field: f("f_otro", "Otro", "checkbox") },
+      by,
+    );
+    views([table({ layout: "list", box: "f_otro" })]);
+    expect(got().look).toBeUndefined();
+  });
+
   it("a view or a collection that is gone gives nothing", () => {
     const { store, views, ask } = open();
     views([table()]);

@@ -33,6 +33,7 @@ import {
   saveSettings,
   setLearning,
   setWidgetHidden,
+  showAllPages,
   showAutomation,
   suggestedDevice,
   TODAY_WIDGET,
@@ -1008,7 +1009,31 @@ function MailSettings() {
                   }
                   defaultOpen={types !== null && (changed || !names(mail.collections))}
                 >
-                  <p className="muted small setting-note">{t("mail.collections.help")}</p>
+                  {/* An account with none yet: where one is made, not a list with nothing to mark (D-173). */}
+                  {types !== null && !offered.length ? (
+                    <div className="setting">
+                      <div className="setting-label">
+                        <span className="muted small">{t("mail.collections.empty")}</span>
+                      </div>
+                      {/* A phone has no «Mis datos». */}
+                      {!phoneLayout() && (
+                        <div className="setting-control">
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => {
+                              openSettings(false);
+                              showAllPages();
+                            }}
+                          >
+                            {t("nav.notes")}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="muted small setting-note">{t("mail.collections.help")}</p>
+                  )}
                   {offered.map((v) => (
                     <div className="setting" key={v.id}>
                       <div className="setting-label">{v.name}</div>

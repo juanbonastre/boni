@@ -7,6 +7,7 @@ import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
   calendarDefs,
+  doneLookOf,
   onlyTasks,
   ownHourFields,
   repeatsOf,
@@ -30,12 +31,13 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
   return listTypes(store, sys).map((t) => {
     if (t.system) return t;
     const done = taskDoneField(store, t.id);
+    const look = doneLookOf(store.schema(), t.id);
     const repeats = repeatsOf(store, t.id);
     const roles = rolesOf(store.schema(), t.id);
     const zone = zoneField(store, t.id);
     const allDay = ownHourFields(store, t.id)?.allDay;
     // The roles its mother gives (changed at hers): the page shows them, never changes them here.
-    const own = store.schema().types[t.id]?.roles ?? {};
+    const { roles: own = {}, ticks } = store.schema().types[t.id] ?? {};
     const given = (Object.keys(roles) as (keyof typeof roles)[]).filter((r) => own[r] !== roles[r]);
     return {
       ...t,
@@ -44,6 +46,9 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       ...(done ? { done: done.id } : {}),
       // It keeps events too: a record is one of its tasks only once its box holds a value (D-140).
       ...(done && !onlyTasks(store, t.id) ? { events: true } : {}),
+      // How a done one looks, when it is not struck through, and what he chose of its box here (D-173).
+      ...(done && look ? { doneLook: look } : {}),
+      ...(done && ticks ? { ticks } : {}),
       ...(shown.has(t.id) ? { calendar: true } : {}),
       // Where one of its events says its own time zone (D-141): its hours are that place's.
       ...(zone ? { zoneField: zone } : {}),

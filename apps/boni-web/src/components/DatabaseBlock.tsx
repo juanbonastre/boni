@@ -88,6 +88,7 @@ import {
   type DataRow,
   type DataType,
   type DataValue,
+  doneClass,
   fieldEditable,
   isGone,
   isPurged,
@@ -110,7 +111,16 @@ import { titleShown } from "../core/fileName.ts";
 import { dateFormat, day, localeOf, moment, money, tidy, wholeNumber } from "../core/format.ts";
 import { fold, hasWords, wordsOf } from "../core/formLogic.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
-import { asList, boxesOf, eventsBy, keptBox, phoneBox, rowBox, viewBox } from "../core/listBox.ts";
+import {
+  asList,
+  boxesOf,
+  eventsBy,
+  keptBox,
+  lookBy,
+  phoneBox,
+  rowBox,
+  viewBox,
+} from "../core/listBox.ts";
 import { mothersFor } from "../core/mothers.ts";
 import { newRowValues } from "../core/newRow.ts";
 import { optionColor } from "../core/optionColor.ts";
@@ -315,11 +325,12 @@ export function DatabaseBlock({
   const boxed = !!box && !boni && !filtersBox(view.filter, box.id);
   const events = !!type && eventsBy(type, box);
   const listKey = table ?? source;
-  const [, setChosen] = useState<ListShow>();
+  // Counted, not kept: the same choice in another view, by another box, is drawn again too.
+  const [, setChosen] = useState(0);
   const show = boxed ? (chosenShow(listKey, box.id) ?? opensOn(events)) : "all";
   const onShow = (s: ListShow) => {
     if (box) listFilters.set(listKey, { box: box.id, show: s });
-    setChosen(s);
+    setChosen((n) => n + 1);
   };
   const shownRules = useMemo(
     () => (box ? boxRules(box.id, show, events) : []),
@@ -4589,7 +4600,7 @@ function CardsView({
         <div
           key={r.id}
           data-row={r.id}
-          className={`${gallery ? "db-card" : "db-list-row"}${tick && r.values[tick.id] === true ? " done" : ""}${cards.open === r.id ? " menu-open" : ""}${beside === r.id ? " beside" : ""}`}
+          className={`${gallery ? "db-card" : "db-list-row"}${doneClass(!!tick && r.values[tick.id] === true, tick && lookBy(type, tick))}${cards.open === r.id ? " menu-open" : ""}${beside === r.id ? " beside" : ""}`}
           {...pointRow(t, type, r)}
           onContextMenu={cards.onMenu(r)}
         >
