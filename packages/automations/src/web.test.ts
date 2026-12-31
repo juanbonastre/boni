@@ -83,7 +83,7 @@ describe("IN-02 · IN-03 · the address", () => {
     );
   });
 
-  it("an expression, a number or another piece is no address, at any depth, and cannot be published", () => {
+  it("AU-169 · an expression, a number or another piece is no address, at any depth, and cannot be published: what is worked out is never a destination", () => {
     for (const address of [
       cite("$json.url"),
       "https://api.example.org/",

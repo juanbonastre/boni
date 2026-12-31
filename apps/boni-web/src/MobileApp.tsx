@@ -234,7 +234,7 @@ export function MobileApp() {
       <Part look="none" on={toastState}>
         {toastState && (
           <div
-            className={`toast${chartOpen ? "" : " over-tabs"}`}
+            className={`toast${chartOpen ? "" : " over-tabs"}${toastState.also && toastState.action ? " two" : ""}`}
             role="status"
             key={toastState.id}
           >

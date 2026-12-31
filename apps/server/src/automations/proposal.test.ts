@@ -275,10 +275,6 @@ describe("what a scheduled run writes alone (F14d)", () => {
       }
   });
 
-  it.todo(
-    "AU-204 · a scheduled run that would write a value a model wrote: what a step of IA saves is F15's (AU-167's third row points there since F15's design)",
-  );
-
   it("AU-167 · no step of an automation can name a collection of the system, so nothing an automation writes reaches what the app knows of the person, whatever its values carry", async () => {
     const { host, s } = server();
     const named = collectionNamed(s);
@@ -337,7 +333,7 @@ describe("what a scheduled run writes alone (F14d)", () => {
     expect(notes(t)).toContain("segundo");
   });
 
-  it("AU-186 · the same removal with rows chosen by something from outside goes to the trash with no proposal too and comes back when the run is undone; with «Preguntar» it waits in the run's proposal", async () => {
+  it("AU-186 · the same removals with rows chosen by something from outside, by a «Colección» or a «Código», go to the trash with no proposal too and come back as from outside when the run is undone; with «Preguntar» one waits in the run's proposal", async () => {
     const s = files.store();
     fromOutside(s);
     const a = made(s, [SCHEDULE(), TRASH("de un correo", "yes")]);
@@ -347,6 +343,21 @@ describe("what a scheduled run writes alone (F14d)", () => {
     expect(notes(s)).not.toContain("de un correo");
     ok(undoAutomationRun(s, a.id, r.id, OWNER));
     expect(notes(s)).toContain("de un correo");
+
+    // The same of a «Código», which got the row from outside.
+    const c = files.store();
+    const row = fromOutside(c);
+    const { box } = boxOf(() =>
+      answering([], [{ collection: "Pedido", action: "remove", id: row as Cell }]),
+    );
+    const code = made(c, [SCHEDULE(), FIND("de un correo"), CODE_REMOVE("yes")]);
+    ok(code.publish());
+    const byCode = await atItsHour(c, code.id, at(10, 5), box);
+    expect(byCode).toMatchObject({ state: "done", proposal: null });
+    expect(c.get(row)?.entity.deleted).toBeTruthy();
+    ok(undoAutomationRun(c, code.id, byCode.id, OWNER));
+    expect(c.get(row)?.entity.deleted).toBeFalsy();
+    expect(c.get(row)?.labels[fieldOf(c, PEDIDO, "nota")]?.integrity).toBe("external");
 
     const t = files.store();
     const outside = fromOutside(t);

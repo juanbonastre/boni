@@ -51,3 +51,28 @@ export async function keysShown(page: Page, typed: number): Promise<KeysShown> {
   );
   return { usual: all[Math.floor(all.length / 2)] ?? 0, worst: all.at(-1) ?? 0, each };
 }
+
+/**
+ * The most elements whose style the browser worked out in one go while `act` ran, as its own trace counts them: how much
+ * of the page a change reaches, the same on any machine, where a time is not.
+ */
+export async function restyled(page: Page, act: () => Promise<void>): Promise<number> {
+  const cdp = await page.context().newCDPSession(page);
+  let most = 0;
+  cdp.on("Tracing.dataCollected", ({ value }) => {
+    for (const e of value as { name?: string; args?: { elementCount?: number } }[])
+      if (e.name === "UpdateLayoutTree") most = Math.max(most, e.args?.elementCount ?? 0);
+  });
+  await drawn(page);
+  await cdp.send("Tracing.start", {
+    transferMode: "ReportEvents",
+    traceConfig: { includedCategories: ["devtools.timeline"] },
+  });
+  await act();
+  await drawn(page);
+  const ended = new Promise<void>((r) => cdp.once("Tracing.tracingComplete", () => r()));
+  await cdp.send("Tracing.end");
+  await ended;
+  await cdp.detach();
+  return most;
+}

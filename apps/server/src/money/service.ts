@@ -1,15 +1,19 @@
 import type { By, UserStore } from "@boni/store";
-import { kindFrom } from "@boni/views";
-import { enterLines, planLines, storedLines } from "./bankLines.ts";
+import { type KindOf, kindFrom } from "@boni/views";
+import { enterLines, type LinesPlan, planLines, storedLines } from "./bankLines.ts";
 import { bankFeed } from "./bankState.ts";
 import { storeBook } from "./book.ts";
 import { categoryRows, ruleRows } from "./collections.ts";
 import {
+  type ClosePlan,
   type CloseResult,
   closeMonth,
   fmt,
+  type ImportPlan,
   type ImportResult,
   importStatements,
+  planClose,
+  planImport,
 } from "./reconcile.ts";
 
 /**
@@ -19,6 +23,8 @@ import {
  */
 /** The folder the bank statements are kept in, among the account's files (MCP `upload_file`). */
 export const STATEMENTS = "registros/finanzas/extractos";
+/** What a statement comes in. */
+export const SHEETS = [".csv", ".xlsx", ".xls"] as const;
 export interface MoneyFiles {
   files(dir: string, exts: string[]): string[];
   readBytes(rel: string): Uint8Array;
@@ -28,7 +34,7 @@ function ensureMovements(store: UserStore) {
   if (!store.schema().types.t_movimiento)
     throw new Error("esta cuenta no tiene movimientos en Boni (la coleccion Movimiento)");
 }
-const rulesOf = (store: UserStore) => ruleRows(store) ?? [];
+export const rulesOf = (store: UserStore) => ruleRows(store) ?? [];
 const categoriesOf = (store: UserStore): string[] => (categoryRows(store) ?? []).map((c) => c.name);
 
 export function reconcileImport(
@@ -39,17 +45,7 @@ export function reconcileImport(
   ensureMovements(store);
   // What it would do with the statements depends on what comes in from «Banco»: a dry run does it, and takes it back.
   if (o.apply || !bankFeed(store)) return importAll(store, files, o);
-  let dry: ImportResult | null = null;
-  const back = new Error("dry run");
-  try {
-    store.batch(() => {
-      dry = importAll(store, files, { today: o.today, apply: false });
-      throw back;
-    });
-  } catch (e) {
-    if (e !== back) throw e;
-  }
-  return dry as unknown as ImportResult;
+  return store.rehearse(() => importAll(store, files, { today: o.today, apply: false }));
 }
 
 function importAll(
@@ -59,19 +55,9 @@ function importAll(
 ): ImportResult {
   // First what Boni read of the bank by itself: a statement brings none of that again.
   const read = enterRead(store, o);
-  const names = files
-    .files(STATEMENTS, [".csv", ".xlsx", ".xls"])
-    .filter((n) => !n.includes(".sync-conflict-"));
-  const statements = names.map((name) => ({
-    name,
-    bytes: files.readBytes(`${STATEMENTS}/${name}`),
-  }));
-  const feed = bankFeed(store);
-  const r = importStatements(storeBook(store, o), statements, {
-    rules: rulesOf(store),
+  const r = importStatements(storeBook(store, o), statementsIn(files), {
+    ...importOptions(store, o.today),
     apply: o.apply,
-    today: o.today,
-    ...(feed ? { readBy: feed.readBy } : {}),
   });
   return read
     ? {
@@ -81,6 +67,37 @@ function importAll(
         report: [...read.report, ...r.report],
       }
     : r;
+}
+
+const statementsIn = (files: MoneyFiles) =>
+  files
+    .files(STATEMENTS, [...SHEETS])
+    .filter((n) => !n.includes(".sync-conflict-"))
+    .map((name) => ({ name, bytes: files.readBytes(`${STATEMENTS}/${name}`) }));
+const importOptions = (store: UserStore, today: string) => {
+  const feed = bankFeed(store);
+  return { rules: rulesOf(store), today, ...(feed ? { readBy: feed.readBy } : {}) };
+};
+
+/** What there is to bring in, nothing written: what Boni read of the bank by itself (null: it reads none), and then the statements. */
+export interface ToBring {
+  banco: LinesPlan | null;
+  statements: ImportPlan;
+}
+export function planBring(store: UserStore, files: MoneyFiles, today: string): ToBring {
+  ensureMovements(store);
+  const read = statementsIn(files);
+  const statements = () => planImport(storeBook(store), read, importOptions(store, today));
+  const feed = bankFeed(store);
+  if (!feed) return { banco: null, statements: statements() };
+  const banco = planLines(store, storedLines(store, feed.type), feed.accounts);
+  if (!read.length || !(banco.link.length + banco.join.length + banco.create.length))
+    return { banco, statements: statements() };
+  // What the statements bring depends on what comes in from «Banco»: it is entered, and taken back.
+  return store.rehearse(() => {
+    enterLines(store, feed.type, feed.accounts, { ...importOptions(store, today), run: "dry" });
+    return { banco, statements: statements() };
+  });
 }
 
 /** The lines of «Banco» that wait, entered and told in the same report; null when Boni reads no bank. */
@@ -121,23 +138,35 @@ function enterRead(
   };
 }
 
-export function reconcileClose(
-  store: UserStore,
-  o: { month: string | null; apply: boolean; run?: string; by?: By },
-): CloseResult {
-  ensureMovements(store);
-  const kinds = categoryRows(store);
-  const r = closeMonth(storeBook(store, o), o.month, {
+/** What closing goes by in this account: its categories and rules, and from which day each account has its lines. */
+function closeOptions(store: UserStore) {
+  return {
     cats: categoriesOf(store),
     rules: rulesOf(store),
-    apply: o.apply,
     // An account Boni reads has a line for each movement, as one with statements.
     banked:
       bankFeed(store)?.accounts.flatMap((a): [string, string][] =>
         a.on ? [[a.label, a.from]] : [],
       ) ?? [],
-    ...(kinds ? { kindOf: kindFrom(new Map(kinds.map((c) => [c.name, c.kind]))) } : {}),
-  });
+    kindOf: kindsOf(store),
+  };
+}
+/** What each category of the account is: spending, income, or neither. */
+export const kindsOf = (store: UserStore): KindOf =>
+  kindFrom(new Map((categoryRows(store) ?? []).map((c) => [c.name, c.kind])));
+
+/** A month's pending movements: which are ready and what each of the others needs, nothing written. */
+export function planCloseOf(store: UserStore, month: string): ClosePlan {
+  ensureMovements(store);
+  return planClose(storeBook(store), month, closeOptions(store));
+}
+
+export function reconcileClose(
+  store: UserStore,
+  o: { month: string | null; apply: boolean; run?: string; by?: By },
+): CloseResult {
+  ensureMovements(store);
+  const r = closeMonth(storeBook(store, o), o.month, { ...closeOptions(store), apply: o.apply });
   const feed = bankFeed(store);
   if (feed) {
     const p = planLines(store, storedLines(store, feed.type), feed.accounts);

@@ -71,6 +71,7 @@ import {
 } from "./data.ts";
 import { GUEST_RUN } from "./inboxCard.ts";
 import { purged } from "./trash.ts";
+import { signedField } from "./typeList.ts";
 
 /** Rows in one answer, as a table of the owner's gives them (data.ts `ROW_LIMIT`). */
 const PAGE = 2000;
@@ -95,6 +96,8 @@ export interface SharedCollection {
   title: string;
   /** Whether the text of its records is shown. */
   text: boolean;
+  /** The column whose sign says whether it was spent or earned, when it is shown: a new record asks which (D-144). */
+  signed?: string;
   fields: {
     id: string;
     name: string;
@@ -244,6 +247,8 @@ const shownFields = (o: Open) =>
 
 function collectionOf(o: Open): SharedCollection {
   const { def } = o;
+  const fields = shownFields(o);
+  const amount = signedField(o.whole, def.id);
   return {
     owner: o.owner,
     id: def.id,
@@ -252,7 +257,8 @@ function collectionOf(o: Open): SharedCollection {
     level: o.share.level,
     title: def.titleField,
     text: showsText(o),
-    fields: shownFields(o).map((f) => ({
+    ...(amount && fields.some((f) => f.id === amount) ? { signed: amount } : {}),
+    fields: fields.map((f) => ({
       id: f.id,
       name: f.name,
       type: f.type,

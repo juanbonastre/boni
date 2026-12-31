@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
 import { elsewhere, emit, inFull, openApp, recorded } from "./fixtures.ts";
-import { keysShown, watchKeys } from "./typing.ts";
+import { keysShown, restyled, watchKeys } from "./typing.ts";
 
 /**
  * The page editor as a document (decided 2026-10-30, phase 1 of «Boni: el editor de páginas»; task 2g, its engine):
@@ -669,6 +669,34 @@ test("a note of three thousand paragraphs opens and is typed in without lag (A-1
   under(opened, 6000, "clock", "opening 3000 paragraphs");
   under(usual, 100, "clock", "the usual letter");
   under(worst, 250, "clock", "the worst letter");
+});
+
+test("D-160 · the caret going into a mention and out of it works out the style of what changes, not of the whole note", async ({
+  page,
+}) => {
+  const paragraphs = Array.from(
+    { length: 400 },
+    (_, i) => `Párrafo ${i}, con [[Ficciones]] y más.`,
+  );
+  await openRayuela(page, `${paragraphs.join("\n\n")}\n`, { changes: true });
+  const text = page.locator(".row-doc .blk-input");
+  await expect(text).toHaveCount(400);
+  // Renamed, a mention shows its name of now, and as written with the caret in it: its elements come and go.
+  await elsewhere(page, "PUT", "api/data/rows/r2", { values: { f_titulo: "Cuentos" } });
+  const at = text.nth(5);
+  await expect(at.locator(".md-mention")).toHaveText("Cuentos", { timeout: 15000 });
+  await text.nth(3).click();
+  const all = await page.locator(".row-doc *").count();
+  expect(all).toBeGreaterThan(3000);
+  const most = await restyled(page, async () => {
+    await at.locator(".md-mention").click();
+    await expect(at).toContainText("[[Ficciones]]");
+    await expect(at.locator(".md-mention.ProseMirror-widget")).toHaveCount(0);
+    await page.keyboard.press("End");
+    await expect(at.locator(".md-mention")).toHaveText("Cuentos");
+  });
+  expect(most, `elements restyled at once, of ${all} in the note`).toBeGreaterThan(0);
+  expect(most, `elements restyled at once, of ${all} in the note`).toBeLessThan(all / 10);
 });
 
 /** What has the focus, in words: its name for assistive technology, or its class. */

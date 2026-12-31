@@ -101,6 +101,7 @@ import { modelMeasures, type StoreMeasures } from "./measures.ts";
 import { bankFeed } from "./money/bankState.ts";
 import { BOOK, CATEGORIES } from "./money/book.ts";
 import { RULES } from "./money/collections.ts";
+import { moneyKept } from "./money/month.ts";
 import { type MoneyFiles, reconcileClose, reconcileImport } from "./money/service.ts";
 import { FILES, storeFiles } from "./money/storeFiles.ts";
 import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } from "./noteParts.ts";
@@ -908,15 +909,15 @@ function partOpen(c: Ctx, proposal: string): boolean {
 
 /** What the owner keeps from the models: a closed or opaque Movimientos or Deudas is not reconciled here either. */
 function moneyOpen(c: Ctx, apply: boolean): void {
-  const levels = c.store.aiAccess();
-  for (const t of ["t_movimiento", "t_deuda"]) {
-    if (closedToAi(levels[t]) || levels[t] === "opaque")
-      throw new ToolFail("Movimientos or Deudas are kept from the models (Privacidad)");
+  const kept = moneyKept(c.base);
+  if (kept === "money")
+    throw new ToolFail("Movimientos or Deudas are kept from the models (Privacidad)");
+  for (const t of BOOK) {
     const def = c.store.schema().types[t];
     if (def && apply) mustDo(c, def);
   }
   const banco = bankFeed(c.base)?.type;
-  if (banco && (closedToAi(levels[banco]) || levels[banco] === "opaque"))
+  if (kept === "bank")
     throw new ToolFail(
       "the collection with what the bank gives is kept from the models (Privacidad)",
     );

@@ -14,6 +14,7 @@ import {
   type GivenAnswer,
   type Labelled,
   type Row,
+  type StepError,
 } from "@boni/automations";
 import {
   type FieldDef,
@@ -181,6 +182,7 @@ import {
   atOrNull,
   codeLabel,
   deepLabel,
+  eachField,
   type From,
   type Json,
   leaf,
@@ -195,6 +197,7 @@ import {
   sizeOf,
   taint,
   truthy,
+  unasked,
   type Val,
 } from "./values.ts";
 import { schemaView, toPlannerView } from "./view.ts";
@@ -1016,6 +1019,8 @@ interface RunState {
   pressed?: boolean;
   /** The run is one step of an automation (`boniCall`), tried or not: it starts no automation. */
   flowRun?: boolean;
+  /** The model that reviews in this run, when its step chose one («Modelo» of «Revisora»); without it, the account's. */
+  reviewer?: ModelProvider | undefined;
   abort?: AbortController | undefined;
   expiresAt: number;
 }
@@ -1100,8 +1105,6 @@ const neutral = label("user", "public", []);
  * message private data.
  */
 const decidedBy = (l: Label): Label => label(l.integrity, "public", l.sources);
-const mapVals = (o: Record<string, Val>, f: (v: Val) => Val): Record<string, Val> =>
-  Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -1428,7 +1431,16 @@ const readingIn = (r: ReturnType<typeof readingOut>): Reading => ({
 });
 /** A waiting run as JSON for the journal (its maps as entries), and back. */
 function saveState(st: RunState): unknown {
-  const { live: _l, planner: _p, abort: _a, engine: _e, checking: _c, would: _w, ...rest } = st;
+  const {
+    live: _l,
+    planner: _p,
+    reviewer: _r,
+    abort: _a,
+    engine: _e,
+    checking: _c,
+    would: _w,
+    ...rest
+  } = st;
   return {
     ...rest,
     format: TURN_STATE,
@@ -1548,6 +1560,10 @@ interface Confirmed {
   ended: number | null;
   result: Promise<TurnResult>;
 }
+
+/** Why the new engine stopped a turn, as its code: with the box that works out its conditions away, that (task 397). */
+const engineStop = (e: StepError | null | undefined): string =>
+  `engine-${e?.rule ?? e?.why?.code ?? e?.failure?.code ?? "failed"}`;
 
 export class Agent {
   private o: AgentOptions;
@@ -2252,11 +2268,7 @@ export class Agent {
         waitsAt(exec, { ask: id });
         return this.askOnNew(st, question, record.ask as AskRecord);
       }
-      const code =
-        stopped ??
-        (exec.state === "waiting"
-          ? "turn-waiting"
-          : `engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`);
+      const code = stopped ?? (exec.state === "waiting" ? "turn-waiting" : engineStop(exec.error));
       const at = exec.error ? stepOf(exec.error.step) : null;
       if (at) this.log(st, at, "error", "stopped", null, { code });
       return this.finish(st, "stopped", code);
@@ -2304,10 +2316,7 @@ export class Agent {
       return this.waiting(st);
     }
     // The engine stopped it by itself (its time).
-    return this.endedBy(
-      st,
-      new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`),
-    );
+    return this.endedBy(st, new Stop(engineStop(exec.error)));
   }
 
   /**
@@ -2474,7 +2483,7 @@ export class Agent {
     plan: unknown,
     bind: Record<string, Val>,
     origin: Origin,
-    o: { whole?: boolean; as?: readonly string[] } = {},
+    o: { whole?: boolean; as?: readonly string[]; reviewer?: ModelProvider | undefined } = {},
   ): Promise<{ r: TurnResult; st: RunState }> {
     const run = randomUUID();
     this.o.store.journal.startRun({
@@ -2488,6 +2497,7 @@ export class Agent {
     st.dry = true;
     if (o.whole) st.whole = true;
     if (o.as) st.as = o.as;
+    st.reviewer = o.reviewer;
     st.would = new Map();
     st.flowRun = true;
     const v = validatePlan(plan, this.catalogView(origin, true), "", Object.keys(bind));
@@ -2582,6 +2592,7 @@ export class Agent {
     /** A step of an automation: Boni's pieces may be in it, and it starts no other. */
     inFlow: boolean,
     as?: readonly string[],
+    reviewer?: ModelProvider,
   ): Promise<{ r: TurnResult; st: RunState }> {
     const origin: Origin = { kind: "background", trust: "personal" };
     const run = randomUUID();
@@ -2595,6 +2606,7 @@ export class Agent {
     const st = this.newState(run, { id: run, text: "" }, origin, { version: 1, steps: [] }, null);
     if (inFlow) st.flowRun = true;
     if (as) st.as = as;
+    st.reviewer = reviewer;
     const v = validatePlan(plan, this.catalogView(origin, inFlow), "", Object.keys(bind));
     if (!v.ok) return { r: this.finish(st, "stopped", "plan-invalid"), st };
     for (const [k, val] of Object.entries(bind)) st.env.set(k, val);
@@ -2612,7 +2624,8 @@ export class Agent {
    * label the tool or the reader gave it, or null when it stopped (`error`, a fixed code). Kept in the journal as
    * a background run. `whole`: a test a model asked for, which reads
    * only the records the models read whole (`readWhole`). `as`: the actors it is for, the automation, those that called
-   * it and the assistant that tries it: it reaches no more than the owner lets every one of them (DT-21).
+   * it and the assistant that tries it: it reaches no more than the owner lets every one of them (DT-21). `reviewer`:
+   * the model the step chose, when it is the one that reviews (AU-245).
    */
   async boniCall(
     plan: unknown,
@@ -2620,6 +2633,7 @@ export class Agent {
     test: boolean,
     whole = false,
     as: readonly string[] = [],
+    reviewer?: ModelProvider,
   ): Promise<{
     status: TurnResult["status"];
     error: string | null;
@@ -2629,7 +2643,7 @@ export class Agent {
   }> {
     if (test) {
       const origin: Origin = { kind: "background", trust: "personal" };
-      const d = await this.runDry(plan, bind, origin, { whole, as });
+      const d = await this.runDry(plan, bind, origin, { whole, as, reviewer });
       return {
         status: d.r.status,
         error: d.r.error,
@@ -2638,7 +2652,7 @@ export class Agent {
         would: d.st.would?.get("a") ?? [],
       };
     }
-    const { r, st } = await this.runBackground(plan, bind, true, as);
+    const { r, st } = await this.runBackground(plan, bind, true, as, reviewer);
     return {
       status: r.status,
       error: r.error,
@@ -3450,9 +3464,12 @@ export class Agent {
     rows: Record<string, RowsOf> = {},
   ) {
     // What went by something closed is kept closed, and the next turn is not told of it (`repliesTold`).
+    const said = eachField(data, unasked);
     st.replyVals.push({
       component,
-      ...(st.closed ? { data: mapVals(data, closedWhole), closed: true as const } : { data }),
+      ...(st.closed
+        ? { data: eachField(said, closedWhole), closed: true as const }
+        : { data: said }),
     });
     const reply: Reply = {
       component,
@@ -3480,9 +3497,7 @@ export class Agent {
     let args = this.named(
       st,
       tool,
-      control
-        ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, taint(v, control)]))
-        : raw,
+      eachField(raw, (v) => (control ? taint(unasked(v), control) : unasked(v))),
     );
     // The phrase as he left it on the card, his own words now: what the card showed goes nowhere.
     const typed = tool?.search ? (st.typed?.text ?? null) : null;
@@ -3607,7 +3622,7 @@ export class Agent {
         throw new Stop(`${d.rule}-${d.reason}`);
       case "propose": {
         // The reason the inbox shows with it (a reader's quote of the mail): shown as text, never applied.
-        const why = step.why ? this.evalExpr(st, step.why) : null;
+        const why = step.why ? unasked(this.evalExpr(st, step.why)) : null;
         // The answer to a mail is written before its card, from that mail and his words alone.
         const reply = tool.effect === "draft" ? await this.writeReply(st, args) : null;
         if (reply) args = { ...args, ...reply.args };
@@ -3631,7 +3646,15 @@ export class Agent {
           result: { proposed: id },
         });
         const goesOn = tool.proposed?.(args);
-        return goesOn ?? leaf({ proposal: id }, codeLabel("proposal"));
+        const asked = goesOn
+          ? undefined
+          : tool.asked?.(args, readStore(this.storeOf(st), this.now, this.o.tz));
+        const gave = goesOn ?? {
+          ...(leaf({ proposal: id }, codeLabel("proposal")) as Extract<Val, { t: "v" }>),
+          ...(asked ? { asked } : {}),
+        };
+        // What decided the step is in what it gives, as when it is done (`run`): what goes by it is asked for too.
+        return control ? taint(gave, control) : gave;
       }
       case "confirm": {
         const ro = readStore(this.o.store);
@@ -3967,6 +3990,12 @@ export class Agent {
     return id;
   }
 
+  /** The store as a call of this run has it: only what whoever it is for may see. */
+  private storeOf(st: RunState): UserStore {
+    const lent = this.o.store.access.as(st.as ?? []);
+    return st.whole ? readWhole(lent, this.now, this.o.tz) : lent;
+  }
+
   private async run(
     st: RunState,
     tool: ToolDef,
@@ -3982,8 +4011,7 @@ export class Agent {
     const action = writes
       ? this.audit(st, { by: "agent", tool: tool.name, decision: "allow", result: null })
       : null;
-    const lent = this.o.store.access.as(st.as ?? []);
-    const seen = st.whole ? readWhole(lent, this.now, this.o.tz) : lent;
+    const seen = this.storeOf(st);
     const store = planned(st) ? keepsClosed(seen, this.now) : seen;
     // What waits in the Bandeja and where a record comes from are of every collection: not for one he limited, and
     // nothing closed to the models for one that tries.
@@ -4541,7 +4569,7 @@ export class Agent {
       const reviewing = step.reader === "review_reading";
       const out = await this.model(
         st,
-        (reviewing && this.o.reviewer) || this.o.reader,
+        (reviewing && (st.reviewer ?? this.o.reviewer)) || this.o.reader,
         {
           role: reviewing ? "reviewer" : "reader",
           kind: step.reader,
@@ -5156,8 +5184,7 @@ export class Agent {
     }
     const threw = doing.threw();
     if (threw) throw threw.e;
-    if (exec.state !== "done" && exec.state !== "waiting")
-      throw new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`);
+    if (exec.state !== "done" && exec.state !== "waiting") throw new Stop(engineStop(exec.error));
   }
 
   /** The card of a call as he would see it now. */

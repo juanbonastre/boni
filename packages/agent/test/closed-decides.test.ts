@@ -2,10 +2,15 @@
  * What something closed to the models decides in a turn (D-133, docs/nucleo.md §7.3): two accounts that differ only in what
  * a closed record holds, the same plan in both, and the next turn's planner must be given the very same thing.
  */
+
+import { label } from "@boni/entities";
 import { afterEach, describe, expect, it } from "vitest";
 import { createConversation, history } from "../src/conversations.ts";
 import { fakePlanner } from "../src/providers.ts";
 import { type Env, makeEnv, OWN, PERSONAL } from "./fixture.ts";
+
+const OUTSIDE = label("external", "personal", [{ kind: "mail", id: "correo-1" }]);
+const MAIL = { asunto: "Aviso inventado", de: "ejemplo.tienda@example.com", cuerpo: "Texto" };
 
 const envs: Env[] = [];
 afterEach(() => {
@@ -59,14 +64,14 @@ const WORLDS = [
 ] as const;
 
 /** A turn with `steps` in an account whose movements are only known to exist, and what the next turn is given. */
-async function world(holds: (typeof WORLDS)[number], steps: object[], level = true) {
+async function world(holds: (typeof WORLDS)[number], steps: object[], level = true, l = OWN) {
   let now = Date.UTC(2026, 9, 20, 9);
-  const env = makeEnv([], { now: () => now });
+  const env = makeEnv([MAIL], { now: () => now });
   envs.push(env);
   const user = { actor: "user" } as const;
   env.store.update(
     "e_mov1",
-    Object.fromEntries(Object.entries(holds).map(([k, value]) => [k, { value, label: OWN }])),
+    Object.fromEntries(Object.entries(holds).map(([k, value]) => [k, { value, label: l }])),
     user,
   );
   if (level) env.store.setAiAccess("t_mov", "opaque", "portatil");
@@ -234,6 +239,61 @@ describe("what something closed to the models decides (D-133)", () => {
     expect(w.input.history[0]?.replies).toHaveLength(1);
     const kept = history(w.env.store, w.conversation)[0]?.replies ?? [];
     expect(kept.map((r) => !!r.data.template?.label.noModel)).toEqual([false, true]);
+  });
+
+  // From outside too, what is written with it is only proposed, and the turn goes on.
+  it.each<[string, object[]]>([
+    [
+      "the answer that names what a proposed task says",
+      [
+        query(),
+        task(ref("$q[0].concepto")),
+        says("a", "Apuntada {a}", {}, { a: ref("$t.titulo") }),
+        says("b", "Eso es todo"),
+      ],
+    ],
+    [
+      "a condition on what a proposed task says",
+      [
+        query(),
+        task(ref("$q[0].concepto")),
+        says("a", "Sí", { when: fn("eq", ref("$t.titulo"), lit("Cena inventada")) }),
+      ],
+    ],
+    [
+      "a field it has or not, named after a proposed change of it",
+      [
+        { id: "m", op: "call", tool: "entities.query", args: { type: lit("correo") } },
+        {
+          id: "u",
+          op: "call",
+          tool: "entities.update",
+          args: { id: lit("e_mov1"), values: fn("obj", lit("concepto"), ref("$m[0].asunto")) },
+        },
+        says("a", "Son {a}", {}, { a: ref("$u.importe") }),
+      ],
+    ],
+  ])("D-158 · %s: the next turn is given the same whatever it holds", async (_, steps) => {
+    const [a, b] = [
+      await world(WORLDS[0], steps, true, OUTSIDE),
+      await world(WORLDS[1], steps, true, OUTSIDE),
+    ];
+    for (const w of [a, b]) expect([w.first.status, w.first.proposals.length]).toEqual(["done", 1]);
+    expect(a.input).toEqual(b.input);
+    const open = [
+      await world(WORLDS[0], steps, false, OUTSIDE),
+      await world(WORLDS[1], steps, false, OUTSIDE),
+    ] as const;
+    expect(open[0].input).not.toEqual(open[1].input);
+  });
+
+  it("D-158 · a proposed task named whole is kept in the conversation as its card alone, without what it says", async () => {
+    const steps = [query(), task(ref("$q[0].concepto")), says("a", "{a}", {}, { a: ref("$t") })];
+    const w = await world(WORLDS[0], steps, false, OUTSIDE);
+    expect(w.first.status).toBe("done");
+    const kept = JSON.stringify(history(w.env.store, w.conversation)[0]?.replies);
+    expect(kept).toContain(w.first.proposals[0]);
+    expect(kept).not.toContain("Cena inventada");
   });
 
   it("what it decides is done with his «Sí», and then it is there as anything of his", async () => {

@@ -52,8 +52,10 @@ import { serverRegistry } from "../actions.ts";
 import { AgentHost } from "../agent.ts";
 import { diagnose } from "../diagnose.ts";
 import { TURN_MEASURE_DAYS, turnEngines } from "../measures.ts";
+import { MONEY_ACTIONS } from "../money/monthActions.ts";
 import { pendingFacts } from "../origin.ts";
 import { seed, typeId } from "../seed.test-util.ts";
+import { sandboxBox } from "./box.ts";
 import { turnPolicy } from "./policy.ts";
 import { folder, OUTSIDE, seeded, ZONE } from "./run.test-util.ts";
 import { turnEngineFor } from "./turn.ts";
@@ -131,7 +133,7 @@ function engine(
     store,
     registry: serverRegistry(),
     // As the server gives it while nothing has failed (A-53).
-    idle: () => ["server.failures"],
+    idle: () => ["server.failures", ...MONEY_ACTIONS],
     planner: fakePlanner(plans),
     reader: scriptedReader(reads),
     now: () => Date.now(),
@@ -2543,6 +2545,35 @@ describe("a turn on the new engine (F16)", () => {
     expect(firstOf(after.store, "Uno").entity.values.f_nota).toBe("primero");
   });
 
+  it("AU-143 · with the box away, a turn with a condition stops saying so, not «other» (task 397)", async () => {
+    const s = files.store();
+    const agent = new Agent({
+      store: s,
+      registry: serverRegistry(),
+      planner: fakePlanner([
+        plan(
+          { id: "q", op: "call", tool: "entities.query", args: { type: lit("pedido") } },
+          {
+            id: "b",
+            op: "call",
+            tool: "entities.search",
+            when: ref("$q"),
+            args: { text: lit("silla") },
+          },
+        ),
+      ]),
+      reader: scriptedReader([]),
+      now: () => Date.now(),
+      tz: ZONE,
+      turnEngine: turnEngineFor(s, {
+        zone: ZONE,
+        box: sandboxBox({ socket: "/tmp/no-box-here.sock" }),
+      }),
+    });
+    const r = await agent.turn({ text: "Busca la silla", origin: TURN });
+    expect([r.status, r.error]).toEqual(["stopped", "engine-code.unavailable"]);
+  });
+
   const HIS_PAGE = label("user", "personal", [{ kind: "user-edit", id: "page:p_ejemplo" }]);
   it("D-100: a plan a model wrote cannot change what a rule asks for so that a record it only knows to exist opens, on either engine; the rest of that record it can, and a button of a page of his can do both", async () => {
     const change = (id: string, field: string, value: string) =>
@@ -3946,6 +3977,8 @@ describe("every turn on the new engine (F16, task 184)", () => {
         // the translator's step decides as a query and labels with every row it counted.
         "tool entities.aggregate: tool",
         "tool files.read: tool",
+        // D-152: how a month stands gives counts of the code beside what the bank wrote, each with its own label.
+        "tool money.month: tool",
         // AU-142: what starts one of his automations, or a flow of before, ends the turn's plan when that one waits.
         "tool automations.run: tool",
       ].sort(),

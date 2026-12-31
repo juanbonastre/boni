@@ -134,6 +134,7 @@ describe("a step stopped by its model's provider says why, and whose key (task 1
       const words = [
         "card-stale",
         "engine-row.changed",
+        "engine-code.unavailable",
         "run-expired",
         "nothing-pending",
         "chat-off",

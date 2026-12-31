@@ -15,13 +15,15 @@ import {
   bankError,
   consents,
   daysLeft,
+  monthBefore,
   parseBanks,
   parseOffered,
   returnAddress,
 } from "../core/banks.ts";
-import { day, dayOfInstant, localeOf, moment, money } from "../core/format.ts";
+import { today } from "../core/clock.ts";
+import { dateFormat, day, dayOfInstant, localeOf, moment, money } from "../core/format.ts";
 import { openUrl } from "../host.ts";
-import { agentApi, openCollection, openSettings, toast, useStore } from "../store.ts";
+import { agentApi, askBoni, openCollection, openSettings, toast, useStore } from "../store.ts";
 import { Disclosure, Loading } from "./Disclosure.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { beforeIsNull, useRead } from "./useRead.ts";
@@ -111,7 +113,14 @@ export function BankSettings() {
     setGone({ bank, had: consents(view), at: Date.now() });
   };
 
-  if (!view.configured) return <Register view={view} act={act} busy={busy} />;
+  if (!view.configured)
+    return (
+      <>
+        <Register view={view} act={act} busy={busy} />
+        {/* With the statements he keeps, a month is closed with no bank connected. */}
+        {view.closes && <CloseMonth />}
+      </>
+    );
   return (
     <>
       {gone && (
@@ -134,6 +143,7 @@ export function BankSettings() {
             a.on && a.called && <Called key={a.key} a={a} name={a.called} act={act} busy={busy} />,
         )}
       {view.connections.length > 0 && <WaitingLines view={view} act={act} busy={busy} />}
+      {view.closes && <CloseMonth />}
       {view.connections.map((c) => (
         <Bank key={c.id} c={c} act={act} busy={busy} renew={go} />
       ))}
@@ -676,6 +686,34 @@ function Account({ a, act, busy }: { a: BankAccountView; act: Act; busy: boolean
   );
 }
 
+/** The last whole month closed with Boni, who asks what is missing (D-152): the button only asks for it in the chat. */
+function CloseMonth() {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  const month = monthBefore(today());
+  const name = dateFormat(localeOf(lang), { month: "long", timeZone: "UTC" }).format(
+    new Date(`${month}-01T00:00:00Z`),
+  );
+  return (
+    <div className="setting" data-boni-action="money.settle">
+      <div className="setting-label">
+        <span>{t("banks.close")}</span>
+        <span className="muted small">{t("banks.close.help")}</span>
+      </div>
+      <div className="setting-control">
+        <button
+          type="button"
+          className="btn"
+          data-boni-action="money.close"
+          onClick={() => askBoni(t("banks.close.ask", { month: name, year: month.slice(0, 4) }))}
+        >
+          {t("banks.close.do", { month: name })}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** What the bank gave and is not in Movimientos yet. */
 function WaitingLines({ view, act, busy }: { view: BanksView; act: Act; busy: boolean }) {
   const t = useStore((s) => s.t);
@@ -724,6 +762,7 @@ function WaitingLines({ view, act, busy }: { view: BanksView; act: Act; busy: bo
             <button
               type="button"
               className="btn primary"
+              data-boni-action="money.bring"
               disabled={busy}
               onClick={async () => undo(await act("POST", "/enter", {}), t("banks.entered"))}
             >
@@ -765,7 +804,7 @@ function WaitingLines({ view, act, busy }: { view: BanksView; act: Act; busy: bo
       {w.doubtful.length > 0 && (
         <Disclosure title={t("banks.doubt", { n: w.count.doubtful })} defaultOpen>
           <p className="muted small setting-note">{t("banks.doubt.help")}</p>
-          <ul className="bank-lines">
+          <ul className="bank-lines" data-boni-action="money.line">
             {w.doubtful.map((l) => (
               <Line key={l.id} l={l}>
                 {l.candidates.map((c) => (

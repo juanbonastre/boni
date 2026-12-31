@@ -5,7 +5,7 @@
  */
 import { join } from "node:path";
 import { ensureSystemTypes } from "@boni/agent";
-import { newConnection } from "@boni/automations";
+import { type Cell, newConnection } from "@boni/automations";
 import { label } from "@boni/entities";
 import { type Level, openUserStore, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -129,6 +129,45 @@ describe("the less of what an automation declares and what the owner lets it", (
     expect(names(s)).toEqual(["Ana Ejemplo"]);
     let_(s, a.id, "read");
     expect((await run(s, a)).run.state).toBe("done");
+    expect(names(s).sort()).toEqual(["Ana Ejemplo", "primero", "segundo"]);
+  });
+
+  it("AU-161 DT-22: a «Código» reads through its connection only what he lets the automation read: denied, its row fails by the step's «Si falla», with nothing of what it asked", async () => {
+    const s = store();
+    /** A box that asks for the orders and gives what it was given. */
+    const { box, jobs } = boxOf((job) => {
+      const got = job.reads.pedidos;
+      return got === undefined
+        ? {
+            ...answering(),
+            evaluations: [
+              { state: "needs", key: "pedidos", read: { collection: "Pedido", op: "find" } },
+            ],
+          }
+        : answering(got as unknown as Record<string, Cell>[]);
+    });
+    const reads = (onError?: string): StepSpec => [
+      "Código",
+      "code",
+      { mode: "all", source: "return $col('Pedido').find()" },
+      { connections: [newConnection("pedido")], ...(onError ? { settings: { onError } } : {}) },
+    ];
+    const stops = on(s, START, reads(), COPY);
+    const goesOn = on(s, START, reads("continue"));
+    for (const level of ["none", "know"] as const) {
+      let_(s, stops.id, level);
+      let_(s, goesOn.id, level);
+      const r = await run(s, stops, { box });
+      expect([level, r.run.state, why(r)]).toEqual([level, "failed", "permission.denied"]);
+      expect(JSON.stringify(r.steps)).not.toMatch(/primero|segundo/);
+      expect((await run(s, goesOn, { box })).run.state).toBe("done");
+    }
+    // The box asked each time and was never answered.
+    expect(jobs).toHaveLength(4);
+    expect(jobs.every((j) => Object.keys(j.reads).length === 0)).toBe(true);
+    expect(names(s)).toEqual(["Ana Ejemplo"]);
+    let_(s, stops.id, "read");
+    expect((await run(s, stops, { box })).run.state).toBe("done");
     expect(names(s).sort()).toEqual(["Ana Ejemplo", "primero", "segundo"]);
   });
 

@@ -9,13 +9,18 @@ import { type HistoryTurn, history } from "./conversations.ts";
 import type { Step } from "./plan.ts";
 import { type Closed, closedNow, UNNAMED_READS } from "./tools.ts";
 import { goesBy } from "./turnEngine.ts";
-import type { Val } from "./values.ts";
+import { eachField, type Val } from "./values.ts";
 
 const kept = (l: Label): Label => ({ ...l, noModel: true });
 
 /** `v` closed to the models in every part, the lists' and records' own labels too. */
 export function closedWhole(v: Val): Val {
-  if (v.t === "v") return { ...v, label: kept(v.label) };
+  if (v.t === "v")
+    return {
+      ...v,
+      label: kept(v.label),
+      ...(v.asked ? { asked: eachField(v.asked, closedWhole) } : {}),
+    };
   if (v.t === "list") return { ...v, label: kept(v.label), items: v.items.map(closedWhole) };
   return {
     ...v,
@@ -26,7 +31,8 @@ export function closedWhole(v: Val): Val {
 
 /** Whether a row is closed to the models: which it is, or anything it says. */
 export const closedRow = (v: Val): boolean =>
-  !!v.label.noModel || (v.t === "rec" && Object.values(v.fields).some(closedRow));
+  !!v.label.noModel ||
+  Object.values((v.t === "rec" ? v.fields : v.t === "v" ? v.asked : null) ?? {}).some(closedRow);
 
 /**
  * The replies of an earlier turn the planner is told of (D-133): one that something closed decided is not there at all,
@@ -116,7 +122,9 @@ function sawClosed(store: UserStore, run: string, closed: Closed) {
 }
 
 const leavesOf = (v: Val): Extract<Val, { t: "v" }>[] =>
-  v.t === "v" ? [v] : (v.t === "list" ? v.items : Object.values(v.fields)).flatMap(leavesOf);
+  v.t === "v"
+    ? [v, ...Object.values(v.asked ?? {}).flatMap(leavesOf)]
+    : (v.t === "list" ? v.items : Object.values(v.fields)).flatMap(leavesOf);
 
 /**
  * Whether the owner has closed to the models something of `vals` since the turn `run` read it: a turn that waits for his

@@ -96,6 +96,47 @@ describe("Inicio's «Hoy»", () => {
     expect(late.items.map((x) => x.title)).toEqual(["Tutoría"]);
   });
 
+  it("D-143 · of a series kept in one record says which of its days is today's, by its own clock, a task or not (task 397)", async () => {
+    const store = openUserStore(":memory:");
+    const text = (id: string, name: string) => ({ id, name, type: "text" });
+    const calendar = {
+      ...RAW,
+      columns: [
+        ...RAW.columns,
+        text("rule", "Repetición"),
+        text("zone", "Zona horaria"),
+        { id: "out", name: "Días sin", type: "dates" },
+      ],
+      mapping: {
+        ...RAW.mapping,
+        when: { ...RAW.mapping.when, timezone: "zone" },
+        recurrence: "rule",
+        exdates: "out",
+      },
+    };
+    const weekly = (title: string, more: string) =>
+      `---\ntitle: "${title}"\nrule: "FREQ=WEEKLY"\n${more}---\n`;
+    seed(store, [{ key: "agenda", name: "Agenda", folder: "agenda/", calendar }], {
+      "agenda/yoga.md": weekly("Yoga", 'date: "2026-10-08"\nstartTime: "10:00"\n'),
+      // 20:00 of the 21st in Los Angeles is 05:00 of the 22nd in Madrid.
+      "agenda/lejos.md": weekly(
+        "Lejos",
+        'date: "2026-10-07"\nstartTime: "20:00"\nzone: "America/Los_Angeles"\n',
+      ),
+    });
+    const cal = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+    cleanups.push(() => {
+      cal.close();
+      store.close();
+    });
+    const at = { tz: "Europe/Madrid", device: "movil", now: Date.UTC(2026, 9, 22, 6) };
+    const { items } = await todayOf(store, cal, at);
+    expect(items.map((x) => [x.title, x.start, x.task, x.time])).toEqual([
+      ["Lejos", "05:00", false, "2026-10-21"],
+      ["Yoga", "10:00", false, "2026-10-22"],
+    ]);
+  });
+
   it("tells each hour where the device is: what is at 10:00 in Madrid is at 9:00 in London, and at 1:30 in Los Angeles the day it falls (task 239)", async () => {
     const store = openUserStore(":memory:");
     const night = '---\ntitle: "Llamada"\ndate: "2026-10-23"\nstartTime: "10:30"\n---\n';

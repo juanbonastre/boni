@@ -80,6 +80,8 @@ export const FIND_ACTIONS: readonly { name: string; run: () => void }[] = [
   { name: "automations.create", run: () => showAutomation(null) },
   { name: "connectors.mail_view", run: () => openSettings(true, "mail") },
   { name: "extensions.enable", run: () => showPackages() },
+  // A month is closed by talking (D-152); «Bancos» has its button, and says what the bank gave.
+  { name: "money.month", run: () => openSettings(true, "banks") },
 ];
 /** One thing found: its name and, beside it (under it on the phone), what tells it from another. */
 interface Found {
