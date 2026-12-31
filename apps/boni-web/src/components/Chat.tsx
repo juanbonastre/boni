@@ -129,9 +129,11 @@ import {
   watchTalk,
   writingInCard,
 } from "../store.ts";
+import { stopVoice } from "../voice.ts";
 import { ActionIcon } from "./ActionIcon.tsx";
 import { AskFile } from "./AskFile.tsx";
 import { RenameInput } from "./CollectionTree.tsx";
+import { DictationLine, Microphone, useDictating } from "./Dictation.tsx";
 import {
   InboxEmpty,
   learningKey,
@@ -753,8 +755,10 @@ function Composer({ inWindow }: { inWindow: boolean }) {
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
+  // While he dictates, the last words are still to come: it is sent once they are there and he has read them (D-124).
+  const talking = useDictating();
   const send = () => {
-    if (!text.trim() || uploading || overMessage(text)) return;
+    if (!text.trim() || uploading || talking || overMessage(text)) return;
     void sendTurn(text);
     setDraftText("");
   };
@@ -853,6 +857,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
           ))}
         </ul>
       )}
+      <DictationLine />
       <textarea
         ref={area}
         value={text}
@@ -862,7 +867,10 @@ function Composer({ inWindow }: { inWindow: boolean }) {
         aria-label={t("chat.placeholder")}
         onChange={(e) => setDraftText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
+          if (talking && ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape")) {
+            e.preventDefault();
+            stopVoice();
+          } else if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             send();
           }
@@ -914,6 +922,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
         )}
         <span className="spacer" />
         <OverLimit text={text} />
+        <Microphone />
         {here && (
           <button
             type="button"
@@ -932,7 +941,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
             type="submit"
             className="chat-send"
             onPointerDown={keepFocus}
-            disabled={!text.trim() || uploading || overMessage(text)}
+            disabled={!text.trim() || uploading || talking || overMessage(text)}
             title={uploading ? t("drop.uploading") : t("chat.send")}
             aria-label={uploading ? t("drop.uploading") : t("chat.send")}
           >

@@ -62,6 +62,7 @@ sola clase.
 8. **Privacidad heredada.** Una colección es al menos tan cerrada a la IA como su madre. Una consulta de un modelo sobre
    una madre nunca devuelve ni cuenta los registros de una hija cerrada para él. Bajar el nivel de algo privado sigue
    pidiendo desbloquearlo en su página. Sustituye a las «zonas» por carpeta del vault.
+   Una hija sin nivel propio va por su madre; una colección suelta sin él, por el de todas (`docs/nucleo.md` §9.3, D-134).
 9. **Descripción.** Cada colección tiene una descripción corta: qué va en ella. Sustituye a los README de las carpetas;
    la ve el usuario al abrir la colección y el MCP se la da a las IA, así que el índice nunca hay que mantenerlo a mano.
 10. **Nada del dominio del usuario en el código.** Cualquier colección con un campo de fecha puede ser un calendario, y

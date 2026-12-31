@@ -412,7 +412,7 @@ export function limitCases(automation: string): LimitCase[] {
     "a level there is not",
     { level: "secreto" },
     no("bad-level"),
-  );
+  )("no level of its own", { level: null });
   const long = [{ field: "f_paginas", op: "gt", value: 300 }];
   add("POST", "data/types/t_libro/rules")("a part with a level of its own", {
     filter: long,
@@ -887,7 +887,12 @@ export function limitCases(automation: string): LimitCase[] {
     "what the AI sees, at a level there is not",
     { level: "secreto" },
     no("bad-level"),
-  );
+  )("what the AI sees, as the rest", { level: null });
+  add("PUT", "agent/visibility")(
+    "what the AI sees of every collection, at a level there is not",
+    { level: "secreto" },
+    no("bad-level"),
+  )("every collection locked at once", { level: "private" }, no("bad-level"));
   add("PUT", "agent/access/t_libro")(
     "what an assistant may do, at a level there is not",
     { actor: "mcp:lector", level: "secreto" },

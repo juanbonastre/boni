@@ -101,6 +101,10 @@ export interface DataType {
   count: number;
   /** How much the models may see of it (the owner's choice). */
   level: AiLevel;
+  /** Its own level, null when it has none, and the one it has then: its mother's (`under`) or the one for all. */
+  own?: AiLevel | null;
+  rest?: AiLevel;
+  under?: string;
   /** The vault zone it came from, if any. */
   zone?: Zone;
   /** Parts of it with their own level (Notion's filters). */
@@ -330,10 +334,37 @@ const hiddenOf = (t: TypeDef) => {
   return keys.length ? { hiddenKeys: keys } : {};
 };
 
+/**
+ * Each collection's level for the models with where it comes from: its `own` (null: none), and the one it has without
+ * it, its mother's (`under`, the one that closes it) or the one for all the collections (D-134).
+ */
+export function levelsOf(store: UserStore): (type: string) => {
+  level: AiLevel;
+  own: AiLevel | null;
+  rest: AiLevel;
+  under?: string;
+} {
+  const now = store.aiAccess();
+  const own = store.aiOwn();
+  const schema = store.schema();
+  const all = store.aiDefault();
+  return (type) => {
+    const above = ancestors(schema, type).filter((a) => schema.types[a] && !schema.types[a].system);
+    const mother = above[0];
+    return {
+      level: now[type] ?? "visible",
+      own: own[type] ?? null,
+      rest: mother ? (now[mother] ?? "visible") : all,
+      ...(mother ? { under: mother } : {}),
+    };
+  };
+}
+
 /** The user's collections, and Boni's own records after them when given (read only, `private`: no model sees them). */
 export function listTypes(store: UserStore, sys?: SystemCollections): DataType[] {
   const zones = store.zones();
   const levels = store.aiAccess();
+  const levelOf = levelsOf(store);
   const rules = store.aiRules();
   const own = Object.values(sys?.types ?? {}).map(
     (t): DataType => ({
@@ -370,7 +401,7 @@ export function listTypes(store: UserStore, sys?: SystemCollections): DataType[]
       ...hiddenOf(t),
       // Her table's rows: hers and her daughters'.
       count: branch(types, t.id).reduce((n, id) => n + store.count(id), 0),
-      level: levels[t.id] ?? "visible",
+      ...levelOf(t.id),
       ...(zones[t.id] ? { zone: zones[t.id] } : {}),
       rules: rules
         .filter((r) => r.type === t.id)
@@ -403,8 +434,9 @@ export function setProtection(
   body: Record<string, unknown>,
   device: string,
 ): { id: string; level: AiLevel } | { status: number; error: string } {
-  const level = body.level as AiLevel;
-  if (!AI_LEVELS.includes(level)) return { status: 400, error: "bad-level" };
+  // Null: none of its own, as its mother or the rest.
+  const level = body.level as AiLevel | null;
+  if (level !== null && !AI_LEVELS.includes(level)) return { status: 400, error: "bad-level" };
   const type = store.schema().types[typeId];
   if (!type || type.system) return { status: 404, error: "not-found" };
   try {
@@ -413,7 +445,37 @@ export function setProtection(
     if (e instanceof StoreError && e.code === "locked") return { status: 409, error: "locked" };
     throw e;
   }
-  return { id: type.id, level };
+  return { id: type.id, level: store.aiAccess()[type.id] ?? "visible" };
+}
+
+/** A word for these collections: another set of them has another, also one of as many. */
+const those = (ids: readonly string[]) =>
+  createHash("sha256")
+    .update([...ids].sort().join(" "))
+    .digest("hex")
+    .slice(0, 16);
+
+/**
+ * The level of all the collections with none of their own (D-134), the owner's, from a personal device. One that opens
+ * some says first how many and gives a word for exactly those (`which`), and is only done when the app sends that word
+ * back, once he has read the number. What it closes can be opened again at once with `back`: those same ones, no others.
+ */
+export function setProtectionForAll(
+  store: UserStore,
+  body: Record<string, unknown>,
+  device: string,
+):
+  | { all: AiLevel; was: AiLevel; back?: string }
+  | { status: number; error: string; opens?: number; which?: string } {
+  const level = body.level as AiLevel;
+  if (!AI_LEVELS.includes(level) || level === "private") return { status: 400, error: "bad-level" };
+  const opens = store.aiOpens(level);
+  if (opens.length && body.opens !== those(opens))
+    return { status: 409, error: "opens", opens: opens.length, which: those(opens) };
+  const was = store.aiDefault();
+  store.setAiDefault(level);
+  const back = store.aiOpens(was);
+  return { all: store.aiDefault(), was, ...(back.length ? { back: those(back) } : {}) };
 }
 
 /**

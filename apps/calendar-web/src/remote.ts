@@ -1,7 +1,14 @@
-import { type CollectionSnapshot, type Row, type RowChange, RULES_READ } from "@boni/calendar";
+import {
+  type CollectionSnapshot,
+  type ReminderKind,
+  type ReminderTexts,
+  type Row,
+  type RowChange,
+  RULES_READ,
+} from "@boni/calendar";
 import { openTab } from "@boni/calendar/tabs";
 import type { DefinitionEdit } from "./definitionEdits.ts";
-import type { ExternalCal } from "./external.ts";
+import { type ExternalCal, ownExternal } from "./external.ts";
 import { kvStore } from "./idb.ts";
 import { begin } from "./wait.ts";
 
@@ -203,8 +210,9 @@ export class Remote {
     });
   }
 
-  account(): Promise<RemoteAccount> {
-    return request(`${this.url}/api/account`, { headers: this.auth() });
+  async account(): Promise<RemoteAccount> {
+    const a = await request<RemoteAccount>(`${this.url}/api/account`, { headers: this.auth() });
+    return { ...a, externals: a.externals.map(ownExternal) };
   }
 
   putPrefs(prefs: RemoteAccount["prefs"]): Promise<{ updated: number }> {
@@ -221,10 +229,14 @@ export class Remote {
     return request(`${this.url}/api/external?${q}`, { headers: this.auth() });
   }
 
-  /** A calendar's reminders, written by the server in its definition note (phase 5). */
+  /** A calendar's own reminders, written by the server in its definition (phase 5). */
   setCollectionReminders(
     collectionId: string,
-    edit: { reminders?: { timed: string; allDay: string } | null; eventColumn?: boolean },
+    edit: {
+      /** Its own, and which lists follow the rest; null: none of its own (a server from before those for all). */
+      reminders?: (ReminderTexts & { follows: readonly ReminderKind[] }) | null;
+      eventColumn?: boolean;
+    },
   ): Promise<unknown> {
     return this.put("/api/collections/reminders", { collectionId, ...edit });
   }

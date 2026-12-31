@@ -151,7 +151,7 @@ describe("Inicio's «Hoy»", () => {
     ];
     const said = await noticesOfAccount(
       cal,
-      { externals } as unknown as Account,
+      { prefs: {}, externals } as unknown as Account,
       new Feeds(async () => feed),
       1,
       { tz: "Europe/London", hours: 24, locale: "es", h24: true, now: Date.UTC(2026, 9, 22, 5) },
@@ -215,7 +215,7 @@ describe("Inicio's «Hoy»", () => {
       ["Clase 3 con nota", "18:00"],
     ]);
     for (const reminders of [undefined, { timed: "10m" }]) {
-      const account = { externals: [{ ...campus, color: "#fff", reminders }] };
+      const account = { prefs: {}, externals: [{ ...campus, color: "#fff", reminders }] };
       const said = await noticesOfAccount(cal, account as unknown as Account, feeds, 1, {
         tz: "Europe/Madrid",
         hours: 24,

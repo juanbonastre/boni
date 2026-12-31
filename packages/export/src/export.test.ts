@@ -386,6 +386,57 @@ describe("a list with no options yet", () => {
 });
 
 describe("the export comes back", () => {
+  it("D-134: with the level for all, which collections have their own, and nothing more open here than it was", () => {
+    const a = filled();
+    a.setAiDefault("restricted");
+    const files = () => new Map(exportFiles(a, { now: NOW }).map((e) => [e.path, entryData(e)]));
+    const followed = store();
+    importExport(files(), followed, { apply: true });
+    expect(followed.aiDefault()).toBe("restricted");
+    expect(followed.aiAccess()).toEqual(a.aiAccess());
+    expect(followed.aiOwn()).toEqual({});
+
+    // One more open than the rest comes back so, in a store that has none of it.
+    a.setAiAccess("t_persona", "opaque", "portatil");
+    const empty = store();
+    importExport(files(), empty, { apply: true });
+    expect(empty.aiAccess().t_persona).toBe("opaque");
+    // One that was here, or a store more closed: the more closed stays.
+    importExport(files(), followed, { apply: true });
+    expect(followed.aiAccess().t_persona).toBe("restricted");
+    a.setAiDefault("visible");
+    const closed = store();
+    closed.setAiDefault("restricted");
+    importExport(files(), closed, { apply: true });
+    expect(closed.aiAccess().t_persona).toBe("restricted");
+  });
+
+  it("D-134: a level for all here is no choice about one collection that comes more closed, and one is about the parts it would open", () => {
+    const a = filled();
+    a.setAiAccess("t_persona", "restricted", "portatil");
+    const files = () => new Map(exportFiles(a, { now: NOW }).map((e) => [e.path, entryData(e)]));
+    const here = store();
+    importExport(files(), here, { apply: true });
+    here.setAiAccess("t_persona", null, "portatil", { unlock: true });
+    here.setAiDefault("opaque");
+    expect(here.aiAccess().t_persona).toBe("opaque");
+    importExport(files(), here, { apply: true });
+    expect(here.aiAccess().t_persona).toBe("restricted");
+
+    // The export has a part of a collection open; here all is closed since before it comes.
+    a.setAiAccess("t_persona", null, "portatil");
+    const field = a.schema().types.t_persona?.titleField as string;
+    a.setAiRule(
+      { type: "t_persona", filter: [{ field, op: "contains", value: "a" }], level: "visible" },
+      "portatil",
+    );
+    const closed = store();
+    closed.setAiDefault("restricted");
+    const report = importExport(files(), closed, { apply: true });
+    expect(closed.aiRules()).toEqual([]);
+    expect(report.limits.map((l) => l.why).join()).toContain("it opens a part");
+  });
+
   it("re-imported (an export of one's own), it exports again identical", () => {
     const a = filled();
     const first = exportFiles(a, { now: NOW });

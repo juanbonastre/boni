@@ -362,6 +362,11 @@ export interface Options {
     here: { boni: string | null; calendar: string | null };
     state?: { phase: string | null; percent: number; error: string | null };
   };
+  /**
+   * The shell turns speech into words (D-124): whether its recogniser is here (if not, `window.__voiceGot(how)` ends
+   * its download), and what it says of each piece in turn: null, that one fails; then nothing. None: an older shell.
+   */
+  voice?: { here: boolean; says?: (string | null)[] };
   /** How long accepting a proposal takes (ms; default as any request, 20). */
   acceptMs?: number;
   /**
@@ -4081,7 +4086,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (!t) return [404, '{"error":"not-found"}'];
           if (t.level === "private" && want.level !== "private" && !want.unlock)
             return [409, '{"error":"locked"}'];
-          t.level = String(want.level);
+          // None of its own is as the rest: all of them visible here.
+          t.level = want.level ?? "visible";
           return [200, JSON.stringify({ id: t.id, level: t.level })];
         }
         const ruled = /^api\/data\/(?:types\/([^/]+)\/rules|rules\/([^/]+))$/.exec(p);
@@ -5088,6 +5094,30 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               },
               appsState: async () => opts.apps?.state ?? { phase: null, percent: 0, error: null },
               appsRestart: async () => record("__calls", "appsRestart"),
+            }
+          : {}),
+        ...(opts.voice
+          ? {
+              voiceState: async () => ({
+                ready: w.__voiceHere ?? opts.voice?.here,
+                bytes: 488_140_948,
+                have: 0,
+              }),
+              voiceGet: () =>
+                new Promise((ok) => {
+                  w.__voiceGot = (how: string) => {
+                    w.__voiceHere = how === "ready";
+                    ok(how);
+                  };
+                }),
+              voiceCancel: () => (w.__voiceGot as (how: string) => void)("cancelled"),
+              voiceWarm: () => undefined,
+              voiceRecognise: async (pcm: ArrayBuffer) => {
+                record("__calls", `voiceRecognise ${pcm.byteLength}`);
+                const said = opts.voice?.says?.shift();
+                if (said === null) throw new Error("ended");
+                return said ?? "";
+              },
             }
           : {}),
         async request(method: string, path: string, body?: unknown) {
