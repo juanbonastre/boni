@@ -10,6 +10,7 @@
  * «Campos que pide» filled from the button. It answers as soon as it started; the app follows the run. What a page starts
  * by itself, as a control changes or as it opens (AU-116), comes by the same way with its `event` (automations/pageEvents.ts).
  */
+import type { IncomingMessage } from "node:http";
 import { conversation, fieldName, leaf, rec, typeName, type Val } from "@boni/agent";
 import { type Cell, type FieldLabel, ROW_FIELD } from "@boni/automations";
 import { type FieldDef, isDay, join, type Label, type TypeDef } from "@boni/entities";
@@ -68,7 +69,13 @@ function asField(f: FieldDef, v: ButtonArg): unknown {
   }
 }
 
-export async function pressButton(host: AgentHost, who: Who, raw: unknown): Promise<Out> {
+/** `req`: the request that waits for it; once its session is closed, a turn of the button's stops (D-148). */
+export async function pressButton(
+  host: AgentHost,
+  who: Who,
+  raw: unknown,
+  req: IncomingMessage,
+): Promise<Out> {
   const b = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const hand = { device: who.device, now: Date.now(), trust: who.trust, zone: host.tz };
   if (b.event !== undefined) {
@@ -110,11 +117,13 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
     text: `«${button.label}»`,
     origin: { kind: "turn" as const, trust: who.trust, device: who.device },
     ...(c ? { conversation: c.id } : {}),
-    ...(live ? { live: host.liveStart(who.account, live) } : {}),
   };
+  const shown = live ? host.liveStart(who.account, live) : null;
   const run = actionTurn(store, button, controls, said);
   if ("error" in run) return { status: 409, body: run };
-  const r = await host.agent(who.account).turn({ ...base, ...run });
+  const r = await host.waitedFor(who.account, req, null, (started) =>
+    host.agent(who.account).turn({ ...base, ...run, live: host.told(started, shown) }),
+  );
   if (r.proposals.length) host.emit(who.account, "proposals", { n: r.proposals.length });
   return { status: 200, body: withTouched(store, r) };
 }

@@ -412,7 +412,15 @@ export interface Options {
    * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
    */
   devices?:
-    | { id: string; name: string; lastSeen: number; sessions?: number; assistant?: boolean }[]
+    | {
+        id: string;
+        name: string;
+        lastSeen: number;
+        sessions?: number;
+        assistant?: boolean;
+        /** None said: a session that has not come back since its server keeps it. */
+        apps?: ("boni" | "calendar")[];
+      }[]
     | null;
   /** «Cuándo estás libre» (`/api/data/free`, task 372): what only he is told, and his calendars; null: a server before it. */
   free?: { aside?: string[]; calendars?: { id: string; name: string }[] } | null;
@@ -3591,10 +3599,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           devices = devices.filter((d) => d.id !== id);
           const mine = { id: "d-this", name: settings.device, lastSeen: Date.now() };
           const list = [
-            { ...mine, sessions: 1, here: true, assistant: false },
+            { ...mine, sessions: 1, here: true, assistant: false, apps: ["boni"] },
             ...devices
               .toSorted((a, b) => b.lastSeen - a.lastSeen)
-              .map((d) => ({ sessions: 1, assistant: false, ...d, here: false })),
+              .map((d) => ({ sessions: 1, assistant: false, apps: [], ...d, here: false })),
           ];
           return [200, JSON.stringify({ ...(id ? { closed } : {}), devices: list })];
         }

@@ -18,7 +18,7 @@ import { issueSession, setKeepsServer } from "@boni/identity";
 import { clock, TIMED, under } from "@boni/pace";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
-import { AgentHost, acceptCorrected } from "./agent.ts";
+import { AgentHost, acceptCorrected, ENDED_EVERY_MS } from "./agent.ts";
 import { addUser, sessionUser, tokenHash } from "./auth.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
@@ -38,6 +38,7 @@ let dir: string;
 let db: Db;
 let app: App;
 let host: AgentHost;
+let planner: ReturnType<typeof fakePlanner>;
 let off: App;
 const servers: Server[] = [];
 let base: string;
@@ -74,7 +75,7 @@ beforeAll(async () => {
   addUser(db, "otra", PASSWORD);
   // With models to call, as the first: what is asked here is whose the run is, not whose the keys (D-125).
   setKeepsServer(db, "otra", true);
-  const planner = fakePlanner([]);
+  planner = fakePlanner([]);
   planner.complete = async (req) => {
     asked.push(req);
     return {
@@ -815,6 +816,136 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
       .list("t_tarea")
       .map((e) => e.entity.values.f_titulo);
     expect(titles).not.toContain("Nunca");
+  });
+
+  describe("D-148 · a turn whose device is signed out while the model answers", () => {
+    const lit = (v: string) => ({ lit: v });
+    const make = (title: string) => ({
+      id: "c",
+      op: "call",
+      tool: "entities.create",
+      args: { type: lit("tarea"), values: { fn: "obj", args: [lit("titulo"), lit(title)] } },
+    });
+    const read = { id: "s", op: "read", reader: "summarize", input: lit("las sillas del comedor") };
+    const ask = { id: "q", op: "ask", control: "yesno", prompt: lit("¿La apunto?") };
+    /** One more to delete, which asks for his «Sí». */
+    let extra = 0;
+    const remove = () => {
+      const values = { f_titulo: { value: "Sobra", label: label("user", "personal", []) } };
+      const id = `e_sobra_${extra++}`;
+      host.store(1).create("t_tarea", values, { actor: "user" }, id);
+      return { id: "d", op: "call", tool: "entities.delete", args: { id: lit(id) } };
+    };
+    const signOut = (t: string) =>
+      expect(
+        db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash(t)).changes,
+      ).toBe(1);
+    const made = (title: string) =>
+      host
+        .store(1)
+        .list("t_tarea")
+        .some((e) => e.entity.values.f_titulo === title);
+    /** Asked while the model does not answer: how it ends, cut or its body, and what lets the model answer. */
+    const asking = async (t: string[], path: string, body: unknown, model: unknown) => {
+      let letGo = (_: unknown) => {};
+      plans.push(new Promise((r) => (letGo = r)));
+      const before = asked.length;
+      const ends: Promise<unknown>[] = [];
+      for (const [i, x] of t.entries()) {
+        ends.push(
+          post(base, x, `/api/agent/${path}`, body).then(
+            (r) => r.json(),
+            () => "cut",
+          ),
+        );
+        if (!i) await expect.poll(() => asked.length, { message: path }).toBe(before + 1);
+      }
+      // The second one has come too.
+      if (t.length > 1) await new Promise((r) => setTimeout(r, 200));
+      return { ends, letGo: () => letGo(model) };
+    };
+    /** A turn that waits for him, and what he sends to go on. */
+    const waiting = async (token: string, route: "answer" | "confirm", title: string) => {
+      plans.push({ version: 1, steps: [route === "answer" ? ask : remove(), read, make(title)] });
+      const r = await post(base, token, "/api/agent/turn", { text: `sigue tras ${route}` });
+      const turn = (await r.json()) as { run: string; pending: { id: string } };
+      return route === "answer"
+        ? { run: turn.run, ask: turn.pending.id, yes: true }
+        : { run: turn.run, confirmation: turn.pending.id };
+    };
+
+    it("writes nothing more, however soon the model answers, is not answered, and the other devices see where it stopped", async () => {
+      const token = await login(base, "elena");
+      const conversation = (
+        (await (await post(base, token, "/api/agent/conversations")).json()) as {
+          conversation: { id: string };
+        }
+      ).conversation.id;
+      for (const path of ["turn", "answer", "confirm"] as const) {
+        const phone = await login(base, "elena");
+        const title = `Tampoco ${path}`;
+        const body =
+          path === "turn" ? { text: "apúntala", conversation } : await waiting(token, path, title);
+        const plan = path === "turn" ? { version: 1, steps: [make(title)] } : { text: "Sillas." };
+        const { ends, letGo } = await asking([phone], path, body, plan);
+        signOut(phone);
+        letGo();
+        expect(await ends[0], path).toBe("cut");
+        expect(made(title), path).toBe(false);
+      }
+      const r = await fetch(`${base}/api/agent/conversations/${conversation}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(((await r.json()) as { turns: object[] }).turns.at(-1)).toMatchObject({
+        status: "stopped",
+        error: "stopped-by-owner",
+      });
+    });
+
+    it("goes on for another device that waits for the same: its «Sí», or the same message sent again", async () => {
+      const token = await login(base, "elena");
+      for (const path of ["turn", "confirm"] as const)
+        for (const closed of [0, 1]) {
+          const both = [await login(base, "elena"), await login(base, "elena")];
+          const title = `Sigue ${path} ${closed}`;
+          const body =
+            path === "turn"
+              ? { text: "apúntala", sent: `el-mismo-mensaje-${closed}` }
+              : await waiting(token, path, title);
+          const plan = path === "turn" ? { version: 1, steps: [make(title)] } : { text: "Sillas." };
+          const { ends, letGo } = await asking(both, path, body, plan);
+          signOut(both[closed] as string);
+          // Longer than it takes to look who still waits.
+          await new Promise((r) => setTimeout(r, ENDED_EVERY_MS + 200));
+          letGo();
+          expect(await ends[closed], title).toBe("cut");
+          expect(await ends[1 - closed], title).toMatchObject({ status: "done" });
+          expect(made(title), title).toBe(true);
+        }
+    }, 30_000);
+
+    it("cuts the model it was waiting for, without its answer", async () => {
+      const phone = await login(base, "elena");
+      const model = planner.complete;
+      let signal: AbortSignal | undefined;
+      planner.complete = (_, o) => {
+        signal = o?.signal;
+        return new Promise((_ok, no) =>
+          signal?.addEventListener("abort", () => no(new Error("aborted"))),
+        );
+      };
+      try {
+        const going = post(base, phone, "/api/agent/turn", { text: "algo largo" }).then(
+          () => "answered",
+          () => "cut",
+        );
+        await expect.poll(() => !!signal).toBe(true);
+        signOut(phone);
+        expect(await going).toBe("cut");
+      } finally {
+        planner.complete = model;
+      }
+    });
   });
 
   it("a pinned conversation stays on top; a message is corrected by editing it; a card takes the owner's own words (task 27)", async () => {

@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { issueSession, SCOPES } from "@boni/identity";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addUser } from "./auth.ts";
+import { addUser, tokenHash } from "./auth.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
@@ -16,6 +16,8 @@ let db: Db;
 let push: Push;
 let app: App;
 let servers: Server[];
+/** What an external calendar's address answers, and when. */
+let feed: () => Promise<string>;
 const base = { tailnet: "", public: "" };
 
 beforeEach(async () => {
@@ -23,8 +25,9 @@ beforeEach(async () => {
   addUser(db, "elena", PASSWORD);
   addUser(db, "bruno", PASSWORD);
   push = new Push(db, { hosts: ["ntfy.example.com"], log: () => {} });
-  app = makeApp({ db, key: randomBytes(32), feeds: new Feeds(async () => ""), push });
+  app = makeApp({ db, key: randomBytes(32), feeds: new Feeds(() => feed()), push });
   servers = [];
+  feed = async () => "";
   for (const entry of ["tailnet", "public"] as const) {
     const server = serve(app, entry);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -49,6 +52,7 @@ type Listed = {
   sessions: number;
   here: boolean;
   assistant: boolean;
+  apps: string[];
 };
 type Answer = { status: number; body: { error?: string; closed?: number; devices?: Listed[] } };
 const by =
@@ -61,8 +65,8 @@ const by =
     });
     return { status: r.status, body: (await r.json()) as Answer["body"] };
   };
-async function enter(user: string, device: string) {
-  const r = await fetch(`${base.tailnet}/api/login`, {
+async function enter(user: string, device: string, path = "login") {
+  const r = await fetch(`${base.tailnet}/api/${path}`, {
     method: "POST",
     body: JSON.stringify({ user, password: PASSWORD, device }),
   });
@@ -91,7 +95,7 @@ describe("the devices of an account", () => {
     ]);
     // Nothing of a key is said, only what the list shows.
     expect(Object.keys(list.body.devices?.[0] ?? {}).sort()).toEqual(
-      ["assistant", "here", "id", "lastSeen", "name", "sessions"].sort(),
+      ["apps", "assistant", "here", "id", "lastSeen", "name", "sessions"].sort(),
     );
     const closed = await laptop.call("DELETE", `data/devices/${idOf(list, "movil")}`);
     expect(closed).toMatchObject({ status: 200, body: { closed: 1 } });
@@ -126,6 +130,51 @@ describe("the devices of an account", () => {
     // Asked again for its own, it is still in.
     const own = await here.call("DELETE", `data/devices/${idOf(r, "navegador", true)}`);
     expect(own).toMatchObject({ status: 200, body: { closed: 0 } });
+  });
+
+  it("D-137 · each device says its app, by how it signed in; one of before, once it opens again (task 395; Boni Calendar's: account.test.ts)", async () => {
+    const boni = await enter("elena", "portatil", "v1/login");
+    // A phone gives both apps its one name.
+    await enter("elena", "movil", "v1/login");
+    await enter("elena", "movil");
+    const old = await enter("elena", "de antes", "v1/login");
+    db.prepare("UPDATE sessions SET app = NULL WHERE token_hash = ?").run(tokenHash(old.token));
+    const apps = async () =>
+      Object.fromEntries(
+        (await boni.call(...LIST)).body.devices?.map((d) => [d.name, d.apps]) ?? [],
+      );
+    const both = { portatil: ["boni"], movil: ["boni", "calendar"] };
+    expect(await apps()).toEqual({ ...both, "de antes": [] });
+    await old.call("GET", "v1/home");
+    expect(await apps()).toEqual({ ...both, "de antes": ["boni"] });
+  });
+
+  it("D-148 · what a closed device had asked and was still on its way is not answered; what another asked is", async () => {
+    const laptop = await enter("elena", "portatil");
+    const phone = await enter("elena", "movil");
+    const externals = [
+      { id: "ext-a1", name: "Festivos", url: "https://example.com/a.ics", color: "blue" },
+    ];
+    expect((await phone.call("PUT", "account/externals", { externals })).status).toBe(200);
+    let answer = (_: string) => {};
+    let asked = 0;
+    feed = () => {
+      asked++;
+      return new Promise((r) => {
+        answer = r;
+      });
+    };
+    const theirs = phone.call("GET", "external?id=ext-a1&fresh");
+    const mine = laptop.call("GET", "external?id=ext-a1&fresh");
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    const id = idOf(await laptop.call(...LIST), "movil");
+    expect((await laptop.call("DELETE", `data/devices/${id}`)).body.closed).toBe(1);
+    answer("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n");
+    expect(await theirs).toEqual({ status: 401, body: { error: "unauthorized" } });
+    expect((await mine).status).toBe(200);
+    // Signing out itself ends the session it came with, and is answered.
+    expect((await laptop.call("POST", "logout")).status).toBe(200);
+    expect((await laptop.call("GET", "me")).status).toBe(401);
   });
 
   it("D-137 · another account's device is neither listed nor closed, and is answered as one that does not exist", async () => {

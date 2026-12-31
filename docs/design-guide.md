@@ -1851,11 +1851,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the end of the list) that says only whether it is connected, and a channel «Avisos del servidor» for what the server's machine
   says (what it marks as minor, silent, in «Novedades del servidor»), with its own title and text as plain text.
 - **«Dispositivos»** (task 383, `Devices.tsx`, D-137): in Ajustes › **Cuenta**, under the account, who has a session on it:
-  this one first («Este dispositivo», with no button) and then by last use, each with its name and, in `--muted`, «2
-  sesiones · Último uso: Hoy, 13:20»; an assistant's key says «Asistente» first. «Cerrar sesión» of a row is pressed twice
+  this one first («Boni · Este dispositivo», with no button) and then by last use, each with its name and, in `--muted`,
+  which app it is and since when it is not used: «Boni y Boni Calendar · 2 sesiones · Último uso: Hoy, 13:20» (task 395; a
+  phone gives both apps its one name, so it is one row; a computer is a row for each). A session of before says no app
+  until that app opens again. An assistant's key says «Asistente» first. «Cerrar sesión» of a row is pressed twice
   («¿Cerrarla? Pulsa otra vez»), as there is no Undo; the row goes, a toast says whose it was, and the focus goes to the
   list's title. Refused or with no connection the row stays and the toast says why. A server of before, or a shared
-  device, has no list.
+  device, has no list. The row keeps the room of the button's question from the start: one that changes height as its
+  button asks moves the next row, and the press on it is lost.
 - **«Avisarme de lo que quedó sin hacer»** (task 331, `NoticesSettings.tsx`, A-17): in Ajustes › **Avisos**, a switch, off
   until it is turned on, and under it, once on, «Hora» (every half hour; 09:00 at first) with «Siguiente: Hoy, 20:30» in
   `--muted`, and whose hour it is when the server is in another zone («Es la hora de Asia/Tokyo»). It is the account's, the same on

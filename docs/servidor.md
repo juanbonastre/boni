@@ -217,7 +217,8 @@ Decidido el 2026-10-17: Funnel con protecciones, un solo vault (sin varios usuar
 - **Sesiones:** una sesion que no se usa en 90 dias deja de valer. `cli.ts revoke <usuario>` cierra todas al momento;
   con el nombre de un dispositivo detras, solo la de ese (da igual en mayusculas mientras solo uno se llame asi; un nombre
   que no es de ninguno falla y dice los que hay). Lo que ese dispositivo estuviera enviando ya no se escribe, y lo que
-  estuviera bajando se corta (tarea 328). El dueño lo hace sin la consola en Boni, Ajustes › Cuenta › «Dispositivos», desde
+  estuviera bajando se corta (tarea 328); lo que ya habia pedido no se le contesta, y un mensaje a Boni a medias se para
+  (tarea 395, D-148). El dueño lo hace sin la consola en Boni, Ajustes › Cuenta › «Dispositivos», desde
   un dispositivo personal (tarea 383, D-137). Un móvil perdido sin conexión sigue enseñando su copia hasta que vuelve a
   hablar con el servidor (`docs/datos.md` §11.4). Los avisos de Boni dejan de salir hacia el al momento; los de la maquina
   (`BONI_PUSH_ALERTS`) le llegan de ntfy, con una clave que la app borra al enterarse. Si no va a volver, dos cosas mas a
