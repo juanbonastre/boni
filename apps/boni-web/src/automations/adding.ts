@@ -133,6 +133,9 @@ export const missingTypes = (links: PageLinks | null): readonly string[] => [
   ...(links?.knows.includes("situations") ? [] : [SITUATION_TYPE]),
 ];
 
+/** What no server has yet, for its switch is off (docs/situaciones.md §9): whoever turns it on empties this. */
+export const TURNED_OFF: readonly string[] = [SITUATION_TYPE];
+
 /** Everything the panel lists, in its order: what the arrows go through and the search looks in. */
 export const entriesIn = (list: PanelList): PanelEntry[] =>
   list.kind === "triggers"
