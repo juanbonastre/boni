@@ -617,6 +617,27 @@ export interface DataUsage {
   days: number;
   types: Record<string, { reads: Who[]; writes: Who[] }>;
 }
+/** A sample table to start from (D-181): its name and those of its columns. */
+export interface SampleTable {
+  id: string;
+  name: string;
+  columns: string[];
+}
+export const parseSamples = (b: unknown): SampleTable[] =>
+  (isObj(b) && Array.isArray(b.samples) ? b.samples : []).flatMap((s) =>
+    isObj(s) && typeof s.id === "string" && typeof s.name === "string"
+      ? [
+          {
+            id: s.id,
+            name: s.name,
+            columns: Array.isArray(s.columns)
+              ? s.columns.filter((c): c is string => typeof c === "string")
+              : [],
+          },
+        ]
+      : [],
+  );
+
 export function parseUsage(b: unknown): DataUsage {
   const out: DataUsage = { days: 30, types: {} };
   if (!isObj(b) || !isObj(b.types)) return out;
@@ -5594,6 +5615,14 @@ export class AgentApi {
       { name, ...(parent ? { parent } : {}) },
       "api/data/types",
     );
+    return isObj(b) && typeof b.id === "string" ? b.id : "";
+  };
+  /** The sample tables there are to start from (D-181), in the person's language. */
+  samples = async (): Promise<SampleTable[]> =>
+    parseSamples(await this.call("GET", "", undefined, "api/data/samples"));
+  /** One of them made a collection; its id. */
+  addSample = async (sample: string): Promise<string> => {
+    const b = await this.call("POST", "", { sample }, "api/data/types");
     return isObj(b) && typeof b.id === "string" ? b.id : "";
   };
   /** Who reads and writes each collection (F6): the flows that name it, and who did in the last days. */
