@@ -4,16 +4,20 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakePlanner } from "@boni/agent";
+import { fakePlanner, leaf, plain, readStore, type Val } from "@boni/agent";
+import { PALETTE } from "@boni/calendar";
 import { label, newId } from "@boni/entities";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { serverRegistry } from "./actions.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import {
   addCalendar,
   BY_ROLES,
   calendarDefs,
+  removeCalendar,
   saveCalendarDefs,
+  setSplit,
   storedCalendarDefs,
 } from "./calendarStore.ts";
 import { notesInTree, rowUiOf, viewsMoved } from "./data.ts";
@@ -39,6 +43,8 @@ let host: AgentHost;
 let server: Server;
 let base: string;
 const plans: unknown[] = [];
+/** All that went to a model. */
+const sent: unknown[] = [];
 const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
 const VIAJE = newId("t");
 const F = { titulo: newId("f"), salida: newId("f"), tipo: newId("f") };
@@ -104,6 +110,21 @@ const mcpOf = (token: string) => async (name: string, args: Record<string, unkno
   }
   return { error: r.isError, out };
 };
+/** One of the calendars' actions, run as a model's plan does. */
+const asModel = async (name: string, args: Record<string, unknown> = {}) => {
+  const store = host.store(1);
+  const service = { store, meta: { actor: "agent" } };
+  const vals = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, leaf(v as never, own)]));
+  const said = await serverRegistry()
+    .get(name)
+    ?.run({ store: readStore(store), service } as never, vals, own);
+  return plain(said as Val);
+};
+/** The calendars a model is told of. */
+const listed = async () => {
+  const said = await asModel("calendars.list");
+  return (said as { calendars: { id: string; name: string; color: string }[] }).calendars;
+};
 const mine = () => calendarDefs(host.store(1)).filter((p) => p.type === VIAJE);
 
 beforeAll(async () => {
@@ -111,11 +132,10 @@ beforeAll(async () => {
   db = openDb(join(dir, "system.db"));
   addUser(db, "elena", SIGN_IN);
   const planner = fakePlanner([]);
-  planner.complete = async () => ({
-    json: plans.shift(),
-    usage: { input: 1, output: 1 },
-    model: "fake",
-  });
+  planner.complete = async (req) => {
+    sent.push(req);
+    return { json: plans.shift(), usage: { input: 1, output: 1 }, model: "fake" };
+  };
   host = new AgentHost({ dataDir: dir, providers: { planner, reader: planner } });
   app = makeApp({
     db,
@@ -123,6 +143,7 @@ beforeAll(async () => {
     feeds: new Feeds(async () => ""),
     guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
     agent: host,
+    write: true,
   });
   server = serve(app, "tailnet");
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -253,6 +274,132 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     expect(mine()).toHaveLength(0);
   });
 
+  it("D-100: with a calendar split by the records of another collection, no model of the chat is told the title of one closed to it, and his own hand has its calendar", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const by = { actor: "user" as const, device: "portatil-ejemplo" };
+    const SITIO = newId("t");
+    const nombre = newId("f");
+    const donde = newId("f");
+    store.applySchema(
+      {
+        op: "create_type",
+        type: {
+          id: SITIO,
+          key: "sitios",
+          name: "Sitios",
+          fields: [{ id: nombre, key: "nombre", name: "Nombre", type: "text", label: own }],
+          titleField: nombre,
+          sensitivity: "personal",
+          schemaVersion: 1,
+          label: own,
+        },
+      },
+      by,
+    );
+    const relation = { target: SITIO, many: false };
+    store.applySchema(
+      {
+        op: "add_field",
+        type: VIAJE,
+        field: { id: donde, key: "donde", name: "Dónde", type: "relation", relation, label: own },
+      },
+      by,
+    );
+    const place = (title: string) =>
+      store.create(SITIO, { [nombre]: { value: title, label: own } }, by).entity.id;
+    place("Sitio reservado");
+    place("Sitio a la vista");
+    addCalendar(store, VIAJE);
+    const id = mine()[0]?.def.id as string;
+    expect((await post(token, "/api/collections/split", { id, field: donde })).error).toBe(
+      undefined,
+    );
+    const part = mine().find((p) => p.def.name === "Sitio reservado")?.def.id as string;
+    /** What the models are sent as he asks for his calendars and goes on talking. */
+    const heard = async () => {
+      sent.length = 0;
+      plans.push({
+        version: 1,
+        steps: [
+          { id: "a", op: "call", tool: "calendars.list", args: {} },
+          {
+            id: "b",
+            op: "reply",
+            component: "text",
+            data: { template: lit("{a}"), a: { ref: "$a" } },
+          },
+        ],
+      });
+      const said = await post(token, "/api/agent/turn", { text: "¿qué calendarios tengo?" });
+      expect(said.error).toBeNull();
+      plans.push({
+        version: 1,
+        steps: [{ id: "a", op: "reply", component: "text", data: { template: lit("ok") } }],
+      });
+      const { conversation } = said;
+      await post(token, "/api/agent/turn", { text: "vale", conversation });
+      return JSON.stringify(sent).includes("Sitio reservado");
+    };
+    // Told while it was open, and closed after: its name goes no further either.
+    expect(await heard()).toBe(true);
+    const rule = { type: SITIO, filter: [{ field: nombre, op: "contains", value: "reservado" }] };
+    for (const close of [
+      () => void store.setAiRule({ ...rule, level: "opaque" }, "t"),
+      () => store.setAiAccess(SITIO, "opaque", "t"),
+      () => store.setAiAccess(SITIO, "private", "t"),
+    ]) {
+      close();
+      expect(await heard()).toBe(false);
+    }
+    // With none of its calendars told, it is there by itself: he can still ask for it to be joined.
+    const [alone, ...more] = await listed();
+    expect([alone, more]).toEqual([expect.objectContaining({ id, split: "donde" }), []]);
+    // A new one takes the first colour free among those it is told of: one skipped would say there are more.
+    const PASEO = newId("t");
+    const cuando = newId("f");
+    store.applySchema(
+      {
+        op: "create_type",
+        type: {
+          id: PASEO,
+          key: "paseos",
+          name: "Paseos",
+          fields: [
+            { id: nombre, key: "nombre", name: "Nombre", type: "text", label: own },
+            { id: cuando, key: "cuando", name: "Cuándo", type: "date", label: own },
+          ],
+          titleField: nombre,
+          sensitivity: "personal",
+          schemaVersion: 1,
+          label: own,
+        },
+      },
+      by,
+    );
+    store.applySchema({ op: "set_roles", type: PASEO, roles: { date: cuando } }, by);
+    const paseos = ((await asModel("calendars.add", { type: "paseos" })) as { id: string }).id;
+    const told = await listed();
+    const [free] = Object.values(PALETTE);
+    expect(told.find((c) => c.id === paseos)?.color).toBe(free);
+    expect(mine().map((c) => c.def.color)).toContain(free);
+    removeCalendar(store, paseos);
+    // Nor does it change one by its id; he does, in his app.
+    const red = { calendar: part, color: "#ef4444" };
+    expect((await turnOf(token, "en rojo", "calendars.color", red)).status).not.toBe("done");
+    expect(
+      (await post(token, "/api/collections/color", { id: part, color: "#ef4444" })).error,
+    ).toBe(undefined);
+    expect(mine().find((p) => p.def.id === part)?.def).toMatchObject({
+      name: "Sitio reservado",
+      color: "#ef4444",
+    });
+    const join = { calendar: id, field: null };
+    expect((await turnOf(token, "júntalo", "calendars.split", join)).status).toBe("done");
+    expect(storedCalendarDefs(store).find((d) => d.raw.id === id)?.split).toBeFalsy();
+    removeCalendar(store, id);
+  });
+
   it("a trip waiting in the Bandeja: the card that accepts it says its day (task 95)", async () => {
     const token = await login();
     const [id] = (
@@ -340,6 +487,18 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     expect(notesInTree(store, store.schema().types[VIAJE] as never)).toBe(!was);
     expect(await undo(token, tree.run)).toBe(1);
     expect(notesInTree(store, store.schema().types[VIAJE] as never)).toBe(was);
+  });
+
+  it("D-100: a proposal waiting makes no «Sin …» a model is told of, as it may be of what is closed to it", async () => {
+    const store = host.store(1);
+    addCalendar(store, VIAJE);
+    const id = mine()[0]?.def.id as string;
+    setSplit(store, id, F.tipo);
+    // The trip of the test before waits in the Bandeja with no kind.
+    expect(mine().map((p) => p.def.name)).toContain("Sin tipo");
+    expect((await listed()).map((c) => c.name)).toEqual(["Trabajo", "Familia"]);
+    setSplit(store, id, null);
+    removeCalendar(store, id);
   });
 
   it("«llámalo Escapadas y añádele la propiedad Hotel»: done in his turn, a property of the collection is not renamed there, and Undo of the run takes each back", async () => {
