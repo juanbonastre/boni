@@ -94,6 +94,10 @@ const MIGRATIONS = [
   `ALTER TABLE push ADD COLUMN kind TEXT NOT NULL DEFAULT 'reminders';
    ALTER TABLE push ADD COLUMN p256dh TEXT;
    ALTER TABLE push ADD COLUMN auth TEXT;`,
+  // Whether the account keeps the server (task 372, D-125). Every account there was before goes on as it was: which of
+  // them is its owner's cannot be told from here, and taking the update from him would be worse.
+  `ALTER TABLE accounts ADD COLUMN keeps_server INTEGER NOT NULL DEFAULT 0;
+   UPDATE accounts SET keeps_server = 1;`,
 ];
 
 export function openSystemDb(path: string): SystemDb {
@@ -160,8 +164,11 @@ export function addAccount(
   if (!NAME.test(name)) throw new Error("A name is 2-32 letters, digits, . _ -");
   if (password.length < MIN_PASSWORD)
     throw new Error(`The password needs at least ${MIN_PASSWORD} characters`);
+  // The first account keeps the server; one made after it is somebody else's until the administrator says otherwise.
   const r = db
-    .prepare("INSERT INTO accounts (name, pass, vault, created) VALUES (?, ?, ?, ?)")
+    .prepare(
+      "INSERT INTO accounts (name, pass, vault, created, keeps_server) VALUES (?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM accounts))",
+    )
     .run(name, hashPassword(password), opts.vault ?? null, Date.now());
   return { id: Number(r.lastInsertRowid), name, vault: opts.vault ?? null };
 }
@@ -186,6 +193,30 @@ export function listAccounts(db: SystemDb): (Account & { sessions: number; disab
     sessions: r.sessions,
     disabled: !!r.disabled,
   }));
+}
+
+/**
+ * Whether an account keeps the server (D-125): it sees and starts the server's update, reads what the whole server took
+ * its time on and calls models with the server's own keys. Any other has its own data and nothing of the machine's.
+ */
+export function keepsServer(db: SystemDb, id: number): boolean {
+  const r = db.prepare("SELECT keeps_server FROM accounts WHERE id = ?").get(id) as
+    | { keeps_server: number }
+    | undefined;
+  return !!r?.keeps_server;
+}
+
+/** Only the administrator's command sets it (`cli.ts keeps-server`); one account at least always keeps it. */
+export function setKeepsServer(db: SystemDb, name: string, keeps: boolean): void {
+  const a = accountByName(db, name);
+  if (!a) throw new Error(`No account "${name}"`);
+  const others = db
+    .prepare(
+      "SELECT count(*) AS n FROM accounts WHERE keeps_server = 1 AND disabled IS NULL AND id <> ?",
+    )
+    .get(a.id) as { n: number };
+  if (!keeps && !others.n) throw new Error(`${name} is the only account that keeps the server`);
+  db.prepare("UPDATE accounts SET keeps_server = ? WHERE id = ?").run(keeps ? 1 : 0, a.id);
 }
 
 const accountByName = (db: SystemDb, name: string) =>
@@ -505,6 +536,72 @@ export function devicesOf(db: SystemDb, name: string): (Device & { sessions: num
     lastSeen: d.last_seen,
     sessions: d.sessions,
   }));
+}
+
+/** A way into the account that is open now, as its owner sees it in «Dispositivos» (D-137). */
+export interface SignedIn {
+  id: string;
+  name: string;
+  lastSeen: number;
+  sessions: number;
+  /** The very session that asks: it leaves by signing out, never from the list. */
+  here: boolean;
+  /** An assistant's key is among them (one with a scope): closed, it needs a new one, not the password. */
+  assistant: boolean;
+}
+
+/**
+ * The account's devices with a session that still opens it, the one that asks first and then the last used. Others with
+ * the name of the one that asks (every browser signs in as the same) are an entry of their own: they are not this one.
+ */
+export function signedInDevices(
+  db: SystemDb,
+  accountId: number,
+  token: string,
+  now = Date.now(),
+): SignedIn[] {
+  const rows = db
+    .prepare(
+      `SELECT d.id, d.name, s.token_hash = ? AS here, count(*) AS sessions, max(s.last_seen) AS last_seen,
+         max(s.scope IS NOT NULL) AS assistant
+       FROM sessions s JOIN devices d ON d.id = s.device_id
+       WHERE s.account_id = ? AND s.last_seen >= ?
+       GROUP BY d.id, here ORDER BY here DESC, last_seen DESC, d.name`,
+    )
+    .all(tokenHash(token), accountId, now - SESSION_IDLE_MS) as {
+    id: string;
+    name: string;
+    here: number;
+    sessions: number;
+    last_seen: number;
+    assistant: number;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    lastSeen: r.last_seen,
+    sessions: r.sessions,
+    here: !!r.here,
+    assistant: !!r.assistant,
+  }));
+}
+
+/**
+ * Ends the sessions of one of the account's devices, all but the one that asks: how many, or null when the account has no
+ * such device, one of somebody else's included. Closed already is 0, not an error: it is what was wanted.
+ */
+export function closeDevice(
+  db: SystemDb,
+  accountId: number,
+  deviceId: string,
+  token: string,
+): number | null {
+  if (!db.prepare("SELECT 1 FROM devices WHERE id = ? AND account_id = ?").get(deviceId, accountId))
+    return null;
+  const r = db
+    .prepare("DELETE FROM sessions WHERE device_id = ? AND account_id = ? AND token_hash <> ?")
+    .run(deviceId, accountId, tokenHash(token));
+  return Number(r.changes);
 }
 
 /**

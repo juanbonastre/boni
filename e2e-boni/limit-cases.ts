@@ -412,7 +412,7 @@ export function limitCases(automation: string): LimitCase[] {
     "a level there is not",
     { level: "secreto" },
     no("bad-level"),
-  );
+  )("no level of its own", { level: null });
   const long = [{ field: "f_paginas", op: "gt", value: 300 }];
   add("POST", "data/types/t_libro/rules")("a part with a level of its own", {
     filter: long,
@@ -545,6 +545,11 @@ export function limitCases(automation: string): LimitCase[] {
   add("POST", "data/files/uses")("files that are no list", { ids: "uno" }, no("bad-request"));
   add("PUT", "data/language")("a language there is not", { language: "fr" }, no("bad-request"));
   add("PUT", "data/left-notice")("an hour there is not", { at: "24:00" }, no("bad-request"));
+  add("PUT", "data/free")("no hour left", { start: "20:00", end: "10:00" }, no("bad-request"))(
+    "nothing to change",
+    {},
+    no("bad-request"),
+  )("no day of the week", { days: [] }, no("bad-request"));
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»
@@ -791,6 +796,21 @@ export function limitCases(automation: string): LimitCase[] {
   add("PUT", "agent/models/roles/nadie")("a use there is not", {}, no("not-found", 404));
   add("POST", "agent/confirm")("a card confirmed with no run", {}, no("bad-request"));
   add("PUT", "agent/learning")("learning, neither on nor off", { on: 1 }, no("bad-request"));
+  add("POST", "agent/confirm")(
+    "a search's phrase left empty",
+    { run: "r", confirmation: "c", query: " " },
+    no("bad-request"),
+  )(
+    "a search's phrase over its limit",
+    { run: "r", confirmation: "c", query: x(501) },
+    no("bad-request"),
+  );
+  add("PUT", "agent/search")(
+    "searching the internet, neither on nor off",
+    { on: "no" },
+    no("bad-request"),
+  );
+  add("PUT", "agent/webs")("asking webs, neither on nor off", { on: "no" }, no("bad-request"));
 
   add("POST", "agent/press")("a button of no page", { block: "b" }, no("bad-request"))(
     "a control changed that says no control",
@@ -881,7 +901,12 @@ export function limitCases(automation: string): LimitCase[] {
     "what the AI sees, at a level there is not",
     { level: "secreto" },
     no("bad-level"),
-  );
+  )("what the AI sees, as the rest", { level: null });
+  add("PUT", "agent/visibility")(
+    "what the AI sees of every collection, at a level there is not",
+    { level: "secreto" },
+    no("bad-level"),
+  )("every collection locked at once", { level: "private" }, no("bad-level"));
   add("PUT", "agent/access/t_libro")(
     "what an assistant may do, at a level there is not",
     { actor: "mcp:lector", level: "secreto" },

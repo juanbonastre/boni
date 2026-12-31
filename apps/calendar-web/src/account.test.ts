@@ -1069,3 +1069,107 @@ describe("a record made from an external event", () => {
     expect(made?.location).toBe("l".repeat(MAX_TEXT));
   });
 });
+
+describe("the reminders for all the calendars, between devices (D-134)", () => {
+  const NONE = { timedReminders: "none", allDayReminders: "none" };
+  const forAll = (app: Awaited<ReturnType<typeof start>>["app"]) => {
+    const { timedReminders, allDayReminders } = app.getState().settings;
+    return { timedReminders, allDayReminders };
+  };
+
+  it("one that was away sends only what it changed: it never puts an old one back", async () => {
+    const server = fakeServer({ ana: [] }, DOCENCIA);
+    server.prefs.ana = { ...NONE, h24: true };
+    const { app } = await start({}, [], server);
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    await vi.waitFor(() => expect(app.getState().heldAccount).not.toBe(""));
+    server.net.offline = true;
+    app.getState().setSettings({ h24: false });
+    await vi.waitFor(() => expect(server.failed).toContain("PUT /api/account/prefs"));
+    // Meanwhile another device chose the reminders for all.
+    server.prefs.ana = { ...NONE, h24: true, timedReminders: "10m" };
+    server.net.offline = false;
+    server.accountChanged();
+    await vi.waitFor(() => expect(server.prefs.ana).toMatchObject({ h24: false }));
+    // What it does not say stays in the server as it was (`keepReminderPrefs`).
+    expect(server.prefs.ana).not.toHaveProperty("timedReminders");
+    expect(forAll(app)).toEqual({ ...NONE, timedReminders: "10m" });
+    expect(app.getState().remindersOf("docencia").timed).toEqual([{ kind: "before", minutes: 10 }]);
+  });
+
+  it("chosen here twice in a row, the last one arrives, also when the first was still on its way", async () => {
+    const server = fakeServer({ ana: [] }, DOCENCIA);
+    server.prefs.ana = NONE;
+    const { app } = await start({}, [], server);
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    await vi.waitFor(() => expect(app.getState().heldAccount).not.toBe(""));
+    server.net.hold = ["PUT /api/account/prefs"];
+    app.getState().setSettings({ timedReminders: "10m" });
+    await vi.waitFor(() => expect(server.held).toHaveLength(1));
+    app.getState().setSettings({ timedReminders: "10m, 1h" });
+    server.release();
+    await vi.waitFor(() => expect(server.prefs.ana).toMatchObject({ timedReminders: "10m, 1h" }));
+  });
+
+  it("another account's are never this one's, and a server from before them keeps none", async () => {
+    const server = fakeServer({ ana: [], bea: [] }, DOCENCIA);
+    server.prefs.ana = { ...NONE, timedReminders: "1h" };
+    server.prefs.bea = NONE;
+    const { app } = await start({}, [], server);
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    await vi.waitFor(() => expect(forAll(app).timedReminders).toBe("1h"));
+    await app.getState().connectServer(URL_, "bea", PASSWORD);
+    await vi.waitFor(() => expect(forAll(app)).toEqual(NONE));
+    // An older server says nothing of them.
+    server.prefs.bea = { h24: true };
+    server.accountChanged();
+    await vi.waitFor(() =>
+      expect(forAll(app)).toEqual({ timedReminders: null, allDayReminders: null }),
+    );
+    expect(app.getState().remindersOf("docencia")).toMatchObject({ timed: [], allDay: [] });
+  });
+
+  it("a calendar's own go with which lists follow the rest; an older server is told null when both do", async () => {
+    const server = fakeServer({ ana: [] }, DOCENCIA);
+    server.prefs.ana = NONE;
+    const { app } = await start({}, [], server);
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    await vi.waitFor(() => expect(forAll(app)).toEqual(NONE));
+    const sent = async (follows: ("timed" | "allDay")[]) => {
+      const timed = [{ kind: "before" as const, minutes: 10 }];
+      await app.getState().setCalendarReminders("docencia", { timed, allDay: [], follows });
+      const [, init] = server.fetch.mock.calls.findLast(([u]) =>
+        u.endsWith("/api/collections/reminders"),
+      ) as [string, RequestInit];
+      return (JSON.parse(String(init.body)) as { reminders: unknown }).reminders;
+    };
+    expect(await sent(["allDay"])).toEqual({ timed: "10m", follows: ["allDay"] });
+    expect(await sent(["timed", "allDay"])).toEqual({ follows: ["timed", "allDay"] });
+    server.prefs.ana = { h24: true };
+    server.accountChanged();
+    await vi.waitFor(() => expect(forAll(app).timedReminders).toBeNull());
+    expect(await sent(["timed", "allDay"])).toBeNull();
+  });
+
+  it("an external calendar given with the reminders of all is not taken as having its own", async () => {
+    const all = { timed: "10m", allDay: "none" };
+    const given = { ...ANA, reminders: all, follows: all } as ExternalCal;
+    const mine = {
+      ...OWN,
+      reminders: { timed: "1h", allDay: "none" },
+      follows: { allDay: "none" },
+    };
+    const server = fakeServer({ ana: [given, mine] }, DOCENCIA);
+    server.prefs.ana = { ...NONE, timedReminders: "10m" };
+    const { app } = await start({}, [], server);
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    await vi.waitFor(() => expect(app.getState().settings.externals).toHaveLength(2));
+    expect(app.getState().settings.externals).toEqual([
+      ANA,
+      { ...OWN, reminders: { timed: "1h" } },
+    ]);
+    app.getState().setSettings({ timedReminders: "5m" });
+    expect(app.getState().remindersOf(ANA.id).timed).toEqual([{ kind: "before", minutes: 5 }]);
+    expect(app.getState().remindersOf(OWN.id).timed).toEqual([{ kind: "before", minutes: 60 }]);
+  });
+});

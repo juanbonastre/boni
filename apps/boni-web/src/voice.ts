@@ -1,0 +1,283 @@
+import { create } from "zustand";
+import { Cutter, pcm16, RATE } from "./core/voice.ts";
+import { host, type VoiceGot } from "./host.ts";
+
+/**
+ * Talking to Boni instead of typing (docs/conversacion.md §3.7, D-124): the microphone, open only while the person
+ * dictates, and the words, which the device itself recognises (`host.voice`) and are written in the box he sends from.
+ * The sound is never kept nor sent anywhere.
+ */
+
+/** With no voice for this long the microphone closes by itself; and so does it after this long in all. */
+const SILENT_MS = 30_000;
+const LONGEST_MS = 10 * 60_000;
+
+export type VoicePhase =
+  | "off"
+  /** The recogniser is not on this device yet: how big it is, and «Descargar». */
+  | "offer"
+  | "getting"
+  /** Waiting for the microphone (or for the person to allow it). */
+  | "opening"
+  | "listening";
+export type VoiceProblem =
+  | Exclude<VoiceGot, "ready" | "cancelled">
+  | "denied"
+  | "no-microphone"
+  | "silence";
+
+interface VoiceState {
+  phase: VoicePhase;
+  /** The box it writes in: its conversation (null: the one not made yet). */
+  place: string | null;
+  problem: VoiceProblem | null;
+  /** The download's size, and how much of it is here. */
+  bytes: number;
+  percent: number;
+  since: number;
+  level: number;
+  /** The boxes with something said and no words yet, the microphone open or not; and whether the recogniser failed. */
+  owed: (string | null)[];
+  failed: boolean;
+}
+
+const OFF = {
+  phase: "off" as VoicePhase,
+  place: null,
+  problem: null,
+  bytes: 0,
+  percent: 0,
+  since: 0,
+  level: 0,
+};
+export const useVoice = create<VoiceState>(() => ({ ...OFF, owed: [], failed: false }));
+const set = useVoice.setState;
+const get = useVoice.getState;
+
+/** What the bar of this conversation is at: its microphone open, or closed with its last words still to come. */
+export const dictationOf = (
+  s: Pick<VoiceState, "phase" | "place" | "owed" | "failed">,
+  place: string | null,
+): "off" | "opening" | "listening" | "ending" => {
+  if ((s.phase === "opening" || s.phase === "listening") && s.place === place) return s.phase;
+  return s.owed.includes(place) && !s.failed ? "ending" : "off";
+};
+/** Something was said to this conversation and the recogniser failed: «Reintentar». */
+export const wordsMissing = (s: Pick<VoiceState, "owed" | "failed">, place: string | null) =>
+  s.failed && s.owed.includes(place);
+
+/** Where the words go: `place` is the box's conversation when they come, which may have been made meanwhile. */
+type Write = (place: string | null, said: string) => void;
+
+/** The microphone's; another starts with its own, and what comes late to an earlier one finds it gone. */
+interface Session {
+  place: string | null;
+  write: Write;
+  cutter: Cutter;
+  close?: () => void;
+}
+let session: Session | null = null;
+
+/**
+ * What was said and has no words yet, of any box, in the order it was said. It outlives the microphone and the screen:
+ * only its words, «×» or the account leaving take it out, so a failure loses nothing.
+ */
+let said: { place: string | null; write: Write; pcm: Int16Array<ArrayBuffer> }[] = [];
+let working = false;
+
+const tellOwed = () => set({ owed: [...new Set(said.map((x) => x.place))] });
+function keep(s: Session, piece: Float32Array | null) {
+  if (!piece) return;
+  said.push({ place: s.place, write: s.write, pcm: pcm16(piece) });
+  tellOwed();
+}
+
+async function open(s: Session) {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
+  // It can be closed from here on, whatever the rest takes.
+  let audio: AudioContext | null = null;
+  s.close = () => {
+    for (const t of stream.getTracks()) t.stop();
+    void audio?.close().catch(() => undefined);
+  };
+  // Stopped, or another conversation, while the microphone was being asked for.
+  if (session !== s) return s.close();
+  audio = new AudioContext({ sampleRate: RATE });
+  await audio.audioWorklet.addModule(new URL("voice-tap.js", document.baseURI).href);
+  const tap = new AudioWorkletNode(audio, "voice-tap");
+  tap.port.onmessage = (e: MessageEvent<Float32Array>) => {
+    if (session === s && get().phase === "listening") hear(s, e.data);
+  };
+  audio.createMediaStreamSource(stream).connect(tap);
+  await audio.resume();
+  // Unplugged, or taken away by the system: what was said until then stays.
+  const track = stream.getAudioTracks()[0];
+  if (track) track.onended = () => session === s && stopVoice();
+}
+
+function hear(s: Session, x: Float32Array) {
+  for (const piece of s.cutter.push(x)) keep(s, piece);
+  set({ level: s.cutter.level });
+  void work();
+  const been = Date.now() - get().since;
+  if (s.cutter.silentMs > SILENT_MS) {
+    const nothing = !s.cutter.heard;
+    stopVoice();
+    if (nothing) set({ problem: "silence" });
+    // Nobody sees that it listens: put away, or behind something, since before it opened.
+  } else if (been > LONGEST_MS || (document.hidden && been > 2000)) stopVoice();
+}
+
+/** The words of what was said, in order. */
+async function work() {
+  if (working || get().failed) return;
+  working = true;
+  try {
+    for (let first = said[0]; first; first = said[0]) {
+      const words = await host.voice?.recognise(first.pcm);
+      // Given up meanwhile.
+      if (said[0] !== first) continue;
+      said.shift();
+      if (words) first.write(first.place, words);
+      tellOwed();
+    }
+  } catch {
+    if (!said.length) return;
+    // The microphone goes too: more would only wait behind what failed.
+    set({ failed: true });
+    stopVoice();
+  } finally {
+    working = false;
+  }
+}
+
+/** The microphone's button: `write` gets the words of each piece, in order, for the box of `place`. */
+export async function startVoice(place: string | null, write: Write) {
+  const voice = host.voice;
+  if (!voice || (get().phase !== "off" && get().phase !== "offer")) return;
+  const s: Session = { place, write, cutter: new Cutter() };
+  session = s;
+  set({ ...OFF, place, phase: "opening" });
+  const at = await voice.state().catch(() => null);
+  if (session !== s) return;
+  if (!at?.ready) {
+    session = null;
+    if (!at) return set({ phase: "off", problem: "error" });
+    return set({ phase: "offer", bytes: at.bytes, percent: percentOf(at.have, at.bytes) });
+  }
+  // Its words come sooner if it is ready when the first ones are said.
+  voice.warm();
+  // What failed before goes first.
+  againVoice();
+  try {
+    await open(s);
+    if (session === s) set({ phase: "listening", since: Date.now() });
+  } catch (e) {
+    s.close?.();
+    if (session !== s) return;
+    session = null;
+    const name = (e as Error)?.name;
+    set({
+      phase: "off",
+      problem:
+        name === "NotAllowedError"
+          ? "denied"
+          : name === "NotFoundError"
+            ? "no-microphone"
+            : "error",
+    });
+  }
+}
+
+/** Closes the microphone; the words of what was said last still come. */
+export function stopVoice() {
+  const s = session;
+  if (!s) return;
+  session = null;
+  s.close?.();
+  if (get().phase === "listening") keep(s, s.cutter.end());
+  set({ phase: "off", level: 0 });
+  void work();
+}
+
+/** The box it writes in is no longer on the screen: the microphone closes, and the last words still reach the box. */
+export function awayVoice() {
+  stopVoice();
+  // A download goes on; what the line said to the other box goes with it.
+  if (get().phase !== "getting") set(OFF);
+}
+if (typeof document !== "undefined")
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && get().phase === "listening") stopVoice();
+  });
+
+/** The new conversation he was dictating to has been made: the microphone goes on, and the words go to it. */
+export function madeVoice(place: string) {
+  if (session && session.place === null) session.place = place;
+  for (const x of said) x.place ??= place;
+  if (get().phase !== "off" && get().place === null) set({ place });
+  tellOwed();
+}
+
+/** What was said and could not be recognised, again. */
+export function againVoice() {
+  set({ failed: false });
+  void work();
+}
+
+/** The account leaves: what was being said was its own, and nobody else's. */
+export function forgetVoice() {
+  said = [];
+  stopVoice();
+  said = [];
+  if (get().phase === "off") set({ ...OFF, failed: false });
+  tellOwed();
+}
+
+const percentOf = (have: number, bytes: number) =>
+  bytes > 0 ? Math.min(100, Math.floor((have / bytes) * 100)) : 0;
+
+/** The download that was asked for last, and which press it was for: one left with «×» may take a while to end. */
+let bringing: Promise<unknown> = Promise.resolve();
+let press = 0;
+
+/** «Descargar»: the recogniser comes to this device, once. The words of nothing are asked for: he presses it again. */
+export async function getVoice() {
+  const voice = host.voice;
+  if (!voice || get().phase === "getting") return;
+  const mine = ++press;
+  set({ phase: "getting", problem: null });
+  await bringing;
+  if (mine !== press) return;
+  const download = voice
+    .get((have, bytes) => mine === press && set({ percent: percentOf(have, bytes), bytes }))
+    .catch((): VoiceGot => "error");
+  bringing = download;
+  const got = await download;
+  if (mine !== press) return;
+  if (got === "ready" || got === "cancelled") return set(OFF);
+  set({ phase: "offer", problem: got });
+}
+
+/**
+ * The line's «×»: a download stops where it is, and goes on from there another day; what was said here and could not be
+ * recognised is given up.
+ */
+export function leaveVoice(place: string | null) {
+  if (wordsMissing(get(), place)) {
+    said = said.filter((x) => x.place !== place);
+    set({ problem: null });
+    tellOwed();
+    return againVoice();
+  }
+  if (get().phase === "getting") host.voice?.cancel();
+  press++;
+  set(OFF);
+}

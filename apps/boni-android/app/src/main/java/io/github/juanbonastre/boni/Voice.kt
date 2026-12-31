@@ -1,0 +1,290 @@
+package io.github.juanbonastre.boni
+
+import android.content.Context
+import android.util.Log
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+
+/**
+ * Dictation on this phone (docs/conversacion.md §3.7, D-124): the recogniser's files, downloaded once from their public
+ * release, and the recogniser itself, which turns what was said into words. The page opens the microphone and hands over
+ * the sound; it is never written down nor sent anywhere.
+ */
+class Voice private constructor(context: Context) {
+    private val files = VoiceFiles(File(context.filesDir, "voice"), VoiceModel.PARAKEET, ::open)
+
+    /** One at a time, on its own thread: its native code is asked by nobody else, and it goes from here too. */
+    private val lane = Executors.newSingleThreadScheduledExecutor()
+    private var recogniser: OfflineRecognizer? = null
+    private var idle: ScheduledFuture<*>? = null
+
+    fun state(): JSONObject = JSONObject()
+        .put("ready", files.ready())
+        .put("bytes", files.model.bytes)
+        .put("have", files.have())
+
+    /** Downloads them, from where they were left; it returns when it ended, and how ("ready", "cancelled", "offline"…). */
+    fun get(progress: (have: Long) -> Unit): String = files.get(progress)
+
+    fun cancel() = files.cancel()
+
+    fun warm() {
+        lane.execute {
+            try {
+                if (files.ready()) loaded()
+                rest()
+            } catch (e: Exception) {
+                Log.w(MainActivity.TAG, "voice: ${e.message}")
+            }
+        }
+    }
+
+    /** What is said in `pcm`: 16-bit samples, the low byte first, one channel, 16,000 a second. */
+    fun recognise(pcm: ByteArray): String = lane.submit<String> {
+        if (!files.ready()) throw IOException("The recogniser is not here")
+        val r = loaded()
+        val stream = r.createStream()
+        try {
+            stream.acceptWaveform(samples(pcm), RATE)
+            r.decode(stream)
+            r.getResult(stream).text
+        } finally {
+            stream.release()
+            rest()
+        }
+    }.get()
+
+    private fun loaded(): OfflineRecognizer = recogniser ?: OfflineRecognizer(
+        null,
+        OfflineRecognizerConfig(
+            featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
+            modelConfig = OfflineModelConfig(
+                transducer = OfflineTransducerModelConfig(
+                    encoder = files.path("encoder.int8.onnx"),
+                    decoder = files.path("decoder.int8.onnx"),
+                    joiner = files.path("joiner.int8.onnx"),
+                ),
+                tokens = files.path("tokens.txt"),
+                modelType = "nemo_transducer",
+                numThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4),
+            ),
+        ),
+    ).also { recogniser = it }
+
+    /** It takes about 1 GB of the phone's memory: with nothing asked of it for a while, it goes. */
+    private fun rest() {
+        idle?.cancel(false)
+        idle = lane.schedule({
+            recogniser?.release()
+            recogniser = null
+        }, IDLE_S, TimeUnit.SECONDS)
+    }
+
+    companion object {
+        const val RATE = 16_000
+        private const val IDLE_S = 90L
+
+        @Volatile private var one: Voice? = null
+        fun get(context: Context): Voice =
+            one ?: synchronized(this) { one ?: Voice(context.applicationContext).also { one = it } }
+
+        fun samples(pcm: ByteArray): FloatArray {
+            val s = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            return FloatArray(s.remaining()) { s.get(it) / 32768f }
+        }
+
+        /** The file from byte `from` on; the server may give it whole instead, and says so. */
+        private fun open(url: String, from: Long): VoiceFiles.Answer {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 15_000
+            // How long it may stand still: a slow download goes on for as long as it takes.
+            conn.readTimeout = 60_000
+            if (from > 0) conn.setRequestProperty("Range", "bytes=$from-")
+            val status = conn.responseCode
+            if (status != 200 && status != 206) {
+                conn.disconnect()
+                throw IOException("download $status")
+            }
+            return VoiceFiles.Answer(conn.inputStream, rest = status == 206)
+        }
+    }
+}
+
+/** What is downloaded: its address, how big it is, its SHA-256, and the files that are used, with their sizes. */
+class VoiceModel(
+    val name: String,
+    val url: String,
+    val bytes: Long,
+    val sha256: String,
+    val files: Map<String, Long>,
+) {
+    companion object {
+        /** Parakeet TDT 0.6b v3 (NVIDIA, CC-BY-4.0), as sherpa-onnx packs it. The same in boni-desktop's voice.cjs. */
+        val PARAKEET = VoiceModel(
+            name = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+            bytes = 488_140_948,
+            sha256 = "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d",
+            files = mapOf(
+                "encoder.int8.onnx" to 42_455_691,
+                "encoder.int8.weights" to 610_897_920,
+                "decoder.int8.onnx" to 11_845_274,
+                "joiner.int8.onnx" to 6_355_277,
+                "tokens.txt" to 93_939,
+            ),
+        )
+    }
+}
+
+/** The recogniser's files on the phone (`dir`), with nothing of Android in it: `open` is the network, or a test's. */
+class VoiceFiles(
+    private val dir: File,
+    val model: VoiceModel,
+    private val open: (url: String, from: Long) -> Answer,
+    private val free: (File) -> Long = { it.usableSpace },
+) {
+    /** `rest`: only what was asked for; if not, the whole file. */
+    class Answer(val body: InputStream, val rest: Boolean)
+
+    private val home = File(dir, model.name)
+    private val part = File(dir, "${model.name}.part")
+    private val fresh = File(dir, "new")
+
+    @Volatile private var stopped = false
+
+    private fun whole(at: File) = model.files.all { (name, bytes) -> File(at, name).length() == bytes }
+
+    fun ready() = whole(home)
+    fun have(): Long = if (ready()) model.bytes else part.length()
+    fun path(name: String): String = File(home, name).path
+
+    fun cancel() {
+        stopped = true
+    }
+
+    /** Asked again while it goes, it waits for it and finds it done. */
+    @Synchronized
+    fun get(progress: (have: Long) -> Unit): String {
+        stopped = false
+        return try {
+            if (!ready()) bring(progress)
+            "ready"
+        } catch (e: Stopped) {
+            "cancelled"
+        } catch (e: NoSpace) {
+            "space"
+        } catch (e: Exception) {
+            // What came stays, and the next time goes on from there.
+            when {
+                e.message?.contains("ENOSPC") == true -> "space"
+                e is Wrong -> "error"
+                part.length() < model.bytes -> "offline"
+                else -> "error"
+            }
+        } finally {
+            fresh.deleteRecursively()
+        }
+    }
+
+    private class Stopped : Exception()
+    private class NoSpace : Exception()
+
+    /** What came is not the recogniser. */
+    private class Wrong : Exception()
+
+    private fun bring(progress: (Long) -> Unit) {
+        dir.mkdirs()
+        fresh.deleteRecursively()
+        if (part.length() > model.bytes) part.delete()
+        if (free(dir) < model.bytes - part.length() + model.files.values.sum() + SPARE) throw NoSpace()
+        if (part.length() < model.bytes) download(progress)
+        if (part.length() != model.bytes || sha(part) != model.sha256) {
+            part.delete()
+            throw Wrong()
+        }
+        fresh.mkdirs()
+        unpack()
+        if (!whole(fresh)) throw Wrong()
+        home.deleteRecursively()
+        if (!fresh.renameTo(home)) throw Wrong()
+        part.delete()
+    }
+
+    private fun download(progress: (Long) -> Unit) {
+        val answer = open(model.url, part.length())
+        answer.body.use { body ->
+            var have = if (answer.rest) part.length() else 0L
+            FileOutputStream(part, answer.rest).use { out ->
+                copy(body, out) {
+                    have += it
+                    progress(have)
+                    have <= model.bytes
+                }
+            }
+        }
+        if (part.length() < model.bytes) throw IOException("cut short")
+    }
+
+    /** Only the files that are used, by their own names: nothing the pack says decides where one is written. */
+    private fun unpack() {
+        TarArchiveInputStream(BZip2CompressorInputStream(part.inputStream().buffered(BUFFER), true)).use { tar ->
+            while (true) {
+                val entry = tar.nextEntry ?: break
+                val name = entry.name.substringAfterLast('/')
+                if (!entry.isFile || model.files[name] != entry.size) continue
+                File(fresh, name).outputStream().use { out -> copy(tar, out) { true } }
+            }
+        }
+    }
+
+    private fun sha(file: File): String {
+        val hash = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(BUFFER)
+        file.inputStream().use { from ->
+            while (true) {
+                val n = from.read(buffer)
+                if (n < 0) break
+                if (stopped) throw Stopped()
+                hash.update(buffer, 0, n)
+            }
+        }
+        return hash.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Until it ends, `cancel` or `on` (how much more came) says no. */
+    private fun copy(from: InputStream, to: FileOutputStream, on: (Int) -> Boolean) {
+        val buffer = ByteArray(BUFFER)
+        while (true) {
+            val n = from.read(buffer)
+            if (n < 0) return
+            if (stopped) throw Stopped()
+            to.write(buffer, 0, n)
+            if (!on(n)) return
+        }
+    }
+
+    private companion object {
+        const val BUFFER = 64 * 1024
+
+        /** What has to stay free besides. */
+        const val SPARE = 200L * 1024 * 1024
+    }
+}

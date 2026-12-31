@@ -24,6 +24,8 @@ export interface CopiesList {
   /** The account's sealed copies, with the list of the files each names. */
   copies: (OutFile & { state: CopyState; list: OutFile | null })[];
   system: OutFile[];
+  /** False: this account does not keep the server, so `system` is empty and its copies are whole without it. */
+  keeps: boolean;
   files: OutFile[];
 }
 
@@ -36,12 +38,19 @@ const LIST = ".files";
 export class CopiesOut {
   private seen: CopiesSeen;
   private keyOf: (account: number) => Buffer;
+  /** Who keeps the server: system.db is everybody's, so its copy goes to nobody else (DT-54). */
+  private keeps: (account: number) => boolean;
   private last: Promise<unknown> = Promise.resolve();
   private going = 0;
 
-  constructor(seen: CopiesSeen, keyOf: (account: number) => Buffer) {
+  constructor(
+    seen: CopiesSeen,
+    keyOf: (account: number) => Buffer,
+    keeps: (account: number) => boolean,
+  ) {
     this.seen = seen;
     this.keyOf = keyOf;
+    this.keeps = keeps;
   }
 
   /** Room for one more request, to be left with what it gives; null when there are too many. */
@@ -64,7 +73,7 @@ export class CopiesOut {
 
   /** Whether a name is one of the account's that may leave. Everything asked for goes through here: it is a path. */
   private may(account: number, name: string): boolean {
-    if (SYSTEM_SEALED.test(name)) return true;
+    if (SYSTEM_SEALED.test(name)) return this.keeps(account);
     const files = `user-${account}-files/`;
     if (name.startsWith(files)) return FILE.test(name.slice(files.length));
     const copy = name.endsWith(LIST) ? name.slice(0, -LIST.length) : name;
@@ -103,7 +112,8 @@ export class CopiesOut {
           .digest("hex")
           .slice(0, 16),
         copies,
-        system: await all(names.filter((n) => SYSTEM_SEALED.test(n))),
+        system: await all(names.filter((n) => SYSTEM_SEALED.test(n) && this.may(account, n))),
+        keeps: this.keeps(account),
         files: await all(inside.filter((n) => FILE.test(n)).map((n) => `${folder}/${n}`)),
       };
     });

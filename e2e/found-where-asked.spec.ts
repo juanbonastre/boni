@@ -249,7 +249,7 @@ test.describe("on a phone", () => {
     await expect(page.locator(".ctx").getByRole("menuitem")).toHaveCount(3);
   });
 
-  test("in English, a calendar's «Reminders…» opens its tab at that calendar, and the pencil leaves the drawer", async ({
+  test("in English, a calendar's «Reminders…» opens its properties at them, and the pencil leaves the drawer", async ({
     page,
   }) => {
     await open(page, [], { settings: { locale: "en" } });
@@ -262,9 +262,11 @@ test.describe("on a phone", () => {
     const last = page.locator(".cal-row").filter({ hasText: "Gestiones" });
     await last.dispatchEvent("contextmenu", { button: 2, clientX: 80, clientY: 400 });
     await page.locator(".ctx").getByRole("menuitem", { name: "Reminders…" }).tap();
-    const block = page.locator(".reminder-cal", { hasText: "Gestiones" });
-    await expect(block).toBeInViewport();
-    await expect(block.locator(".choice-btn").first()).toBeFocused();
+    const box = page.getByRole("dialog", { name: "Gestiones properties" });
+    const timed = box.locator(".setting", { hasText: "Timed events" }).locator(".choice-btn");
+    await expect(timed).toBeInViewport();
+    await expect(timed).toBeFocused();
+    await expect(timed).toContainText("Same as all");
     await page.keyboard.press("Escape");
     await drawer();
     await page.getByTitle("New event").first().tap();

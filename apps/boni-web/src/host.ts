@@ -169,6 +169,8 @@ export type ShellEvent =
   | { type: "upload"; key: string; sent: number }
   /** How the update of the desktop apps goes (A-52), for every window. */
   | { type: "apps"; state: AppsState }
+  /** How much of the dictation's recogniser has been downloaded (D-124): the host's `voice.get` takes it. */
+  | { type: "voice"; have: number; bytes: number }
   /**
    * An automation's run as it goes (F14d P2, AU-97, AU-99): the desktop passes on the server's `run` events. Its
    * state, the step that ended and its counts by output; never its rows, which «Ejecuciones» asks for apart.
@@ -304,6 +306,8 @@ export interface Host {
    * browser, Android's intent; none: a browser's new tab. The app itself never navigates away.
    */
   openUrl?: (url: string) => Promise<"opened" | "error">;
+  /** Hands a text to another app through the system's own list of them (Android's «Compartir»); none elsewhere. */
+  shareText?: (text: string) => Promise<"shown" | "error">;
   /**
    * Sends a file dropped on Boni's window, or chosen with «Adjuntar», to `POST /api/data/files/upload` (A-24), saying
    * how much has gone: the desktop app streams it from disk (its uploads.cjs), a browser with its own request. None on
@@ -351,6 +355,8 @@ export interface Host {
    * them, to be read by whoever opens them (docs/datos.md DT-44). None in a browser, which keeps no copy.
    */
   dropDatabases?: () => Promise<void>;
+  /** Dictation (docs/conversacion.md §3.7, D-124): the installed apps have it, unless built before it. */
+  voice?: VoiceHost;
   /** What this device records by itself for Boni (docs/datos.md §6.5): where the phone is. Only Android has it. */
   recorder?: Recorder;
   /** Who brings Boni's notices to this device (D-114). Only Android chooses: the desktop's come with its live connection. */
@@ -378,6 +384,24 @@ export interface PhoneNotices {
   set(own: boolean): Promise<PhoneNoticesState | null>;
   /** The phone's own question about the battery saving. */
   openBattery(): void;
+}
+
+/** How the recogniser's download ended: "space", it does not fit on this device. */
+export type VoiceGot = "ready" | "cancelled" | "offline" | "space" | "error";
+/**
+ * What turns speech into words on this very device (D-124): a recogniser it downloads once. The page listens and cuts
+ * what it hears into pieces (src/voice.ts), and the host says what each one says; no sound goes to any server.
+ */
+export interface VoiceHost {
+  /** Whether it is here, how big its download is and how much of it has come. */
+  state(): Promise<{ ready: boolean; bytes: number; have: number }>;
+  /** Downloads it, from where it was left. */
+  get(progress: (have: number, bytes: number) => void): Promise<VoiceGot>;
+  cancel(): void;
+  /** It will be needed in a moment: loading it takes some seconds. */
+  warm(): void;
+  /** One channel, 16,000 samples a second. */
+  recognise(pcm: Int16Array<ArrayBuffer>): Promise<string>;
 }
 
 /** How this phone stands with recording where it is. */
@@ -472,8 +496,33 @@ declare global {
       everyUnsent?(): Promise<string | null>;
       changeMade?(ops: readonly MadeOp[]): readonly unknown[] | null;
       copied?(ended: string): void;
+      voiceState?(): Promise<{ ready: boolean; bytes: number; have: number }>;
+      voiceGet?(): Promise<VoiceGot>;
+      voiceCancel?(): void;
+      voiceWarm?(): void;
+      voiceRecognise?(pcm: ArrayBuffer): Promise<string>;
     };
   }
+}
+
+/** A shell from before dictation has none of it. */
+function desktopVoice(b: NonNullable<Window["boniDesktop"]>): VoiceHost | undefined {
+  const { voiceState, voiceGet, voiceRecognise } = b;
+  if (!voiceState || !voiceGet || !voiceRecognise) return undefined;
+  return {
+    state: () => voiceState(),
+    async get(progress) {
+      const off = b.onEvent((e) => e.type === "voice" && progress(e.have, e.bytes));
+      try {
+        return await voiceGet();
+      } finally {
+        off();
+      }
+    },
+    cancel: () => b.voiceCancel?.(),
+    warm: () => b.voiceWarm?.(),
+    recognise: (pcm) => voiceRecognise(pcm.buffer),
+  };
 }
 
 function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
@@ -557,6 +606,7 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
       ? { changeMade: (ops: readonly MadeOp[]) => b.changeMade?.(ops) ?? null }
       : {}),
     ...(b.copied ? { copied: (ended: string) => b.copied?.(ended) } : {}),
+    voice: desktopVoice(b),
   };
 }
 
@@ -909,6 +959,11 @@ export async function openContact(link: string): Promise<"opened" | "error"> {
   if (host.openUrl) return host.openUrl(link);
   window.location.href = link;
   return "opened";
+}
+
+/** The site of an outside address, as the browser reads it (never as a text says it); "" when it is not one. */
+export function siteOf(url: string): string {
+  return opensOutside(url) && URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : "";
 }
 
 /** An outside http(s) address, opened where the host can; only http(s), at most 2000 characters (task 55). */

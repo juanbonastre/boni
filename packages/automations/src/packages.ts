@@ -632,12 +632,17 @@ export function rewritten(
   };
   const automations = pkg.automations.map((a) => ({
     ...a,
-    doc: lowerYes({
-      ...a.doc,
-      id: there.ids.get(a.doc.id) ?? a.doc.id,
-      version: 0,
-      steps: a.doc.steps.map(stepOf),
-    }),
+    doc: lowerYes(
+      {
+        ...a.doc,
+        id: there.ids.get(a.doc.id) ?? a.doc.id,
+        version: 0,
+        steps: a.doc.steps.map(stepOf),
+      },
+      undefined,
+      // He sees the address of a web whole when he allows it (IN-07).
+      { shown: true },
+    ),
   }));
 
   const types = new Map([...there.collections].map(([id, c]) => [id, c.id]));

@@ -259,6 +259,15 @@ import {
 } from "./validate.ts";
 import { blocking, stopsRun } from "./versions.ts";
 import {
+  addressOf,
+  WEB_TYPE,
+  type WebFailure,
+  WebFault,
+  type WebPort,
+  type WebRecord,
+  webHost,
+} from "./web.ts";
+import {
   applyWrites,
   CONNECTION_ASKS,
   consentOf,
@@ -336,6 +345,8 @@ export interface StepError {
   ai?: AiFailure;
   /** F15 E4: why a «Preguntar», an «Avisar» or a «Responder» failed (people.ts), while `failure.code` is `other`. */
   people?: PeopleFailure;
+  /** F20: why a «Consultar una web» failed (web.ts), while `failure.code` is `other`. */
+  web?: WebFailure;
 }
 
 /** What is kept of a step in a run (AU-15). What an AI step cost arrives with those steps (F15). */
@@ -400,6 +411,8 @@ export interface StepRecord {
   wait?: WaitRecord;
   /** The groups a «Por tandas» made (AU-119). The steps that hang from it keep, in their record, those of every group. */
   batch?: BatchRecord;
+  /** What a «Consultar una web» asked and what came back, never the whole answer (IN-12). */
+  web?: WebRecord;
   /** Which page an «Abrir página» opens or, in a test, would open (AU-134). */
   pageOpen?: PageOpenRecord;
 }
@@ -563,6 +576,11 @@ export interface RunDeps {
    * validation refuses it (`step.unknownType`).
    */
   calls?: CallPort;
+  /**
+   * How a «Consultar una web» reaches the internet (web.ts, F20): the server's. Without one the step fails, asking nothing:
+   * a run is given it only by what may ask a web (IN-06, IN-11).
+   */
+  web?: WebPort;
   /** The most it takes with what it calls (ms), when another called it: what is left to that one. Absent, the ceiling. */
   mostMs?: number;
   /** A turn's confirmations, which wait inside it (`Confirms`). Without it, a write the policy confirms is asked. */
@@ -610,6 +628,7 @@ export function validationOf(deps: RunDeps): ValidationContext | CodeContext {
       : {}),
     ...(deps.calls ? { calls: (id: string) => deps.calls?.shape(id) } : {}),
     ...(deps.turn ? { turn: true } : {}),
+    web: true,
   };
   if (!deps.box) return { collection, ...ai };
   return { collection, ...ai, collectionNamed: (name, step) => deps.collectionNamed?.(name, step) };
@@ -854,6 +873,7 @@ function stepErrorOf(e: unknown, step: Step): StepError {
     ...(e instanceof CodeFault ? { why: e.why } : {}),
     ...(e instanceof AiFault ? { ai: e.ai } : {}),
     ...(e instanceof PeopleFault ? { people: e.people } : {}),
+    ...(e instanceof WebFault ? { web: e.web } : {}),
   };
 }
 
@@ -1171,6 +1191,15 @@ class Run {
   async go(): Promise<Execution> {
     const { automation, trigger, test } = this.input;
     const before = this.from?.execution;
+    this.order = this.plan?.order ?? executionOrder(automation, trigger);
+    // Every web of the run is asked before any step starts (IN-05), so nothing a step finds can stop, delay or repeat
+    // a request; and before its time counts (IN-10). One that goes on after a wait asked its own already.
+    const webs = before ? [] : this.order.filter((id) => this.asksWeb(id));
+    if (webs.length)
+      await this.deps.web?.ask(
+        webs,
+        webInstant(automation, this.first, trigger, this.deps.clock.now()),
+      );
     this.resumed = this.deps.clock.now();
     const started = before?.started ?? this.resumed;
     this.started = started;
@@ -1190,7 +1219,6 @@ class Run {
       this.asked.push(...before.asked);
       this.pageAsked.push(...(before.pageAsked ?? []));
     }
-    this.order = this.plan?.order ?? executionOrder(automation, trigger);
     await this.walk(this.order);
     let error = this.error;
     // What a waiting run keeps to go on (AU-203): every step's outputs with their labels and its questions, measured
@@ -1252,6 +1280,27 @@ class Run {
         ? { waits: { until: Math.min(...until), counts: this.counts() } }
         : {}),
     };
+  }
+
+  /** Whether the run will ask this step's web: one that is on and is not taken from a kept test. */
+  private asksWeb(id: string): boolean {
+    const step = this.byId.get(id);
+    return step?.type === WEB_TYPE && !step.settings?.off && !this.plan?.reuse.has(id);
+  }
+
+  /** What came of a web, asked before the run started (IN-05): its rows, all from outside and from that site (IN-09). */
+  web(step: Step, record: StepRecord): RowOut[] {
+    if (!this.deps.web) throw new WebFault("web.start");
+    const given = this.deps.web.given(step);
+    record.web = given.record;
+    if ("fault" in given) throw given.fault;
+    const label: Label = {
+      integrity: "external",
+      sensitivity: "personal",
+      thirdParty: false,
+      sources: [{ kind: "web", id: given.record.host ?? webHost(addressOf(step)) ?? "" }],
+    };
+    return given.rows.map((json) => ({ json, label }));
   }
 
   /** Decides the steps of `ids`, in order; a «Por tandas» decides what hangs from it with it. */
@@ -2065,9 +2114,12 @@ class Run {
                             ? BONI_EXECUTORS[action.mode]
                             : flowStep(step.type)
                               ? FLOW_EXECUTORS[step.type === CALL_TYPE ? action.mode : "pass"]
-                              : EXECUTORS[executorKey(step.type, action.key)]
+                              : step.type === WEB_TYPE
+                                ? WEB_EXECUTOR
+                                : EXECUTORS[executorKey(step.type, action.key)]
       : undefined;
-    const tries = 1 + Math.max(0, settings.retry.times);
+    // A web's retries are its own, before the run starts (IN-10): here it would only read the same answer again.
+    const tries = step.type === WEB_TYPE ? 1 : 1 + Math.max(0, settings.retry.times);
     let stop: StepError | undefined;
 
     /** What «Si falla» does with a unit that failed its last try. */
@@ -2305,6 +2357,7 @@ class Run {
               });
             record.batch = { size, groups: Math.ceil(all.length / size) };
           }
+          if (step.type === WEB_TYPE) ctx.web = () => this.web(step, record);
           if (step.type === PAGE_OPEN_TYPE) ctx.openPage = () => this.openPage(step, record);
           if (isBoniType(step.type) && this.deps.boni) {
             const port = this.deps.boni;
@@ -3723,6 +3776,8 @@ export interface StepContext {
   boni?(call: Pick<BoniCall, "name" | "values" | "args" | "row">): Promise<BoniAnswer>;
   /** A «Llamar automatización» only (AU-112): makes the call of this unit; undefined when it waits. */
   call?(): Promise<readonly CalledRow[] | null | undefined>;
+  /** A «Consultar una web» only (F20): the rows of its answer; throws why there are none. */
+  web?(): RowOut[];
   /** «Crear en la elegida» only (AU-250): whether the sender of the mail `row` came from is known for `collection`. */
   known?(row: Row, collection: string): Promise<boolean>;
 }
@@ -3882,6 +3937,25 @@ const FLOW_EXECUTORS: Readonly<Record<"all" | "perRow" | "pass", Executor>> = {
   perRow: { mode: "perRow", run: async (ctx, row) => callOf(ctx, row ? [copy(row)] : []) },
   pass: { mode: "all", run: async (_ctx, input) => ({ [OUT.main]: passOn(input) }) },
 };
+/** «Consultar una web» (IN-06): once, whatever arrives, and nothing of what arrives reaches it. */
+const WEB_EXECUTOR: Executor = {
+  mode: "all",
+  run: async (ctx) => {
+    if (!ctx.web) throw new WebFault("web.start");
+    return { [OUT.main]: ctx.web() };
+  },
+};
+/** The instant whose day a web's address takes (IN-03): the hour a «Programada» was due, not when its turn came. */
+export function webInstant(
+  automation: Pick<Automation, "steps">,
+  first: Pick<Row, "json">,
+  trigger: string,
+  now: number,
+): number {
+  const due = first.json.date;
+  const scheduled = automation.steps.find((s) => s.id === trigger)?.type === "schedule";
+  return scheduled && typeof due === "number" && Number.isFinite(due) ? due : now;
+}
 /** «Abrir página» (AU-134): once with all the rows, which pass on. */
 const PAGE_OPEN_EXECUTOR: Executor = {
   mode: "all",

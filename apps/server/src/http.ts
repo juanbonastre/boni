@@ -1,21 +1,32 @@
 import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join, normalize, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { ToolRegistry } from "@boni/agent";
 import {
   type CalEvent,
   dayToIso,
   formatReminderDefaults,
   isZone,
+  ownReminders,
   parseReminderDefaults,
   type RowChange,
+  remindersForAll,
   todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
-import { assistantSession } from "@boni/identity";
+import { assistantSession, closeDevice, keepsServer, signedInDevices } from "@boni/identity";
 import { languageOf, setLanguage, type UserStore } from "@boni/store";
 import { automationRowTarget, dataRowTarget, readShow } from "@boni/views";
-import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
+import {
+  accountForDevices,
+  keepReminderPrefs,
+  readAccount,
+  saveExternals,
+  savePrefs,
+  validExternals,
+  validPrefs,
+} from "./account.ts";
 import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
 import { type AgentHost, serveAgent } from "./agent.ts";
 import {
@@ -106,6 +117,7 @@ import {
   SYS_FLOWS,
   withFlows,
 } from "./flowsCollection.ts";
+import { type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
 import { changeLeft } from "./leftUndone.ts";
@@ -155,7 +167,7 @@ import {
   titledRows,
   titlesLearnt,
 } from "./related.ts";
-import { noticesOfAccount, type Push } from "./reminders.ts";
+import { noticesOfAccount, type Push, withReminders } from "./reminders.ts";
 import {
   BadBody,
   bodyOf,
@@ -225,7 +237,7 @@ const COPY_IDLE_MS = 120_000;
  *   POST /api/collections/link-column { collectionId } -> { column } (with BONI_WRITE): the column a record keeps
  *        its link to an external calendar's event in, made and mapped if missing (task 50)
  *   PUT  /api/collections/reminders { collectionId, reminders?, eventColumn? } -> {} (with BONI_WRITE):
- *        a calendar's reminders, kept in its definition
+ *        a calendar's own reminders, kept in its definition; a list left out follows the ones for all calendars
  *   GET  /api/reminders?tz=&hours=&locale=&h24= -> { notices }: the account's reminders of the coming hours
  *   GET  /api/push -> { own }: how Boni's Android app listens to the notices server by itself, or null (tailnet)
  *   PUT  /api/push { endpoint } / DELETE /api/push: this device's UnifiedPush address (told when they change);
@@ -239,6 +251,8 @@ const COPY_IDLE_MS = 120_000;
  *        POST /api/mail/forget: the account's mailbox (mail.ts; a personal device; the password never comes back)
  *   GET  /api/backups -> the account's sealed copies · GET /api/backups/part?name=&from= -> bytes of one: for its desktop
  *        app, which keeps them on another computer (copiesOut.ts, D-115; a personal device, on the tailnet only)
+ *   GET  /api/data/devices -> { devices }: who has a session on the account · DELETE /api/data/devices/:id -> { closed,
+ *        devices }: that device's ended, never the one that asks (D-137; a personal device, on the tailnet only)
  *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
@@ -495,10 +509,27 @@ export function makeApp(opts: ServerOptions): App {
     return got;
   };
   const external = new ExternalItems(opts.feeds, tz);
+  /** What «Cuándo estás libre» is worked out from (free.ts), with the days as they are in `tz`; null without a store. */
+  const freeSource = (account: number, tz: string): FreeSource | null => {
+    const calendar = calendarOf({ id: account });
+    if (!calendar || !opts.agent) return null;
+    const { externals } = readAccount(db, key, account);
+    const without = new Set(freePrefs(opts.agent.store(account)).without);
+    const counted = externals.filter((c) => !without.has(c.id));
+    return {
+      store: opts.agent.store(account),
+      calendar,
+      external: externals,
+      merged: (own) => external.merged(account, counted, own),
+      tz,
+      now: (opts.now ?? Date.now)(),
+    };
+  };
   if (opts.agent) {
     // Task 51: the inbox crosses each proposal with the account's external calendars, and a card accepted with
     // «Enlazar» needs the field its record keeps the link in (the calendar's, made if missing).
     const agentHost = opts.agent;
+    agentHost.serverKeysFor = (account) => keepsServer(db, account);
     // F10: the actions of «Conectores» run on the accounts' mailboxes, as Ajustes does.
     agentHost.mails = opts.mails ?? null;
     agentHost.externalItems = (account, days) =>
@@ -519,6 +550,10 @@ export function makeApp(opts: ServerOptions): App {
     agentHost.datedOf = async (account, from, to) => {
       const calendar = calendarOf({ id: account });
       return calendar ? calendarDated(calendar, from, to, agentHost.tz) : [];
+    };
+    agentHost.freeOf = async (account, asked) => {
+      const source = freeSource(account, agentHost.tz);
+      return source && freeOf(source, asked);
     };
     agentHost.linkField = async (account, typeId, device) =>
       (await calendarOf({ id: account })?.ensureLinkField(typeId, device)) ?? null;
@@ -1086,6 +1121,20 @@ export function makeApp(opts: ServerOptions): App {
       }
       return send(res, 404, { error: "not-found" });
     }
+    if (route === "GET /api/data/devices" || route === "DELETE /api/data/devices/:id") {
+      // Who has a session on his account, and closing another's (D-137): only his own account's, from a personal device.
+      const token = tokenOf(req) ?? "";
+      const s = sessionUser(db, token);
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const closed = params.id ? closeDevice(db, s.user.id, params.id, token) : 0;
+      if (closed === null) return send(res, 404, { error: "not-found" });
+      if (closed) console.log(`${closed} session(s) of a device closed from another one`);
+      return send(res, 200, {
+        ...(params.id ? { closed } : {}),
+        devices: signedInDevices(db, s.user.id, token),
+      });
+    }
     if (route.endsWith(" /api/mcp")) {
       // Boni's MCP (mcp.ts): the assistants' tools over the account's collections. JSON answers only (no
       // stream to open), a personal device's session (`cli.ts token`).
@@ -1128,10 +1177,10 @@ export function makeApp(opts: ServerOptions): App {
           }),
         (opts.agent as AgentHost).tz,
         opts.actions,
-        opts.update,
+        keepsServer(db, s.user.id) ? opts.update : undefined,
         measures && {
           store: () => measured(measures, s.user.id, res),
-          slow: () => measures.slow(),
+          slow: () => (keepsServer(db, s.user.id) ? measures.slow() : null),
           copies: () => measures.copies(s.user.id),
         },
         (tool, args, at) =>
@@ -1168,7 +1217,10 @@ export function makeApp(opts: ServerOptions): App {
       const s = sessionUser(db, tokenOf(req));
       if (!s) return send(res, 401, { error: "unauthorized" });
       if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
-      const update = opts.update ?? new ServerUpdate(null);
+      // Of the machine an account that does not keep the server gets nothing (D-125): neither its update nor what was slow,
+      // which is of everybody's work. What its own data takes, it does.
+      const keeps = keepsServer(db, s.user.id);
+      const update = (keeps && opts.update) || new ServerUpdate(null);
       try {
         // `measures`: this server knows how to measure itself (an app newer than its server asks nothing it cannot say).
         if (route === "GET /api/data/server")
@@ -1182,7 +1234,7 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, {
             ...measuresView(
               m,
-              measures.slow(),
+              keeps ? measures.slow() : null,
               measures.copies(s.user.id),
               (t) => types[t]?.name ?? t,
             ),
@@ -1259,6 +1311,17 @@ export function makeApp(opts: ServerOptions): App {
           const r = await changeLeft(store, calendar, body, at);
           return send(res, "error" in r ? (LEFT_STATUS[r.error] ?? 409) : 200, r);
         }
+        // «Cuándo estás libre» (free.ts, DT-55): its text for some days, and what he chooses for it.
+        if (route === "GET /api/data/free") {
+          const tz = url.searchParams.get("tz") ?? "";
+          const source = isZone(tz) ? freeSource(s.user.id, tz) : null;
+          const view = source && (await freeView(source, url.searchParams));
+          return view ? send(res, 200, view) : send(res, 400, { error: "bad-request" });
+        }
+        if (route === "PUT /api/data/free")
+          return setFreePrefs(store, await bodyOf(req))
+            ? send(res, 200, {})
+            : send(res, 400, { error: "bad-request" });
         // The app's language: what Boni writes on its own is in it (packages/store language.ts).
         if (route === "PUT /api/data/language")
           return setLanguage(store, (await bodyOf(req)).language)
@@ -2131,12 +2194,16 @@ export function makeApp(opts: ServerOptions): App {
       case "GET /api/me":
         return send(res, 200, { user: { name: user.name }, write: writable });
       case "GET /api/account":
-        return send(res, 200, readAccount(db, key, user.id));
+        return send(res, 200, accountForDevices(readAccount(db, key, user.id)));
       case "PUT /api/account/prefs": {
-        const prefs = validPrefs((await bodyOf(req)).prefs);
-        if (!prefs) return send(res, 400, { error: "bad-request" });
+        const sent = validPrefs((await bodyOf(req)).prefs);
+        if (!sent) return send(res, 400, { error: "bad-request" });
+        const was = readAccount(db, key, user.id).prefs;
+        const prefs = keepReminderPrefs(sent, was);
         const updated = savePrefs(db, user.id, prefs);
         accountChanged(user.id, updated);
+        // Its calendars carry them (`withReminders`): the devices take their definitions again.
+        if (!isDeepStrictEqual(remindersForAll(was), remindersForAll(prefs))) calendar?.retell();
         return send(res, 200, { updated });
       }
       case "PUT /api/account/externals": {
@@ -2300,15 +2367,20 @@ export function makeApp(opts: ServerOptions): App {
         if (!calendar.writable) return send(res, 403, { error: "read-only" });
         const b = await bodyOf(req);
         if (typeof b.collectionId !== "string") return send(res, 400, { error: "bad-request" });
+        // An app from before task 380 says «none» with null: not «as all the calendars».
+        const said =
+          b.reminders === null ? { timed: "none", allDay: "none" } : (b.reminders ?? undefined);
+        if (said !== undefined && (typeof said !== "object" || Array.isArray(said)))
+          return send(res, 400, { error: "bad-request" });
         // Only what parses as reminders is written (never free text into a definition).
-        const reminders =
-          b.reminders === null
-            ? null
-            : b.reminders === undefined
-              ? undefined
-              : formatReminderDefaults(parseReminderDefaults(b.reminders));
+        const reminders = said && ownReminders(parseReminderDefaults(said));
+        // It also sends both lists as it was given them, and does not say which follow the rest (`follows`).
+        const given =
+          said && !("follows" in said)
+            ? formatReminderDefaults(remindersForAll(readAccount(db, key, user.id).prefs))
+            : undefined;
         const r = await calendar.setReminders(b.collectionId, {
-          ...(reminders !== undefined ? { reminders } : {}),
+          ...(reminders !== undefined ? { reminders, given } : {}),
           ...(b.eventColumn === true ? { eventColumn: true } : {}),
         });
         return r === "ok" ? send(res, 200, {}) : send(res, 409, { error: "conflict" });
@@ -2372,7 +2444,11 @@ export function makeApp(opts: ServerOptions): App {
         return send(res, 200, { version: calendar.changed(), ...(over ? { over: name } : {}) });
       }
       case "GET /api/snapshot":
-        return send(res, 200, await calendar.snapshot());
+        return send(
+          res,
+          200,
+          withReminders(await calendar.snapshot(), readAccount(db, key, user.id).prefs),
+        );
       case "GET /api/changes": {
         await calendar.snapshot();
         const since = Number(url.searchParams.get("since"));

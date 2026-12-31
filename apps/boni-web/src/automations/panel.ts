@@ -8,10 +8,11 @@ import {
   ACTION,
   AGENT_PARAMS,
   AGENT_TYPE,
-  type AiFailure,
   ASK_TYPE,
   type Automation,
   actionOf,
+  addressFault,
+  addressOf,
   BATCH_TYPE,
   BONI_PARAMS,
   beforeOf,
@@ -19,7 +20,6 @@ import {
   CHANGE_ON,
   CHANGE_TYPE,
   CHANGED,
-  type CodeFailure,
   FAILURE_ROW,
   FAILURE_TYPE,
   FILE_KINDS,
@@ -32,21 +32,23 @@ import {
   PAGE_READ_TYPE,
   type ParamSpec,
   type ParamValue,
-  type PeopleFailure,
   paramsOf,
   paramValue,
   READER_PARAMS,
   READER_TYPES,
   RETURN_TYPE,
   ROW_FIELD,
+  requiredOf,
   resultName,
   SETTINGS_DEFAULTS,
   type Step,
-  type StepFailure,
   type StepSettings,
   UPLOAD_TYPE,
   WAIT_TYPE,
+  WEB_PARAMS,
+  WEB_TYPE,
   watchedFields,
+  webAllowed,
 } from "@boni/automations";
 import type { ControlBlock } from "@boni/views";
 import type { DataField } from "../core/agent.ts";
@@ -134,7 +136,7 @@ function pieceHides(step: Step, p: ParamSpec): boolean {
   return boniPiece(step.type) !== undefined && PIECE_KEPT.has(p.key);
 }
 
-/** «Ajustes» (AU-78): the same six rows for every step, in this order. */
+/** «Ajustes» (AU-78): the same six rows for every step, in this order (a web, five: `settingsRows`). */
 export const SETTINGS_ROWS = [
   "onError",
   "retry",
@@ -187,6 +189,10 @@ function changed(s: StepSettings, key: keyof StepSettings): boolean {
   return JSON.stringify(v) !== JSON.stringify(SETTINGS_DEFAULTS[key]);
 }
 
+/** The settings a step shows: a web's retries are its own (IN-10), never «Reintentar». */
+export const settingsRows = (step: Step): readonly (typeof SETTINGS_ROWS)[number][] =>
+  step.type === WEB_TYPE ? SETTINGS_ROWS.filter((key) => key !== "retry") : SETTINGS_ROWS;
+
 /** How many settings are not at their default: what the tab «Ajustes» counts (AU-79). */
 export function settingsChanged(step: Step): number {
   const s = step.settings ?? {};
@@ -219,6 +225,15 @@ export function summaryOf(
 
 /** The required parameters of the step that are empty, in the panel's order. */
 export function missingOf(step: Step): ParamSpec[] {
+  // A web asks an address that may be asked and, only then, his permission for it (IN-07).
+  if (step.type === WEB_TYPE) {
+    const missing = addressFault(addressOf(step))
+      ? WEB_PARAMS.address
+      : webAllowed(step)
+        ? null
+        : WEB_PARAMS.allowed;
+    return paramsOf(step).filter((p) => p.key === missing);
+  }
   return rowsOf(step)
     .map((r) => r.param)
     .filter((p) => {
@@ -273,7 +288,7 @@ export type OutputSays =
   | { kind: "stopped" }
   | {
       kind: "failed";
-      failure: StepFailure | CodeFailure | PeopleFailure | AiFailure;
+      failure: SaidFailure;
       param?: ParamSpec;
     }
   | { kind: "empty" };
@@ -285,7 +300,7 @@ export function outputSays(step: Step, test: StepTest | undefined): OutputSays |
   if (test.state === "stopped") return { kind: "stopped" };
   if (test.state === "failed") {
     // A failure of JavaScript says which in `why` (`CodeFault`), one of «Preguntar», «Avisar» or «Responder» in
-    // `people` (`PeopleFault`), an AI step's in `ai` (`AiFault`), a Boni piece's in its code (task 189): that is what
+    // `people` (`PeopleFault`), an AI step's in `ai` (`AiFault`), a web's in `web` (`WebFault`), a Boni piece's in its code (task 189): that is what
     // is said, not its general `other` (`failure.ts`).
     const failure: SaidFailure = stepFailure(test.error) ?? { code: "other" };
     // `param` is written as a problem's is: the parameter's key, then the path inside it.
@@ -598,6 +613,9 @@ function fieldWalk(
           ? unique([...into(s.id, MAIN), ...answer])
           : answer;
       }
+      // Until its test, what it says every row must bring.
+      case WEB_TYPE:
+        return requiredOf(p[WEB_PARAMS.required]).map(answerField);
       default:
         return [];
     }

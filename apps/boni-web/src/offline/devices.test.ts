@@ -609,6 +609,147 @@ describe("D-106 · without network (docs/datos.md §11.2)", () => {
     expect(lines(id)).toEqual(["Texto."]);
   });
 
+  for (const [where, when] of [
+    ["the main window", "refused"],
+    ["the main window", "said"],
+    ["a window of its own", "refused"],
+    ["a window of its own", "said"],
+    ["the phone", "refused"],
+    ["the phone", "said"],
+  ] as const)
+    it(`D-131 · refused as its column is gone, and the app closed as soon as it is ${when}: what ${where} had written stays`, async () => {
+      const id = await titled("Una");
+      const d = w.device("portatil");
+      d.phone = where === "the phone";
+      const app = await d.open();
+      await app.loadRows(w.T);
+      await d.copied();
+      const its = where === "a window of its own" ? await d.openOwn(w.T) : app;
+      await its.loadRows(w.T);
+      await until(() => expect(its.useStore.getState().rows[w.T]?.rows).toHaveLength(1));
+      await w.call("DELETE", `data/types/${w.T}/fields/${f("lugar")}`);
+      let answered = false;
+      if (when === "refused") {
+        // Closed as it asks for the collections again, to say which column it was.
+        d.holds = (m) => {
+          answered ||= m === "PUT";
+          return false;
+        };
+        d.net = (m) => {
+          if (m === "GET" && answered) d.close();
+          return "up";
+        };
+      }
+      const wrote = its.editRowValue(w.T, id, f("lugar"), "Horno");
+      if (when === "said") await wrote;
+      else await until(() => expect(d.app).toBeNull());
+      d.close();
+      d.net = "up";
+      await d.open();
+      await until(() => expect(JSON.stringify(d.state.held)).toContain("Horno"));
+      await heard(d);
+      expect(d.waits()).toEqual([]);
+      expect(d.state.held).toHaveLength(1);
+      // «Restaurar» brings the column back with it.
+      const [h] = d.state.held;
+      await d.app?.replaceHeld(h as Any);
+      await until(() => expect(now(id)?.entity.values[f("lugar")]).toBe("Horno"));
+      expect(d.state.held).toEqual([]);
+    });
+
+  describe("D-131 · what was refused as its column is gone, on its way to the notice", () => {
+    /** A device with a row in sight, whose «lugar» goes; the collections asked for again are held back. */
+    const columnGone = async (phone: boolean) => {
+      const id = await titled("Una");
+      const d = w.device("portatil");
+      d.phone = phone;
+      const app = await d.open();
+      await app.loadRows(w.T);
+      await d.copied();
+      await until(() => expect(d.state.dataTypes?.map((x) => x.id)).toContain(w.T));
+      await w.call("DELETE", `data/types/${w.T}/fields/${f("lugar")}`);
+      let refused = false;
+      d.holds = (m, p) => {
+        refused ||= m === "PUT";
+        return refused && m === "GET" && p === "api/data/types";
+      };
+      return { id, d, app };
+    };
+    const inHeld = (d: Device) => d.state.held.filter((h: Any) => h.typed === "Horno").length;
+    const again = async (d: Device) => {
+      d.holds = null;
+      d.net = "up";
+      await d.open();
+      await until(() => expect(inHeld(d)).toBe(1));
+      await heard(d);
+      expect(d.waits()).toEqual([]);
+      expect(inHeld(d)).toBe(1);
+    };
+
+    for (const phone of [false, true])
+      it(`the rest of the same write still being sent, ${phone ? "on the phone" : "on the computer"}`, async () => {
+        const { id, d, app } = await columnGone(phone);
+        // Refused whole, its first part refused alone, and the other on its way as the app is closed.
+        let puts = 0;
+        d.holds = (m) => m === "PUT" && ++puts === 3;
+        const both = { [f("lugar")]: "Horno", [f("nota")]: "Vale" };
+        void app.editRowValue(w.T, id, f("lugar"), "Horno", null, both);
+        await until(() => expect(puts).toBe(3));
+        await new Promise((r) => setTimeout(r, 30));
+        d.close();
+        await again(d);
+        await until(() => expect(now(id)?.entity.values[f("nota")]).toBe("Vale"));
+      });
+
+    for (const phone of [false, true])
+      it(`another cell of the row typed meanwhile, ${phone ? "on the phone" : "on the computer"}`, async () => {
+        const { id, d, app } = await columnGone(phone);
+        void app.editRowValue(w.T, id, f("lugar"), "Horno");
+        await until(() => expect(d.waiting).toBeGreaterThan(0));
+        d.net = "down";
+        await app.editRowValue(w.T, id, f("nota"), "Vale");
+        d.close();
+        await again(d);
+        await until(() => expect(now(id)?.entity.values[f("nota")]).toBe("Vale"));
+      });
+
+    for (const [how, user] of [
+      ["another account comes in", "otra"],
+      ["nobody is in", ""],
+    ] as const)
+      it(`${how} meanwhile: nothing of it is shown there, and its own account has it on coming back`, async () => {
+        const { id, d, app } = await columnGone(false);
+        void app.editRowValue(w.T, id, f("lugar"), "Horno");
+        await until(() => expect(d.waiting).toBeGreaterThan(0));
+        d.signedIn(user);
+        d.arrive();
+        await new Promise((r) => setTimeout(r, 50));
+        expect(JSON.stringify([d.state.held, d.files.get("held-cells.json")])).not.toContain(
+          "Horno",
+        );
+        expect(JSON.stringify(d.waits())).toContain("Horno");
+        d.back();
+        await until(() => {
+          d.tick();
+          expect(inHeld(d)).toBe(1);
+        });
+        await d.open();
+        await until(() => expect(inHeld(d)).toBe(1));
+      });
+
+    it("its column brought back before the app opens again: it is written", async () => {
+      const { id, d, app } = await columnGone(false);
+      void app.editRowValue(w.T, id, f("lugar"), "Horno");
+      await until(() => expect(d.waiting).toBeGreaterThan(0));
+      d.close();
+      await w.call("POST", `data/types/${w.T}/fields/${f("lugar")}/restore`, {});
+      d.holds = null;
+      await d.open();
+      await until(() => expect(now(id)?.entity.values[f("lugar")]).toBe("Horno"));
+      expect(d.state.held).toEqual([]);
+    });
+  });
+
   it("DT-49 · «Descartar» lets go of what was written with the device's clock ahead", async () => {
     const id = await titled("Una");
     const d = w.device("movil");

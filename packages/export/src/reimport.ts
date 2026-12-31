@@ -123,6 +123,9 @@ interface Schema {
   version?: number;
   types: TypeDef[];
   aiAccess?: Record<string, string>;
+  /** The level of those with none of their own (D-134), and the ones that have it. */
+  aiAll?: string;
+  aiOwn?: Record<string, string>;
   /** The levels of a part of a type; an export from before it had them has none, whatever there was. */
   aiRules?: {
     type: string;
@@ -382,6 +385,8 @@ function importRules(
   schema: Schema,
   store: UserStore,
   chose: ReadonlySet<string>,
+  /** The level for all here, before the import. */
+  allHere: AiLevel,
   lacks: (id: string, why: string) => void,
 ): void {
   const has = store.schema();
@@ -390,7 +395,14 @@ function importRules(
   const here = store.aiRules();
   const already = new Set(here.map(key));
   const levels = store.aiAccess();
-  const mine = (t: string) => [t, ...ancestors(has, t)].some((x) => chose.has(x));
+  // The level for all here, more closed than the one it had there, is a choice of his too for those that follow it.
+  const there = AI_LEVELS.find((l) => l === (schema.aiAll ?? "visible"));
+  const closer = levelRank(allHere) > levelRank(there);
+  const own = store.aiOwn();
+  const mine = (t: string) => {
+    const line = [t, ...ancestors(has, t)];
+    return line.some((x) => chose.has(x)) || (closer && !line.some((x) => own[x]));
+  };
   for (const r of schema.aiRules ?? []) {
     const type = has.types[r.type];
     if (!type || already.has(key(r))) continue;
@@ -447,8 +459,13 @@ function importRecords(
     return o.trustLabels && isLabel(l) ? base : join(base, { ...from, sensitivity: t.sensitivity });
   };
 
-  // Before what the import itself makes or sets: the owner's own choices here.
-  const chose = new Set(Object.keys(store.aiAccess()));
+  // Before what the import itself makes or sets: the owner's own choices here, for itself or for one it is inside of.
+  const ownHere = store.aiOwn();
+  const wasHere = store.schema();
+  const chose = new Set(
+    Object.keys(wasHere.types).filter((t) => [t, ...ancestors(wasHere, t)].some((x) => ownHere[x])),
+  );
+  const allHere = store.aiDefault();
 
   // Types: what is missing, first without relations (a target always exists by then).
   const have = () => store.schema().types;
@@ -461,8 +478,10 @@ function importRecords(
       return { ...t, fields: ownFields(t) };
     return { ...alone, fields: t.fields.map(({ from: _, ...f }) => f) };
   });
+  const made = new Set<string>();
   for (const t of wanted) {
     const exists = !!have()[t.id];
+    if (!exists) made.add(t.id);
     report.types.push({ key: t.key, name: t.name, created: !exists, entities: 0 });
     if (!exists && apply)
       store.applySchema(
@@ -499,6 +518,19 @@ function importRecords(
     for (const [type, zone] of Object.entries(schema.zones ?? {}))
       if (have()[type] && (zone === "restricted" || zone === "private"))
         store.setZone(type, zone, "import");
+  // The level for all, when it closes more than the one here: what is here follows it too, and nothing opens.
+  if (apply && schema.aiAll !== undefined) {
+    const known = AI_LEVELS.find((l) => l === schema.aiAll && l !== "private");
+    if (!known) lacks("*", `no level for all ${schema.aiAll}`);
+    const all = known ?? "restricted";
+    if (levelRank(all) > levelRank(store.aiDefault())) store.setAiDefault(all);
+    // A collection the import has just made has the one it had, also more open than the rest.
+    if (known === store.aiDefault())
+      for (const [type, level] of Object.entries(schema.aiOwn ?? {}))
+        if (made.has(type) && have()[type] && !store.aiOwn()[type])
+          if ((AI_LEVELS as readonly string[]).includes(level))
+            store.setAiAccess(type, level as AiLevel, "import");
+  }
   // What the models may see comes back too (never changing a choice already made here).
   if (apply)
     for (const [type, raw] of Object.entries(schema.aiAccess ?? {})) {
@@ -513,7 +545,7 @@ function importRecords(
         else store.setAiAccess(type, level as AiLevel, "import");
       }
     }
-  if (apply) importRules(schema, store, chose, lacks);
+  if (apply) importRules(schema, store, chose, allHere, lacks);
   // And what each assistant, automation and extension may do, the same way: before the records, which none of them
   // reads more open than they were.
   if (apply) {

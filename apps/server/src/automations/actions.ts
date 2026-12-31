@@ -105,7 +105,11 @@ const handOf = (s: unknown): HandService => {
     throw new ToolError("not-available");
   return x as HandService;
 };
-const hand = (s: HandService): Hand => ({ device: s.meta.device, now: Date.now() });
+const hand = (s: HandService): Hand => ({
+  device: s.meta.device,
+  now: Date.now(),
+  ...(s.trust ? { trust: s.trust } : {}),
+});
 const code = codeLabel("automations");
 const idOf = (v: Val | undefined): string => {
   const x = v ? plain(v) : null;
@@ -207,7 +211,8 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       const automation = idOf(a.id);
       const part = textOf(a.part) ?? "view";
       // What connects his pages and the automations (pages.ts, F17): the ones a button may start, the buttons of each.
-      if (part === "pages") return leaf(pagesAndAutomations(s.store) as never, code);
+      if (part === "pages")
+        return leaf(pagesAndAutomations(s.store, s.trust === "personal") as never, code);
       if (part === "functions") return leaf(functionsView(s.store) as never, code);
       if (part === "packages") return leaf(packagesView(s.store) as never, code);
       if (part === "conversion") return leaf(conversionList(s.store) as never, code);

@@ -6,6 +6,7 @@ import {
   leaf,
   plain,
   type ReadStore,
+  SEARCH_TOOL,
   type ToolDef,
   ToolError,
   ToolRegistry,
@@ -35,6 +36,7 @@ import { withConnectorActions } from "./connectorActions.ts";
 import { withDataActions } from "./dataActions.ts";
 import { withFailureActions } from "./failureActions.ts";
 import { withFileActions } from "./fileActions.ts";
+import { withFreeActions } from "./free.ts";
 import { withFunctionSteps } from "./functionSteps.ts";
 import { withInboxActions } from "./inboxActions.ts";
 import { withInvitations } from "./invitationEvents.ts";
@@ -54,25 +56,27 @@ import { withTurnActions } from "./turnActions.ts";
 
 /** The server's registry: the planner's, «Acción de Boni»'s (D-41) and the MCP's. */
 export function serverRegistry(): ToolRegistry {
-  const all = withInvitations(
-    withClashes(
-      withRunProposal(
-        withRunActions(
-          withConversionActions(
-            withPackageActions(
-              withAskActions(
-                withFunctionActions(
-                  withPublishActions(
-                    withAutomationActions(
-                      withConnectorActions(
-                        withCalendarActions(
-                          withInboxActions(
-                            withFileActions(
-                              withFailureActions(
-                                withTurnActions(
-                                  withDataActions(
-                                    withAccountActions(
-                                      withPageActions(withFunctionSteps(withPieces(coreTools()))),
+  const all = withFreeActions(
+    withInvitations(
+      withClashes(
+        withRunProposal(
+          withRunActions(
+            withConversionActions(
+              withPackageActions(
+                withAskActions(
+                  withFunctionActions(
+                    withPublishActions(
+                      withAutomationActions(
+                        withConnectorActions(
+                          withCalendarActions(
+                            withInboxActions(
+                              withFileActions(
+                                withFailureActions(
+                                  withTurnActions(
+                                    withDataActions(
+                                      withAccountActions(
+                                        withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -94,6 +98,8 @@ export function serverRegistry(): ToolRegistry {
   // What each action rewrites beside the log is kept with its run by its definition (`keeps`, runUndo.ts).
   const out = new ToolRegistry();
   for (const t of all.all()) out.register(withKept(t));
+  // Asking the internet from the chat (D-121): in the owner's own turn only, whoever plans it.
+  out.register(SEARCH_TOOL);
   return out;
 }
 
@@ -520,6 +526,9 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "GET /api/push": "sus dispositivos",
   "PUT /api/push": "sus dispositivos",
   "DELETE /api/push": "sus dispositivos",
+  "DELETE /api/data/devices/:id":
+    "quién sigue dentro de su cuenta: cierra la sesión de otro dispositivo (D-137)",
+  "PUT /api/agent/visibility": "el nivel de todas las colecciones para la IA (D-134)",
   "PUT /api/agent/visibility/:type": "el nivel de una colección para la IA (A-04)",
   "POST /api/observations": "qué recoge Boni solo, desde el dispositivo que lo recoge (DT-23)",
   "PUT /api/observations/:series": "qué recoge Boni solo, cuánto lo guarda y quién lo ve (DT-23)",
@@ -529,6 +538,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/observations/:series/cuts": "borra un tramo de lo que Boni recoge (DT-26)",
   "POST /api/observations/cuts/:cut/restore": "recupera un tramo que borró (DT-26)",
   "DELETE /api/observations/cuts/:cut": "borra un tramo para siempre, sin Deshacer (DT-26)",
+  "PUT /api/agent/search": "si la conversación busca en internet (D-121)",
+  "PUT /api/agent/webs": "si sus automatizaciones salen a internet (IN-13)",
   "PUT /api/agent/access/:type": "quién llega a una colección y con qué nivel (DT-20)",
   "POST /api/data/types/:type/rules": "el nivel de una parte de una colección para la IA (A-04)",
   "PUT /api/data/rules/:id": "el nivel de una parte de una colección para la IA (A-04)",
@@ -611,6 +622,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/collections/link-column":
     "made with «Enlazar» when the owner accepts a card linked to an external event (inbox.accept, task 50)",
   "PUT /api/data/language": "the app's own language, chosen in its «Ajustes»",
+  "PUT /api/data/free":
+    "the hours, days and calendars «Cuándo estás libre» works with, chosen in its own window (DT-55)",
   "PUT /api/data/left-notice":
     "whether his devices are told each day of what was left undone, and when, chosen in «Ajustes» (A-17)",
   "PUT /api/account/prefs":
@@ -642,6 +655,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "entities.origin": "origin",
   "entities.dated": "timeline",
   "entities.changes": "recent_changes",
+  "calendar.free": {
+    why: "no model may read it (DT-55): beside timeline, his free hours would say that something is kept from it",
+  },
   "pages.read": {
     why: "no tool of the MCP reads a page: an assistant reads the rows it shows with query, and writes pages by their id",
   },
@@ -652,6 +668,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
     why: "The owner's touch on a turn of his own conversation (P21): an assistant's turns are its own chat's",
   },
   "server.failures": "server_failures",
+  "web.search": {
+    why: "only the owner's own turn asks the internet, with his key and his day's limit (D-121); an assistant has its own search",
+  },
   "entities.aggregate": "query",
   "entities.search": "search",
   "schema.describe": "collections",

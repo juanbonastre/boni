@@ -28,7 +28,7 @@ export interface IcalResult {
 
 /** The properties of an event that are read; the rest are not kept. */
 const READ = new Set(
-  "DTSTART DTEND DURATION SUMMARY LOCATION DESCRIPTION RRULE EXDATE RDATE RECURRENCE-ID STATUS SEQUENCE UID CREATED LAST-MODIFIED DTSTAMP".split(
+  "DTSTART DTEND DURATION SUMMARY LOCATION DESCRIPTION RRULE EXDATE RDATE RECURRENCE-ID STATUS TRANSP SEQUENCE UID CREATED LAST-MODIFIED DTSTAMP".split(
     " ",
   ),
 );
@@ -451,6 +451,9 @@ export function parseIcal(
       // Google's editor and others write it as HTML.
       description: plainText(unescapeText(get(e, "DESCRIPTION")?.value ?? "")),
       props: {},
+      ...(get(e, "TRANSP")?.value.trim().toUpperCase() === "TRANSPARENT"
+        ? { transparent: true as const }
+        : {}),
       isTask: false,
       done: false,
       created: stampMs(get(e, "CREATED")?.value),

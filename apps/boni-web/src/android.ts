@@ -8,6 +8,7 @@ import type {
   PhoneNoticesState,
   RecorderState,
   ShellEvent,
+  VoiceGot,
 } from "./host.ts";
 
 /**
@@ -30,9 +31,20 @@ export interface AndroidNative {
   keepUnsent?(text: string): void;
   /** Changes `made-offline.json` before it returns: its list as it stays, or "" when it could not be written. */
   changeMade?(ops: string): string;
+  /** Whether this app can turn speech into words (D-124); one built before it has no such method. */
+  hasVoice?(): boolean;
 }
 
 type Answer = { ok: true; value: unknown } | { ok: false; code: string; message: string };
+
+/** Sound as the bridge takes it, which only passes text: its 16-bit samples, the low byte first. */
+function base64(pcm: Int16Array<ArrayBuffer>): string {
+  const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
 
 export function androidHost(native: AndroidNative): Host {
   let seq = 0;
@@ -144,6 +156,10 @@ export function androidHost(native: AndroidNative): Host {
       call<null>("openUrl", url)
         .then(() => "opened" as const)
         .catch(() => "error" as const),
+    shareText: (text) =>
+      call<null>("shareText", text)
+        .then(() => "shown" as const)
+        .catch(() => "error" as const),
     onEvent(cb) {
       listeners.add(cb);
       // The live connection may have come up before the page listened: start from the app's current settings.
@@ -161,6 +177,27 @@ export function androidHost(native: AndroidNative): Host {
       pictureReady: (of) => void call("pictureReady", of).catch(() => undefined),
     },
     live: true,
+    ...(native.hasVoice?.()
+      ? {
+          voice: {
+            state: () => call<{ ready: boolean; bytes: number; have: number }>("voiceState"),
+            async get(progress) {
+              const heard = (e: ShellEvent) => {
+                if (e.type === "voice") progress(e.have, e.bytes);
+              };
+              listeners.add(heard);
+              try {
+                return await call<VoiceGot>("voiceGet");
+              } finally {
+                listeners.delete(heard);
+              }
+            },
+            cancel: () => void call("voiceCancel").catch(() => undefined),
+            warm: () => void call("voiceWarm").catch(() => undefined),
+            recognise: (pcm) => call<string>("voiceRecognise", base64(pcm)),
+          },
+        }
+      : {}),
     recorder: {
       state: () => call<RecorderState>("recorder"),
       set: (on) => call<RecorderState>("setRecorder", on),

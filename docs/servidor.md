@@ -63,6 +63,10 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 - Cuentas: `node apps/server/src/cli.ts add-user <nombre> <carpeta del vault>` (pide la contrasena, 12 caracteres o mas),
   `users`, `devices <nombre>`, `revoke <nombre> [dispositivo]` (cierra las sesiones de ese dispositivo o todas, por ejemplo
   si se pierde un movil).
+- Quien lleva el servidor (D-125): la primera cuenta, y no las que se hacen después. Solo ella ve y empieza la
+  actualización, y solo sus llamadas van con las claves de modelos del entorno. `keeps-server <nombre> on|off` lo cambia;
+  `users` dice cuáles no lo llevan. Las cuentas que ya había al llegar esta versión lo llevan todas: si una es de otra
+  persona, `keeps-server <nombre> off`.
 - **Contraseña olvidada, o que otro conoce:** `cli.ts password <nombre>` pide una nueva (12 caracteres o mas) y cierra todas
   las sesiones: hay que volver a entrar en cada dispositivo. Lo que un dispositivo tuviera sin enviar espera en el y sale al
   entrar. No hace falta saber la anterior ni reiniciar el servidor.
@@ -121,10 +125,18 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 - Los cambios llegan en vivo a los demas dispositivos (evento `account` del flujo).
 
 ## Avisos (fase 5, en marcha)
-- Cada calendario tiene avisos por defecto (uno para eventos con hora y otro para los de todo el dia) en su definicion:
-  `reminders: { timed: "10m", allDay: "0d@09:00" }`. Por defecto ninguno avisa. Un evento puede tener los suyos en la
+- Los avisos de todos los calendarios (una lista para eventos con hora y otra para los de todo el día) son dos preferencias
+  de la cuenta, `timedReminders` y `allDayReminders`: textos como «10m» o «none»; sin elegir, ninguno avisa. Un calendario
+  guarda en su definición solo lo suyo (`reminders: { timed: "10m" }`): la lista que no está sigue a la de todos, y «none»
+  es un valor propio (tarea 380, D-134).
+- El servidor manda cada calendario con los avisos que tiene en vigor, y `follows` dice qué listas siguen a la de todos: así
+  una app anterior avisa bien, y al devolver la lista de calendarios externos no convierte en propio lo que seguía a todos.
+  En `PUT /api/collections/reminders`, una app que conoce esto dice en `follows` qué listas siguen a la de todos; de una
+  anterior, que manda las dos (o `null`, «Sin avisos»), la que seguía y vuelve igual no se hace propia. Lo que no es una
+  lista de avisos no cambia nada. Una app anterior que guarda sus preferencias no borra estas dos.
+- Un evento puede tener los suyos en la
   propiedad `avisos` de su nota ("1h, 10m", "none"); la columna se anade a la definicion la primera vez.
-- Los calendarios externos guardan sus avisos en la cuenta (junto a su direccion).
+- Los calendarios externos guardan los suyos en la cuenta (junto a su direccion), con la misma regla.
 - Hecho: configuracion (Ajustes, Avisos; detalle del evento), notificaciones en la app de escritorio mientras esta abierta.
 - El servidor calcula los avisos de la cuenta de los proximos dias (`GET /api/reminders`), redactados en la zona horaria e
   idioma del dispositivo, incluidos los calendarios externos que avisan (los descarga el).
@@ -205,7 +217,11 @@ Decidido el 2026-10-17: Funnel con protecciones, un solo vault (sin varios usuar
 - **Sesiones:** una sesion que no se usa en 90 dias deja de valer. `cli.ts revoke <usuario>` cierra todas al momento;
   con el nombre de un dispositivo detras, solo la de ese (da igual en mayusculas mientras solo uno se llame asi; un nombre
   que no es de ninguno falla y dice los que hay). Lo que ese dispositivo estuviera enviando ya no se escribe, y lo que
-  estuviera bajando se corta (tarea 328).
+  estuviera bajando se corta (tarea 328). El dueño lo hace sin la consola en Boni, Ajustes › Cuenta › «Dispositivos», desde
+  un dispositivo personal (tarea 383, D-137). Un móvil perdido sin conexión sigue enseñando su copia hasta que vuelve a
+  hablar con el servidor (`docs/datos.md` §11.4). Los avisos de Boni dejan de salir hacia el al momento; los de la maquina
+  (`BONI_PUSH_ALERTS`) le llegan de ntfy, con una clave que la app borra al enterarse. Si no va a volver, dos cosas mas a
+  mano: quitarlo de la tailnet y cambiar `BONI_PUSH_READ_TOKEN`.
 - **Cabeceras:** CSP estricta para la app web (solo sus scripts; no se puede incrustar en otra pagina), `nosniff`,
   `no-referrer`, HSTS. Tiempo maximo para recibir una peticion (30 s).
 - **Copias de la base de datos** (`backups.ts`): una al dia en `backups/` junto a la base de datos, coherente aunque el
@@ -420,7 +436,8 @@ Con la app de escritorio de Boni abierta, las copias selladas de la cuenta se tr
 
 - **Qué viaja**: `GET /api/backups` dice las copias de la cuenta (nombre, tamaño, instante y si se abrieron bien) y `GET
   /api/backups/part?name=&from=` da una parte de una, de 4 MB como mucho, con el sha256 de lo que leyó el disco. Solo a un
-  dispositivo personal de la cuenta, y nunca por la entrada pública. Todo va sellado: `secret.key` no está en `backups/`, no viaja
+  dispositivo personal de la cuenta, y nunca por la entrada pública. La copia de `system.db`, que es de todas las cuentas, solo a
+  la que lleva el servidor (DT-54). Todo va sellado: `secret.key` no está en `backups/`, no viaja
   y no se guarda en el ordenador, así que **hay que tenerla en otro sitio**: sin ella esa carpeta no se abre.
 - **Cada cosa una vez**: un fichero que ya está, con su tamaño y su instante, no se vuelve a pedir. Un día nuevo trae el
   almacén de ese día y los adjuntos nuevos. Un adjunto no cambia bajo su nombre: el que está solo se cambia por uno más
@@ -460,9 +477,13 @@ de donde esté guardada. En un servidor con varias cuentas, la app de cada una t
 ## Lo que ve la IA (2026-10-20)
 Por colección: "La ve", "Solo sabe que existe" o "No la ve" (diseño en `docs/nucleo.md`, 7.3). `GET /api/agent/visibility` lista
 las colecciones con su nivel; `PUT /api/agent/visibility/<tipo> { level }` lo cambia, solo desde un dispositivo personal (403
-si no). En la web de Boni: Ajustes → Privacidad. Quién más llega a cada una (asistentes conectados, automatizaciones,
+si no); `level: null` le quita el suyo. El de todas las que no tienen uno (D-134) es `PUT /api/agent/visibility { level }`;
+si abre alguna contesta 409 `{ error: "opens", opens: n, which }`, y se hace al repetirlo con esa palabra en `opens`, que
+solo vale para esas mismas colecciones; hecho, `was` y `back` son lo que hay que mandar para deshacerlo. La lista dice `all` y,
+de cada una, su nivel en vigor, el suyo (`own`), el que tendría sin él (`rest`) y la colección en la que está (`under`);
+`count` suma los elementos de las de dentro, como en el resto de la app. En la web de Boni: Ajustes → Privacidad. Quién más llega a cada una (asistentes conectados, automatizaciones,
 extensiones, el correo) y con qué nivel: `GET /api/agent/access`, y `PUT /api/agent/access/<tipo> { actor, level }`, también
-solo desde un dispositivo personal; `level: null` lo deja como al principio (`docs/datos.md` §6.4). Las cuatro rutas
+solo desde un dispositivo personal; `level: null` lo deja como al principio (`docs/datos.md` §6.4). Las cinco rutas
 contestan también con los modelos apagados. La importación del vault deja Diario y Salud en "No la ve" si el dueño no
 ha elegido antes; volver a importar nunca cambia lo que él eligió.
 

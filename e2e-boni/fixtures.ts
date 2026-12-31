@@ -52,6 +52,8 @@ export interface AutoTestSpec {
   shown?: Record<string, unknown>;
   /** What a «Poner valor» would put in its test (AU-134), as the server keeps it with the step. */
   pageSet?: Record<string, unknown>;
+  /** What a «Consultar una web» asked and what came back (IN-12, `WebRecord`). */
+  web?: Record<string, unknown>;
   /** What it would call (AU-112), until when it would wait and its groups (AU-119). */
   called?: Record<string, unknown>;
   wait?: { until: number };
@@ -329,6 +331,8 @@ export interface Options {
   beforeStop?: boolean;
   /** A server that has all of that and starts nothing by a change of his data (AU-113, AU-117; up to 0.8.140). */
   beforeChanges?: boolean;
+  /** A server from before «Consultar una web» (docs/internet.md, F20a). */
+  beforeWebs?: boolean;
   /** A server from before F17's third part: rows, fed blocks, «Abrir página» and a table's name. */
   beforeFeeds?: boolean;
   /** A server of before the assistant could run an automation (AU-142): «La pueden iniciar» has no «El asistente». */
@@ -358,6 +362,11 @@ export interface Options {
     here: { boni: string | null; calendar: string | null };
     state?: { phase: string | null; percent: number; error: string | null };
   };
+  /**
+   * The shell turns speech into words (D-124): whether its recogniser is here (if not, `window.__voiceGot(how)` ends
+   * its download), and what it says of each piece in turn: null, that one fails; then nothing. None: an older shell.
+   */
+  voice?: { here: boolean; says?: (string | null)[] };
   /** How long accepting a proposal takes (ms; default as any request, 20). */
   acceptMs?: number;
   /**
@@ -392,6 +401,15 @@ export interface Options {
   left?: (Record<string, unknown> & { id: string; day: string; time: string | null })[];
   /** Its notice of each day (`/api/data/left-notice`, task 331), kept as it is changed; null: a server before it. */
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
+  /**
+   * Who else has a session on the account (`/api/data/devices`, D-137), after this device, kept here as the server keeps
+   * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
+   */
+  devices?:
+    | { id: string; name: string; lastSeen: number; sessions?: number; assistant?: boolean }[]
+    | null;
+  /** «Cuándo estás libre» (`/api/data/free`, task 372): what only he is told, and his calendars; null: a server before it. */
+  free?: { aside?: string[]; calendars?: { id: string; name: string }[] } | null;
   /** How many were left undone, the ones the server leaves out too. */
   leftTotal?: number;
   /**
@@ -1097,6 +1115,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const memoryUndos = new Map<number, Memory[]>();
       // «Hoy» as apps/server/src/leftUndone.ts changes it; each change's «Deshacer» is what there was before it.
       let left = structuredClone(opts.left ?? null);
+      let devices: NonNullable<typeof opts.devices> | null = null;
+      let freePrefs = {
+        start: "09:00",
+        end: "21:00",
+        days: [0, 1, 2, 3, 4, 5, 6],
+        min: 60,
+        without: [] as string[],
+      };
       let leftNotice: { on: boolean; at: string; next: number; zone: string } | null = null;
       let movedToday: unknown[] = [];
       const leftUndos = new Map<number, () => void>();
@@ -1900,6 +1926,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(spec.notices ? { notices: spec.notices } : {}),
         ...(spec.shown ? { shown: spec.shown } : {}),
         ...(spec.pageSet ? { pageSet: spec.pageSet } : {}),
+        ...(spec.web ? { web: spec.web } : {}),
         ...(spec.called ? { called: spec.called } : {}),
         ...(spec.wait ? { wait: spec.wait } : {}),
         ...(spec.batch ? { batch: spec.batch } : {}),
@@ -2187,6 +2214,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 "names",
                 ...(opts.beforeAssistant ? [] : ["assistant"]),
                 ...(opts.beforeCalls || opts.beforeChanges ? [] : ["changes"]),
+                ...(opts.beforeWebs ? [] : ["web", ...(opts.sharedDevice ? [] : ["web-allow"])]),
               ],
             }),
       });
@@ -3544,6 +3572,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             col.calendar = !!(next.date || next.start);
           return [200, JSON.stringify({ roles: next })];
         }
+        const device = /^api\/data\/devices(?:\/([^/]+))?$/.exec(p);
+        if (device && method === (device[1] ? "DELETE" : "GET")) {
+          if (opts.devices === null) return [404, '{"error":"not-found"}'];
+          if (opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
+          devices ??= opts.devices ?? [];
+          const id = device[1] && decodeURIComponent(device[1]);
+          // Closed already is as good as closed; of this device's own, only the others with its name go.
+          if (id && id !== "d-this" && !(opts.devices ?? []).some((d) => d.id === id))
+            return [404, '{"error":"not-found"}'];
+          const closed = devices.filter((d) => d.id === id).length;
+          devices = devices.filter((d) => d.id !== id);
+          const mine = { id: "d-this", name: settings.device, lastSeen: Date.now() };
+          const list = [
+            { ...mine, sessions: 1, here: true, assistant: false },
+            ...devices
+              .toSorted((a, b) => b.lastSeen - a.lastSeen)
+              .map((d) => ({ sessions: 1, assistant: false, ...d, here: false })),
+          ];
+          return [200, JSON.stringify({ ...(id ? { closed } : {}), devices: list })];
+        }
         if (p === "api/data/left-notice") {
           if (opts.leftNotice === null) return [404, '{"error":"not-found"}'];
           const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -3558,6 +3606,40 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             leftNotice.next = next.getTime();
           }
           return [200, JSON.stringify(leftNotice)];
+        }
+        // «Cuándo estás libre» (the server's free.ts): the days and hours asked for, said as the server says them; what
+        // it works them out from is the server's own test.
+        if (p === "api/data/free") {
+          if (opts.free === null) return [404, '{"error":"not-found"}'];
+          const b = (body ?? {}) as Record<string, unknown>;
+          if (method === "PUT") {
+            const next = { ...freePrefs, ...b };
+            const hour = (h: unknown) =>
+              typeof h === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
+            const bad =
+              !Object.keys(b).length ||
+              Object.keys(b).some((k) => !(k in freePrefs)) ||
+              !hour(next.start) ||
+              !hour(next.end) ||
+              (next.end !== "00:00" && next.end <= next.start) ||
+              !next.days.length;
+            if (bad) return [400, '{"error":"bad-request"}'];
+            freePrefs = next;
+            return [200, "{}"];
+          }
+          const asked = new URLSearchParams(path.split("?")[1] ?? "");
+          const [from, to] = [asked.get("from") ?? "", asked.get("to") ?? ""];
+          if (to < from || to < today || Date.parse(to) - Date.parse(from) > 30 * 86_400_000)
+            return [400, '{"error":"bad-request"}'];
+          return [
+            200,
+            JSON.stringify({
+              text: `Puedo quedar:\n- ${from}: de ${freePrefs.start} a 12:00\n- ${to}: de 16:00 a ${freePrefs.end}`,
+              aside: opts.free?.aside ?? [],
+              prefs: freePrefs,
+              calendars: opts.free?.calendars ?? [],
+            }),
+          ];
         }
         if (p === "api/data/today")
           return opts.today === null
@@ -4032,7 +4114,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (!t) return [404, '{"error":"not-found"}'];
           if (t.level === "private" && want.level !== "private" && !want.unlock)
             return [409, '{"error":"locked"}'];
-          t.level = String(want.level);
+          // None of its own is as the rest: all of them visible here.
+          t.level = want.level ?? "visible";
           return [200, JSON.stringify({ id: t.id, level: t.level })];
         }
         const ruled = /^api\/data\/(?:types\/([^/]+)\/rules|rules\/([^/]+))$/.exec(p);
@@ -5039,6 +5122,30 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               },
               appsState: async () => opts.apps?.state ?? { phase: null, percent: 0, error: null },
               appsRestart: async () => record("__calls", "appsRestart"),
+            }
+          : {}),
+        ...(opts.voice
+          ? {
+              voiceState: async () => ({
+                ready: w.__voiceHere ?? opts.voice?.here,
+                bytes: 488_140_948,
+                have: 0,
+              }),
+              voiceGet: () =>
+                new Promise((ok) => {
+                  w.__voiceGot = (how: string) => {
+                    w.__voiceHere = how === "ready";
+                    ok(how);
+                  };
+                }),
+              voiceCancel: () => (w.__voiceGot as (how: string) => void)("cancelled"),
+              voiceWarm: () => undefined,
+              voiceRecognise: async (pcm: ArrayBuffer) => {
+                record("__calls", `voiceRecognise ${pcm.byteLength}`);
+                const said = opts.voice?.says?.shift();
+                if (said === null) throw new Error("ended");
+                return said ?? "";
+              },
             }
           : {}),
         async request(method: string, path: string, body?: unknown) {

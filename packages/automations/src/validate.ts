@@ -116,6 +116,16 @@ import { type PageTarget, SHOW_PARAMS } from "./pageShow.ts";
 import { ASK_LIMITS, ASK_PARAMS, ASK_TYPE } from "./people.ts";
 import type { Cell } from "./rows.ts";
 import { functionReads } from "./savedFunctions.ts";
+import {
+  aboveWeb,
+  addressFault,
+  addressOf,
+  WEB_LIMITS,
+  WEB_PARAMS,
+  WEB_TYPE,
+  webAllowed,
+  webParts,
+} from "./web.ts";
 import { notAllowed, writesOf } from "./writes.ts";
 
 /**
@@ -168,6 +178,11 @@ export const PROBLEMS = [
   "automation.deep", // the chain of calls passes its depth. detail: max
   "batch.waits", // it may wait, inside a «Por tandas»
   "batch.mixed", // it hangs from two «Por tandas», neither inside the other
+  // «Consultar una web» (web.ts, IN-02 to IN-10)
+  "web.address", // there is none, or one that may not be asked. detail: why
+  "web.permission", // the owner has not allowed this address
+  "web.place", // something besides a «Programada» or a «Disparado por el usuario» reaches it. detail: name
+  "web.many", // more than `WEB_LIMITS.steps` in the automation. detail: max
   "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
   // Warnings: it runs, and something is probably missing
   "step.unreachable", // no trigger reaches it
@@ -227,6 +242,8 @@ export interface ValidationContext {
    * one; undefined when there is none with that id, null while it is not known yet (the editor is still asking).
    */
   calls?(automation: string): CalledShape | undefined | null;
+  /** The internet can be asked (`RunDeps.web`, F20): «Consultar una web» is a step type. */
+  web?: boolean;
   /**
    * The automation is a turn's, made by the translator (`RunDeps.turn`, AU-258): «Fin de rama» is a step type.
    * Without it, it is `step.unknownType`: no saved automation has one.
@@ -267,6 +284,7 @@ export function validate(
     (!!context.pages && !!pageStep(s.type)) ||
     (!!flowStep(s.type) && (s.type !== CALL_TYPE || !!context.calls)) ||
     (!!context.turn && s.type === BRANCH_END_TYPE) ||
+    (!!context.web && s.type === WEB_TYPE) ||
     boniTyped(s.type, context);
   const add = (code: ProblemCode, at: Omit<Problem, "code" | "severity"> = {}) =>
     problems.push({ code, severity: WARNINGS.includes(code) ? "warning" : "error", ...at });
@@ -338,6 +356,7 @@ export function validate(
     if (step.type === CALL_TYPE) callParams(step, context, add);
     if (step.type === WAIT_TYPE) waitParams(step, add);
     if (step.type === BATCH_TYPE) batchSize(step, add);
+    if (step.type === WEB_TYPE) webProblems(step, automation, byId, add);
     if (step.type === FAILURE_TYPE) failureParams(step, automation, add);
     if (isChangeType(step.type)) changeParams(step, context, add);
     if (isBoniType(step.type)) boniParams(step, add);
@@ -394,6 +413,30 @@ export function validate(
 }
 
 type Add = (code: ProblemCode, at: Omit<Problem, "code" | "severity">) => void;
+
+/**
+ * What a «Consultar una web» asks beyond its controls (IN-02, IN-04, IN-05, IN-07, IN-10): an address that may be asked and
+ * the owner allowed, only a trigger of his hand or of an hour above it, and few of them. «Reintentar» is not its own:
+ * its two retries are the server's, before the run's steps start.
+ */
+function webProblems(
+  step: Step,
+  automation: Automation,
+  byId: ReadonlyMap<string, Step>,
+  add: Add,
+): void {
+  const at = { step: step.id, param: WEB_PARAMS.address };
+  const why = addressFault(addressOf(step));
+  if (why) add("web.address", { ...at, detail: { why } });
+  else if (!webAllowed(step)) add("web.permission", at);
+  const above = aboveWeb(automation, step.id);
+  if (above !== undefined)
+    add("web.place", { step: step.id, detail: { name: byId.get(above)?.name ?? "" } });
+  if (step.settings?.retry?.times) add("step.settings", { step: step.id, param: "retry" });
+  const all = automation.steps.filter((s) => s.type === WEB_TYPE).map((s) => s.id);
+  if (all.sort(byCodeUnit).indexOf(step.id) >= WEB_LIMITS.steps)
+    add("web.many", { step: step.id, detail: { max: WEB_LIMITS.steps } });
+}
 
 /**
  * What a «Llamar automatización» takes beyond its controls (AU-112): one of his published automations that lets others
@@ -925,6 +968,11 @@ class StepCheck {
     if (v === undefined || v === null || v === "") {
       if (p.required)
         this.problem(p.control === "conditions" ? "param.condition" : "param.required", path);
+      return;
+    }
+    if (p.control === "value" && p.of === "address") {
+      // In pieces of text and days, never an expression at any depth (IN-02).
+      if (!webParts(v)) this.problem(isExpr(v) ? "param.shape" : "param.value", path);
       return;
     }
     if (isExpr(v)) {

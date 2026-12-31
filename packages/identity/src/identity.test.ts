@@ -6,10 +6,14 @@ import { wrappedKeyProvider } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   addAccount,
+  closeDevice,
   devicesOf,
   endedLine,
   endSessions,
   hashPassword,
+  issueSession,
+  keepsServer,
+  listAccounts,
   login,
   openSystemDb,
   revokeDevice,
@@ -17,8 +21,10 @@ import {
   SESSION_IDLE_MS,
   type SystemDb,
   sessionOf,
+  setKeepsServer,
   setPassword,
   setTrust,
+  signedInDevices,
   tokenHash,
   verifyPassword,
   wrappedKeysIn,
@@ -154,6 +160,47 @@ describe("accounts and sessions", () => {
     expect(endedLine(endSessions(db, "ana"))).toBe("1 sessions ended (every device of ana)");
   });
 
+  it("D-137 · the list of who is in leaves out a session idle for too long, and says the last use of each device", () => {
+    const db = system();
+    const ana = addAccount(db, "ana", PASS);
+    const enter = (device: string) =>
+      login(db, "ana", PASS, device, { listener: "tailnet" })?.token ?? "";
+    const here = enter("portatil");
+    const old = enter("movil viejo");
+    const tablet = enter("tableta");
+    const phone = enter("movil");
+    const second = enter("movil");
+    const now = Date.now();
+    const used = (token: string, at: number) =>
+      db
+        .prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?")
+        .run(at, tokenHash(token));
+    used(old, now - SESSION_IDLE_MS - 1);
+    used(tablet, now - 60_000);
+    used(phone, now - 5000);
+    used(second, now - 90_000);
+    const list = signedInDevices(db, ana.id, here, now);
+    expect(list.map((d) => [d.name, d.here, d.sessions])).toEqual([
+      ["portatil", true, 1],
+      ["movil", false, 2],
+      ["tableta", false, 1],
+    ]);
+    expect(list[1]?.lastSeen).toBe(now - 5000);
+    // The key of an assistant made with a device's name is said, not hidden behind the app's session.
+    issueSession(db, "ana", "movil", { listener: "tailnet", scope: ["read"] });
+    expect(signedInDevices(db, ana.id, here, now + 1).map((d) => [d.name, d.assistant])).toEqual([
+      ["portatil", false],
+      ["movil", true],
+      ["tableta", false],
+    ]);
+    // Both of its sessions, as both apps of a phone sign in with its name.
+    expect(closeDevice(db, ana.id, list[1]?.id ?? "", here)).toBe(3);
+    expect(signedInDevices(db, ana.id, here, now).map((d) => d.name)).toEqual([
+      "portatil",
+      "tableta",
+    ]);
+  });
+
   it("a shared screen cannot make itself personal", () => {
     const db = system();
     addAccount(db, "ana", PASS);
@@ -173,6 +220,34 @@ describe("accounts and sessions", () => {
     setTrust(db, tvId, "personal", { device: phone?.device.id as string });
     expect(sessionOf(db, tv?.token)?.device.trust).toBe("personal");
     setTrust(db, tvId, "ambient", { device: tvId }); // lowering is always allowed
+  });
+
+  it("D-125 · the first account keeps the server and one made after it does not, until the administrator says so; one always does", () => {
+    const db = system();
+    const [ana, bea] = [addAccount(db, "ana", PASS), addAccount(db, "bea", PASS)];
+    const keep = () => [keepsServer(db, ana.id), keepsServer(db, bea.id), keepsServer(db, 99)];
+    expect(keep()).toEqual([true, false, false]);
+    expect(() => setKeepsServer(db, "ana", false)).toThrow(/only account/);
+    setKeepsServer(db, "bea", true);
+    setKeepsServer(db, "ana", false);
+    expect(keep()).toEqual([false, true, false]);
+    expect(() => setKeepsServer(db, "nadie", true)).toThrow(/No account/);
+  });
+
+  it("D-125 · the accounts of a server from before go on as they were, all of them", () => {
+    const d = mkdtempSync(join(tmpdir(), "boni-identity-"));
+    dirs.push(d);
+    const path = join(d, "system.db");
+    const was = openSystemDb(path);
+    addAccount(was, "ana", PASS);
+    addAccount(was, "bea", PASS);
+    // As that server left it.
+    was.exec("ALTER TABLE accounts DROP COLUMN keeps_server; PRAGMA user_version = 3;");
+    was.close();
+    const db = openSystemDb(path);
+    expect([keepsServer(db, 1), keepsServer(db, 2)]).toEqual([true, true]);
+    expect(keepsServer(db, addAccount(db, "carla", PASS).id)).toBe(false);
+    db.close();
   });
 
   it("keeps each account's data key only wrapped, for the user's store", () => {
@@ -310,6 +385,20 @@ describe("importing the two old servers", () => {
     const boni = oldBoni(dir, now / 1000);
     const db = system();
     importAccounts(db, { calendar, boni, now, passwordFrom: "boni", apply: true });
+    // They keep the server they come to when it has nobody yet, and not one that has its own (D-125).
+    const keep = (of: SystemDb) => listAccounts(of).map((a) => [a.name, keepsServer(of, a.id)]);
+    expect(keep(db)).toEqual([
+      ["ana", true],
+      ["luis", true],
+    ]);
+    const kept = system();
+    addAccount(kept, "elena", PASS);
+    importAccounts(kept, { calendar, boni, now, apply: true });
+    expect(keep(kept)).toEqual([
+      ["ana", false],
+      ["elena", true],
+      ["luis", false],
+    ]);
     const pass = (
       db.prepare("SELECT pass FROM accounts WHERE name = 'ana'").get() as { pass: string }
     ).pass;

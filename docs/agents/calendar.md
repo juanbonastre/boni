@@ -59,9 +59,9 @@ tests guard most of them.
     (`makeSeries`). The server tops up open-ended ones (`extendSeries`, no gap refilled) on the days their last rows
     follow (`goesOn`); a device's change that reaches the last row it knew takes the newer ones (`dropToppedUp`, D-82).
     `editSeries`: the same scopes; «all» deletes only the rows from today on; the end deleted, it ends at the last row left.
-- **Reminders** (`reminders.ts`): a calendar's defaults (`CalendarView.reminders`) and an event's own list in a text
-  column mapped as `reminders` («1h, 10m», «none»; empty = the calendar's). `upcomingAlerts` (core) and `noticesFor`
-  (web, server) make the notifications, late ones too; each host remembers what it showed (`reminders.cjs`, D-97).
+- **Reminders** (`reminders.ts`): for all in two preferences of the account (`REMINDER_PREFS`), a calendar keeps only its own
+  (the rest in `follows`, D-134), an event a text column («1h, 10m», «none»; empty = the calendar's). `upcomingAlerts`
+  (core) and `noticesFor` (web, server) make the notifications; each host remembers what it showed (`reminders.cjs`, D-97).
 - **External calendars** (`src/external.ts`): read-only iCal subscriptions. The address is a secret (device storage,
   or the account's, encrypted); the last copy is in IndexedDB. They are merged into `data` (`withExternal`) but are
   never rows: `reconcileRows` never sees them (`isExternalEvent`), so nothing of them reaches a provider. With a
