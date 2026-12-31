@@ -7,7 +7,7 @@
  */
 import { type Label, label, lineSaying, type SaidPart } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
-import { type Pending, type Reply, type RowsOf, rowsOfVal } from "./agent.ts";
+import { type Notice, type Pending, type Reply, type RowsOf, rowsOfVal } from "./agent.ts";
 import { type Painted, paint, type Val } from "./values.ts";
 
 export const CONVERSATION = "conversation";
@@ -70,6 +70,8 @@ export interface TurnView {
   pending: Pending | null;
   /** The models that answered in place of the chosen ones (A-54), from the journal; absent when none did. */
   instead?: { model: string; of: string; why: string }[];
+  /** That it found nothing (`notFound`), when it has no answer to say it; absent otherwise. */
+  notices?: Notice[];
   error: string | null;
   /** Whether its run changed something still not undone. */
   changed: boolean;
@@ -409,13 +411,43 @@ export function turnViews(
   return turnsOf(store, id, only).map((s) => viewOf(store, s, undoable));
 }
 
+/** Why an answer was not said (D-161), as the journal keeps it: it is of an empty list, or of a step that did not run. */
+export type Missing = "empty" | "skipped";
+/**
+ * What a turn that ended well says by code when its answer was about something that is not there, or when none of its
+ * answers was said and it did nothing (D-161): so it never ends in an error, or in «Hecho», for having found nothing.
+ * That it found nothing, only when something it looked for came back empty; and after a question with nothing said, no
+ * more than before: it may be his «No». From the journal, so a conversation opened again says the same. `said`: whether
+ * it gave some answer.
+ */
+export function notFound(
+  store: UserStore,
+  run: string,
+  said: boolean,
+): "nothing-found" | "part-not-found" | "nothing-to-do" | null {
+  const ran = store.journal.run(run);
+  const plan = (ran?.plan as { steps?: { op?: unknown }[] } | null)?.steps;
+  if (ran?.origin !== "turn" || ran.flow || !Array.isArray(plan)) return null;
+  const has = (op: string) => plan.some((s) => s.op === op);
+  const steps = store.journal.steps(run);
+  const detail = (s: { detail: unknown }) => (s.detail ?? {}) as Record<string, unknown>;
+  const empty = steps.some((s) => s.kind === "skip" && detail(s).missing === "empty");
+  const did = steps.some((s) => s.kind === "call" && detail(s).effect !== "read");
+  if (empty) return said || did ? "part-not-found" : "nothing-found";
+  return !said && !did && has("reply") && !has("ask") ? "nothing-to-do" : null;
+}
+
 /** One turn as a device shows it. */
 function viewOf(store: UserStore, s: StoredEntity, undoable?: (run: string) => boolean): TurnView {
   const status = text(s, "status");
   const instead = store.journal.standIns(text(s, "run"));
+  // With an answer, the line that part was not found is said once, as the turn ends, like the other notices.
+  const silent = status === "done" && json<unknown[]>(s.entity.values.f_replies, []).length === 0;
+  const none = silent ? notFound(store, text(s, "run"), false) : null;
   return {
     id: s.entity.id,
     request: text(s, "request"),
+    ...(none ? { notices: [{ code: none }] } : {}),
     ...(instead.length ? { instead } : {}),
     run: text(s, "run"),
     status: status === "waiting" || status === "stopped" ? status : "done",

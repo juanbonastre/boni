@@ -97,20 +97,6 @@
   "audit": [["entities.query","allow",null,null,[]],["model.planner","allow",null,{"input":12288,"output":79},[]]],
   "undone": null
 },
-"a field of a step whose condition did not hold stops the turn": {
-  "rows": {"n":3,"rows":[{"id":"<2>","type":"t_pedido","values":{"f_title":"Antes"},"updated":1794906000000,"version":1}],"gone":[]},
-  "types": [],
-  "memory": [],
-  "result": {"run":"<3>","status":"stopped","replies":[],"pending":null,"proposals":[],"notices":[],"error":"bad-ref","changed":true},
-  "cards": [],
-  "decided": [{"step":"a","tool":"entities.create","args":{"type":{"t":"v","value":"pedido","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<3>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Antes","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<3>"}]},"derived":false}},"label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<3>"}]},"derived":true}},"control":null,"rows":null,"origin":{"kind":"turn","trust":"personal","device":"d_portatil"},"decision":{"kind":"allow","rule":"P1"}}],
-  "events": [{"type":"start","run":"<3>"},{"type":"planning"},{"type":"planned","steps":3},{"type":"step","id":"a","op":"call","what":"Crear","state":"start","words":{"tool":"entities.create","args":{"type":"Pedido","title":"Antes"},"icon":"FilePlus"}},{"type":"step","id":"a","op":"call","what":"Crear","state":"done"},{"type":"end","status":"stopped","error":"bad-ref"}],
-  "reads": [],
-  "proposals": [],
-  "journal": [{"run":"<3>","step":"q","kind":"skip","decision":"skip","rule":null,"detail":null},{"run":"<3>","step":"a","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<3>","step":"r","kind":"error","decision":"stopped","rule":null,"detail":{"code":"bad-ref"}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":12288,"output":94},[]]],
-  "undone": {"n":1,"rows":[],"gone":0,"types":[]}
-},
 "a field that no row walked has stops the turn": {
   "rows": {"n":2,"rows":[],"gone":[]},
   "types": [],
@@ -880,6 +866,20 @@
   "journal": [{"run":"<2>","step":"s","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"extract_tasks","out":{"tasks":[{"title":"Tarea de 14 letras","due":null,"sender":null,"message_id":null}]}}},{"run":"<2>","step":"c","kind":"error","decision":"stopped","rule":null,"detail":{"code":"bad-ref"}}],
   "audit": [["model.reader","allow",null,{"input":45,"output":22},[]],["model.planner","allow",null,{"input":12288,"output":85},[]]],
   "undone": null
+},
+"an answer about a step whose condition did not hold is not said, and the turn ends": {
+  "rows": {"n":3,"rows":[{"id":"<2>","type":"t_pedido","values":{"f_title":"Antes"},"updated":1794906000000,"version":1}],"gone":[]},
+  "types": [],
+  "memory": [],
+  "result": {"run":"<3>","status":"done","replies":[],"pending":null,"proposals":[],"notices":[],"error":null,"changed":true},
+  "cards": [],
+  "decided": [{"step":"a","tool":"entities.create","args":{"type":{"t":"v","value":"pedido","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<3>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Antes","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<3>"}]},"derived":false}},"label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<3>"}]},"derived":true}},"control":null,"rows":null,"origin":{"kind":"turn","trust":"personal","device":"d_portatil"},"decision":{"kind":"allow","rule":"P1"}}],
+  "events": [{"type":"start","run":"<3>"},{"type":"planning"},{"type":"planned","steps":3},{"type":"step","id":"a","op":"call","what":"Crear","state":"start","words":{"tool":"entities.create","args":{"type":"Pedido","title":"Antes"},"icon":"FilePlus"}},{"type":"step","id":"a","op":"call","what":"Crear","state":"done"},{"type":"end","status":"done","error":null}],
+  "reads": [],
+  "proposals": [],
+  "journal": [{"run":"<3>","step":"q","kind":"skip","decision":"skip","rule":null,"detail":null},{"run":"<3>","step":"a","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<3>","step":"r","kind":"skip","decision":"skip","rule":null,"detail":{"missing":"skipped"}}],
+  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":12288,"output":94},[]]],
+  "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "an answer per item that is not the first step's": {
   "rows": {"n":2,"rows":[],"gone":[]},

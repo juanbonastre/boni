@@ -18,7 +18,8 @@ export const pagesToday = (store: UserStore, now: number, zone: string): number 
 
 /** How a page is asked: a test puts its own. */
 export type AskPage = (address: string) => Promise<WebAnswer>;
-const REAL: AskPage = (address) =>
+/** The narrow request for a page, of the chat and of an automation's «Consultar una web» that reads one (D-165). */
+export const askPage: AskPage = (address) =>
   askWeb(address, {
     maxBytes: PAGE_LIMITS.bytes,
     timeoutMs: PAGE_LIMITS.timeoutMs,
@@ -118,7 +119,7 @@ export function accountPages(o: {
     asked: () => o.store().journal.spend(dayOf(o.now(), o.zone), COUNT, 1),
     read: async (address) => {
       try {
-        return readPage(await (o.ask ?? REAL)(address));
+        return readPage(await (o.ask ?? askPage)(address));
       } catch (e) {
         throw e instanceof WebError ? new ToolError(WHY[e.code]) : e;
       }

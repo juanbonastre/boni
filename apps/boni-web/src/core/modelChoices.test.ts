@@ -2,7 +2,7 @@
 // chat's, the list's order after a move, and their time with a large account (A-15).
 import { measure, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
-import { parseModelChoices, parseModelsList } from "./agent.ts";
+import { parseMap, parseModelChoices, parseModelsList } from "./agent.ts";
 import {
   calledModel,
   markParts,
@@ -11,14 +11,23 @@ import {
   modelsByUse,
   moved,
   nameOfId,
+  nodeModels,
   used,
 } from "./modelChoices.ts";
 
 const A = "openrouter:ejemplo/modelo-a";
 const B = "openrouter:ejemplo/modelo-b:zdr";
-const choices = (o: { tags?: unknown[]; models?: unknown[]; answers?: string | null } = {}) =>
+const choices = (
+  o: {
+    tags?: unknown[];
+    models?: unknown[];
+    answers?: string | null;
+    reviewer?: string | null;
+  } = {},
+) =>
   parseModelChoices({
     kind: "reading",
+    ...("reviewer" in o ? { reviewer: o.reviewer } : {}),
     account: { value: null, answers: o.answers === undefined ? A : o.answers },
     tags: o.tags ?? [
       { id: "tag:barato0000000001", name: "Barato", answers: B, state: "ok" },
@@ -52,6 +61,13 @@ describe("«Modelo» and «Modelos» as data", () => {
       ...uses,
       reader: "ejemplo/modelo-b",
     });
+    // The reviewer's, when the server says which reviews (AU-245).
+    expect(modelsByUse(uses, { reading: choices({ reviewer: B }) }).reviewer).toBe(
+      "ejemplo/modelo-b",
+    );
+    expect(modelsByUse(uses, { reading: choices({ reviewer: null }) })).not.toHaveProperty(
+      "reviewer",
+    );
     // «Sin modelo»: nothing will answer, and none is named.
     const { reader: _, ...rest } = uses;
     expect(modelsByUse(uses, { reading: choices({ answers: null }) })).toEqual(rest);
@@ -74,6 +90,30 @@ describe("«Modelo» and «Modelos» as data", () => {
     expect(modelOptions(choices(), "openrouter:ejemplo/ya-no:zdr").gone).toBe("ya-no");
     expect(modelOptions(choices(), "tag:borrada000000001").gone).toBe("tag:borrada000000001");
     expect(modelOptions(undefined, "openrouter:ejemplo/ya-no").gone).toBeNull();
+  });
+
+  it("AU-245 · «El de la cuenta» of the «Revisora» names the model that reviews, not the row's; a server that does not say it leaves it unnamed", () => {
+    const o = choices({ answers: A, reviewer: B });
+    expect(modelOptions(o, "", { reviewer: true }).account).toBe("modelo-b");
+    expect(modelOptions(o, "").account).toBe("modelo-a");
+    expect(modelOptions(choices(), "", { reviewer: true }).account).toBeNull();
+    expect(modelOptions(choices({ reviewer: null }), "", { reviewer: true }).account).toBeNull();
+  });
+
+  it("AU-245 · the map names the models that answered in the period; else its use's, or with no use the one the server says reviews", () => {
+    const node = (more: object) => {
+      const n = parseMap({
+        nodes: [{ id: "auto:revisar", kind: "automation", ...more }],
+        edges: [],
+      })?.nodes[0];
+      if (!n) throw new Error("no node");
+      return nodeModels(n, modelsByUse({ reviewer: "modelo-c" }, {}));
+    };
+    expect(node({ roles: ["reviewer"], answers: [A] })).toEqual(["modelo-c"]);
+    // Before the choices come, or without them, the server's reviewer is not named for it.
+    expect(node({ answers: [B] })).toEqual(["ejemplo/modelo-b"]);
+    expect(node({ answers: [B], models: ["modelo-de-ayer"] })).toEqual(["modelo-de-ayer"]);
+    expect(node({})).toEqual([]);
   });
 
   it("AU-241 · a tag without a model that answers is off with its reason, and «El de la cuenta» without one says so", () => {

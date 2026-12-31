@@ -41,6 +41,7 @@ import {
   READER_TYPES,
   RETURN_TYPE,
   ROW_FIELD,
+  readsPage,
   requiredOf,
   resultName,
   SETTINGS_DEFAULTS,
@@ -623,7 +624,9 @@ function fieldWalk(
       }
       // Until its test, what it says every row must bring.
       case WEB_TYPE:
-        return requiredOf(p[WEB_PARAMS.required]).map(answerField);
+        return (readsPage(s) ? ["title", "text"] : requiredOf(p[WEB_PARAMS.required])).map(
+          answerField,
+        );
       default:
         return [];
     }
