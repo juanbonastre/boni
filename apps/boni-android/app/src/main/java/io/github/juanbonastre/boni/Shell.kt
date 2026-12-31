@@ -92,6 +92,7 @@ class Shell private constructor(context: Context) {
         Notices.clear(app)
         Calls.forget(app)
         Signs.forget(app)
+        Places.forget(app)
         // A launcher that refuses its entries does not keep the session open.
         runCatching { Launcher.signedOut(app) }
     }
@@ -196,6 +197,7 @@ class Shell private constructor(context: Context) {
         if (account() != "$url ${json.optString("user", user)}") {
             Wake.get(app).forget()
             Signs.forget(app)
+            Places.forget(app)
         }
         tokens.write(token)
         prefs.edit()

@@ -36,5 +36,6 @@ class AndroidBridgeTest {
         assertEquals(Lane.SPEAK, lane("speechSpeak"))
         assertEquals(Lane.OWNER, lane("chooseFiles"))
         assertEquals(Lane.OWNER, lane("setRecorder", "[true]"))
+        assertEquals(Lane.OWNER, lane("placeHere"))
     }
 }

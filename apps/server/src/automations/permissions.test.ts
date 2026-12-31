@@ -619,7 +619,7 @@ describe("the automations in Privacidad", () => {
     try {
       const s = store();
       const me = { id: "d_movil", name: "móvil", trust: "personal" as const };
-      const { id: his } = addSituation(s, me, { name: "En clase", hand: true }) as { id: string };
+      const { id: his } = addSituation(s, me, { name: "En clase" }) as { id: string };
       const params = { question: "¿Sigo?", answer: "yesNo", via: ["inbox", "call"] };
       const a = on(s, START, ["Preguntar", "ask", { ...params, callDuring: [his] }]);
       const doc = publishedOf(s, a.id)?.automation as Automation;

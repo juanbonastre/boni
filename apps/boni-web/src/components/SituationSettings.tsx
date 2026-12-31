@@ -1,33 +1,42 @@
 /**
- * Ajustes › «Situaciones» (docs/llamadas.md §12, D-127): what he does, by the name he gives it («En el coche»), and what
- * tells Boni that it begins and ends: this phone joining a Bluetooth device that he chooses here, or his own hand, which
- * wins over that («Empezar», «Acabar», «No es así»). Which device it is stays on that phone (`host.signs`); the server has
- * the name, whether it goes on, and since when.
+ * Ajustes › «Situaciones» (docs/situaciones.md §4, D-127, D-179): what he does, by the name he gives it («En el coche»),
+ * and what tells Boni that it begins and ends: its signs (SituationForm.tsx), or his own hand, which wins over them
+ * («Empezar», «Acabar», «No es así»). Which Bluetooth device it is stays on that phone (`host.signs`), and so does where
+ * the phone is (`host.places`); the server has the name, whether it goes on, and since when. Below, «Sitios».
  */
 import { useEffect, useRef, useState } from "react";
 import { loadPageLinks } from "../automations/pagePress.ts";
-import type { SituationView } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
 import { localeOf, moment } from "../core/format.ts";
 import { failedOf } from "../core/notLoaded.ts";
-import { type BluetoothDevice, type BluetoothSigns, host } from "../host.ts";
+import type {
+  NamedPlace,
+  SituationSent,
+  SituationSign,
+  Situations,
+  SituationView,
+} from "../core/situations.ts";
+import { type BluetoothSigns, host, type PlacesState } from "../host.ts";
 import type { T } from "../i18n.ts";
 import { agentApi, toast, useStore } from "../store.ts";
 import { Loading } from "./Disclosure.tsx";
 import { useIntention, WhileItLasts } from "./Intention.tsx";
 import { LoadFailed, whyNotLoaded } from "./LoadFailed.tsx";
+import { type OnPhone, SituationForm, useCalendarNames } from "./SituationForm.tsx";
+import { PlaceList } from "./SituationPlaces.tsx";
 import { Sure } from "./Sure.tsx";
 import { UntilForm } from "./UntilForm.tsx";
 import { beforeIsNull, useRead } from "./useRead.ts";
 
-const NAME_MOST = 60;
 const REFUSED = ["taken", "full", "personal-device-only"] as const;
 
 export function SituationSettings() {
   const t = useStore((s) => s.t);
   const { value, setValue, failed, again } = useRead(() => beforeIsNull(agentApi.situations()));
   const intention = useIntention();
-  const [phone, setPhone] = useState<BluetoothSigns | null>(null);
+  const [places, setPlaces] = useState<NamedPlace[] | null>(null);
+  const [phone, setPhone] = useState<Phone>({ bluetooth: null, places: null });
+  const calendars = useCalendarNames(!!value?.some((s) => s.signs.some((x) => x.kind === "event")));
   /** The one being written: an id, or "" for a new one. */
   const [open, setOpen] = useState<string | null>(null);
   /** The one whose form closed last: the focus goes back to what opened it. */
@@ -42,6 +51,7 @@ export function SituationSettings() {
       () => undefined,
     );
   };
+  const lookPlaces = () => void agentApi.places().then(setPlaces, () => undefined);
   const close = () => {
     setLast(open);
     setOpen(null);
@@ -53,11 +63,16 @@ export function SituationSettings() {
       if (document.visibilityState !== "visible") return;
       if (e) look();
       void host.signs?.state().then(
-        (s) => live && setPhone(s),
+        (bluetooth) => live && setPhone((p) => ({ ...p, bluetooth })),
+        () => undefined,
+      );
+      void host.places?.state().then(
+        (at) => live && setPhone((p) => ({ ...p, places: at })),
         () => undefined,
       );
     };
     read();
+    lookPlaces();
     document.addEventListener("visibilitychange", read);
     return () => {
       live = false;
@@ -71,12 +86,36 @@ export function SituationSettings() {
     const timer = setTimeout(look, left + 2000);
     return () => clearTimeout(timer);
   }, [value]);
+  useEffect(() => {
+    // A place that this phone was to look at and does not (it was signed out since): from now on it does.
+    const { places: at } = host;
+    const looked = phone.places?.signs;
+    // While one is being written, the phone is told as it is saved.
+    if (!at || !looked || open !== null) return;
+    const lost = (value ?? []).flatMap((s) =>
+      s.signs.flatMap((x) =>
+        x.kind === "place" && x.here && x.place && !looked.includes(x.id)
+          ? [{ id: x.id, place: x.place }]
+          : [],
+      ),
+    );
+    if (!lost.length) return;
+    void Promise.all(lost.map((x) => at.watch(x.id, x.place))).then(
+      (all) => {
+        const now = all.at(-1);
+        // Refused, it would be asked again for ever.
+        if (now && lost.every((x) => now.signs.includes(x.id)))
+          setPhone((p) => ({ ...p, places: now }));
+      },
+      () => undefined,
+    );
+  }, [value, phone.places, open]);
   if (failed) return <LoadFailed failed={failed} again={again} />;
   if (value === undefined) return <Loading />;
   if (value === null) return null;
 
   /** Shown as the server has them after; what it refuses is said, and null given. */
-  const ask = async <V extends { situations: SituationView[] }>(asked: Promise<V>) => {
+  const ask = async (asked: Promise<Situations>) => {
     changes.current++;
     try {
       const got = await asked;
@@ -101,46 +140,69 @@ export function SituationSettings() {
       changes.current++;
     }
   };
-  /** The devices of a sign are written on the phone only once the server has it. */
-  const save = async (of: SituationView | null, name: string, devices: string[] | null) => {
-    let s = of;
-    if (!s) {
-      const got = await ask(agentApi.addSituation(name, !devices?.length));
-      s = got?.situations.find((x) => x.id === got.made) ?? null;
-    } else if (name !== s.name || (devices?.length && !s.signs.some((x) => x.here))) {
-      const change = {
-        ...(name !== s.name ? { name } : {}),
-        ...(devices?.length ? { here: true as const } : {}),
-      };
-      const got = await ask(agentApi.changeSituation(s.id, change));
-      s = got?.situations.find((x) => x.id === of?.id) ?? null;
-    }
-    const sign = s?.signs.find((x) => x.here);
+  /** What this phone does for its signs is told to it only once the server has them; each is where it was sent. */
+  const save = async (of: SituationView | null, what: SituationSent, onPhone: OnPhone[]) => {
+    const got = await ask(of ? agentApi.changeSituation(of.id, what) : agentApi.addSituation(what));
+    const s = got?.situations.find((x) => x.id === (of?.id ?? got.made));
     if (!s) return;
-    if (devices?.length && sign && host.signs) {
-      const now = await host.signs.choose(sign.id, devices).catch(() => null);
-      if (now) setPhone(now);
-      else toast(t("decisions.failed"));
-    }
+    const left = (of?.signs ?? []).filter((x) => !s.signs.some((y) => y.id === x.id));
+    if (!(await tellPhone(s.signs, onPhone, left))) toast(t("decisions.failed"));
+    // Whether a place is used by one of them has changed.
+    lookPlaces();
     close();
+  };
+  /** False: the phone did not take something of it. */
+  const tellPhone = async (signs: SituationSign[], onPhone: OnPhone[], left: SituationSign[]) => {
+    try {
+      let { bluetooth, places: at } = phone;
+      for (const [i, x] of signs.entries()) {
+        const { devices, place } = onPhone[i] ?? {};
+        if (devices && host.signs) bluetooth = await host.signs.choose(x.id, devices);
+        if (place && host.places) {
+          // Android asks him now, if it has not yet.
+          await host.places.ready();
+          at = await host.places.watch(x.id, place);
+        }
+      }
+      for (const x of left) {
+        if (x.kind === "bluetooth" && x.here && host.signs)
+          bluetooth = await host.signs.choose(x.id, []);
+        if (x.kind === "place" && x.here && host.places) at = await host.places.watch(x.id, null);
+      }
+      setPhone({ bluetooth, places: at });
+      return true;
+    } catch {
+      return false;
+    }
   };
   const remove = async (s: SituationView) => {
     if (!(await ask(agentApi.removeSituation(s.id)))) return;
-    for (const x of s.signs)
-      if (x.here) await host.signs?.choose(x.id, []).then(setPhone, () => undefined);
+    lookPlaces();
+    await tellPhone([], [], s.signs);
   };
+  const form = (of: SituationView | null) => (
+    <SituationForm
+      key={of?.id ?? ""}
+      of={of}
+      places={places ?? []}
+      setPlaces={setPlaces}
+      save={(what, onPhone) => save(of, what, onPhone)}
+      close={close}
+    />
+  );
   return (
     <>
       <p className="muted small setting-note">{t("situations.help")}</p>
       {value.map((s) =>
         open === s.id ? (
-          <SituationForm key={s.id} of={s} save={save} close={close} />
+          form(s)
         ) : (
           <Situation
             key={s.id}
             s={s}
             phone={phone}
             intention={intention}
+            calendars={calendars}
             back={last === s.id}
             change={() => setOpen(s.id)}
             say={async (now) => !!(await ask(agentApi.changeSituation(s.id, { now })))}
@@ -149,7 +211,7 @@ export function SituationSettings() {
         ),
       )}
       {open === "" ? (
-        <SituationForm of={null} save={save} close={close} />
+        form(null)
       ) : (
         <button
           type="button"
@@ -161,14 +223,22 @@ export function SituationSettings() {
           {t("situations.new")}
         </button>
       )}
+      {places && <PlaceList places={places} set={setPlaces} again={lookPlaces} forgotten={look} />}
     </>
   );
 }
 
+/** How this phone stands with what it notices; null, on a computer or not known yet. */
+interface Phone {
+  bluetooth: BluetoothSigns | null;
+  places: PlacesState | null;
+}
+
 function Situation(p: {
   s: SituationView;
-  phone: BluetoothSigns | null;
   intention: ReturnType<typeof useIntention>;
+  phone: Phone;
+  calendars: Record<string, string> | null;
   /** Its form has just closed. */
   back: boolean;
   change: () => void;
@@ -184,14 +254,20 @@ function Situation(p: {
   /** Its beginning was left or told: the focus goes back to its button. */
   const [told, setTold] = useState(false);
   const [busy, setBusy] = useState(false);
-  const sign = s.signs[0];
-  const names = sign && phone ? phone.names[sign.id] : undefined;
-  /** What stops it from being told, first of all. */
-  const lacks = !sign?.here
-    ? sign && !sign.reached && t("situations.unreached", { device: sign.device })
-    : phone && !phone.allowed
-      ? t("situations.denied")
-      : phone && !names?.length && t("situations.noDevice");
+  const signs = s.signs.map((x) => ({
+    id: x.id,
+    on: x.on,
+    is: signWords(t, x, phone, p.calendars),
+    lacks: signLacks(t, x, phone),
+  }));
+  /** With one sign alone, what stops it from being told is all there is to say of how it goes. */
+  const lost = signs.length === 1 && !!signs[0]?.lacks && s.by !== "hand";
+  /** What the phone does not let Boni see. */
+  const denied = s.signs.some(
+    (x) =>
+      (x.kind === "bluetooth" && x.here && phone.bluetooth?.allowed === false) ||
+      (x.kind === "place" && x.here && !!phone.places && phone.places.allowed !== "always"),
+  );
   const at = (ms: number) => moment(ms, localeOf(lang));
   const now = nowWords(t, s, at);
   const say = async (what: { on: boolean; until?: number }) => {
@@ -207,23 +283,38 @@ function Situation(p: {
       <div className="setting">
         <div className="setting-label">
           <span>{s.name}</span>
-          <span className="muted small">
-            {!sign
-              ? t("situations.byHand")
-              : !sign.here
-                ? t("situations.told", { device: sign.device })
-                : names?.length
-                  ? t("situations.joins", { names: names.join(", ") })
-                  : ""}
-          </span>
-          {lacks && (
-            <span className="small bank-ends" role="status">
-              {lacks}
+          {!signs.length && <span className="muted small">{t("situations.byHand")}</span>}
+          {signs.length > 1 && (
+            <span className="muted small">
+              {t(s.every ? "situations.needs.every" : "situations.needs.any")}
             </span>
           )}
-          {(!lacks || s.by === "hand") && (
+          {signs.map((x) => (
+            <span key={x.id} className={x.lacks ? "small bank-ends" : "muted small"}>
+              {[
+                x.is,
+                x.lacks ??
+                  (signs.length > 1 &&
+                    t(
+                      x.on === null
+                        ? "situations.sign.unknown"
+                        : x.on
+                          ? "situations.sign.on"
+                          : "situations.sign.off",
+                    )),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          ))}
+          {!lost && (
             <span className="muted small" role="status">
               {now}
+            </span>
+          )}
+          {s.restless && (
+            <span className="small bank-ends" role="status">
+              {t("situations.restless")}
             </span>
           )}
           {s.starts.length > 0 && (
@@ -235,7 +326,7 @@ function Situation(p: {
           )}
         </div>
         <div className="setting-control with-gap">
-          {sign?.here && phone && !phone.allowed && (
+          {denied && (
             <button type="button" className="btn" onClick={() => host.recorder?.openPermissions()}>
               {t("phoneNotices.allow")}
             </button>
@@ -299,134 +390,64 @@ function Situation(p: {
   );
 }
 
+/** What a sign is, in words. */
+function signWords(
+  t: T,
+  x: SituationSign,
+  phone: Phone,
+  calendars: Record<string, string> | null,
+): string {
+  if (x.kind === "bluetooth") {
+    if (!x.here) return t("situations.told", { device: x.device });
+    const names = phone.bluetooth?.names[x.id];
+    return names?.length ? t("situations.joins", { names: names.join(", ") }) : "";
+  }
+  if (x.kind === "place") {
+    const name = x.place?.name ?? t("places.forgotten");
+    return x.here
+      ? t("situations.at", { name })
+      : `${t("situations.at.other", { name })} · ${t("situations.told", { device: x.device })}`;
+  }
+  if (x.kind === "event") {
+    const names = x.calendars.map((c) =>
+      calendars ? (calendars[c] ?? t("situations.event.goneCalendar")) : "…",
+    );
+    const said = t(`situations.event.${x.lasts}`, { names: names.join(", ") });
+    return x.title ? `${said}, ${t("situations.event.with", { title: x.title })}` : said;
+  }
+  if (x.kind === "hours")
+    return t("situations.hours", {
+      days: x.days.map((d) => t(`auto.choice.situation.days.${d}`).toLowerCase()).join(", "),
+      from: x.from,
+      to: x.to,
+    });
+  return t("situations.kind.other");
+}
+
+/** What stops a sign from being told, first of all; null, nothing that is known. */
+function signLacks(t: T, x: SituationSign, phone: Phone): string | null {
+  if (x.kind !== "bluetooth" && x.kind !== "place") return null;
+  if (!x.here) return x.reached ? null : t("situations.unreached", { device: x.device });
+  if (x.kind === "bluetooth") {
+    if (!phone.bluetooth) return null;
+    if (!phone.bluetooth.allowed) return t("situations.denied");
+    return phone.bluetooth.names[x.id]?.length ? null : t("situations.noDevice");
+  }
+  if (!x.place) return t("places.forgotten.help");
+  const allowed = phone.places?.allowed ?? "always";
+  return allowed === "always" ? null : t(`places.phone.${allowed}`);
+}
+
 /** Whether it goes on, since when, and who says so. */
 function nowWords(t: T, s: SituationView, at: (ms: number) => string): string {
   if (s.on === null) return t("situations.unknown");
-  if (s.waits) return t("situations.off.waits");
-  if (s.since === null) return t("situations.off.plain");
+  const bluetooth = s.signs.length === 1 && s.signs[0]?.kind === "bluetooth";
+  if (s.waits) return t(bluetooth ? "situations.off.waits" : "situations.off.waits.signs");
+  if (s.since === null) return t(s.on ? "situations.on.plain" : "situations.off.plain");
   const when = at(s.since);
   if (!s.on) return t("situations.off", { when });
-  if (s.by !== "hand") return t("situations.on", { when });
+  if (s.by !== "hand") return t(bluetooth ? "situations.on" : "situations.on.signs", { when });
   return s.until === null
     ? t("situations.on.hand", { when })
     : t("situations.on.until", { when, until: at(s.until) });
-}
-
-/** A name and, on a phone, the devices whose joining begins it. With none, he begins it and ends it. */
-function SituationForm(p: {
-  of: SituationView | null;
-  save: (of: SituationView | null, name: string, devices: string[] | null) => Promise<void>;
-  close: () => void;
-}) {
-  const t = useStore((s) => s.t);
-  const [name, setName] = useState(p.of?.name ?? "");
-  const [list, setList] = useState<(BluetoothSigns & { paired: BluetoothDevice[] }) | null>(null);
-  const [busy, setBusy] = useState(false);
-  const sign = p.of?.signs.find((x) => x.here);
-  /** Another device of his tells of it: choosing here, this one does from then on. */
-  const other = sign ? undefined : p.of?.signs[0];
-  const chosen = list?.paired.filter((d) => d.mine).map((d) => d.id) ?? null;
-  const look = async () => {
-    const got = await host.signs?.paired(sign?.id ?? null).catch(() => null);
-    if (got) setList(got);
-    else toast(t("decisions.failed"));
-  };
-  const lacks =
-    list &&
-    (!list.allowed
-      ? "situations.denied"
-      : !list.on
-        ? "situations.dark"
-        : !list.paired.length
-          ? "situations.none"
-          : null);
-  // One that this phone notices already is left with a device at least.
-  const ready = !!name.trim() && !busy && (!sign || !chosen || !!lacks || chosen.length > 0);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!ready) return;
-    setBusy(true);
-    await p.save(p.of, name.trim(), lacks ? null : chosen);
-    setBusy(false);
-  };
-  return (
-    <form
-      className="situation-form"
-      onSubmit={(e) => void submit(e)}
-      // Esc leaves the form, as «Cancelar»; the next one closes Ajustes.
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        e.preventDefault();
-        p.close();
-      }}
-    >
-      <label>
-        <span>{t("situations.name")}</span>
-        <input
-          className="input"
-          // biome-ignore lint/a11y/noAutofocus: what opened the form gives its place to it
-          autoFocus
-          value={name}
-          maxLength={NAME_MOST}
-          placeholder={t("situations.name.example")}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </label>
-      {!host.signs && !p.of && <p className="muted small">{t("situations.byHand.help")}</p>}
-      {host.signs && (
-        <fieldset>
-          <legend>{t("situations.sign")}</legend>
-          {!list || lacks ? (
-            <>
-              <p className="muted small" role={lacks ? "status" : undefined}>
-                {t(lacks ?? "situations.sign.help")}
-              </p>
-              {!p.of?.signs.length && <p className="muted small">{t("situations.byHand.phone")}</p>}
-              {lacks === "situations.denied" && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => host.recorder?.openPermissions()}
-                >
-                  {t("phoneNotices.allow")}
-                </button>
-              )}
-              {other && (
-                <p className="muted small">{t("situations.instead", { device: other.device })}</p>
-              )}
-              <button type="button" className="btn" onClick={() => void look()}>
-                {t(lacks ? "situations.again" : "situations.choose")}
-              </button>
-            </>
-          ) : (
-            list.paired.map((d) => (
-              <label key={d.id} className="situation-device">
-                <input
-                  type="checkbox"
-                  checked={d.mine}
-                  onChange={(e) =>
-                    setList({
-                      ...list,
-                      paired: list.paired.map((x) =>
-                        x.id === d.id ? { ...x, mine: e.target.checked } : x,
-                      ),
-                    })
-                  }
-                />
-                <span>{d.name}</span>
-              </label>
-            ))
-          )}
-        </fieldset>
-      )}
-      <div className="situation-form-foot">
-        <button type="button" className="btn" onClick={p.close}>
-          {t("situations.cancel")}
-        </button>
-        <button type="submit" className="btn primary" disabled={!ready}>
-          {t(p.of ? "situations.save" : "situations.create")}
-        </button>
-      </div>
-    </form>
-  );
 }

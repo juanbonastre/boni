@@ -16,7 +16,7 @@ import {
   remindersForAll,
   todayIn,
 } from "@boni/calendar";
-import { rolesOf } from "@boni/entities";
+import { branch, rolesOf } from "@boni/entities";
 import {
   assistantSession,
   closeDevice,
@@ -128,6 +128,7 @@ import { ExternalItems, recordsOf } from "./externalItems.ts";
 import { failuresShown } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
 import { busyNow, type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
+import { happening } from "./happening.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { intentionView, noteMissed, setIntention, tidyIntention } from "./intention.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
@@ -182,6 +183,7 @@ import {
   updatePage,
 } from "./pages.ts";
 import { noteBeside, noteRequest, SLOW_REQUEST_MS } from "./perf.ts";
+import { addPlace, forgetPlace, placesView, renamePlace } from "./places.ts";
 import { QuickForms } from "./quickForm.ts";
 import { readFor, rowsRead } from "./reads.ts";
 import { ReadThreads } from "./readThreads.ts";
@@ -216,7 +218,7 @@ import {
 import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
 import { changeSeries, writtenIn } from "./seriesEdit.ts";
-import { sharedMark, sharing } from "./shared.ts";
+import { ownShares, sharedMark, sharing } from "./shared.ts";
 import {
   addSituation,
   changeSituation,
@@ -304,6 +306,8 @@ const COPY_IDLE_MS = 120_000;
  *   GET · PUT /api/data/intention -> { now, rules, missed }: whether Boni may interrupt him, by his word for now
  *        (PUT { now: { mode, until } | null }) and in each situation (PUT { situation, rule }), and what did not sound
  *        (intention.ts, D-171; a personal device, to see it too)
+ *   GET · POST /api/data/places · PUT · DELETE /api/data/places/:id: the places he gave a name to (places.ts, D-179; a
+ *        personal device)
  *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
@@ -630,6 +634,29 @@ export function makeApp(opts: ServerOptions): App {
     agentHost.freeOf = async (account, asked) => {
       const source = freeSource(account, agentHost.tz);
       return source && freeOf(source, asked);
+    };
+    agentHost.happening = async (account, signs, from, to) => {
+      const { externals } = readAccount(db, key, account);
+      const store = agentHost.store(account);
+      return happening(
+        {
+          calendar: calendarOf({ id: account }),
+          external: externals,
+          merged: (own, ids) =>
+            external.merged(
+              account,
+              externals.filter((c) => ids.has(c.id)),
+              own,
+            ),
+          shared: new Set(
+            ownShares(db, store, account).shares.flatMap((x) => branch(store.schema(), x.type)),
+          ),
+          tz: agentHost.tz,
+        },
+        signs,
+        from,
+        to,
+      );
     };
     agentHost.linkField = async (account, typeId, device) =>
       (await calendarOf({ id: account })?.ensureLinkField(typeId, device)) ?? null;
@@ -1229,7 +1256,14 @@ export function makeApp(opts: ServerOptions): App {
           );
         if (route === "GET /api/observations/:series/count") {
           const { from, to } = spanOf(q("from"), q("to"));
-          return send(res, 200, { rows: await observations.count(account, series, from, to) });
+          const rows = await observations.count(account, series, from, to);
+          // Only an app that is told of them asks him which are forgotten with it (D-99).
+          return send(res, 200, {
+            rows,
+            ...(SITUATIONS.on
+              ? { places: await observations.placesIn(account, series, from, to) }
+              : {}),
+          });
         }
         if (route === "POST /api/observations/:series/promote") {
           const calendar = calendarOf(s.user);
@@ -1238,7 +1272,7 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, { id });
         }
         if (route === "POST /api/observations/:series/cuts")
-          return send(res, 200, observations.cut(account, series, await body(), s.device));
+          return send(res, 200, await observations.cut(account, series, await body(), s.device));
         if (route === "POST /api/observations/cuts/:cut/restore")
           return send(res, 200, observations.uncut(account, cut, s.device));
         if (route === "DELETE /api/observations/cuts/:cut")
@@ -1504,13 +1538,34 @@ export function makeApp(opts: ServerOptions): App {
             return send(res, 400, { error: "bad-request" });
           return send(res, 200, leftNoticeView(store, now(), zone));
         }
+        // The places he gave a name to (places.ts, D-179): with the situations, and only on a device of his own.
+        if (url.pathname.startsWith("/api/data/places")) {
+          if (!SITUATIONS.on) return send(res, 404, { error: "not-found" });
+          if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+          const id = params.id ?? "";
+          const did =
+            req.method === "GET"
+              ? "ok"
+              : req.method === "DELETE"
+                ? forgetPlace(store, id)
+                : id
+                  ? renamePlace(store, id, await bodyOf(req))
+                  : addPlace(store, await bodyOf(req));
+          if (did === "bad") return send(res, 400, { error: "bad-request" });
+          if (did === "gone") return send(res, 404, { error: "not-found" });
+          if (did === "taken" || did === "near" || did === "full")
+            return send(res, 409, { error: did });
+          return send(res, 200, {
+            ...(did === "ok" ? {} : { made: did.id }),
+            ...placesView(store),
+          });
+        }
         // His situations (situations.ts, D-127): changed on a personal device, each sign told by the very device it is of.
         if (url.pathname.startsWith("/api/data/situations")) {
           const token = tokenOf(req) ?? "";
           const device = sessionOf(db, token)?.device;
           if (!device || !SITUATIONS.on) return send(res, 404, { error: "not-found" });
-          if (req.method !== "GET" && s.trust !== "personal")
-            return send(res, 403, { error: "personal-device-only" });
+          if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
           if (route === "POST /api/data/situations/signs") {
             const o = { now: now(), zone: opts.agent.tz };
             const r = await toldSign(store, device, await bodyOf(req), o);

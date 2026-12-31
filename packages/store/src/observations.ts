@@ -13,7 +13,11 @@
  *
  * This module never opens a Parquet file: the server's analysis process does (apps/server/src/observations/), and says
  * here what it made. Nothing of a series is in the operation log: a row is nobody's edit.
+ *
+ * And `places`, the ones the owner gave a name to (D-179): a list of the account, there without any series, which what is
+ * worked out of one reads.
  */
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   INTEGRITY_ORDER,
@@ -45,12 +49,14 @@ const ROLE_COLUMN: Record<ObsRole, ObsColumnType> = {
   who: "text",
 };
 
-/** A place the owner gave a name to: what is worked out of a series of places calls it so. */
-export interface ObsPlace {
+/** A place the owner gave a name to: what is worked out of a series of places calls it so, and a situation may be there. */
+export interface Place {
   id: string;
   name: string;
   lat: number;
   lon: number;
+  /** He made it by itself, not of a stay, or said that it stays: it goes with no stretch. */
+  own: boolean;
 }
 
 export interface SeriesDef {
@@ -68,7 +74,6 @@ export interface SeriesDef {
   thirdParty: boolean;
   /** How many whole months of rows are kept; past them only what was worked out of them is. Null: all, for ever. */
   keepMonths: number | null;
-  places: ObsPlace[];
 }
 
 export interface Series extends SeriesDef {
@@ -125,6 +130,8 @@ export interface Cut {
   state: "trash" | "undone" | "gone";
   /** How long it has been in the trash, in time seen to pass. */
   aged: number;
+  /** He has said which of its places are forgotten with it, or it has been worked out since (`forgetUnseen`). */
+  answered: boolean;
 }
 
 export interface Appended {
@@ -161,10 +168,19 @@ export interface ObservationStore {
   one(id: string): Series | null;
   /** Makes a series; one that is there is turned on as it was, from this origin, and gets the columns it lacks. */
   open(id: string, def: SeriesDef, ai?: AiLevel): Series;
-  set(
-    id: string,
-    patch: Partial<Pick<Series, "name" | "on" | "ai" | "keepMonths" | "places">>,
-  ): Series;
+  set(id: string, patch: Partial<Pick<Series, "name" | "on" | "ai" | "keepMonths">>): Series;
+  /** The places with a name, but those that wait in the trash with a stretch. */
+  places(): Place[];
+  /** Whether there is one with that id, in the trash or not. */
+  hasPlace(id: string): boolean;
+  /** Gives a place its name: one that is there by that id has another from now on, and stays where it was. */
+  putPlace(p: Place): Place;
+  dropPlaces(ids: readonly string[]): void;
+  /**
+   * The rule of a stretch deleted by an app that does not ask (`answered`), once it is gone for good: of the places named
+   * from a stay, `seen` says which still have one, and the others go. Waits while a stretch is in the trash.
+   */
+  forgetUnseen(id: string, seen: (p: Place) => boolean): void;
   interfaces(s: Series): Interface[];
   /** Its rows' label (DT-23): what is made of them carries it. */
   labelOf(s: Series): Label;
@@ -200,8 +216,17 @@ export interface ObservationStore {
   drop(id: string, month: string, over: string): boolean;
   /** Takes out rows that are already in a file, at most `limit`: how many went. */
   shed(limit: number): number;
-  /** Deletes a stretch: into the trash. */
-  cut(id: string, from: number, to: number, by: string): Cut;
+  /**
+   * Deletes a stretch: into the trash, and with it the places he says. `keep`, those he was asked of and did not say: from
+   * now on they are his own, whatever stays are left there. Without them, he was not asked.
+   */
+  cut(
+    id: string,
+    from: number,
+    to: number,
+    by: string,
+    places?: { forget: readonly string[]; keep: readonly string[] },
+  ): Cut;
   uncut(cut: number): Cut;
   /** The cuts of a series, or all of them, the newest first; `undone` ones left out. */
   cuts(id?: string): Cut[];
@@ -272,6 +297,19 @@ export const OBSERVATIONS_MIGRATION = `CREATE TABLE IF NOT EXISTS obs_series (
    CREATE TABLE IF NOT EXISTS obs_looked (one INTEGER PRIMARY KEY CHECK (one = 1), at INTEGER NOT NULL, seen INTEGER NOT NULL);`;
 
 /**
+ * The places out of each series and into a list of the account (D-179, task 425). `cut`: it waits in the trash with that
+ * stretch. `said`: it was written in the series' `def` too, where a server of before reads them (`mirror`).
+ */
+export function placesMigration(db: DatabaseSync): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS places (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, own INTEGER NOT NULL DEFAULT 0,
+    cut INTEGER, said INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL
+  )`);
+  const has = db.prepare("SELECT 1 FROM pragma_table_info('obs_cuts') WHERE name = 'answered'");
+  if (!has.get()) db.exec("ALTER TABLE obs_cuts ADD COLUMN answered INTEGER NOT NULL DEFAULT 0");
+}
+
+/**
  * Where the files' hashes are said again: the sweep of files keeps what a setting names (files.ts), and so does the one
  * of a server from before this, which knows nothing of these tables.
  */
@@ -282,7 +320,7 @@ export const MAX_OBS_ROWS = 5000;
 const AHEAD_MS = 10 * 60_000;
 const MAX_COLUMNS = 40;
 const MAX_VALUE = 20_000;
-const MAX_PLACES = 500;
+export const MAX_PLACES = 500;
 const ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 const bad = (why: string) => new StoreError("invalid", why);
@@ -291,12 +329,9 @@ const text = (v: unknown, max: number): v is string =>
 export const onEarth = (lat: unknown, lon: unknown): boolean =>
   typeof lat === "number" && typeof lon === "number" && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
 
-function checkPlaces(places: unknown): asserts places is ObsPlace[] {
-  if (!Array.isArray(places) || places.length > MAX_PLACES) throw bad("bad places");
-  for (const p of places as Partial<ObsPlace>[])
-    if (!text(p?.id, 60) || !text(p.name, 120) || !onEarth(p.lat, p.lon))
-      throw bad("a place has an id, a name and where it is");
-  if (new Set(places.map((p) => p.id)).size !== places.length) throw bad("two places with one id");
+function checkPlace(p: Partial<Place>): asserts p is Place {
+  if (!text(p?.id, 60) || !text(p.name, 120) || !onEarth(p.lat, p.lon))
+    throw bad("a place has an id, a name and where it is");
 }
 const checkKeep = (n: unknown): void => {
   if (n !== null && !(Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 1200))
@@ -322,7 +357,6 @@ function checkDef(d: SeriesDef): void {
   if (!INTEGRITY_ORDER.includes(d.integrity) || !SENSITIVITY_ORDER.includes(d.sensitivity))
     throw bad("bad label");
   checkKeep(d.keepMonths);
-  checkPlaces(d.places);
 }
 
 export function openObservations(
@@ -331,6 +365,8 @@ export function openObservations(
     now: () => number;
     tx: <T>(fn: () => T) => T;
     files: FileStore;
+    /** Opened only to read: what it finds is left as it is. */
+    readOnly?: boolean;
   },
 ): ObservationStore {
   const { now, tx, files } = o;
@@ -338,7 +374,7 @@ export function openObservations(
     n: number;
   }
   const toSeries = (r: Record<string, unknown>): Kept => ({
-    ...(JSON.parse(r.def as string) as SeriesDef),
+    ...defOf(JSON.parse(r.def as string) as SeriesDef),
     id: r.id as string,
     n: Number(r.n),
     on: Number(r.running) === 1,
@@ -368,18 +404,85 @@ export function openObservations(
     sensitivity: s.sensitivity,
     thirdParty: s.thirdParty,
     keepMonths: s.keepMonths,
-    places: s.places,
   });
   const keep = (s: Series): Series => {
     checkDef(s);
     db.prepare("UPDATE obs_series SET def = ?, running = ?, ai = ?, updated = ? WHERE id = ?").run(
-      JSON.stringify(defOf(s)),
+      JSON.stringify({ ...defOf(s), places: saidPlaces() }),
       s.on ? 1 : 0,
       s.ai,
       now(),
       s.id,
     );
     return shown(need(s.id));
+  };
+  type PlaceRow = Place & { cut: number | null; said: boolean };
+  const placeRows = (): PlaceRow[] =>
+    (db.prepare("SELECT * FROM places ORDER BY n, id").all() as Record<string, unknown>[]).map(
+      (r) => ({
+        id: r.id as string,
+        name: r.name as string,
+        lat: Number(r.lat),
+        lon: Number(r.lon),
+        own: Number(r.own) === 1,
+        cut: r.cut === null ? null : Number(r.cut),
+        said: Number(r.said) === 1,
+      }),
+    );
+  const placeOf = ({ cut: _, said: __, ...p }: PlaceRow): Place => p;
+  /** The places as a server of before keeps them, in each series. */
+  const saidPlaces = () =>
+    placeRows().flatMap(({ id, name, lat, lon, cut }) =>
+      cut === null ? [{ id, name, lat, lon }] : [],
+    );
+  /** The places written in every series too, for that server to find them if this one goes back to it. */
+  const mirror = () => {
+    const all = JSON.stringify(saidPlaces());
+    const { changes } = db
+      .prepare("UPDATE obs_series SET def = json_set(def, '$.places', json(?))")
+      .run(all);
+    if (changes) db.exec("UPDATE places SET said = 1 WHERE cut IS NULL");
+  };
+  const putRow = (p: Place) =>
+    db
+      .prepare(
+        `INSERT INTO places (id, name, lat, lon, own, n) VALUES (?, ?, ?, ?, ?, (SELECT coalesce(max(n), 0) + 1 FROM places))
+           ON CONFLICT (id) DO UPDATE SET name = excluded.name, cut = NULL`,
+      )
+      .run(p.id, p.name.trim(), p.lat, p.lon, p.own ? 1 : 0);
+  /**
+   * What the series say that the list does not: all of it the first time, and later what a server of before changed while
+   * it was back. A place that was said there and no longer is, it forgot, by his hand or, once a stretch is gone for good,
+   * by its own rule, which his own places are not of: they stay then. So does one that it never knew of.
+   */
+  const takeBack = () => {
+    // Taken back there, or gone for good there, the stretch that one waited with in the trash.
+    const then = (state: Cut["state"]) =>
+      `cut IN (SELECT id FROM obs_cuts WHERE state = '${state}')`;
+    if (db.prepare(`SELECT 1 FROM places WHERE ${then("undone")} OR ${then("gone")}`).get())
+      tx(() => {
+        db.exec(`UPDATE places SET cut = NULL, said = 0 WHERE ${then("undone")}`);
+        db.exec(`DELETE FROM places WHERE ${then("gone")}`);
+      });
+    const said = (db.prepare("SELECT def FROM obs_series").all() as { def: string }[]).map(
+      (r) => (JSON.parse(r.def) as { places?: Place[] }).places ?? [],
+    );
+    if (!said.length) return;
+    const now = JSON.stringify(saidPlaces());
+    if (said.every((p) => JSON.stringify(p) === now)) return;
+    tx(() => {
+      const there = new Map(said.flat().map((p) => [p.id, p]));
+      const here = new Map(placeRows().map((p) => [p.id, p]));
+      const byRule = !!db.prepare("SELECT 1 FROM obs_cuts WHERE state = 'gone'").get();
+      for (const p of there.values())
+        if (here.get(p.id)?.name !== p.name || here.get(p.id)?.cut != null)
+          // An id of before was where it is: named elsewhere, it would go on saying so once the place is forgotten.
+          putRow({ ...p, id: here.has(p.id) ? p.id : `p_${randomUUID()}`, own: false });
+      for (const p of here.values())
+        if (p.said && !(p.own && byRule) && p.cut === null && !there.has(p.id))
+          db.prepare("DELETE FROM places WHERE id = ?").run(p.id);
+      mirror();
+    });
   };
   const value = (c: ObsColumn, v: ObsValue | undefined): ObsValue => {
     if (v === undefined || v === null) return null;
@@ -401,6 +504,7 @@ export function openObservations(
     by: r.by as string,
     state: r.state as Cut["state"],
     aged: Number(r.aged),
+    answered: Number(r.answered) === 1,
   });
   const CUTS = "SELECT c.*, s.id AS series FROM obs_cuts c JOIN obs_series s ON s.n = c.s";
   const cutOf = (id: number): Cut => {
@@ -501,6 +605,7 @@ export function openObservations(
         db.prepare(
           "INSERT INTO obs_series (id, def, running, ai, created, updated) VALUES (?, ?, 1, ?, ?, ?)",
         ).run(id, JSON.stringify(defOf(def)), ai, now(), now());
+        mirror();
         return shown(need(id));
       }),
     set: (id, patch) =>
@@ -514,8 +619,32 @@ export function openObservations(
           ...(patch.on !== undefined ? { on: patch.on } : {}),
           ...(patch.ai !== undefined ? { ai: patch.ai } : {}),
           ...(patch.keepMonths !== undefined ? { keepMonths: patch.keepMonths } : {}),
-          ...(patch.places !== undefined ? { places: patch.places } : {}),
         });
+      }),
+    places: () => placeRows().flatMap((p) => (p.cut === null ? [placeOf(p)] : [])),
+    hasPlace: (id) => !!db.prepare("SELECT 1 FROM places WHERE id = ?").get(id),
+    putPlace: (p) =>
+      tx(() => {
+        checkPlace(p);
+        if (!api.hasPlace(p.id) && placeRows().length >= MAX_PLACES) throw bad("too many places");
+        putRow(p);
+        mirror();
+        return api.places().find((x) => x.id === p.id) as Place;
+      }),
+    dropPlaces: (ids) =>
+      tx(() => {
+        for (const id of ids) db.prepare("DELETE FROM places WHERE id = ?").run(id);
+        mirror();
+      }),
+    forgetUnseen: (id, seen) =>
+      tx(() => {
+        const s = need(id);
+        const cuts = api.cuts(id);
+        if (cuts.some((c) => c.state === "trash") || cuts.every((c) => c.answered)) return;
+        api.dropPlaces(
+          placeRows().flatMap((p) => (p.own || p.cut !== null || seen(p) ? [] : [p.id])),
+        );
+        db.prepare("UPDATE obs_cuts SET answered = 1 WHERE s = ? AND state = 'gone'").run(s.n);
       }),
     interfaces: (s) => interfacesOf({ start: "at", ...s.roles }),
     labelOf: (s) => label(s.integrity, s.sensitivity, [{ kind: "series", id: s.id }], s.thirdParty),
@@ -685,7 +814,7 @@ export function openObservations(
         }
         return gone;
       }),
-    cut: (id, from, to, by) =>
+    cut: (id, from, to, by, places) =>
       tx(() => {
         const s = need(id);
         if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from >= to)
@@ -700,11 +829,18 @@ export function openObservations(
         const soFar = Math.max(now(), Number(last.at ?? 0) + 1);
         const r = db
           .prepare(
-            "INSERT INTO obs_cuts (s, from_at, to_at, at, by, state) VALUES (?, ?, ?, ?, ?, 'trash')",
+            "INSERT INTO obs_cuts (s, from_at, to_at, at, by, state, answered) VALUES (?, ?, ?, ?, ?, 'trash', ?)",
           )
-          .run(s.n, from, Math.max(from + 1, Math.min(to, soFar)), now(), by);
+          .run(s.n, from, Math.max(from + 1, Math.min(to, soFar)), now(), by, places ? 1 : 0);
         changed(s.n, from);
-        return cutOf(Number(r.lastInsertRowid));
+        const cut = Number(r.lastInsertRowid);
+        for (const p of places?.keep ?? [])
+          if (!places?.forget.includes(p))
+            db.prepare("UPDATE places SET own = 1 WHERE id = ?").run(p);
+        for (const p of places?.forget ?? [])
+          db.prepare("UPDATE places SET cut = ? WHERE id = ? AND cut IS NULL").run(cut, p);
+        if (places?.forget.length) mirror();
+        return cutOf(cut);
       }),
     uncut: (cut) =>
       tx(() => {
@@ -712,6 +848,8 @@ export function openObservations(
         if (c.state === "gone") throw new StoreError("undo", "its rows are gone for good");
         if (c.state === "trash") {
           db.prepare("UPDATE obs_cuts SET state = 'undone' WHERE id = ?").run(cut);
+          db.prepare("UPDATE places SET cut = NULL WHERE cut = ?").run(cut);
+          mirror();
           changed(need(c.series).n, c.from);
         }
         return cutOf(cut);
@@ -748,6 +886,7 @@ export function openObservations(
             api.purged() + 1,
             cut,
           );
+        db.prepare("DELETE FROM places WHERE cut = ?").run(cut);
         db.prepare("DELETE FROM obs WHERE s = ? AND at >= ? AND at < ?").run(
           need(c.series).n,
           c.from,
@@ -854,5 +993,6 @@ export function openObservations(
       };
     },
   };
+  if (!o.readOnly) takeBack();
   return api;
 }

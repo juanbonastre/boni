@@ -658,13 +658,42 @@ export function limitCases(automation: string): LimitCase[] {
     { name: "a".repeat(61) },
     no("bad-request"),
   )("what a new one does not take", { name: "En casa", here: true }, no("bad-request"))(
-    "one that is not said to be by hand",
-    { name: "En casa", hand: false },
+    "six signs",
+    { name: "En casa", signs: Array(6).fill({ kind: "bluetooth" }) },
+    no("bad-request"),
+  )(
+    "a kind of sign there is not",
+    { name: "En casa", signs: [{ kind: "app" }] },
+    no("bad-request"),
+  )(
+    "hours of no day",
+    { name: "En casa", signs: [{ kind: "hours", days: [], from: "09:00", to: "10:00" }] },
+    no("bad-request"),
+  )(
+    "a title too long",
+    {
+      name: "En casa",
+      signs: [{ kind: "event", calendars: ["cal"], lasts: "both", title: "a".repeat(101) }],
+    },
+    no("bad-request"),
+  );
+  add("POST", "data/places")(
+    "a place with no name",
+    { name: " ", lat: 40, lon: 0 },
+    no("bad-request"),
+  )("a name too long", { name: "a".repeat(61), lat: 40, lon: 0 }, no("bad-request"))(
+    "one that is nowhere",
+    { name: "Oficina", lat: 91, lon: 0 },
+    no("bad-request"),
+  );
+  add("PUT", "data/places/p_nada")("nothing to change", {}, no("bad-request"))(
+    "where it is",
+    { name: "Oficina", lat: 40 },
     no("bad-request"),
   );
   add("PUT", "data/situations/s_nada")("nothing to change", {}, no("bad-request"))(
-    "a device that would not tell of it",
-    { here: false },
+    "all of its signs, said as something else",
+    { every: "all" },
     no("bad-request"),
   )("neither begun nor ended", { now: {} }, no("bad-request"))(
     "an end that has passed",

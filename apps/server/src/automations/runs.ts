@@ -820,7 +820,7 @@ interface Asked {
   startedBy: StartedBy;
   slot?: number;
   /** Which situation of his starts it: kept apart from the run, to be forgotten (situations.ts). */
-  situation?: string;
+  situation?: { id: string; at: number };
   /** Boni's code starts it (`runBoni`), and is told when it has ended. */
   boni?: BoniStart;
   /** A page's chat's message starts it (`runChat`), which is told what the run did. */
@@ -916,7 +916,8 @@ function keepRun(
     ...(from ? { page: JSON.stringify(from) } : {}),
   });
   if (o.turn?.run) keepRan(store, o.turn.run, run);
-  if (o.situation) beganRun(store, { run, situation: o.situation, at: Date.now() });
+  // When it happened, not when it was told: a stretch of then that he deletes takes this with it.
+  if (o.situation) beganRun(store, { run, situation: o.situation.id, at: o.situation.at });
   else if (o.retryOf && o.startedBy === SITUATION_TYPE) repeatedRun(store, run, o.retryOf);
   return run;
 }
@@ -1056,7 +1057,7 @@ export function startBySituation(
   const { box } = o;
   const asked: Asked = {
     startedBy: SITUATION_TYPE,
-    situation: o.situation,
+    situation: { id: o.situation, at },
     alone: true,
     ...(box ? { box } : {}),
   };

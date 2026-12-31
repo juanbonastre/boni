@@ -7,9 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Looper
 import android.util.Log
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -25,7 +28,8 @@ import java.util.concurrent.TimeUnit
  * Records where this phone is for Boni, only while it is turned on in Privacidad (docs/datos.md §6.5, DT-23): the system
  * hands each fix to `LocationReceiver`, also with the app closed; it waits in a file of the app's own, and a job every
  * quarter of an hour sends what waits and asks the system again (a restart of the phone forgets what was asked). The
- * rules are RecorderLogic's. Off, it asks the system for nothing and keeps nothing.
+ * rules are RecorderLogic's. Off, it keeps nothing, and asks the system only for the places of his situations
+ * (`Places`), which are given every fix that comes.
  */
 class Recorder private constructor(private val app: Context) {
     private val prefs = app.getSharedPreferences("recorder", Context.MODE_PRIVATE)
@@ -38,7 +42,7 @@ class Recorder private constructor(private val app: Context) {
 
     private fun granted(permission: String) = app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun allowed() = RecorderLogic.allowed(
+    fun allowed() = RecorderLogic.allowed(
         granted(Manifest.permission.ACCESS_FINE_LOCATION),
         granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
     )
@@ -55,8 +59,7 @@ class Recorder private constructor(private val app: Context) {
             Shell.get(app).account()?.let {
                 if (it != account) forget()
                 prefs.edit().putString("account", it).putLong("since", System.currentTimeMillis()).remove("unknown").apply()
-                listen()
-                job()
+                follow()
             }
         }
         return state()
@@ -64,12 +67,11 @@ class Recorder private constructor(private val app: Context) {
 
     /** Off, and nothing of it left on the phone. */
     fun forget() {
-        manager()?.removeUpdates(updates())
-        WorkManager.getInstance(app).cancelUniqueWork(JOB)
         synchronized(LOCK) {
             prefs.edit().clear().apply()
             file.delete()
         }
+        follow()
     }
 
     /** The session changed (a login, a logout): what is recorded is of the account it was turned on with. */
@@ -130,16 +132,25 @@ class Recorder private constructor(private val app: Context) {
         ).firstOrNull { it in all }
     }
 
-    /** Asks the system for fixes; asked again, it takes the place of what was asked. With nothing to record, for none. */
+    /** Whether any fix is wanted: to be recorded, or for the places of his situations. */
+    private fun wanted() = records || (allowed() != "no" && Places.watching(app))
+
+    /** What it is wanted for has changed: the system is asked, and the job is there, only while something is. */
+    fun follow() {
+        listen()
+        if (on || Places.watching(app)) job() else WorkManager.getInstance(app).cancelUniqueWork(JOB)
+    }
+
+    /** Asks the system for fixes; asked again, it takes the place of what was asked. With nothing to do with them, for none. */
     fun listen() {
-        if (!records) {
-            if (on) manager()?.removeUpdates(updates())
+        if (!wanted()) {
+            manager()?.removeUpdates(updates())
             return
         }
         try {
             val m = manager() ?: return
             val from = provider(m) ?: return
-            m.requestLocationUpdates(from, RecorderLogic.EVERY_MS, 0f, updates())
+            m.requestLocationUpdates(from, if (records) RecorderLogic.EVERY_MS else Places.every(app), 0f, updates())
         } catch (e: SecurityException) {
             Log.w(MainActivity.TAG, "recorder: not allowed: ${e.message}")
         }
@@ -154,17 +165,18 @@ class Recorder private constructor(private val app: Context) {
     }
 
     fun keep(fixes: List<Location>) {
-        synchronized(LOCK) { add(fixes) }
+        val all = fixes.map { RecorderLogic.Fix(it.time, it.latitude, it.longitude, if (it.hasAccuracy()) it.accuracy else null) }
+        synchronized(LOCK) { add(all) }
+        Places.heard(app, all, System.currentTimeMillis())
     }
 
-    private fun add(fixes: List<Location>) {
+    private fun add(fixes: List<RecorderLogic.Fix>) {
         if (!records) return
         val now = System.currentTimeMillis()
         val since = prefs.getLong("since", 0L)
         var last = prefs.getLong("last", 0L)
         val out = StringBuilder()
-        for (l in fixes.sortedBy { it.time }) {
-            val fix = RecorderLogic.Fix(l.time, l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else null)
+        for (fix in fixes.sortedBy { it.at }) {
             if (!RecorderLogic.keeps(last, fix, now, since)) continue
             last = fix.at
             // A line of its own even after one the phone cut as it went off.
@@ -212,9 +224,11 @@ class Recorder private constructor(private val app: Context) {
     fun work() {
         val shell = Shell.get(app)
         sessionChanged()
-        if (!on) return
         listen()
-        if (records && System.currentTimeMillis() - prefs.getLong("last", 0L) > RecorderLogic.STALE_MS) fixNow()
+        val now = System.currentTimeMillis()
+        val old = records && now - prefs.getLong("last", 0L) > RecorderLogic.STALE_MS
+        if (old || Places.stale(app, now)) look()
+        if (!on) return
         val whose = account ?: return
         val rows = waiting()
         if (!claim() || rows.isEmpty()) return
@@ -241,26 +255,37 @@ class Recorder private constructor(private val app: Context) {
         Log.i(MainActivity.TAG, "recorder: ${rows.size - sent.left.size} sent, ${sent.left.size} wait (${sent.end})")
     }
 
-    private fun fixNow() {
-        try {
-            val m = manager() ?: return
-            val from = provider(m) ?: return
-            val got = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val answer = CompletableFuture<Location?>()
-                val stop = CancellationSignal()
-                m.getCurrentLocation(from, stop, { it.run() }) { answer.complete(it) }
-                try {
-                    answer.get(FIX_SECONDS, TimeUnit.SECONDS)
-                } catch (e: Exception) {
-                    stop.cancel()
-                    null
-                }
+    /** A fix now, for all that wants one. */
+    fun look() {
+        if (wanted()) current()?.let { keep(listOf(it)) }
+    }
+
+    /** Where the phone is now; null when it cannot be told. It takes some seconds. */
+    fun current(): Location? {
+        return try {
+            val m = manager() ?: return null
+            val from = provider(m) ?: return null
+            val answer = CompletableFuture<Location?>()
+            val stop: () -> Unit
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val signal = CancellationSignal()
+                stop = signal::cancel
+                m.getCurrentLocation(from, signal, { it.run() }) { answer.complete(it) }
             } else {
-                m.getLastKnownLocation(from)
+                // Never the last one that is known: it may be of hours ago, and of another place.
+                val heard = OneFix(answer)
+                stop = { m.removeUpdates(heard) }
+                @Suppress("DEPRECATION")
+                m.requestSingleUpdate(from, heard, Looper.getMainLooper())
             }
-            got?.let { keep(listOf(it)) }
+            try {
+                answer.get(FIX_SECONDS, TimeUnit.SECONDS)
+            } catch (e: Exception) {
+                stop()
+                null
+            }
         } catch (e: SecurityException) {
-            // Only while he uses the app: with it closed there is no fix to have.
+            null // Only while he uses the app: with it closed there is no fix to have.
         }
     }
 
@@ -276,6 +301,17 @@ class Recorder private constructor(private val app: Context) {
         fun get(context: Context): Recorder = instance
             ?: synchronized(this) { instance ?: Recorder(context.applicationContext).also { instance = it } }
     }
+}
+
+/** One fix, for an Android before 11, whose listener has more to be told of. */
+private class OneFix(private val answer: CompletableFuture<Location?>) : LocationListener {
+    override fun onLocationChanged(location: Location) {
+        answer.complete(location)
+    }
+    @Deprecated("Android 10 calls it")
+    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+    override fun onProviderEnabled(provider: String) = Unit
+    override fun onProviderDisabled(provider: String) = Unit
 }
 
 /** The fixes the system hands over; only its own (it is not exported). */
