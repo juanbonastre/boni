@@ -13,6 +13,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   AUTOMATION_NAME,
   automationDoc,
+  BANK_ACCOUNT,
   CHILD,
   differs,
   FUTURE,
@@ -25,12 +26,14 @@ import {
 } from "../../../e2e-boni/limit-cases.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { Banks } from "./banks.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { Mails } from "./mail.ts";
 import { AccountModels } from "./models.ts";
+import { bankState, saveBankState } from "./money/bankState.ts";
 
 const PASSWORD = "una contraseña larga de ejemplo";
 const L = label("user", "personal", [{ kind: "user-edit", id: "test" }]);
@@ -141,11 +144,35 @@ beforeAll(async () => {
     guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
     agent: host,
     mails: new Mails({ db, key, host }),
+    banks: new Banks({ db, key, host, tz: "Europe/Madrid" }),
   });
   http = serve(app, "tailnet");
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   seed();
+  saveBankState(host.store(1), {
+    ...bankState(host.store(1)),
+    accounts: [
+      {
+        key: BANK_ACCOUNT,
+        connection: "c1",
+        name: "Cuenta",
+        iban4: null,
+        currency: "EUR",
+        label: "banco",
+        on: false,
+        from: "2026-10-01",
+        upTo: null,
+        lastCheck: 0,
+        error: null,
+        whole: true,
+        lost: 0,
+        slot: 0,
+        tries: 0,
+        retryAt: 0,
+      },
+    ],
+  });
   const r = await ask("POST", "login", { user: "ana", password: PASSWORD, device: "portatil" });
   bearer = String(r.body.token);
   await ask("POST", "pages", { id: PAGE, title: "Casa" });

@@ -59,6 +59,8 @@ import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
+import { BANK_ROUTES, bankRoutes } from "./bankRoutes.ts";
+import type { Banks } from "./banks.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
 import { createByName, sharedKind } from "./byName.ts";
 import { calendarName } from "./calendarEdit.ts";
@@ -230,6 +232,7 @@ const COPY_IDLE_MS = 120_000;
  *   PUT  /api/collections/reminders { collectionId, reminders?, eventColumn? } -> {} (with BONI_WRITE):
  *        a calendar's own reminders, kept in its definition; a list left out follows the ones for all calendars
  *   GET  /api/reminders?tz=&hours=&locale=&h24= -> { notices }: the account's reminders of the coming hours
+ *   GET  /api/push -> { own }: how Boni's Android app listens to the notices server by itself, or null (tailnet)
  *   PUT  /api/push { endpoint } / DELETE /api/push: this device's UnifiedPush address (told when they change);
  *        { endpoint, for: "notices", keys: { p256dh, auth } }: Boni's app, told Boni's notices sealed for it (task 62)
  *   GET  /api/mail · PUT /api/mail { host, port, user, password?, folder, collections, on } · POST /api/mail/check ·
@@ -241,6 +244,7 @@ const COPY_IDLE_MS = 120_000;
  *        POST /api/mail/forget: the account's mailbox (mail.ts; a personal device; the password never comes back)
  *   GET  /api/backups -> the account's sealed copies · GET /api/backups/part?name=&from= -> bytes of one: for its desktop
  *        app, which keeps them on another computer (copiesOut.ts, D-115; a personal device, on the tailnet only)
+ *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
  * conversation API (/api/agent/...) is agent.ts, on the tailnet only too.
@@ -276,6 +280,8 @@ export interface ServerOptions {
   agent?: AgentHost;
   /** The accounts' mailboxes (mail.ts); 503 when missing. */
   mails?: Mails;
+  /** The banks the accounts let Boni read (banks.ts); 503 when missing. */
+  banks?: Banks;
   /** Proxies whose X-Forwarded-For is trusted besides loopback (BONI_TRUSTED_PROXIES; limits.ts). */
   trustedProxies?: ReadonlySet<string>;
   /** The server's own update (update.ts); off when missing. */
@@ -1004,6 +1010,12 @@ export function makeApp(opts: ServerOptions): App {
         default:
           return send(res, 404, { error: "not-found" });
       }
+    }
+    // «Ajustes → Bancos»: bankRoutes.ts, from a personal device.
+    if (url.pathname === BANK_ROUTES || url.pathname.startsWith(`${BANK_ROUTES}/`)) {
+      const banks = opts.agent?.hasData ? opts.banks : undefined;
+      const session = sessionUser(db, tokenOf(req));
+      return bankRoutes({ banks, session }, route, params, url, req, res);
     }
     if (url.pathname.startsWith("/api/agent/")) {
       if (
@@ -2211,6 +2223,10 @@ export function makeApp(opts: ServerOptions): App {
         );
         return send(res, 200, { notices });
       }
+      case "GET /api/push":
+        // Boni's app receives its notices by itself with this (D-114); null, another app of the phone brings them.
+        if (!push) return send(res, 404, { error: "no-push" });
+        return send(res, 200, { own: push.own() });
       case "PUT /api/push": {
         const b = await bodyOf(req);
         const endpoint = String(b.endpoint ?? "");

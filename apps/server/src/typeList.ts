@@ -7,11 +7,13 @@ import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { calendarDefs, taskDoneField } from "./calendarStore.ts";
 import { type DataType, listTypes } from "./data.ts";
+import { bankState } from "./money/bankState.ts";
 import type { SystemCollections } from "./systemCollections.ts";
 
 export function typesShown(store: UserStore, mailType: string | null, sys?: SystemCollections) {
   // The collections Boni Calendar shows (its definitions are read once and kept: calendarDefs).
   const shown = new Set(calendarDefs(store).map((p) => p.type));
+  const banco = bankState(store).type;
   return listTypes(store, sys).map((t) => {
     if (t.system) return t;
     const done = taskDoneField(store, t.id);
@@ -27,6 +29,8 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       ...(shown.has(t.id) ? { calendar: true } : {}),
       // The mail's collection: what arrived, read only, opened as a mail (decided 2026-11-02; D-22).
       ...(t.id === mailType ? { readOnly: true, view: "mail" as const } : {}),
+      // What the bank gave, as it came (docs/bancos.md §5).
+      ...(t.id === banco ? { readOnly: true } : {}),
     } satisfies DataType & Record<string, unknown>;
   });
 }

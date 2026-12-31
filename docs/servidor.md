@@ -23,7 +23,7 @@ Servidor propio para que todos los dispositivos usen el mismo calendario, como N
 2. Clientes en modo servidor (Ajustes, Datos), con copia sin conexion (hecho).
 3. Escritura a traves del servidor (cola de cambios, conflictos) (hecho).
 4. Ajustes y calendarios externos por cuenta en el servidor (hecho).
-5. Avisos: los muestra la app; el servidor la mantiene al dia (sincronizacion en segundo plano y UnifiedPush).
+5. Avisos: los muestra la app; el servidor la mantiene al dia (sincronizacion en segundo plano y UnifiedPush; el telefono puede recibirlo sin otra app, D-114).
 6. Funnel, limites de intentos, copias de SQLite (en marcha; varios usuarios: no por ahora, decision del dueño).
 
 ## API (fase 1)
@@ -44,6 +44,7 @@ Todo en JSON bajo `/api`; salvo el inicio de sesion, con `Authorization: Bearer 
 | `GET /api/external?id=X[&fresh=1]` | Ese calendario externo, descargado por el servidor: `{ text, at }` |
 | `PUT /api/collections/reminders` `{ collectionId, reminders?, eventColumn? }` | Avisos de un calendario, escritos en su definicion (fase 5, con `BONI_WRITE`) |
 | `GET /api/reminders?tz=&hours=&locale=&h24=` | Los avisos de la cuenta de las proximas horas, ya redactados para el dispositivo (fase 5) |
+| `GET /api/push` | `{ own }`: con qué recibe la app de Boni para Android sus avisos sin otra aplicación (D-114): `{ server, key, alerts }`, o `null` si el servidor no lo tiene puesto. Solo por la tailnet |
 | `PUT /api/push` `{ endpoint }` / `DELETE /api/push` | Direccion UnifiedPush de este dispositivo (solo en los hosts de `BONI_PUSH_HOSTS`); `{ endpoint, for: "notices", keys: { p256dh, auth } }`: la de la app de Boni para sus avisos, con las claves de Web Push del dispositivo (sin ellas, 400) |
 | Cualquier otra ruta | La app web (para abrir el calendario desde un navegador) |
 
@@ -135,17 +136,58 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 - Hecho: configuracion (Ajustes, Avisos; detalle del evento), notificaciones en la app de escritorio mientras esta abierta.
 - El servidor calcula los avisos de la cuenta de los proximos dias (`GET /api/reminders`), redactados en la zona horaria e
   idioma del dispositivo, incluidos los calendarios externos que avisan (los descarga el).
-- UnifiedPush: cada sesion de un dispositivo puede registrar la direccion que le dio su distribuidor (la app ntfy). Cuando
+- UnifiedPush: cada sesion de un dispositivo puede registrar la direccion que le dio su distribuidor (la propia app de
+  Boni, «Sin otra aplicación en el teléfono» más abajo, o la app ntfy). Cuando
   cambia el vault o la cuenta, el servidor publica ahi un mensaje corto ("reminders") y el dispositivo pide sus avisos otra
   vez. Solo se aceptan direcciones de `BONI_PUSH_HOSTS` (el servidor ntfy); `BONI_PUSH_TOKEN` es el token de una cuenta de
   ntfy con permiso de escritura en los temas `up*`. Si el distribuidor responde 404 o 410, la direccion se olvida.
 - App de Android: los avisos son alarmas exactas del sistema que muestran una notificacion aunque la app este cerrada
   (canal "Avisos"; pide permiso de notificaciones la primera vez); al tocarla se abre el calendario en ese evento. Con
   carpeta local, la pagina le pasa la lista de las proximas 48 h. Con servidor, la app la pide ella misma
-  (`GET /api/reminders`, 7 dias): al llegar un mensaje UnifiedPush (la app ntfy como distribuidor, si esta instalada),
+  (`GET /api/reminders`, 7 dias): al llegar un mensaje UnifiedPush (por la app de Boni o por la de ntfy, si hay alguna),
   al reiniciar el movil y cada pocas horas por si se perdio alguno. Las alarmas se vuelven a poner tras reiniciar.
 - Para UnifiedPush en el NAS: `BONI_PUSH_HOSTS` con el host de ntfy y `BONI_PUSH_TOKEN` (cuenta de ntfy con escritura en
   `up*`); en ntfy, la cuenta del movil necesita lectura en `up*`.
+- **Sin otra aplicación en el teléfono** (D-114, tarea 358): la app de Boni para Android recibe sus avisos, y los de Boni
+  Calendar, con una conexión propia al mismo servidor ntfy, sin la app de ntfy y sin pasar por Google.
+  - En el servidor: `BONI_PUSH_READ_TOKEN`, el token de una cuenta de ntfy que solo lee `up*` (nunca el de
+    `BONI_PUSH_TOKEN`, que escribe), y, si se quiere, `BONI_PUSH_ALERTS`, los temas de ntfy donde la máquina avisa de que
+    algo suyo se ha caído (cinco como mucho), que esa cuenta también lee: con uno que no pueda leer, ntfy rechaza la
+    conexión entera, y la app lo dice como una clave que no se acepta. La app los pide con `GET /api/push`, solo por la
+    tailnet. Sin la clave, o con un servidor de antes, el teléfono sigue necesitando la app de ntfy.
+  - Se elige en el teléfono, en Ajustes › Avisos, «Recibir los avisos sin otra aplicación». Con la app de ntfy
+    instalada está apagado hasta que se encienda; sin ella, se enciende solo. Boni Calendar pasa a recibirlos por Boni la
+    próxima vez que se abre.
+  - Cómo se mantiene (`OwnPushService.kt`, `OwnPushConnection.kt`): un servicio en primer plano, que Android obliga a
+    enseñar con una notificación fija, y una sola conexión para todos los temas. Entre mensaje y mensaje el teléfono
+    duerme: lo despierta la señal que manda ntfy cada `keepalive-interval` (45 segundos si no se cambia), a la que la app
+    se adapta sola, y un despertador cada cuarto de hora que mira si la conexión sigue viva. Con un `keepalive-interval`
+    más largo gastaría menos batería, pero la app de ntfy no aguanta más de 77 segundos: solo cuando ya nadie la use, y
+    comprobando antes que nada por el camino corta una conexión callada tanto rato. Al cortarse, vuelve al cambiar de red
+    y, si no, cada vez más de tarde en tarde (hasta quince minutos), y pide lo que llegó mientras tanto, que ntfy guarda
+    (`cache-duration`), aunque se corte otra vez a la mitad. Arranca también al reiniciar el teléfono.
+  - Lo que falta por saber solo lo dice un teléfono de verdad: cuánta batería gasta y si llega en hora con el
+    teléfono en reposo toda la noche. Hasta entonces, no se quita la app de ntfy.
+  - Cuando falla:
+    - **Límites**: dos aplicaciones, Boni y Boni Calendar, con una dirección cada una; diez avisos por hora y cuenta (A-17);
+      lo que llega mientras el teléfono no está se recupera hasta donde guarda ntfy (doce horas si no se cambia).
+    - **Errores**: sin conexión, la notificación fija y Ajustes dicen desde cuándo, y lo que se perdió llega al volver, una
+      sola vez. Si ntfy no acepta la clave, las dos lo dicen, y la app prueba otra vez al minuto, a los cinco y luego cada
+      quince, preguntando antes al servidor de Boni si ya da otra. Si el sistema para la app, el despertador la vuelve a
+      poner en marcha en un cuarto de hora, pero desde Android 12 solo si se la dejó fuera del ahorro de batería; si no,
+      al abrirla. Parada a mano en los ajustes de Android, no llega nada hasta abrirla.
+    - **Conflicto**: lo elegido es de ese teléfono, y los demás no cambian. Con las dos aplicaciones a la vez, cada aviso
+      de Boni llega por una sola: la última que dio su dirección. Los de la máquina llegan por las dos si la de ntfy
+      sigue suscrita a ellos.
+    - **Vacío**: si el servidor no da la clave, el interruptor no aparece y todo sigue como antes. Apagado y sin otra
+      aplicación, Ajustes dice que no llega ninguno, y el servidor deja de contar con el teléfono: lo que es para un solo
+      dispositivo va al ordenador. Al apagarlo, o al cerrar la sesión en Boni, Boni Calendar se queda sin quien le avise
+      hasta que se abre otra vez; mientras, pregunta cada pocas horas, como sin distribuidor.
+    - **Móvil**: solo existe en el teléfono; en el ordenador los avisos llegan por la conexión de la app de escritorio.
+- **Quién dice que el servidor se ha caído:** no puede ser él. Lo dice la máquina donde está, si se le ha puesto algo que
+  lo vigile y lo publique en un tema de ntfy; el teléfono lo enseña por la app de ntfy o, con `BONI_PUSH_ALERTS`, por la
+  de Boni (canal «Avisos del servidor»; lo que ntfy marca con prioridad baja, en «Novedades del servidor», sin sonido). Con la máquina apagada o sin
+  internet no lo dice nadie.
 - **Avisos de Boni** (tarea 62, A-17): lo que Boni avisa por su cuenta (el `notify` del agente, el «Avisar» de un flujo,
   el presupuesto del mes) sale de `AgentHost.notify`: el evento «notify» de `GET /api/agent/events` (lo tiene abierto la
   app de escritorio, con su ventana o solo en la bandeja, y se sirve aunque los modelos estén apagados) y, a la vez, un
@@ -447,7 +489,7 @@ y en el ordenador, con qué es, por qué y qué hacer. Amplía los avisos de Bon
 | Llamar a modelos | Fallaba cada automatización que los usa | Clave, saldo, límite de gasto o modelo retirado: al momento, si al preguntar otra vez a los dos segundos contesta lo mismo; una vez para todas. Sin respuesta, o un modelo que no deja usar: tras una hora |
 | El presupuesto del mes | Avisaba al acercarse (D-53), no al gastarse | Al gastarse, aunque «Aviso del presupuesto» esté apagado; y cuando vuelve a haber |
 | La copia diaria | Una línea en el registro | Disco lleno, o falta el almacén de una cuenta que tiene copias: al momento. Lo demás, también una que se hace y no se abre o a la que le faltan archivos (A-58): al fallar otra vez, 65 minutos después |
-| Los avisos al móvil (ntfy) | Una línea en el registro | En el ordenador: clave rechazada, si lo sigue estando a los tres minutos; sin respuesta, tras una hora |
+| Mandar los avisos al servidor de avisos (ntfy) | Una línea en el registro | En el ordenador: clave rechazada, si lo sigue estando a los tres minutos; sin respuesta, tras una hora |
 | Una automatización con hora | Avisaba al fallar, una vez por racha | Igual, y además cuando vuelve a acabar bien (como mucho una vuelta cada seis horas) |
 | Lo que queda del motor anterior de flujos y pasar los archivos al disco | Una línea en el registro | Igual: los flujos con hora ya son automatizaciones, y los archivos se siguen leyendo donde estaban |
 

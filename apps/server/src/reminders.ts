@@ -121,8 +121,8 @@ export const NOTICES_PER_HOUR = 10;
 const HOUR = 3_600_000;
 
 /**
- * UnifiedPush (phase 5): each device session may register the address its distributor (the ntfy app)
- * gave it. When the account's calendar or settings change, the server posts a short message there and
+ * UnifiedPush (phase 5): each device session may register the address its distributor (Boni itself, D-114, or the
+ * ntfy app) gave it. When the account's calendar or settings change, the server posts a short message there and
  * the device asks for its reminders again; that message carries nothing. Only addresses on the configured
  * hosts are accepted (the server must not post anywhere a device says).
  * Boni's notices (task 62, A-17): Boni's app registers its address «for notices» with the Web Push keys it
@@ -146,6 +146,45 @@ type Tried = boolean | "refused" | "no-answer";
  */
 export const REFUSED_WAITS = [5000, 15_000, 40_000, 60_000, 70_000] as const;
 
+/**
+ * How Boni's app listens to the notices server by itself (D-114, task 358): its address, a key that only reads there, and
+ * the topics where the server's machine says that something of it is down, which the app shows as they come.
+ */
+export interface OwnPush {
+  server: string;
+  key: string;
+  alerts: string[];
+}
+
+/** How many alert topics the phone listens to at most (OwnPushRules.kt). */
+const MAX_ALERTS = 5;
+
+/**
+ * From the environment (main.ts): the first of the push hosts, and only with a key to give, which is never the one the
+ * server writes with (`writes`). What it leaves out it says, once, as the server starts.
+ */
+export function ownPush(
+  hosts: readonly string[],
+  set: { key?: string; alerts?: string; writes?: string },
+  log: (line: string) => void = console.error,
+): OwnPush | null {
+  const key = set.key?.trim();
+  const [host] = hosts;
+  if (!host || !key) return null;
+  if (key === set.writes?.trim()) {
+    log("push: BONI_PUSH_READ_TOKEN is the token that writes: not given to the phones");
+    return null;
+  }
+  const named = (set.alerts ?? "")
+    .split(",")
+    .map((a) => a.trim())
+    .filter(Boolean);
+  const alerts = named.filter((a) => /^[\w-]{1,64}$/.test(a)).slice(0, MAX_ALERTS);
+  if (alerts.length < named.length)
+    log(`push: BONI_PUSH_ALERTS takes ${MAX_ALERTS} topics at most: ${alerts.length} used`);
+  return { server: `https://${host}`, key, alerts };
+}
+
 export class Push {
   private timers = new Map<number, ReturnType<typeof setTimeout>>();
   /** When each account's latest notices went out (the hourly cap). */
@@ -165,6 +204,7 @@ export class Push {
   private readonly opts: {
     hosts: string[];
     token?: string;
+    own?: OwnPush;
     delayMs?: number;
     now?: () => number;
     log?: (line: string) => void;
@@ -176,6 +216,7 @@ export class Push {
     opts: {
       hosts: string[];
       token?: string;
+      own?: OwnPush;
       delayMs?: number;
       now?: () => number;
       log?: (line: string) => void;
@@ -185,6 +226,11 @@ export class Push {
   ) {
     this.db = db;
     this.opts = opts;
+  }
+
+  /** What a phone needs to receive its notices by itself, with no distributor's app (D-114); null when it is not set up. */
+  own(): OwnPush | null {
+    return this.opts.own ?? null;
   }
 
   /** Whether a device may register this address. */

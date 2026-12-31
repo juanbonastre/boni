@@ -218,6 +218,11 @@ async function walkEverything(page: Page): Promise<string[]> {
   await page.locator(".popover .menu-item", { hasText: /Personalizado|Custom/ }).click();
   await page.locator(".modal .select").selectOption("weekly");
   await check("custom repetition");
+  await page.locator(".modal .select").selectOption("monthly");
+  for (const name of [/^varios (?!días)|^several (?!days)/, /^varios días|^several days/]) {
+    await page.locator(".modal").getByRole("radio", { name }).check();
+    await check("several days of the month");
+  }
   await page.keyboard.press("Escape");
   await page.locator(".popover .date-btn").first().click();
   await check("date picker");

@@ -946,6 +946,7 @@ describe("the words", () => {
     copies: ["disk-full", "failed", "damaged", "incomplete", "store-gone"],
     push: ["push-refused", "push-failed", "network"],
     automation: ["failed"],
+    bank: ["expired", "setup", "action-required", "bank-down", "network", "failed"],
   };
   const all = Object.entries(KINDS).flatMap(([kind, codes]) =>
     codes.flatMap((code): Said[] => {

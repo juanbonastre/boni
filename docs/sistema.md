@@ -846,8 +846,8 @@ solo (A-10), el código de una función sigue en la caja (A-08) y nunca escribe 
 - **Conciliación** (la 3, E4): las funciones «importar» y «cerrar mes», el flujo «Subir extracto» (disparador: un
   archivo en la carpeta de extractos) y el chat «Conciliación» (disparador: chat; botones «Subir extracto» y «Cerrar
   mes»). Claude lo propone por el MCP como hoy; el dueño lo activa entero.
-- **Bancos** (la 4b): el conector Bancos, la colección Banco y el flujo «Traer del banco» (dos veces al día), en el
-  paquete de Conciliación o en el suyo.
+- **Bancos** (la 4b): los bancos que Boni lee, la colección Banco y su camino a Movimientos. Hecho en la tarea 371 como
+  el buzón del correo, en Ajustes → Bancos (`docs/bancos.md`), sin paquete ni flujo propios.
 
 **Lo que hay (tarea 89, 2026-12-24).** Dos cosas con el mismo nombre para el dueño y el mismo sitio, «Paquetes» en el
 «⋯» de «Automatizaciones»:
@@ -1237,7 +1237,7 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     nunca se refresca ni lee el servidor;
   - **la burbuja** (`Bubble.kt`, I-39): el círculo sobre las demás apps es la burbuja de Android 17 (decidido el
     2026-11-13: la opción A, la burbuja). Se pide desde el icono de Boni (mantenerlo pulsado y elegir la burbuja); Boni no
-    pide permisos ni deja una notificación fija. Android no da una forma de preguntar si una app es una burbuja, así
+    pide permisos para ella ni deja una notificación fija (la de los avisos es otra cosa: D-114). Android no da una forma de preguntar si una app es una burbuja, así
     que lo dice la ventana: en el teléfono del dueño, medido el 2026-11-13, una burbuja es una tarea de varias ventanas más
     estrecha y más baja que la pantalla (997 × 1794 de 1080 × 2424, con margen por los cuatro lados), y una pantalla
     partida, que también es de varias ventanas, ocupa siempre todo el ancho o todo el alto; una ventana de escritorio
