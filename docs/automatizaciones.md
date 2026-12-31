@@ -3018,7 +3018,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   20 ejecuciones esperando, 2 MB y los días de espera.
   Revisado en la tarea 129 (2026-12-24): la prueba propia de la pausa al seguir está en `learning.test.ts` («AU-210
   AU-203 · a run that waits for an answer reads the pause when it goes on…»).
-- **D-180** (tarea 426; apagado con el resto de las situaciones) · **«Empezar o acabar una situación»**, en Personas: cuál, si
+- **D-180** (tarea 426) · **«Empezar o acabar una situación»**, en Personas: cuál, si
   la empieza o la acaba y cuánto dura, fijos en el paso. Lo que él dice a mano cuenta antes. Se niega si la ejecución leyó
   algo de fuera, y nada de lo que empiece por él hace sonar el móvil (`situaciones.md` §4.2). Las filas siguen como
   llegaron. La prueba: `apps/server/src/automations/situationPort.test.ts` («D-180 · …»).

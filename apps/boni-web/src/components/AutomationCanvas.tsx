@@ -66,7 +66,6 @@ import {
   type PanelEntry,
   panelList,
   searchPanel,
-  TURNED_OFF,
   typesIn,
 } from "../automations/adding.ts";
 import { boniProblems } from "../automations/boni.ts";
@@ -1404,7 +1403,7 @@ function AddPanel({
   // canvas knows it, which asks nothing, they are listed and looked at when chosen (`choose`); but not what this very
   // server may have turned off.
   const links = useStore((s) => s.pageLinks);
-  const without = empty && !links ? TURNED_OFF : missingTypes(links);
+  const without = empty && !links ? [] : missingTypes(links);
   const choose = async (e: PanelEntry) => {
     const lacks = (without: readonly string[]) => typesIn(e).some((type) => without.includes(type));
     if (links || !lacks(missingTypes(null))) return onChoose(e);

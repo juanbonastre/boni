@@ -30,10 +30,10 @@ const HOUR = 60 * 60_000;
 export const SITUATION_LIMITS = { most: 30, name: 60, signs: 5, turns: 6 } as const;
 
 /**
- * Whether there are situations at all (docs/situaciones.md §9): off until all that goes with them is in main, and then
- * turned on here for everyone. Off, the server is as before them: no route, no trigger, and nothing of them is looked at.
+ * Whether there are situations at all (docs/situaciones.md §9). Off, the server is as before them: no route, no trigger, and
+ * nothing of them is looked at, which a release that has to take them back needs.
  */
-export const SITUATIONS = { on: false };
+export const SITUATIONS = { on: true };
 
 const SETTING = "situations";
 /** How each stands now, apart: the store leaves it out of its daily copies (`LIVE`), which would be a record of his days. */

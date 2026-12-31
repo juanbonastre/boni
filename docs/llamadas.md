@@ -80,7 +80,7 @@ Son topes del código, no consejos al modelo. Se cambian en Ajustes → Avisos, 
   hará, así que Boni no lo puede comprobar al elegir el coche.
 - Las horas y los eventos se los puede saltar él, y nadie más: con «Ahora sí», o con «Llamar también durante» y una
   situación suya en esa pregunta. Y una situación puede hacer que la llamada espere, se quede en aviso o no suene
-  (`situaciones.md` §5, D-171; apagado con el resto de las situaciones). Los topes de cantidad valen siempre.
+  (`situaciones.md` §5, D-171). Los topes de cantidad valen siempre.
 - Suena 30 segundos y no insiste: queda el aviso. «Ahora no» ofrece «En 15 minutos», «Esta tarde» y «Hoy no».
 - Tras tres seguidas sin contestar, la automatización se para y lo dice.
 - El aviso que queda dice «Boni quería preguntarte algo». La pregunta se ve al desbloquear.
@@ -222,8 +222,8 @@ Que Boni sepa que él está en el coche es una pieza aparte: ni la llamada sabe 
 llamadas. En medio hay una automatización suya. Es la primera parte de
 `situaciones.md`, que dice hacia dónde va lo demás; aquí, lo que hay.
 
-**Está apagado.** Un interruptor del código del servidor (`SITUATIONS` en `apps/server/src/situations.ts`), y no de Ajustes, lo tiene
-sin encender hasta que estén las demás partes de `situaciones.md`. Apagado, un servidor es como uno de antes: no hay
+**Está encendido.** Un interruptor del código del servidor (`SITUATIONS` en `apps/server/src/situations.ts`), y no de Ajustes, lo
+tuvo sin encender hasta que estuvieron las demás partes de `situaciones.md`. Apagado, un servidor es como uno de antes: no hay
 «Situaciones» en Ajustes ni disparador, sus rutas no existen, no se mira nada suyo y a ningún modelo se le cuenta.
 
 - **Una situación es suya** (`apps/server/src/situations.ts`): el nombre que él le da («En el coche») y su señal, lo que

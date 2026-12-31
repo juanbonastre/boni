@@ -356,6 +356,7 @@ describe("what Boni records, over HTTP", () => {
     };
     const count = async () =>
       (await ask("GET", `/location/count?from=${x.from}&to=${x.to}`)).json.places;
+    SITUATIONS.on = false;
     expect([(await places("GET")).status, await count()]).toEqual([404, undefined]);
     SITUATIONS.on = true;
     try {

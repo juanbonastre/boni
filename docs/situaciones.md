@@ -1,7 +1,7 @@
 # Situaciones: qué está haciendo el dueño, y si quiere que Boni le interrumpa
 
 Diseño (2026-12-31, tarea 419). La intención es la regla D-171, y cómo está hecha se cuenta en §5. **Decidido el mismo día:
-se construye entero y se estrena de una vez** (§9). Aún no hay nada a la vista. Amplía `llamadas.md` §4 y §5, «Dónde has estado» (`datos.md` §6.5) y los disparadores
+se construye entero y se estrena de una vez** (§9). Encendido el 2026-12-31 (tarea 426). Amplía `llamadas.md` §4 y §5, «Dónde has estado» (`datos.md` §6.5) y los disparadores
 (`automatizaciones.md` §5.9), y cambia dos reglas, D-127 y D-99 (§8).
 
 ## 0. Índice
@@ -86,7 +86,7 @@ segundos». El servidor saca de ahí la situación. Solo se acepta del dispositi
 
 ### 4.1 Señales y sitios, como están hechos (pieza 3, tarea 425, D-179)
 
-Construido y sin encender (§9). La parte del coche y de su mano está en `llamadas.md` §12.
+La parte del coche y de su mano está en `llamadas.md` §12.
 
 **Las señales de una situación** (`apps/server/src/situations.ts`): hasta cinco, y si hay más de una, «Basta con una de
 estas» o «Tienen que darse todas a la vez». Sin ninguna, la empieza y la acaba él. Se quitan desde cualquier dispositivo
@@ -157,8 +157,6 @@ qué pasa al volver a una versión anterior: `datos.md` §6.5.
   sitios que miraba (A-61); al volver a entrar, los pide otra vez al abrir Ajustes → Situaciones.
 
 ### 4.2 Lo que se apoya en ellas, como está hecho (pieza 4, tarea 426, D-180)
-
-Construido y sin encender (§9).
 
 **«Hoy»** (`GoingOn.tsx`). Arriba, en el ordenador y en Inicio del móvil, una línea por cada situación en curso, con desde
 cuándo y su botón: «No es así» si la dice una señal o una automatización, «Acabar» si la empezó él. Sin ninguna en curso no
@@ -293,7 +291,7 @@ apagado.
 
 ### Cómo está hecha (pieza 2, tarea 424)
 
-Apagada, como todo lo demás, hasta la pieza 4. `apps/server/src/intention.ts` contesta si algo puede sonar y guarda lo que
+`apps/server/src/intention.ts` contesta si algo puede sonar y guarda lo que
 no sonó; `noticeDoor.ts` es la única puerta de los avisos, los del móvil y los del ordenador; `calls.ts` pregunta por las
 llamadas, y se queda con los topes. En la app: Ajustes › Avisos («Interrumpirme ahora» y «Lo que no sonó»), Ajustes ›
 Situaciones («Mientras dura») y «Llamar también durante» en «Añadir opción» de un «Preguntar» con «Llamada».
@@ -399,11 +397,11 @@ acaba de pedir en la pantalla tampoco es una interrupción.
 ## 9. Cómo se construye: todo junto
 
 El dueño eligió estrenarlo de una vez, y no por pasos: llamadas, avisos y sitios cambian en la misma versión, y la llamada
-del coche espera a que esté todo. Por dentro son cuatro piezas, cada una con su PR, que entran en `main` **apagadas**.
+del coche espera a que esté todo. Por dentro son cuatro piezas, cada una con su PR, que entraron en `main` **apagadas**.
 
 **El interruptor.** Es uno, en el código del servidor, y no un ajuste. Apagado, la app no enseña Ajustes → Situaciones, ni
 el disparador, ni «Lo que no sonó», y ninguna regla nueva se mira: una versión que salga a medias se comporta como la
-anterior. Las pruebas lo encienden. Lo enciende para todos el último PR, cuando las cuatro piezas están en `main`.
+anterior. Lo encendió para todos el último PR, con las cuatro piezas en `main`; apagarlo es la vuelta atrás de una versión.
 
 | Pieza | Qué trae | Hecha cuando |
 |---|---|---|
