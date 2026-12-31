@@ -127,12 +127,12 @@ describe("the websites he has told Boni of (D-142)", () => {
 
   it("D-142 · nothing else with the look of an address goes to the reader: a name of two parts, a port, an account, a file", () => {
     tell(
-      "Asistencia en https://asistencia.example.org con ana@example.org, no ejemplo.org ni intranet.example.org:8080/x ni ftp://ana:clave@ftp.example.org/z ni español.example.org, según guía.pdf",
+      "Asistencia en https://asistencia.example.org con ana@example.org, no ejemplo.org ni intranet.example.org:8080/x ni ftp://ana:clave@ftp.example.org/z ni español.example.org ni 192.168.1.10/partes ni localhost:8080/x ni a。example。org, según guía.pdf",
     );
     expect(found()).toEqual([
       [
         "https://asistencia.example.org/",
-        "Asistencia en this site con … no … ni … ni … ni … según …",
+        "Asistencia en this site con … no … ni … ni … ni … ni … ni … ni … según …",
       ],
     ]);
   });

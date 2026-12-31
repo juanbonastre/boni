@@ -355,8 +355,8 @@ export class AgentHost {
   /** «Modelos» (models.ts): its routes are served here, under /api/agent/models. */
   models: AccountModels | null = null;
   /** The planners a conversation may use, and one of them by its id (models.ts); none: only the account's. */
-  plannerChoices: ((account: number) => PlannerChoice[]) | null = null;
-  plannerFor: ((account: number, id: string) => ModelProvider | null) | null = null;
+  plannerChoices: ((account: number, trust: string) => PlannerChoice[]) | null = null;
+  plannerFor: ((account: number, id: string, trust: string) => ModelProvider | null) | null = null;
   /** Turns going on, as their devices watch them, by the id the device gave (a quarter of an hour at most). */
   private lives = new Map<string, Live>();
   /** By the account too: two accounts' devices may give the same id. */
@@ -1421,7 +1421,7 @@ async function serveConversations(
       const model =
         b.model === undefined || b.model === ""
           ? (b.model as string | undefined)
-          : (host.plannerChoices?.(who.account) ?? []).some((p) => p.id === b.model)
+          : (host.plannerChoices?.(who.account, who.trust) ?? []).some((p) => p.id === b.model)
             ? (b.model as string)
             : null;
       if (title === null || model === null) return send(res, 400, { error: "bad-request" });
@@ -1569,7 +1569,9 @@ async function turnAsked(
     if (typeof back === "string") return { status: 409, body: { error: back } };
     corrects = run as string;
   }
-  const planner = c.model ? (host.plannerFor?.(who.account, c.model) ?? undefined) : undefined;
+  const planner = c.model
+    ? (host.plannerFor?.(who.account, c.model, who.trust) ?? undefined)
+    : undefined;
   const live = liveId(b.live);
   const r = await agent.turn({
     text,
@@ -1765,7 +1767,7 @@ async function answerAgent(
       });
     case "GET /api/agent/planners":
       return send(res, 200, {
-        planners: (host.plannerChoices?.(who.account) ?? []).map((p) => ({
+        planners: (host.plannerChoices?.(who.account, who.trust) ?? []).map((p) => ({
           id: p.id,
           model: p.model,
           connection: p.connection,

@@ -23,7 +23,9 @@ const SITE_SOURCE = { kind: "guide", id: "sites" } as const;
 /** The most addresses one memory gives. */
 const PER_MEMORY = 10;
 /** Any other thing with the look of an address, a user's name or a file: no reader needs it (D-142). */
-const ADDRESS_LIKE = /:\/\/|@|[\p{L}\p{N}]\.[\p{L}\p{N}-]*\p{L}/u;
+const ADDRESS_LIKE = /:\/\/|@|[\p{L}\p{N}][.。．][\p{L}\p{N}-]*\p{L}/u;
+const addressLike = (word: string): boolean =>
+  ADDRESS_LIKE.test(word) || (word.includes("/") && /[.:。．]/.test(word));
 
 /** The websites one memory says. */
 function sitesIn(m: Memory): Site[] {
@@ -36,7 +38,7 @@ function sitesIn(m: Memory): Site[] {
         .map((w) =>
           w.at
             ? `${w.word.slice(0, w.at.from)}${w === own ? "this site" : "another site"}${w.word.slice(w.at.to)}`
-            : ADDRESS_LIKE.test(w.word)
+            : addressLike(w.word)
               ? "…"
               : w.word,
         )

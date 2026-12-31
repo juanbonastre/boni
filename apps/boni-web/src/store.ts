@@ -3808,6 +3808,10 @@ export function agentErrorText(t: T, code: string): string {
     return t("agent.error.cardGone");
   // His «Sí» was to rows that changed, went or were closed to the models while the card waited (task 276).
   if (code === "card-stale" || code === "engine-row.changed") return t("agent.error.cardStale");
+  // The owner's own Claude plan did not answer, and no other model did in its place (D-126): why, as it can be mended.
+  // «Reintentar» asks again with the model the conversation has by then.
+  if (/^model-plan-[a-z-]{1,24}$/.test(code))
+    return t("agent.error.plan", { why: t(`run.why.${code.replace("-", ".")}`) });
   if (code === "plan-invalid") return t("agent.error.planInvalid");
   // A card accepted from the conversation whose state changed since it was seen (task 73).
   if (code === "changed") return t("inbox.changed");

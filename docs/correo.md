@@ -478,7 +478,7 @@ corrigen y se quitan (`docs/preferencias.md` §2). No hay una lista de webs apar
 para lo mismo. Una web es un recuerdo que lleva una dirección y dice algo de ella; dos direcciones en un recuerdo son
 dos webs, y como mucho diez (`apps/server/src/sites.ts`). Una dirección es una entera, con `http://` o `https://`, o un
 nombre de tres partes o con camino (`guardias.example.org`, `example.org/actas`); uno de dos partes solo no cuenta. Algo
-que se le parezca (`informe.final.docx`) pregunta de más y no hace nada más.
+que se le parezca (`informe.final.docx`) pregunta de más, y con el «Sí» sería una web que no abre nada.
 
 **De dónde sale la dirección.** Un enlace de un correo puede ser una trampa, así que la del botón nunca es del correo:
 

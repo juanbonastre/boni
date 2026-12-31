@@ -5183,7 +5183,8 @@ explica nada dentro de la app: son nombres y valores.
   un dispositivo personal; en los demás no sale). Sin etiquetas: en el chat se elige un modelo. Una conversación
   nueva nace con «El de la cuenta» y guarda el id del modelo solo si él lo cambia (`conversations.model`, como
   hoy). Los lectores de un turno usan «De la cuenta · Lectura». El chat de una página es una automatización
-  (decisión 19) y su modelo es el «Modelo» de su «Agente» (AU-238). Las pruebas:
+  (decisión 19) y su modelo es el «Modelo» de su «Agente» (AU-238). Con el plan de Claude del dueño encendido, el chip
+  ofrece también sus modelos, que ningún paso puede tener (D-126, `docs/suscripciones.md`). Las pruebas:
   `apps/server/src/models.test.ts` («AU-242 · a conversation is offered the account's and the evaluated models
   that answer as an agent, and one whose model is gone answers with the account's») y `e2e-boni/models.spec.ts`
   («AU-242 AU-243 · the chat's chip ends in «Añadir modelo» only on a personal device» y la de un dispositivo

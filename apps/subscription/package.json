@@ -1,0 +1,25 @@
+{
+  "name": "@boni/subscription-runner",
+  "version": "0.0.1",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "description": "The box that runs the unmodified Claude Code signed in by the owner with their own plan: no tools, no files, no memory, one text in and one text out over a Unix socket (docs/suscripciones.md)",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "real": "node --disable-warning=ExperimentalWarning test/real.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@boni/subscription": "workspace:*"
+  },
+  "devDependencies": {
+    "@boni/pace": "workspace:*",
+    "@types/node": "24.19.2",
+    "vitest": "5.0.4"
+  }
+}
