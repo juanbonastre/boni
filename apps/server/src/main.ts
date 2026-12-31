@@ -22,7 +22,7 @@ import { memory, memoryLine } from "./memory.ts";
 import { AccountModels } from "./models.ts";
 import { note, noteBeside, noteDisk, watchSlowness } from "./perf.ts";
 import { ReadThreads } from "./readThreads.ts";
-import { Push, renewCalendars } from "./reminders.ts";
+import { ownPush, Push, renewCalendars } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
 import { SlowDays } from "./slowDays.ts";
 import { databasePaths, openServerDb } from "./startup.ts";
@@ -44,6 +44,10 @@ import { ServerUpdate } from "./update.ts";
  *   BONI_PUSH_HOSTS  hosts devices may register as UnifiedPush addresses, comma separated (e.g. the ntfy
  *                    server); push is off without it
  *   BONI_PUSH_TOKEN  sent as a bearer token when posting to them (an ntfy account that may write up* topics)
+ *   BONI_PUSH_READ_TOKEN  given to Boni's Android app, so that it receives its notices with no other app: an ntfy
+ *                    account that only reads up* topics (and those of BONI_PUSH_ALERTS), on the first of the hosts
+ *   BONI_PUSH_ALERTS  ntfy topics where the server's machine says that something is down, comma separated: the
+ *                    app shows them too, also with this server stopped   optional
  *   BONI_BACKUPS     daily copies to keep in backups/ next to the databases (system.db, and each account's
  *                    store, encrypted with the account's key)   default 14 (0: none)
  *   BONI_TRUSTED_PROXIES  addresses whose X-Forwarded-For is trusted besides loopback, comma separated (the
@@ -92,6 +96,12 @@ const push = hosts.length
   ? new Push(db, {
       hosts,
       ...(process.env.BONI_PUSH_TOKEN ? { token: process.env.BONI_PUSH_TOKEN } : {}),
+      own:
+        ownPush(hosts, {
+          key: process.env.BONI_PUSH_READ_TOKEN,
+          alerts: process.env.BONI_PUSH_ALERTS,
+          writes: process.env.BONI_PUSH_TOKEN,
+        }) ?? undefined,
     })
   : undefined;
 const tz = process.env.BONI_TZ ?? "Europe/Madrid";

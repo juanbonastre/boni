@@ -12,10 +12,11 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * The session token, encrypted with a key that lives in the Android Keystore (it never leaves it, and is lost with
- * the app). Only the ciphertext is in the app's preferences; the page never sees the token.
+ * the app). Only the ciphertext is in the app's preferences (`name`); the page never sees the token. The key that reads
+ * the notices server is kept the same way (OwnPush).
  */
-class TokenVault(context: Context) {
-    private val prefs = context.getSharedPreferences("token", Context.MODE_PRIVATE)
+class TokenVault(context: Context, name: String = "token") {
+    private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     @Volatile private var cached: String? = null
     @Volatile private var loaded = false
 

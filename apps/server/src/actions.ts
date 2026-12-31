@@ -423,13 +423,14 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
     "the MCP's writer names properties by their names, makes an option that is missing and links by title, as an assistant; the core's refuses those",
   upload_file: "it receives the file's bytes and makes the note that keeps them",
   edit: "it changes a note's text by replacing a piece of it, which no action does",
-  append: "it adds to a note's text at its end, which no action does",
+  append:
+    "it finds the note by id or by its collection and title, and says when the text was there already",
   set_properties:
     "the MCP's writer names properties by their names, makes an option that is missing and links by title; the core's refuses those",
   trash: "it takes the note by id or by its collection and title, and says what went",
   set_description: "it changes only a collection's description, by its name",
   create_collection:
-    "it makes a collection with its fields in one call: schema.create_type and schema.add_field",
+    "it answers the properties it made and names what is wrong in one, over the same newCollection as schema.create_type",
   finanzas_import: "the money's import: many movements read from a bank's file, with their rules",
   finanzas_close: "the money's month closed: many movements updated at once",
   automations_describe:
@@ -513,6 +514,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/logout": "salir es del dueño",
   "POST /api/v1/login": "entrar es del dueño",
   "POST /api/v1/logout": "salir es del dueño",
+  "GET /api/push": "sus dispositivos",
   "PUT /api/push": "sus dispositivos",
   "DELETE /api/push": "sus dispositivos",
   "PUT /api/agent/visibility/:type": "el nivel de una colección para la IA (A-04)",
@@ -641,6 +643,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "schema.describe": "collections",
   "entities.create": "create",
   "entities.update": "set_properties",
+  "entities.append": "append",
   "entities.delete": "trash",
   "schema.create_type": "create_collection",
   "schema.add_field": {
