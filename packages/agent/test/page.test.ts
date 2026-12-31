@@ -8,7 +8,8 @@ import { addressesIn, PAGE_LIMITS, PAGE_TOOL, type PageRead } from "../src/page.
 import { type Decision, decide, type Origin } from "../src/policy.ts";
 import { fakePlanner, ScriptedProvider } from "../src/providers.ts";
 import { SEARCH_TOOL } from "../src/search.ts";
-import { ToolError, ToolRegistry } from "../src/tools.ts";
+import { ToolError } from "../src/toolError.ts";
+import { ToolRegistry } from "../src/tools.ts";
 import { leaf, type Val } from "../src/values.ts";
 import { type Env, makeEnv, PERSONAL, testRegistry } from "./fixture.ts";
 

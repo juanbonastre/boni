@@ -1,6 +1,8 @@
 // Boni over the screen (docs/sistema.md §4.7, F9): opening, scrolling to, highlighting and filtering on the user's screen, as actions of the one list.
 import { OPEN_PLACES } from "./plan.ts";
-import { ToolError, type ToolRegistry, typeByKey, typeName } from "./tools.ts";
+import { typeByKey, typeName } from "./schemaNames.ts";
+import { ToolError } from "./toolError.ts";
+import type { ToolRegistry } from "./tools.ts";
 import { codeLabel, leaf, list, plain, rec, type Val } from "./values.ts";
 import { filterRules, WHERE_DESCRIBE } from "./where.ts";
 

@@ -21,9 +21,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
-import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
 import { keepBoni } from "./automations/convert.ts";
+import { wireAutomationModels } from "./automations/modelsOf.ts";
 import { publish, setEnabled } from "./automations/publish.ts";
 import { publishedOf } from "./automations/published.ts";
 import {

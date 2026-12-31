@@ -90,6 +90,7 @@ import {
   toast,
   useStore,
 } from "../store.ts";
+import { type Writer, WriterContext } from "./AskButton.tsx";
 import { AskReview, AskScreen } from "./AutomationAsk.tsx";
 import { AutomationCanvas } from "./AutomationCanvas.tsx";
 import { FunctionsScreen } from "./AutomationFunctions.tsx";
@@ -107,7 +108,6 @@ import {
   triggerFields,
 } from "./AutomationTest.tsx";
 import { VersionsPane } from "./AutomationVersions.tsx";
-import { type Writer, WriterContext } from "./AutomationWrite.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { Part } from "./Part.tsx";
 import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";

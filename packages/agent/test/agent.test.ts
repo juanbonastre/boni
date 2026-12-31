@@ -4,7 +4,8 @@ import { ProviderError } from "../src/anthropic.ts";
 import { fakePlanner, ScriptedProvider } from "../src/providers.ts";
 import { READER_RETRIES, SHORTENED_FIX } from "../src/readers.ts";
 import { guideValue } from "../src/reading.ts";
-import { makeCaps, ToolError } from "../src/tools.ts";
+import { ToolError } from "../src/toolError.ts";
+import { makeCaps } from "../src/tools.ts";
 import { codeLabel, leaf, list, plain, rec, type Val } from "../src/values.ts";
 import { type Env, makeEnv, PERSONAL } from "./fixture.ts";
 

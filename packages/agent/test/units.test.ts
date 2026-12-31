@@ -19,14 +19,8 @@ import {
   shortenInput,
   shortenText,
 } from "../src/readers.ts";
-import {
-  columnsSaid,
-  coreTools,
-  neutralize,
-  type ToolDef,
-  ToolError,
-  ToolRegistry,
-} from "../src/tools.ts";
+import { ToolError } from "../src/toolError.ts";
+import { columnsSaid, coreTools, neutralize, type ToolDef, ToolRegistry } from "../src/tools.ts";
 import { at, atOrNull, leaf, list, rec, type Val } from "../src/values.ts";
 import { toPlannerView } from "../src/view.ts";
 import { testRegistry } from "./fixture.ts";

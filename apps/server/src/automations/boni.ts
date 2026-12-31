@@ -50,9 +50,9 @@ import {
 import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { BUDGET_FLOW, FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "../boniIds.ts";
-import { modelsOf } from "./ai.ts";
 import { BoniFault } from "./boniFault.ts";
 import { knownSender, type MailHooks, runMailPiece } from "./mailPieces.ts";
+import { modelsOf } from "./modelsOf.ts";
 
 export interface BoniWiring {
   /** Whether a store is an account's, whose agent can run Boni's code: asked without making the agent. */

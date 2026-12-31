@@ -51,7 +51,7 @@ import {
   Plus,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AiLevel, DataType, DataUsage, Who } from "../core/agent.ts";
+import type { DataType, DataUsage, Who } from "../core/agent.ts";
 import {
   type Box,
   CARD_WIDTH,

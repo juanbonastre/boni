@@ -62,11 +62,12 @@ import {
 import { type Label, plannerMaySee } from "@boni/entities";
 import { languageOf, type UserStore } from "@boni/store";
 import { declared } from "../accessList.ts";
-import { askModel, dayIn, modelClock, modelsOf } from "./ai.ts";
+import { askModel, dayIn } from "./ai.ts";
 import { boniOwn, mailHooksOf } from "./boni.ts";
 import { callables } from "./calls.ts";
 import { libraryOf } from "./library.ts";
 import { paramOf } from "./mcpTools.ts";
+import { modelClock, modelsOf } from "./modelsOf.ts";
 import { aiProblems, contextOf, outsideOf } from "./publish.ts";
 import { BAD, NOT_FOUND, open, type ServiceError } from "./service.ts";
 import { packaged, saidOf } from "./words.ts";

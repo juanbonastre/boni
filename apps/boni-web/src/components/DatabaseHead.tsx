@@ -25,10 +25,10 @@ import {
   itemText,
   newGroup,
   opsFor,
-  PageControls,
   useFilterTitles,
-} from "./DatabaseBlock.tsx";
+} from "./FilterEditor.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
+import { PageControls } from "./pageControls.ts";
 import { useReorder } from "./reorder.ts";
 import { SortEditor, sortWords } from "./SortEditor.tsx";
 

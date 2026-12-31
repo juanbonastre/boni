@@ -111,11 +111,11 @@ import {
   runStatusLine,
   runWords,
   stopStep,
-  valueText,
   whyText,
 } from "../core/runText.ts";
 import { useHeldStill } from "../core/useHeldStill.ts";
 import { useKeptNodes } from "../core/useKeptNodes.ts";
+import { valueText } from "../core/valueText.ts";
 import { phoneLayout } from "../host.ts";
 import {
   agentApi,

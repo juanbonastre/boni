@@ -88,6 +88,7 @@ import {
 import { packaged } from "./automations/words.ts";
 import type { KeptCopy } from "./backups.ts";
 import { Ambiguous, optionIn } from "./byName.ts";
+import { splitRoot } from "./calendarActions.ts";
 import { calendarDefs } from "./calendarStore.ts";
 import { offerClashes } from "./clashes.ts";
 import { createCollection, DataError } from "./data.ts";
@@ -1224,7 +1225,8 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): Args {
       if (t && changes) mustDo(c, t, def.name === "entities.move" ? "write" : "admin");
     }
     if (k === "calendar") {
-      const p = calendarDefs(c.store).find(
+      // One named by a record it may not read is, for it, as one that is not there (D-100).
+      const p = calendarDefs(v.whole).find(
         (d) => d.def.id === given || d.path?.some((n) => n.id === given),
       );
       const made =
@@ -1235,9 +1237,10 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): Args {
         out[k] = NOWHERE;
         continue;
       }
-      if (p && v.level(p.type) !== "visible")
+      const type = p?.type ?? splitRoot(c.base, v.ro.schema(), given);
+      if (type && v.level(type) !== "visible")
         throw new ToolFail("that calendar is not writable for a model");
-      const t = p && c.store.schema().types[p.type];
+      const t = type && c.store.schema().types[type];
       if (t && changes) mustDo(c, t, "admin");
     }
     if (x.role === "entity") {

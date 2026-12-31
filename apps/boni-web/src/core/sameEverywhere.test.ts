@@ -2,7 +2,8 @@
 // run against every place that shows them.
 import { type DatabaseView, groupRows, sortRows } from "@boni/views";
 import { describe, expect, it } from "vitest";
-import { calcText, ghostText } from "../components/DatabaseBlock.tsx";
+import { calcText } from "../components/DatabaseBlock.tsx";
+import { ghostText } from "../components/RecordValue.tsx";
 import { translator } from "../i18n.ts";
 import { type DataField, type DataRow, type DataType, type Painted, textOf } from "./agent.ts";
 import { showValue } from "./cellText.ts";
@@ -10,7 +11,7 @@ import { number } from "./format.ts";
 import { hasWords, wordsOf } from "./formLogic.ts";
 import { foundRows, phoneSections } from "./phoneList.ts";
 import { moneyText } from "./recordLine.ts";
-import { valueText } from "./runText.ts";
+import { valueText } from "./valueText.ts";
 
 const type = {
   id: "t_01m9plan",

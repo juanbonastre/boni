@@ -21,9 +21,10 @@ import {
 } from "@boni/automations";
 import type { Label } from "@boni/entities";
 import { openUserStore, type UserStore } from "@boni/store";
-import { type AutomationModels, wireAutomationModels } from "../../src/automations/ai.ts";
 import { type AskAnswer, type AskRequest, askBoni } from "../../src/automations/asking.ts";
 import { sandboxBox } from "../../src/automations/box.ts";
+import type { AutomationModels } from "../../src/automations/modelsOf.ts";
+import { wireAutomationModels } from "../../src/automations/modelsOf.ts";
 import {
   type ArrowSpec,
   cite,

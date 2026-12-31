@@ -23,9 +23,9 @@ import {
 import { X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { StepTest } from "../automations/client.ts";
+import { listName } from "../automations/listName.ts";
 import { loadPageLinks } from "../automations/pagePress.ts";
 import {
-  listName,
   listWords,
   partsOf,
   type SlotAt,

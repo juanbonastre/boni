@@ -23,7 +23,7 @@ import {
   toast,
   useStore,
 } from "../store.ts";
-import { Choice } from "./BlockPanel.tsx";
+import { Choice } from "./BlockControls.tsx";
 import { OverLimit, overMessage } from "./OverLimit.tsx";
 
 const NOTHING: PageChatEdit = {};

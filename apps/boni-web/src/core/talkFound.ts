@@ -3,7 +3,7 @@
  * in words: who said it and what, with its days, numbers and amounts as the conversation writes them.
  */
 import type { T } from "../i18n.ts";
-import { valueText } from "./runText.ts";
+import { valueText } from "./valueText.ts";
 
 export interface TalkFound {
   conversation: string;

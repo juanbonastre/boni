@@ -52,7 +52,7 @@ import { likeKey } from "../proposalReading.ts";
 import { mailWhat } from "../runInfo.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { runRowOf } from "./acceptRunName.ts";
-import { pieceRequest, wireAutomationModels } from "./ai.ts";
+import { pieceRequest } from "./ai.ts";
 import { BONI_AUTHOR, wireBoni } from "./boni.ts";
 import { closeKept } from "./closed.ts";
 import { keepBoni } from "./convert.ts";
@@ -76,6 +76,7 @@ import {
   runMailPiece,
 } from "./mailPieces.ts";
 import { mailAutomations, passMail } from "./mailRuns.ts";
+import { wireAutomationModels } from "./modelsOf.ts";
 import { automationPolicy, consentIn } from "./policy.ts";
 import type { RunProposalView } from "./proposal.ts";
 import { publish, setEnabled } from "./publish.ts";

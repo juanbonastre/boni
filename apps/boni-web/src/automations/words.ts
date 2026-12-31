@@ -51,9 +51,9 @@ import {
 import { type T, translator } from "../i18n.ts";
 import type { RowView } from "./client.ts";
 import { MODEL_REFUSALS } from "./failure.ts";
+import { listName } from "./listName.ts";
 import { type CardLabel, type ConditionField, isEmpty } from "./panel.ts";
 import type { LogLine } from "./state.ts";
-import { listName } from "./web.ts";
 
 /**
  * Whose words a parameter is said with: its type's; the Boni steps (F16, E2) share one set, since a parameter of

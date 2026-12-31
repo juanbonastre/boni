@@ -19,7 +19,7 @@ import {
   StartedAutomation,
   useDraftName,
   usePanelFocus,
-} from "./BlockPanel.tsx";
+} from "./BlockControls.tsx";
 
 const PASSES: Setting = { key: "inputs", label: "Valores", type: "args", section: "data" } as const;
 

@@ -197,9 +197,11 @@ import {
 } from "./AutomationWeb.tsx";
 import { iconOf } from "./automationIcons.ts";
 import { CallsOff } from "./CallSettings.tsx";
-import { FilterItemsEditor, type FilterValueSlot, RecordValue } from "./DatabaseBlock.tsx";
+import { FilterItemsEditor } from "./DatabaseBlock.tsx";
+import type { FilterValueSlot } from "./FilterEditor.tsx";
 import { Part } from "./Part.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
+import { RecordValue } from "./RecordValue.tsx";
 
 type Apply = (f: (s: EditorState) => EditorState) => void;
 

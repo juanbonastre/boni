@@ -9,7 +9,8 @@
 import { type Label, label, lineSaying, type SaidPart } from "@boni/entities";
 import type { ReplyComponent } from "@boni/entities/shared";
 import type { StoredEntity, UserStore } from "@boni/store";
-import { type Notice, type Pending, type Reply, type RowsOf, rowsOfVal } from "./agent.ts";
+import type { Notice, Pending, Reply } from "./agent.ts";
+import { type RowsOf, rowsOfVal } from "./rowsOfVal.ts";
 import { type Painted, paint, type Val } from "./values.ts";
 
 export const CONVERSATION = "conversation";

@@ -42,12 +42,12 @@ import {
   reviewAfterAnswer,
   rightFor,
 } from "./automations/agentReview.ts";
-import { modelsOf, wireAutomationModels } from "./automations/ai.ts";
 import { boniEnabled, boniOf, stepErrorCode, wireBoni } from "./automations/boni.ts";
 import { CELL_AREA, cellArea, learnAnswer } from "./automations/learning.ts";
 import { AGAIN, downUntil, notFailures, unreadMails } from "./automations/mailAgain.ts";
 import { dayOf, MAIL_CAP } from "./automations/mailCap.ts";
 import { runsForMcp } from "./automations/mcpTools.ts";
+import { modelsOf, wireAutomationModels } from "./automations/modelsOf.ts";
 import { publish, setEnabled as setAutomationEnabled } from "./automations/publish.ts";
 import { publishedOf } from "./automations/published.ts";
 import {

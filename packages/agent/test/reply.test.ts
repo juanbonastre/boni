@@ -15,7 +15,8 @@ import {
   replyGap,
   replyText,
 } from "../src/reply.ts";
-import { ToolError, ToolRegistry } from "../src/tools.ts";
+import { ToolError } from "../src/toolError.ts";
+import { ToolRegistry } from "../src/tools.ts";
 import { codeLabel, leaf, leafFrom, rec, type Val } from "../src/values.ts";
 import { type Env, mailLabel, makeEnv, PERSONAL, testRegistry } from "./fixture.ts";
 

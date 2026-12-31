@@ -1,7 +1,7 @@
 // A year in an answer has no thousands, and an amount has them (task 309): told by what is known of each number.
 import { describe, expect, it } from "vitest";
 import type { DataType, Painted } from "./agent.ts";
-import { valueText } from "./runText.ts";
+import { valueText } from "./valueText.ts";
 import { maybeYear, yearColumn, yearFigure, yearInText } from "./years.ts";
 
 const v = (value: unknown): Painted => ({

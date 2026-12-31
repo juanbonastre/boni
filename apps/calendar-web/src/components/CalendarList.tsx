@@ -1,7 +1,7 @@
 import type { CalendarDef } from "@boni/calendar";
 import { ChevronDown, Eye, EyeOff, Plus, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { EXTERNAL_ACCOUNT, type ExternalStatus, isExternalCalendar } from "../external.ts";
+import { EXTERNAL_ACCOUNT, type ExternalStatus } from "../external.ts";
 import { t } from "../i18n.ts";
 import type { CalendarCandidates } from "../remote.ts";
 import { useApp } from "../store.ts";

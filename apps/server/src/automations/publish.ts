@@ -77,7 +77,6 @@ import { controlsOf } from "@boni/views";
 import { automationLabel, handLabel } from "../ownerLabels.ts";
 import { getPage } from "../pages.ts";
 import { sha256 } from "../sha256.ts";
-import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
 import {
@@ -95,6 +94,7 @@ import { collectionNamed, reachStore, storeCollections } from "./collections.ts"
 import { failureNames } from "./failures.ts";
 import { pausedDoc } from "./learning.ts";
 import { mayCall } from "./library.ts";
+import { modelsOf } from "./modelsOf.ts";
 import { pageStartOf, pageTargets, passedNow } from "./pages.ts";
 import { publishedOf } from "./published.ts";
 import { cancelWaits } from "./runs.ts";

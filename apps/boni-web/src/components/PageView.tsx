@@ -140,11 +140,10 @@ import {
   useVisibleCharts,
 } from "../store.ts";
 import { BlockIcon } from "./BlockIcon.tsx";
-import { kindName } from "./BlockPanel.tsx";
 import { BlockShownView, UnfedView, usePageShown } from "./BlockShown.tsx";
 import { LinkBlock } from "./BoniBlocks.tsx";
 import { useBeside } from "./beside.ts";
-import { namesOfBlocks } from "./blockNaming.ts";
+import { kindName, namesOfBlocks } from "./blockNaming.ts";
 import { ACCENT } from "./Chart.tsx";
 import { ChartCard, ChartCardContent } from "./ChartCard.tsx";
 import { ControlView, withValue } from "./ControlView.tsx";

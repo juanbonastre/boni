@@ -10,7 +10,8 @@
 import type { Label } from "@boni/entities";
 import type { ListReaders } from "@boni/entities/shared";
 import { REPLY_LIMITS, replyGaps } from "./replyLimits.ts";
-import { type ReadStore, type ToolDef, ToolError } from "./tools.ts";
+import { ToolError } from "./toolError.ts";
+import type { ReadStore, ToolDef } from "./tools.ts";
 import { codeLabel, leaf, plain, type Val } from "./values.ts";
 
 export { REPLY_LIMITS, replyGap, replyGaps } from "./replyLimits.ts";
