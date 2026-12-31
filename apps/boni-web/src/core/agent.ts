@@ -3968,6 +3968,15 @@ export type DataValue =
   | string[]
   | { amount: number; currency: string }
   | null;
+/** What a calculation of a view of his gives for a row; null, nothing to show. */
+export type CalcValue = string | number | boolean | null;
+/** A calculation that failed in some rows, by its place and theirs; `limit`: it was stopped for taking too much. */
+export interface CalcFailed {
+  calc: number;
+  rows: number[];
+  message: string;
+  limit?: boolean;
+}
 export interface DataRow {
   id: string;
   values: Record<string, DataValue>;
@@ -6250,6 +6259,12 @@ export class AgentApi {
       | { madeFor: string; from: string }
     ),
   ) => this.ownView("POST", "", input);
+  /** What a view's calculations give for the values of some rows, worked out in the server's code box. */
+  ownCalcs = async (calcs: string[], rows: Record<string, unknown>[], tz: string, lang: string) =>
+    (await this.call("POST", "/calc", { calcs, rows, tz, lang }, "api/views")) as {
+      values: CalcValue[][];
+      failed: CalcFailed[];
+    };
   ownViewDetail = async (id: string): Promise<OwnViewDetail> => {
     const got = parseOwnDetail(
       await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/views"),

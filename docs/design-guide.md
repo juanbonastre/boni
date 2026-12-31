@@ -1030,6 +1030,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   it is used, and its notice has «Deshacer». On the phone the list and then the view, each the whole screen, and Back a step
   at a time. **«Solo aquí»** (under «Huecos», while others use it too) gives that place a view of its own; in the
   conversation a change of a view used in several places offers «Cambiar en los 3» and, quieter, «Solo en Libros».
+- **What a view works out and its buttons** (task 418, D-170; docs/vistas.md §4, `ownCalcs.ts`): a calculation is drawn as a column's
+  value would be, with «…» in its place until it comes. One that fails is a quiet line under the rows, with its name and why; so is the
+  server not making them, with «Reintentar». Its code is folded under «Cálculos», in the conversation's card and in «Tus vistas». A
+  button is a small one, never an accent; at half strength (`aria-disabled`, so the focus stays) when it has nothing to change. One that starts an automation (§5) looks the same, and waits (`aria-busy`) in every row while it runs; which
+  one it starts is picked in «Huecos», open by itself in the conversation until it is.
 - **Boni's main window** is laid out as this app: the sidebar, the main area and the right side panel. The sidebar
   (decided 2026-10-28; docs/clases.md §2.7): Buscar, «Hoy», the conversation, «Mis datos» and «Automatizaciones» at the top,
   always in view (only what is under them scrolls: task 225); then two

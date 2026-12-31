@@ -342,7 +342,7 @@ import { type ViewOf, viewFile, viewOf } from "./core/viewWidget.ts";
 import { withSaid } from "./core/voice.ts";
 import { type Waiting, type Waits, waitingIn } from "./core/waits.ts";
 import { webmailOf } from "./core/webmail.ts";
-import { withItsEnd } from "./core/when.ts";
+import { withItsEnd, withTheirEnds } from "./core/when.ts";
 import {
   type AppsState,
   type ClientSettings,
@@ -11568,6 +11568,74 @@ export async function editRowValue(
       if (await holdColumns(id, { [field]: value }, e, knew)) return;
       toast(whyNot(e, "row"));
     }
+  }
+}
+
+/**
+ * Several values of a row changed together (a button of a view he built, D-170): in one write, so that what the server
+ * refuses leaves none of them, with one «Deshacer» for all and for the end that goes with its start. `done`: what it says.
+ */
+export async function editRowValues(
+  type: string,
+  id: string,
+  puts: Record<string, DataValue>,
+  done: string,
+) {
+  const def = get().dataTypes?.find((x) => x.id === type);
+  const row = rowOf(type, id);
+  if (!def || !row) return;
+  const values = withTheirEnds(def, row.values, puts, deviceZone());
+  if (!values) return toast(get().t("inbox.endBeforeStart"));
+  const [first = ""] = Object.keys(values);
+  const had = (f: string) => row.values[f] ?? null;
+  const was = Object.fromEntries(Object.keys(values).map((f) => [f, had(f)]));
+  if (asksSeries(type, row, Object.keys(values))) {
+    // For more days than this one, it is done, said and taken back as a change of a series.
+    if (!(await changeOfSeries(type, row, first, values, had))) return;
+    aloneHere(id, first);
+  }
+  const place = placeNow();
+  const back = (of: Record<string, DataValue>) => () =>
+    writeRow(type, id, picked(was, Object.keys(of)), of);
+  const how = await writeRow(type, id, values, was);
+  if (how === "done") return toastUndo(done, back(values), place);
+  if (how === "no") return;
+  // Kept on this device until there is a server, or changed elsewhere in part: another notice says so, and what did
+  // change is taken back by Ctrl+Z.
+  const now = rowOf(type, id)?.values ?? {};
+  const made = Object.keys(values).filter((f) => same(now[f] ?? null, values[f] ?? null));
+  if (made.length) addStep(place, { undo: back(picked(values, made)) });
+}
+/**
+ * `values` over `was` in a row on the screen, in one write that is refused whole. "waits": no server took it yet; "part":
+ * some of it had changed elsewhere, which the row shows; "no": nothing of it was made, and it is said.
+ */
+async function writeRow(
+  type: string,
+  id: string,
+  values: Record<string, DataValue>,
+  was: Record<string, DataValue>,
+): Promise<"done" | "part" | "waits" | "no"> {
+  const knew = get().dataTypes ?? [];
+  const before = rowOf(type, id);
+  if (before) putRow(type, { ...before, values: { ...before.values, ...values } });
+  openRowTakes(id, values);
+  const over = Object.fromEntries(Object.entries(was).map(([f, v]) => [f, [v]]));
+  const write = rowWrite(id, values, undefined, Date.now(), over);
+  try {
+    const saved = (await sendWrite(asSeen(type, { ...write, whole: true }))) as DataRow | undefined;
+    if (before && saved)
+      putRow(type, overRow(before.type ? { ...saved, type: before.type } : saved, unsent));
+    const now = rowOf(type, id)?.values;
+    const all = !now || Object.keys(values).every((f) => same(now[f] ?? null, values[f] ?? null));
+    return all ? "done" : "part";
+  } catch (e) {
+    if (unreached(e)) return "waits";
+    if (isGone(e)) return "no";
+    if (before) putRow(type, before);
+    for (const [f, v] of Object.entries(values)) openRowBack(id, f, v, was[f] ?? null);
+    if (!(await holdColumns(id, values, e, knew))) toast(whyNot(e, "row"));
+    return "no";
   }
 }
 

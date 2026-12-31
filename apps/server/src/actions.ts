@@ -676,6 +676,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/data/files/uses": "counts the pages that show a file, changes nothing",
   "POST /api/v1/charts/preview": "computes a chart, changes nothing",
   "POST /api/data/blocks": "computes a page's numbers, changes nothing",
+  "POST /api/views/calc":
+    "works out a view's calculations in the code box, reads and changes nothing",
   "POST /api/data/blocks/rows": "computes the rows a number counts, changes nothing",
   "POST /api/data/named": "says what the records some titles named are called now, changes nothing",
   "POST /api/mcp": "the MCP: one more way to the actions",
