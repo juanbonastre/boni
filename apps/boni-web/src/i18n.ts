@@ -5088,7 +5088,11 @@ const es = {
   "banks.alone": "Apuntar solo",
   "banks.alone.help":
     "Lo que está claro entra en tus movimientos después de cada lectura, sin preguntarte. Se puede deshacer.",
-  "banks.noMoney": "No tienes una colección «Movimiento». Lo que dé el banco se guarda en «Banco».",
+  "banks.noMoney":
+    "Ninguna colección tuya guarda dinero. En la que quieras, pulsa «Dinero» y elige su importe y su día. Mientras tanto, lo que dé el banco se guarda en «Banco».",
+  "banks.place": "Dónde va tu dinero",
+  "banks.place.help":
+    "Aquí se apuntan tus gastos y lo que dé el banco. Lo que ya esté en otra colección se queda en ella.",
   "banks.close": "Cerrar un mes",
   "banks.close.help":
     "Boni apunta lo que falte del banco, te pregunta lo que no sabe y deja el mes cerrado.",
@@ -10898,7 +10902,11 @@ const en: Record<Key, string> = {
   "banks.alone": "Enter by itself",
   "banks.alone.help":
     "What is clear goes into your movements after each reading, without asking. It can be undone.",
-  "banks.noMoney": "You have no “Movimiento” collection. What the bank gives is kept in “Banco”.",
+  "banks.noMoney":
+    "None of your collections keeps money. In the one you want, press “Money” and choose its amount and its day. Meanwhile, what the bank gives is kept in “Banco”.",
+  "banks.place": "Where your money goes",
+  "banks.place.help":
+    "Your expenses and what the bank gives are entered here. What is already in another collection stays in it.",
   "banks.close": "Close a month",
   "banks.close.help":
     "Boni enters what is missing from the bank, asks you what it does not know and closes the month.",

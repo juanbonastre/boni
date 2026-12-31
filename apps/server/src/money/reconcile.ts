@@ -392,16 +392,19 @@ export function planImport(
     rules: Rule[];
     today: string;
     readBy?: (ln: Pick<BankLine, "account" | "currency">) => { from: string; upTo: string } | null;
+    /** The references of what is in another collection of his money already. */
+    elsewhere?: readonly string[];
   },
 ): ImportPlan {
   const out = logger();
   const all = book.movements();
-  const known = new Set(
-    all
+  const known = new Set([
+    ...(o.elsewhere ?? []),
+    ...all
       .map((n) => n.fm.bank_ref)
       .filter(Boolean)
       .map(String),
-  );
+  ]);
   const openApp = openNotes(all);
   if (!files.length) {
     out("No hay extractos");
@@ -631,15 +634,18 @@ export function movementNeeds(
   cats: string[],
   debtsByMovement: Map<string, Record<string, unknown>[]>,
   targets: Set<string>,
-  kindOf: (category: string) => CategoryKind = byName,
+  kindOf: (category: string, amount?: number) => CategoryKind = byName,
   nameOf: (id: string) => string = (x) => x,
   banked: ReadonlyMap<string, string> = LINED,
+  has: { category: boolean; debts: boolean } = { category: true, debts: true },
 ): Need[] {
-  const isSpending = (c: string) => kindOf(c) === "gasto";
   const needs: Need[] = [];
   const cat = String(fm.category ?? "");
   const amount = toFloat(fm.amount) ?? 0;
-  if (!cat || cat === UNKNOWN) needs.push({ what: "category", text: "sin categoria" });
+  const isSpending = (c: string) => kindOf(c, amount) === "gasto";
+  if (!has.category) {
+    // Nothing of his to say it with.
+  } else if (!cat || cat === UNKNOWN) needs.push({ what: "category", text: "sin categoria" });
   else if (cats.length && !cats.includes(cat))
     needs.push({ what: "category", text: `categoria '${cat}' no esta en las categorias` });
   const lined = banked.get(accountOf(fm.account));
@@ -649,7 +655,7 @@ export function movementNeeds(
       text: "sin linea del banco (no esta en los extractos importados)",
     });
   const owing = owingOf(fm);
-  if (amount < 0 && owing.length && isSpending(cat)) {
+  if (has.debts && amount < 0 && owing.length && isSpending(cat)) {
     if (toFloat(fm.my_share) === null)
       needs.push({
         what: "share",
@@ -712,6 +718,9 @@ export function planClose(
     cats: string[];
     rules: Rule[];
     kindOf?: (category: string) => CategoryKind;
+    /** Whether his movements can say a category, and what others owe has where to be noted; both, when not said. */
+    category?: boolean;
+    debts?: boolean;
     /** Other accounts than the statements' whose movements have a line of the bank, from which day (bankLines.ts). */
     banked?: Iterable<[account: string, from: string]>;
   },
@@ -746,6 +755,7 @@ export function planClose(
       o.kindOf,
       nameOf,
       banked,
+      { category: o.category !== false, debts: o.debts !== false },
     );
     if (needs.length) blocked.push([n, needs]);
     else ready.push(n);

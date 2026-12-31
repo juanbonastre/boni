@@ -618,6 +618,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "DELETE /api/agent/banks/:id": "el permiso para leer un banco lo quita él",
   "POST /api/agent/banks/sync": "lee sus bancos ahora: hay pocas lecturas al día",
   "PUT /api/agent/banks/alone": "lo que Boni hace solo (docs/fiabilidad.md)",
+  "PUT /api/agent/banks/money": "en cuál de sus colecciones va su dinero lo elige él (D-169)",
   "PUT /api/agent/banks/accounts/:key": "qué cuentas del banco lee Boni y desde cuándo",
   "POST /api/agent/banks/enter": "lo que dio el banco pasa a ser dinero suyo cuando él lo dice",
   "POST /api/agent/banks/lines/:id": "qué movimiento es cada línea del banco lo dice él",
