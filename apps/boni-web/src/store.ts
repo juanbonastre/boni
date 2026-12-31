@@ -62,6 +62,7 @@ import {
   type DataUsage,
   type DataValue,
   type DecisionsView,
+  type FoundOutside,
   type Found as FoundRecord,
   fieldEditable,
   type InboxRequest,
@@ -729,6 +730,11 @@ export interface State {
   /** What was left undone before that day (task 323), the latest first, and how many there are, the ones not sent too. */
   todayLeft: LeftTask[];
   todayLeftTotal: number;
+  /**
+   * The external calendars whose events that list lacks, by name (task 386): their copy is on its way to the server. Null
+   * when he has none.
+   */
+  todayMissing: readonly string[] | null;
   /** When the server said that list (epoch ms), and why it has not said it again since it was asked to. */
   todayAt: number | null;
   todayMissed: NotLoaded | null;
@@ -1249,6 +1255,9 @@ export async function findRecords(
   q: string,
   told: (r: {
     rows: FoundRecord[];
+    /** Of his external calendars, and those not looked in (task 386). */
+    external?: readonly FoundOutside[];
+    missing?: readonly string[];
     kept?: { at: number; missing: readonly string[]; more: boolean };
   }) => void,
   still: () => boolean,
@@ -1270,8 +1279,8 @@ export async function findRecords(
   )
     return;
   try {
-    const rows = await agent.dataSearch(q);
-    if (on()) told({ rows });
+    const found = await agent.dataSearch(q, deviceZone());
+    if (on()) told(found);
   } catch (e) {
     if (!unanswered(e) || !on()) throw e;
     await here().catch(() => {
@@ -1401,6 +1410,7 @@ export const useStore = create<State>(() => ({
   todayKept: false,
   todayLeft: [],
   todayLeftTotal: 0,
+  todayMissing: null,
   memories: null,
   rowHistory: false,
   longNotes: {},
@@ -3798,6 +3808,10 @@ export function agentErrorText(t: T, code: string): string {
     return t("agent.error.cardGone");
   // His «Sí» was to rows that changed, went or were closed to the models while the card waited (task 276).
   if (code === "card-stale" || code === "engine-row.changed") return t("agent.error.cardStale");
+  // The owner's own Claude plan did not answer, and no other model did in its place (D-126): why, as it can be mended.
+  // «Reintentar» asks again with the model the conversation has by then.
+  if (/^model-plan-[a-z-]{1,24}$/.test(code))
+    return t("agent.error.plan", { why: t(`run.why.${code.replace("-", ".")}`) });
   if (code === "plan-invalid") return t("agent.error.planInvalid");
   // A card accepted from the conversation whose state changed since it was seen (task 73).
   if (code === "changed") return t("inbox.changed");
@@ -5972,6 +5986,36 @@ async function restoreProposal(id: string, run?: string, his: Correction | null 
     // It did not get there: Ctrl+Z tries again. One the server refuses would only be refused again.
     if (!(e instanceof ApiError) || e.status >= 500)
       addStep(INBOX, { undo: () => restoreProposal(id, run, his) });
+  }
+}
+
+/** Those on their way back to the Bandeja: a second press asks nothing more. */
+const comingBack = new Set<string>();
+/** «Restaurar» of a refused proposal in the Registro, long after its notice went: it waits in the Bandeja again (task 384). */
+export async function restoreRejected(id: string) {
+  if (comingBack.has(id)) return;
+  comingBack.add(id);
+  const t = get().t;
+  try {
+    await agent.restore(id).catch(async (e) => {
+      // Brought back already on another device, it waits there: it is where it was asked to be.
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      await loadInbox();
+      if (!get().inbox.some((p) => p.id === id)) throw e;
+    });
+    set((s) => ({ refusals: s.refusals.filter((r) => r.id !== id) }));
+    await loadInbox();
+    toast(t("inbox.restored"), {
+      label: t("inbox.see"),
+      run: () => (phoneLayout() ? showTab("inbox") : toggleInbox(true)),
+    });
+  } catch (e) {
+    // Decided again elsewhere, or gone: the Registro as it is now.
+    const closed = e instanceof ApiError && (e.status === 404 || e.status === 409);
+    toast(closed ? t("inbox.gone") : errorText(t, e));
+    if (closed) void loadRuns();
+  } finally {
+    comingBack.delete(id);
   }
 }
 
@@ -13214,7 +13258,13 @@ async function showDay(day: string, at: number, got: Today | null, late: () => b
     todayAt: at,
     todayLeft: now?.left ?? [],
     todayLeftTotal: now?.leftTotal ?? 0,
+    todayMissing: now?.missing ?? null,
   });
+}
+/** An event of an external calendar, opened where it lives: Boni Calendar (task 386). */
+export async function openOutside(event: string) {
+  const got = await (hostRef.openCalendar?.(event).catch(() => "error" as const) ?? "none");
+  if (got !== "opened") toast(get().t(got === "none" ? "outside.noCalendar" : "outside.failed"));
 }
 /** The last list the server said, on the device for a widget to open on it (task 325): whose, of which day and when. */
 interface KeptToday {

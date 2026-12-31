@@ -8,6 +8,7 @@ import { agentApi, errorText, reloadModelChoices, useStore } from "../store.ts";
 import { Kpi } from "./Dash.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { AccountRows, AddPanel, Budget, Connections, ModelPanel, ModelRows } from "./Models.tsx";
+import { PlanSettings } from "./PlanSettings.tsx";
 
 /**
  * Ajustes → Modelos (docs/automatizaciones.md §5.16, AU-232): one list of loaded models with their tags, no uses;
@@ -186,6 +187,7 @@ export function ModelsSettings() {
           onStale={stale}
         />
       </section>
+      {view.plan && <PlanSettings readOnly={readOnly} />}
       <Kpi
         label={t("models.kpi.spend")}
         value={eur(spending.eur)}

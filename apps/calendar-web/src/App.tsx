@@ -2,7 +2,7 @@
  * The calendar app's shell: the top bar, the sidebar and the grid or the month, the dialogs and menus, the phone
  * layout, and the work done at start (reading the data, external calendars, reminders).
  */
-import { whenStartDay } from "@boni/calendar";
+import { externalCalendarOf, isExternalId, whenStartDay } from "@boni/calendar";
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { nowMs } from "./clock.ts";
@@ -453,17 +453,7 @@ function useNotifications() {
       )
         soon();
     });
-    notify.onOpen?.((eventId) => {
-      // Not over a text past its limit: opening another event would lose it.
-      const held = overLimitField();
-      if (held) return held.focus({ preventScroll: true });
-      // An occurrence of a series is "<master>~<day>": the master tells the calendar, the id the day.
-      const s = useApp.getState();
-      const [masterId = eventId, occ] = eventId.split("~");
-      if (!s.data.events.some((e) => e.id === masterId)) return;
-      const ev = s.getEvent(eventId);
-      if (ev || occ !== undefined) s.showEvent(eventId, ev ? whenStartDay(ev.when) : Number(occ));
-    });
+    notify.onOpen?.(openAsked);
     soon();
     const every = setInterval(send, 15 * 60_000);
     return () => {
@@ -471,6 +461,64 @@ function useNotifications() {
       clearTimeout(timer);
       clearInterval(every);
     };
+  }, []);
+}
+
+/** Shows an event by its id, if it is here. */
+function openHere(eventId: string): boolean {
+  // An occurrence of a series is "<master>~<day>": the master tells the calendar, the id the day. An external event's id
+  // carries what its calendar calls it, which may have a "~" of its own.
+  const s = useApp.getState();
+  const at = eventId.lastIndexOf("~");
+  const occ = at < 0 ? Number.NaN : Number(eventId.slice(at + 1));
+  const ev = s.getEvent(eventId);
+  // One time of a series that is not there any more: its day.
+  const day = Number.isInteger(occ) && s.data.events.some((e) => e.id === eventId.slice(0, at));
+  if (ev || day) s.showEvent(eventId, ev ? whenStartDay(ev.when) : occ);
+  return !!ev || day;
+}
+/** So long is an event of an external calendar waited for: at a start, its calendar is still coming. */
+const ASKED_MS = 30_000;
+let stopWaiting: (() => void) | null = null;
+/**
+ * The event a reminder's notification is of, or one of an external calendar opened from Boni's «Hoy» or «Buscar» (task
+ * 386), which waits for its calendar and says so when it is not there.
+ */
+function openAsked(eventId: string) {
+  // Not over a text past its limit: opening another event would lose it.
+  const held = overLimitField();
+  if (held) return held.focus({ preventScroll: true });
+  stopWaiting?.();
+  if (openHere(eventId) || !isExternalId(eventId)) return;
+  const calendar = externalCalendarOf(eventId) ?? "";
+  const missing = () => {
+    stopWaiting?.();
+    useApp.getState().showToast("external.eventGone");
+  };
+  const off = useApp.subscribe((s, p) => {
+    if (s.data.events === p.data.events && s.external === p.external) return;
+    if (openHere(eventId)) return stopWaiting?.();
+    // Just downloaded, and it is not in it any more.
+    const [now, was] = [s.external.status[calendar], p.external.status[calendar]];
+    if (now?.state === "ok" && was?.state === "loading") missing();
+  });
+  const timer = setTimeout(missing, ASKED_MS);
+  stopWaiting = () => {
+    off();
+    clearTimeout(timer);
+    stopWaiting = null;
+  };
+}
+/** `?event=<id>` in the page's address: Boni's page, in a browser, opens an event so. Once: reloaded, it is the calendar. */
+function useEventAsked() {
+  useEffect(() => {
+    if (getHost().keys !== "window") return;
+    const url = new URL(location.href);
+    const eventId = url.searchParams.get("event");
+    if (!eventId) return;
+    url.searchParams.delete("event");
+    history.replaceState(history.state, "", url);
+    openAsked(eventId);
   }, []);
 }
 
@@ -600,6 +648,7 @@ export function App() {
   useNetwork();
   useCompact();
   useNotifications();
+  useEventAsked();
   useTrayLabels();
   useFocusOnPress();
   const out = useApp((s) => s.source === "none");

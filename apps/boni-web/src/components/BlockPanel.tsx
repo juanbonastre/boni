@@ -7,14 +7,18 @@ import {
   type CatalogueData,
   type CatalogueFlow,
   type ControlBlock,
+  catalogueErrors,
   controlsOf,
   controlsOfBlock,
   feedOf,
   fitAfter,
   HEIGHTS,
   kindOf,
+  NOT_CHOSEN,
+  notChosen,
   type Option,
   optionsOf,
+  overFirst,
   type PageBlock,
   refOf,
   refTo,
@@ -82,10 +86,11 @@ export function BlockPanel({ id }: { id: string }) {
   const block = blocks.find((b) => b.id === id);
   const kind = block ? kindOf(block.type) : undefined;
   // A button of the first pages runs a saved shortcut: shown with that shortcut's data, and saved as its own.
-  // A button made to start an automation before there is any to choose: a page is not saved with one that names none,
-  // so it stays here until one is chosen or made.
+  // A block half made (a button to start an automation before there is any to choose): a page is not saved with it, so it
+  // stays here until what it needs is chosen or made.
   const [half, setHalf] = useState<Record<string, unknown> | null>(null);
-  const raw = (half ??
+  // Its width and height are the page's, changed there meanwhile too.
+  const raw = ((half && { ...half, at: block?.at }) ??
     (block?.type === "action" && block.shortcut ? ownButton(block, shortcuts) : block)) as
     | Record<string, unknown>
     | undefined;
@@ -123,7 +128,14 @@ export function BlockPanel({ id }: { id: string }) {
   const data = catalogueOf(dataTypes, pages, controls, [...(starts ?? []), ...apart]);
   const offered = draft || !starts ? data : catalogueOf(dataTypes, pages, controls, starts);
   // A control's value is changed on the page, in the control itself.
-  const settings = (kind?.settings ?? []).filter((s) => applies(s, raw) && s.type !== "current");
+  // With no collection yet, what is counted, how and in which rows waits for it.
+  const unset = notChosen(raw) === "collection";
+  const settings = (kind?.settings ?? []).filter(
+    (s) =>
+      applies(s, raw) &&
+      s.type !== "current" &&
+      !(unset && s.section !== "look" && s.key !== "collection" && s.key !== "title"),
+  );
   const set = (key: string, value: unknown) => {
     const next: Record<string, unknown> = { ...raw };
     if (value === undefined || value === "") delete next[key];
@@ -134,10 +146,15 @@ export function BlockPanel({ id }: { id: string }) {
         starts?.find((f) => f.value === value),
         controls,
       );
-    const fitted = fitAfter(next, key, data) as unknown as PageBlock;
-    const names = fitted.type !== "action" || fitted.does !== "flow" || !!fitted.flow;
-    setHalf(names ? null : { ...fitted });
-    if (!names) return;
+    const first = key === "collection" && notChosen(raw) === "collection";
+    const fitted = (first
+      ? overFirst(next, data)
+      : fitAfter(next, key, data)) as unknown as PageBlock;
+    // What a page cannot keep as it is (a button with nothing to start, a name emptied) waits here for the rest: sent,
+    // the whole page would be refused.
+    const whole = !kind || catalogueErrors(fitted).length === 0;
+    setHalf(whole ? null : { ...fitted });
+    if (!whole) return;
     const after = blocks.map((b) => (b.id === id ? fitted : b));
     // A control of another kind or another field leaves the blocks that follow it naming nothing: the server does not
     // keep such a page. It is said here, with the blocks to change first (task 219: the save failed, saying nothing).
@@ -483,7 +500,7 @@ function SettingControl({
   return (
     <Choice
       label={label}
-      value={value ?? own}
+      value={value === NOT_CHOSEN ? undefined : (value ?? own)}
       options={options}
       empty={s.optional && own === undefined ? "—" : undefined}
       onChange={(v) => set(s.key, v === own ? undefined : v)}

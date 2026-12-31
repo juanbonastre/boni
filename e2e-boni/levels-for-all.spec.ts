@@ -125,6 +125,12 @@ test("D-134 · Settings has one level for all and only the different ones; anoth
   await expect(all(m)).toHaveValue("visible");
   await expect(all(m).locator("option")).toHaveText(["Visible", "Opaca", "Restringida"]);
   await expect(listed(m)).toHaveText(["Diario", "Salud"]);
+  // «IA» heads its list, beside «Lo que Boni recoge solo», which stays out of it.
+  await expect(m.getByRole("heading")).toHaveText(["Ajustes", "Privacidad", "IA", "Distintas"]);
+  const top = async (l: Locator) => (await l.boundingBox())?.y ?? 0;
+  const title = await top(m.getByRole("heading", { name: "IA", exact: true }));
+  expect(await top(m.getByText("Lo que Boni recoge solo"))).toBeLessThan(title);
+  expect(await top(all(m))).toBeGreaterThan(title);
   await page.screenshot({ path: `${SHOTS}/levels-for-all.png` });
 
   // Found without its accent.
@@ -299,6 +305,7 @@ test("D-134 · on the phone and in English, another is found and chosen by touch
   const page = await phone(browser);
   await open(page, "en");
   const m = await privacy(page, { settings: "Settings", tab: "Privacy" });
+  await expect(m.getByRole("heading", { name: "AI", exact: true })).toBeVisible();
   await expect(all(m, "All collections")).toHaveValue("visible");
   await m.getByRole("button", { name: "Another collection" }).tap();
   await page.getByRole("textbox", { name: "Find a collection" }).fill("pelic");

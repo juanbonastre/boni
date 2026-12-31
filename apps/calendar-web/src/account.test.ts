@@ -734,6 +734,25 @@ describe("external calendars and the account", () => {
       expect(seen(again).calendars).toEqual(["Docencia", ANA.name, BEA.name]);
     });
 
+    it("D-147 · a phone whose key is gone asks to sign in, and the event that was waiting goes then", async () => {
+      const server = fakeServer({ ana: [] }, DOCENCIA);
+      const { app, storage } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      server.net.offline = true;
+      app.getState().addEvent({ calendarId: "docencia", title: "Sin enviar", when });
+      await vi.waitFor(() => expect(app.getState().unsent).toBe(1));
+      storage.set("boni-calendar:server-token", "");
+      server.net.offline = false;
+      const again = await openTab(storage);
+      await again.getState().loadServer();
+      expect(seen(again)).toEqual(NOTHING);
+      expect(server.applied).toEqual([]);
+      await again.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() =>
+        expect(server.applied).toEqual([{ user: "ana", titles: ["Sin enviar"] }]),
+      );
+    });
+
     it("an external calendar added while it is out joins the account's, and never takes their place", async () => {
       const server = fakeServer({ ana: [ANA], bea: [BEA] }, DOCENCIA);
       const { app, storage } = await start({}, [], server);

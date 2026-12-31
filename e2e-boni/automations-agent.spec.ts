@@ -799,6 +799,26 @@ test.describe("«Permiso» of a «Colección» (F15)", () => {
   });
 });
 
+/** Another tab renames the automation meanwhile: what this one saves next is refused. */
+const renamedElsewhere = (page: Page, id: string) =>
+  page.evaluate(async (path) => {
+    const { request } = (
+      window as unknown as {
+        boniDesktop: { request(m: string, p: string, b?: unknown): Promise<{ body: string }> };
+      }
+    ).boniDesktop;
+    const { rev, automation } = JSON.parse((await request("GET", path)).body);
+    await request("PUT", `${path}/draft`, {
+      automation: { ...automation, name: "Ordenar todo" },
+      rev,
+    });
+  }, `api/agent/automations/${id}`);
+/** A box of the «Agente»'s «Ejemplos» by its name, and its «Añadir» (D-118). */
+const example = (page: Page, name: string, n = 1) =>
+  param(page, "examples").getByRole("textbox", { name: `${name} · Ejemplo ${n}` });
+const addExample = (page: Page) =>
+  param(page, "examples").getByRole("button", { name: "Añadir", exact: true }).click();
+
 test.describe("what an «Agente» holds, when something goes wrong (F15)", () => {
   const TOOL = {
     name: "contar_tareas",
@@ -812,6 +832,87 @@ test.describe("what an «Agente» holds, when something goes wrong (F15)", () =>
     ((await lastAgent(page, id))?.params.tools as { name: string }[] | undefined)?.map(
       (x) => x.name,
     );
+
+  test("AU-211 · D-118 · «Ejemplos» of an «Agente» is behind «Añadir opción»: its day, what comes in and what to save, where empty is «Nada»; typed with the server down it stays and is saved later, Tab goes on, and Ctrl+Z undoes it", async ({
+    page,
+  }) => {
+    const id = "a_01jx8x0t2v4x6z8b0d2f4h7a21";
+    await openAgent(page, ordering(id));
+    await view(page).getByRole("button", { name: "Añadir opción" }).click();
+    await page.getByRole("menuitem", { name: "Ejemplos" }).click();
+    const kept = async () => (await lastAgent(page, id))?.params.examples;
+    await addExample(page);
+    await example(page, "Llega").fill("nota: Boletín de octubre");
+    await expect(example(page, "Debe guardar")).toHaveAttribute("placeholder", "Nada");
+    await param(page, "examples").getByLabel("Día · Ejemplo 1").fill("2026-10-01");
+    const one = { read: "nota: Boletín de octubre", want: "", day: "2026-10-01" };
+    await expect.poll(kept).toEqual([one]);
+    await serverDown(page, true);
+    await example(page, "Llega").focus();
+    await page.keyboard.press("Tab");
+    await expect(example(page, "Debe guardar")).toBeFocused();
+    await page.keyboard.type("tareas");
+    await expect(saved(page)).toContainText("Sin guardar");
+    await serverDown(page, false);
+    await page.keyboard.press("Escape");
+    await saved(page).getByRole("button", { name: "Reintentar" }).click();
+    await expect(saved(page)).toHaveText("Guardado");
+    expect(await kept()).toEqual([{ ...one, want: "tareas" }]);
+    // With no network, the same.
+    const offline = (v: boolean) =>
+      page.evaluate((x) => {
+        (window as unknown as { __offline: boolean }).__offline = x;
+      }, v);
+    await offline(true);
+    await example(page, "Debe guardar").fill("eventos");
+    await expect(saved(page)).toContainText("Sin guardar");
+    await expect(example(page, "Debe guardar")).toHaveValue("eventos");
+    await offline(false);
+    await saved(page).getByRole("button", { name: "Reintentar" }).click();
+    await expect(saved(page)).toHaveText("Guardado");
+    expect(await kept()).toEqual([{ ...one, want: "eventos" }]);
+    await page.keyboard.press("Control+z");
+    await expect.poll(kept).toEqual([{ ...one, want: "tareas" }]);
+    // What is typed is one step of «Deshacer».
+    await page.keyboard.press("Control+z");
+    await expect.poll(kept).toEqual([one]);
+  });
+
+  test("AU-211 · D-118 · five examples at most and 1,500 characters a side; one typed over a draft changed in another tab stays and is saved with «Sobrescribir», and one typed right before closing goes with the draft", async ({
+    page,
+  }) => {
+    const id = "a_01jx8x0t2v4x6z8b0d2f4h7a22";
+    const four = Array.from({ length: 4 }, (_, i) => ({ read: `nota: Boletín ${i}`, want: "" }));
+    await openAgent(page, ordering(id, [TAREAS()], { examples: four }));
+    const add = param(page, "examples").getByRole("button", { name: "Añadir", exact: true });
+    await addExample(page);
+    await expect(add).toHaveCount(0);
+    await example(page, "Llega", 5).fill("x".repeat(1501));
+    await expect(example(page, "Llega", 5)).toHaveValue("x".repeat(1500));
+    await param(page, "examples").getByRole("button", { name: "Borrar: Ejemplo 5" }).click();
+    await expect(add).toBeVisible();
+    await expect(saved(page)).toHaveText("Guardado");
+    const kept = async () => (await lastAgent(page, id))?.params.examples;
+    await expect.poll(kept).toEqual(four);
+
+    await renamedElsewhere(page, id);
+    await example(page, "Debe guardar").fill("tareas");
+    await expect(saved(page)).toContainText("Cambiada en otro sitio");
+    await expect(example(page, "Debe guardar")).toHaveValue("tareas");
+    await page.keyboard.press("Escape");
+    await saved(page).getByRole("button", { name: "Sobrescribir" }).click();
+    await expect(saved(page)).toHaveText("Guardado");
+    const [first, ...rest] = four;
+    expect(await kept()).toEqual([{ ...first, want: "tareas" }, ...rest]);
+
+    await example(page, "Debe guardar").fill("eventos");
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    // At once, not after the pause of typing.
+    expect(await kept()).toEqual([{ ...first, want: "eventos" }, ...rest]);
+  });
 
   test("AU-58 · with the server down a tool's name typed stays and the header says «Sin guardar»; refused as changed in another tab it stays too, and is saved over with «Sobrescribir»", async ({
     page,
@@ -830,18 +931,7 @@ test.describe("what an «Agente» holds, when something goes wrong (F15)", () =>
     await expect(saved(page)).toHaveText("Guardado");
     expect(await names(page, id)).toEqual(["contar_dia"]);
     // Another tab renames the automation meanwhile: this one's change is refused and kept.
-    await page.evaluate(async (path) => {
-      const { request } = (
-        window as unknown as {
-          boniDesktop: { request(m: string, p: string, b?: unknown): Promise<{ body: string }> };
-        }
-      ).boniDesktop;
-      const { rev, automation } = JSON.parse((await request("GET", path)).body);
-      await request("PUT", `${path}/draft`, {
-        automation: { ...automation, name: "Ordenar todo" },
-        rev,
-      });
-    }, `api/agent/automations/${id}`);
+    await renamedElsewhere(page, id);
     await openStep(page, AGENT_ID);
     await openTool(page);
     await toolName(page).fill("contar_abiertas");
@@ -929,7 +1019,7 @@ test.describe("what an «Agente» holds, when something goes wrong (F15)", () =>
 
   test.describe("on the phone, in English", () => {
     test.use({ hasTouch: true, isMobile: true });
-    test("AU-58 · AU-52 · AU-202 · a tool, a field's expression and a run's reply are read whole within the screen", async ({
+    test("AU-58 · AU-52 · AU-202 · D-118 · an example, a tool, a field's expression and a run's reply are read whole within the screen", async ({
       page,
     }) => {
       await page.setViewportSize({ width: 360, height: 740 });
@@ -948,7 +1038,10 @@ test.describe("what an «Agente» holds, when something goes wrong (F15)", () =>
             },
           }),
         ],
-        { tools: [TOOL] },
+        {
+          tools: [TOOL],
+          examples: [{ day: "2026-10-01", read: `note: ${"minutes ".repeat(20)}`, want: "" }],
+        },
       );
       await openApp(page, "/?still", {
         automations: [
@@ -988,6 +1081,13 @@ test.describe("what an «Agente» holds, when something goes wrong (F15)", () =>
         "contar_tareas · 1 input",
       );
       expect(await param(page, "tools").evaluate(inside)).toBe(true);
+      // «Ejemplos» is there to read (D-118): nothing to add nor to erase.
+      const examples = param(page, "examples");
+      await expect(examples.getByRole("textbox", { name: "Comes in · Example 1" })).toHaveValue(
+        /^note: minutes/,
+      );
+      await expect(examples.getByRole("button", { name: /^(Add|Erase)/ })).toHaveCount(0);
+      expect(await examples.evaluate(inside)).toBe(true);
       const limits = limitsOf(page, "tareas");
       await limits.locator("summary").tap();
       await expect(limits).toContainText("Expression");

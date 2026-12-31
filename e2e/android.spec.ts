@@ -134,6 +134,13 @@ test("D-147 · on Android an update keeps the session, which leaves the page's s
     await page.reload();
     expect(await session()).toEqual({ page: false, phone: true });
   }
+  // The phone's key is gone, and with it what it sealed: the app opens and asks to sign in again.
+  await page.evaluate(() => sessionStorage.removeItem("phone-vault"));
+  await page.reload();
+  const notice = page.locator(".vault-notice");
+  await expect(notice).toContainText("La sesión ha terminado");
+  await notice.getByRole("button").click();
+  await expect(page.locator(".modal .server-form")).toBeVisible();
 });
 
 test("A-61 · on Android, a session closed from elsewhere takes its reminders off the phone (task 319)", async ({

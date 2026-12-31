@@ -4,6 +4,7 @@ import {
   heldValue,
   kindOf,
   MAX_DATA_BLOCKS,
+  notChosen,
   refOf,
 } from "@boni/views";
 import { useEffect, useRef, useState } from "react";
@@ -63,7 +64,9 @@ export function useBlockResults(
   pending: boolean;
 } {
   const lang = useStore((s) => s.settings.language);
-  const blocks = all.slice(0, MAX_DATA_BLOCKS);
+  // One with nothing chosen yet has nothing to ask, nor takes the place of another.
+  const chosen = all.filter((b) => !notChosen(b));
+  const blocks = chosen.slice(0, MAX_DATA_BLOCKS);
   const tick = useStore((s) => blocks.reduce((n, b) => n + readTick(s, b), s.refreshTick));
   const [results, setResults] = useState<Record<string, BlockResult>>({});
   const drawn = useRef(results);
@@ -168,7 +171,7 @@ export function useBlockResults(
     return () => window.removeEventListener("focus", again);
   }, []);
   const failureOf = (id: string) =>
-    all.findIndex((b) => b.id === id) >= MAX_DATA_BLOCKS
+    chosen.findIndex((b) => b.id === id) >= MAX_DATA_BLOCKS
       ? "many"
       : (failure ?? (away.has(id) ? "not-here" : null));
   return { results, failureOf, pending };
@@ -224,6 +227,21 @@ export function DataBlockView({
     blockTitle(t, block.title ?? "", block.collection) ||
     collection ||
     catText(t, kindOf(block.type)?.name ?? "");
+  const unset = notChosen(block);
+  if (unset)
+    return (
+      <div className="data-blk-bad unset" role="note">
+        <span className="data-blk-name">{title}</span>
+        <span className="small muted">
+          {unset === "groupBy" && collection
+            ? t("block.unset.group", { name: collection })
+            : t("block.unset")}
+        </span>
+        <button type="button" className="btn small" onClick={() => openBlockPanel(block.id)}>
+          {t("block.unset.choose")}
+        </button>
+      </div>
+    );
   if (result && "problems" in result)
     return (
       <div className="data-blk-bad" role="note">

@@ -13,7 +13,7 @@ import {
   readEdit,
   taken,
   together,
-  withoutModel,
+  withoutHis,
 } from "./ask.ts";
 import { cite, ids, sketch } from "./automation.test-util.ts";
 import type { Arrow, Automation, Step } from "./format.ts";
@@ -179,9 +179,9 @@ describe("AU-141: a model's answer is an edit of the draft, read and applied by 
       .arrow("Inicio", "Resumir")
       .build();
     const his = base.steps[1] as Step;
-    expect(withoutModel(his).params).toEqual({ text: "x" });
+    expect(withoutHis(his).params).toEqual({ text: "x" });
     const model = (s: Partial<Step>) =>
-      apply(base, edit({ steps: [{ ...withoutModel(his), ...s }] })).steps[1]?.params;
+      apply(base, edit({ steps: [{ ...withoutHis(his), ...s }] })).steps[1]?.params;
     expect(model({ params: { text: "y" } })).toEqual({ text: "y", model: "tag:abcdef" });
     expect(model({ params: { text: "y", model: "tag:fedcba" } })).toEqual({
       text: "y",

@@ -10,14 +10,22 @@
  * published with only that text changed. Code refuses a text that copies the outside it was written from
  * (`copiesOutside`), and it is shown as from outside until his «Aceptar» and his «Publicar» make it his.
  *
+ * To an «Agente» it may also add examples (`cases`, D-118): made by code from runs he answered, with nothing from outside
+ * in them (agentExamples.ts), into the step's «Ejemplos».
+ *
  * A suggestion never touches a published version and never sets a «Sí»: taking it writes the draft, which the owner
  * publishes himself. Only a personal device takes it or turns it down (decision 13). One turned down is not suggested
  * again for a week, item by item. What it keeps is one setting of his store (D-02).
  */
 import type { Trust } from "@boni/agent";
 import {
+  AGENT_EXAMPLES,
+  AGENT_PARAMS,
+  AGENT_TYPE,
+  type AgentExample,
   type Arrow,
   type Automation,
+  agentExamplesOf,
   BONI_LIMITS,
   BONI_PARAMS,
   BONI_TRIGGERS,
@@ -29,6 +37,7 @@ import {
 } from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { DAY, GUIDE_AREA, learningOn } from "../learning.ts";
+import { runClosed } from "./agentExamples.ts";
 import { boniEnabled } from "./boni.ts";
 import { isError, keepDraft, open, publishedOf } from "./service.ts";
 
@@ -114,6 +123,11 @@ export interface SuggestedText {
   before: string;
   after: string;
 }
+/** An example for an «Agente»'s «Ejemplos» (D-118), made by code from a run he answered: nothing in it from outside. */
+export interface SuggestedCase extends AgentExample {
+  /** The run it was made from. */
+  run: string;
+}
 /** What waits for the owner: the change, measured, of one automation's draft. */
 export interface InstructionsSuggestion {
   id: string;
@@ -123,6 +137,8 @@ export interface InstructionsSuggestion {
   examples: SuggestedExample[];
   /** The step's text it rewrites, when it does (part 2b). */
   text?: SuggestedText | null;
+  /** The examples it adds to an «Agente» (D-118). */
+  cases?: { step: string; add: SuggestedCase[] } | null;
   /** How many of his decisions measured get it right now, with the change, and of how many. */
   before: number;
   after: number;
@@ -150,9 +166,14 @@ function stateOf(store: UserStore): ReviewState {
 }
 const saveState = (store: UserStore, s: ReviewState) => store.setSetting(STATE, JSON.stringify(s));
 
-/** The suggestion that waits, or null. */
-export const pendingSuggestion = (store: UserStore): InstructionsSuggestion | null =>
-  stateOf(store).pending;
+/**
+ * The suggestion that waits, or null. One with an example of something he closed to the models since is gone whole: what
+ * it was measured with is not what would be left (D-118).
+ */
+export function pendingSuggestion(store: UserStore): InstructionsSuggestion | null {
+  const s = stateOf(store).pending;
+  return s?.cases?.add.some((c) => runClosed(store, c.run)) ? null : s;
+}
 
 /** What a «No» parked and is not suggested yet (rules by sender, examples by id). */
 export function parkedItems(store: UserStore, now: number): Set<string> {
@@ -164,7 +185,7 @@ export function parkedItems(store: UserStore, now: number): Set<string> {
 }
 /** A rule's item, as the review excludes it: its sender (mail.ts `excluded`, as a rule refused before). */
 export const ruleItem = (sender: string) => sender.trim().toLowerCase();
-/** A text's item: the step it rewrites, in its automation; a «No» parks it for a week, whatever text comes next. */
+/** A step's item, in its automation: a «No» to its text or its examples parks it for a week, whatever comes next. */
 export const textItem = (automation: string, step: string) => `t:${automation}:${step}`;
 
 /** A review's suggestion kept to wait for him (the mail's code made and measured it). */
@@ -184,7 +205,8 @@ function baseOf(store: UserStore, automation: string): Automation | null {
  */
 export function withSuggestion(doc: Automation, s: InstructionsSuggestion): Automation {
   const t = s.text;
-  const steps = doc.steps.map((step) => {
+  const steps = doc.steps.map((found) => {
+    const step = withCases(found, s.cases);
     // The text goes in only over the one it was measured against: one he wrote since stays his.
     if (t && step.id === t.step) {
       const now = step.params[BONI_PARAMS.instructions];
@@ -223,6 +245,20 @@ export function withSuggestion(doc: Automation, s: InstructionsSuggestion): Auto
   });
   return steps.every((x, i) => x === doc.steps[i]) ? doc : { ...doc, steps };
 }
+/** An «Agente» with the examples added after his, one he has already left out, within what its panel holds (D-118). */
+function withCases(step: Step, cases: InstructionsSuggestion["cases"]): Step {
+  if (!cases || step.id !== cases.step || step.type !== AGENT_TYPE) return step;
+  const rows = rowsOf(step.params[AGENT_PARAMS.examples]);
+  const same = (a: { read?: unknown; want?: unknown }, b: { read?: unknown; want?: unknown }) =>
+    a.read === b.read && a.want === b.want;
+  const added = cases.add
+    .filter((c) => !rows.some((r) => same(r, c)))
+    .slice(0, Math.max(0, AGENT_EXAMPLES.max - rows.length))
+    .map((c) => ({ ...(c.day ? { day: c.day } : {}), read: c.read, want: c.want }));
+  return added.length
+    ? { ...step, params: { ...step.params, [AGENT_PARAMS.examples]: [...rows, ...added] } }
+    : step;
+}
 const firstOf = (doc: Automation, type: string) => doc.steps.find((x) => x.type === type)?.id;
 const rowsOf = (v: unknown): Record<string, ParamValue>[] =>
   Array.isArray(v)
@@ -244,7 +280,7 @@ export function takeInstructions(
 ): InstructionsRefusal | { automation: string } {
   if (hand.trust !== "personal") return { refused: "not-personal" };
   const state = stateOf(store);
-  const s = state.pending;
+  const s = pendingSuggestion(store);
   if (!s || s.id !== id) return { refused: "nothing" };
   const base = baseOf(store, s.automation);
   if (!base) return { refused: "nothing" };
@@ -264,14 +300,15 @@ export function dropInstructions(
 ): InstructionsRefusal | null {
   if (hand.trust !== "personal") return { refused: "not-personal" };
   const state = stateOf(store);
-  const s = state.pending;
+  const s = pendingSuggestion(store);
   if (!s || s.id !== id) return { refused: "nothing" };
   const parked = Object.fromEntries(
     Object.entries(state.parked).filter(([, at]) => hand.now - at < PARKED_FOR),
   );
   for (const r of s.rules) parked[ruleItem(r.sender)] = hand.now;
   for (const e of s.examples) parked[e.id] = hand.now;
-  if (s.text) parked[textItem(s.automation, s.text.step)] = hand.now;
+  const step = s.text?.step ?? s.cases?.step;
+  if (step) parked[textItem(s.automation, step)] = hand.now;
   judge(store, s, "wrong", hand.now);
   saveState(store, { pending: null, parked });
   return null;
@@ -317,6 +354,8 @@ export interface InstructionsNotice {
    * written by a model from outside text («de fuera» until he publishes it). `step`: the step's name.
    */
   text: { step: string; before: string; after: string } | null;
+  /** An «Agente»'s «Ejemplos» as the draft has them and what the change adds (D-118); null when it adds none now. */
+  cases: { step: string; before: AgentExample[]; added: AgentExample[] } | null;
   before: number;
   after: number;
   total: number;
@@ -328,7 +367,7 @@ export interface InstructionsNotice {
  * kept, and comes back with them).
  */
 export function instructionsNotices(store: UserStore, reviewer: string): InstructionsNotice[] {
-  const s = stateOf(store).pending;
+  const s = pendingSuggestion(store);
   if (!s || !learningOn(store) || !boniEnabled(store, reviewer)) return [];
   const base = baseOf(store, s.automation);
   if (!base) return [];
@@ -368,6 +407,7 @@ export function instructionsNotices(store: UserStore, reviewer: string): Instruc
         added: examplesAfter.slice(examplesBefore.length).map(exampleView),
       },
       text: textView(base, after, s.text),
+      cases: casesView(base, after, s.cases),
       before: s.before,
       after: s.after,
       total: s.total,
@@ -387,6 +427,20 @@ function textView(
   const now = after.steps.find((x) => x.id === t.step)?.params[BONI_PARAMS.instructions];
   if (!was || was.params[BONI_PARAMS.instructions] === now || typeof now !== "string") return null;
   return { step: was.name, before: t.before, after: now };
+}
+
+/** An «Agente»'s examples before and those the change adds (D-118); null when it adds none to the draft. */
+function casesView(
+  base: Automation,
+  after: Automation,
+  c: InstructionsSuggestion["cases"],
+): InstructionsNotice["cases"] {
+  const was = c ? base.steps.find((x) => x.id === c.step) : undefined;
+  if (!was) return null;
+  const now = after.steps.find((x) => x.id === was.id)?.params[AGENT_PARAMS.examples];
+  const before = agentExamplesOf(was.params[AGENT_PARAMS.examples]);
+  const added = agentExamplesOf(now).slice(before.length);
+  return added.length ? { step: was.name, before, added } : null;
 }
 
 /** The «Asunto:» line of a mail as the reader read it (mailReview.ts `mailText`), for an example he wrote. */

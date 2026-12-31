@@ -22,7 +22,7 @@ import {
   table,
   view,
 } from "./automations-agent-kit.ts";
-import { SHOTS } from "./automations-kit.ts";
+import { SHOTS, serverDown } from "./automations-kit.ts";
 import { emit, fault, openApp, recorded } from "./fixtures.ts";
 
 /**
@@ -2451,6 +2451,118 @@ test.describe("«Revisar instrucciones» and «Ver el cambio» (F16, AU-211)", (
     await expect(dialog).not.toContainText("Reglas");
     await expect(dialog).not.toContainText("Ejemplos");
     await expect(dialog.locator("img, strong, a")).toHaveCount(0);
+  });
+
+  /** The Bandeja with an «Agente»'s suggested examples: one it should save nothing of, and one with a hidden value. */
+  const openCases = async (page: Page, language: "es" | "en" = "es") => {
+    const id = "a_01jx8x0t2v4x6z8b0d2f4h6r14";
+    const suggestion = {
+      ...SUGGESTED(true)[0],
+      automation: id,
+      name: "Ordenar pedidos",
+      mail: false,
+      rules: { before: [], added: [] },
+      examples: { before: [], added: [] },
+      text: null,
+      cases: {
+        step: "Agente",
+        before: [{ read: "nota: Factura", want: "tarea\n  titulo: Pagar" }],
+        added: [
+          { day: "2026-10-01", read: `nota: Boletín ${LOOKS_LIKE_MARKUP}`, want: "" },
+          { read: "nota: Acta\ngrupo: …", want: "tarea\n  titulo: Revisar el acta de la junta" },
+        ],
+      },
+    };
+    await openApp(page, "/?still", {
+      automations: [{ ...ordering(id), name: "Ordenar pedidos" } as never],
+      agent: {
+        ...AGENT(),
+        "GET api/agent/proposals": [{ proposals: [] }],
+        "GET api/agent/requests": [{ requests: [], instructions: [suggestion] }],
+      },
+      language,
+    });
+  };
+  const learnt = (page: Page) =>
+    page.evaluate(() =>
+      ((window as { __autoLearn?: string[] }).__autoLearn ?? []).map((x) => JSON.parse(x)),
+    );
+
+  test("AU-211 · D-118 · an «Agente»'s suggested examples show their day, what came in and what to save, as plain text; Esc closes them, and an «Aceptar» with the server down or no network says so and stays to press again", async ({
+    page,
+  }) => {
+    await openCases(page);
+    const cards = await openInbox(page);
+    const see = cards.getByRole("button", { name: "Ver el cambio" });
+    await see.click();
+    const dialog = change(page);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(see).toBeFocused();
+    await page.keyboard.press("Enter");
+    const before = dialog.getByRole("region", { name: "Antes" });
+    const after = dialog.getByRole("region", { name: "Después" });
+    await expect(before.locator("h4")).toHaveText(["Ejemplos de «Agente»"]);
+    await expect(before.locator("li")).toHaveCount(1);
+    await expect(before).toContainText("nota: Factura");
+    // Those it adds first, with «Nuevo».
+    await expect(after.locator("li")).toHaveText([/^Nuevo.*Boletín/, /^Nuevo.*Acta/, /^Llega/]);
+    const pair = ["Llega", "Debe guardar"];
+    const terms = ["Día", ...pair, ...pair, ...pair];
+    await expect(after.locator("dt")).toHaveText(terms);
+    const said = after.locator("dd");
+    await expect(said.nth(0)).toHaveText("1 oct 2026");
+    await expect(said.nth(1)).toHaveText(`nota: Boletín ${LOOKS_LIKE_MARKUP}`);
+    await expect(said.nth(2)).toHaveText("Nada");
+    await expect(said.nth(4)).toContainText("titulo: Revisar el acta de la junta");
+    await expect(dialog.locator("img, strong, a")).toHaveCount(0);
+    await serverDown(page, true);
+    // Tab goes from the last button round to the first of the window, never out of it.
+    await dialog.getByRole("button", { name: "Aceptar" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "No", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(dialog.locator(":focus")).toHaveCount(1);
+    await dialog.getByRole("button", { name: "Aceptar" }).click();
+    await expect(page.locator(".toast")).toBeVisible();
+    await expect(after).toContainText("Revisar el acta de la junta");
+    await serverDown(page, false);
+    const offline = (v: boolean) =>
+      page.evaluate((x) => {
+        (window as unknown as { __offline: boolean }).__offline = x;
+      }, v);
+    await offline(true);
+    await dialog.getByRole("button", { name: "Aceptar" }).click();
+    await expect(page.locator(".toast")).toContainText("Sin conexión");
+    await expect(after).toContainText("Revisar el acta de la junta");
+    expect(await learnt(page)).toEqual([]);
+    await offline(false);
+    await dialog.getByRole("button", { name: "Aceptar" }).click();
+    await expect.poll(() => learnt(page)).toEqual([{ do: "take", suggestion: SUGGESTION }]);
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test("AU-211 · D-118 · on the phone, in English, the suggested examples are read whole within the screen and accepted", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openCases(page, "en");
+    // The phone has no top bar: its Bandeja is a screen of the row below.
+    await page.locator(".m-tabs").getByRole("button").last().click();
+    await page
+      .locator(".instructions-card")
+      .getByRole("button", { name: "See the change" })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "See the change" });
+    const after = dialog.getByRole("region", { name: "After" });
+    await expect(after.locator("h4")).toHaveText(["Examples of «Agente»"]);
+    const pair = ["Comes in", "Should save"];
+    const terms = ["Day", ...pair, ...pair, ...pair];
+    await expect(after.locator("dt")).toHaveText(terms);
+    await expect(after.locator("dd").nth(2)).toHaveText("Nothing");
+    expect(await dialog.evaluate((x) => x.scrollWidth - x.clientWidth)).toBeLessThanOrEqual(0);
+    await dialog.getByRole("button", { name: "Accept" }).click();
+    await expect.poll(() => learnt(page)).toEqual([{ do: "take", suggestion: SUGGESTION }]);
   });
 
   test("AU-211 · «No» turns the suggestion down and its card goes", async ({ page }) => {

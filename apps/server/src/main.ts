@@ -27,6 +27,7 @@ import { ownPush, Push, renewCalendars } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
 import { SlowDays } from "./slowDays.ts";
 import { databasePaths, openServerDb } from "./startup.ts";
+import { OwnerPlan, planBox } from "./subscription.ts";
 import { ServerUpdate } from "./update.ts";
 
 /**
@@ -210,10 +211,22 @@ const stopFileMoves =
 // above (the environment), described here so the page can show it.
 const plannerModel = process.env.BONI_PLANNER_MODEL;
 const readerModel = process.env.BONI_READER_MODEL;
+// The account whose owner signed in to Claude Code in the box beside this server (docs/suscripciones.md, D-126).
+const planOwner = process.env.BONI_SUBSCRIPTION;
 const models = new AccountModels({
   db,
   key,
   host: agent,
+  ...(planOwner
+    ? {
+        plan: new OwnerPlan({
+          owner: () => listUsers(db).find((u) => u.name === planOwner)?.id ?? null,
+          keepsServer: (account) => keepsServer(db, account),
+          store: (account) => agent.store(account),
+          call: planBox(),
+        }),
+      }
+    : {}),
   zone: tz,
   defaults: apiKey
     ? {
@@ -262,8 +275,8 @@ const models = new AccountModels({
 agent.models = models;
 agent.providersFor = (account) => models.providers(account);
 agent.overBudget = (account, asking) => models.overBudget(account, asking);
-agent.plannerChoices = (account) => models.plannerChoices(account);
-agent.plannerFor = (account, id) => models.plannerProvider(account, id);
+agent.plannerChoices = (account, trust) => models.plannerChoices(account, trust);
+agent.plannerFor = (account, id, trust) => models.plannerProvider(account, id, trust);
 // The AI steps of automations (docs/automatizaciones.md §7, AU-199): the same «Modelos», by the account a store is of.
 wireAutomationModels({
   models,

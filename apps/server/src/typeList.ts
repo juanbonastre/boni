@@ -5,7 +5,7 @@
  */
 import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import { calendarDefs, taskDoneField } from "./calendarStore.ts";
+import { calendarDefs, onlyTasks, taskDoneField } from "./calendarStore.ts";
 import { type DataType, listTypes } from "./data.ts";
 import { bankState } from "./money/bankState.ts";
 import type { SystemCollections } from "./systemCollections.ts";
@@ -26,6 +26,8 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       roles,
       ...(given.length ? { givenRoles: given } : {}),
       ...(done ? { done: done.id } : {}),
+      // It keeps events too: a record is one of its tasks only once its box holds a value (D-140).
+      ...(done && !onlyTasks(store, t.id) ? { events: true } : {}),
       ...(shown.has(t.id) ? { calendar: true } : {}),
       // The mail's collection: what arrived, read only, opened as a mail (decided 2026-11-02; D-22).
       ...(t.id === mailType ? { readOnly: true, view: "mail" as const } : {}),

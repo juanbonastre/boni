@@ -156,6 +156,11 @@ export function androidHost(native: AndroidNative): Host {
       call<null>("openUrl", url)
         .then(() => "opened" as const)
         .catch(() => "error" as const),
+    // «Hoy» and «Buscar»'s events of an external calendar (task 386): the other app, on that event.
+    openCalendar: (event) =>
+      call<boolean>("openCalendar", event)
+        .then((there) => (there ? ("opened" as const) : ("none" as const)))
+        .catch(() => "error" as const),
     shareText: (text) =>
       call<null>("shareText", text)
         .then(() => "shown" as const)
