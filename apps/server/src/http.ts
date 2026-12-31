@@ -189,6 +189,7 @@ import {
 } from "./reply.ts";
 import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
+import { changeSeries, writtenIn } from "./seriesEdit.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { openStream } from "./streams.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
@@ -1340,6 +1341,15 @@ export function makeApp(opts: ServerOptions): App {
           const r = await changeLeft(store, calendar, body, at);
           return send(res, "error" in r ? (LEFT_STATUS[r.error] ?? 409) : 200, r);
         }
+        // One day of a repeated event, changed or deleted with those that he says it is for (seriesEdit.ts, D-143).
+        if (route === "POST /api/data/series") {
+          const tz = url.searchParams.get("tz") ?? "UTC";
+          if (!isZone(tz)) return send(res, 400, { error: "tz" });
+          if (!calendarOf(s.user)?.writable) return send(res, 403, { error: "read-only" });
+          const at = { tz, now: now(), device: s.device };
+          const done = changeSeries(store, await bodyOf(req), at);
+          return send(res, 200, { ...done, seq: store.version() });
+        }
         // «Cuándo estás libre» (free.ts, DT-55): its text for some days, and what he chooses for it.
         if (route === "GET /api/data/free") {
           const tz = url.searchParams.get("tz") ?? "";
@@ -1649,10 +1659,15 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "GET /api/data/audit/actions")
           return send(res, 200, auditActions(store, url));
         if (route === "POST /api/data/audit/undo") {
-          const n = undoHand(store, s.device, await bodyOf(req));
-          return n === null
-            ? send(res, 409, { error: "cannot-undo" })
-            : send(res, 200, { undone: n });
+          const b = await bodyOf(req);
+          const from = store.version();
+          const n = undoHand(store, s.device, b);
+          if (n === null) return send(res, 409, { error: "cannot-undo" });
+          // What each record is left as, for the device's copy (DT-45), to the app that asks for it.
+          if (b.rows !== true) return send(res, 200, { undone: n });
+          const ids = store.changesSince(from).entities.map((e) => e.entity.id);
+          const rows = writtenIn(store, ids, madeSince(store, from));
+          return send(res, 200, { undone: n, rows, seq: store.version() });
         }
         if (route === "GET /api/data/audit/undo-by") {
           const since = Number(url.searchParams.get("since") ?? Number.NaN);

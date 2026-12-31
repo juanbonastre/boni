@@ -177,7 +177,7 @@ export function MobileHome() {
                     type="button"
                     className="m-item-main"
                     onClick={() =>
-                      void (x.external ? openOutside(x.id) : openRowById(x.id, x.type))
+                      void (x.external ? openOutside(x.id) : openRowById(x.id, x.type, x.time))
                     }
                   >
                     <span className={`m-item-title${x.done ? " done" : ""}`}>

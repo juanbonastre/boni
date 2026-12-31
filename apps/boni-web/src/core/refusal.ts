@@ -73,6 +73,7 @@ export function refusalText(t: T, lang: string, e: unknown, what: Saving): strin
     case "bad-title":
       return most("db.tooLong", PAGE_LIMITS.title);
     case "too-many":
+      if (what === "row") return most("db.tooManyRows", 5_000);
       return most("db.col.tooMany", MAX_OPTIONS);
     case "too-many-views":
       return most("db.view.tooMany", MAX_VIEWS);

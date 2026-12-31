@@ -9864,6 +9864,41 @@ button.barlist-row:hover .barlist-label {
   min-height: 48px;
   margin-inline-start: 0;
 }
+/* One day of a repeated event: which ones it is for, as Boni Calendar asks it (`.scope` there). */
+.modal.scope {
+  width: min(440px, 92vw);
+}
+.modal.scope .modal-body {
+  padding-top: 14px;
+}
+.modal.scope .modal-body p {
+  margin: 0 0 8px;
+}
+.scope-which {
+  overflow-wrap: anywhere;
+}
+.scope-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+}
+.scope-options .btn {
+  justify-content: center;
+  height: 36px;
+}
+/* On the phone it comes from the bottom, as its menus do. */
+.m-app .modal.scope {
+  align-self: end;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  padding-top: 0;
+  border-radius: 16px 16px 0 0;
+}
+.m-app .scope-options .btn {
+  height: 48px;
+}
 .modal.undo-by .modal-body,
 .modal.undo-by .modal-body [role="status"] {
   display: flex;
