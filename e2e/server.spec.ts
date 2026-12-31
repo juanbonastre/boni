@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { calendarDef } from "../apps/server/src/seed.test-util.ts";
 import { openData, signIn } from "./calendar-page.ts";
+import { withPhoneVault } from "./phone-vault.ts";
 import { mcpOf, seedAccount, titleInStore } from "./server-data.ts";
 
 /**
@@ -987,8 +988,8 @@ test("A-61 · the session closed from elsewhere while a title is typed: nothing 
 });
 
 /** The page as in the Android app of a phone of `model` (a stand-in for `window.boniAndroid`). */
-const asPhone = (page: Page, model: string) =>
-  page.addInitScript((name) => {
+const asPhone = async (page: Page, model: string) => {
+  await page.addInitScript((name) => {
     const box = new Map<string, unknown>();
     const answers: Record<string, unknown> = { deviceName: name, networkAllowed: true };
     Object.assign(window, {
@@ -1003,6 +1004,8 @@ const asPhone = (page: Page, model: string) =>
       },
     });
   }, model);
+  await withPhoneVault(page);
+};
 
 test("two phones of one account have each its name, their model or the one he gives, and one is signed out without the other (task 329)", async ({
   browser,

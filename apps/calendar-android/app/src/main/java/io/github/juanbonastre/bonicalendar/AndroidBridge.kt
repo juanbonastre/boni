@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
  * Calls are asynchronous: `call(id, method, args)` runs on a small pool of threads, then the page is
  * told (`__boniReply(id)`) and fetches the answer with `take(id)` (so large texts are never pasted
  * into JavaScript). Every answer is `{ ok: true, value }` or `{ ok: false, code, message }`, like the
- * desktop shell's IPC.
+ * desktop shell's IPC. Only the session is asked for and answered at once.
  */
 class AndroidBridge(private val activity: MainActivity, private val web: WebView) {
     private val pool = Executors.newFixedThreadPool(6)
@@ -43,6 +43,23 @@ class AndroidBridge(private val activity: MainActivity, private val web: WebView
 
     @JavascriptInterface
     fun take(id: String): String = answers.remove(id) ?: fail("lost", "No answer for $id")
+
+    /**
+     * The page's session, or null: a text of the page's own (`androidStorage` in apps/calendar-web/src/android.ts), given
+     * at once, like `localStorage`, where the page kept it before (D-147).
+     */
+    @JavascriptInterface
+    fun session(): String? = Vaults.session(activity).read()
+
+    /** Another session, or "" for none. */
+    @JavascriptInterface
+    fun keepSession(text: String) {
+        if (text.isEmpty()) Vaults.session(activity).forget() else Vaults.session(activity).write(text)
+    }
+
+    /** The session that a version from before left in the page's storage. False: it could not be sealed, and stays there. */
+    @JavascriptInterface
+    fun moveSession(text: String): Boolean = Vaults.session(activity).move(text)
 
     private fun answer(id: String, json: String) {
         answers[id] = json
