@@ -1618,7 +1618,12 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
 }
 
 /** The notices that stand for an answer that was not said. */
-const NOTHING: ReadonlySet<string> = new Set(["nothing-found", "part-not-found", "nothing-to-do"]);
+const NOTHING: ReadonlySet<string> = new Set([
+  "nothing-found",
+  "part-not-found",
+  "nothing-to-do",
+  "stopped-there",
+]);
 
 function Notices({ t, result }: { t: T; result: NonNullable<ChatEntry["result"]> }) {
   const shown = result.notices.filter((n) => n.code !== "denied" && !NOTHING.has(n.code));

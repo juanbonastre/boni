@@ -4842,6 +4842,7 @@ const es = {
   "notice.nothing-found": "No he encontrado nada de eso, así que no he hecho nada.",
   "notice.part-not-found": "Algo de lo que pedías no lo he encontrado.",
   "notice.nothing-to-do": "No había nada que hacer ni que contarte.",
+  "notice.stopped-there": "Algo de lo que pedías no lo he encontrado, y ahí he parado.",
   "notice.where.name": "«{name}»",
   "notice.where.more": "{where} y {n} más",
   "notice.budget": "Se ha llegado al límite de hoy para el trabajo en segundo plano.",
@@ -5471,6 +5472,7 @@ const es = {
   "agent.error.limit.bytes": "Demasiado texto de vuelta para una petición",
   "agent.error.limit.tokens": "Demasiado texto para una petición",
   "agent.error.notSaved": "No se ha guardado nada.",
+  "agent.error.notFound": "No he encontrado eso. Puede que ya no esté.",
   "agent.error.cutShort": "El servidor se reinició mientras Boni contestaba.",
   "agent.error.turnCannotUndo":
     "No se puede deshacer lo que hizo ese mensaje: algo ha cambiado después. No se ha hecho nada.",
@@ -10550,6 +10552,7 @@ const en: Record<Key, string> = {
   "notice.nothing-found": "I found nothing of that, so I did nothing.",
   "notice.part-not-found": "Some of what you asked for, I did not find.",
   "notice.nothing-to-do": "There was nothing to do, or to tell you.",
+  "notice.stopped-there": "Some of what you asked for, I did not find, and I stopped there.",
   "notice.where.name": "“{name}”",
   "notice.where.more": "{where} and {n} more",
   "notice.budget": "Today's limit for background work was reached.",
@@ -11176,6 +11179,7 @@ const en: Record<Key, string> = {
   "agent.error.limit.bytes": "Too much text back for one request",
   "agent.error.limit.tokens": "Too much text for one request",
   "agent.error.notSaved": "Nothing was saved.",
+  "agent.error.notFound": "I did not find that. It may not be there any more.",
   "agent.error.cutShort": "The server restarted while Boni was answering.",
   "agent.error.turnCannotUndo":
     "What that message did can't be undone: something changed since. Nothing was done.",
