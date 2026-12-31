@@ -1,4 +1,15 @@
-import { EXTERNAL_LIMITS, formatReminderDefaults, parseReminderDefaults } from "@boni/calendar";
+import {
+  EXTERNAL_LIMITS,
+  formatReminderDefaults,
+  hasReminders,
+  ownReminders,
+  parseReminderDefaults,
+  REMINDER_KINDS,
+  REMINDER_PREFS,
+  type ReminderTexts,
+  remindersForAll,
+  remindersInForce,
+} from "@boni/calendar";
 import type { Db } from "./db.ts";
 import { decrypt, encrypt, type SecretKey } from "./secret.ts";
 
@@ -12,8 +23,8 @@ export interface External {
   name: string;
   url: string;
   color: string;
-  /** Its reminders (phase 5), as text: `{ timed: "10m", allDay: "none" }`. */
-  reminders?: { timed: string; allDay: string };
+  /** Its own reminders (phase 5), as text: `{ timed: "10m", allDay: "none" }`; what is missing follows those for all. */
+  reminders?: ReminderTexts;
 }
 
 export type Prefs = Record<string, string | number | boolean | null>;
@@ -57,6 +68,59 @@ export function readAccount(db: Db, key: SecretKey, userId: number): Account {
   };
 }
 
+/** What a device is given of an external calendar: `reminders` in force, and in `follows` those that are not its own. */
+export interface SentExternal extends External {
+  follows?: ReminderTexts;
+}
+
+/**
+ * The account as its devices get it. An app from before task 380 knows no reminders for all calendars: it finds those in
+ * force in each one, and sends them back in `follows` with its list, so that they do not become the calendar's own.
+ */
+export function accountForDevices(a: Account): Omit<Account, "externals"> & {
+  externals: SentExternal[];
+} {
+  const all = remindersForAll(a.prefs);
+  const text = formatReminderDefaults(all);
+  return {
+    ...a,
+    // Always said: an app knows by them that this server keeps them.
+    prefs: { ...a.prefs, [REMINDER_PREFS.timed]: text.timed, [REMINDER_PREFS.allDay]: text.allDay },
+    externals: a.externals.map((c) => {
+      const now = remindersInForce(c.reminders && parseReminderDefaults(c.reminders), all);
+      if (!now.follows) return c;
+      const follows = Object.fromEntries(now.follows.map((k) => [k, text[k]]));
+      return { ...c, reminders: formatReminderDefaults(now), follows };
+    }),
+  };
+}
+
+/** Whether it is a list of reminders of that preference's kind, «none» included. */
+const validFor = (key: string, v: unknown): boolean =>
+  typeof v === "string" &&
+  (v.trim().toLowerCase() === "none" || hasReminders(remindersForAll({ [key]: v })));
+
+/** The reminders for all calendars that a device sent, as they are kept; those it does not say stay as they were. */
+export function keepReminderPrefs(sent: Prefs, kept: Prefs): Prefs {
+  const out = { ...sent };
+  for (const key of Object.values(REMINDER_PREFS)) {
+    const v = validFor(key, out[key]) ? out[key] : kept[key];
+    delete out[key];
+    if (v !== undefined) out[key] = v;
+  }
+  if (!Object.values(REMINDER_PREFS).some((key) => key in out)) return out;
+  const text = formatReminderDefaults(remindersForAll(out));
+  return { ...out, [REMINDER_PREFS.timed]: text.timed, [REMINDER_PREFS.allDay]: text.allDay };
+}
+
+/** Its own reminders in what a device sent: not those it was given as followed and sends back as they were. */
+function sentReminders(reminders: unknown, follows: unknown): ReminderTexts {
+  const own = ownReminders(parseReminderDefaults(reminders));
+  const given = ownReminders(parseReminderDefaults(follows));
+  for (const k of REMINDER_KINDS) if (given[k] !== undefined && given[k] === own[k]) delete own[k];
+  return own;
+}
+
 /** Preferences as sent by a device, or null when they are not a small object of plain values. */
 export function validPrefs(v: unknown): Prefs | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
@@ -73,20 +137,19 @@ export function validExternals(v: unknown): External[] | null {
   const out: External[] = [];
   for (const x of v) {
     if (!x || typeof x !== "object") return null;
-    const { id, name, url, color, reminders } = x as Record<string, unknown>;
+    const { id, name, url, color, reminders, follows } = x as Record<string, unknown>;
     if (typeof id !== "string" || !/^ext-[a-z0-9]{1,32}$/.test(id)) return null;
     if (typeof name !== "string" || name.length > EXTERNAL_LIMITS.name) return null;
     if (typeof color !== "string" || color.length > 40) return null;
     if (typeof url !== "string" || url.length > EXTERNAL_LIMITS.url) return null;
     if (!/^https?:\/\//i.test(url)) return null;
+    const own = sentReminders(reminders, follows);
     out.push({
       id,
       name,
       url,
       color,
-      ...(reminders !== undefined
-        ? { reminders: formatReminderDefaults(parseReminderDefaults(reminders)) }
-        : {}),
+      ...(Object.keys(own).length ? { reminders: own } : {}),
     });
   }
   return out;

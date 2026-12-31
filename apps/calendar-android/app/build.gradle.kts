@@ -5,8 +5,6 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-// Release signing comes from CI secrets (see .github/workflows/android.yml); other builds use the debug key.
-val keystoreFile: String? = System.getenv("KEYSTORE_FILE")
 // The build's number: CI's (the workflow's run number plus the repository's offset, A-50), else 1 for a local build.
 val runNumber: Int = (System.getenv("ANDROID_BUILD_NUMBER") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
@@ -22,22 +20,12 @@ android {
         versionName = "0.1.$runNumber"
     }
 
-    signingConfigs {
-        create("release") {
-            if (keystoreFile != null) {
-                storeFile = file(keystoreFile)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
-            }
-        }
-    }
-
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig =
-                if (keystoreFile != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            // Every build signs with the debug key: the release's is only in the workflow's job `sign`, never beside
+            // Gradle and what it downloads (T-24).
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

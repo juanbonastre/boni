@@ -6,7 +6,7 @@ import type {
   ColumnType,
 } from "./collections.ts";
 import type { Account, PropValue } from "./model.ts";
-import { hasReminders, parseReminderDefaults, type ReminderDefaults } from "./reminders.ts";
+import { parseReminderDefaults, type ReminderDefaults } from "./reminders.ts";
 import { validateModel } from "./validate.ts";
 
 /**
@@ -32,7 +32,7 @@ export interface CollectionDef {
    * (`properties`, e.g. `area: "[[docencia]]"`; moving a row to another collection swaps them).
    */
   newNote?: { name: string; body: string; properties?: Record<string, PropValue> };
-  /** Default reminders of its events: `reminders: { timed: "10m", allDay: "0d@09:00" }` (none when missing). */
+  /** Its own reminders: `reminders: { timed: "10m", allDay: "0d@09:00" }`; what is missing follows those for all calendars. */
   reminders?: ReminderDefaults;
   /** A calendar made by splitting a collection by a field (D-24): the node right above it (the definition, or a value split again). */
   group?: CalendarGroup;
@@ -168,9 +168,7 @@ export function parseCollectionDef(data: unknown): DefResult {
     columns,
     mapping,
     ...(newNote ? { newNote } : {}),
-    ...(hasReminders(parseReminderDefaults(data.reminders))
-      ? { reminders: parseReminderDefaults(data.reminders) }
-      : {}),
+    ...(isObj(data.reminders) ? { reminders: parseReminderDefaults(data.reminders) } : {}),
   };
   const issues = validateModel([{ id, name, columns }], [viewOf(def, false)]).filter(
     (i) => i.severity === "error",

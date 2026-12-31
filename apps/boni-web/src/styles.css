@@ -1998,6 +1998,22 @@ button.refused {
 .access > .setting {
   min-height: 40px;
 }
+/* The name and its level in one line, on a phone too: what the longest choice says does not decide the row. */
+.access[data-collection] .setting-label {
+  flex-basis: 5.5rem;
+}
+.access[data-collection] .setting-control > .input {
+  max-width: 190px;
+}
+.access-apart {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.access-add {
+  margin: 10px 0;
+}
 .access > .disclosure > .disclosure-head {
   min-height: 32px;
   padding: 0 0 6px;
@@ -13653,6 +13669,32 @@ tr[data-boni-pointed] > td {
 .chat-point.on {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
+}
+/* Dictating (D-124): the button is lit, and its ring grows with the voice it hears. */
+.chat-mic.on {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  box-shadow: 0 0 0 calc(var(--heard, 0) * 6px) color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.chat-mic-time {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The recogniser's download, or what is missing: one line over the box, as what the message is about. */
+.chat-voice {
+  gap: 8px;
+}
+.chat-voice .chat-chip-x,
+.m-app .chat-voice .chat-chip-x {
+  margin-left: auto;
+}
+.m-app .chat-voice .link-btn {
+  min-height: 36px;
+  margin: -6px 0;
+  padding: 0 6px;
 }
 /* The circle while the pointer points, with the window closed: the mode's own sign, ringed. */
 .boni-circle.pointing {

@@ -15,6 +15,7 @@ import android.util.Log
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.ConsoleMessage
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -34,6 +35,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * The Android host of Boni: the same web app as the desktop shell (built into `assets/web/`), in a WebView, as Boni
@@ -118,7 +120,7 @@ class MainActivity : ComponentActivity() {
 
             // Links never navigate the app away.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.url.host != "appassets.androidplatform.net"
+                request.url.host != PAGE_HOST
 
             // Android ended the page's process: the window is made again, or the whole app would close (Renderer.kt).
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -130,6 +132,22 @@ class MainActivity : ComponentActivity() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                 Log.i(TAG, message.message())
                 return true
+            }
+
+            // The page asks for the microphone to dictate (D-124): only that, only Boni's own page, and with the phone's
+            // own question the first time. Nothing else a page may ask for is given.
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val microphone = arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                if (request.origin.host != PAGE_HOST || !request.resources.contentEquals(microphone)) {
+                    request.deny()
+                    return
+                }
+                thread {
+                    ask(Manifest.permission.RECORD_AUDIO)
+                    val allowed =
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    main.post { if (allowed && !gone) request.grant(microphone) else request.deny() }
+                }
             }
 
             // A file input in the page (the + button's «Subir un archivo»): the system's picker, its files to the page.
@@ -407,6 +425,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val TAG = "Boni"
+        private const val PAGE_HOST = "appassets.androidplatform.net"
         private const val PENDING = "pendingLaunch"
         private const val MADE = "made"
     }

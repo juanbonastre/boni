@@ -138,3 +138,61 @@ test("D-130 · no file hides text or turns it around, least of all what an assis
     if (KNOWN.includes(file)) assert.doesNotMatch(text, UNSEEN, `${file} has one nobody sees`);
   }
 });
+
+/** The components of a Gradle verification file: `group:name:version`, and the artifacts of each one that no SHA-256 pins. */
+function gradleHashes(xml) {
+  const names = [];
+  const loose = [];
+  for (const [, at, body] of xml.matchAll(/<component ([^>]*)>([\s\S]*?)<\/component>/g)) {
+    const of = (key) => at.match(new RegExp(`\\b${key}="([^"]+)"`))?.[1];
+    const id = `${of("group")}:${of("name")}:${of("version")}`;
+    names.push(id);
+    const artifacts = [...body.matchAll(/<artifact name="([^"]+)">([\s\S]*?)<\/artifact>/g)];
+    if (artifacts.length === 0) loose.push(id);
+    for (const [, name, inside] of artifacts)
+      if (!/<sha256 value="[0-9a-f]{64}"/.test(inside)) loose.push(`${id} ${name}`);
+  }
+  return { names, loose };
+}
+
+test("T-24 · Gradle refuses an Android library or plugin whose SHA-256 is not written down", () => {
+  for (const app of ["boni-android", "calendar-android"]) {
+    const xml = read(`apps/${app}/gradle/verification-metadata.xml`);
+    // What a library asks for is checked too, and nothing is trusted by its name. `also-trust` is a second hash for the
+    // same version: what Gradle writes when a library's content changed after it was published.
+    assert.ok(!xml.includes("<also-trust"), `${app}: a version changed its content`);
+    assert.match(xml, /<verify-metadata>true<\/verify-metadata>/, app);
+    assert.ok(!/<(trusted-artifacts|trusted-keys|ignored-keys)\b|<trust\b/.test(xml), app);
+    const { names, loose } = gradleHashes(xml);
+    assert.ok(names.length > 100, `${app}: ${names.length} components`);
+    assert.deepEqual(loose, [], app);
+    // Every library the app names is there in its version, so a change of one brings its hash with it.
+    const toml = read(`apps/${app}/gradle/libs.versions.toml`);
+    const versions = Object.fromEntries(
+      [...toml.matchAll(/^(\w+) = "([^"]+)"$/gm)].map((m) => [m[1], m[2]]),
+    );
+    const libraries = [
+      ...toml.matchAll(/group = "([^"]+)", name = "([^"]+)", version\.ref = "(\w+)"/g),
+    ];
+    assert.ok(libraries.length >= 5, app);
+    for (const [, group, name, ref] of libraries)
+      assert.ok(names.includes(`${group}:${name}:${versions[ref]}`), `${app}: ${group}:${name}`);
+  }
+  // Nothing turns the check off. Writing the file refuses nothing, so only the step that runs after a failure may.
+  const off = /dependency[.-]verification|disableDependencyVerification|disableVerification/i;
+  for (const file of tracked.filter((f) => /^(apps\/[\w-]+-android|\.github)\/|^Makefile$/.test(f)))
+    if (/\.(ya?ml|properties|kts|gradle)$|Makefile$/.test(file))
+      for (const step of read(file).split(/\n(?= {6}- )/)) {
+        assert.ok(!off.test(step), file);
+        assert.ok(!/\bgradle\b.* -F/.test(step), `${file}: -F is --dependency-verification`);
+        if (/--write-verification-metadata|\bgradle\b.* -M/.test(step))
+          assert.match(
+            step,
+            /\n {8}if: failure\(\) && github\.event_name == 'pull_request'\n/,
+            file,
+          );
+      }
+  const bad =
+    '<component group="a" name="b" version="1"><artifact name="b.jar"><md5 value="0"/></artifact></component>';
+  assert.deepEqual(gradleHashes(bad), { names: ["a:b:1"], loose: ["a:b:1 b.jar"] });
+});

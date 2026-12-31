@@ -83,7 +83,8 @@ describe("the account on the server", () => {
     const phone = await session();
     const laptop = await session();
     expect(await (await call(phone, "GET", "/api/account")).json()).toEqual({
-      prefs: {},
+      // Said also when nobody chose them: the app knows by it that this server keeps them (D-134).
+      prefs: { timedReminders: "none", allDayReminders: "none" },
       externals: [],
       updated: 0,
     });
@@ -98,8 +99,8 @@ describe("the account on the server", () => {
       string,
       unknown
     >;
-    expect(acc.externals).toEqual([cal]);
-    expect(acc.prefs).toEqual({ h24: false });
+    expect(acc.externals).toMatchObject([cal]);
+    expect(acc.prefs).toMatchObject({ h24: false });
     // Another account sees nothing of it.
     const other = await session("otra");
     expect(

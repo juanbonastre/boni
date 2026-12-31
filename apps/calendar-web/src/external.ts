@@ -1,4 +1,4 @@
-import { type CalEvent, type CalendarDef, parseIcal } from "@boni/calendar";
+import { type CalEvent, type CalendarDef, parseIcal, type ReminderTexts } from "@boni/calendar";
 import { getHost } from "./host.ts";
 import { kvStore } from "./idb.ts";
 
@@ -13,8 +13,19 @@ export interface ExternalCal {
   name: string;
   url: string;
   color: string;
-  /** Its reminders, as text (`{ timed: "10m", allDay: "none" }`); none when missing. */
-  reminders?: { timed: string; allDay: string };
+  /** Its own reminders, as text (`{ timed: "10m", allDay: "none" }`); what is missing follows those for all calendars. */
+  reminders?: ReminderTexts;
+}
+
+/** One as the server gives it: with the reminders in force, and in `follows` those that are not its own (task 380). */
+export function ownExternal({
+  follows,
+  ...c
+}: ExternalCal & { follows?: ReminderTexts }): ExternalCal {
+  if (!follows) return c;
+  const { reminders, ...rest } = c;
+  const own = Object.entries(reminders ?? {}).filter(([k]) => !(k in follows));
+  return own.length ? { ...rest, reminders: Object.fromEntries(own) } : rest;
 }
 
 export interface ExternalStatus {

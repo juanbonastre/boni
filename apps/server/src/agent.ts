@@ -40,6 +40,7 @@ import {
 } from "@boni/agent";
 import type { Box, StepError } from "@boni/automations";
 import { dayToIso, todayIn } from "@boni/calendar";
+import { branch } from "@boni/entities";
 import { languageOf, openUserStore, type StoreOptions, type UserStore } from "@boni/store";
 import { type Around, accessList, setAccess } from "./accessList.ts";
 import type { AccountService } from "./accountActions.ts";
@@ -109,7 +110,7 @@ import { REVIEW_FLOW } from "./boniIds.ts";
 import { pressButton } from "./buttons.ts";
 import { type ClashesService, isClash, offerClashes, onClash } from "./clashes.ts";
 import type { MailService } from "./connectorActions.ts";
-import { setProtection } from "./data.ts";
+import { levelsOf, setProtection, setProtectionForAll } from "./data.ts";
 import { ensurePresets, installed, setEnabled } from "./extensions.ts";
 import type { ExternalItem } from "./externalItems.ts";
 import { FAILURES, type FailuresService } from "./failureActions.ts";
@@ -230,8 +231,12 @@ import { countSearch, searchesLeft, searchOn, searchView, setSearchOn } from "./
  *   POST /api/agent/live/:id/stop            -> { stopping } «Parar»: before its next step, or where it waits
  *   GET  /api/agent/events                   -> Server-Sent Events: "notify" ({ text, integrity }), "proposals",
  *                                               "requests"…; open with the models off too (the desktop app's notices)
- *   GET  /api/agent/visibility               -> { types: [{ id, name, level, count }] } what the models may see
- *   PUT  /api/agent/visibility/:type         { level: visible | opaque | hidden } (a personal device only)
+ *   GET  /api/agent/visibility               -> { all, types: [{ id, name, level, own, rest, under?, count }] } what the
+ *                                               models may see
+ *   PUT  /api/agent/visibility               { level, opens? } -> { all, was, back? }: the level of those with none of
+ *                                               their own; 409 { opens, which } first when it opens some, done with
+ *                                               `which` in `opens` (a personal device only)
+ *   PUT  /api/agent/visibility/:type         { level: visible | opaque | restricted | private | null } (the same)
  *   GET  /api/agent/access                   -> { types: [{ id, actors }] } who reaches each collection (accessList.ts)
  *   PUT  /api/agent/access/:type             { actor, level | null } -> { id, actors } (a personal device only)
  *   GET  /api/agent/webs                     -> { on, askers: [{ id, name, hosts }] } the automations that ask a web (IN-13)
@@ -1255,6 +1260,7 @@ const OFF_ROUTES = new Set([
   // What the models see of each collection and who else reaches it (DT-20): the connected assistants, the automations
   // and the mail go on with Boni's models off, and so do the owner's limits on them.
   "GET /api/agent/visibility",
+  "PUT /api/agent/visibility",
   "PUT /api/agent/visibility/:type",
   "GET /api/agent/access",
   "PUT /api/agent/access/:type",
@@ -2091,19 +2097,22 @@ async function answerAgent(
     }
     case "GET /api/agent/visibility": {
       const store = host.store(who.account);
-      const levels = store.aiAccess();
+      const schema = store.schema();
+      const levelOf = levelsOf(store);
       const zones = store.zones();
       return send(res, 200, {
-        types: Object.values(store.schema().types)
+        all: store.aiDefault(),
+        types: Object.values(schema.types)
           .filter((t) => !t.system && !t.archived)
           .sort((a, b) => a.name.localeCompare(b.name, "es"))
           .map((t) => ({
             id: t.id,
             name: t.name,
-            level: levels[t.id] ?? "visible",
+            ...levelOf(t.id),
             ...(zones[t.id] ? { zone: zones[t.id] } : {}),
-            // Counted by the collection's index, never read (task 173, A-49: 6.0 s on the owner's server).
-            count: store.count(t.id),
+            // Hers and her daughters', as its table and every other count say. Counted by the collection's index, never
+            // read (task 173, A-49: 6.0 s on the owner's server).
+            count: branch(schema, t.id).reduce((n, id) => n + store.count(id), 0),
           })),
       });
     }
@@ -2126,6 +2135,14 @@ async function answerAgent(
         aroundOf(host, who.account),
       );
       return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
+    }
+    case "PUT /api/agent/visibility": {
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const { status, ...r } = {
+        status: 200,
+        ...setProtectionForAll(host.store(who.account), await bodyOf(req), who.device),
+      };
+      return send(res, status, r);
     }
     case "PUT /api/agent/visibility/:type": {
       // The owner's choice, from a personal device: never something the agent or a shared device decides.

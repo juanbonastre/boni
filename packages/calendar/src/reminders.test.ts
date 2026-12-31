@@ -9,10 +9,16 @@ import {
   formatReminderDefaults,
   formatReminders,
   fromLocal,
+  inheritedReminders,
   makeModel,
+  ownReminders,
   parseCollectionDef,
+  parseReminderDefaults,
   parseReminders,
   type ReminderDefaults,
+  remindersForAll,
+  remindersInForce,
+  remindsApart,
   rowToEvent,
   upcomingAlerts,
 } from "./index.ts";
@@ -173,5 +179,59 @@ describe("reminders in the vault", () => {
     expect(alerts("1h")).toEqual([at(DAY, 9)]);
     expect(alerts("none", { reminders: [] })).toEqual([]);
     expect(alerts("none", { linked: null })).toEqual([]);
+  });
+});
+
+describe("reminders for all the calendars (D-134)", () => {
+  const all = remindersForAll({ timedReminders: "10m", allDayReminders: "1d@18:00" });
+  const say = (own: unknown, rest = all) =>
+    formatReminderDefaults(remindersInForce(own ? parseReminderDefaults(own) : undefined, rest));
+
+  it("a calendar follows them in what it does not say for itself, and «none» is something said", () => {
+    expect(say(undefined)).toEqual({ timed: "10m", allDay: "1d@18:00" });
+    expect(say({ timed: "1h" })).toEqual({ timed: "1h", allDay: "1d@18:00" });
+    expect(say({ timed: "none" })).toEqual({ timed: "none", allDay: "1d@18:00" });
+    expect(say({ timed: "none", allDay: "none" })).toEqual({ timed: "none", allDay: "none" });
+  });
+
+  it("an account that never chose them has none: every calendar reminds of what it did", () => {
+    const rest = remindersForAll({});
+    expect(say(undefined, rest)).toEqual({ timed: "none", allDay: "none" });
+    expect(say({ timed: "10m", allDay: "none" }, rest)).toEqual({ timed: "10m", allDay: "none" });
+    expect(say({ timed: "10m" }, rest)).toEqual({ timed: "10m", allDay: "none" });
+  });
+
+  it("only what is not as in the rest is different, and only what is its own is kept", () => {
+    const apart = (own: unknown) => remindsApart(own ? parseReminderDefaults(own) : undefined, all);
+    expect(apart(undefined)).toBe(false);
+    expect(apart({ timed: "10m" })).toBe(false);
+    expect(apart({ timed: "none" })).toBe(true);
+    expect(apart({ timed: "10m", allDay: "none" })).toBe(true);
+    const kept = (own: unknown) => ownReminders(remindersInForce(parseReminderDefaults(own), all));
+    for (const own of [
+      {},
+      { timed: "10m" },
+      { allDay: "none" },
+      { timed: "1h", allDay: "0d@09:00" },
+    ])
+      expect(kept(own)).toEqual(own);
+  });
+
+  it("an event linked to an external one goes by what either calendar says for itself before what is for all", () => {
+    const linked = { id: "ext:c1:u1", calendarId: "c1", title: "", location: "", description: "" };
+    const says = (here: unknown, there: unknown) =>
+      formatReminders(
+        inheritedReminders(ev("Clase", { linked }), (id) =>
+          remindersInForce(parseReminderDefaults(id === "c1" ? there : here), all),
+        ),
+      );
+    expect(says({}, {})).toBe("10m");
+    expect(says({}, { timed: "1h" })).toBe("1h");
+    expect(says({ timed: "5m" }, { timed: "1h" })).toBe("5m");
+    expect(says({}, { timed: "none" })).toBe("none");
+    // Nobody starts to remind because one is chosen for all.
+    expect(says({ timed: "none" }, {})).toBe("none");
+    // D-97: linking takes no reminder of its own away.
+    expect(says({ timed: "none" }, { timed: "1h" })).toBe("1h");
   });
 });

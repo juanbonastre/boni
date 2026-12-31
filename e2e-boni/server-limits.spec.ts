@@ -45,6 +45,7 @@ test("T-28 · the stand-in server takes and refuses what the real one does", asy
         { id: OTHERS[0]?.id },
         { id: OTHERS[1]?.id },
       ],
+      "PUT api/agent/visibility/:type": [{ id: "t_libro", level: "visible" }],
       "PUT api/agent/models/tagged": [{ ...ONE_MODEL, tags: OTHERS }],
     },
   });
