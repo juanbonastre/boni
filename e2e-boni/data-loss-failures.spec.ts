@@ -886,6 +886,9 @@ test("task 211 · the inbox's card: refused, cut, never answered or decided in a
     { status: 400, error: "no-such-proposal", says: "" },
   ];
   for (const [i, { says, ...way }] of ways.entries()) {
+    // The other tab was faster: it waits no more on the server either, or it would be let accept again (D-146).
+    if (way.error === "no-such-proposal")
+      await elsewhere(page, "POST", "api/agent/proposals/c7/reject", {});
     await fault(page, { on: ACCEPT, ...way });
     await accept.click();
     await expect.poll(() => asked(page, ACCEPT)).toHaveLength(i + 1);
