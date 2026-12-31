@@ -775,7 +775,8 @@ con modelo: de otro proveedor o local, y vigilando llamadas a herramientas, no r
   - `capture.expense` (un `entities.create` sobre el tipo movimiento, con sus reglas);
   - `ask` (lo resuelve el intérprete);
   - `notify` (solo a los dispositivos de la propia cuenta: el destinatario lo fija el código, no es un argumento). Llega
-    aunque Boni esté cerrado: al móvil por UnifiedPush, cifrado para él (A-17), y a la app de escritorio en la bandeja.
+    aunque Boni esté cerrado: al móvil por UnifiedPush, cifrado para él (A-17; por la conexión propia de la app o por la app
+    de ntfy, D-114), y a la app de escritorio en la bandeja.
 - **Lo que no hay en el primer PR del agente:** nada con `egress` ni `send`. Llegan con el correo (paso 2 del plan) y
   con el trabajador web (después), y entonces ya está el corpus de inyecciones para probarlas.
 - **Desde el 2026-11-05 (`docs/sistema.md` §4.1, F10):** el registro pasa a ser la lista de acciones de Boni, una para

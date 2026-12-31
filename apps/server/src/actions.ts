@@ -513,6 +513,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/logout": "salir es del dueño",
   "POST /api/v1/login": "entrar es del dueño",
   "POST /api/v1/logout": "salir es del dueño",
+  "GET /api/push": "sus dispositivos",
   "PUT /api/push": "sus dispositivos",
   "DELETE /api/push": "sus dispositivos",
   "PUT /api/agent/visibility/:type": "el nivel de una colección para la IA (A-04)",

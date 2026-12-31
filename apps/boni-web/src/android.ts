@@ -5,6 +5,7 @@ import type {
   ClientSettings,
   Host,
   LoginAnswer,
+  PhoneNoticesState,
   RecorderState,
   ShellEvent,
   VoiceGot,
@@ -197,6 +198,11 @@ export function androidHost(native: AndroidNative): Host {
       state: () => call<RecorderState>("recorder"),
       set: (on) => call<RecorderState>("setRecorder", on),
       openPermissions: () => void call("openPermissions").catch(() => undefined),
+    },
+    notices: {
+      state: () => call<PhoneNoticesState | null>("notices"),
+      set: (own) => call<PhoneNoticesState | null>("setNotices", own),
+      openBattery: () => void call("openBattery").catch(() => undefined),
     },
   };
 }

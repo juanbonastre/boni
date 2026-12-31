@@ -17,6 +17,8 @@ class AndroidBridgeTest {
         assertEquals(Lane.NETWORK, lane("request", """["POST","api/data/types/t_nota/rows","{}"]"""))
         assertEquals(Lane.NETWORK, lane("login", "[{}]"))
         assertEquals(Lane.NETWORK, lane("logout"))
+        assertEquals(Lane.PHONE, lane("notices"))
+        assertEquals(Lane.NETWORK, lane("setNotices", "[true]"))
     }
 
     @Test

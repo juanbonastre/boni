@@ -243,7 +243,16 @@ async function openAndroid(
             return w.__recorder;
           }
           case "openPermissions":
+          case "openBattery":
             return null;
+          case "notices":
+          case "setNotices": {
+            const now = (w.__notices ?? null) as object | null;
+            if (w.__noticesFail && method === "setNotices") throw new Error("not changed");
+            if (now && method === "setNotices")
+              w.__notices = { ...now, own: a[0], state: "down", since: 0 };
+            return w.__notices ?? null;
+          }
           case "pictureReady":
             w.__pictureReady = [...((w.__pictureReady as unknown[] | undefined) ?? []), a[0]];
             return null;
@@ -984,6 +993,92 @@ test("DT-23: where the phone is, is turned on from the phone, once it lets Boni 
   expect((await calls(page)).filter((c) => c.startsWith("setRecorder")).at(-1)).toBe(
     "setRecorder [false]",
   );
+});
+
+test("D-114: the phone receives Boni's notices by itself: it is chosen in Ajustes, which says how the connection is and asks about the battery", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  const put = (more: object) =>
+    page.evaluate((more) => {
+      const w = window as unknown as Record<string, unknown>;
+      w.__notices = {
+        offered: true,
+        own: false,
+        otherApp: true,
+        state: "down",
+        since: 0,
+        unlimited: false,
+        ...((w.__notices as object) ?? {}),
+        ...more,
+      };
+    }, more);
+  await put({ offered: false });
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  const open = async () => {
+    await page.getByRole("button", { name: "Ajustes" }).first().tap();
+    await settings.getByRole("tab", { name: "Avisos" }).tap();
+    await expect(settings.getByRole("tabpanel", { name: "Avisos" })).toBeVisible();
+  };
+  await open();
+  const own = settings.getByRole("checkbox", { name: "Recibir los avisos sin otra aplicación" });
+  // The server does not give what it needs: there is nothing to choose.
+  await expect(own).toHaveCount(0);
+  await settings.getByRole("button", { name: "Cerrar" }).first().tap();
+
+  // Until it is chosen, the app that brought them goes on.
+  await put({ offered: true });
+  await open();
+  await expect(own).not.toBeChecked();
+  await expect(settings).toContainText("Ahora llegan con otra aplicación del móvil (ntfy).");
+  await expect(settings.getByRole("button", { name: "Permitir" })).toHaveCount(0);
+  await own.tap();
+  await expect(own).toBeChecked();
+  expect((await calls(page)).filter((c) => c.startsWith("setNotices")).at(-1)).toBe(
+    "setNotices [true]",
+  );
+  await expect(settings).toContainText("Conectando…");
+  await settings.getByRole("button", { name: "Permitir" }).tap();
+  expect((await calls(page)).filter((c) => c.startsWith("openBattery"))).toHaveLength(1);
+  // What changes on the phone is seen without coming back.
+  await put({ state: "refused" });
+  await expect(settings).toContainText("El servidor de avisos no acepta la clave");
+  await put({ state: "up", unlimited: true });
+  await expect(settings.getByText("Conectado", { exact: true })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Permitir" })).toHaveCount(0);
+  await page.screenshot({ path: "e2e-boni/screenshots/android-own-notices.png" });
+  // Cut while the page is open: it does not go on saying that it is connected.
+  await put({ state: "down", since: Date.now() - 60_000 });
+  await expect(settings).toContainText("Sin conexión desde:");
+  // With no other app, turning it off is losing them, and it is said.
+  await put({ otherApp: false });
+  await own.tap();
+  await expect(settings).toContainText("Ahora no llega ninguno");
+  await expect(own).not.toBeChecked();
+
+  // The phone could not change it: it is said, and the switch stays as the phone has it.
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__noticesFail = true;
+  });
+  await own.tap();
+  await expect(page.locator(".toast")).toContainText("No se ha podido cambiar.");
+  await expect(own).not.toBeChecked();
+  // No connection for a while: since when. And in English.
+  await put({ own: true, state: "down", since: Date.now() - 60_000, unlimited: false });
+  await settings.getByRole("tab", { name: "Apariencia" }).tap();
+  await settings
+    .getByRole("group", { name: "Idioma" })
+    .getByRole("button", { name: "English" })
+    .tap();
+  const english = page.getByRole("dialog", { name: "Settings" });
+  await english.getByRole("tab", { name: "Notifications" }).tap();
+  await expect(
+    english.getByRole("checkbox", { name: "Receive notices without another app" }),
+  ).toBeChecked();
+  await expect(english).toContainText("Not connected since:");
+  await expect(english.getByRole("button", { name: "Allow" })).toBeVisible();
+  // Nothing of it is wider than the phone.
+  expect(await english.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
 });
 
 test("DT-23: another phone's recording is taken over from this one; a phone that stopped by itself says so; allowed only while Boni is open, it says that too", async ({
