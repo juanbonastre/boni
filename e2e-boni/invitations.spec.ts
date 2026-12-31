@@ -122,7 +122,36 @@ const SECOND = proposal("p-segundo", "entities.create", {
     },
   },
 });
-const places = { "GET api/agent/proposals": [{ proposals: [PLACE, SECOND, NOWHERE] }] };
+/** Two days of each month (task 365). */
+const TWICE = proposal("p-dos", "entities.create", {
+  action: "create",
+  title: "Seminario",
+  day: "2026-11-10",
+  start: "17:00",
+  end: "18:00",
+  invitation: {
+    until: null,
+    endKept: true,
+    where: null,
+    hourLost: null,
+    repeats: {
+      rule: {
+        freq: "monthly",
+        interval: 1,
+        byWeekday: null,
+        nth: null,
+        on: [
+          { n: 2, wd: 2 },
+          { n: 4, wd: 2 },
+        ],
+        until: null,
+      },
+      lost: false,
+      kept: true,
+    },
+  },
+});
+const places = { "GET api/agent/proposals": [{ proposals: [PLACE, SECOND, TWICE, NOWHERE] }] };
 const agent = {
   "GET api/agent/proposals": [{ proposals: [MOVED, OFF, NIGHTS] }],
   "POST api/agent/proposals/:id/accept": [{ run: "run-1", status: "done", replies: [] }],
@@ -238,6 +267,10 @@ test("D-101 D-102 · another place of an invitation is shown as he has it and as
   await expect(second).toContainText("Lugar: Sala <b>de juntas</b> · https://example.zoom.us");
   await expect(second).toContainText("Se repite cada mes, el segundo martes");
   await expect(second).toContainText("no guarda la hora (17:00–18:00)");
+  // D-116: two days of a month are both said.
+  await expect(panel.locator(".proposal", { hasText: "Seminario" })).toContainText(
+    "Se repite cada mes, el segundo y el cuarto martes",
+  );
   await expect(panel.locator("a")).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/invitation-place.png`, animations: "disabled" });
   await place.getByRole("button", { name: "Cambiarlo" }).click();
@@ -264,6 +297,21 @@ test.describe("on a phone, in English", () => {
     expect(box[0]).toBeLessThanOrEqual(box[1] as number);
     const button = moved.getByRole("button", { name: "Leave it as it is" });
     expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test("D-116 · an invitation on two days of the month says both on a phone, in English, inside its card", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { language: "en", agent: { ...agent, ...places } });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Inbox/ })
+      .click();
+    const card = page.locator(".proposal", { hasText: "Seminario" });
+    await expect(card).toContainText("on the second and on the fourth Tuesday");
+    expect(await card.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    const at = await card.boundingBox();
+    expect((at?.x ?? -1) >= 0 && (at?.x ?? 0) + (at?.width ?? 999) <= 390).toBe(true);
   });
   test("D-101 · a long link fits a phone, and another place is said in English", async ({
     page,

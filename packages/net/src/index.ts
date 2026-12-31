@@ -6,4 +6,5 @@ export {
   type SafeFetchResult,
   safeLookup,
 } from "./fetch.ts";
+export { type JsonRequest, requestJson } from "./json.ts";
 export { askWeb, type WebAnswer, WebError, type WebTestOptions } from "./web.ts";

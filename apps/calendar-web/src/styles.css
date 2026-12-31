@@ -2682,6 +2682,30 @@ textarea.field-input {
   border: 1px solid var(--line-strong);
   color: var(--muted);
 }
+.month-pick {
+  padding-left: 22px;
+}
+.month-pick p {
+  margin: 6px 0 4px;
+  max-width: 260px;
+}
+.weekday-pick:is(fieldset) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.weekday-pick.dates {
+  display: grid;
+  grid-template-columns: repeat(7, 32px);
+}
+.weekday-pick button.last {
+  width: auto;
+  padding-inline: 8px;
+}
+.weekday-pick.dates button.last {
+  grid-column: span 3;
+}
 .weekday-pick button.on {
   background: var(--accent-soft);
   color: var(--text);
@@ -3375,6 +3399,13 @@ textarea.field-input {
 }
 /* Fingers: nothing is hover-only, and edges to resize are big enough to hold. */
 @media (pointer: coarse) {
+  .month-pick button {
+    min-width: 36px;
+    height: 36px;
+  }
+  .month-pick .dates {
+    grid-template-columns: repeat(7, 36px);
+  }
   /* Under a finger the row buttons are always there and big enough to hit (the phone's drawer too). */
   .row-btn {
     opacity: 1;

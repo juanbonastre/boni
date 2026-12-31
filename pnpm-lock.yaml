@@ -391,6 +391,9 @@ importers:
       '@boni/automations':
         specifier: workspace:*
         version: link:../../packages/automations
+      '@boni/banks':
+        specifier: workspace:*
+        version: link:../../packages/banks
       '@boni/calendar':
         specifier: workspace:*
         version: link:../../packages/calendar
@@ -496,6 +499,22 @@ importers:
       acorn:
         specifier: 8.19.0
         version: 8.19.0
+    devDependencies:
+      '@boni/pace':
+        specifier: workspace:*
+        version: link:../pace
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      vitest:
+        specifier: 5.0.4
+        version: 5.0.4(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/banks:
+    dependencies:
+      '@boni/calendar':
+        specifier: workspace:*
+        version: link:../calendar
     devDependencies:
       '@boni/pace':
         specifier: workspace:*

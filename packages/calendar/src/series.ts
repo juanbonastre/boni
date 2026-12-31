@@ -300,6 +300,7 @@ function sameDays(a: Recurrence, aDay: CivilDay, b: Recurrence, bDay: CivilDay):
     r.freq,
     r.interval,
     r.nth ?? 0,
+    r.on ?? [],
     r.offset ?? 0,
     days(r, day).sort(),
   ];
