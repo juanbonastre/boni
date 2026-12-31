@@ -216,6 +216,7 @@ test("the right button in the sidebar (task 42): a page's, a collection's and a 
     "Nueva nota",
     "Nueva colección dentro",
     "Cambiar nombre",
+    "Compartir…",
     "Ver en el mapa",
     /^Borrar colección/,
   ]);

@@ -147,6 +147,7 @@ export function whoName(t: T, by: string, name?: string): string {
   // A device nobody kept is said as «Tú» and no more.
   if (by === "user:?" || by === "user:") return t("own.who.user");
   if (by.startsWith("user:")) return t("who.user", { device: by.slice(5) });
+  if (by.startsWith("account:")) return name || t("who.guest");
   if (by.startsWith("mcp:")) return t("who.mcp", { device: by.slice(4) });
   if (by.startsWith("model:")) {
     const [, role = "", ...rest] = by.split(":");
@@ -164,6 +165,7 @@ export function whoName(t: T, by: string, name?: string): string {
 export function whoColor(by: string): string {
   const kind = actorKind(by);
   if (kind === "mcp") return "var(--c7)";
+  if (kind === "guest") return "var(--c5)";
   if (kind === "user") return "var(--muted)";
   if (kind === "boni") return "var(--compare)";
   const role = by.split(":")[1];

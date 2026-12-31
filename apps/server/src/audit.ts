@@ -3,7 +3,7 @@ import { type AiLevel, BODY, blame, entityLabel, type Seen, type UserStore } fro
 import { aloneRuns } from "./autoAccept.ts";
 import { cellWords, LEARN_TOOL } from "./automations/learning.ts";
 import { userTypes } from "./data.ts";
-import { automationIn } from "./systemCollections.ts";
+import { automationIn, nameOfActor } from "./systemCollections.ts";
 
 /**
  * The audit as the app shows it (decided 2026-10-24; the store's audit.ts keeps it): who did and saw what, each
@@ -171,16 +171,15 @@ export interface SystemColumns {
   automations?: Record<string, string>;
 }
 
-/** An automation's name by how who did something is written (`automation:<id>`), asked once each. */
+/** The name of an automation, or of the person of another account, by how who did something is written, asked once each. */
 function automationNamer(store: UserStore): (by: string | null) => string | null {
   const known = new Map<string, string | null>();
   return (by) => {
-    const id = by === null ? null : automationIn(by);
-    if (id === null) return null;
-    let name = known.get(id);
+    if (by === null) return null;
+    let name = known.get(by);
     if (name === undefined) {
-      name = store.journal.automationName(id);
-      known.set(id, name);
+      name = nameOfActor(store, by);
+      known.set(by, name);
     }
     return name;
   };

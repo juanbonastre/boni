@@ -263,6 +263,7 @@ import { type OnScreen, ScreenReads } from "./core/screenReads.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { isTextBlock, rangeIds, withBlocksBack } from "./core/selection.ts";
 import { kindsOf, LAST_KNOWN, lastKnown, repeating } from "./core/series.ts";
+import type { OwnShares, SharedCollection } from "./core/shared.ts";
 import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcuts.ts";
 import { quick, wasCut, watchTransport } from "./core/slow.ts";
 import { addStep, clearSteps, lastStepAt, lastStepIsValue, runStep } from "./core/steps.ts";
@@ -419,6 +420,8 @@ export type View =
   | { kind: "today" }
   /** «Memoria» (docs/preferencias.md §4): what Boni remembers of him, to correct it or take it out. */
   | { kind: "memory" }
+  /** A collection someone else shared with this account (docs/datos.md §12.3): who, and which of theirs. */
+  | { kind: "shared"; owner: number; type: string }
   /**
    * «Automatizaciones» (docs/automatizaciones.md §5.7): Boni's collection of them with its views («Tabla», «Mapa»);
    * `automation`: one in its editor (F14b), null for «Nueva»'s empty canvas; `map`: the map opened on something («Ver en el
@@ -769,6 +772,12 @@ export interface State {
    * was taken out elsewhere while he was writing on it.
    */
   memories: { of: string; list: MemoryItem[]; gone: MemoryItem[] } | null;
+  /** What others share with this account, whose it is said to; null until asked, or with a server from before. */
+  shared: { of: string; list: SharedCollection[] } | null;
+  /** What it shares with others, and with whom it can. */
+  shares: ({ of: string } & OwnShares) | null;
+  /** The collection whose «Compartir» is open. */
+  sharing: string | null;
   /** A record's History, opened from its page (the desktop's button) or the phone's «…». */
   rowHistory: boolean;
   /** Notes written past the longest text there is, by row: not saved, and kept here until they fit (task 217). */
@@ -1448,6 +1457,9 @@ export const useStore = create<State>(() => ({
   todayLeftTotal: 0,
   todayMissing: null,
   memories: null,
+  shared: null,
+  shares: null,
+  sharing: null,
   rowHistory: false,
   longNotes: {},
   pages: null,
@@ -1607,7 +1619,7 @@ const placeNow = (): string => {
  * A toast that says a change made and offers to take it back: with its «Deshacer», or with Ctrl+Z in the same place
  * once the toast is gone (task 219). `place`, where it was asked for: the server may answer once the user is elsewhere.
  */
-function toastUndo(
+export function toastUndo(
   text: string,
   undo: () => unknown,
   place = placeNow(),
@@ -4663,9 +4675,11 @@ export function inboxOrder(
 }
 
 /** The screens a server from before does not know, as one it does; `screen` says which it is to the others. */
-const SAID_AS: Readonly<Record<string, { kind: string; screen: "today" | "memory" }>> = {
+const SAID_AS: Readonly<Record<string, { kind: string; screen?: "today" | "memory" }>> = {
   today: { kind: "home", screen: "today" },
   memory: { kind: "chat", screen: "memory" },
+  // Another person's: Boni is told nothing of it, not even that it is open (D-139).
+  shared: { kind: "home" },
 };
 /** What filters the open collection now and its view does not keep (task 351): Boni's filter, the phone's, the search. */
 function filteredNow(s: State, type: string): Pick<OpenRef, "filter" | "search"> {
@@ -4732,7 +4746,7 @@ export function refsOf(s: State): ScreenRefs {
       ...(v.kind === "flows" && v.automation ? { automation: v.automation } : {}),
       ...(run ? { run } : {}),
       ...(v.kind === "collection" && v.type ? filteredNow(s, v.type) : {}),
-      ...(said ? { screen: said.screen } : {}),
+      ...(said?.screen ? { screen: said.screen } : {}),
     },
     // The Bandeja's cards when they are on the screen: its panel, or its own screen.
     inbox:
@@ -6495,6 +6509,7 @@ async function startPages() {
   });
   void loadTree();
   void loadDataTypes();
+  void loadShared();
   const before = get().view;
   const pages = await loadPages();
   read = true;
@@ -8514,6 +8529,7 @@ export function originText(t: T, o: Origin): string {
   if (o.by === "user")
     return o.device ? t("origin.user.on", { device: o.device, when }) : t("origin.user", { when });
   if (o.by === "assistant") return t("origin.assistant", { name: o.device ?? "", when });
+  if (o.by === "guest") return t("origin.guest", { name: o.device ?? "", when });
   return t(`origin.${o.by}`, { when });
 }
 
@@ -13425,12 +13441,21 @@ function shownIn(got: RowChanges) {
   set((s) => ({ shownTick: s.shownTick + 1 }));
 }
 
+/** What others share with this account, which is in their stores and not in this one's version (D-139). */
+let sharedMark: string | undefined;
+function sharedIn(got: RowChanges) {
+  if (got.shared === sharedMark) return;
+  sharedMark = got.shared;
+  void loadShared();
+}
+
 /** The version as the lists are about to be read, for what changes from then on. A server from before says none. */
 async function learnVersion() {
   // Past any version: it answers its own and reads nothing.
   const got = await agent.dataChanges([], Number.MAX_SAFE_INTEGER).catch(() => null);
   listsAt = got?.version ?? null;
   shownMark = got?.shown;
+  sharedMark = got?.shared;
 }
 
 /**
@@ -13449,7 +13474,10 @@ async function catchUp() {
   try {
     const rows = get().recent.filter((r) => r.kind === "row");
     const got = await agent.dataChanges([...new Set(rows.map((r) => r.type))], listsAt);
-    if (got) shownIn(got);
+    if (got) {
+      shownIn(got);
+      sharedIn(got);
+    }
     if (!got || (got.version === listsAt && !listsMissed)) return;
     listsAt = got.version;
     listsMissed = false;
@@ -13915,6 +13943,35 @@ let todayFrom = 0;
 export const memoriesKey = (s: Pick<State, "settings">) =>
   `${s.settings.serverUrl}|${s.settings.user}`;
 export const showMemory = () => set({ view: { kind: "memory" }, panel: null });
+export const showShared = (c: Pick<SharedCollection, "owner" | "id">) =>
+  set({ view: { kind: "shared", owner: c.owner.id, type: c.id }, panel: null });
+/** What others share with this account, for the sidebar; a server from before has none. Not reached, what there was stays. */
+export async function loadShared() {
+  if (!configured(get().settings)) return;
+  const of = memoriesKey(get());
+  try {
+    const list = await agent.sharedWithMe();
+    if (of === memoriesKey(get())) set({ shared: { of, list } });
+  } catch {
+    // Asked again as the window comes back to the front.
+  }
+}
+export const askShare = (type: string | null) => set({ sharing: type });
+/** What it shares with others; null when it could not be read. */
+export async function loadShares(): Promise<OwnShares | null> {
+  if (!configured(get().settings)) return null;
+  const of = memoriesKey(get());
+  try {
+    const shares = await agent.shares();
+    sharesNow(of, shares);
+    return shares;
+  } catch {
+    return null;
+  }
+}
+export function sharesNow(of: string, shares: OwnShares) {
+  if (of === memoriesKey(get())) set({ shares: { of, ...shares } });
+}
 /**
  * «Memoria»: what Boni remembers. Why it could not be read («old»: a server from before it), or null. What was read
  * stays while it cannot be read again.

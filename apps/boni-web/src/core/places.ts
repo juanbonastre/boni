@@ -30,6 +30,8 @@ export function viewKey(v: View): string {
       return `${v.kind}:${v.id}`;
     case "collection":
       return `collection:${v.type}`;
+    case "shared":
+      return `shared:${v.owner}:${v.type}`;
     case "audit":
       return `audit:${JSON.stringify(v.filter)}`;
     case "flows":

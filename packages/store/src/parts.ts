@@ -34,7 +34,7 @@ import { saysIt } from "./searchText.ts";
 import type { LogRow, OpMeta, StoredEntity, UserStore, Writes } from "./store.ts";
 
 /** A record's text, as the store names it among its fields (store.ts `BODY`). */
-const TEXT = "$body";
+export const TEXT = "$body";
 
 /**
  * The kind each column of a filter had when it was set. A change of the column that changed values of its records since
@@ -54,6 +54,8 @@ export interface Part {
   kinds: Kinds | null;
   level: PartLevel;
   at: number;
+  /** Of that collection alone, not of those inside it: what a guest was not shown of one (access.ts, `Share`). */
+  own?: true;
 }
 
 /** The day a filter's «hoy» is, and the zone of its date-times. */
@@ -90,7 +92,7 @@ export type Moment = (type: TypeId) => Limits | null;
 export const partsIn = (parts: readonly Part[], schema: Schema, type: TypeId): Part[] => {
   if (!parts.length) return [];
   const line = [type, ...ancestors(schema, type)];
-  return parts.filter((p) => line.includes(p.type));
+  return parts.filter((p) => (p.own ? p.type === type : line.includes(p.type)));
 };
 
 /** The conditions of a filter, those of its groups among them. */
@@ -905,7 +907,13 @@ export function partsMigration(db: DatabaseSync): void {
 /** The parts of a store, kept beside its grants (access.ts, which says who may set them). */
 export function openParts(
   db: DatabaseSync,
-  o: { now: () => number; schema: () => Schema; zone: () => string },
+  o: {
+    now: () => number;
+    schema: () => Schema;
+    zone: () => string;
+    /** What an actor has hidden with no row of its own here: what a guest was not shown (access.ts, `Share`). */
+    also: (actor: string) => Part[];
+  },
 ) {
   const row = (r: unknown): Part => {
     const { filter, kinds, ...p } = r as Omit<Part, "filter" | "kinds"> & {
@@ -921,8 +929,13 @@ export function openParts(
   const COLUMNS = "id, actor, type, field, filter, kinds, level, at";
   const some = db.prepare("SELECT 1 FROM grant_parts LIMIT 1");
   const ofActor = db.prepare(`SELECT ${COLUMNS} FROM grant_parts WHERE actor = ?`);
-  const of = (actors: readonly string[]): Part[] =>
-    some.get() === undefined ? [] : [...new Set(actors)].flatMap((a) => ofActor.all(a).map(row));
+  const of = (actors: readonly string[]): Part[] => {
+    const rows = some.get() !== undefined;
+    return [...new Set(actors)].flatMap((a) => [
+      ...(rows ? ofActor.all(a).map(row) : []),
+      ...o.also(a),
+    ]);
+  };
 
   const parts = {
     list: (): Part[] =>

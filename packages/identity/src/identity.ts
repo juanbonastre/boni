@@ -105,6 +105,19 @@ const MIGRATIONS = [
   // Which app a session is of (task 395, D-137): each signs in by its own route. One of before says it when that
   // app opens again (`sessionApp`), and an assistant's key is of none.
   `ALTER TABLE sessions ADD COLUMN app TEXT;`,
+  // Which collections each account shares with which other (task 385, D-139): only that it does. What they may do there
+  // is in the store of who shares it, and both are needed, with the same `key`, new each time it is shared or changed:
+  // so an old copy of one of the two opens nothing, nor gives back a column or a level that was taken away.
+  `CREATE TABLE shares (
+     owner_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+     type TEXT NOT NULL,
+     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+     key TEXT NOT NULL,
+     created INTEGER NOT NULL,
+     PRIMARY KEY (owner_id, type, account_id),
+     CHECK (owner_id <> account_id)
+   ) WITHOUT ROWID;
+   CREATE INDEX shares_account ON shares(account_id);`,
 ];
 
 export function openSystemDb(path: string): SystemDb {
@@ -211,6 +224,52 @@ export function keepsServer(db: SystemDb, id: number): boolean {
     | { keeps_server: number }
     | undefined;
   return !!r?.keeps_server;
+}
+
+/** A collection an account shares with another (docs/datos.md §12.3). */
+export interface SharedWith {
+  owner: number;
+  type: string;
+  account: number;
+  /** Which of the times it was shared this is (`Share.key` of the owner's store). */
+  key: string;
+  /** The names of the two. */
+  ownerName: string;
+  name: string;
+}
+/**
+ * What an account shares and what is shared with it. An account that is disabled neither gives nor takes: its rows stay
+ * for when it is back, and say nothing meanwhile.
+ */
+export function sharesOf(db: SystemDb, account: number): SharedWith[] {
+  return db
+    .prepare(
+      `SELECT s.owner_id AS owner, s.type AS type, s.account_id AS account, s.key AS key, o.name AS ownerName, a.name AS name
+         FROM shares s JOIN accounts o ON o.id = s.owner_id JOIN accounts a ON a.id = s.account_id
+         WHERE (s.owner_id = ? OR s.account_id = ?) AND o.disabled IS NULL AND a.disabled IS NULL
+         ORDER BY a.name, o.name, s.type`,
+    )
+    .all(account, account)
+    .map((r) => ({ ...(r as unknown as SharedWith) }));
+}
+export function addShare(
+  db: SystemDb,
+  owner: number,
+  type: string,
+  account: number,
+  key: string,
+): void {
+  db.prepare(
+    `INSERT INTO shares (owner_id, type, account_id, key, created) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT DO UPDATE SET key = excluded.key`,
+  ).run(owner, type, account, key, Date.now());
+}
+export function dropShare(db: SystemDb, owner: number, type: string, account: number): boolean {
+  return (
+    db
+      .prepare("DELETE FROM shares WHERE owner_id = ? AND type = ? AND account_id = ?")
+      .run(owner, type, account).changes > 0
+  );
 }
 
 /** Only the administrator's command sets it (`cli.ts keeps-server`); one account at least always keeps it. */
