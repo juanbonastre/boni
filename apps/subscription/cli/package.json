@@ -1,0 +1,9 @@
+{
+  "name": "boni-subscription-cli",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "description": "Claude Code, by its exact version and the fingerprint of its package-lock: the box's image installs it from here, unmodified. Outside the workspace: it is some 300 MB, and only the owner's server needs it",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.358"
+  }
+}

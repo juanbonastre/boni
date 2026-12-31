@@ -1,0 +1,30 @@
+/** The sections «Ajustes» has here, in its order: its tabs, and what «Buscar» finds of it (task 384). */
+import { type ClientSettings, host } from "../host.ts";
+import { configured } from "../store.ts";
+
+export type Section =
+  | "account"
+  | "models"
+  | "ai"
+  | "decisions"
+  | "mail"
+  | "banks"
+  | "notices"
+  | "data"
+  | "server"
+  | "appearance"
+  | "desktop";
+
+export function settingsSections(settings: ClientSettings): Section[] {
+  const linked = configured(settings);
+  const offline = !!(host.desktop || host.phone);
+  return [
+    "account",
+    // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
+    ...(linked ? (["models", "ai", "decisions", "mail", "banks", "notices"] as const) : []),
+    ...(linked && (host.saveExport || settings.backup || offline) ? (["data"] as const) : []),
+    ...(linked ? (["server"] as const) : []),
+    "appearance",
+    ...(host.desktop ? (["desktop"] as const) : []),
+  ];
+}

@@ -808,3 +808,7 @@ Cuando falla:
   guarda como al salir de la app; lo que no se puede guardar hace esperar al reinicio.
 - **Vacío**: con las dos al día, solo sus versiones; con un servidor de antes, que no las dice, igual.
 - **Móvil**: no aplica: solo está en la app de escritorio, también con la ventana estrecha; las de Android tienen su camino.
+
+## El plan de Claude en el chat (2026-12-30, tarea 363, D-126)
+Un contenedor más, opcional, donde corre Claude Code con la sesión del dueño: `docs/suscripciones.md`, «Instalarlo». Sin él, y sin
+`BONI_SUBSCRIPTION`, nada cambia.

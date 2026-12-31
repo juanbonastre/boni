@@ -79,6 +79,7 @@ import type { Db } from "./db.ts";
 import { watched } from "./health.ts";
 import { bodyOf, send } from "./reply.ts";
 import type { SecretKey } from "./secret.ts";
+import { type OwnerPlan, PLAN } from "./subscription.ts";
 
 /**
  * «Modelos» (decided 2026-10-24): which model does each role for an account, with what key, what it spends and how
@@ -212,6 +213,8 @@ export interface ModelsOptions {
   now?: () => number;
   /** The accounts' zone (IANA): the month of their spending, and a run of «Aviso del presupuesto»; the host's when not given. */
   zone?: string;
+  /** The owner's own Claude plan, for the chat alone (subscription.ts, D-126); none without it. */
+  plan?: OwnerPlan;
   /** Tests only: the catalogue's download. */
   fetchCatalogue?: (url: string) => Promise<string>;
   /** Tests only: how a role's provider is made (default: the real one for its connection). */
@@ -798,9 +801,10 @@ export class AccountModels {
 
   /**
    * The models a conversation may plan with (AU-242): «El de la cuenta» (`current`, the row «Agente» as it answers)
-   * and every loaded model the gate offers for «Agente» (AU-235). No tags: in the chat a model is chosen.
+   * and every loaded model the gate offers for «Agente» (AU-235). No tags: in the chat a model is chosen. From a
+   * personal device, the models of the owner's own plan too, where it is on (D-126): only a conversation has them.
    */
-  plannerChoices(account: number): PlannerChoice[] {
+  plannerChoices(account: number, trust: string): PlannerChoice[] {
     const out: PlannerChoice[] = [];
     const own = this.resolveModel(account, "agent", null);
     if (!("refused" in own))
@@ -815,6 +819,8 @@ export class AccountModels {
           privacy: m.privacy,
           current: false,
         });
+    for (const c of this.planChoices(account, trust))
+      out.push({ ...c, connection: PLAN, zdr: false, privacy: "unknown", current: false });
     return out;
   }
 
@@ -848,10 +854,25 @@ export class AccountModels {
     };
   }
 
+  /** The models of the owner's plan a conversation may have from this device (D-126). */
+  planChoices(account: number, trust: string) {
+    return this.o.plan?.choices(account, trust) ?? [];
+  }
+
+  /** The owner's plan, for its account and a personal device alone; null: this one is told of none. */
+  planOf(account: number, trust: string): OwnerPlan | null {
+    const { plan } = this.o;
+    return trust === "personal" && plan?.has(account) ? plan : null;
+  }
+
   /** A planner for a conversation, by its choice's id; null when it is not one of `plannerChoices`. */
-  plannerProvider(account: number, id: string): ModelProvider | null {
-    const c = this.plannerChoices(account).find((x) => x.id === id && !x.current);
-    return c ? this.make(account, "agent", c, {}) : null;
+  plannerProvider(account: number, id: string, trust: string): ModelProvider | null {
+    const plan = this.o.plan?.provider(account, trust, id);
+    if (plan) return plan;
+    const c = this.plannerChoices(account, trust).find((x) => x.id === id && !x.current);
+    return c && c.connection !== PLAN
+      ? this.make(account, "agent", { ...c, connection: c.connection }, {})
+      : null;
   }
 
   // -------------------------------------------------------------- «Modelos» without uses (docs/automatizaciones.md §5.16)
@@ -1649,7 +1670,8 @@ export class AccountModels {
 export interface PlannerChoice {
   /** `connection:model` (with `:zdr` when it asks for providers that keep nothing). */
   id: string;
-  connection: Connection;
+  /** One of «Modelos»' own, or the owner's plan. */
+  connection: Connection | typeof PLAN;
   model: string;
   zdr: boolean;
   privacy: Privacy;
@@ -1795,7 +1817,25 @@ export async function serveModels(
   const listOf = () => ({ ...models.listView(who.account), personal });
   switch (route) {
     case "GET /api/agent/models":
-      return send(res, 200, models.view(who.account));
+      // Whether this device is told of the owner's plan (D-126): its state is asked apart, as it takes a moment.
+      return send(res, 200, {
+        ...models.view(who.account),
+        plan: !!models.planOf(who.account, who.trust),
+      });
+    case "GET /api/agent/models/plan": {
+      const plan = models.planOf(who.account, who.trust);
+      return plan
+        ? send(res, 200, await plan.state(who.account))
+        : send(res, 404, { error: "not-found" });
+    }
+    case "PUT /api/agent/models/plan": {
+      const plan = models.planOf(who.account, who.trust);
+      if (!plan) return send(res, 404, { error: "not-found" });
+      const b = await bodyOf(req);
+      if (typeof b.on !== "boolean") return bad(res);
+      const why = await plan.turn(who.account, b.on);
+      return why ? send(res, 409, { error: why }) : send(res, 200, await plan.state(who.account));
+    }
     case "GET /api/agent/models/catalogue":
       try {
         return send(res, 200, { models: await models.catalogue() });
@@ -1890,7 +1930,12 @@ export async function serveModels(
         (k) => k === new URL(req.url ?? "/", "http://boni").searchParams.get("kind"),
       );
       if (!kind) return bad(res);
-      return send(res, 200, { ...models.choices(who.account, kind), personal });
+      // «Agente» is the chat's too: the plan's models go apart, so no step or row is ever offered one (D-126).
+      return send(res, 200, {
+        ...models.choices(who.account, kind),
+        ...(kind === "agent" ? { chat: models.planChoices(who.account, who.trust) } : {}),
+        personal,
+      });
     }
     case "GET /api/agent/models/evaluation": {
       const id = new URL(req.url ?? "/", "http://boni").searchParams.get("id") ?? "";

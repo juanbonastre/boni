@@ -57,6 +57,7 @@ import { SearchSetting } from "./SearchSetting.tsx";
 import { CopyFolder, ServerCopies } from "./ServerCopies.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
 import { Sure } from "./Sure.tsx";
+import { type Section, settingsSections } from "./settingsSections.ts";
 import { offIsNull, useRead } from "./useRead.ts";
 import { WebsSetting } from "./WebsSetting.tsx";
 
@@ -66,29 +67,8 @@ export function SettingsModal() {
   const settings = useStore((s) => s.settings);
   const close = () => openSettings(false);
   const focus = useDialogFocus<HTMLDivElement>();
-  const linked = configured(settings);
   const offline = !!(host.desktop || host.phone);
-  type Section =
-    | "account"
-    | "models"
-    | "ai"
-    | "decisions"
-    | "mail"
-    | "banks"
-    | "notices"
-    | "data"
-    | "server"
-    | "appearance"
-    | "desktop";
-  const sections: Section[] = [
-    "account",
-    // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
-    ...(linked ? (["models", "ai", "decisions", "mail", "banks", "notices"] as const) : []),
-    ...(linked && (host.saveExport || settings.backup || offline) ? (["data"] as const) : []),
-    ...(linked ? (["server"] as const) : []),
-    "appearance",
-    ...(host.desktop ? (["desktop"] as const) : []),
-  ];
+  const sections = settingsSections(settings);
   const asked = useStore((s) => s.settingsSection) as Section | null;
   const [chosen, setSection] = useState<Section>(asked ?? "account");
   const section: Section = sections.includes(chosen) ? chosen : "account";
@@ -534,6 +514,14 @@ export function Account() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const password = useRef<HTMLInputElement>(null);
+  /** Still in sight: closed while the server answered, there is no window of his to close. */
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (loggedIn || form.device) return;
@@ -571,6 +559,8 @@ export function Account() {
     setBusy(false);
     if (r.ok) {
       setForm((f) => ({ ...f, password: "" }));
+      // He asked to go in: the app is what he sees next, not its settings (task 384).
+      if (here.current) openSettings(false);
       // On the phone Inicio greets with the day and the account's initial (decided 2026-10-31: no greeting).
       if (!phoneLayout()) toast(t("account.welcome", { user: r.settings.user }));
     } else {
