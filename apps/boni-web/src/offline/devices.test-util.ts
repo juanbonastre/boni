@@ -68,10 +68,33 @@ export interface World {
 }
 
 /**
+ * What was going to run later ends with the pages it is of, as in a browser: a page with a request nobody answers asks
+ * whether the server is there a second later, and by then its test, and its `document`, may be gone.
+ */
+function pageTimers(): () => void {
+  const real = globalThis.setTimeout;
+  const set = new Set<ReturnType<typeof setTimeout>>();
+  const mine = ((run: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    const id = real(() => {
+      set.delete(id);
+      run(...args);
+    }, ms);
+    set.add(id);
+    return id;
+  }) as typeof setTimeout;
+  globalThis.setTimeout = Object.assign(mine, real);
+  return () => {
+    for (const id of set) clearTimeout(id);
+    if (globalThis.setTimeout === mine) globalThis.setTimeout = real;
+  };
+}
+
+/**
  * `providers`: the models of a world where Boni answers in the conversation (talk.test-util.ts); none, he is off.
  * `money`: the account keeps its movements, for what is noted down (captures.test.ts).
  */
 export async function world(o: { providers?: Any; money?: boolean } = {}): Promise<World> {
+  const endTimers = pageTimers();
   const dir = mkdtempSync(join(tmpdir(), "boni-devices-"));
   const db = openDb(join(dir, "system.db"));
   addUser(db, "ejemplo", "clave larga de ejemplo");
@@ -166,6 +189,7 @@ export async function world(o: { providers?: Any; money?: boolean } = {}): Promi
       app.close();
       host.close();
       db.close();
+      endTimers();
       rmSync(dir, { recursive: true, force: true });
     },
   };

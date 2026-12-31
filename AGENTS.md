@@ -16,8 +16,10 @@ Android). This monorepo holds all of it. **The repo is public:** everything in i
   kept), `automatizaciones.md` (automations; it replaces `flujos.md` by phases), `conversacion.md` (chats, cards,
   voice), `preferencias.md` (what Boni knows of the user) or `design-guide.md` (every UI).
 - `docs/agents/` holds the guides for one kind of work: `calendar.md` before changing Boni Calendar's UI or engine,
-  `tests.md` before writing, moving or marking a test, `conformance.md` for the review of a phase or task, `project.md`
-  before the first command of a thread of the Claude project.
+  `tests.md` before writing, moving or marking a test, `conformance.md` for the review of a phase or task,
+  `outside-review.md` to check that nothing malicious enters from outside (a package, a binary, a text an assistant
+  obeys), `usability-review.md` to find what a person would not understand, `project.md` before the first command of a
+  thread of the Claude project.
 - `.claude/rules/` holds the rules of one part of the code; they load by themselves when a file of that part is read.
 - The owner's data, his instructions for assistants, the project's state and its queue live in **Boni**, through Boni's
   MCP (`guide` first). So does everything about his machines (NAS, deploy, ssh, agent-sudo): never in this repo.
@@ -72,9 +74,9 @@ The `change-cycle` skill has the steps, up to the merged PR. What holds for ever
 - **One independent review per task**, against the design or the goal, by an agent that did not build it: the
   `conformance-reviewer`, or a fresh look at the screen for visual work. A change to how data is kept, who may see it or
   how two devices join it also gets a session that tries to break it before it merges: those have found real faults.
-- In the cloud, as many sessions at once as have work that does not touch the same files, while the plan's usage lasts:
-  they share one limit and about fourteen emptied it in an evening, so read it before starting another. On one
-  computer, two that build (its test queue is one, T-08).
+- In the cloud, as many sessions at once as have work that does not touch the same files, and at most eight that build:
+  they share the plan's limit, and twelve or more emptied it twice in a week and stopped them all. Read the usage before
+  starting another. On one computer, two that build (its test queue is one, T-08).
 - A report starts with «Question for the coordinator: …» or «No questions», then says what was done, what was
   verified and what was not.
 
