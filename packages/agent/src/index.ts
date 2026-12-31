@@ -337,6 +337,7 @@ export {
   readStore,
   readWhole,
   recordsNamed,
+  someOpaque,
   type ToolDef,
   ToolError,
   ToolRegistry,

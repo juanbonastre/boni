@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { domainToASCII } from "node:url";
+import type { NewColumn } from "@boni/entities";
 import type { ProposalWord, ReadStore, RunAsks, ToolDef } from "./tools.ts";
 import { deepLabel, type From, type Json, leaf, originsOf, plain, type Val } from "./values.ts";
 
@@ -29,6 +30,8 @@ export interface ConfirmRow {
   when?: { day: string; start?: string };
   /** What the proposal of an automation's run would change: the app words it, as its card in the Bandeja does. */
   asks?: RunAsks;
+  /** What it holds when it is several things in one text (`ToolDef.shows`: a new collection's columns): the app words it. */
+  columns?: NewColumn[];
   /** What the card of a proposal says of it now («Hecho», «Pasado»): the app words it. */
   word?: ProposalWord;
 }
@@ -126,7 +129,10 @@ export function confirmView(
     };
   };
   const rows: ConfirmRow[] = [];
-  for (const [name, v] of Object.entries(args)) {
+  // In the order the tool declares them, whatever order the plan or the engine gave: the card reads the same each time.
+  const order = Object.keys(tool.args);
+  const place = ([name]: [string, Val]) => (order.indexOf(name) + 1 || order.length + 1) as number;
+  for (const [name, v] of Object.entries(args).sort((a, b) => place(a) - place(b))) {
     const role = tool.args[name]?.role ?? "?";
     // What the tool's own code keeps only to make the call (a function's data and the fingerprint of its set, task
     // 93): never a row; the rows say what the call does.
@@ -195,8 +201,9 @@ export function confirmView(
       continue;
     }
     // A collection by its name, the owner's own (a name that came from outside keeps the key alone).
-    if (role === "type" && def && trusted(def.label) && plain(v) === def.key) {
-      rows.push(row(name, role, v, { detail: def.name }));
+    const col = role === "type" ? types.find((t) => t.key === dv) : undefined;
+    if (col && trusted(col.label)) {
+      rows.push(row(name, role, v, { detail: col.name }));
       continue;
     }
     const id = plain(v);
@@ -217,6 +224,14 @@ export function confirmView(
       ),
     );
   }
+  // An argument its own code reads as several things; one it cannot read keeps its text, and the call refuses it.
+  let shown: ReturnType<NonNullable<ToolDef["shows"]>> = {};
+  if (tool.shows)
+    try {
+      shown = tool.shows(args);
+    } catch {
+      // Its text alone.
+    }
   // What the action's own code names (a calendar by its name): beside the value, as a title is beside an id.
   let named: Readonly<Record<string, string>> = {};
   if (store && tool.names)
@@ -231,7 +246,9 @@ export function confirmView(
     rows: rows.map((r) =>
       !r.detail && typeof named[r.arg] === "string" && named[r.arg]
         ? { ...r, detail: named[r.arg] as string }
-        : r,
+        : shown[r.arg]
+          ? { ...r, ...shown[r.arg] }
+          : r,
     ),
   };
 }

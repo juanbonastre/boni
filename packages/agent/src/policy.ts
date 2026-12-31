@@ -26,6 +26,11 @@ export interface Call {
   args: Readonly<Record<string, Val>>;
   /** The label of what decided that the step runs (its `when` / `each`), when there is one. */
   control: Label | null;
+  /**
+   * Something the owner keeps from the models decided that the turn got here, or is in what the call says (P31): what it
+   * does shows in his data, which the next turn reads.
+   */
+  closed?: boolean;
   /** The call is a step of an automation (`boniCall`), not of a plan a model wrote for a turn. */
   flow?: boolean;
   /** «Probar»: nothing is written, proposed or confirmed; what a step would do is said. */
@@ -47,7 +52,7 @@ export interface Call {
    */
   yes?: boolean;
   /**
-   * An automation's request to a web (origin `automation`, P31): the address and its permission are the ones the server
+   * An automation's request to a web (origin `automation`, P34): the address and its permission are the ones the server
    * read of the document that counts, before any step started. Never from a model, the box, a request or a browser.
    */
   web?: boolean;
@@ -379,9 +384,9 @@ function byAutomation(call: Call, tool: ToolDef, external: boolean): Decision {
     // with a text from outside or a model's; what has a recipient stays denied below.
     case "notify":
       return allow("P1");
-    // «Consultar una web» (P31): the owner allowed that address, and nothing but the day goes in it.
+    // «Consultar una web» (P34): the owner allowed that address, and nothing but the day goes in it.
     case "egress":
-      if (call.web === true && !external && !call.control && !call.byAgent) return allow("P31");
+      if (call.web === true && !external && !call.control && !call.byAgent) return allow("P34");
       return deny("P28", "automation-egress");
     case "send":
       return deny("P28", "automation-egress");
@@ -398,6 +403,23 @@ export function decide(
   counters: RunCounters,
   limits: Limits = DEFAULT_LIMITS,
 ): Decision {
+  const d = ruled(call, origin, counters, limits);
+  return call.closed && origin.kind === "turn" ? byClosed(call, d) : d;
+}
+
+/** What only tells or reads: nothing of it is there for the next turn to find. */
+const LEAVES_NOTHING: ReadonlySet<ToolDef["effect"]> = new Set(["read", "piece", "notify"]);
+/**
+ * P31 (task 379, docs/nucleo.md §7.3): an act of a turn that something closed to the models decided is seen by the next
+ * turn in his data (a task that is there or not), so it is done only once he says «Sí» to its card, whatever would let it
+ * go alone. What waits in the Bandeja waits there as always, and no model is told that it does (`pendingVal`).
+ */
+function byClosed(call: Call, d: Decision): Decision {
+  if (!call.tool || LEAVES_NOTHING.has(call.tool.effect)) return d;
+  return d.kind === "allow" ? confirm("P31") : d;
+}
+
+function ruled(call: Call, origin: Origin, counters: RunCounters, limits: Limits): Decision {
   const tool = call.tool;
   if (!tool) return deny("P0", "unregistered-tool");
   const entries = Object.entries(call.args);
@@ -496,7 +518,8 @@ export function decide(
       if (origin.kind === "background") return propose("P10");
       if (!personal) return propose("P6");
       if (origin.kind !== "turn") return propose("P10");
-      return allow("P10");
+      // A new collection is his to see whole before it is there (D-128).
+      return tool.cardInTurn ? confirm("P10") : allow("P10");
     case "notify":
       return allow("P1");
     // One of the user's automations runs from his own turn, once he confirms it; nothing from outside starts one (P16),

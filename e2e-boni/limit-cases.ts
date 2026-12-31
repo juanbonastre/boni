@@ -3,6 +3,7 @@
  * (`apps/server/src/standIn.test.ts`) and of the stand-in of these specs (`server-limits.spec.ts`): a limit changed
  * in only one of them fails there. The limits themselves come from the packages, so a case follows them.
  */
+import { LABEL_MAX } from "../apps/server/src/bankLimits.ts";
 import { TAG_NAME_MAX } from "../packages/agent/src/models.ts";
 import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { DRAFT_MAX } from "../packages/automations/src/format.ts";
@@ -27,6 +28,8 @@ export const CHILD = `e_${"0".repeat(22)}pag2`;
 /** One a newer Boni wrote, which this one cannot read: what it keeps is `FUTURE_SPEC`. */
 export const FUTURE = `e_${"0".repeat(22)}pag3`;
 export const FUTURE_SPEC = { version: 1, blocks: [{ id: "a", type: "de-otra-version" }] };
+/** An account of a bank he let Boni read. */
+export const BANK_ACCOUNT = "cuenta-de-ejemplo";
 /** Something remembered, just made. */
 export const MEMORY = `e_${"0".repeat(22)}mem1`;
 export const AUTOMATION_NAME = "Aviso de ejemplo";
@@ -961,6 +964,31 @@ export function limitCases(automation: string): LimitCase[] {
     { host: "imap.example.com", port: 993, user: "ana", password: "p", folder: x(201) },
     no("bad-folder"),
   );
+
+  const app = "00000000-1111-2222-3333-444444444444";
+  const back = "https://boni.example.com/api/agent/banks/callback";
+  add("PUT", "agent/banks/app")(
+    "an application that is none",
+    { id: "una", key: "x", redirect: back },
+    no("bad-app"),
+  )(
+    "a bank's way back that is not over https",
+    { id: app, key: "x", redirect: back.replace("https", "http") },
+    no("bad-address"),
+  )(
+    "a bank's way back that is not Boni's page",
+    { id: app, key: "x", redirect: "https://boni.example.com/" },
+    no("bad-address"),
+  )("a file that is no key", { id: app, key: "x", redirect: back }, no("bad-key"));
+  add("PUT", `agent/banks/accounts/${BANK_ACCOUNT}`)(
+    "an account's name over its limit",
+    { label: x(LABEL_MAX + 1) },
+    no("bad-label"),
+  )("an account's name that is blank", { label: "  " }, no("bad-label"))(
+    "a first day that is none",
+    { from: "2026-02-30" },
+    no("bad-day"),
+  )("a first day to come", { from: "2999-01-01" }, no("bad-day"));
 
   // ------------------------------------------------------------------ what one did, taken back (undoBy.ts)
   add("POST", "data/audit/undo-by")(

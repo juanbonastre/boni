@@ -44,7 +44,7 @@ internet desde el chat** (tarea 370, IN-32, D-121). Lo demás no.
 | Pieza | Dónde | Qué da |
 |---|---|---|
 | El destino nunca sale de un modelo, de un dato de fuera ni de un valor montado a trozos | P2, P14 (`docs/nucleo.md` §7.5) | Se queda tal cual |
-| En segundo plano no se sale; una automatización no descarga ni envía | P7, P28 (`byAutomation`, `automation-egress`) | Gana una sola excepción, P31 (IN-08) |
+| En segundo plano no se sale; una automatización no descarga ni envía | P7, P28 (`byAutomation`, `automation-egress`) | Gana una sola excepción, P34 (IN-08) |
 | Descargar solo de direcciones públicas, mirado al conectar y en cada redirección, con tope de tamaño y tiempo | `packages/net` (`fetchText`), ya usado por los calendarios de fuera y el catálogo de modelos | Se usa, más estrecho (IN-04) |
 | Clases de efecto `egress` y `send`, y la red como capacidad que solo ellas reciben | `packages/agent/src/tools.ts` (`Caps`) | `egress` la usa solo buscar desde el chat (IN-32); `send`, nadie |
 | El «Sí» lo pone la mano del dueño y lo que llega escrito por otro llega sin él | AU-188 (`lowerYes`) | El permiso de salir sigue la misma regla (IN-07) |
@@ -239,11 +239,11 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
     escribirlo un asistente que ha visto sus datos, así que mirar la dirección es parte de instalarlo;
   - si el paso ya estaba en el borrador y llega igual, conserva el suyo, salvo que el modelo haya cambiado el
     disparador: las horas a las que se pide también podrían decir algo. Un paso copiado cuenta como nuevo.
-- **IN-08** (F20a) · Lo decide la política, con una fila nueva. **P31**: `egress` desde una automatización se permite
+- **IN-08** (F20a) · Lo decide la política, con una fila nueva. **P34**: `egress` desde una automatización se permite
   solo si la dirección y el permiso son los que el servidor lee de la versión publicada (nunca de la llamada, como el
   «Sí» de P28), el paso cumple IN-05 y no lleva otro argumento que el día. En una prueba que inicia su mano desde un
   dispositivo personal («Probar», «Probar paso»), son los del borrador guardado. Todo lo demás se niega. P7 y P28 ganan
-  «salvo P31». P2, P3, P14 y P18 no cambian. «Publicar» lo dice en «Lo que podrá hacer»: «Consulta api.esios.ree.es,
+  «salvo P34». P2, P3, P14 y P18 no cambian. «Publicar» lo dice en «Lo que podrá hacer»: «Consulta api.esios.ree.es,
   cada día a las 07:00. Ese sitio verá la dirección de internet de tu casa, y nada de tus datos».
 - **IN-09** (F20a) · Lo que vuelve es de fuera:
   - se entiende como JSON, CSV o texto por lo que dice ser y por lo que es; otra cosa (una imagen, una página) falla por su

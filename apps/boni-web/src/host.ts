@@ -353,6 +353,31 @@ export interface Host {
   dropDatabases?: () => Promise<void>;
   /** What this device records by itself for Boni (docs/datos.md §6.5): where the phone is. Only Android has it. */
   recorder?: Recorder;
+  /** Who brings Boni's notices to this device (D-114). Only Android chooses: the desktop's come with its live connection. */
+  notices?: PhoneNotices;
+}
+
+/** How this phone receives Boni's notices: with its own connection to the notices server, or through another app. */
+export interface PhoneNoticesState {
+  /** The server gives what the connection needs. */
+  offered: boolean;
+  /** It receives them by itself. */
+  own: boolean;
+  /** There is another app of the phone that can bring them (ntfy's). */
+  otherApp: boolean;
+  /** Its own connection; `refused`, the notices server does not take the key it was given. */
+  state: "up" | "down" | "refused";
+  /** Since when it is not up (epoch ms); 0, it has only just started to connect. */
+  since: number;
+  /** The phone's battery saving leaves the connection alone. */
+  unlimited: boolean;
+}
+export interface PhoneNotices {
+  /** Null, in the copy of the app the tests use, which receives none. */
+  state(): Promise<PhoneNoticesState | null>;
+  set(own: boolean): Promise<PhoneNoticesState | null>;
+  /** The phone's own question about the battery saving. */
+  openBattery(): void;
 }
 
 /** How this phone stands with recording where it is. */

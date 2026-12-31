@@ -14,7 +14,8 @@ export type HealthKind =
   | "budget"
   | "copies"
   | "push"
-  | "automation";
+  | "automation"
+  | "bank";
 
 /** What the words need of a thing that fails. */
 export interface Said {
@@ -46,6 +47,8 @@ function what(s: Pick<Said, "kind" | "name">, en: boolean): string {
   switch (s.kind) {
     case "mail":
       return en ? "your mail" : "tu correo";
+    case "bank":
+      return en ? `reading the bank ${n}` : `la lectura del banco ${n}`;
     case "reading":
       return en ? "the automation «Leer correo»" : "la automatización «Leer correo»";
     case "calendar":
@@ -174,6 +177,23 @@ function why(s: Said, en: boolean): string {
         "El servidor de correo contesta algo que Boni no entiende. Mira el servidor y la carpeta en Ajustes → Correo.",
         "The mail server answers something Boni does not understand. Check the server and the folder in Settings → Mail.",
       );
+    case "bank":
+      if (s.code === "expired")
+        return t(
+          "El permiso que le diste en tu banco ha acabado. Dale a «Renovar» en Ajustes → Bancos: lo que se quedó sin leer entra solo.",
+          "The consent you gave at your bank is over. Press «Renew» in Settings → Banks: what was not read comes in by itself.",
+        );
+      if (s.code === "action-required")
+        return t(
+          "Tu banco pide que entres antes en su app o en su web, por si tienes algo que aceptar allí. Luego dale a «Leer ahora» en Ajustes → Bancos.",
+          "Your bank asks you to sign in to its app or site first, in case there is something to accept there. Then press «Read now» in Settings → Banks.",
+        );
+      if (s.code === "setup")
+        return t(
+          "Enable Banking no acepta la aplicación o su clave. Mira allí que siga activa, o ponla otra vez en Ajustes → Bancos.",
+          "Enable Banking does not accept the application or its key. Check there that it is still active, or enter it again in Settings → Banks.",
+        );
+      return `${t("El banco no da los movimientos.", "The bank does not give the movements.")} ${itself}`;
     case "reading":
       return t(
         "No puede empezar: el correo espera en la cola y se leerá en cuanto pueda. Ábrela en Automatizaciones para ver qué le falta.",
@@ -341,6 +361,20 @@ const REASONS: Record<string, [es: string, en: string]> = {
     "The mail server answered something Boni does not understand.",
   ],
   "mail failed": ["Boni no pudo guardar el correo.", "Boni could not keep the mail."],
+  "bank expired": ["El permiso del banco había acabado.", "The bank's consent was over."],
+  "bank action-required": [
+    "El banco pedía entrar antes en su app o en su web.",
+    "The bank asked to sign in to its app or site first.",
+  ],
+  "bank setup": [
+    "Enable Banking no aceptó la aplicación o su clave.",
+    "Enable Banking did not accept the application or its key.",
+  ],
+  "bank bank-down": ["El banco no respondía.", "The bank did not answer."],
+  "bank failed": [
+    "El banco contestó algo que Boni no entiende.",
+    "The bank answered something Boni does not understand.",
+  ],
   "reading not-started": ["No podía empezar.", "It could not start."],
   "calendar not-calendar": [
     "Su dirección no dio un calendario.",

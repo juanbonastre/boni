@@ -246,8 +246,10 @@ si duda dónde va (tarea 253), «Sin tareas para ti» si el lector no encontró 
   se repite, el día propuesto es el primero desde que llegó el correo. Al aceptarla, el mismo «Sí» completa el
   registro: la fecha de fin si la colección tiene ese papel, y un registro por día, hasta un año, si su calendario
   guarda series (lo demás lo alarga el calendario, como cualquier serie). Si el dueño corrigió el día o la hora, el
-  resto va con él. Una regla que Boni no entiende (cada pocas horas, o el segundo y el cuarto martes de cada mes, por
-  ejemplo) o una colección sin series dejan solo el primer día, y la tarjeta lo dice.
+  resto va con él. Varios días de cada mes («el segundo y el
+  cuarto martes», «el día 1 y el 15») se leen y se guardan enteros (tarea 365, D-116). Una regla que Boni no entiende
+  (cada pocas horas, o el último día laborable de cada mes, por ejemplo) o una colección sin series dejan solo el
+  primer día, y la tarjeta lo dice.
 - **El lugar, el enlace y «el segundo martes de cada mes»** (2026-12-25, tarea 306; D-28, D-101, D-102 y D-107;
   `invitationPlace.ts`, `invitationWhen.ts` e `invitationSeries.ts`, en `apps/server/src`):
   - El lugar va a la columna que el calendario de la colección enseña como lugar, y el enlace a lo que enseña como

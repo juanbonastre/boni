@@ -53,6 +53,8 @@ describe("days and times as text", () => {
 
 describe("repetition rule text", () => {
   const D = (y: number, m: number, d: number) => daysFromCivil(y, m, d);
+  const tu = (n: number) => ({ n, wd: 2 });
+  const date = (n: number) => ({ n, wd: null });
   const cases: Recurrence[] = [
     { freq: "daily", interval: 1 },
     { freq: "weekly", interval: 1 },
@@ -65,6 +67,11 @@ describe("repetition rule text", () => {
     // The day after each second Tuesday, and one put ten days after it.
     { freq: "monthly", interval: 1, byWeekday: [3], nth: 2, offset: 1 },
     { freq: "monthly", interval: 1, byWeekday: [5], nth: 2, offset: 10, count: 3 },
+    // Several days of the month: by their weekday, by their number, and its last one.
+    { freq: "monthly", interval: 1, on: [tu(2), tu(4)] },
+    { freq: "monthly", interval: 2, on: [tu(2), tu(-1)], offset: -1, until: D(2027, 1, 31) },
+    { freq: "monthly", interval: 1, on: [date(1), date(15)], count: 8 },
+    { freq: "monthly", interval: 1, on: [date(-1)] },
   ];
 
   it("round-trips every shape", () => {
@@ -81,6 +88,14 @@ describe("repetition rule text", () => {
     );
   });
 
+  it("D-116 · writes several days of the month as iCalendar does, and so that an app from before refuses it whole", () => {
+    const on = (days: Recurrence["on"]) => formatRule({ freq: "monthly", interval: 1, on: days });
+    // That app reads no weekday with its number in a list.
+    expect(on([tu(2), tu(4)])).toBe("FREQ=MONTHLY;BYDAY=2TU,4TU");
+    // It would pass over the numbers alone, and read and write «each month»: what is no NAME=value it does not pass over.
+    expect(on([date(1), date(15)])).toBe("FREQ=MONTHLY;BYMONTHDAY=1,15;X-DAYS");
+  });
+
   it("reads RRULE spellings from other tools and rejects what it cannot represent", () => {
     expect(parseRule("RRULE:FREQ=WEEKLY;BYDAY=mo,fr;UNTIL=20261231T000000Z")).toEqual({
       freq: "weekly",
@@ -91,9 +106,24 @@ describe("repetition rule text", () => {
     const second = { freq: "monthly", interval: 1, byWeekday: [2], nth: 2 };
     for (const day of ["BYDAY=2TU", "BYDAY=+2TU", "BYDAY=TU;BYSETPOS=2"])
       expect(parseRule(`FREQ=MONTHLY;${day}`)).toEqual(second);
+    for (const day of ["BYDAY=4TU,2TU", "BYDAY=+2TU,4TU,2TU", "BYDAY=TU;BYSETPOS=4,2"])
+      expect(parseRule(`FREQ=MONTHLY;${day}`)).toEqual({
+        ...cases[0],
+        freq: "monthly",
+        on: [tu(2), tu(4)],
+      });
+    expect(parseRule("FREQ=MONTHLY;BYDAY=2TU,2TU")).toEqual(second);
+    expect(parseRule("FREQ=MONTHLY;BYMONTHDAY=15,1")?.on).toEqual([date(1), date(15)]);
+    // The event's own day says it already.
+    expect(parseRule("FREQ=MONTHLY;BYMONTHDAY=15")).toEqual({ freq: "monthly", interval: 1 });
     expect(parseRule("FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1")).toMatchObject({ nth: -1 });
     for (const day of [
-      "BYDAY=2TU,4TU",
+      "BYDAY=2TU,WE",
+      "BYDAY=TU,WE;BYSETPOS=2,4",
+      "BYDAY=2TU,4TU;BYMONTHDAY=8",
+      "BYMONTHDAY=1,32",
+      "BYMONTHDAY=1,15;BYMONTH=3",
+      "BYMONTHDAY=1,",
       "BYDAY=6TU",
       "BYDAY=-2TU",
       "BYDAY=2TU;BYSETPOS=1",

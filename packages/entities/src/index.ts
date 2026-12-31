@@ -38,6 +38,16 @@ export {
   theCalled,
 } from "./names.ts";
 export {
+  keyFrom,
+  MAX_NEW_COLUMNS,
+  NEW_COLUMN_TYPES,
+  type NewCollection,
+  NewCollectionError,
+  type NewColumn,
+  newCollection,
+  newColumn,
+} from "./newCollection.ts";
+export {
   applySchemaOp,
   type JoinClash,
   joinClashes,

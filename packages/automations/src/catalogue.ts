@@ -1958,7 +1958,7 @@ export const flowStep = (type: string): StepTypeSpec | undefined =>
 
 /**
  * «Consultar una web» (web.ts, IN-01 to IN-13): once per run whatever arrives (IN-06), and everything it takes is fixed.
- * Its effect is `none`: it touches no saved data. What it does outside is decided by the policy apart (P31). Only with
+ * Its effect is `none`: it touches no saved data. What it does outside is decided by the policy apart (P34). Only with
  * `ValidationContext.web`.
  */
 const WEB_STEP: StepTypeSpec = {

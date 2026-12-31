@@ -1,5 +1,5 @@
-import type { Freq, Recurrence } from "./model.ts";
-import { withOffset } from "./rule.ts";
+import type { Freq, MonthDay, Recurrence } from "./model.ts";
+import { byMonth, monthDaysRule, withOffset } from "./rule.ts";
 import {
   type CivilDay,
   civilFromDays,
@@ -86,6 +86,12 @@ const FREQ_CODES: Record<Freq, string> = {
   yearly: "YEARLY",
 };
 
+/**
+ * Beside `BYMONTHDAY`, which an app or a server from before task 365 passes over: it would read «the 1st and the 15th» as
+ * each month, once, and write it so. Not being a `NAME=value`, it makes them refuse the rule whole, and so keep it.
+ */
+const BY_DATES = "X-DAYS";
+
 /** "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=10;UNTIL=2027-01-31" (the subset of RRULE we support). */
 export function formatRule(r: Recurrence): string {
   const parts = [`FREQ=${FREQ_CODES[r.freq]}`];
@@ -94,6 +100,10 @@ export function formatRule(r: Recurrence): string {
     const days = [...new Set(r.byWeekday)].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
     parts.push(`BYDAY=${days.map((d) => `${r.nth ?? ""}${DAY_CODES[d]}`).join(",")}`);
   }
+  const [first] = r.on ?? [];
+  if (first && first.wd !== null)
+    parts.push(`BYDAY=${r.on?.map((x) => `${x.n}${DAY_CODES[x.wd ?? 0]}`).join(",")}`);
+  else if (first) parts.push(`BYMONTHDAY=${r.on?.map((x) => x.n).join(",")}`, BY_DATES);
   if (r.count != null) parts.push(`COUNT=${r.count}`);
   if (r.until != null) parts.push(`UNTIL=${dayToIso(r.until)}`);
   // Of the weeks, what is not counted is only the day they begin on, which RRULE has a name for.
@@ -105,27 +115,48 @@ export function formatRule(r: Recurrence): string {
 }
 
 /**
- * What an app reads of a repetition (`parseRule`): 2 since «the second Tuesday of the month» (task 306). It says so with
- * the changes it sends (D-107): an older one shows such an event with no repetition, and writes it so.
+ * What an app reads of a repetition (`parseRule`): 2 since «the second Tuesday of the month» (task 306), 3 since
+ * several days of it (task 365). It says so with the changes it sends (D-107): an older one shows such an event with no
+ * repetition, and writes it so.
  */
-export const RULES_READ = 2;
+export const RULES_READ = 3;
 
-/** «2TU», or «TU» with `BYSETPOS=2`, of a monthly rule: that one weekday of the month; null for any other. */
-function nthDay(codes: readonly string[], setpos: string | undefined): [number, number] | null {
-  const m = codes.length === 1 && /^([+-]?\d)?([A-Z]{2})$/.exec(codes[0] as string);
-  if (!m || (m[1] && setpos !== undefined)) return null;
-  const nth = Number(m[1] ?? setpos);
-  const day = DAY_CODES.indexOf(m[2] as string);
-  return day >= 0 && [1, 2, 3, 4, 5, -1].includes(nth) ? [day, nth] : null;
+/** «1,15,-1», the numbers of a list; none when one of them is not among `ok`. */
+const numbers = (list: string, ok: (n: number) => boolean): number[] => {
+  const all = list.split(",").map((x) => (/^\s*[+-]?\d{1,2}\s*$/.test(x) ? Number(x) : Number.NaN));
+  return all.every(ok) ? all : [];
+};
+
+/** «2TU,4TU», or «TU» with `BYSETPOS=2,4`, of a monthly rule: those weekdays of the month; none for any other. */
+function nthDays(codes: readonly string[], setpos: string | undefined): MonthDay[] {
+  const nth = (n: number) => (n >= 1 && n <= 5) || n === -1;
+  const days = codes.map((c) => {
+    const m = /^([+-]?\d)?([A-Z]{2})$/.exec(c);
+    return { n: m?.[1] ? Number(m[1]) : null, wd: DAY_CODES.indexOf(m?.[2] ?? "") };
+  });
+  if (days.some((x) => x.wd < 0)) return [];
+  const [only] = days;
+  if (setpos !== undefined)
+    return days.length === 1 && only?.n === null
+      ? numbers(setpos, nth).map((n) => ({ n, wd: only.wd }))
+      : [];
+  return days.flatMap(({ n, wd }) => (n !== null && nth(n) ? [{ n, wd }] : [])).length ===
+    days.length
+    ? (days as MonthDay[])
+    : [];
 }
 
-/** Inverse of `formatRule`. Null for anything outside the supported subset (e.g. "BYDAY=2TU,4TU"). */
+/** Inverse of `formatRule`. Null for anything outside the supported subset (e.g. the last working day of the month). */
 export function parseRule(s: unknown): Recurrence | null {
   if (typeof s !== "string") return null;
   const body = s.trim().replace(/^RRULE:/i, "");
   if (!body) return null;
   const kv = new Map<string, string>();
   for (const part of body.split(";")) {
+    if (part.trim().toUpperCase() === BY_DATES) {
+      kv.set(BY_DATES, "");
+      continue;
+    }
     const i = part.indexOf("=");
     if (i < 0) return null;
     kv.set(part.slice(0, i).trim().toUpperCase(), part.slice(i + 1).trim());
@@ -142,12 +173,25 @@ export function parseRule(s: unknown): Recurrence | null {
     // Its days by some other part too: not all of them are the ones it would show.
     const other = ["BYMONTH", "BYMONTHDAY", "BYYEARDAY", "BYWEEKNO"].some((k) => kv.has(k));
     const codes = byday.split(",").map((c) => c.trim().toUpperCase());
-    const nth = freq === "monthly" ? nthDay(codes, kv.get("BYSETPOS")) : null;
-    const days = nth ? [nth[0]] : codes.map((c) => DAY_CODES.indexOf(c));
-    if (days.includes(-1)) return null;
-    if (nth && other) return null;
-    out.byWeekday = days;
-    if (nth) out.nth = nth[1];
+    const nth = freq === "monthly" ? nthDays(codes, kv.get("BYSETPOS")) : [];
+    if (nth.length) {
+      if (other) return null;
+      Object.assign(out, monthDaysRule(nth));
+    } else {
+      const days = codes.map((c) => DAY_CODES.indexOf(c));
+      // «Every Tuesday of the month», «its last working day»: none that the app shows.
+      if (days.includes(-1) || freq === "monthly") return null;
+      out.byWeekday = days;
+    }
+  }
+  const dates = freq === "monthly" && !byday ? kv.get("BYMONTHDAY") : undefined;
+  // One day of the month alone, said by others, is the event's own; not so its last one.
+  const several = kv.has(BY_DATES) || !!dates?.includes(",") || Number(dates) === -1;
+  if (dates !== undefined && several) {
+    const days = numbers(dates, (n) => (n >= 1 && n <= 31) || n === -1);
+    const other = ["BYMONTH", "BYYEARDAY", "BYWEEKNO", "BYSETPOS"].some((k) => kv.has(k));
+    if (!days.length || other) return null;
+    Object.assign(out, monthDaysRule(days.map((n) => ({ n, wd: null }))));
   }
   const count = kv.get("COUNT");
   if (count !== undefined) {
@@ -165,7 +209,7 @@ export function parseRule(s: unknown): Recurrence | null {
   const first = DAY_CODES.indexOf(kv.get("WKST")?.toUpperCase() ?? "");
   const offset = freq === "weekly" ? (first < 0 ? 0 : first - 1) : Number(kv.get("X-OFFSET") ?? 0);
   // An event put some days after «the second Tuesday» goes on so; the other rules count another clock's day at most.
-  return Number.isInteger(offset) && Math.abs(offset) < (out.nth ? 400 : 7)
+  return Number.isInteger(offset) && Math.abs(offset) < (byMonth(out) ? 400 : 7)
     ? withOffset(out, offset)
     : out;
 }

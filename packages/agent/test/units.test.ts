@@ -19,7 +19,14 @@ import {
   shortenInput,
   shortenText,
 } from "../src/readers.ts";
-import { coreTools, neutralize, type ToolDef, ToolRegistry } from "../src/tools.ts";
+import {
+  columnsSaid,
+  coreTools,
+  neutralize,
+  type ToolDef,
+  ToolError,
+  ToolRegistry,
+} from "../src/tools.ts";
 import { at, atOrNull, leaf, list, rec, type Val } from "../src/values.ts";
 import { toPlannerView } from "../src/view.ts";
 import { testRegistry } from "./fixture.ts";
@@ -1022,5 +1029,40 @@ describe("where a date stands from today, for a reader that writes for the owner
       expect(relativeDayIn({ text: s }), s).toBe(false);
     // Only what is written for the owner: a kind the plan gave is not a day said.
     expect(relativeDayIn({ items: [{ line: "Lucía pide el acta", kind: "Hoy" }] })).toBe(false);
+  });
+});
+
+describe("a new collection's columns, as the planner writes them (D-128)", () => {
+  const code = (text: Parameters<typeof columnsSaid>[0]) => {
+    try {
+      return columnsSaid(text);
+    } catch (e) {
+      return e instanceof ToolError ? e.code : e;
+    }
+  };
+  it("D-128 · one text, a column at a time, with a list's options; a name may have a colon or a parenthesis", () => {
+    expect(
+      columnsSaid("Autor: text; Estado: select (Por leer, Leído; ya);\n Nota (1-5): number"),
+    ).toEqual([
+      { name: "Autor", type: "text" },
+      { name: "Estado", type: "select", options: ["Por leer", "Leído; ya"] },
+      { name: "Nota (1-5)", type: "number" },
+    ]);
+    expect(columnsSaid("Hora: salida: time")).toEqual([{ name: "Hora: salida", type: "time" }]);
+    expect([columnsSaid(null), columnsSaid(""), columnsSaid(" ; ")]).toEqual([[], [], []]);
+  });
+  it("D-128 · what does not read is refused by its reason, never left out", () => {
+    expect(code("Autor")).toBe("bad-columns");
+    expect(code("Autor: text; Estado")).toBe("bad-columns");
+    expect(code("Autor: relation")).toBe("column-type");
+    expect(code("Estado: select")).toBe("column-needs-options");
+    expect(code("Autor: text (a, b)")).toBe("column-not-a-list");
+    expect(code(Array.from({ length: 61 }, (_, i) => `c${i}: text`).join(";"))).toBe(
+      "too-many-columns",
+    );
+    expect(code("Autor: text; AUTOR: number")).toBe("column-taken");
+    expect(code(["Autor: text"])).toBe("bad-argument");
+    // As long as it may be and of the worst shape, at once (A-55).
+    expect(code(":a ".repeat(4000))).toBe("bad-columns");
   });
 });
