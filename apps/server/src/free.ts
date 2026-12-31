@@ -17,18 +17,27 @@ import {
   freeTime,
   fromLocal,
   isoToDay,
-  readWhen,
   takesTime,
   todayIn,
   toLocal,
   weekday,
 } from "@boni/calendar";
-import { branch, interfacesOf, type Roles, rolesOf } from "@boni/entities";
-import { type AppLanguage, languageOf, type UserStore } from "@boni/store";
+import { interfacesOf, type Roles, rolesOf } from "@boni/entities";
+import { type AppLanguage, languageOf, type StoredEntity, type UserStore } from "@boni/store";
 import { closedLabel } from "./automations/closed.ts";
-import { type CalendarSource, storedCalendarDefs } from "./calendarStore.ts";
+import { type CalendarSource, type SplitNode, storedCalendarDefs } from "./calendarStore.ts";
 import { modelOf, ownEvents } from "./leftUndone.ts";
-import { type DatedAsk, datedRecords } from "./observations/timeline.ts";
+import {
+  askerOf,
+  type DatedAsk,
+  datedRecords,
+  heldBy,
+  holds,
+  unsaid,
+  type WhenBeside,
+  whenBeside,
+  whenByRoles,
+} from "./observations/timeline.ts";
 
 /** The most days at once, as «Ver unos días». */
 export const MOST_FREE_DAYS = 31;
@@ -215,42 +224,23 @@ const clock = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 
 type Busy = Parameters<typeof freeTime>[0][number];
-type RowValues = Parameters<typeof readWhen>[1];
-
 /**
- * The hours a record takes by its fields alone: one of a collection with a field kept from who asks, which its calendar
- * does not place (D-100). When no field says its end, whether there is none or it is kept, or the one it says is before
- * it begins (its end day is kept), the rest of the day is not said to be free. `also`: its calendar's fields for the
- * event's own zone and for a whole day, when who asks reads them.
+ * The hours a record takes by its fields alone: one its calendar does not place, for a field kept from who asks (D-100).
+ * When no field says its end, whether there is none or it is kept, or the one it says is before it begins (its end day is
+ * kept), the rest of the day is not said to be free. `also`: what its calendar says of when it is, that who asks reads.
  */
 function byRoles(
   roles: Roles,
-  v: RowValues,
+  e: { values: Record<string, unknown> },
   tz: string,
-  also: { timezone?: string; allDay?: string; home?: string },
+  also: WhenBeside,
 ): Busy[] {
-  const ends = roles.endTime ?? roles.end;
-  const w = roles.date
-    ? {
-        kind: "split" as const,
-        date: roles.date,
-        ...(roles.time ? { startTime: roles.time } : {}),
-        ...(roles.endTime ? { endTime: roles.endTime } : {}),
-        ...(roles.endDate ? { endDate: roles.endDate } : {}),
-        ...(also.allDay ? { allDay: also.allDay } : {}),
-        ...(also.timezone ? { timezone: also.timezone } : {}),
-      }
-    : roles.start && {
-        kind: "range" as const,
-        start: roles.start,
-        ...(roles.end ? { end: roles.end } : {}),
-        ...(also.timezone ? { timezone: also.timezone } : {}),
-      };
-  const when = w ? readWhen(w, v, also.home ?? tz) : null;
-  if (!when) return [];
-  if (when.kind === "timed" && (!ends || when.end <= when.start)) {
-    const last = (roles.endDate ? isoToDay(v[roles.endDate]) : null) ?? 0;
-    const day = Math.max(toLocal(when.start, tz).day, last);
+  const v = e.values as Parameters<typeof whenByRoles>[1];
+  const read = whenByRoles(roles, v, tz, also);
+  if (!read) return [];
+  const { when, ends, lastDay } = read;
+  if (when.kind === "timed" && !ends) {
+    const day = Math.max(toLocal(when.start, tz).day, lastDay ?? 0);
     when.end = fromLocal(day + 1, 0, tz);
   }
   return [{ title: "", when, isTask: !!roles.done, done: !!roles.done && v[roles.done] === true }];
@@ -281,11 +271,16 @@ export async function freeSeen(
   // The collections with a calendar that counts, by the definitions alone and never by the records: a split one gets a
   // calendar more by a value who asks may not read (D-100). One with no condition holds its own collection only.
   const defs = storedCalendarDefs(o.base).filter((d) => d.split || !without.has(String(d.raw.id)));
-  const counting = new Map(
-    defs.flatMap((d) =>
-      (d.split || d.where ? branch(schema, d.type) : [d.type]).map((t) => [t, d.raw] as const),
-    ),
-  );
+  const counting = new Set(defs.flatMap((d) => heldBy(schema, d)));
+  const who = askerOf(o);
+  const beside = whenBeside(o.base, who);
+  // Which part of a split one it is in, when a field it is split by does not say.
+  const by = (n: SplitNode): string[] => [n.field, ...Object.values(n.by ?? {}).flatMap(by)];
+  const unsaidPart = (e: StoredEntity["entity"]) =>
+    defs.some(
+      (d) =>
+        d.split && heldBy(schema, d).includes(e.type) && by(d.split).some((f) => unsaid(who, f, e)),
+    );
   // As `timeline`: with no day it may read, none of its records is placed, so it is not said to be counted.
   const types = o.types.filter(
     (t) =>
@@ -293,17 +288,11 @@ export async function freeSeen(
   );
   const { found } = await datedRecords({ ...o, types }, from, to);
   const events = found.flatMap(({ d, s }): Busy[] => {
-    if (!counting.has(s.entity.type)) return [];
-    if (d.event) return without.has(d.event.calendarId) ? [] : [d.event];
-    const { type, values } = s.entity;
-    const raw = counting.get(type) as { tz?: string; mapping?: { when?: Record<string, unknown> } };
-    const seen = (column: string) => {
-      const c = raw.mapping?.when?.[column];
-      const f = schema.types[type]?.fields.find((x) => x.id === c || x.key === c);
-      return f && !f.hidden && !f.archived ? { [column]: f.id } : {};
-    };
-    const also = { ...seen("timezone"), ...seen("allDay"), ...(raw.tz ? { home: raw.tz } : {}) };
-    return byRoles(rolesOf(schema, type), values as RowValues, tz, also);
+    const e = s.entity;
+    // One a condition may or may not leave out, for all who asks can read, takes its hours.
+    if (!defs.some((x) => holds(who, x, e) !== false)) return [];
+    if (d.event && !(without.has(d.event.calendarId) && !unsaidPart(e))) return [d.event];
+    return d.event ? [] : byRoles(rolesOf(schema, e.type), e, tz, beside(e));
   });
   const min = asked.min ?? prefs.min;
   const { free } = freeTime(events, { from, to, start, end, days: prefs.days, min, now, tz });
