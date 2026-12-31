@@ -442,6 +442,8 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
   origin: "it says where a note came from in the MCP's own words",
   timeline:
     "it answers his dated notes, from the same code as the action (datedRecords), together with what Boni records by itself",
+  free_time:
+    "not the action's hours, which count what is closed and no model reads: worked out from what this assistant may read (DT-55, freeSeen)",
   recent_changes:
     "it answers the log's operations one by one with their numbers, to ask again from one, in the MCP's own words",
   inbox: "it answers the Bandeja's cards with their day, in the MCP's own words",
@@ -693,9 +695,8 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "entities.origin": "origin",
   "entities.dated": "timeline",
   "entities.changes": "recent_changes",
-  "calendar.free": {
-    why: "no model may read it (DT-55): beside timeline, his free hours would say that something is kept from it",
-  },
+  // Not the same hours: an assistant is told only of what it may read (DT-55, `freeSeen`).
+  "calendar.free": "free_time",
   "pages.read": {
     why: "no tool of the MCP reads a page: an assistant reads the rows it shows with query, and writes pages by their id",
   },
