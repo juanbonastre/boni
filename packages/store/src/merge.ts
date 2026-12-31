@@ -115,8 +115,8 @@ export interface Merger {
 const BODY = "$body";
 /** The device's name of what the server writes on its own for a person's calendar (a series' next days). */
 export const SERVER_DEVICE = "server";
-/** The records of Boni's own that a person writes through its code (pages.ts, memories.ts). */
-const PAGED = new Set(["page", "memory"]);
+/** The records of Boni's own that a person writes through its code (pages.ts, memories.ts, ownViews.ts). */
+export const PAGED: ReadonlySet<string> = new Set(["page", "memory", "view"]);
 
 /** Whether an operation was made by a person's hand: in no run, by a person's device or by who he shares it with. */
 export function byHand(

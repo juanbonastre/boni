@@ -47,6 +47,7 @@ export {
 } from "./markdown.ts";
 export * from "./money.ts";
 export * from "./nesting.ts";
+export * from "./ownView.ts";
 export {
   BONI_BLOCKS,
   CALCS,

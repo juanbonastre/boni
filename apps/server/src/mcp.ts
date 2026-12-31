@@ -113,6 +113,7 @@ import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } fr
 import type { SeriesTold } from "./observations/service.ts";
 import { type Dated, datedRecords, localText, MAX_DATED_DAYS } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, runOf } from "./origin.ts";
+import { VIEW_TYPE } from "./ownViews.ts";
 import { leftOfBlock, leftOfView, NO_VALUE, UnfitError } from "./pageActions.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { proposals, propose } from "./proposals.ts";
@@ -2284,6 +2285,10 @@ const TOOLS: Tool[] = [
       for (const s of targets)
         if (v.level(s.entity.type) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
           throw new ToolFail(`${s.entity.id}: not writable for a model`);
+      // One of his views (docs/vistas.md) is saved, changed and taken away by his hand alone.
+      for (const s of targets)
+        if (s.entity.type === VIEW_TYPE)
+          throw new ToolFail(`${s.entity.id}: a view he built is his to take away, in Boni`);
       const types = c.store.schema().types;
       const typeOf = (s: StoredEntity) => types[s.entity.type] as TypeDef;
       const asks = targets.filter(

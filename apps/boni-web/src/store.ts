@@ -3965,6 +3965,9 @@ export function agentErrorText(t: T, code: string): string {
   // A block of a page that could not be put, changed, moved or taken off (D-170).
   const block = /^tool-(no-such-block|ambiguous-block|no-room|in-use|bad-block)$/.exec(code)?.[1];
   if (block) return t(`agent.error.block.${block}`);
+  // A view of his own that could not be drawn (docs/vistas.md).
+  const view = /^tool-(no-such-view|ambiguous-view|bad-view)$/.exec(code)?.[1];
+  if (view) return t(`agent.error.view.${view}`);
   // A proposal he told Boni to accept or reject that could not be (task 256): why, or how many of several.
   const undecided = /^tool-proposal-(stale|gone|by-hand|changed|failed)$/.exec(code)?.[1];
   if (undecided) return t(`agent.error.proposal.${undecided}`);
@@ -4988,7 +4991,7 @@ function screenActs(replies: readonly Reply[], wrote: readonly string[] = []) {
  * What an «open» reply opens, once (F9): a place, a collection, a record, an automation or a run, on the map if
  * asked; the whole area lit only when nothing in it is (`area`).
  */
-function openOnScreen(target: OpenTarget, area = true) {
+export function openOnScreen(target: OpenTarget, area = true) {
   const s = get();
   const fromChat = s.view.kind === "chat";
   if (target.kind === "place") {
@@ -9054,14 +9057,14 @@ export function useViews(
   return {
     view: active as DatabaseView,
     // A view still named after its layout takes the new one's name with it (Notion's).
-    onView: (v: DatabaseView) => {
+    onView: (v: DatabaseView, name?: string) => {
       changeView(
         type,
         views,
         active.id,
         v,
         v.layout !== active.layout && active.name === nameOf(active.layout)
-          ? nameOf(v.layout)
+          ? (name ?? nameOf(v.layout))
           : undefined,
       );
       if (ruleGone(active.filter, v.filter)) filterGone(type, active.id, active.filter, v.filter);
@@ -9070,9 +9073,9 @@ export function useViews(
       list: views,
       active: active.id,
       onSwitch: (id: string) => chooseView(type, id),
-      onAdd: (layout: DatabaseView["layout"]) => {
+      onAdd: (view: DatabaseView, name?: string) => {
         const def = get().dataTypes?.find((x) => x.id === type);
-        addView(type, views, asList(def, { layout }), nameOf(layout));
+        addView(type, views, asList(def, view), name ?? nameOf(view.layout));
       },
       onRename: (id: string, name: string) => renameView(type, views, id, name),
       onDuplicate: (id: string) =>

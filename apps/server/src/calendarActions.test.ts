@@ -462,7 +462,9 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     expect(tab.error).toBeNull();
     expect(tab.status).toBe("done");
     said.push(viewsMoved(store));
+    // Beside the table it showed, kept nowhere until then.
     expect(rowUiOf(store, VIAJE).views.map((v) => [v.name, v.layout])).toEqual([
+      ["Tabla", "table"],
       ["Por salida", "board"],
     ]);
     const gone = await turnOf(token, "quita esa pestaña", "schema.set_view", {
@@ -471,10 +473,10 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
       remove: true,
     });
     expect(gone.status).toBe("done");
-    expect(rowUiOf(store, VIAJE).views).toEqual([]);
+    expect(rowUiOf(store, VIAJE).views).toHaveLength(1);
     said.push(viewsMoved(store));
     expect(await undo(token, gone.run)).toBe(1);
-    expect(rowUiOf(store, VIAJE).views).toHaveLength(1);
+    expect(rowUiOf(store, VIAJE).views).toHaveLength(2);
     said.push(viewsMoved(store));
     expect(new Set(said).size).toBe(4);
 

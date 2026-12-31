@@ -66,6 +66,7 @@ import { rowUiOf } from "./data.ts";
 import { fileFacts } from "./fileActions.ts";
 import type { MoneyReads } from "./money/book.ts";
 import { pendingFacts } from "./origin.ts";
+import { ownViewFrom } from "./ownViews.ts";
 import { getPage } from "./pages.ts";
 import { automationReader } from "./screenAutomation.ts";
 import {
@@ -951,6 +952,25 @@ function screenReader(
         : [];
     });
     if (rules.length) out.filter = list(rules, code);
+    // One of his views (docs/vistas.md): which, and the column of each slot, those he may read.
+    const own = v.layout === "own" && v.own ? view.get(v.own.view) : null;
+    const drawn = own && own.entity.deleted === undefined ? ownViewFrom(own.entity) : null;
+    if (v.own && drawn)
+      out.own = rec(
+        {
+          view: leaf(drawn.name, own?.labels.f_name ?? by),
+          slots: rec(
+            Object.fromEntries(
+              Object.entries(v.own.slots).flatMap(([slot, id]) => {
+                const f = key(def, id);
+                return f ? [[slot, leaf(fieldName(f), code)]] : [];
+              }),
+            ),
+            code,
+          ),
+        },
+        code,
+      );
     return rec(out, code);
   };
 
