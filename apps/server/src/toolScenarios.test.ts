@@ -59,7 +59,7 @@ const BLOCKS_TEST =
   "«la cifra, en gráfica; la tabla, en tablero y a su lado; y sin título»: one turn changes, moves and takes off, and its Undo takes it all back";
 const INBOX_TEST =
   "«acepta estas dos»: the Bandeja's cards on the screen, accepted on a card that names them, and one rejected";
-/** «Datos», «Flujos» and «Corregir» (F10, part 2). */
+/** «Datos», «Automatizaciones» and «Corregir» (F10, part 2). */
 const DATA_ACTIONS = "apps/server/src/dataActions.test.ts";
 const DATA_TEST =
   "«llama Gastos a Movimientos, mete Libros en Lecturas y pasa esta nota a Tareas»: done in his turn, and Undo of the run takes it all back";
@@ -128,6 +128,10 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   ],
   "schema.set_roles": [{ file: CAL_ACTIONS, test: CAL_MCP_TEST }],
   "schema.set_tree": [
+    { file: CAL_ACTIONS, test: TAB_TEST },
+    { file: CAL_ACTIONS, test: CAL_MCP_TEST },
+  ],
+  "schema.set_quick": [
     { file: CAL_ACTIONS, test: TAB_TEST },
     { file: CAL_ACTIONS, test: CAL_MCP_TEST },
   ],

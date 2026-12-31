@@ -95,7 +95,13 @@ export interface V1ChartSpec extends EngineSpec {
   style?: ChartStyle;
   group_by: "category_group" | "category" | "month" | null;
   filter: { include: string[]; exclude: string[] };
+  /** One of the user's collections it counts (D-178); none, the money, as the first Boni's apps know it. */
+  collection?: string;
+  /** The column its days are of, when it is not its collection's own. */
+  date?: string;
 }
+export type AnyChartSpec = V1ChartSpec & { collection: string };
+export const isOfCollection = (s: V1ChartSpec): s is AnyChartSpec => s.collection !== undefined;
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -110,14 +116,21 @@ const optInt = (v: unknown, what: string): number | null => {
   return v;
 };
 const optStr = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
-const dim = (v: unknown, what: string) => {
+/** A column's id, or what a chart of a collection measures with one: which there are only its collection says. */
+const COLUMN = /^[A-Za-z0-9_-]{1,80}$/;
+const MEASURE = /^(rows|(sum|avg):[A-Za-z0-9_-]{1,80})$/;
+const shaped = (v: unknown, like: RegExp, what: string): string => {
+  if (typeof v !== "string" || !like.test(v)) throw new Invalid(`${what}: valor no valido`);
+  return v;
+};
+const dim = (v: unknown, what: string, field: (v: unknown, what: string) => string) => {
   if (v === null || v === undefined) return null;
   if (!isObj(v)) throw new Invalid(`${what}: no valido`);
   const g =
     v.granularity === null || v.granularity === undefined
       ? null
       : (oneOf(v.granularity, GRANS, `${what}.granularity`) as Granularity);
-  return { field: oneOf(v.field, FIELDS, `${what}.field`), granularity: g };
+  return { field: field(v.field, `${what}.field`), granularity: g };
 };
 
 /**
@@ -128,6 +141,13 @@ const dim = (v: unknown, what: string) => {
 export function normalizeSpec(raw: unknown): V1ChartSpec {
   if (!isObj(raw)) throw new Invalid("La gráfica no es un objeto");
   if (typeof raw.title !== "string") throw new Invalid("title: falta");
+  if (raw.collection === "") throw new Invalid("Elige una colección");
+  const collection =
+    raw.collection === undefined || raw.collection === null
+      ? undefined
+      : shaped(raw.collection, COLUMN, "collection");
+  const field = (v: unknown, what: string) =>
+    collection === undefined ? oneOf(v, FIELDS, what) : shaped(v, COLUMN, what);
   const p = isObj(raw.period) ? raw.period : null;
   if (!p) throw new Invalid("period: falta");
   const filters = (Array.isArray(raw.filters) ? raw.filters : []).map((f, i) => {
@@ -136,18 +156,19 @@ export function normalizeSpec(raw: unknown): V1ChartSpec {
       ? f.values.map((x) => (typeof x === "number" ? x : String(x)))
       : [];
     return {
-      field: oneOf(f.field, FIELDS, `filters[${i}].field`),
+      field: field(f.field, `filters[${i}].field`),
       op: oneOf(f.op, OPS, `filters[${i}].op`) as V1ChartSpec["filters"][number]["op"],
       values,
     };
   });
-  const legacy = isObj(raw.filter) ? raw.filter : {};
+  // The keys of its first version are of the money's alone.
+  const legacy = collection === undefined && isObj(raw.filter) ? raw.filter : {};
   const include = Array.isArray(legacy.include) ? legacy.include.map(String) : [];
   const exclude = Array.isArray(legacy.exclude) ? legacy.exclude.map(String) : [];
   const color = raw.color === null || raw.color === undefined ? null : String(raw.color);
   if (color !== null && !/^#[0-9a-f]{6}$/.test(color)) throw new Invalid("color: no valido");
   const groupBy =
-    raw.group_by === null || raw.group_by === undefined
+    collection !== undefined || raw.group_by === null || raw.group_by === undefined
       ? null
       : (oneOf(
           raw.group_by,
@@ -158,9 +179,14 @@ export function normalizeSpec(raw: unknown): V1ChartSpec {
     id: typeof raw.id === "string" ? raw.id : "",
     title: raw.title,
     kind: oneOf(raw.kind, KINDS, "kind") as V1ChartSpec["kind"],
-    measure: raw.measure === undefined ? "spending" : oneOf(raw.measure, MEASURES, "measure"),
-    x: dim(raw.x, "x"),
-    split: dim(raw.split, "split"),
+    measure:
+      collection !== undefined
+        ? shaped(raw.measure ?? "rows", MEASURE, "measure")
+        : raw.measure === undefined
+          ? "spending"
+          : oneOf(raw.measure, MEASURES, "measure"),
+    x: dim(raw.x, "x", field),
+    split: dim(raw.split, "split", field),
     period: {
       kind: oneOf(p.kind, PERIODS, "period.kind") as V1ChartSpec["period"]["kind"],
       months: optInt(p.months, "period.months"),
@@ -194,6 +220,13 @@ export function normalizeSpec(raw: unknown): V1ChartSpec {
   };
   const style = chartStyle(raw.style);
   if (style) spec.style = style;
+  if (collection !== undefined) {
+    spec.collection = collection;
+    if (raw.date !== undefined && raw.date !== null) spec.date = shaped(raw.date, COLUMN, "date");
+    for (const d of [spec.x, spec.split])
+      if (d) d.granularity = d.field === "date" ? (d.granularity ?? "month") : null;
+    return spec;
+  }
   // The model's after-validator (_upgrade_legacy), in its order.
   if (spec.x === null && spec.group_by !== null)
     spec.x = {
@@ -224,41 +257,12 @@ export function normalizeSpec(raw: unknown): V1ChartSpec {
   return spec;
 }
 
-const EATING_OUT = [
-  { field: "category", op: "prefix", values: ["comida/", "bebida/cafe", "bebida/alcohol"] },
-  { field: "category", op: "not_prefix", values: ["comida/supermercado"] },
-];
-/** The charts a new account starts with (stats/charts.py). */
-export const DEFAULT_CHARTS = (): V1ChartSpec[] =>
-  [
-    {
-      id: "spending-by-category",
-      title: "Gasto del mes",
-      kind: "hbar",
-      x: { field: "group" },
-      period: { kind: "this_month" },
-      drilldown: true,
-      color: "#60a5fa",
-    },
-    {
-      id: "monthly-spending",
-      title: "Gasto por mes",
-      kind: "bar",
-      x: { field: "date", granularity: "month" },
-      period: { kind: "last_months", months: 12 },
-      drilldown: true,
-      color: "#a78bfa",
-    },
-    {
-      id: "eating-out",
-      title: "Comida fuera",
-      kind: "line",
-      x: { field: "date", granularity: "month" },
-      period: { kind: "last_months", months: 12 },
-      filters: EATING_OUT,
-      color: "#fb923c",
-    },
-  ].map(normalizeSpec);
+/** The colours of the charts an account of the first Boni was born with, for those moved from before they had one. */
+export const FIRST_COLORS: Readonly<Record<string, string>> = {
+  "spending-by-category": "#60a5fa",
+  "monthly-spending": "#a78bfa",
+  "eating-out": "#fb923c",
+};
 
 const item = (id: string, label: string, help: string | null = null) => ({ id, label, help });
 const SET_OPS = ["in", "not_in"];

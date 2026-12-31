@@ -6,7 +6,13 @@ import { ApiError, OfflineError, TimeoutError } from "./api.ts";
 import * as B from "./chartBuilder.ts";
 import * as M from "./chartMath.ts";
 import { nowIso, today } from "./clock.ts";
-import { type ActionRequest, type ChartSpec, type FormComponent, parseScreen } from "./contract.ts";
+import {
+  type ActionRequest,
+  type ChartSpec,
+  type FormComponent,
+  parseField,
+  parseScreen,
+} from "./contract.ts";
 import * as F from "./formLogic.ts";
 import { isUnsent, NO_WORDS, OfflineQueue, refusedFields, refusedWhy } from "./queue.ts";
 import * as S from "./shortcuts.ts";
@@ -102,6 +108,44 @@ describe("form logic", () => {
     const p = F.payload(form, v, "es");
     expect(p.amount).toBe(12.5);
     expect("invited" in p).toBe(false); // hidden: not sent
+  });
+  it("D-177 · a form of any columns: an hour, a length and a mail are read as their cells, a day with nothing said stays empty", () => {
+    const any = {
+      type: "form" as const,
+      id: "record",
+      flat: true,
+      fields: [
+        { type: "text", id: "hora", label: "Hora", column: "time" },
+        { type: "text", id: "dura", label: "Duración", column: "duration" },
+        { type: "text", id: "correo", label: "Correo", column: "email" },
+        { type: "text", id: "cuando", label: "Cuándo", column: "datetime", starts: "now" },
+        // As the server says a day with nothing said of it: a text to the apps from before, a day here.
+        parseField({ type: "text", id: "fin", label: "Fin", column: "date", default: null }),
+      ],
+      submit: { action: "capture-t_x", label: "Guardar" },
+    } as FormComponent;
+    expect(any.fields[4]).toMatchObject({ type: "date" });
+    const v = F.initialValues(any, "2026-10-12");
+    expect(v).toMatchObject({ hora: "", fin: null });
+    expect(v.cuando).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
+    expect(F.clientErrors(any, v, "es")).toEqual({});
+    const typed = { ...v, hora: "09:30", dura: "1h 30", correo: "ejemplo.uno@example.com" };
+    expect(F.clientErrors(any, typed, "es")).toEqual({});
+    expect(F.payload(any, typed, "es")).toMatchObject({
+      hora: "09:30",
+      correo: "ejemplo.uno@example.com",
+      fin: null,
+    });
+    expect(F.clientErrors(any, { ...typed, hora: "25:99", correo: "uno" }, "es")).toEqual({
+      hora: "bad-time",
+      correo: "bad-email",
+    });
+    // A shortcut keeps neither the day nor the moment.
+    expect(S.shortcutValues(any, { ...typed, fin: "2026-10-12" })).toEqual({
+      hora: "09:30",
+      dura: "1h 30",
+      correo: "ejemplo.uno@example.com",
+    });
   });
   it("problem 31 · an amount in a form is read by the language's rules, as a cell's", () => {
     expect(F.parseAmount("2.500", "es")).toBe(2500);

@@ -1,8 +1,9 @@
 import type { ChartStyle } from "@boni/views";
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { isOfCollection } from "../core/anyChart.ts";
 import * as M from "../core/chartMath.ts";
-import { type ChartState, emptyState } from "../core/charts.ts";
+import { type ChartState, emptyState, isChartGone } from "../core/charts.ts";
 import type { ChartData } from "../core/contract.ts";
 import { dayOfInstant, hourOf, moment } from "../core/format.ts";
 import { toneOf } from "../core/palette.ts";
@@ -59,6 +60,7 @@ export function ChartCard({
       compact={compact}
       className={`${className ?? ""}${editing ? " editing" : ""}${controlsOpen ? " controls-open" : ""}`}
       onTitle={!compact && !focused ? () => showChart(chartId) : undefined}
+      rowsOfEach={!!spec && isOfCollection(spec)}
       onDrill={preview ? undefined : (key) => setDrill(key)}
       onBack={drill && !preview && !bare ? () => setDrill(null) : undefined}
       onRows={
@@ -138,6 +140,7 @@ export function ChartCardContent({
   titleHint,
   onDrill,
   onRows,
+  rowsOfEach = false,
   onBack,
   controls,
 }: {
@@ -151,6 +154,8 @@ export function ChartCardContent({
   /** What its title does, when that is not to open the chart. */
   titleHint?: string;
   onDrill?: (key: string) => void;
+  /** Each of its points opens its rows, with no detail in between: a chart of a collection. */
+  rowsOfEach?: boolean;
   /** In the detail of a point, one of its own: what it counts. */
   onRows?: (key: string, label: string) => void;
   onBack?: () => void;
@@ -213,7 +218,7 @@ export function ChartCardContent({
             onSelect={
               data.drilldown && onDrill
                 ? (p) => onDrill(p.key)
-                : data.drill && onRows
+                : (data.drill || rowsOfEach) && onRows
                   ? (p) => onRows(p.key, p.label)
                   : undefined
             }
@@ -228,11 +233,13 @@ export function ChartCardContent({
                   ? t("chart.notConfigured")
                   : state.error === "gone"
                     ? t("chart.gone")
-                    : state.error === "signed-out"
-                      ? t("account.ended")
-                      : state.error === "failed"
-                        ? t("error.server")
-                        : (state.error ?? t("chart.loading"))}
+                    : isChartGone(state.error)
+                      ? t(`chart.${state.error}`)
+                      : state.error === "signed-out"
+                        ? t("account.ended")
+                        : state.error === "failed"
+                          ? t("error.server")
+                          : (state.error ?? t("chart.loading"))}
           </div>
         )}
       </div>
@@ -261,13 +268,12 @@ function dataOf(t: T, data: ChartData): string {
 function Total({ data }: { data: ChartData }) {
   const t = useStore((s) => s.t);
   const delta = data.delta_pct;
-  const up = (delta ?? 0) > 0;
-  const bad = data.measure === "income" ? !up : up;
+  const good = M.goodNews(data);
   return (
     <div className="card-total">
       <div className="card-total-value">{M.formatAuto(data.total ?? 0, data.unit ?? "EUR")}</div>
       {delta != null ? (
-        <div className={`card-total-delta ${data.measure === "count" ? "" : bad ? "bad" : "good"}`}>
+        <div className={`card-total-delta ${good === null ? "" : good ? "good" : "bad"}`}>
           {M.percent(delta)}
         </div>
       ) : (

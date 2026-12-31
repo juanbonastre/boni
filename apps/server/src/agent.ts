@@ -113,6 +113,7 @@ import {
 import { setWebsOn, websView } from "./automations/web.ts";
 import { leaving } from "./automations/words.ts";
 import { BUDGET_FLOW, REVIEW_FLOW } from "./boniIds.ts";
+import { boniMap, mapOwnerOf } from "./boniMap.ts";
 import { pressButton } from "./buttons.ts";
 import type { Calls } from "./calls.ts";
 import { type ClashesService, isClash, offerClashes, onClash } from "./clashes.ts";
@@ -123,7 +124,6 @@ import type { ExternalItem } from "./externalItems.ts";
 import { FAILURES, type FailuresService } from "./failureActions.ts";
 import { failureFacts } from "./failures.ts";
 import { filesService, imageOf } from "./fileActions.ts";
-import { flowMap, mapOwnerOf } from "./flowMap.ts";
 import type { FreeAnswer, FreeAsked, FreeService } from "./free.ts";
 import type { Runner } from "./functions.ts";
 import { Health, watched } from "./health.ts";
@@ -667,6 +667,13 @@ export class AgentHost {
         registry: this.registry,
         leaves: leaving,
         planner: p.planner,
+        // A turn that waited for his «Sí» over a restart goes on with the model its conversation has, or with none.
+        plannerOf: (turn) => {
+          const c = turn.conversation && conversation(this.store(account), turn.conversation);
+          return c && c.model
+            ? (this.plannerFor?.(account, c.model, turn.origin.trust) ?? null)
+            : null;
+        },
         reader: p.reader,
         ...(p.decider ? { decider: p.decider } : {}),
         ...(p.reviewer ? { reviewer: p.reviewer } : {}),
@@ -1167,6 +1174,9 @@ export class AgentHost {
     this.lives.set(this.liveKey(account, id), live);
     return (e) => {
       if (e.type === "start") live.run = e.run;
+      // The answer as it is written goes apart, whole each time: an app from before counts the events it knows (D-176).
+      if (e.type === "text" || e.type === "reply") live.text = e.type === "text" ? e.text : "";
+      if (e.type === "text") return;
       if (e.type === "end" || e.type === "waiting") live.done = true;
       if (live.events.length < LIVE_EVENTS) live.events.push(e);
     };
@@ -1176,11 +1186,12 @@ export class AgentHost {
     account: number,
     id: string,
     after: number,
-  ): { events: LiveEvent[]; done: boolean } | null {
+  ): { events: LiveEvent[]; done: boolean; text?: string } | null {
     this.liveSweep();
     const live = this.lives.get(this.liveKey(account, id));
     if (!live) return null;
-    return { events: live.events.slice(Math.max(0, after)), done: live.done };
+    const { events, done, text } = live;
+    return { events: events.slice(Math.max(0, after)), done, ...(text ? { text } : {}) };
   }
   /** The run of the turn `id` of this account, once it started. */
   liveRun(account: number, id: string): string | null {
@@ -1286,6 +1297,8 @@ interface Live {
   run: string | null;
   done: boolean;
   at: number;
+  /** The answer as far as it is written. */
+  text?: string;
 }
 const LIVE_MS = 15 * 60_000;
 const LIVE_EVENTS = 500;
@@ -1335,10 +1348,7 @@ export async function serveAgent(
     if (!host.hasData) return send(res, 503, { error: "no-store" });
     return serveConversations(host, req, res, route, params, who);
   }
-  // The engine of before had its flows here (AU-152): an app of before asks for the list, and there is none (AU-229).
   switch (route) {
-    case "GET /api/agent/flows":
-      return send(res, 200, { flows: [] });
     // The map (docs/sistema.md §4.4, F8): the account's data and what moves it, drawn with the agent off too, on his
     // personal devices (it names his collections and counts their rows).
     case "GET /api/agent/map": {
@@ -1350,7 +1360,7 @@ export async function serveAgent(
       return send(
         res,
         200,
-        flowMap(host.store(who.account), {
+        boniMap(host.store(who.account), {
           now: Date.now(),
           days,
           tz: host.tz,
@@ -1735,6 +1745,7 @@ async function turnAsked(
     conversation: c.id,
     live: host.told(started, live ? host.liveStart(who.account, live) : null),
     ...(planner ? { planner } : {}),
+    ...(host.models?.looks(who.account) ? { looks: true } : {}),
     ...(screen ? { screen } : {}),
     ...(chips.length ? { chips } : {}),
     ...(corrects ? { corrects } : {}),

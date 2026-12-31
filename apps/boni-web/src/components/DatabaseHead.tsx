@@ -26,7 +26,7 @@ import {
 import { type ReactNode, useContext, useState } from "react";
 import type { DataType } from "../core/agent.ts";
 import { ownColumnsOf, useOwnViews } from "../ownViews.ts";
-import { useStore } from "../store.ts";
+import { askYourViews, useStore } from "../store.ts";
 import { RenameInput } from "./CollectionTree.tsx";
 import {
   FilterEditor,
@@ -34,11 +34,11 @@ import {
   itemText,
   newGroup,
   opsFor,
-  PageControls,
   useFilterTitles,
-} from "./DatabaseBlock.tsx";
-import { OwnSlots } from "./OwnSlots.tsx";
+} from "./FilterEditor.tsx";
+import { OnlyHere, OwnSlots } from "./OwnSlots.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
+import { PageControls } from "./pageControls.ts";
 import { useReorder } from "./reorder.ts";
 import { SortEditor, sortWords } from "./SortEditor.tsx";
 
@@ -56,11 +56,14 @@ function OwnChoices({
   own,
   onPick,
   bare,
+  close,
 }: {
   type: DataType | undefined;
   own?: OwnUse;
   /** Under a title that says already what they are. */
   bare?: boolean;
+  /** Shuts the menu they are in, as «Tus vistas» opens over it. */
+  close: () => void;
   onPick: (own: OwnUse, name: string) => void;
 }) {
   const t = useStore((s) => s.t);
@@ -94,6 +97,14 @@ function OwnChoices({
           }
         />
       ))}
+      <MenuRow
+        label={t("views.all")}
+        boniAction="views.list"
+        onClick={() => {
+          close();
+          askYourViews("");
+        }}
+      />
     </fieldset>
   );
 }
@@ -131,6 +142,7 @@ export function PhoneOwnViews({
         <div className="menu-list">
           <OwnChoices
             bare
+            close={close}
             type={type}
             own={own}
             onPick={(next, name) => {
@@ -140,14 +152,20 @@ export function PhoneOwnViews({
               close();
             }}
           />
-          {own && spec && spec.slots.length > 0 && (
+          {own && spec && (
             <>
-              <p className="menu-head">{t("views.slots")}</p>
+              {spec.slots.length > 0 && <p className="menu-head">{t("views.slots")}</p>}
               <OwnSlots
                 type={type}
                 spec={spec}
                 slots={own.slots}
                 onSlots={(slots) => onView({ ...view, own: { view: own.view, slots } })}
+              />
+              <OnlyHere
+                close={close}
+                type={type.id}
+                own={own}
+                onOwn={(own) => onView({ ...view, own })}
               />
             </>
           )}
@@ -163,10 +181,12 @@ export function LayoutTiles({
   layouts,
   view,
   onPick,
+  close,
 }: {
   type: DataType | undefined;
   layouts: Layouts;
   view: DatabaseView;
+  close: () => void;
   /** The view with that layout, and the name of his own one when it is one of them. */
   onPick: (v: DatabaseView, name?: string) => void;
 }) {
@@ -189,6 +209,7 @@ export function LayoutTiles({
         ))}
       </div>
       <OwnChoices
+        close={close}
         type={type}
         own={view.layout === "own" ? view.own : undefined}
         onPick={(own, name) => onPick({ ...view, layout: "own", own }, name)}
@@ -236,6 +257,7 @@ export function LayoutTab({
         {(close) => (
           <div className="menu-list">
             <LayoutTiles
+              close={close}
               layouts={layouts}
               type={type}
               view={view}
@@ -357,6 +379,7 @@ export function ViewTabs({
               ))}
             </div>
             <OwnChoices
+              close={close}
               type={type}
               onPick={(own, name) => {
                 views.onAdd({ layout: "own", own }, name);

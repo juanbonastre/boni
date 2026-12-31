@@ -10,9 +10,9 @@ import { label, newId, type Value } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
 import { type OpMeta, openUserStore, SERVER_DEVICE, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { automationsCollection } from "../automationsCollection.ts";
+import { boniMap } from "../boniMap.ts";
 import { StoreCalendar, windowsOf } from "../calendarStore.ts";
-import { flowMap } from "../flowMap.ts";
-import { flowsCollection } from "../flowsCollection.ts";
 import { dropRow, makeRow, offerRow } from "../offlineWrites.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { type UndoByAnswer, undoBy } from "../undoBy.ts";
@@ -1084,7 +1084,7 @@ describe("what the screens say of it (AU-61, AU-96, AU-47)", () => {
     // The one list the assistant and the MCP read too (AU-139): the collection it hears, by its key.
     expect(linksOf(s).get(b.id)?.starts).toEqual([{ by: "change", collection: "tarea" }]);
     expect(linksOf(s).get(files.id)?.starts).toEqual([{ by: "change", collection: "papel" }]);
-    const map = flowMap(s, {
+    const map = boniMap(s, {
       now: Date.now(),
       days: 7,
       tz: ZONE,
@@ -1095,7 +1095,7 @@ describe("what the screens say of it (AU-61, AU-96, AU-47)", () => {
       expect.objectContaining({ from: `col:${TAREA}`, to: `auto:${b.id}`, kind: "starts" }),
     );
     expect(map.edges.filter((e) => e.kind === "reads" && e.to === `auto:${b.id}`)).toEqual([]);
-    const { type, rows: list } = flowsCollection(s);
+    const { type, rows: list } = automationsCollection(s);
     const said = new Map(
       type.fields.flatMap((f) => f.options ?? []).map((o) => [o.id, o.name] as const),
     );

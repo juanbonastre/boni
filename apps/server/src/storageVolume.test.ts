@@ -13,10 +13,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import { storeCollections } from "./automations/collections.ts";
+import { boniMap } from "./boniMap.ts";
 import { type Db, openDb } from "./db.ts";
 import { diagnose } from "./diagnose.ts";
 import { Feeds } from "./feeds.ts";
-import { flowMap } from "./flowMap.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { LoginGuard } from "./limits.ts";
@@ -914,7 +914,7 @@ describe("the reads that held his server seconds, with texts the size of his (ta
     const map = await cold(path, (s) => {
       // The first map after the server starts reads what Boni keeps (the year's runs and activity) once.
       const b0 = readBytes();
-      flowMap(s, opts);
+      boniMap(s, opts);
       const first = readBytes() - b0;
       s.journal.startRun({
         id: "run_mapa_173",
@@ -925,7 +925,7 @@ describe("the reads that held his server seconds, with texts the size of his (ta
       });
       s.journal.finishRun("run_mapa_173", "done", { steps: [] }, NOW + 2_000);
       const b1 = readBytes();
-      const view = flowMap(s, { ...opts, now: NOW + 3_000 });
+      const view = boniMap(s, { ...opts, now: NOW + 3_000 });
       return { first, again: readBytes() - b1, view };
     });
     console.log(
@@ -1010,7 +1010,7 @@ describe("the reads that held his server seconds, with texts the size of his (ta
       new StoreMoney(s).movements();
       inboxContext(s, { now: NOW }).calendar();
       s.runOps("run_correo_e_01m8correo000001");
-      flowMap(s, { now: NOW, days: 365, tz: "Europe/Madrid", mailType: null, mailAccount: null });
+      boniMap(s, { now: NOW, days: 365, tz: "Europe/Madrid", mailType: null, mailAccount: null });
       await visibility();
       await asked("/api/data/search?q=factura");
     });

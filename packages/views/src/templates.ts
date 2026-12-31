@@ -78,7 +78,7 @@ export const SYS = {
    * what starts it, whether it is on and how it ran. Its views are «Tabla» and «Mapa» (the map, the layout `diagram`
    * of this collection).
    */
-  flows: {
+  automations: {
     id: "t_sys_flujos",
     title: "f_titulo",
     trigger: "f_disparador",
@@ -133,7 +133,7 @@ export const runRowTarget = (row: string): { automation?: string; run: string } 
 };
 /** The automation a row of «Automatizaciones» is (AU-151); null for any other row. */
 export const automationRowTarget = (row: string): string | null =>
-  row.startsWith(SYS.flows.automation) ? row.slice(SYS.flows.automation.length) : null;
+  row.startsWith(SYS.automations.automation) ? row.slice(SYS.automations.automation.length) : null;
 /** A row of «Automatizaciones» as its node of the map; null for any other row. */
 export const mapNodeOfRow = (row: string): string | null => {
   const automation = automationRowTarget(row);

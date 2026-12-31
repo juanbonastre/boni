@@ -43,8 +43,8 @@ import {
   type Recent,
   renamePage,
   showAllPages,
+  showAutomations,
   showChat,
-  showFlows,
   showMap,
   showShared,
   showToday,
@@ -140,7 +140,7 @@ export function Sidebar({ over = false, width }: { over?: boolean; width: number
         <button
           type="button"
           className={`nav-row${view.kind === "flows" ? " active" : ""}`}
-          onClick={() => showFlows()}
+          onClick={() => showAutomations()}
         >
           <Workflow size={15} strokeWidth={1.8} />
           <span className="nav-name">{t("nav.flows")}</span>

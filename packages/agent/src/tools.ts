@@ -16,13 +16,9 @@ import {
   newColumn,
   newId,
   newOption,
-  plannerMaySee,
   raiseSensitivity,
-  relationIds,
-  relationTargets,
   sameName,
   type TypeDef,
-  theCalled,
 } from "@boni/entities";
 import type { AskedAction, CardState, OriginBy } from "@boni/entities/shared";
 import {
@@ -50,11 +46,21 @@ import {
 } from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
 import { TURN } from "./conversations.ts";
-import { type MemoryPart, memoryPart } from "./memories.ts";
+import type { MemoryPart } from "./memories.ts";
+import { memoryPart } from "./memoryPart.ts";
 import { namedAddresses } from "./namedAddresses.ts";
 import { type OwnRecords, ownRecords } from "./ownRecords.ts";
 import type { PageRead } from "./page.ts";
+import {
+  asPlanned,
+  fieldByName,
+  fieldName,
+  namedValue,
+  typeByKey,
+  typeName,
+} from "./schemaNames.ts";
 import { withScreenActions } from "./screen.ts";
+import { ToolError } from "./toolError.ts";
 import {
   asKey,
   codeLabel,
@@ -240,7 +246,7 @@ export interface InboxDecider {
 /**
  * What a turn may start, once the user confirmed it (P8): one of his automations that lets the assistant (`automations.run`, AU-142). What came of it.
  */
-export interface FlowStarter {
+export interface AutomationStarter {
   start(automation: Val, fields: Val | undefined): Promise<Val>;
 }
 /**
@@ -356,7 +362,7 @@ export interface Caps {
   memory: { store: ReadStore; memory: MemoryWriter };
   notify: { store: ReadStore; notifier: Notifier };
   /** `service`: given to the owner's hand, which starts one of his automations by his own way (P25); never in a turn. */
-  flow: { store: ReadStore; flows: FlowStarter; service?: unknown };
+  flow: { store: ReadStore; flows: AutomationStarter; service?: unknown };
   flow_save: { store: ReadStore };
   /** What the server gives Boni's pieces for this account (opaque here: the core knows no app, A-02), and the
    * proposals this run has made so far. */
@@ -502,15 +508,6 @@ export class EndRun extends Error {
   code: string;
   constructor(code: string) {
     super(code);
-    this.code = code;
-  }
-}
-
-export class ToolError extends Error {
-  code: string;
-  /** `cause`: the error of the area's own code it says, with what that one tells besides its code. */
-  constructor(code: string, options?: ErrorOptions) {
-    super(code, options);
     this.code = code;
   }
 }
@@ -802,70 +799,7 @@ export function emptyField(store: ReadStore, row: Val, name: string): Val | unde
 const closedHere = (store: ReadStore, def: TypeDef, s: StoredEntity | undefined): boolean =>
   s ? Object.values(s.labels).some((l) => l.noModel) : !!store.opaqueIn?.([def.id]);
 
-/** A name the planner may not see (it came from outside) is known to it by its id only (view.ts). */
-export const fieldName = (f: FieldDef) => (plannerMaySee(f.label) ? f.key : `field_${f.id}`);
-export const typeName = (t: TypeDef) => (plannerMaySee(t.label) ? t.key : `type_${t.id}`);
 const KEY = /^[a-z][a-z0-9_]{0,40}$/;
-/**
- * What the planner calls a field or a collection, for `called` (D-103): the key it is shown, and the name the owner
- * reads; one from outside, whose name it may not see, only by its id.
- */
-const asPlanned = (x: FieldDef | TypeDef, shown: string) =>
-  plannerMaySee(x.label) ? { name: shown, also: [x.name], key: x.key } : { name: shown };
-/** A field by its name; "title" is the type's title field when no field is called that (models write it). */
-export const fieldByName = (def: TypeDef, name: string) =>
-  theCalled(
-    def.fields.filter((f) => !f.archived && !f.hidden),
-    name,
-    (f) => asPlanned(f, fieldName(f)),
-  ) ??
-  (name === "title" ? def.fields.find((f) => f.id === def.titleField && !f.archived) : undefined);
-
-/**
- * A select's value by its option id, or by the option's name as a model writes it ("Leído", "leido"). One that is none of
- * them, or may be several, stays as it is: the store refuses it.
- */
-export const optionFor = (f: FieldDef, v: unknown): unknown =>
-  typeof v === "string" ? (theCalled(f.options ?? [], v, (o) => ({ name: o.name }))?.id ?? v) : v;
-
-/**
- * A relation's value by the record's id, or by its title, among those the models read whole (D-103). One that is none
- * of them, or that several have, stays as it is: the store refuses it.
- */
-const recordFor = (store: ReadStore, f: FieldDef, v: unknown): unknown => {
-  if (typeof v !== "string" || !f.relation || store.get(v)) return v;
-  const [id, ...more] = recordsNamed(store, f, v);
-  return id && !more.length ? id : v;
-};
-
-/** The records a relation's value names, by id or title, among those the models read whole (`relationIds`). */
-export function recordsNamed(store: ReadStore, f: FieldDef, v: string): readonly string[] {
-  const targets = relationTargets(store.schema(), f.relation?.target ?? "", (t) =>
-    store
-      .list(t, { body: false })
-      .filter((s) => !Object.values(s.labels).some((l) => l.noModel))
-      .map((s) => s.entity),
-  );
-  return relationIds(targets, v);
-}
-
-/** A value the planner gives a field, as the store keeps it: options and records it names, by their ids. */
-export function namedValue(store: ReadStore, f: FieldDef, v: unknown): unknown {
-  const one = (x: unknown) => (f.type === "relation" ? recordFor(store, f, x) : optionFor(f, x));
-  if (f.type !== "select" && f.type !== "multiselect" && f.type !== "relation") return v;
-  return Array.isArray(v) ? v.map(one) : one(v);
-}
-
-/** A collection the models may see, by the name they know it by (its key, or `type_<id>`). */
-export const typeByKey = (store: ReadStore, key: string): TypeDef => {
-  const def = theCalled(
-    Object.values(store.schema().types).filter((t) => !t.system && !t.archived),
-    key,
-    (t) => asPlanned(t, typeName(t)),
-  );
-  if (!def) throw new ToolError("unknown-type");
-  return def;
-};
 
 /**
  * Every collection a word may mean, whoever may know of it: for what the owner lets do there, asked before the tool
@@ -1073,11 +1007,15 @@ const labelIn = (s: StoredEntity, field: string): Label | undefined =>
  * so each is closed as a record; the ones that are open anyway stay so when nothing is cut.
  */
 function cutRows(rows: Val[], limit: number, l: Label): Val {
-  const cut = l.noModel && rows.length > limit;
-  return list(
-    rows.slice(0, limit).map((r) => (cut ? { ...r, label: { ...r.label, noModel: true } } : r)),
-    l,
-  );
+  const more = rows.length > limit;
+  const cut = l.noModel && more;
+  return {
+    ...list(
+      rows.slice(0, limit).map((r) => (cut ? { ...r, label: { ...r.label, noModel: true } } : r)),
+      l,
+    ),
+    ...(more ? { more: true } : {}),
+  };
 }
 
 /**
@@ -1105,8 +1043,10 @@ function matching(
     for (const f of comparedFields(rules)) reads(f, kept);
     kept = kept.filter((s) => matchesFilters(s.entity.values, typeOf, rules, clock));
   }
-  if (!a.field) return { kept, read };
-  const f = fieldByName(def, str(a.field));
+  // Something to compare and no field: its title. Left out in silence, every record came back as if it had it.
+  const field = a.field ? str(a.field) : a.equals || a.contains ? "title" : null;
+  if (field === null) return { kept, read };
+  const f = fieldByName(def, field);
   if (!f) throw new ToolError("unknown-field");
   const said = a.equals ? plain(a.equals) : null;
   // A done box is ticked or not, however it is said; anything else would quietly find nothing (D-156).
@@ -1224,7 +1164,7 @@ export function coreTools(): ToolRegistry {
       "Entities of a type: those whose field equals a value or contains a text, and those that hold every rule of where; sort gives their order",
     args: {
       type: { role: "type", required: true, describe: "type key" },
-      field: { role: "field", describe: "field key to compare" },
+      field: { role: "field", describe: "field key to compare (the title without it)" },
       equals: { role: "value", describe: "the value it must have" },
       contains: { role: "value", describe: "or: text the field contains (any case, any accents)" },
       where: { role: "definition", describe: WHERE },
@@ -1856,7 +1796,7 @@ export interface CapsContext {
   /** The audit action a change is made in (its operations name it). */
   action?: number;
   /** How this run starts an automation of the user's (the agent's, AU-142). */
-  flows?: FlowStarter;
+  flows?: AutomationStarter;
   /** What the server gives Boni's pieces for this account (docs/sistema.md §4.2). */
   pieces?: unknown;
   /** What the server gives the steps that run an extension's function (task 93), for this account. */
@@ -2075,9 +2015,10 @@ export function readStore(
   type Snap = Access;
   const asSeen = (s: StoredEntity | null, v: Snap = snapshot()): StoredEntity | null => {
     if (!s) return null;
-    // A view of his (docs/vistas.md) says, by its name and its slots, what the collection it was made for is like.
-    const made = s.entity.type === "view" ? String(s.entity.values.f_for ?? "") : "";
-    if (v.types[made] && !typeShown(made, v)) return null;
+    // A view of his (docs/vistas.md) says, by its name and its slots, what the collection it was made for is like
+    // (each of them, when it was made from another).
+    const made = s.entity.type === "view" ? String(s.entity.values.f_for ?? "").split(" ") : [];
+    if (made.some((m) => v.types[m] && !typeShown(m, v))) return null;
     const level = levelOf(s, v);
     if (closedToAi(level)) return null;
     if (level === "visible") return saidClosed(v.own.told(s));
@@ -2133,6 +2074,27 @@ export function readStore(
     },
   };
 }
+
+/**
+ * For the search of a model that sees what it gives and may try again (D-176): only the records it reads whole. With
+ * one that has anything closed, finding it or not would tell what is in it, a word at a time (D-133).
+ */
+export const openOnly = (store: ReadStore): ReadStore => ({
+  ...store,
+  opaqueIn: () => false,
+  search: (text, o) => {
+    const limit = o?.limit ?? 50;
+    const open = (id: string) => {
+      const s = store.get(id);
+      return s !== null && !Object.values(s.labels).some((l) => l.noModel);
+    };
+    for (let ask = limit; ; ask *= 4) {
+      const found = store.search(text, { ...o, limit: ask });
+      const out = found.filter(open);
+      if (out.length >= limit || found.length < ask) return out.slice(0, limit);
+    }
+  },
+});
 
 /**
  * The ids a search finds among the records `keep` lets through, as many as asked for: what it leaves out is left out

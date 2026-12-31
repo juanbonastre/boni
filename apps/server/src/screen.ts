@@ -24,6 +24,7 @@ import { dayToIso, todayIn } from "@boni/calendar";
 import {
   ancestors,
   branch,
+  type Entity,
   type FieldDef,
   INTEGRITY_ORDER,
   type Integrity,
@@ -42,8 +43,14 @@ import {
   buttonDoes,
   type ChartData,
   type ChartSpec,
+  type CollectionChart,
   type ControlBlock,
+  chartGone,
+  collectionChartDay,
+  collectionChartFields,
+  collectionChartRows,
   computeBlock,
+  computeCollectionChart,
   controlsOf,
   type DataBlock,
   type DatabaseFilter,
@@ -57,6 +64,7 @@ import {
   markdownToBlocks,
   NOT_CHOSEN,
   type PageBlock,
+  ROWS,
   refOf,
   rulesWithValues,
   sortsOf,
@@ -98,6 +106,8 @@ export interface SavedChart {
   spec: ChartSpec;
   /** The collection it counts (its id), when it is one of the account's. */
   collection?: string;
+  /** It, when it is of one of the collections and not of the money (D-178). */
+  of?: CollectionChart;
   over(money: MoneySource): ChartData;
 }
 
@@ -732,9 +742,38 @@ function screenReader(
         code,
       );
     }
+    const used = [dateField, of, groupField, filterField].filter((f): f is FieldDef => !!f);
+    const on = { today, zone, controls };
+    return {
+      ...out,
+      ...counted(def, used, {
+        numbers: (rows, titleOf) => {
+          const r = computeBlock(b, visible, () => rows, {
+            ...on,
+            ...(titleOf ? { titleOf } : {}),
+          });
+          return "data" in r ? r.data : null;
+        },
+        // How many rows its numbers are, as its rows' list counts them (D-08, `blockRows`).
+        rows: (rows) => {
+          const r = blockRows(b, visible, () => rows, on);
+          return "rows" in r ? r.rows.length : null;
+        },
+      }),
+    };
+  };
+
+  /** What a figure or a chart over a collection comes to with the rows the models may read; nothing when it cannot be made. */
+  const counted = (
+    def: TypeDef,
+    used: readonly FieldDef[],
+    make: {
+      numbers: (rows: Entity[], titleOf?: (id: string) => string) => ChartData | null;
+      rows: (rows: Entity[]) => number | null;
+    },
+  ): Record<string, Val> => {
     // The label of its numbers: every value they were computed from (each row's fields it reads, the names of its
     // groups), as `entities.aggregate` labels a sum.
-    const used = [dateField, of, groupField, filterField].filter((f): f is FieldDef => !!f);
     const read: Label[] = [def.label, ...used.map((f) => f.label)];
     for (const f of used) for (const x of f.options ?? []) read.push(x.label);
     const rows = rowsOf(def.id);
@@ -751,34 +790,91 @@ function screenReader(
       if (l) read.push(l);
       return String(s.entity.values[t.titleField] ?? "");
     };
-    const result = computeBlock(b, visible, () => rows.map((s) => s.entity), {
-      today,
-      zone,
-      titleOf,
-      controls,
-    });
-    if (!("data" in result)) return out;
-    Object.assign(out, figures(result.data, joined(code, read)));
-    // How many rows its numbers are, as its rows' list counts them (D-08, `blockRows`): «en 14 movimientos» comes
-    // from the code, like the figure (§4.6 point 7).
-    const listed = blockRows(b, visible, () => rows.map((s) => s.entity), {
-      today,
-      zone,
-      controls,
-    });
-    if ("rows" in listed) out.count = leaf(listed.rows.length, joined(code, read));
+    const seen = rows.map((s) => s.entity);
+    const data = make.numbers(seen, titleOf);
+    if (!data) return {};
+    const out = figures(data, joined(code, read));
+    // «en 14 movimientos» comes from the code, like the figure (§4.6 point 7).
+    const n = make.rows(seen);
+    if (n !== null) out.count = leaf(n, joined(code, read));
     // Rows the models may not read are not in its numbers. When that makes them other than the ones on the owner's
     // screen, it says so (`partial`), so Boni does not give a total he does not see; never how many, nor which.
     if (mayHide(def.id)) {
       const all = store.list(def.id, { deep: true });
-      const whole =
-        all.length === rows.length
-          ? null
-          : computeBlock(b, visible, () => all.map((s) => s.entity), { today, zone, controls });
-      if (whole && "data" in whole && numbersOf(whole.data) !== numbersOf(result.data))
-        out.partial = leaf(true, code);
+      const whole = all.length === rows.length ? null : make.numbers(all.map((s) => s.entity));
+      if (whole && numbersOf(whole) !== numbersOf(data)) out.partial = leaf(true, code);
     }
     return out;
+  };
+
+  /** What a rule of a saved chart asks for, as the models may read it. */
+  const ruleOf = (field: Val, op: string, values: Val | null) =>
+    rec({ field, op: leaf(op, code), ...(values ? { values } : {}) }, code);
+
+  /** A saved chart of one of his collections (D-178): as a block of that collection, with what it filters and splits by. */
+  const chartOfCollection = (spec: CollectionChart, by: Label): Record<string, Val> | Missing => {
+    const def = open(spec.collection);
+    if (!def) return store.schema().types[spec.collection] ? "closed" : "gone";
+    const title = { title: leaf(spec.title, by) };
+    // One that names what is not there says nothing more: as its card, which says that it cannot be made.
+    if (chartGone(spec, visible)) return { ...title, collection: leaf(typeName(def), code) };
+    const [fn = ROWS, ofId] = (spec.measure ?? ROWS).split(":");
+    const of = key(def, ofId);
+    const axis = (d: ChartSpec["x"]) => {
+      if (!d) return null;
+      const f = key(def, d.field);
+      return d.field === "date"
+        ? leaf(d.granularity ?? "month", code)
+        : f
+          ? leaf(fieldName(f), code)
+          : null;
+    };
+    const day = key(def, collectionChartDay(spec, visible));
+    const [group, split] = [axis(spec.x), axis(spec.split)];
+    const out: Record<string, Val> = {
+      ...title,
+      collection: leaf(typeName(def), code),
+      measure: leaf(fn === ROWS ? "count" : fn, code),
+      period: leaf(spec.period.kind, code),
+      ...(of ? { field: leaf(fieldName(of), code) } : {}),
+      ...(spec.period.months ? { months: leaf(spec.period.months, code) } : {}),
+      ...(spec.period.days ? { days: leaf(spec.period.days, code) } : {}),
+      ...(group ? { group } : {}),
+      ...(split ? { split } : {}),
+      ...(day ? { date: leaf(fieldName(day), code) } : {}),
+    };
+    const rules = (spec.filters ?? []).map((r) => {
+      const f = key(def, r.field);
+      const said = (v: string | number): Val => {
+        const option = f?.options?.find((x) => x.id === v);
+        if (option) return leaf(option.name, option.label);
+        return f?.type === "relation" ? (recordTitle(String(v)) ?? leaf("", code)) : leaf(v, by);
+      };
+      return ruleOf(
+        leaf(f ? fieldName(f) : r.field, code),
+        r.op,
+        r.values?.length ? list(r.values.map(said), code) : null,
+      );
+    });
+    if (rules.length) out.filter = list(rules, code);
+    const used = collectionChartFields(spec, visible).flatMap((id) => key(def, id) ?? []);
+    const on = { today, zone };
+    return {
+      ...out,
+      ...counted(def, used, {
+        numbers: (rows, titleOf) => {
+          try {
+            return computeCollectionChart(spec, visible, rows, {
+              ...on,
+              ...(titleOf ? { titleOf } : {}),
+            });
+          } catch {
+            return null;
+          }
+        },
+        rows: (rows) => collectionChartRows(spec, visible, rows, on).length,
+      }),
+    };
   };
 
   /**
@@ -834,6 +930,7 @@ function screenReader(
     const chart = o.chart?.(id);
     if (!chart) return "gone";
     const spec = chart.spec;
+    if (chart.of) return chartOfCollection(chart.of, by);
     const { money, label, shut, held, unsaid } = moneyAsSeen();
     let data: ChartData | null = null;
     try {
@@ -861,24 +958,19 @@ function screenReader(
     if (spec.split?.field) out.split = leaf(spec.split.field, code);
     // What its filter names (a category, a person) may be a row kept from the models: said only when none was.
     const rules = (spec.filters ?? []).map((r) =>
-      rec(
-        {
-          field: leaf(r.field, code),
-          op: leaf(r.op, code),
-          ...(r.values && !held()
-            ? {
-                values: list(
-                  r.values.map((x) => {
-                    // A record by its title, which has its own label: it may be words of a mail.
-                    const title = money.title(String(x));
-                    return title === null ? leaf(x, by) : leaf(title, joined(by, [label()]));
-                  }),
-                  by,
-                ),
-              }
-            : {}),
-        },
-        code,
+      ruleOf(
+        leaf(r.field, code),
+        r.op,
+        r.values && !held()
+          ? list(
+              r.values.map((x) => {
+                // A record by its title, which has its own label: it may be words of a mail.
+                const title = money.title(String(x));
+                return title === null ? leaf(x, by) : leaf(title, joined(by, [label()]));
+              }),
+              by,
+            )
+          : null,
       ),
     );
     if (rules.length) out.filter = list(rules, code);

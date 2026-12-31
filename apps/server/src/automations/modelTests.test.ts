@@ -439,6 +439,7 @@ describe("a collection at «nada» is told as one that does not exist (DT-22)", 
       ["move_note", (type) => ({ id: store.list(PASO)[0]?.entity.id, type })],
       ["calendars_add", (type) => ({ type })],
       ["notes_in_tree", (type) => ({ type, on: "true" })],
+      ["quick_form", (type) => ({ type, on: "true" })],
       [
         "pages_add_block",
         (collection) => ({ page, block: { type: "number", collection, measure: "count" } }),

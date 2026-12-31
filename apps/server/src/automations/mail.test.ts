@@ -36,15 +36,15 @@ import {
 } from "@boni/automations";
 import { join, label } from "@boni/entities";
 import type { AuthResults } from "@boni/mail";
-import { clock, measure, measureAsync, TIMED, under } from "@boni/pace";
+import { measure, measureAsync, TIMED, under } from "@boni/pace";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { SYS } from "@boni/views";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { areasView } from "../accuracy.ts";
 import { AgentHost, serveAgent } from "../agent.ts";
 import { AUTO_AREA, setAutoState } from "../autoAccept.ts";
+import { automationsCollection } from "../automationsCollection.ts";
 import { MAIL_FLOW } from "../boniIds.ts";
-import { flowsCollection } from "../flowsCollection.ts";
 import { inboxCard } from "../inboxCard.ts";
 import { AUTHSERV, authservSeen } from "../mail.ts";
 import { automationLabel } from "../ownerLabels.ts";
@@ -52,7 +52,7 @@ import { likeKey } from "../proposalReading.ts";
 import { mailWhat } from "../runInfo.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { runRowOf } from "./acceptRunName.ts";
-import { pieceRequest, wireAutomationModels } from "./ai.ts";
+import { pieceRequest } from "./ai.ts";
 import { BONI_AUTHOR, wireBoni } from "./boni.ts";
 import { closeKept } from "./closed.ts";
 import { keepBoni } from "./convert.ts";
@@ -76,6 +76,7 @@ import {
   runMailPiece,
 } from "./mailPieces.ts";
 import { mailAutomations, passMail } from "./mailRuns.ts";
+import { wireAutomationModels } from "./modelsOf.ts";
 import { automationPolicy, consentIn } from "./policy.ts";
 import type { RunProposalView } from "./proposal.ts";
 import { publish, setEnabled } from "./publish.ts";
@@ -1762,10 +1763,8 @@ describe("mail as an automation (§5.17)", () => {
           }
         });
         // Listing: the first page and one deep in the year, by the index.
-        const t = clock();
-        const page = ok(runsOf(s, MAIL_FLOW, {}));
-        const listMs = clock() - t;
-        expect(page.runs).toHaveLength(50);
+        const page = measure(() => ok(runsOf(s, MAIL_FLOW, {})), { on: "cpu" });
+        expect(page.value.runs).toHaveLength(50);
         const deep = measure(() => ok(runsOf(s, MAIL_FLOW, { before: ids[1_000] as string })), {
           on: "cpu",
         });
@@ -1783,7 +1782,7 @@ describe("mail as an automation (§5.17)", () => {
           { on: "clock" },
         );
         expect(start.value.run.state).toBe("done");
-        under(listMs, 40, "clock", "the first page of 11,000 runs");
+        under(page, 40, "the first page of 11,000 runs");
         under(deep, 40, "a page deep in 11,000 runs");
         under(failed, 200, "the failed ones of 11,000 runs");
         under(trim, 200, "one trim of 200 of 11,000 runs");
@@ -2004,9 +2003,8 @@ describe("mail as an automation (§5.17)", () => {
       const cells = () => step(CREATE_CHOSEN)?.connections?.map((c) => c.create);
       const versions = () => s.journal.automationVersions(MAIL_FLOW).map((v) => [v.n, v.by]);
       const listed = () =>
-        flowsCollection(s).rows.find((r) => r.id === SYS.flows.automation + MAIL_FLOW)?.values[
-          SYS.flows.by
-        ];
+        automationsCollection(s).rows.find((r) => r.id === SYS.automations.automation + MAIL_FLOW)
+          ?.values[SYS.automations.by];
       /** A drawing with more time for a run: what flows into each step stays the same. */
       const roomier = (ms: number) => (a: Automation) => ({
         ...a,
@@ -2034,7 +2032,7 @@ describe("mail as an automation (§5.17)", () => {
       ]);
       expect(publishedOf(s, MAIL_FLOW)?.automation.settings.limits?.ms).toBe(400_000);
       expect(step("boni.mailReader")?.params[BONI_PARAMS.instructions]).toBe(CONFIG.instructions);
-      expect(listed()).toBe(SYS.flows.boni);
+      expect(listed()).toBe(SYS.automations.boni);
       // Once there, it is not new.
       expect(follow(roomier(400_000), 3)).toBe("same");
 
@@ -2087,7 +2085,7 @@ describe("mail as an automation (§5.17)", () => {
       const again = ok(keepDraft(s, MAIL_FLOW, drawnByHim, HAND));
       ok(publish(s, MAIL_FLOW, { rev: again.rev }, OWNER));
       const hisHash = publishedOf(s, MAIL_FLOW)?.hash;
-      expect(listed()).toBe(SYS.flows.boni);
+      expect(listed()).toBe(SYS.automations.boni);
       expect(follow((a) => shorter(roomier(500_000)(a)), 6)).toBe("waits");
       expect(versions().slice(0, 2)).toEqual([
         [7, BONI_AUTHOR],
@@ -2095,7 +2093,7 @@ describe("mail as an automation (§5.17)", () => {
       ]);
       expect(publishedOf(s, MAIL_FLOW)?.hash).toBe(hisHash);
       expect(s.journal.automation(MAIL_FLOW)?.published).toBe(6);
-      expect(listed()).toBe(SYS.flows.boniNew);
+      expect(listed()).toBe(SYS.automations.boniNew);
       // Waiting, it is not added again.
       expect(follow((a) => shorter(roomier(500_000)(a)), 7)).toBe("same");
       expect(versions()).toHaveLength(7);
@@ -2104,7 +2102,7 @@ describe("mail as an automation (§5.17)", () => {
       expect(publishedOf(s, MAIL_FLOW)?.automation.settings.limits?.ms).toBe(500_000);
       expect(step("boni.mailInvitation")).toBeDefined();
       expect(step("boni.mailReader")?.params[BONI_PARAMS.instructions]).toBe("Las mías.");
-      expect(listed()).toBe(SYS.flows.boni);
+      expect(listed()).toBe(SYS.automations.boni);
     } finally {
       s.close();
     }

@@ -3,13 +3,13 @@
  * its editor paints, the day put in one of them, its permission, whether a test really asks, and what «Publicar» says of
  * each site. Pure: the server makes the request and decides whether it may.
  */
+
 import {
   type Automation,
   addressFault,
   addressOf,
   loweredWeb,
   type ParamValue,
-  pathKeys,
   type Step,
   WEB_PARAMS,
   WEB_TYPE,
@@ -24,6 +24,7 @@ import {
   websFrom,
 } from "@boni/automations";
 import type { T } from "../i18n.ts";
+import { listName } from "./listName.ts";
 import { stepsBefore, triggerFor } from "./panel.ts";
 import type { EditorState } from "./state.ts";
 import { ruleWords } from "./words.ts";
@@ -145,10 +146,6 @@ export const withoutPermission = (params: Step["params"], type: string, key: str
 
 /** A step pasted or duplicated is a new one: its address stays, and he allows it again. */
 export const pastedWeb = (s: Step): Step => (s.type === WEB_TYPE ? loweredWeb(s, true) : s);
-
-/** A list of the answer by where it is: «precios › horas»; the answer itself, when it is the list. */
-export const listName = (t: T, path: string): string =>
-  pathKeys(path).join(" › ") || t("auto.web.whole");
 
 /** The same with how many it had in the last test and its first fields. */
 export function listWords(t: T, l: WebList, locale: string): string {

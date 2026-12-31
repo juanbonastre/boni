@@ -43,7 +43,7 @@ import {
   withPassed,
   writeMarkdown,
 } from "@boni/views";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { automationsClient } from "./automations/client.ts";
 import { refusalFailure } from "./automations/failure.ts";
@@ -137,6 +137,7 @@ import {
   wholeTexts,
 } from "./core/agent.ts";
 import { inAppLanguage } from "./core/agentWords.ts";
+import { catalogOf, hasPeriods } from "./core/anyChart.ts";
 import {
   ApiError,
   BoniApi,
@@ -160,8 +161,8 @@ import {
   WINDOW_FILE,
   type WindowMode,
 } from "./core/boniWindow.ts";
-import { normalize } from "./core/chartBuilder.ts";
-import { ChartRepository, type ChartState } from "./core/charts.ts";
+import { newOfAny, newSpec, normalize } from "./core/chartBuilder.ts";
+import { ChartRepository, type ChartState, isChartGone } from "./core/charts.ts";
 import { deviceZone, newId, nowIso, today } from "./core/clock.ts";
 import {
   type ActionRequest,
@@ -341,7 +342,7 @@ import { type ViewOf, viewFile, viewOf } from "./core/viewWidget.ts";
 import { withSaid } from "./core/voice.ts";
 import { type Waiting, type Waits, waitingIn } from "./core/waits.ts";
 import { webmailOf } from "./core/webmail.ts";
-import { withItsEnd } from "./core/when.ts";
+import { withItsEnd, withTheirEnds } from "./core/when.ts";
 import {
   type AppsState,
   type ClientSettings,
@@ -368,7 +369,24 @@ import { forgetVoice, madeVoice } from "./voice.ts";
  * and follows the server's live changes.
  */
 
-export const CAPTURE_SCREEN = "capture-expense";
+/** The form of an expense, which other screens of the first Boni name; any other's is of a collection (D-177). */
+const EXPENSE_SCREEN = "capture-expense";
+/** What is noted down with a form: its button in the «+», in the tray and in a page («Formulario rápido», D-177). */
+export const quickButtons = (home: Screen | null): { label: string; screen: string }[] =>
+  (home?.components ?? []).flatMap((c) =>
+    c.type === "button" ? [{ label: c.label, screen: c.screen }] : [],
+  );
+/** The screen a capture was sent from: the one whose form sends that; a collection's form is called as what it sends. */
+const formIdOf = (item: QueuedAction, screens: Readonly<Record<string, Screen>>): string => {
+  const { action } = item.request;
+  return (
+    Object.keys(screens).find((id) => formOf(screens[id])?.submit.action === action) ??
+    (action.startsWith("capture-") ? action : EXPENSE_SCREEN)
+  );
+};
+/** The form of a refused one, for its fields' names; null when this device has not got it. */
+export const formOfCapture = (item: QueuedAction, screens: Readonly<Record<string, Screen>>) =>
+  formOf(screens[formIdOf(item, screens)]);
 const FILES = {
   widgets: "widgets.json",
   charts: "charts.json",
@@ -564,6 +582,8 @@ export interface LiveTurn {
   thinking: boolean;
   steps: LiveStep[];
   replies: Reply[];
+  /** The answer as far as it is written (D-176). */
+  text: string;
 }
 
 export type SubmitOutcome =
@@ -652,6 +672,8 @@ export interface State {
   ahead: readonly Visited[];
   /** The page «Mover a…» is choosing a place for. */
   movingPage: string | null;
+  /** «Tus vistas» (docs/vistas.md §3), open on one of them or, "", on its list. */
+  yourViews: string | null;
   /** The panel is another moment's: what was typed in it waits, unseen, for its account to be back. */
   panelAway: boolean;
   sidebarOpen: boolean;
@@ -1361,6 +1383,7 @@ export function errorText(t: T, e: unknown): string {
   if (e instanceof NotConfiguredError) return t("error.notConfigured");
   if (e instanceof ApiError) {
     if (e.status === 401) return t("error.session");
+    if (isChartGone(e.code)) return t(`chart.${e.code}`);
     // A route the server does not have (its own errors carry a code): it is older than this app.
     if (e.status === 404 && e.code === "http_404") return t("error.serverOld");
     // Only a code came, no words for a person: it is never shown (D-159). 0: an answer that was not Boni's.
@@ -1405,6 +1428,7 @@ export const useStore = create<State>(() => ({
   trail: [],
   ahead: [],
   movingPage: null,
+  yourViews: null,
   panelAway: false,
   sidebarOpen: true,
   settingsOpen: false,
@@ -1711,9 +1735,14 @@ function applySettings(settings: ClientSettings) {
   setFormatLanguage(settings.language);
   set({ settings, t: same ? get().t : translator(settings.language) });
   if (!same) languageChanged();
-  const t = get().t;
-  hostRef.desktop?.setLabels(
-    Object.fromEntries(
+  sayTray();
+}
+/** The desktop's tray: its words in the app's language, and an entry for each form there is (D-177). */
+function sayTray() {
+  const { t, home } = get();
+  hostRef.desktop?.setLabels({
+    ...(mainWindow && home ? { forms: quickButtons(home) } : {}),
+    ...Object.fromEntries(
       [
         "open",
         "capture",
@@ -1726,7 +1755,7 @@ function applySettings(settings: ClientSettings) {
         "noPassword",
       ].map((k) => [k, t(`tray.${k}`)]),
     ),
-  );
+  });
 }
 
 /** Titles read in another language, with what was deleted for good said in this one. */
@@ -2070,6 +2099,21 @@ function launchView(screen: string): View | null {
   return null;
 }
 
+/** The launcher's or the tray's way to a form; open with something typed in it, that one stays (task 332). */
+function openCapture(id: string) {
+  const { panel, panelEdited } = get();
+  if (panel?.kind !== "screen" || panel.id !== id || !panelEdited) openScreen(id);
+}
+/** «Apuntar» of an app just opened from outside, which has not been told yet what there is to note down in. */
+async function firstCapture() {
+  const home = get().home ?? (await api.home().catch(() => null));
+  // Not even now: a form this device has kept.
+  const id = home
+    ? quickButtons(home)[0]?.screen
+    : Object.keys(get().screens).find((x) => x.startsWith("capture-"));
+  if (id) openCapture(id);
+  else toast(get().t(home ? "quick.none" : "error.offline"));
+}
 /** What the tray, a widget or a phone's launcher shortcut asks the main window to show. */
 export function navigate(screen: string) {
   if (screen.startsWith("note:")) {
@@ -2112,11 +2156,10 @@ export function navigate(screen: string) {
     fromOutside();
     if (onPhone()) showTab("home");
     else showToday();
-  } else if (screen === "capture") {
-    const { panel, panelEdited } = get();
-    // The form is open with something typed in it: that one (task 332).
-    if (panel?.kind !== "screen" || panel.id !== CAPTURE_SCREEN || !panelEdited)
-      openScreen(CAPTURE_SCREEN);
+  } else if (screen === "capture" || screen.startsWith("capture:")) {
+    const id = screen.slice("capture:".length) || quickButtons(get().home)[0]?.screen;
+    if (id) openCapture(id);
+    else void firstCapture();
   } else if (screen.startsWith("shortcut:")) {
     const sc = get().shortcuts.find((x) => x.id === screen.slice(9));
     // One that saves at once leaves what is open, and what is typed in it, as it is.
@@ -2691,6 +2734,7 @@ export const dialogsOpen = (s: State) =>
   +s.settingsOpen +
   +s.findOpen +
   +(s.movingPage !== null) +
+  +(s.yourViews !== null) +
   +(s.trash !== null) +
   +(s.side !== null);
 /** The computer's Back (`-1`) and Forward (`1`), `steps` at a time: what is over the screen, then the screens. */
@@ -2701,6 +2745,7 @@ export function walk(steps: number) {
       if (s.settingsOpen) openSettings(false);
       else if (s.findOpen) openFind(false);
       else if (s.movingPage) askMovePage(null);
+      else if (s.yourViews !== null) askYourViews(null);
       else if (s.trash) closeTrash();
       else closePanel();
       continue;
@@ -2766,7 +2811,12 @@ export async function inPages(open: () => unknown) {
 }
 export const openEditor = (spec: ChartSpec, isNew = false) => {
   sideGivesWay();
-  set({ panel: { kind: "edit", spec: normalize(spec), isNew }, ...FRESH_PANEL });
+  set({ panel: { kind: "edit", spec: normalized(spec), isNew }, ...FRESH_PANEL });
+};
+/** «Nueva gráfica»: of a collection still to choose, or of the money with a server that draws no other (D-178). */
+export const newChart = (): ChartSpec => {
+  const title = get().t("charts.newTitle");
+  return get().catalog?.any ? newOfAny(title) : newSpec(title);
 };
 export const closePanel = () => {
   if (get().side) void flushRowBody();
@@ -3045,20 +3095,47 @@ export async function loadScreen(id: string) {
   return screen;
 }
 
-/** The home screen (what can be captured), the capture form and its lists, ahead of use. */
+/** A form whose collection went goes from this device too; one that could not be read now stays. */
+const noScreen = (id: string) => (e: unknown) => {
+  if (!(e instanceof ApiError) || e.status !== 404) return null;
+  const { [id]: _gone, ...screens } = get().screens;
+  set({ screens });
+  void keep(FILES.screens, screens);
+  return null;
+};
+/** What the forms are made of, as the collections said it when they were last read. */
+let formsMark: string | undefined;
+/** Another form, name or column of one: what notes down is asked for again. */
+function formsIn(types: readonly DataType[]) {
+  const mark = JSON.stringify(types.map((d) => [d.quick, d.form, d.quick?.on && d.fields]));
+  const first = formsMark === undefined;
+  if (mark === formsMark) return;
+  formsMark = mark;
+  const { screens } = get();
+  if (!first || types.some((d) => d.form && !screens[d.form])) void prefetch();
+}
+/**
+ * The home screen (what can be noted down), and ahead of use every form there is a way to: its button, a shortcut,
+ * «Nuevo» in a collection that has one (D-144), or one this device had; each with its lists.
+ */
 async function prefetch() {
   try {
     const home = await api.home();
     set({ home });
+    sayTray();
     await keep(FILES.home, home);
-    const capture = await loadScreen(CAPTURE_SCREEN);
+    const { shortcuts, dataTypes, screens } = get();
+    const ids = new Set([
+      ...quickButtons(home).map((b) => b.screen),
+      ...shortcuts.map((x) => x.screen),
+      ...(dataTypes ?? []).flatMap((d) => d.form ?? []),
+      ...Object.keys(screens),
+    ]);
+    const forms = await Promise.all([...ids].map((id) => loadScreen(id).catch(noScreen(id))));
     const sources = new Set<string>();
-    for (const c of capture.components) {
-      if (c.type !== "form") continue;
-      for (const f of c.fields) {
+    for (const screen of forms)
+      for (const f of formOf(screen)?.fields ?? [])
         if ((f.type === "choice" || f.type === "multi_choice") && f.source) sources.add(f.source);
-      }
-    }
     await Promise.all([...sources].map((src) => askOptions(src).catch(() => undefined)));
   } catch {
     // offline: what the device kept is shown; next round
@@ -3333,7 +3410,7 @@ async function refusedHere() {
 /** A capture in words («Cajas, 21 €»), as the form's fields read it. */
 export function captureWords(item: QueuedAction): string {
   const { screens, settings } = get();
-  const form = formOf(screens[CAPTURE_SCREEN]);
+  const form = formOfCapture(item, screens);
   const { values } = item.request;
   if (form) return captured(form, values, settings.language);
   return [values.concept, values.amount].filter((v) => v != null && v !== "").join(", ");
@@ -3367,12 +3444,18 @@ export async function retryRejected(item: QueuedAction) {
  * column that went is no longer asked for, and one chosen that is not in its list any more leaves its field empty.
  */
 export async function correctRejected(item: QueuedAction) {
-  let screen = get().screens[CAPTURE_SCREEN];
+  const id = formIdOf(item, get().screens);
+  let screen: Screen | undefined = get().screens[id];
   let known = false;
   try {
-    screen = await loadScreen(CAPTURE_SCREEN);
+    screen = await loadScreen(id);
     known = true;
-  } catch {
+  } catch (e) {
+    // Its collection went: there is nowhere to correct it into (D-177). It stays where it is, to be discarded.
+    if (e instanceof ApiError && e.status === 404) {
+      noScreen(id)(e);
+      return toast(get().t("quick.gone"));
+    }
     // Without a connection, the form this device has; its lists may be of before, and take nothing out.
   }
   const form = formOf(screen);
@@ -3390,7 +3473,7 @@ export async function correctRejected(item: QueuedAction) {
   overPanel(() => {
     sideGivesWay();
     set({
-      panel: { kind: "screen", id: CAPTURE_SCREEN, values, again: item },
+      panel: { kind: "screen", id, values, again: item },
       ...FRESH_PANEL,
     });
   });
@@ -3435,6 +3518,34 @@ export async function loadCatalog(force = false): Promise<ChartCatalog> {
   return catalog;
 }
 
+/** What a chart may show: the money's, as the server says it, or its collection's columns; null while they come. */
+export const useCatalogOf = (spec: Pick<ChartSpec, "collection" | "date">) => {
+  const t = useStore((s) => s.t);
+  const catalog = useStore((s) => s.catalog);
+  const dataTypes = useStore((s) => s.dataTypes);
+  const { collection, date } = spec;
+  return useMemo(
+    () => catalogOf(t, catalog, dataTypes, { collection, date }),
+    [t, catalog, dataTypes, collection, date],
+  );
+};
+let typesAsked: Promise<unknown> | null = null;
+/** Whether a chart's periods are offered: its collection's columns are asked for when only they know. */
+export const useHasPeriods = (spec: ChartSpec): boolean => {
+  const has = hasPeriods(spec, useCatalogOf(spec));
+  useEffect(() => {
+    if (has === null && !get().dataTypes)
+      typesAsked ??= loadDataTypes().finally(() => {
+        typesAsked = null;
+      });
+  }, [has]);
+  return has === true;
+};
+/** The same outside a component. */
+export const catalogFor = (spec: Pick<ChartSpec, "collection" | "date">) =>
+  catalogOf(get().t, get().catalog, get().dataTypes, spec);
+const normalized = (spec: ChartSpec) => normalize(spec, catalogFor(spec));
+
 export const preview = (spec: ChartSpec, drill?: string | null) =>
   api.preview(spec, drill, get().settings.language);
 
@@ -3459,7 +3570,7 @@ export async function changeChart(next: ChartSpec, label?: string) {
   const t = get().t;
   const before = get().chartSpecs.find((c) => c.id === next.id);
   if (!before) return;
-  const spec = normalize(next);
+  const spec = normalized(next);
   set((s) => ({ chartSpecs: s.chartSpecs.map((c) => (c.id === spec.id ? spec : c)) }));
   try {
     await api.updateChart(spec);
@@ -4146,7 +4257,7 @@ async function agentCall(
   if (card) answeredHere.add(card);
   set({
     chatBusy: true,
-    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [] },
+    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [], text: "" },
   });
   let after = 0;
   /** What the turn did since the last look; true once it ended or waits on the owner. */
@@ -4155,7 +4266,10 @@ async function agentCall(
     if (!r) return false;
     after += r.events.length;
     const l = get().live;
-    if (l?.id === liveId && r.events.length) set({ live: r.events.reduce(applyLive, l) });
+    if (l?.id === liveId && (r.events.length || r.text !== l.text)) {
+      const now = r.events.reduce(applyLive, l);
+      set({ live: { ...now, text: r.text, ...(r.text ? { thinking: false } : {}) } });
+    }
     return r.done;
   };
   // One look at a time, each from where the last ended: the last look, made once it answers, could otherwise ask
@@ -4876,13 +4990,16 @@ export function refsOf(s: State): ScreenRefs {
 
 /** What Boni's «open» reply opens (F9), when it may: never what something from outside chose. */
 export type OpenTarget = (
-  | { kind: "place"; place: "inbox" | "flows" | "log" | "data" }
+  | { kind: "place"; place: "inbox" | "flows" | "log" | "data" | "views" }
   | { kind: "collection"; type: DataType }
   | { kind: "record"; id: string; title: string | null; type: string | null }
   | { kind: "run"; run: string }
   | { kind: "automation"; automation: string }
 ) & {
-  /** «Ver en el mapa» (F8 with F9): on the map of «Flujos», a run drawn on it with the step that stopped it lit. */
+  /**
+   * «Ver en el mapa» (F8 with F9): on the map of «Automatizaciones», a run drawn on it with the step that stopped it
+   * lit.
+   */
   map: boolean;
 };
 
@@ -4901,7 +5018,11 @@ export function openTarget(r: Reply, types: readonly DataType[] | null): OpenTar
   if (d.place) {
     const place = text(d.place);
     return !outside(d.place) &&
-      (place === "inbox" || place === "flows" || place === "log" || place === "data")
+      (place === "inbox" ||
+        place === "flows" ||
+        place === "log" ||
+        place === "data" ||
+        place === "views")
       ? { kind: "place", place, map: false }
       : null;
   }
@@ -4995,9 +5116,11 @@ function screenActs(replies: readonly Reply[], wrote: readonly string[] = []) {
 export function openOnScreen(target: OpenTarget, area = true) {
   const s = get();
   const fromChat = s.view.kind === "chat";
+  // A window over the screen he is on, which stays.
+  if (target.kind === "place" && target.place === "views") return askYourViews("");
   if (target.kind === "place") {
     if (target.place === "inbox") showInbox();
-    else if (target.place === "flows") showFlows();
+    else if (target.place === "flows") showAutomations();
     else if (target.place === "log") showLog();
     else showAllPages();
   } else if (target.kind === "run") showRun(target.run);
@@ -7558,6 +7681,7 @@ async function standPage(id: string, to: { parent: string | null; position: numb
 }
 /** «Mover a…» of a page's menu: the list of where it may go (null closes it). */
 export const askMovePage = (movingPage: string | null) => set({ movingPage });
+export const askYourViews = (yourViews: string | null) => set({ yourViews });
 
 /** «Papelera»: its first page of what was deleted. */
 export async function loadTrash() {
@@ -7628,9 +7752,17 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
     } else if (item.kind === "automation") {
       // Off, as from «Eliminadas» (AU-191).
       await broughtBack(automationsClient(agent).restore(item.id));
-      void loadRows(SYS.flows.id);
+      void loadRows(SYS.automations.id);
       set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
       return toast(t("auto.del.recovered", { name: item.title ?? "" }));
+    } else if (item.kind === "view") {
+      const name = (await broughtBack(agent.restoreOwnView(item.id)))?.name ?? item.title ?? "";
+      set((s) => ({
+        trash: s.trash?.filter((x) => x.id !== item.id) ?? null,
+        // Where it is used is drawn with it again.
+        refreshTick: s.refreshTick + 1,
+      }));
+      return toast(t("views.restored", { name }));
     } else if (item.kind === "collection") {
       await broughtBack(agent.restoreRow(SYS.data.row + item.id));
       await afterMyData();
@@ -7645,6 +7777,8 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
     set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
     toast(t(item.kind === "row" ? "db.restored" : "chats.restored"));
   } catch (e) {
+    if (item.kind === "view" && e instanceof ApiError && e.code === "too-many")
+      return toast(t("views.err.too-many"));
     toast(whyNot(e, item.kind === "page" || item.kind === "collection" ? item.kind : "row"));
   }
 }
@@ -8414,6 +8548,57 @@ export async function setNotesInTree(type: string, notes: boolean) {
 }
 
 /**
+ * The quick forms being changed: how each is to be, how the server has it, and the last of its writes, which go one
+ * after the other.
+ */
+type Quick = NonNullable<DataType["quick"]>;
+const quickWrites = new Map<string, { quick: Quick; saved: Quick; sent: Promise<unknown> }>();
+const withQuicks = (types: DataType[]) =>
+  quickWrites.size
+    ? types.map((d) => {
+        const w = quickWrites.get(d.id);
+        return w ? { ...d, quick: w.quick } : d;
+      })
+    : types;
+/** «Formulario rápido» of a collection (D-177): what changes of it, on the screen at once. */
+export async function setQuick(
+  type: DataType,
+  change: { on?: boolean; label?: string; skip?: string[] },
+): Promise<boolean> {
+  const { t } = get();
+  const before = quickWrites.get(type.id);
+  const was = before?.quick ?? type.quick;
+  if (!was) return false;
+  const quick = {
+    ...was,
+    ...(change.on === undefined ? {} : { on: change.on }),
+    ...(change.label === undefined ? {} : { label: change.label }),
+    ...(change.skip ? { asks: was.may?.filter((f) => !change.skip?.includes(f)) } : {}),
+  };
+  const put = (q: Quick) =>
+    set({ dataTypes: get().dataTypes?.map((d) => (d.id === type.id ? { ...d, quick: q } : d)) });
+  // A list asked for before this is saved does not say it: until its last write is in, this stands.
+  const write = (before?.sent ?? Promise.resolve()).then(() => agent.setQuick(type.id, change));
+  const mine = { quick, saved: before?.saved ?? was, sent: write.catch(() => undefined) };
+  quickWrites.set(type.id, mine);
+  const last = () => quickWrites.get(type.id) === mine && quickWrites.delete(type.id);
+  put(quick);
+  try {
+    await write;
+  } catch (e) {
+    if (last()) put(mine.saved);
+    toast((await notDone(e)) ?? t("quick.failed"));
+    return false;
+  }
+  if (last()) await loadDataTypes();
+  else {
+    const next = quickWrites.get(type.id);
+    if (next) next.saved = quick;
+  }
+  return true;
+}
+
+/**
  * A collection's roles given or taken away (docs/clases.md §6): `roles` names only what changes; the toast's
  * «Deshacer» puts back what it had of its own.
  */
@@ -8471,8 +8656,9 @@ export async function loadDataTypes(): Promise<DataType[] | null> {
     // Boni's own records are not in the device's copy: those known here stay, and say themselves they cannot be read.
     if (isKept("types")) fresh = [...fresh, ...(get().dataTypes ?? []).filter((x) => x.system)];
     for (const type of viewsWere.keys()) if (!pendingViews.has(type)) viewsWere.delete(type);
-    const dataTypes = withViews(fresh);
+    const dataTypes = withQuicks(withViews(fresh));
     set({ dataTypes });
+    formsIn(dataTypes);
     sayLoaded("types", null);
     return dataTypes;
   } catch (e) {
@@ -8509,8 +8695,8 @@ export const showAllPages = () => {
 };
 /** «Hoy»: it asks for its list by itself (TodayView.tsx). */
 export const showToday = () => set({ view: { kind: "today" }, panel: null });
-/** «Flujos»: its views, as last left on this device. */
-export const showFlows = () => set({ view: { kind: "flows" }, panel: null });
+/** «Automatizaciones»: its views, as last left on this device. */
+export const showAutomations = () => set({ view: { kind: "flows" }, panel: null });
 /** «Paquetes», over «Automatizaciones»' list (AU-145): from its «⋯» and from «Buscar». */
 export const showPackages = () => {
   const { view } = get();
@@ -8558,7 +8744,7 @@ let mapAsks = 0;
  * records are on no map), any other its collection.
  */
 export function showMapOf(type: string, row: string) {
-  if (type === SYS.flows.id) {
+  if (type === SYS.automations.id) {
     // An automation not published yet is on no map (AU-47): the map opens and says so.
     return showMap(mapNodeOfRow(row));
   }
@@ -8572,9 +8758,9 @@ export function showMapOf(type: string, row: string) {
   showMap(`col:${type}`);
 }
 /**
- * «Ver en el mapa» (docs/sistema.md §4.4; I-25): «Flujos» on its map, with this in the centre (a map node's id:
- * `col:<collection>`, `auto:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a page);
- * `run`: that run drawn on it, of `automation` when it is an automation's.
+ * «Ver en el mapa» (docs/sistema.md §4.4; I-25): «Automatizaciones» on its map, with this in the centre (a map node's
+ * id: `col:<collection>`, `auto:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a
+ * page); `run`: that run drawn on it, of `automation` when it is an automation's.
  */
 export const showMap = (
   center: string | null,
@@ -8586,8 +8772,8 @@ export const showMap = (
   } = {},
 ) => {
   const s = get();
-  // On the phone «Flujos» lives in «Páginas»: the map opens there, and Back returns to where it was asked from (a
-  // run's «Recorrido» in the Registro or the Bandeja, task 90).
+  // On the phone «Automatizaciones» lives in «Páginas»: the map opens there, and Back returns to where it was asked
+  // from (a run's «Recorrido» in the Registro or the Bandeja, task 90).
   const away = phoneLayout() && s.tab !== "pages";
   set({
     ...(away ? { tab: "pages" as const } : {}),
@@ -8921,8 +9107,8 @@ export const forgetRowLeft = () => {
   rowLeft = null;
 };
 export const openCollection = (type: string) => {
-  // «Flujos» is a section of its own (its row in «Mis datos» opens it there).
-  if (type === SYS.flows.id) return showFlows();
+  // «Automatizaciones» is a section of its own (its row in «Mis datos» opens it there).
+  if (type === SYS.automations.id) return showAutomations();
   const from = get().view;
   rowLeft = from.kind === "row" && from.type === type ? from.id : null;
   set({ view: { kind: "collection", type }, panel: null });
@@ -9055,9 +9241,9 @@ export function duplicateView(type: string, views: SavedView[], id: string, name
 export function useViews(
   type: string,
   first: DatabaseView,
-  /** More views a collection starts with besides the first («Flujos»: its «Mapa»), each with its name. */
+  /** More views a collection starts with besides the first («Automatizaciones»: its «Mapa»), each with its name. */
   more: readonly { view: DatabaseView; name: string }[] = [],
-  /** A layout's name where the collection says it its own way («Flujos»: the diagram is its «Mapa»). */
+  /** A layout's name where the collection says it its own way («Automatizaciones»: the diagram is its «Mapa»). */
   layoutName?: (layout: DatabaseView["layout"]) => string | undefined,
 ) {
   const t = useStore((s) => s.t);
@@ -9571,7 +9757,7 @@ const readOnly = (type: string) => {
 };
 const MY_DATA = SYS.data.id;
 /** Boni's own collections a person changes: their rows are what they stand for (a collection, a page, a flow). */
-const OWN = (type: string) => type === MY_DATA || type === SYS.flows.id;
+const OWN = (type: string) => type === MY_DATA || type === SYS.automations.id;
 
 /**
  * After a change in «Mis datos»: what it changed shows everywhere (the sidebar's tree and pages, the collections) and
@@ -10286,7 +10472,7 @@ export async function deleteRows(
               : "series.deletedFrom",
         )
       : ids.length === 1
-        ? type === SYS.flows.id && name
+        ? type === SYS.automations.id && name
           ? t("auto.removed", { name })
           : t("db.deleted", { title: name || t("page.untitled") })
         : t("db.deletedN", { n: series ? ids.length : gone.length });
@@ -10912,7 +11098,7 @@ export async function openRow(
   day?: string | null,
 ) {
   // A row of «Automatizaciones» opens its editor.
-  if (type === SYS.flows.id) {
+  if (type === SYS.automations.id) {
     const automation = automationRowTarget(id);
     if (automation) showAutomation(automation);
     return;
@@ -11043,7 +11229,7 @@ export async function askRelated(id: string) {
 
 /** Collections whose rows open what they stand for, or nothing: never as a row of their own. */
 const opensElse = (type: string) =>
-  type === SYS.flows.id || type === SYS.runs.id || type === MY_DATA || readOnly(type);
+  type === SYS.automations.id || type === SYS.runs.id || type === MY_DATA || readOnly(type);
 /** Whether this collection's rows open beside their table here; otherwise, in full. */
 export const opensBeside = (type: string) => !opensElse(type) && mainWindow && !onPhone();
 /**
@@ -11385,6 +11571,74 @@ export async function editRowValue(
       if (await holdColumns(id, { [field]: value }, e, knew)) return;
       toast(whyNot(e, "row"));
     }
+  }
+}
+
+/**
+ * Several values of a row changed together (a button of a view he built, D-170): in one write, so that what the server
+ * refuses leaves none of them, with one «Deshacer» for all and for the end that goes with its start. `done`: what it says.
+ */
+export async function editRowValues(
+  type: string,
+  id: string,
+  puts: Record<string, DataValue>,
+  done: string,
+) {
+  const def = get().dataTypes?.find((x) => x.id === type);
+  const row = rowOf(type, id);
+  if (!def || !row) return;
+  const values = withTheirEnds(def, row.values, puts, deviceZone());
+  if (!values) return toast(get().t("inbox.endBeforeStart"));
+  const [first = ""] = Object.keys(values);
+  const had = (f: string) => row.values[f] ?? null;
+  const was = Object.fromEntries(Object.keys(values).map((f) => [f, had(f)]));
+  if (asksSeries(type, row, Object.keys(values))) {
+    // For more days than this one, it is done, said and taken back as a change of a series.
+    if (!(await changeOfSeries(type, row, first, values, had))) return;
+    aloneHere(id, first);
+  }
+  const place = placeNow();
+  const back = (of: Record<string, DataValue>) => () =>
+    writeRow(type, id, picked(was, Object.keys(of)), of);
+  const how = await writeRow(type, id, values, was);
+  if (how === "done") return toastUndo(done, back(values), place);
+  if (how === "no") return;
+  // Kept on this device until there is a server, or changed elsewhere in part: another notice says so, and what did
+  // change is taken back by Ctrl+Z.
+  const now = rowOf(type, id)?.values ?? {};
+  const made = Object.keys(values).filter((f) => same(now[f] ?? null, values[f] ?? null));
+  if (made.length) addStep(place, { undo: back(picked(values, made)) });
+}
+/**
+ * `values` over `was` in a row on the screen, in one write that is refused whole. "waits": no server took it yet; "part":
+ * some of it had changed elsewhere, which the row shows; "no": nothing of it was made, and it is said.
+ */
+async function writeRow(
+  type: string,
+  id: string,
+  values: Record<string, DataValue>,
+  was: Record<string, DataValue>,
+): Promise<"done" | "part" | "waits" | "no"> {
+  const knew = get().dataTypes ?? [];
+  const before = rowOf(type, id);
+  if (before) putRow(type, { ...before, values: { ...before.values, ...values } });
+  openRowTakes(id, values);
+  const over = Object.fromEntries(Object.entries(was).map(([f, v]) => [f, [v]]));
+  const write = rowWrite(id, values, undefined, Date.now(), over);
+  try {
+    const saved = (await sendWrite(asSeen(type, { ...write, whole: true }))) as DataRow | undefined;
+    if (before && saved)
+      putRow(type, overRow(before.type ? { ...saved, type: before.type } : saved, unsent));
+    const now = rowOf(type, id)?.values;
+    const all = !now || Object.keys(values).every((f) => same(now[f] ?? null, values[f] ?? null));
+    return all ? "done" : "part";
+  } catch (e) {
+    if (unreached(e)) return "waits";
+    if (isGone(e)) return "no";
+    if (before) putRow(type, before);
+    for (const [f, v] of Object.entries(values)) openRowBack(id, f, v, was[f] ?? null);
+    if (!(await holdColumns(id, values, e, knew))) toast(whyNot(e, "row"));
+    return "no";
   }
 }
 

@@ -236,6 +236,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   // A collection's tabs and its notes in the sidebar tree (dataActions.ts).
   "PUT /api/data/types/:type/row-ui": ["schema.set_view"],
   "PUT /api/data/types/:type/tree": ["schema.set_tree"],
+  // Its form in the «+» (quickForm.ts, D-177).
+  "PUT /api/data/types/:type/quick": ["schema.set_quick"],
   // What a collection can do (docs/clases.md §6): Calendario, Tareas, Dinero, from its page.
   "PUT /api/data/types/:type/roles": ["schema.set_roles"],
 };
@@ -316,6 +318,7 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "POST /api/collections/color": "calendars.color",
   "POST /api/collections/definition": "calendars.edit",
   "PUT /api/data/types/:type/tree": "schema.set_tree",
+  "PUT /api/data/types/:type/quick": "schema.set_quick",
   "PUT /api/data/types/:type/roles": "schema.set_roles",
   "PUT /api/data/types/:type/name": "schema.rename_type",
   "PUT /api/data/types/:type/parent": "schema.move_type",
@@ -597,6 +600,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/agent/models/keys/:connection": "las claves (A-05)",
   "PUT /api/agent/models/roles/:role": "qué modelos usa la IA",
   "PUT /api/agent/models/budget": "lo que la IA puede gastar (P13)",
+  "PUT /api/agent/models/chat": "si el modelo del chat ve sus datos antes de contestar (D-176)",
   "PUT /api/agent/models/plan": "si el chat gasta los límites de su propio plan (D-126)",
   "POST /api/agent/models/evaluate": "gasta su presupuesto en modelos",
   // «Modelos» without uses (AU-243): a model does not choose where a text goes nor what it costs.
@@ -645,6 +649,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/views": "guarda una vista que ha visto dibujada: solo su mano (D-170)",
   "POST /api/views/:id/tab": "pone una vista suya en otra colección, que ha visto dibujada (D-170)",
   "PUT /api/views/:id": "cambia una vista suya allí donde se usa, y la ha visto dibujada (D-170)",
+  "DELETE /api/views/:id": "lleva una vista suya a la papelera: solo su mano (D-170)",
+  "POST /api/views/:id/restore": "la trae de la papelera: solo su mano (D-170)",
   "DELETE /api/pages-trash": "vacía la papelera para siempre, sin Deshacer (D-73)",
   "DELETE /api/pages-trash/:id": "borra algo para siempre, sin Deshacer (D-73)",
   "DELETE /api/agent/conversations/:id": "lo que dijo en una conversación lo borra él",
@@ -670,6 +676,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/data/files/uses": "counts the pages that show a file, changes nothing",
   "POST /api/v1/charts/preview": "computes a chart, changes nothing",
   "POST /api/data/blocks": "computes a page's numbers, changes nothing",
+  "POST /api/views/calc":
+    "works out a view's calculations in the code box, reads and changes nothing",
   "POST /api/data/blocks/rows": "computes the rows a number counts, changes nothing",
   "POST /api/data/named": "says what the records some titles named are called now, changes nothing",
   "POST /api/mcp": "the MCP: one more way to the actions",
@@ -700,20 +708,20 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/data/calls/:id/answer": "an automation's question, answered aloud in a call",
   "PUT /api/account/prefs":
     "how Boni Calendar shows itself on his devices (a screen's own, docs/sistema.md §4.7)",
-  // Boni's first screens (v1, the transition): their charts, shortcuts and widgets are how the money screen is laid
-  // out; the AI draws a chart on a page (pages.add_block).
-  "POST /api/v1/charts": "the money screen's layout (v1); the AI's charts go on pages",
-  "POST /api/v1/charts/restore": "the money screen's layout (v1); the AI's charts go on pages",
-  "PUT /api/v1/charts/order": "the money screen's layout (v1); the AI's charts go on pages",
-  "PUT /api/v1/charts/:id": "the money screen's layout (v1); the AI's charts go on pages",
-  "DELETE /api/v1/charts/:id": "the money screen's layout (v1); the AI's charts go on pages",
-  "POST /api/v1/shortcuts": "the money screen's layout (v1)",
-  "PUT /api/v1/shortcuts/order": "the money screen's layout (v1)",
-  "PUT /api/v1/shortcuts/:id": "the money screen's layout (v1)",
-  "DELETE /api/v1/shortcuts/:id": "the money screen's layout (v1)",
-  "POST /api/v1/widgets": "the money screen's layout (v1)",
-  "PUT /api/v1/widgets/:id": "the money screen's layout (v1)",
-  "DELETE /api/v1/widgets/:id": "the money screen's layout (v1)",
+  // What he puts on Inicio and in his widgets (v1): saved charts of any collection (D-178), shortcuts and the widgets
+  // themselves are how his screens are laid out; the AI draws a chart on a page (pages.add_block).
+  "POST /api/v1/charts": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "POST /api/v1/charts/restore": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "PUT /api/v1/charts/order": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "PUT /api/v1/charts/:id": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "DELETE /api/v1/charts/:id": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "POST /api/v1/shortcuts": "how his Inicio is laid out (v1)",
+  "PUT /api/v1/shortcuts/order": "how his Inicio is laid out (v1)",
+  "PUT /api/v1/shortcuts/:id": "how his Inicio is laid out (v1)",
+  "DELETE /api/v1/shortcuts/:id": "how his Inicio is laid out (v1)",
+  "POST /api/v1/widgets": "how his Inicio is laid out (v1)",
+  "PUT /api/v1/widgets/:id": "how his Inicio is laid out (v1)",
+  "DELETE /api/v1/widgets/:id": "how his Inicio is laid out (v1)",
 };
 
 /**
@@ -788,7 +796,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "screen.draft_view": {
     why: "it is shown in the owner's conversation and saved by his hand (P22, D-170); an assistant uses the ones he has with set_view and pages_set_view",
   },
-  "views.list": { why: "it goes with the assistants' part of docs/vistas.md, phase 3" },
+  "views.list": "views_list",
   "screen.filter": {
     why: "The owner's screen is his app's: an assistant has its own chat, not his screen (P22)",
   },
@@ -849,6 +857,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   },
   "schema.set_view": "collection_view",
   "schema.set_tree": "notes_in_tree",
+  "schema.set_quick": "quick_form",
   "schema.set_roles": "set_roles",
   "connectors.mail_view": { why: "an assistant reads the mail Boni brought with query" },
   "connectors.mail": { why: "The owner's touch: his card, in his app (P21)" },

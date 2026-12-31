@@ -19,7 +19,7 @@ export interface StepLayout {
 
 // ------------------------------------------------------------------ the map
 
-/** A node of the map as the server computes it (apps/server flowMap.ts), with what the lenses look at. */
+/** A node of the map as the server computes it (apps/server boniMap.ts), with what the lenses look at. */
 export interface MapNodeLike {
   id: string;
   kind: MapKind;

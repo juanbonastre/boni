@@ -5,7 +5,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { callFn } from "../src/fns.ts";
 import { fakePlanner } from "../src/providers.ts";
-import { readStore, type ToolError } from "../src/tools.ts";
+import type { ToolError } from "../src/toolError.ts";
+import { readStore } from "../src/tools.ts";
 import { leaf } from "../src/values.ts";
 import { filterRules } from "../src/where.ts";
 import { type Env, makeEnv, OWN, PERSONAL } from "./fixture.ts";

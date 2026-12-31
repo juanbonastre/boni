@@ -23,7 +23,7 @@ export function runnableNames(trigger: unknown): string[] | null {
 }
 
 /** A new page chat's id: its name in ASCII words and a few random letters («resumen-diario-3fa9c1»). */
-export function newFlowId(name: string): string {
+export function newAutomationId(name: string): string {
   const base =
     name
       .normalize("NFD")

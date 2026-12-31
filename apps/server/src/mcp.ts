@@ -5,6 +5,7 @@ import {
   fieldSaid,
   leaf,
   plain,
+  type ReadStore,
   readStore,
   readWhole,
   rec,
@@ -346,7 +347,8 @@ function view(c: Ctx) {
     const props: Record<string, unknown> = {};
     if (!opaque)
       for (const f of fields(t)) {
-        const v = shown(f, s.entity.values[f.id]);
+        const its = s.entity.values[f.id];
+        const v = shown(f, t.id === "page" && f.id === "f_spec" ? pageToldOf(c, its) : its);
         if (v !== null && v !== undefined && v !== "") props[f.name] = v;
       }
     // The audit: the fields it got (a relation's entries by their titles), its text or not.
@@ -971,6 +973,7 @@ export const MCP_READS: ReadonlySet<string> = new Set([
   "automations_describe",
   "automations_test",
   "automations_runs",
+  "views_list",
   "guide",
   "collections",
   "search",
@@ -1016,11 +1019,21 @@ const ACTION_TOOLS: readonly {
   action: string;
   description: string;
   required: string[];
+  /** What its answer is under, when the action answers a list. */
+  as?: string;
   /** Arguments that may be null (to the top). */
   nullable?: string[];
   /** What an argument may come as, when it is not a text alone. */
   kinds?: Record<string, readonly string[]>;
 }[] = [
+  {
+    name: "views_list",
+    action: "views.list",
+    description:
+      'The views the owner built by talking to Boni: drawings of a row that fit any collection, each with its id, name, slots (what each takes) and pieces (view). To use one in a tab or in a page\'s table, collection_view or pages_set_view with {"layout": "own", "own": {"view": id, "slots": {slot: property}}}. Look here before asking for a view of his to be made: a new one, or a change to one, he asks Boni for in its chat, sees it drawn and saves it himself.',
+    required: [],
+    as: "views",
+  },
   {
     name: "pages_create",
     action: "pages.create",
@@ -1032,7 +1045,7 @@ const ACTION_TOOLS: readonly {
     name: "pages_add_block",
     action: "pages.add_block",
     description:
-      'Adds a block at the end of a page, as the owner does with «/». block: a text {"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text"} or {"type": "divider"}; or what reads a collection, by its name and its properties\' names: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": property}, a chart {"type": "graph", ..., "groupBy": property or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField", "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": property | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [properties], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" for an option (a select or a relation property), "value"}: a number, bar list or chart names it as "filterValue": "$<its name>" or "period": "$<its name>" (a month control), a table\'s rule as {"field", "op", "from": "<its name>"}. Or a button he presses {"type": "action", "label", "does": "action", "action": "entities.create" | "entities.update" | "entities.delete", "collection", "set": {property: value} and, to change or delete, "record": "$<name of a control over a relation to that collection>"}, one that opens a page {"type": "action", "label", "does": "page", "to": page id}, or a link {"type": "link", "title", "to": page id}; a value of set may be "$<a control\'s name>", and pass: {a control of that page: value} gives it values.',
+      'Adds a block at the end of a page, as the owner does with «/». block: a text {"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text"} or {"type": "divider"}; or what reads a collection, by its name and its properties\' names: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": property}, a chart {"type": "graph", ..., "groupBy": property or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField", "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": property | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [properties], "filter": [{"field", "op", "value"}], "own": {"view", "slots"} (with "layout": "own": drawn with one of views_list)}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" for an option (a select or a relation property), "value"}: a number, bar list or chart names it as "filterValue": "$<its name>" or "period": "$<its name>" (a month control), a table\'s rule as {"field", "op", "from": "<its name>"}. Or a button he presses {"type": "action", "label", "does": "action", "action": "entities.create" | "entities.update" | "entities.delete", "collection", "set": {property: value} and, to change or delete, "record": "$<name of a control over a relation to that collection>"}, one that opens a page {"type": "action", "label", "does": "page", "to": page id}, or a link {"type": "link", "title", "to": page id}; a value of set may be "$<a control\'s name>", and pass: {a control of that page: value} gives it values.',
     required: ["page", "block"],
   },
   {
@@ -1115,7 +1128,7 @@ const ACTION_TOOLS: readonly {
     name: "collection_view",
     action: "schema.set_view",
     description:
-      'Saves a view of a collection as one of its tabs, by its name (the same name changes that tab): view {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": property | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [properties], "order": [properties], "filter": [{"field", "op", "value"}], "calc": {property: "count" | "sum" | "average" | "min" | "max" | "earliest" | "latest" | "checked" | ...}, "pin": property, "wrap": [properties]}; view null takes the tab out.',
+      'Saves a view of a collection as one of its tabs, by its name (the same name changes that tab): view {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": property | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [properties], "order": [properties], "filter": [{"field", "op", "value"}], "own": {"view", "slots"} (with "layout": "own": drawn with one of views_list), "calc": {property: "count" | "sum" | "average" | "min" | "max" | "earliest" | "latest" | "checked" | ...}, "pin": property, "wrap": [properties]}; view null takes the tab out.',
     required: ["type", "name"],
     nullable: ["view"],
     kinds: { remove: ["boolean"] },
@@ -1127,6 +1140,15 @@ const ACTION_TOOLS: readonly {
       'Shows a collection\'s notes under it in Boni\'s sidebar tree (on: "true") or only the collection ("false").',
     required: ["type", "on"],
     kinds: { on: ["boolean", "string"] },
+  },
+  {
+    name: "quick_form",
+    action: "schema.set_quick",
+    description:
+      'Puts a collection among those the owner notes down in from the "+" of the phone, the tray, a shortcut or a page\'s button, with a form of its own columns (on: "true"), or takes it out ("false"). name: what it is called there ("" for the collection\'s own name); skip: the properties the form does not ask for (null for the ones its records hide).',
+    required: ["type"],
+    nullable: ["skip"],
+    kinds: { on: ["boolean", "string"], skip: ["array"] },
   },
   {
     name: "set_roles",
@@ -1311,6 +1333,7 @@ const TO_DO: Record<string, string> = {
   "options-need-a-list":
     "give options as a list of texts, all of them, each by its name (one there is may have a comma in its own)",
   "select-needs-options": "a list needs 1 to 50 options",
+  "bad-hidden": "a form asks for one property at least",
   "bad-role": "not one of the roles",
   "bad-roles": "those properties do not fit those roles together",
   "bad-ticks": 'ticks is {all: true, false or null, look: "strike", "dim", "plain" or null}',
@@ -1339,13 +1362,46 @@ function saidCode(e: { code: string }): string {
   return `${e.code}: ${why}`;
 }
 
+/**
+ * What an action reads for this assistant. A view of the owner's says, by its name and its slots, what the collection it
+ * was made for is like: with that one out of its reach, or below «lee», the view is not there either (docs/vistas.md).
+ */
+function viewsItMayKnow(c: Ctx): ReadStore {
+  const ro = readStore(c.store, c.now, c.tz);
+  const kept = (e: StoredEntity) =>
+    e.entity.type !== VIEW_TYPE || readsMade(c, String(e.entity.values.f_for ?? ""));
+  return {
+    ...ro,
+    get(id, ...rest) {
+      const e = ro.get(id, ...rest);
+      return e && kept(e) ? e : null;
+    },
+    list: (type, ...rest) => ro.list(type, ...rest).filter(kept),
+  };
+}
+/** `made`: the collections it was made for, more than one when it was made from another view. */
+const readsMade = (c: Ctx, made: string): boolean =>
+  made
+    .split(" ")
+    .every((type) => !type || reaches(c.base.access.granted([whoOf(c)], type), "read"));
+/** What a page is made of, without what a table says of a view this assistant may not know: the names of its slots. */
+function pageToldOf(c: Ctx, raw: unknown): unknown {
+  if (typeof raw !== "string" || !raw.includes('"own"')) return raw;
+  const known = viewsItMayKnow(c);
+  return JSON.stringify(
+    JSON.parse(raw, (key, x) =>
+      key === "own" && typeof x?.view === "string" && !known.get(x.view) ? undefined : x,
+    ),
+  );
+}
+
 function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
   const def = ACTIONS.get(t.action);
   if (!def) throw new Error(`no action ${t.action}`);
   const props = Object.fromEntries(
     Object.entries(def.args).map(([k, a]) => [
       k,
-      a.role === "definition"
+      a.role === "definition" && !t.kinds?.[k]
         ? { type: t.nullable?.includes(k) ? ["object", "null"] : "object" }
         : t.kinds?.[k] || t.nullable?.includes(k)
           ? {
@@ -1381,7 +1437,7 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
       try {
         const out = await def.run(
           {
-            store: readStore(c.store, c.now, c.tz),
+            store: viewsItMayKnow(c),
             service: {
               store: c.base,
               seen: c.store,
@@ -1400,6 +1456,7 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
         );
         // One that answers with a key alone (a collection's, a property's) says it as such.
         const did = plain(out);
+        if (t.as) return { [t.as]: did };
         return { ...(typeof did === "string" ? { key: did } : (did as object)), run: c.run };
       } catch (e) {
         if (e instanceof ToolError) throw new ToolFail(saidCode(e));

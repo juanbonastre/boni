@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import { isOfCollection } from "../core/anyChart.ts";
 import * as B from "../core/chartBuilder.ts";
 import type { ChartSpec } from "../core/contract.ts";
 import { PALETTE, QUICK_PERIODS, TOP_CHOICES, toneOf } from "../core/palette.ts";
@@ -21,10 +22,13 @@ import {
   changeChart,
   deleteChart,
   duplicateChart,
+  loadDataTypes,
   openEditor,
   refresh,
   removeWidget,
   showChart,
+  useCatalogOf,
+  useHasPeriods,
   useStore,
 } from "../store.ts";
 import { FiltersEditor } from "./editorFields.tsx";
@@ -53,7 +57,8 @@ export function CardControls({
   widgetMenu?: (close: () => void) => React.ReactNode;
 }) {
   const t = useStore((s) => s.t);
-  const catalog = useStore((s) => s.catalog);
+  const catalog = useCatalogOf(spec);
+  const periods = useHasPeriods(spec);
   const widgets = useStore((s) => s.widgets);
   // The filters are edited as a draft and saved when their box closes (one change, one Undo). A ref too: the box
   // closes from a listener registered when it opened.
@@ -66,46 +71,53 @@ export function CardControls({
   const isDate = spec.x?.field === "date";
   const onDesktop = widgets.find((w) => w.chart_id === spec.id);
   const change = (next: ChartSpec) => void changeChart(next);
+  // What its collection's columns let it show, asked for as it is needed: a home full of charts does not.
+  const columns = (open: boolean) => {
+    if (open && isOfCollection(spec) && !useStore.getState().dataTypes) void loadDataTypes();
+  };
 
   return (
     <div className="card-controls" onPointerDown={(e) => e.stopPropagation()}>
-      <PopButton
-        className="ctl"
-        title={t("controls.period")}
-        label={
-          <>
-            <CalendarRange size={14} strokeWidth={1.8} />
-            <span className="ctl-text">{B.periodLabel(t, spec.period)}</span>
-          </>
-        }
-        onOpenChange={onOpenChange}
-      >
-        {(close) => (
-          <div className="menu-list" role="menu">
-            {QUICK_PERIODS.map((p) => (
+      {/* With no day in its collection there is no period to choose. */}
+      {periods && (
+        <PopButton
+          className="ctl"
+          title={t("controls.period")}
+          label={
+            <>
+              <CalendarRange size={14} strokeWidth={1.8} />
+              <span className="ctl-text">{B.periodLabel(t, spec.period)}</span>
+            </>
+          }
+          onOpenChange={onOpenChange}
+        >
+          {(close) => (
+            <div className="menu-list" role="menu">
+              {QUICK_PERIODS.map((p) => (
+                <MenuRow
+                  key={`${p.kind}${"months" in p ? p.months : ""}`}
+                  label={B.periodLabel(t, p)}
+                  on={samePeriod(spec.period, p)}
+                  onClick={() => {
+                    close();
+                    change({ ...spec, period: { ...p } });
+                  }}
+                />
+              ))}
+              <MenuSep />
               <MenuRow
-                key={`${p.kind}${"months" in p ? p.months : ""}`}
-                label={B.periodLabel(t, p)}
-                on={samePeriod(spec.period, p)}
+                label={t("controls.morePeriods")}
                 onClick={() => {
                   close();
-                  change({ ...spec, period: { ...p } });
+                  // from a widget, the editor opens in the main window
+                  if (widgetMenu) host.desktop?.openMain(`edit:${spec.id}`);
+                  else openEditor(spec);
                 }}
               />
-            ))}
-            <MenuSep />
-            <MenuRow
-              label={t("controls.morePeriods")}
-              onClick={() => {
-                close();
-                // from a widget, the editor opens in the main window
-                if (widgetMenu) host.desktop?.openMain(`edit:${spec.id}`);
-                else openEditor(spec);
-              }}
-            />
-          </div>
-        )}
-      </PopButton>
+            </div>
+          )}
+        </PopButton>
+      )}
       {!compact && (
         <>
           <PopButton
@@ -122,6 +134,7 @@ export function CardControls({
             }
             onOpenChange={(open) => {
               onOpenChange?.(open);
+              columns(open);
               const d = draftRef.current;
               if (open) setDraft(spec);
               else {
@@ -138,7 +151,7 @@ export function CardControls({
                   <FiltersEditor
                     spec={draft ?? spec}
                     cat={catalog}
-                    edit={(fn) => setDraft(B.normalize(fn(draftRef.current ?? spec)))}
+                    edit={(fn) => setDraft(B.normalize(fn(draftRef.current ?? spec), catalog))}
                   />
                 </div>
               ) : (
@@ -190,7 +203,10 @@ export function CardControls({
             className="ctl"
             title={t("controls.kind")}
             label={<BarChart3 size={14} strokeWidth={1.8} />}
-            onOpenChange={onOpenChange}
+            onOpenChange={(open) => {
+              onOpenChange?.(open);
+              columns(open);
+            }}
           >
             {(close) => (
               <div className="menu-list" role="menu">

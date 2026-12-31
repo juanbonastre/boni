@@ -1,10 +1,25 @@
+import type { DataField, DataValue } from "./agent.ts";
 import { parseNumber } from "./answers.ts";
-import { bareAmount, readDay } from "./cellInput.ts";
-import type { FormComponent, FormField, Json, Option } from "./contract.ts";
+import { bareAmount, type CellRead, cellText, readCell, readDay } from "./cellInput.ts";
+import { deviceZone, localInput, nowIso } from "./clock.ts";
+import type { FormComponent, FormField, Json, Option, TextField } from "./contract.ts";
 
 /** Pure form logic: initial values, visibility, client-side checks, values sent to the server. */
 
 export type Values = Record<string, Json>;
+
+/** A text that fills a column of another kind (an hour, a length, an address), as its cell would be. */
+const cellOf = (f: TextField): DataField =>
+  ({ id: f.id, name: f.label, type: f.column ?? "text" }) as DataField;
+/** What such a field holds, as it is typed: what a shortcut or a refused one kept reads back as the same. */
+export const typedText = (f: TextField, v: Json | undefined, lang: string): string =>
+  isEmpty(v) ? "" : cellText(cellOf(f), v as DataValue, lang);
+const readTyped = (f: TextField, v: Json | undefined, lang: string): CellRead =>
+  readCell(cellOf(f), typedText(f, v, lang), { lang });
+
+/** A day, or a day and an hour: when it is noted down, never what a shortcut keeps. */
+export const isMoment = (f: FormField): boolean =>
+  f.type === "date" || (f.type === "text" && f.column === "datetime");
 
 export function initialValues(form: FormComponent, today: string): Values {
   const v: Values = {};
@@ -14,10 +29,10 @@ export function initialValues(form: FormComponent, today: string): Values {
         v[f.id] = f.default ?? null;
         break;
       case "text":
-        v[f.id] = f.default ?? "";
+        v[f.id] = f.starts === "now" ? localInput(nowIso(), deviceZone()) : (f.default ?? "");
         break;
       case "date":
-        v[f.id] = !f.default || f.default === "today" ? today : f.default;
+        v[f.id] = f.default === undefined || f.default === "today" ? today : f.default;
         break;
       case "choice":
         v[f.id] = f.default ?? null;
@@ -66,11 +81,16 @@ export const parseAmount = (text: string, lang: string, currency = "EUR"): numbe
     lang,
   );
 
-export type ErrorCode = "required" | "not-a-number" | "bad-date" | "too-low" | "too-high";
+export type ErrorCode =
+  | "required"
+  | "not-a-number"
+  | "too-low"
+  | "too-high"
+  | `bad-${"date" | "time" | "duration" | "url" | "email" | "phone"}`;
 
 /**
  * Required fields, amounts and dates, checked before sending (the server checks everything again). `unreadable`: the
- * date fields that hold something which is no date (their value is then empty).
+ * fields of a day or an hour that hold something which is none (their value is then empty).
  */
 export function clientErrors(
   form: FormComponent,
@@ -94,6 +114,12 @@ export function clientErrors(
       (unreadable.includes(f.id) || (!isEmpty(v) && readDay(String(v)) === null))
     )
       errors[f.id] = "bad-date";
+    if (f.type === "text" && f.column) {
+      const read = readTyped(f, v, lang);
+      if (unreadable.includes(f.id) || !read.ok)
+        errors[f.id] =
+          `bad-${read.ok ? (f.column === "time" ? "time" : "date") : read.problem}` as ErrorCode;
+    }
   }
   return errors;
 }
@@ -105,6 +131,11 @@ export function payload(form: FormComponent, values: Values, lang: string): Valu
     if (!isVisible(f, values) || f.type === "unknown") continue;
     const v = values[f.id] ?? null;
     out[f.id] = v;
+    if (f.type === "text" && f.column) {
+      const read = readTyped(f, v, lang);
+      if (read.ok) out[f.id] = read.value as Json;
+      continue;
+    }
     if (typeof v !== "string" || isEmpty(v)) continue;
     if (f.type === "amount") out[f.id] = parseAmount(v, lang, f.currency ?? undefined) ?? v;
     else if (f.type === "date") out[f.id] = readDay(v) ?? v;

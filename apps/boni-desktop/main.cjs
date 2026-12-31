@@ -66,7 +66,7 @@ let tray = null;
 let quitting = false;
 let labels = {
   open: "Abrir Boni",
-  capture: "Apuntar gasto",
+  capture: "Apuntar",
   charts: "Gráficas y widgets",
   widgets: "Mostrar widgets",
   autostart: "Abrir al iniciar sesión",
@@ -77,6 +77,8 @@ let labels = {
   copyLate:
     "Las copias del servidor en este equipo llevan {days} días sin ponerse al día. En Ajustes, «Tus datos», pone por qué.",
 };
+/** What is noted down with a form (D-177), as the app says it: an entry each. */
+let forms = [];
 const widgetWindows = new Map(); // widget id -> { win, widget }
 let lastShown = "";
 const layer = W.layerTool();
@@ -848,7 +850,17 @@ function updateTray() {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: labels.open, click: () => openMain() },
-      { label: labels.capture, click: () => openMain("capture") },
+      ...(forms.length > 1
+        ? [
+            {
+              label: labels.capture,
+              submenu: forms.map((f) => ({
+                label: f.label,
+                click: () => openMain(`capture:${f.screen}`),
+              })),
+            },
+          ]
+        : forms.map((f) => ({ label: f.label, click: () => openMain(`capture:${f.screen}`) }))),
       { type: "separator" },
       {
         label: labels.widgets,
@@ -1464,6 +1476,10 @@ ipcMain.on("shell:labels", (_e, next) => {
       ...labels,
       ...Object.fromEntries(Object.entries(next).filter(([, v]) => typeof v === "string")),
     };
+    if (Array.isArray(next.forms))
+      forms = next.forms
+        .filter((f) => f && typeof f.label === "string" && /^capture-[\w-]{1,80}$/.test(f.screen))
+        .slice(0, 20);
     updateTray();
   }
 });

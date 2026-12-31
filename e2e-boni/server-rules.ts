@@ -722,6 +722,7 @@ function askedModels(route: string, b: Rec, { own, tags }: Held["models"]): Answ
   const role = /^PUT models\/roles\/([^/]+)$/.exec(route)?.[1];
   if (role && !(USES as readonly string[]).includes(role)) return no(404, "not-found");
   if (role) return b.connection === undefined || isModel(role, b) ? null : bad("invalid");
+  if (route === "PUT models/chat") return typeof b.looks === "boolean" ? null : badRequest();
   if (route === "PUT models/plan") return typeof b.on === "boolean" ? null : badRequest();
   if (route === "PUT models/budget") {
     const n = (v: unknown, was: number) => (typeof v === "number" ? v : was);
@@ -878,7 +879,9 @@ const uuid = (v: unknown) =>
 function askedV1(route: string, b: Rec): Answer | null {
   const chart = (raw: unknown) => {
     try {
-      validate(moneyProfile, normalizeSpec(raw));
+      const spec = normalizeSpec(raw);
+      // Of a collection (D-178), whether its columns are there is for the engine that draws it (chart-engine.ts).
+      if (spec.collection === undefined) validate(moneyProfile, spec);
       return null;
     } catch (e) {
       if (e instanceof Invalid) return v1("bad_request", e.message);
@@ -958,6 +961,25 @@ const changedCalls = (b: Rec) =>
           ? [1, 2, 3, 4, 5].includes(v as number)
           : key === "gapMin" && [30, 60, 120, 180].includes(v as number),
   );
+
+/** «Formulario rápido» (`setQuick`, apps/server/src/quickForm.ts; the route's own reading, http.ts). */
+function changedQuick(type: Collection | undefined, b: Rec): Answer | null {
+  const names = Array.isArray(b.skip) && b.skip.every((x) => typeof x === "string");
+  if (
+    (b.on !== undefined && typeof b.on !== "boolean") ||
+    (b.label !== undefined && typeof b.label !== "string") ||
+    (b.skip !== undefined && b.skip !== null && !names)
+  )
+    return badRequest();
+  if (!type) return no(404, "not-found");
+  if (names && (b.skip as string[]).some((id) => !type.fields.some((f) => f.id === id)))
+    return bad("unknown-field");
+  const asks = type.fields.filter((f) => !["file", "dates"].includes(f.type));
+  if (names && !asks.some((f) => !(b.skip as string[]).includes(f.id))) return bad("bad-hidden");
+  return typeof b.label === "string" && b.label.trim().length > 60
+    ? bad("too-long", { max: 60 })
+    : null;
+}
 
 /**
  * One of his situations (situations.ts): a name of 60 letters at most and, changed, the device that tells of it; or, by
@@ -1044,8 +1066,9 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
   if (tree && method === "PUT") return typeof b.notes === "boolean" ? null : badRequest();
   const rows = at(/^types\/([^/]+)\/rows$/);
   if (rows && method === "POST") return newRow(typeOf(rows[1]), b, held);
-  // A row of «Automatizaciones» is changed in its editor (flowsCollection.ts).
-  if (method === "PUT" && p.startsWith(`rows/${SYS.flows.automation}`)) return bad("read-only");
+  // A row of «Automatizaciones» is changed in its editor (automationsCollection.ts).
+  if (method === "PUT" && p.startsWith(`rows/${SYS.automations.automation}`))
+    return bad("read-only");
   const my = at(/^rows\/sys_data_([^/]+)$/);
   if (my && method === "PUT") return changedMyData(my[1] as string, b, held);
   const row = at(/^rows\/([^/]+)$/);
@@ -1055,6 +1078,8 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
     return held.kindOf(moved[1] as string) !== undefined && !typeOf(b.type as string)
       ? bad("bad-body")
       : null;
+  const quick = at(/^types\/([^/]+)\/quick$/);
+  if (quick && method === "PUT") return changedQuick(typeOf(quick[1]), b);
   const col = at(/^types\/([^/]+)(?:\/(name|parent|roles|fields)(?:\/([^/]+))?)?$/);
   const type = typeOf(col?.[1]);
   if (!col || !type) return null;

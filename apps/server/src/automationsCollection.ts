@@ -1,7 +1,7 @@
 /**
  * «Automatizaciones» as a collection (docs/sistema.md §4.4, F8; docs/automatizaciones.md AU-60, AU-61): Boni makes a
  * row per automation, Boni's and the user's, and the section is that collection's page, with the views, filters and
- * «Nuevo» of any other; its «Mapa» is the collection's diagram (`flowMap.ts`). A row changes where its automation does
+ * «Nuevo» of any other; its «Mapa» is the collection's diagram (`boniMap.ts`). A row changes where its automation does
  * (its editor, its switch); here one is only deleted and brought back, Boni's own never. Made on each read (a dozen
  * rows), never stored, outside the store's schema: no model and no assistant sees it.
  */
@@ -26,13 +26,13 @@ import { unpublishedChanges } from "./automations/publish.ts";
 import { cancelWaits } from "./automations/runs.ts";
 import { PAGE_BY } from "./automations/service.ts";
 import { openToAssistant } from "./automations/starts.ts";
+import { triggerId } from "./automationTriggers.ts";
 import { DataError } from "./data.ts";
-import { triggerId } from "./flowTriggers.ts";
 import { getPage } from "./pages.ts";
 import type { SystemCollections } from "./systemCollections.ts";
 
-const F = SYS.flows;
-export const SYS_FLOWS = F.id;
+const F = SYS.automations;
+export const SYS_AUTOMATIONS = F.id;
 const L = label("own", "personal", []);
 const opt = (id: string, name: string): SelectOption => ({ id, name, label: L });
 const field = (id: string, name: string, type: FieldType, more: Partial<FieldDef> = {}) =>
@@ -96,7 +96,7 @@ function hoursWords(schedule: string): string {
 
 function typeOf(triggers: SelectOption[], whose: SelectOption[]): TypeDef {
   return {
-    id: SYS_FLOWS,
+    id: SYS_AUTOMATIONS,
     key: "flujos",
     // AU-60: the section's name; its key and the ids of its fields are from when they were flows.
     name: "Automatizaciones",
@@ -136,7 +136,7 @@ function typeOf(triggers: SelectOption[], whose: SelectOption[]): TypeDef {
  * name and its trigger kept at save): no draft is parsed but one saved or published since the last time, to know
  * whether it is the version that runs (`unpublishedChanges`).
  */
-export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity[] } {
+export function automationsCollection(store: UserStore): { type: TypeDef; rows: Entity[] } {
   const triggers = new Map<string, SelectOption>();
   const whose = new Map<string, SelectOption>();
   const triggerOption = (words: string) => {
@@ -156,7 +156,7 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
     const runs = counted.get(a.id);
     return {
       id: F.automation + a.id,
-      type: SYS_FLOWS,
+      type: SYS_AUTOMATIONS,
       values: {
         [F.title]: a.name,
         // AU-133: the button of the page that starts it, which says more than «Disparado por el usuario».
@@ -234,18 +234,18 @@ function callerWords(names: readonly string[] | undefined): string | undefined {
 }
 
 /** Boni's collections with «Automatizaciones» among them: made only when asked for, then kept for the request. */
-export function withFlows(store: UserStore, base: SystemCollections): SystemCollections {
+export function withAutomationRows(store: UserStore, base: SystemCollections): SystemCollections {
   let made: { type: TypeDef; rows: Entity[] } | null = null;
   const mine = () => {
-    made ??= flowsCollection(store);
+    made ??= automationsCollection(store);
     return made;
   };
   return {
     get types() {
-      return { ...base.types, [SYS_FLOWS]: mine().type };
+      return { ...base.types, [SYS_AUTOMATIONS]: mine().type };
     },
-    rows: (t) => (t === SYS_FLOWS ? mine().rows : base.rows(t)),
-    count: (t) => (t === SYS_FLOWS ? store.journal.automations().length : base.count(t)),
+    rows: (t) => (t === SYS_AUTOMATIONS ? mine().rows : base.rows(t)),
+    count: (t) => (t === SYS_AUTOMATIONS ? store.journal.automations().length : base.count(t)),
   };
 }
 
@@ -268,7 +268,7 @@ export function deleteAutomationRow(store: UserStore, row: string, deleted: bool
 export function deletedAutomationRows(store: UserStore): Entity[] {
   return store.journal.deletedAutomations().map((a, i) => ({
     id: F.automation + a.id,
-    type: SYS_FLOWS,
+    type: SYS_AUTOMATIONS,
     values: {
       [F.title]: a.name,
       [F.state]: a.published === null ? F.unpublished : F.off,

@@ -87,7 +87,7 @@ describe("pages stored before the design audit", () => {
 
 describe("a row of «Automatizaciones» on the map (task 292)", () => {
   it("is its own node; any other row is none", () => {
-    expect(mapNodeOfRow(`${SYS.flows.automation}leer-correo`)).toBe("auto:leer-correo");
+    expect(mapNodeOfRow(`${SYS.automations.automation}leer-correo`)).toBe("auto:leer-correo");
     expect(mapNodeOfRow("e_otra_cosa")).toBeNull();
   });
 });

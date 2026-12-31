@@ -49,8 +49,8 @@ export function screenName(s: State, phone: boolean): string {
       const { automation } = view;
       const row =
         automation &&
-        s.rows[SYS.flows.id]?.rows.find((r) => automationRowTarget(r.id) === automation);
-      const name = row && row.values[SYS.flows.title];
+        s.rows[SYS.automations.id]?.rows.find((r) => automationRowTarget(r.id) === automation);
+      const name = row && row.values[SYS.automations.title];
       return typeof name === "string" && name ? name : t("nav.flows");
     }
   }

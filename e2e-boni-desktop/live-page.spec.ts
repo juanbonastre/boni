@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { seed } from "../apps/server/src/seed.test-util.ts";
+import { giveFirstCharts } from "../apps/server/src/v1/firstCharts.test-util.ts";
 import { FORMAT } from "../packages/automations/src/format.ts";
 import { openUserStore } from "../packages/store/src/index.ts";
 import { ask, launch, PASSWORD, ROOT } from "./automations-kit.ts";
@@ -47,6 +48,7 @@ test.beforeAll(async () => {
     },
   );
   store.close();
+  giveFirstCharts(join(dir, "system.db"));
   server = await startServer({ ...env, BONI_WRITE: "1" });
   const login = await fetch(`${server.url}/api/login`, {
     method: "POST",

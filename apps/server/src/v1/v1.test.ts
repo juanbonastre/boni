@@ -5,9 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDb } from "../db.ts";
 import { DEBT_COLUMNS, MOVEMENT_COLUMNS, seed } from "../seed.test-util.ts";
 import { captureScreen, validateCapture } from "./capture.ts";
-import { CATALOG, DEFAULT_CHARTS, normalizeSpec } from "./contract.ts";
+import { CATALOG, normalizeSpec } from "./contract.ts";
 import { money, parseDec, share } from "./decimal.ts";
 import { parseDebt, parseMovement } from "./finanzas.ts";
+import { FIRST_CHARTS } from "./firstCharts.test-util.ts";
 import { movementRecord, slug } from "./movement.ts";
 import { V1Service } from "./service.ts";
 import { V1Store } from "./store.ts";
@@ -57,11 +58,11 @@ const given = (o: Record<string, unknown>) =>
 const noteName = (path: string) => (path.split("/").pop() ?? "").replace(/\.md$/, "");
 
 describe("the Boni API v1 gives the Python server's answers", () => {
-  it("the capture form, the chart catalogue and the default charts", () => {
+  it("the capture form, the chart catalogue and the charts it began with", () => {
     expect(captureScreen(null, [], ACCOUNTS)).toEqual(golden.screen);
     expect(captureScreen("revolut", [], ACCOUNTS)).toEqual(golden.screen_revolut);
     expect(CATALOG).toEqual(golden.catalog);
-    expect(DEFAULT_CHARTS()).toEqual(golden.default_charts);
+    expect(FIRST_CHARTS.map(normalizeSpec)).toEqual(golden.default_charts);
   });
 
   it("reads chart definitions as the Pydantic model did, old keys upgraded", () => {

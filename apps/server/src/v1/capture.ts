@@ -11,18 +11,18 @@ import { CASH, type MoneyAsks, type MoneyLink } from "./storeMoney.ts";
  */
 export const ACTION = "expenses.capture";
 export const SCREEN_ID = "capture-expense";
-const opt = (value: string, label: string) => ({ value, label, hint: null });
+export const opt = (value: string, label: string) => ({ value, label, hint: null });
 const KINDS = [opt("gasto", "Gasto"), opt("ingreso", "Ingreso")];
 const MAX_AMOUNT = dec("100000");
 
-const base = (id: string, label: string, required = false) => ({
+export const base = (id: string, label: string, required = false) => ({
   id,
   label,
   required,
   help: null as string | null,
   visible_when: null as unknown,
 });
-const choice = (id: string, label: string, extra: Record<string, unknown>) => ({
+export const choice = (id: string, label: string, extra: Record<string, unknown>) => ({
   ...base(id, label),
   type: "choice",
   options: null,
@@ -32,7 +32,7 @@ const choice = (id: string, label: string, extra: Record<string, unknown>) => ({
   default: null,
   ...extra,
 });
-const multi = (id: string, label: string, extra: Record<string, unknown>) => ({
+export const multi = (id: string, label: string, extra: Record<string, unknown>) => ({
   ...base(id, label),
   type: "multi_choice",
   options: null,
@@ -41,7 +41,7 @@ const multi = (id: string, label: string, extra: Record<string, unknown>) => ({
   default: [],
   ...extra,
 });
-const amount = (id: string, label: string, extra: Record<string, unknown>) => ({
+export const amount = (id: string, label: string, extra: Record<string, unknown>) => ({
   ...base(id, label),
   type: "amount",
   currency: "EUR",
@@ -50,7 +50,7 @@ const amount = (id: string, label: string, extra: Record<string, unknown>) => ({
   max: null,
   ...extra,
 });
-const text = (id: string, label: string, extra: Record<string, unknown>) => ({
+export const text = (id: string, label: string, extra: Record<string, unknown>) => ({
   ...base(id, label),
   type: "text",
   default: null,
@@ -63,7 +63,7 @@ const text = (id: string, label: string, extra: Record<string, unknown>) => ({
 /** Where a relation's records are asked for (`GET /api/v1/options/<source>`). */
 export const LINK_SOURCE = "link-";
 /** What a device noted down before the column for it went: said, never saved without it in silence. */
-const GONE = "Ese campo ya no está en el formulario";
+export const GONE = "Ese campo ya no está en el formulario";
 /** How a column's id starts: none of the form's own fields does. */
 const FIELD_ID = "f_";
 
@@ -86,6 +86,7 @@ export function captureScreen(
   lastAccount: string | null,
   links: readonly MoneyLink[] = [],
   asks: MoneyAsks = ALL,
+  title = "Apuntar gasto",
 ) {
   const accounts = asks.accounts?.map((a) => opt(a.value, a.label)) ?? [];
   // One used on this device and in no movement any more is offered still.
@@ -96,7 +97,7 @@ export function captureScreen(
   return {
     api_version: "1",
     id: SCREEN_ID,
-    title: "Apuntar gasto",
+    title,
     components: [
       {
         type: "form",
@@ -181,7 +182,7 @@ const dedupe = (xs: string[]) => [...new Set(xs)];
 const len = (s: string) => [...s].length;
 
 /** Python's date.fromisoformat for the forms the apps send ("YYYY-MM-DD", "YYYYMMDD"). */
-function isoDate(s: string): string | null {
+export function isoDate(s: string): string | null {
   const m = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(s);
   if (!m || (s.includes("-") && s.length !== 10)) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];

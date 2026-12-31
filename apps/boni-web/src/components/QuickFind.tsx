@@ -5,6 +5,7 @@ import {
   MessageCircle,
   RotateCcw,
   Search,
+  Shapes,
   Trash2,
   Workflow,
   X,
@@ -417,6 +418,7 @@ const TRASH_KIND = {
   conversation: "page.trashChat",
   automation: "point.kind.flow",
   collection: "point.kind.collection",
+  view: "views.one",
 } as const;
 const TRASH_ICON = {
   row: FileText,
@@ -424,6 +426,7 @@ const TRASH_ICON = {
   conversation: MessageCircle,
   automation: Workflow,
   collection: Database,
+  view: Shapes,
 };
 /** An automation's versions and a collection's columns are kept: those two only come back (D-145). */
 const forGood = (x: TrashItem) => x.kind !== "automation" && x.kind !== "collection";

@@ -33,7 +33,8 @@ import type { Seen, UserStore } from "@boni/store";
 import { planToAutomation, TURN_READER_INPUT, TURN_READERS } from "./convert.ts";
 import { type AskControl, type Expr, MAX_EACH, type Plan, type Step } from "./plan.ts";
 import type { Call, Decision, Limits, Origin, RunCounters } from "./policy.ts";
-import { fieldByName, readStore, type ToolRegistry, typeByKey } from "./tools.ts";
+import { fieldByName, typeByKey } from "./schemaNames.ts";
+import { readStore, type ToolRegistry } from "./tools.ts";
 import { type TurnBySteps, turnBySteps } from "./turnSteps.ts";
 import { deepLabel, type Val } from "./values.ts";
 

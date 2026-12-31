@@ -1762,6 +1762,8 @@ export interface ModelsView {
   direct: DirectModel[];
   /** This account has its own Claude plan on the server, and this device may use it (D-126). */
   plan: boolean;
+  /** The chat looks at his data before it answers (D-176); null from a server that cannot. */
+  looks: boolean | null;
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -1908,7 +1910,7 @@ export interface ModelParts {
   parts: Partial<Record<ModelKind, ModelPart>>;
 }
 
-/** Boni's map (docs/sistema.md §4.4, F8; the server's `flowMap`): what brings, starts, reads and writes the data. */
+/** Boni's map (docs/sistema.md §4.4, F8; the server's `boniMap`): what brings, starts, reads and writes the data. */
 export interface MapNode extends MapNodeLike {
   /** A collection's, an automation's, a page's or an assistant's own name; null for Boni's own (named by `code`). */
   name: string | null;
@@ -2215,6 +2217,7 @@ export function parseModels(b: unknown): ModelsView | null {
       }))
       .filter((m) => m.model),
     plan: b.plan === true,
+    looks: typeof b.looks === "boolean" ? b.looks : null,
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
     usdToEur: num(b.usdToEur, 0.9),
@@ -2789,6 +2792,71 @@ export interface OwnView {
 export interface OwnPlace {
   type: string;
   slots: Record<string, string>;
+}
+/** A place that draws its rows with a view: a tab of the collection `type`, or a table of a page over it. */
+export interface OwnViewUse {
+  type: string;
+  slots: Record<string, string>;
+  tab?: { id: string; name: string };
+  page?: { id: string; title: string; block: string };
+}
+/** One of his views for «Tus vistas»: its places and the drawings it had, the one of now first. */
+export interface OwnViewDetail {
+  view: OwnView;
+  /** The collection it was made for. */
+  madeFor: string | null;
+  uses: OwnViewUse[];
+  versions: { seq: number; at: number; name: string; spec: OwnViewSpec | null }[];
+  /** How many versions there are before those. */
+  older: number;
+}
+function parseOwnDetail(b: unknown): OwnViewDetail | null {
+  const view = isObj(b) ? parseOwnView(b.view) : null;
+  if (!isObj(b) || !view) return null;
+  const all = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : []);
+  return {
+    view,
+    madeFor: str(b.madeFor, 80) ?? null,
+    uses: all(b.uses).flatMap((u): OwnViewUse[] => {
+      const type = str(u.type, 80);
+      const slots = Object.fromEntries(
+        Object.entries(isObj(u.slots) ? u.slots : {}).filter(
+          (e): e is [string, string] => typeof e[1] === "string",
+        ),
+      );
+      if (!type) return [];
+      if (isObj(u.tab))
+        return [
+          { type, slots, tab: { id: str(u.tab.id, 80) ?? "", name: str(u.tab.name, 80) ?? "" } },
+        ];
+      if (!isObj(u.page)) return [];
+      const { id, title, block } = u.page;
+      return [
+        {
+          type,
+          slots,
+          page: {
+            id: str(id, 80) ?? "",
+            title: str(title, 200) ?? "",
+            block: str(block, 80) ?? "",
+          },
+        },
+      ];
+    }),
+    versions: all(b.versions).flatMap((v) =>
+      typeof v.seq === "number" && typeof v.at === "number"
+        ? [
+            {
+              seq: v.seq,
+              at: v.at,
+              name: str(v.name, OWN_LIMITS.name) ?? "",
+              spec: ownViewErrors(v.spec).length ? null : (v.spec as OwnViewSpec),
+            },
+          ]
+        : [],
+    ),
+    older: typeof b.older === "number" ? b.older : 0,
+  };
 }
 function parseOwnView(v: unknown): OwnView | null {
   if (!isObj(v) || typeof v.version !== "number") return null;
@@ -3844,6 +3912,18 @@ export interface Tree {
   notes: TreeNote[];
 }
 
+/** A collection's quick form (D-177): whether it is switched on, its screen, its name there and the columns it asks for. */
+export interface QuickForm {
+  on: boolean;
+  screen: string;
+  name: string;
+  /** The name he gave it; none, the collection's own. */
+  label?: string;
+  /** The columns it asks for, and those it may; none of an expense's, which asks for what the money needs. */
+  asks?: string[];
+  may?: string[];
+}
+
 export interface DataType {
   id: string;
   /** Its key, how the planner names it in plans and replies ("correo"); servers before 0.8.73 send none. */
@@ -3912,6 +3992,8 @@ export interface DataType {
    * earned, the form asks which. None: a new one is an empty row (a server from before says none either).
    */
   form?: string;
+  /** Its form in the «+» (D-177); none in a collection Boni fills, nor from a server from before. */
+  quick?: QuickForm;
   /** It keeps events too (D-140): a record is one of its tasks only once that box holds a value. */
   events?: true;
   /** How a done one looks, when it is not struck through (D-173), its mother's choice too. */
@@ -3953,6 +4035,15 @@ export type DataValue =
   | string[]
   | { amount: number; currency: string }
   | null;
+/** What a calculation of a view of his gives for a row; null, nothing to show. */
+export type CalcValue = string | number | boolean | null;
+/** A calculation that failed in some rows, by its place and theirs; `limit`: it was stopped for taking too much. */
+export interface CalcFailed {
+  calc: number;
+  rows: number[];
+  message: string;
+  limit?: boolean;
+}
 export interface DataRow {
   id: string;
   values: Record<string, DataValue>;
@@ -4037,6 +4128,18 @@ function parseDataType(v: unknown): DataType | null {
       : {}),
     ...(typeof v.done === "string" ? { done: v.done } : {}),
     ...(typeof v.form === "string" ? { form: v.form } : {}),
+    ...(isObj(v.quick) && typeof v.quick.screen === "string"
+      ? {
+          quick: {
+            on: v.quick.on === true,
+            screen: v.quick.screen,
+            name: typeof v.quick.name === "string" ? v.quick.name : "",
+            ...(typeof v.quick.label === "string" ? { label: v.quick.label } : {}),
+            ...(Array.isArray(v.quick.asks) ? { asks: v.quick.asks.map(String) } : {}),
+            ...(Array.isArray(v.quick.may) ? { may: v.quick.may.map(String) } : {}),
+          },
+        }
+      : {}),
     ...(v.events === true ? { events: true as const } : {}),
     ...lookIn("doneLook", v.doneLook),
     ...(isObj(v.ticks)
@@ -4751,8 +4854,14 @@ export class AgentApi {
     }
     return out;
   }
-  /** What the turn `id` did since event `after`; null while the server does not know it yet. */
-  async live(id: string, after: number): Promise<{ events: LiveEvent[]; done: boolean } | null> {
+  /**
+   * What the turn `id` did since event `after`, and its answer as far as it is written (D-176); null while the server does
+   * not know it yet.
+   */
+  async live(
+    id: string,
+    after: number,
+  ): Promise<{ events: LiveEvent[]; done: boolean; text: string } | null> {
     try {
       const b = await this.call("GET", `live/${encodeURIComponent(id)}?after=${after}`);
       if (!isObj(b)) return null;
@@ -4762,6 +4871,7 @@ export class AgentApi {
           return x ? [x] : [];
         }),
         done: b.done === true,
+        text: typeof b.text === "string" ? b.text.slice(0, 20_000) : "",
       };
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
@@ -5075,6 +5185,9 @@ export class AgentApi {
     parseModels(await this.call("PUT", `models/keys/${connection}`, { key }));
   setModelBudget = async (b: { monthlyEur?: number; warnAt?: number; usdToEur?: number }) =>
     parseModels(await this.call("PUT", "models/budget", b));
+  /** Whether the chat looks at his data before it answers (D-176). */
+  setChatLooks = async (looks: boolean) =>
+    parseModels(await this.call("PUT", "models/chat", { looks }));
   /** The owner's Claude plan (D-126): asked of the server, which asks Claude Code beside it. */
   claudePlan = async () => parseClaudePlan(await this.call("GET", "models/plan"));
   setClaudePlan = async (on: boolean) =>
@@ -5511,6 +5624,9 @@ export class AgentApi {
   /** Whether a collection's records with a note show in the tree. */
   setNotesInTree = async (type: string, notes: boolean) =>
     void (await this.call("PUT", `/${encodeURIComponent(type)}/tree`, { notes }, "api/data/types"));
+  /** What changes of a collection's quick form: `skip`, the columns it does not ask for. */
+  setQuick = async (type: string, change: { on?: boolean; label?: string; skip?: string[] }) =>
+    void (await this.call("PUT", `/${encodeURIComponent(type)}/quick`, change, "api/data/types"));
   /** Every record with a note of one collection (for «Todas las páginas», whatever its eye says). */
   treeNotes = async (type: string): Promise<TreeNote[]> => {
     const b = await this.call(
@@ -6206,12 +6322,40 @@ export class AgentApi {
     const [tab] = savedViewsOf([b.tab]);
     return { view, ...(tab ? { tab } : {}) };
   };
-  saveOwnView = (input: { id: string; name: string; spec: OwnViewSpec } & OwnPlace) =>
-    this.ownView("POST", "", input);
+  /** `instead`: the view its place had («Solo aquí»); `from`, the one it is made from. With no place, only the view is made. */
+  saveOwnView = (
+    input: { id: string; name: string; spec: OwnViewSpec } & (
+      | (OwnPlace & { instead?: string; from?: string })
+      | { madeFor: string; from: string }
+    ),
+  ) => this.ownView("POST", "", input);
+  /** What a view's calculations give for the values of some rows, worked out in the server's code box. */
+  ownCalcs = async (calcs: string[], rows: Record<string, unknown>[], tz: string, lang: string) =>
+    (await this.call("POST", "/calc", { calcs, rows, tz, lang }, "api/views")) as {
+      values: CalcValue[][];
+      failed: CalcFailed[];
+    };
+  ownViewDetail = async (id: string): Promise<OwnViewDetail> => {
+    const got = parseOwnDetail(
+      await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/views"),
+    );
+    if (!got) throw new ApiError(0, "bad-answer", "bad-answer");
+    return got;
+  };
+  /** To the Papelera; `base`, the version he saw. */
+  removeOwnView = async (id: string, base: number) =>
+    void (await this.call(
+      "DELETE",
+      `/${encodeURIComponent(id)}?base=${base}`,
+      undefined,
+      "api/views",
+    ));
+  restoreOwnView = async (id: string): Promise<OwnView> =>
+    (await this.ownView("POST", `/${encodeURIComponent(id)}/restore`, {})).view;
   /** `base`: the version it was changed from; refused as «stale» when it is another by now. */
   changeOwnView = (
     id: string,
-    input: { name: string; spec: OwnViewSpec; base: number } & OwnPlace,
+    input: { name?: string; spec?: OwnViewSpec; base: number } & Partial<OwnPlace>,
   ) => this.ownView("PUT", `/${encodeURIComponent(id)}`, input);
   placeOwnView = (id: string, input: OwnPlace) =>
     this.ownView("POST", `/${encodeURIComponent(id)}/tab`, input);

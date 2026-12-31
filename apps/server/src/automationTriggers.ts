@@ -1,5 +1,5 @@
 /**
- * The options of «Se inicia» in «Automatizaciones» (flowsCollection.ts), and which of them only Boni's code fires
+ * The options of «Se inicia» in «Automatizaciones» (automationsCollection.ts), and which of them only Boni's code fires
  * (AU-220): those have no «Ejecutar», because a run by hand is refused (`startRun`; task 222).
  */
 import { createHash } from "node:crypto";

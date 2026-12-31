@@ -3,6 +3,7 @@
  * drawn with one and again when his data changes, and what his hand does with a drawing of the conversation.
  */
 import {
+  isAutomation,
   type OwnColumn,
   type OwnUse,
   type OwnViewSpec,
@@ -12,15 +13,21 @@ import {
 } from "@boni/views";
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { DataType, OwnPlace, OwnView, Reply } from "./core/agent.ts";
+import type { DataType, OwnPlace, OwnView, OwnViewUse, Reply } from "./core/agent.ts";
 import { ApiError } from "./core/api.ts";
 import { refusalText } from "./core/refusal.ts";
+import { phoneLayout } from "./host.ts";
 import {
   agentApi,
   chooseView,
   loadDataTypes,
   memoriesKey,
   openOnScreen,
+  openPage,
+  restoreFromTrash,
+  showTab,
+  toast,
+  toastUndo,
   useStore,
 } from "./store.ts";
 
@@ -106,6 +113,13 @@ export function draftOf(reply: Reply, types: readonly DataType[] | null): Draft 
   const type = types?.find((x) => x.id === collection);
   if (!type) return types ? "gone" : null;
   let slots: Record<string, string> = {};
+  // Which automation a slot starts, only his hand says: the one its tab here has stays, and one said here is not read.
+  const runs = spec.slots.filter((s) => s.kind === "automation").map((s) => s.id);
+  const had = type.rowUi.views.find((v) => v.own?.view === from)?.own?.slots ?? {};
+  const his = spec.slots.flatMap(({ id, kind }) => {
+    const flow = had[id];
+    return kind === "automation" && isAutomation(flow) ? [[id, flow] as const] : [];
+  });
   try {
     const said = JSON.parse(String(read("slots"))) as Record<string, unknown>;
     slots = Object.fromEntries(
@@ -118,11 +132,12 @@ export function draftOf(reply: Reply, types: readonly DataType[] | null): Draft 
     name,
     spec,
     // A column that went since, or fits no more, is one it does not draw: it would not be saved either.
-    slots: Object.fromEntries(
-      Object.entries(slots).filter(
-        ([k, f]) => !useErrors(spec, { [k]: f }, ownColumnsOf(type, types)).length,
-      ),
-    ),
+    slots: Object.fromEntries([
+      ...Object.entries(slots)
+        .filter(([k]) => !runs.includes(k))
+        .filter(([k, f]) => !useErrors(spec, { [k]: f }, ownColumnsOf(type, types)).length),
+      ...his,
+    ]),
     ...(typeof from === "string" && typeof version === "number"
       ? { from: { id: from, version, same: read("same") === true } }
       : {}),
@@ -138,7 +153,13 @@ export function draftState(
   slots: Readonly<Record<string, string>>,
 ): "new" | "saved" | "changed" {
   const tab = d.type.rowUi.views.find((v) => v.own?.view === d.from?.id)?.own?.slots;
-  const its = (x: Readonly<Record<string, string>>) => JSON.stringify(Object.entries(x).sort());
+  // A place may keep a column for a slot the drawing no longer has.
+  const its = (x: Readonly<Record<string, string>>) =>
+    JSON.stringify(
+      Object.entries(x)
+        .filter(([k]) => d.spec.slots.some((s) => s.id === k))
+        .sort(),
+    );
   if (list?.some((v) => v.id === d.id)) return "saved";
   if (!d.from) return "new";
   const now = list?.find((v) => v.id === d.from?.id);
@@ -147,10 +168,15 @@ export function draftState(
   return sameSpec(d.spec, now.spec) ? "saved" : "changed";
 }
 
+/** Whether a drawing changes a view that its collection has a tab with: then it may be changed there alone. */
+export const usedHere = (d: Draft): boolean =>
+  !!d.from && d.type.rowUi.views.some((v) => v.layout === "own" && v.own?.view === d.from?.id);
+
 /** What his hand does with a drawing; the words of why not, or null once it is done. */
 export async function keepDraft(
   d: Draft,
-  how: "new" | "change" | "place",
+  /** `here`: his view is left as it is, and only the tab of this collection takes the drawing. */
+  how: "new" | "change" | "place" | "here",
   slots: Record<string, string>,
 ): Promise<string | null> {
   const place: OwnPlace = { type: d.type.id, slots };
@@ -163,7 +189,14 @@ export async function keepDraft(
         base: d.from.version,
         ...place,
       });
-    else await agentApi.saveOwnView({ id: d.id, name: d.name, spec: d.spec, ...place });
+    else
+      await agentApi.saveOwnView({
+        id: d.id,
+        name: d.name,
+        spec: d.spec,
+        ...place,
+        ...(d.from ? { [how === "here" ? "instead" : "from"]: d.from.id } : {}),
+      });
     // One already on its way was asked before this was saved.
     await asking;
     // Its tab first: once the view is there the card opens it.
@@ -171,14 +204,18 @@ export async function keepDraft(
     await loadOwnViews();
     return null;
   } catch (e) {
-    const { t, settings } = useStore.getState();
-    if (e instanceof ApiError) {
-      if (e.code === "stale") void loadOwnViews();
-      const own = ["stale", "too-many", "bad-slots", "deleted", "not-found"].includes(e.code);
-      if (own) return t(`views.err.${e.code}`);
-    }
-    return refusalText(t, settings.language, e, "own");
+    return whyNot(e);
   }
+}
+/** Why nothing of a view was saved, in the user's words. */
+function whyNot(e: unknown): string {
+  const { t, settings } = useStore.getState();
+  if (e instanceof ApiError) {
+    if (e.code === "stale") void loadOwnViews();
+    const own = ["stale", "too-many", "bad-slots", "deleted", "not-found"].includes(e.code);
+    if (own) return t(`views.err.${e.code}`);
+  }
+  return refusalText(t, settings.language, e, "own");
 }
 
 /** The collection's page with the tab of the view a drawing is. */
@@ -189,4 +226,76 @@ export async function openDraft(d: Draft) {
   const tab = its(d.type) ?? its((await loadDataTypes())?.find((x) => x.id === d.type.id));
   if (tab) chooseView(d.type.id, tab.id);
   openOnScreen({ kind: "collection", type: d.type, map: false }, false);
+}
+
+// ------------------------------------------------------------ «Tus vistas» (docs/vistas.md §3)
+
+/** One change of his view from «Tus vistas»; the words of why not, or null once it is done and the list says it. */
+async function did(change: () => Promise<unknown>): Promise<string | null> {
+  try {
+    await change();
+    await asking;
+    await loadOwnViews();
+    return null;
+  } catch (e) {
+    return whyNot(e);
+  }
+}
+/** Its name, or a drawing it had, over the version he saw. */
+export const changeOwn = (v: OwnView, to: { name: string } | { spec: OwnViewSpec }) =>
+  did(() => agentApi.changeOwnView(v.id, { ...to, base: v.version }));
+
+/** To the Papelera, with its «Deshacer»: what used it draws with it again. */
+export async function removeOwn(v: OwnView): Promise<string | null> {
+  const why = await did(() => agentApi.removeOwnView(v.id, v.version));
+  if (why === null)
+    toastUndo(useStore.getState().t("views.removed", { name: v.name }), () =>
+      restoreFromTrash({ kind: "view", id: v.id, title: v.name }),
+    );
+  return why;
+}
+
+/**
+ * «Solo aquí»: a copy of the view for one place, which takes it by its own save (`onOwn`); it says why if it is not made.
+ * Pressed again with the same `id` after its answer was lost, it is the same copy.
+ */
+export async function splitOwn(
+  v: OwnView,
+  own: OwnUse,
+  type: string,
+  id: string,
+  onOwn: (own: OwnUse) => void,
+): Promise<boolean> {
+  if (!v.spec) return false;
+  const { t } = useStore.getState();
+  try {
+    const { spec } = v;
+    const { view } = await agentApi.saveOwnView({
+      id,
+      name: v.name,
+      spec,
+      madeFor: type,
+      from: v.id,
+    });
+    await asking;
+    await loadOwnViews();
+    onOwn({ view: view.id, slots: own.slots });
+    toast(t("views.splitDone", { name: view.name }));
+    return true;
+  } catch (e) {
+    toast(whyNot(e));
+    return false;
+  }
+}
+
+/** The place that draws its rows with it: the collection on that tab, or the page. */
+export function openUse(u: OwnViewUse) {
+  if (u.page) {
+    if (phoneLayout()) showTab("pages");
+    return void openPage(u.page.id);
+  }
+  const type = useStore.getState().dataTypes?.find((x) => x.id === u.type);
+  if (!type) return;
+  if (u.tab) chooseView(type.id, u.tab.id);
+  openOnScreen({ kind: "collection", type, map: false }, false);
 }

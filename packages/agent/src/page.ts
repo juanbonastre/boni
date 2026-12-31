@@ -8,7 +8,8 @@
  */
 import { join, siteFault } from "@boni/entities";
 import { addressIn } from "./addresses.ts";
-import { type ToolDef, ToolError } from "./tools.ts";
+import { ToolError } from "./toolError.ts";
+import type { ToolDef } from "./tools.ts";
 import { leaf, plain, rec, type Val } from "./values.ts";
 
 /** What one page may be, and how many there may be. */

@@ -21,9 +21,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
-import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
 import { keepBoni } from "./automations/convert.ts";
+import { wireAutomationModels } from "./automations/modelsOf.ts";
 import { publish, setEnabled } from "./automations/publish.ts";
 import { publishedOf } from "./automations/published.ts";
 import {
@@ -42,11 +42,11 @@ import {
   setDeleted,
   testAutomation,
 } from "./automations/service.ts";
+import { automationsCollection, deleteAutomationRow } from "./automationsCollection.ts";
 import { BUDGET_FLOW } from "./boniIds.ts";
+import { boniMap } from "./boniMap.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
-import { flowMap } from "./flowMap.ts";
-import { deleteAutomationRow, flowsCollection } from "./flowsCollection.ts";
 import { HEALTH } from "./health.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
@@ -881,18 +881,16 @@ describe("«Aviso del presupuesto», Boni's automation (D-53)", () => {
 
   it("AU-221 · in «Automatizaciones» it is Boni's, started by «El gasto llega al aviso», on, on the map telling the devices, and never deleted", () => {
     const s = serverOf();
-    const list = flowsCollection(s.store());
-    const row = list.rows.find((r) => r.id === SYS.flows.automation + BUDGET_FLOW);
+    const list = automationsCollection(s.store());
+    const row = list.rows.find((r) => r.id === SYS.automations.automation + BUDGET_FLOW);
     const words = list.type.fields
-      .find((f) => f.id === SYS.flows.trigger)
-      ?.options?.find((o) => o.id === row?.values[SYS.flows.trigger])?.name;
-    expect([row?.values[SYS.flows.title], words, row?.values[SYS.flows.state]]).toEqual([
-      "Aviso del presupuesto",
-      "El gasto llega al aviso",
-      SYS.flows.on,
-    ]);
-    expect(row?.values[SYS.flows.by]).toBe(SYS.flows.boni);
-    const m = flowMap(s.store(), {
+      .find((f) => f.id === SYS.automations.trigger)
+      ?.options?.find((o) => o.id === row?.values[SYS.automations.trigger])?.name;
+    expect([row?.values[SYS.automations.title], words, row?.values[SYS.automations.state]]).toEqual(
+      ["Aviso del presupuesto", "El gasto llega al aviso", SYS.automations.on],
+    );
+    expect(row?.values[SYS.automations.by]).toBe(SYS.automations.boni);
+    const m = boniMap(s.store(), {
       now: s.clock.now,
       days: 7,
       tz: "Europe/Madrid",
@@ -906,12 +904,12 @@ describe("«Aviso del presupuesto», Boni's automation (D-53)", () => {
       expect.objectContaining({ to: "dev:all", n: null, outside: false }),
     ]);
     // Turned off, never deleted: by the list and by its own «Eliminar».
-    expect(() => deleteAutomationRow(s.store(), SYS.flows.automation + BUDGET_FLOW, true)).toThrow(
-      "flow-boni-delete",
-    );
+    expect(() =>
+      deleteAutomationRow(s.store(), SYS.automations.automation + BUDGET_FLOW, true),
+    ).toThrow("flow-boni-delete");
     expect(setDeleted(s.store(), BUDGET_FLOW, true)).toEqual({ error: "bad-request" });
     expect(s.store().journal.automation(BUDGET_FLOW)).toMatchObject({ by: "preset" });
-    expect(flowsCollection(s.store()).rows.some((r) => r.id === row?.id)).toBe(true);
+    expect(automationsCollection(s.store()).rows.some((r) => r.id === row?.id)).toBe(true);
   });
 
   it("AU-220 · passing the warning runs its published version once a month, by the clock, telling by its «Avisar»", async () => {
@@ -2127,7 +2125,7 @@ describe("«Modelos» without uses (§5.16)", () => {
     // Only the reading's choices say it.
     expect(t.models.choices(1, "agent")).not.toHaveProperty("reviewer");
     // The map's node of a use names the models that would answer it, not the use.
-    const m = flowMap(t.store(), {
+    const m = boniMap(t.store(), {
       now: t.clock.now,
       days: 7,
       tz: "Europe/Madrid",
@@ -2167,4 +2165,148 @@ describe("«Modelos» without uses (§5.16)", () => {
     params: Record<string, string>,
     body: unknown,
   ) => t.ask(r, { params, body });
+});
+
+describe("the chat that looks before it answers (D-176)", () => {
+  it("is on until he turns it off; on, his message is a turn as a loop and the answer is told as it is written", async () => {
+    const dir2 = mkdtempSync(join(tmpdir(), "boni-looks-"));
+    const asked: ModelRequest[] = [];
+    let writes = (_: string) => {};
+    const model = {
+      id: "openrouter",
+      privacy: "external-api" as const,
+      chats: true,
+      complete: async (req: ModelRequest, call?: { onText?: (x: string) => void }) => {
+        asked.push(req);
+        const plan = {
+          version: 1,
+          steps: [
+            { id: "r", op: "reply", component: "text", data: { template: { lit: "Del plan" } } },
+          ],
+        };
+        call?.onText?.("Hola, veo");
+        writes("Hola, veo");
+        return {
+          json: req.chat ? { text: "Hola, veo tus datos", calls: [] } : plan,
+          usage: { input: 1, output: 1 },
+          model: "m",
+        };
+      },
+    };
+    const own = new AgentHost({ dataDir: dir2, providers: { planner: model, reader: model } });
+    const its = new AccountModels({
+      db,
+      key: randomBytes(32),
+      host: own,
+      defaults: { planner: { connection: "openrouter", model: "m" } },
+      serverKeys: { openrouter: SERVER_KEY },
+      now: () => now,
+      makeProvider: () => model,
+    } as never);
+    own.models = its;
+    own.serverKeysFor = () => true;
+    try {
+      expect(its.view(1).looks).toBe(true);
+      its.setLooks(1, false);
+      expect(its.view(1).looks).toBe(false);
+      const agent = own.agent(1);
+      const say = (looks: boolean) => {
+        const live = own.liveStart(1, "vivo-inventado-01");
+        writes = () => {
+          const now = own.liveRead(1, "vivo-inventado-01", 0);
+          // The words go apart from the events: an app from before counts only those it knows.
+          expect(now?.text).toBe(looks ? "Hola, veo" : undefined);
+          expect(now?.events.some((e) => e.type === "text")).toBe(false);
+        };
+        return agent.turn({
+          text: "hola",
+          origin: { kind: "turn", trust: "personal", device: "portatil-ejemplo" },
+          live,
+          looks,
+        });
+      };
+      expect((await say(its.looks(1))).replies[0]?.data.template).toMatchObject({
+        value: "Del plan",
+      });
+      its.setLooks(1, true);
+      expect(its.view(1).looks).toBe(true);
+      expect((await say(its.looks(1))).replies[0]?.data.template).toMatchObject({
+        value: "Hola, veo tus datos",
+      });
+      expect(asked.map((r) => !!r.chat)).toEqual([false, true]);
+      expect(own.liveRead(1, "vivo-inventado-01", 0)?.text).toBeUndefined();
+    } finally {
+      own.close();
+      rmSync(dir2, { recursive: true, force: true });
+    }
+  });
+
+  it("a turn that waited for his «Sí» over a restart goes on with the model of its conversation, never with another", async () => {
+    const dir2 = mkdtempSync(join(tmpdir(), "boni-looks-"));
+    const asked: string[] = [];
+    const model = (id: string, answer: object) => ({
+      id: "openrouter",
+      privacy: "external-api" as const,
+      chats: true,
+      complete: async () => {
+        asked.push(id);
+        return { json: answer, usage: { input: 1, output: 1 }, model: id };
+      },
+    });
+    const ends = { text: "Creada.", calls: [] };
+    const makes = (name: string) => ({
+      text: "",
+      calls: [
+        {
+          id: "c",
+          name: "schema_create_type",
+          args: { name, about: "Platos inventados", columns: "Tiempo: number" },
+        },
+      ],
+    });
+    const the = model("the account's", ends);
+    const open = () => new AgentHost({ dataDir: dir2, providers: { planner: the, reader: the } });
+    let own = open();
+    try {
+      const its: string[] = [];
+      for (const there of [true, false]) {
+        const c = createConversation(own.store(1), { model: "openrouter:suyo", now });
+        const r = await own.agent(1).turn({
+          text: "crea una colección de recetas",
+          origin: { kind: "turn", trust: "personal", device: "portatil-ejemplo" },
+          conversation: c,
+          planner: model("before", makes(there ? "Recetas" : "Libros")),
+          looks: true,
+        });
+        expect([r.status, r.error]).toEqual(["waiting", null]);
+        own.close();
+        own = open();
+        own.plannerFor = (_, id) => (there ? model(id, ends) : null);
+        const end = await own.agent(1).confirm(r.run, r.pending?.id as string, "personal");
+        its.push(end.error ?? end.status);
+      }
+      expect(its).toEqual(["done", "model-none-left"]);
+      expect(asked).toEqual(["before", "openrouter:suyo", "before"]);
+    } finally {
+      own.close();
+      rmSync(dir2, { recursive: true, force: true });
+    }
+  });
+
+  it("only yes or no is taken, and his message goes the way he chose", async () => {
+    expect((await put("/api/agent/models/chat", { looks: "sí" })).status).toBe(400);
+    for (const looks of [true, false]) {
+      expect(await (await put("/api/agent/models/chat", { looks })).json()).toMatchObject({
+        looks,
+      });
+      const turn = vi.spyOn(host.agent(1), "turn").mockRejectedValueOnce(new Error("not run"));
+      await fetch(`${base}/api/agent/turn`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify({ text: "hola" }),
+      });
+      expect(turn.mock.calls[0]?.[0].looks).toBe(looks ? true : undefined);
+      turn.mockRestore();
+    }
+  });
 });

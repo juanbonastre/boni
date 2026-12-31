@@ -83,7 +83,8 @@ export function countOf(
   if (u && Number.isFinite(u.input) && Number.isFinite(u.output))
     return { ...who, usage: u as Usage, charged: true };
   if (!late && !err?.lost && !MAY_BE_CHARGED.has(codeOf(e))) return null;
-  const input = Math.ceil((req.system.length + JSON.stringify(req.input).length) / 4);
+  const sent = req.system.length + JSON.stringify([req.input, req.chat?.tools ?? []]).length;
+  const input = Math.ceil(sent / 4);
   return { ...who, usage: { input, output: 0 }, charged: false };
 }
 
@@ -101,6 +102,7 @@ export function withStandby(
     id: p.id,
     privacy: p.privacy,
     model: of,
+    ...(p.chats ? { chats: true } : {}),
     async complete(req: ModelRequest, call?: CallOptions): Promise<ModelResponse> {
       try {
         return await p.complete(req, call);

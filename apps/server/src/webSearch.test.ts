@@ -118,6 +118,8 @@ beforeEach(async () => {
   });
   host.models = models;
   models.setKey(1, "openrouter", KEY);
+  // These are about a turn that writes its whole plan; the chat that looks first (D-176) is `loop.test.ts`'s.
+  models.setLooks(1, false);
   app = makeApp({
     db,
     key,

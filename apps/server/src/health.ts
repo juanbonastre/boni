@@ -670,6 +670,7 @@ export function watched(
     id: p.id,
     privacy: p.privacy,
     model: o.model,
+    ...(p.chats ? { chats: true } : {}),
     async complete(req, call) {
       /** What it refused with, answered twice. */
       let sure = "";

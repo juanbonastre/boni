@@ -46,6 +46,7 @@ import {
   tabsOf,
 } from "./data.ts";
 import { viewOf } from "./pageActions.ts";
+import { QUICK_UI, setQuick } from "./quickForm.ts";
 import { goByRoles } from "./roles.ts";
 
 /**
@@ -450,6 +451,49 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
       if (on === null) throw new ToolError("bad-argument");
       wrap(() => setNotesInTree(s.store, def.id, on));
       return leaf({ collection: typeName(def), notes: on }, code);
+    },
+  });
+  r.register({
+    name: "schema.set_quick",
+    keeps: (c, a) => [`${QUICK_UI}${typeOf(c.store, a.type).id}`],
+    icon: "PencilLine",
+    undo: ["run"],
+    effect: "write",
+    area: "data",
+    service: "data",
+    title: "Formulario rápido",
+    describe:
+      "Put a collection among those the owner notes down in from the «+», a shortcut or a page's button, with a form of its own columns (on true), or take it out (false); name: what it is called there (\"\": the collection's name); skip: its fields the form does not ask for (null: those its records hide)",
+    args: {
+      type,
+      on: { role: "option", describe: "true or false" },
+      name: { role: "content", describe: "what it is called there" },
+      skip: { role: "definition", describe: "the keys of the fields it does not ask for" },
+    },
+    run(c, a) {
+      const s = serviceOf(c.service);
+      const def = typeOf(c.store, a.type);
+      const v = a.on ? plain(a.on) : undefined;
+      const on = v === true || v === "true" ? true : v === false || v === "false" ? false : v;
+      const label = a.name ? plain(a.name) : undefined;
+      const skip = a.skip ? plain(a.skip) : undefined;
+      if (
+        (on !== undefined && typeof on !== "boolean") ||
+        (label !== undefined && typeof label !== "string") ||
+        (skip !== undefined && skip !== null && !Array.isArray(skip)) ||
+        (on === undefined && label === undefined && skip === undefined)
+      )
+        throw new ToolError("bad-argument");
+      const now = wrap(() =>
+        setQuick(s.store, def.id, {
+          ...(on === undefined ? {} : { on }),
+          ...(label === undefined ? {} : { label: label.trim() ? text(a.name) : "" }),
+          ...(skip === undefined
+            ? {}
+            : { skip: skip && skip.map((x) => fieldOf(def, leaf(x as never, code)).id) }),
+        }),
+      );
+      return leaf({ collection: typeName(def), on: now.on }, code);
     },
   });
   return r;
