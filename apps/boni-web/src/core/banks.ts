@@ -50,6 +50,8 @@ export interface BanksView {
   redirect: string | null;
   type: string | null;
   money: boolean;
+  /** Whether a month can be closed by talking with Boni (D-152); no, with a server before it. */
+  closes: boolean;
   alone: boolean;
   reading: boolean;
   connections: BankView[];
@@ -105,6 +107,7 @@ export function parseBanks(b: unknown): BanksView | null {
     redirect: str(v.redirect, 500) || null,
     type: str(v.type, 80) || null,
     money: v.money === true,
+    closes: v.closes === true,
     alone: v.alone === true,
     reading: v.reading === true,
     connections: list(v.connections, (c) =>
@@ -120,6 +123,12 @@ export function parseBanks(b: unknown): BanksView | null {
     ),
     waiting: { ...each((k) => list(waiting[k], line)), count: each((k) => num(count[k])) },
   };
+}
+
+/** The last whole month before `day` (both ISO), the one there is to close: «2026-11». */
+export function monthBefore(day: string): string {
+  const [y = 0, m = 1] = day.split("-").map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 }
 
 export const parseOffered = (b: unknown): BankOffered[] =>

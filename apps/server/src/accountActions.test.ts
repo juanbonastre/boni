@@ -549,6 +549,7 @@ describe("the general chat reaches what an assistant does (D-113)", () => {
       "calendar.free",
       "entities.changes",
       "entities.dated",
+      "money.month",
       "pages.read",
     ]);
     // What they said is kept when he closes anything after (closedSince.ts).

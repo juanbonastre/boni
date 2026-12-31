@@ -93,7 +93,7 @@ function DayLine({
   when,
   tick,
 }: {
-  item: Pick<TodayItem, "id" | "title" | "external"> & { collection: string };
+  item: Pick<TodayItem, "id" | "title" | "external" | "time"> & { collection: string };
   done: boolean;
   box: boolean;
   when: string;
@@ -122,7 +122,12 @@ function DayLine({
         type="button"
         className="day-title"
         title={item.external ? `${title} · ${item.collection}` : title}
-        onClick={() => (item.external ? void openOutside(item.id) : open(`note:${item.id}`))}
+        // Of an event that repeats in one record, on the day it is of here.
+        onClick={() =>
+          item.external
+            ? void openOutside(item.id)
+            : open(`note:${item.id}${item.time ? `@${item.time}` : ""}`)
+        }
       >
         {title}
       </button>

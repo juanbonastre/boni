@@ -140,6 +140,9 @@ describe("one list of actions (D-41, F10)", () => {
       "inbox.accept",
       "inbox.correct",
       "inbox.reject",
+      // What the bank gave, brought in, and which movement a doubtful line is (D-152).
+      "money.bring",
+      "money.line",
       "turns.undo",
     ]);
   });
