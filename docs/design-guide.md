@@ -1852,7 +1852,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   until that app opens again. An assistant's key says «Asistente» first. «Cerrar sesión» of a row is pressed twice
   («¿Cerrarla? Pulsa otra vez»), as there is no Undo; the row goes, a toast says whose it was, and the focus goes to the
   list's title. Refused or with no connection the row stays and the toast says why. A server of before, or a shared
-  device, has no list.
+  device, has no list. The row keeps the room of the button's question from the start: one that changes height as its
+  button asks moves the next row, and the press on it is lost.
 - **«Avisarme de lo que quedó sin hacer»** (task 331, `NoticesSettings.tsx`, A-17): in Ajustes › **Avisos**, a switch, off
   until it is turned on, and under it, once on, «Hora» (every half hour; 09:00 at first) with «Siguiente: Hoy, 20:30» in
   `--muted`, and whose hour it is when the server is in another zone («Es la hora de Asia/Tokyo»). It is the account's, the same on
@@ -2305,7 +2306,9 @@ AU-222). Who answers it or puts it away is what the server
   focus, which goes to «Abrir» when nothing is left to undo; none on a shared device) and «Abrir», which closes Settings on that cell. **Modelos**: below.
 
   An extension with a version before the active one has «Volver a la versión N» under it: one click, both ways.
-  **Privacidad**: «Todas las colecciones» with one select (no «Privada»: that is one by one) and, under «Distintas», only the
+  **Privacidad**: after its switches, two headings as strong as each other: «Lo que Boni recoge solo» and, under it, «IA»,
+  over what the AI may see. The section is not called «IA»: with that name nobody looked there for the places Boni records.
+  «IA» has «Todas las colecciones» with one select (no «Privada»: that is one by one) and, under «Distintas», only the
   collections with something of their own: another level, or less for one of those who reach them. «Otra colección» finds
   any other by its name. Each select starts with «Como todas (…)» or «Como «Diario» (…)», and one inside another does not
   offer a level more open than its mother's; what is put back to follow the rest stays in sight until that tab is left. A

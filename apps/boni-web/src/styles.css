@@ -2005,6 +2005,15 @@ button.refused {
 .access[data-collection] .setting-control > .input {
   max-width: 190px;
 }
+/* «IA», beside «Lo que Boni recoge solo»: as strong as each other. */
+.access-title {
+  margin: 18px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+h3 + .access-title {
+  margin-top: 8px; /* where any tab starts (problem 469) */
+}
 .access-apart {
   margin: 14px 0 2px;
   font-size: 12px;
@@ -2151,6 +2160,16 @@ button.refused {
 }
 .devices .setting-label {
   overflow-wrap: anywhere;
+}
+.devices .setting-control {
+  display: grid;
+  justify-items: end;
+}
+.devices .setting-control > .btn.room {
+  visibility: hidden;
+  height: 0;
+  min-height: 0;
+  border-block: 0;
 }
 /* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
 .bank-steps {

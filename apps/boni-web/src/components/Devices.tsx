@@ -111,6 +111,11 @@ function Device({ d, close }: { d: SignedInDevice; close: () => Promise<void> })
             of={d.name}
             onSure={close}
           />
+          {/* The room of the question, kept from the start: a row that changed height would move the next one from under
+              the finger that presses it, and that press would be lost. */}
+          <span className="btn small room" aria-hidden="true">
+            {t("devices.sure")}
+          </span>
         </div>
       )}
     </li>

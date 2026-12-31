@@ -33,6 +33,13 @@ const list = (page: Page, name = "Dispositivos") => modal(page).getByRole("regio
 const row = (page: Page, name: string) =>
   modal(page).locator(".devices").getByRole("listitem").filter({ hasText: name });
 const button = (page: Page, name: string) => row(page, name).getByRole("button");
+/** Where the next row is, and the room of this one's words: neither changes as its button asks, or a press is lost. */
+const places = (page: Page) =>
+  modal(page)
+    .locator(".devices li, .devices .setting-label")
+    .evaluateAll((all) =>
+      all.map((el) => [(el as HTMLElement).offsetTop, (el as HTMLElement).offsetWidth]),
+    );
 const toast = (page: Page) => page.locator(".toast");
 const closings = async (page: Page) =>
   (await recorded(page)).requests.filter((r) => r.startsWith("DELETE api/data/devices/"));
@@ -67,8 +74,10 @@ test("D-137, DT-58 · every device with a session is listed, this one apart; a l
   await page.screenshot({ path: "e2e-boni/screenshots/devices.png" });
   const close = button(page, "movil de ejemplo");
   await expect(close).toHaveAccessibleName("Cerrar sesión: movil de ejemplo");
+  const before = await places(page);
   await close.click();
   await expect(close).toHaveText("¿Cerrarla? Pulsa otra vez");
+  expect(await places(page)).toEqual(before);
   // Left without the second press, nothing is closed.
   await page.keyboard.press("Tab");
   await expect(close).toHaveText("Cerrar sesión");
@@ -227,8 +236,12 @@ test.describe("on a phone", () => {
     const close = button(page, "movil de ejemplo");
     // A finger's size.
     expect((await close.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+    // The question's room takes width only.
+    expect((await modal(page).locator(".devices .room").first().boundingBox())?.height).toBe(0);
+    const before = await places(page);
     await close.tap();
     await expect(close).toHaveText("¿Cerrarla? Pulsa otra vez");
+    expect(await places(page)).toEqual(before);
     expect(await pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await close.tap();
     await expect(row(page, "movil de ejemplo")).toHaveCount(0);

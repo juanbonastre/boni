@@ -119,9 +119,13 @@ export function AiLevels() {
           again={async () => void (await Promise.all([again(), access.again()]))}
         />
       ) : seen === undefined ? null : seen === null ? (
-        <p className="muted small setting-note">{t("ai.off")}</p>
+        <>
+          <h4 className="access-title">{t("ai.title")}</h4>
+          <p className="muted small setting-note">{t("ai.off")}</p>
+        </>
       ) : (
         <>
+          <h4 className="access-title">{t("ai.title")}</h4>
           {all !== null && (
             <ForAll
               level={all}
@@ -133,7 +137,7 @@ export function AiLevels() {
               }}
             />
           )}
-          {all !== null && shown.length > 0 && <h4 className="access-apart">{t("ai.apart")}</h4>}
+          {all !== null && shown.length > 0 && <h5 className="access-apart">{t("ai.apart")}</h5>}
           {shown.map((v) => (
             <div className="access" key={v.id} data-collection={v.id}>
               <div className="setting">
