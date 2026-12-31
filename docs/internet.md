@@ -1,11 +1,12 @@
-# Boni e internet: consultar una web, buscar y contestar un correo
+# Boni e internet: consultar una web, buscar, leer una página y contestar un correo
 
 Propuesta (2026-12-30, tarea 367). Es el diseño de la F20, la fase que `docs/automatizaciones.md` dejó aparte (decisión 9
 de su §10, AU-128). Los puntos van numerados (IN-nn), cada uno con su fase; lo decidido está en el §9.
 
 **Estado (2026-12-31): construidas la F20a, «Consultar una web»** (tarea 369, IN-01 a IN-13, D-120), **la F20e, buscar en
-internet desde el chat** (tarea 370, IN-32, D-121), **y la F20b, contestar un correo hasta Borradores** (tarea 393, IN-20 a
-IN-24 e IN-26, D-146). De la F20b falta que una automatización prepare la respuesta (IN-25). Lo demás no.
+internet desde el chat** (tarea 370, IN-32, D-121), **la F20b, contestar un correo hasta Borradores** (tarea 393, IN-20 a
+IN-24 e IN-26, D-146), **y la F20f, leer una página entera, desde el chat** (tarea 401, IN-33, D-154). De la F20b falta que
+una automatización prepare la respuesta (IN-25), y de la F20f, que una automatización lea una página. Lo demás no.
 
 ## Índice
 
@@ -47,7 +48,7 @@ IN-24 e IN-26, D-146). De la F20b falta que una automatización prepare la respu
 | El destino nunca sale de un modelo, de un dato de fuera ni de un valor montado a trozos | P2, P14 (`docs/nucleo.md` §7.5) | Se queda tal cual |
 | En segundo plano no se sale; una automatización no descarga ni envía | P7, P28 (`byAutomation`, `automation-egress`) | Gana una sola excepción, P34 (IN-08) |
 | Descargar solo de direcciones públicas, mirado al conectar y en cada redirección, con tope de tamaño y tiempo | `packages/net` (`fetchText`), ya usado por los calendarios de fuera y el catálogo de modelos | Se usa, más estrecho (IN-04) |
-| Clases de efecto `egress` y `send`, y la red como capacidad que solo ellas reciben | `packages/agent/src/tools.ts` (`Caps`) | `egress` la usa solo buscar desde el chat (IN-32); `send`, nadie |
+| Clases de efecto `egress` y `send`, y la red como capacidad que solo ellas reciben | `packages/agent/src/tools.ts` (`Caps`) | `egress` la usan solo buscar (IN-32) y leer una página (IN-33) desde el chat; `send`, nadie |
 | El «Sí» lo pone la mano del dueño y lo que llega escrito por otro llega sin él | AU-188 (`lowerYes`) | El permiso de salir sigue la misma regla (IN-07) |
 | Lo que viene de fuera se guarda con su etiqueta, y con «Sí» se guarda solo | AU-186, AU-170, decisión 11 de `docs/automatizaciones.md` | Vale igual para lo que trae una web |
 | El JavaScript de un «Código» no tiene red | A-08, AU-34 | No cambia: el código no pide nada a internet |
@@ -417,10 +418,34 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
   Probada con modelos de verdad el 2026-12-30 (`packages/agent/eval/search.ts`, 0,04 dólares): 6 de 6 casos del
   planificador (busca solo lo que no está en sus datos, con sus palabras, y una página con órdenes no cambia nada) y 3 de 3
   búsquedas con la respuesta y sus páginas oficiales.
-- **IN-33** (F20f) · **Leer páginas y no solo datos**: el texto principal de una página, con su dirección fija y su permiso
-  como en la F20a, en un «Extraer», que ya es un lector en cuarentena. Una llamada a un modelo por consulta. Si la página sale
-  vacía porque se monta con JavaScript, entonces Lightpanda, en su propio contenedor, sin la red de casa, sin
-  sesiones y nuevo cada vez. Hasta que haya un caso así, no se instala.
+- **IN-33** (F20f) · **Leer páginas y no solo datos**: el texto principal de una página, para un lector en cuarentena.
+  Primero en el chat, cuando el dueño lo pide («¿qué dice https://… de los plazos?», «resume https://…»):
+  - **qué página**: la que él escribe. El plan dice cuál y el código copia sus letras del mensaje: de este, y sale sin
+    preguntar si nada suyo se ha leído antes; o de uno anterior de la conversación, y entonces la enseña entera en una
+    tarjeta. La que pone un modelo, un correo, una web o el buscador no se pide, ni con tarjeta: en una dirección larga nadie
+    ve lo que va escondido. Tampoco un trozo de la suya, que es otra dirección. Boni dice que la pegue él. Con dos o tres en
+    un mensaje, cuáles y en qué orden lo dice el plan: solo van a sitios que él ha escrito;
+  - **quién la lee**: un lector sin herramientas (`answer_about`, `summarize`, `rewrite`, `extract_tasks`), con lo que lee
+    cualquier lector: la pregunta y lo que el plan le da, y sin salida hacia fuera. El modelo que planifica no ve ni el texto ni el título. Lo que el lector escribe es de fuera:
+    se enseña como texto, y guardarlo es una propuesta (P4);
+  - **qué no hace**: ni pulsa, ni rellena, ni entra en una cuenta, ni ejecuta lo que trae la página.
+
+  Construida así (tarea 401, D-154, P35): la acción `web.read` del chat (`packages/agent/src/page.ts`). Con su mismo
+  cliente estrecho, `askWeb` pide la página sin galletas y solo la sigue dentro de su sitio, que con «www.» o sin él es el mismo
+  (`packages/net`); a otro sitio no va, y lo dice. El texto lo saca `pageText`, en `packages/mail`, con la misma pieza que ya leía
+  los correos en HTML: lo que la página marca como suyo (`main`, `article`), si no su cuerpo sin menús ni pie, y nunca lo
+  que esconde con `hidden` o con su propio estilo (las hojas de estilo no se miran). **No añade nada al servidor**: ni programa, ni biblioteca, ni contenedor. Topes (`PAGE_LIMITS`): 3 MB la
+  página, 60.000 letras su texto (unas diez mil palabras; de una más larga se lee el principio y se dice), 20 segundos, tres páginas
+  por mensaje y cincuenta al día, contadas al salir. Cuesta una llamada al modelo que lee, como cualquier lectura. El
+  interruptor es el de buscar, que ahora se llama «Salir a internet desde el chat»; leer no necesita la clave de OpenRouter.
+  Lo que queda: el sitio ve la dirección de internet de casa y que quien pide es «Boni», y alguno no le deja
+  («contestó 403»); y una página puede mentir en lo que dice.
+
+  Sin construir: que la lea una automatización («Consultar una web» sobre una página, con su dirección fija y su permiso
+  como en la F20a, para un «Extraer»). Los pasos de IA leen 4.000 letras de cada texto, así que antes hay que decidir
+  ese tope. Y si una página llega vacía porque se monta con JavaScript, se dice; para leer esas haría falta
+  Lightpanda, en su propio contenedor, sin la red de casa, sin sesiones y nuevo cada vez. Hasta que haya un caso así, no se
+  instala.
 
 ## 7. Lo que siempre pide un «Sí»
 
@@ -430,6 +455,9 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 | Cambiar la dirección, o recibirla de un modelo, un paquete o una plantilla | Otra vez | No |
 | Buscar en internet lo que acaba de escribir en el chat (F20e) | No: lo pide él. Se ve qué se buscó | Decisión 3 (§9) |
 | Buscar algo que Boni completó con lo suyo (F20e) | Cada vez, viendo la frase | No |
+| Leer la página que acaba de escribir en el chat (F20f) | No: la pide él. Se ve cuál se leyó | No hace falta |
+| Leer otra vez una que escribió antes (F20f) | Cada vez, viendo la dirección | No |
+| Leer una dirección que él no ha escrito | No se puede | No |
 | Guardar lo que trae | Lo que diga el «Permiso» de su paso «Colección», como hoy | Sí, como hoy |
 | Dejar una respuesta en Borradores | Cada vez, viendo el texto y la dirección | No |
 | Enviar (si llega la F20d) | Cada vez | No |
@@ -445,9 +473,9 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 | **F20b** Respuestas en Borradores | §5 | Desde el teléfono, contesta un correo de verdad y lo envía desde su correo, en su hilo | Mediana: 2 PR (la pieza del buzón y la política; la tarjeta) y una evaluación corta de quien redacta |
 | **F20c** Claves | IN-30 | Una web con clave funciona y la clave no aparece en ningún sitio donde se busca | Pequeña: 1 PR, cuando haga falta |
 | **F20d** Enviar | IN-31 | — | Mediana: 2 PR, solo si los borradores se quedan cortos |
-| **F20f** Leer páginas | IN-33 | El texto de una página que él elija llega a un «Extraer» | Mediana: 1 PR; con navegador, otro |
+| **F20f** Leer páginas | IN-33 | Desde el teléfono, pega una dirección con su pregunta y Boni contesta con lo que dice la página; y, en una automatización, el texto de una página que él elija llega a un «Extraer» | Mediana: 1 PR en el chat, otro en las automatizaciones; con navegador, otro |
 
-**Orden**: F20a, F20e y F20b (hechas, salvo IN-25), F20f, y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
+**Orden**: F20a, F20e, F20b (hechas, salvo IN-25) y F20f (hecha en el chat), y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
 prueba y en el PR de su fase: «ningún dato decide qué pide a internet una automatización, si lo pide ni cuántas veces» y
 «Boni no envía un correo; lo que deja en Borradores lo tocó él».
 

@@ -20,6 +20,8 @@ import {
   type ModelProvider,
   markCorrected,
   NOT_LET,
+  PAGE_LIMITS,
+  PAGE_TOOL,
   ProviderError,
   plain,
   REPLY_LIMITS,
@@ -179,6 +181,7 @@ import { openStream } from "./streams.ts";
 import type { LeftItem } from "./today.ts";
 import { purged } from "./trash.ts";
 import type { TurnsService } from "./turnActions.ts";
+import { type AskPage, accountPages, pagesToday } from "./webPage.ts";
 import { countSearch, searchesLeft, searchOn, searchView, setSearchOn } from "./webSearch.ts";
 
 /**
@@ -247,8 +250,9 @@ import { countSearch, searchesLeft, searchOn, searchView, setSearchOn } from "./
  *   PUT  /api/agent/access/:type             { actor, level | null } -> { id, actors } (a personal device only)
  *   GET  /api/agent/webs                     -> { on, askers: [{ id, name, hosts }] } the automations that ask a web (IN-13)
  *   PUT  /api/agent/webs                     { on } -> the same (a personal device only)
- *   GET  /api/agent/search                   -> { on, key, today, max, eur } whether the conversation may search the
- *                                               internet, today's questions and their cost (D-121)
+ *   GET  /api/agent/search                   -> { on, key, today, max, eur, pages: { today, max } } whether the
+ *                                               conversation goes out to the internet, today's questions with their cost
+ *                                               (D-121) and the pages read (D-154)
  *   PUT  /api/agent/search                   { on } -> the same (a personal device only)
  *   GET  /api/agent/extensions               -> { extensions: [{ id, name, description, version, preset, enabled, needs, … }] }
  *   PUT  /api/agent/extensions/:id           { enabled } (a personal device only; off, the extension does nothing)
@@ -287,6 +291,8 @@ export interface AgentHostOptions {
   providers: Providers | null;
   tz?: string;
   now?: () => number;
+  /** Tests only: how a web page is asked (webPage.ts). */
+  askPage?: AskPage;
   /** How each account's store opens (checkpoints from a thread, slow commits said: task 43). */
   storeOptions?: Omit<StoreOptions, "now">;
 }
@@ -487,12 +493,18 @@ export class AgentHost {
 
   /** The switch «Boni puede buscar en internet», with today's questions and their cost. */
   searchState(account: number) {
-    return searchView(this.store(account), {
-      now: this.now(),
-      zone: this.tz,
-      key: !!this.searcher(account),
-      usdToEur: (this.models?.config(account) ?? DEFAULT_MODELS).usdToEur,
-    });
+    return {
+      ...searchView(this.store(account), {
+        now: this.now(),
+        zone: this.tz,
+        key: !!this.searcher(account),
+        usdToEur: (this.models?.config(account) ?? DEFAULT_MODELS).usdToEur,
+      }),
+      pages: {
+        today: pagesToday(this.store(account), this.now(), this.tz),
+        max: PAGE_LIMITS.perDay,
+      },
+    };
   }
 
   /** The account an open store is of (the AI steps of automations spend its «Modelos»); null for any other. */
@@ -647,6 +659,12 @@ export class AgentHost {
           left: () => searchesLeft(this.store(account), this.now(), this.tz),
           asked: () => countSearch(this.store(account), this.now(), this.tz),
         },
+        pages: accountPages({
+          store: () => this.store(account),
+          now: () => this.now(),
+          zone: this.tz,
+          ask: this.o.askPage,
+        }),
         replies: () => this.mails?.replies(account) ?? null,
         overBudget: (asking) => this.overBudget?.(account, asking) ?? false,
         unwanted: (run) => this.unwanted(run),
@@ -703,6 +721,8 @@ export class AgentHost {
         idle: () => [
           ...(this.health.past.any(account) ? [] : [FAILURES]),
           ...(searchOn(this.store(account)) && this.searcher(account) ? [] : [SEARCH_TOOL.name]),
+          // Reading a page needs no key: only the same switch (D-154).
+          ...(searchOn(this.store(account)) ? [] : [PAGE_TOOL.name]),
           // Nor answering a mail with no mailbox to leave it in (D-146).
           ...(this.mails?.replies(account) ? [] : [REPLY_TOOL.name]),
         ],

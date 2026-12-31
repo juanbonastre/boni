@@ -3065,6 +3065,7 @@ const es = {
   "audit.tool.model.decider": "Decidió",
   "audit.tool.model.searcher": "Buscó en internet",
   "audit.tool.web.search": "Buscó en internet",
+  "audit.tool.web.read": "Leyó una página web",
   "audit.tool.model.reviewer": "Revisó",
   "audit.tool.entities.search": "Buscó",
   "audit.tool.entities.query": "Consultó",
@@ -3472,11 +3473,14 @@ const es = {
   "rules.add": "Añadir regla",
   "ai.off": "El agente está apagado en el servidor.",
   "ai.personal": "Solo se puede cambiar desde un dispositivo personal",
-  "search.on": "Buscar en internet desde el chat",
+  "search.on": "Salir a internet desde el chat",
   "search.where":
-    "La pregunta va a OpenRouter y a su buscador, Exa, que puede guardarla. Cada una cuesta uno o dos céntimos.",
-  "search.noKey": "Hace falta la clave de OpenRouter, en «Modelos».",
-  "search.today": "Hoy: {n} de {max} · {cost}",
+    "Buscar: la pregunta va a OpenRouter y a su buscador, Exa, que puede guardarla. Cada una cuesta uno o dos céntimos.",
+  "search.noKey": "Buscar: hace falta la clave de OpenRouter, en «Modelos».",
+  "search.today": "Hoy: {n} de {max} búsquedas · {cost}",
+  "search.pages":
+    "Leer una página: solo la dirección que tú escribas. Su sitio ve la dirección de internet de tu casa, y nada de tus datos.",
+  "search.pagesToday": "Hoy: {today} de {max} páginas",
   "webs.on": "Las automatizaciones pueden consultar webs",
   "webs.sites": "Las que consultan webs",
   "ai.failed": "No se pudo guardar",
@@ -4645,6 +4649,9 @@ const es = {
   "chat.w.changes": "Mirando lo último que ha cambiado",
   "chat.w.page": "Leyendo la página «{title}»",
   "chat.w.web": "Buscando en internet",
+  "chat.w.webPage": "Leyendo la página web",
+  "chat.page.read": "Página leída",
+  "chat.page.start": "Es muy larga: Boni solo ha leído el principio.",
   "chat.web.asked": "Buscado en internet: {query}",
   "chat.web.pages": "Páginas de donde sale",
   "chat.w.failures": "Mirando qué falló",
@@ -5314,6 +5321,32 @@ const es = {
     "No se busca en internet un texto que viene de un correo o de una web.",
   "agent.error.search.kept-from-models":
     "No se busca en internet algo que has cerrado a los modelos.",
+  "agent.error.page.off":
+    "Boni no puede leer páginas: salir a internet desde el chat está apagado. Se cambia en Ajustes › Privacidad.",
+  "agent.error.page.turn": "Demasiadas páginas para una petición: como mucho, tres.",
+  "agent.error.page.day": "Ya no se pueden leer más páginas hoy.",
+  "agent.error.page.address": "Esa página no se puede leer. {why}.",
+  "agent.error.page.moved":
+    "Esa dirección lleva a otro sitio. Ábrela en tu navegador y pega aquí la dirección a la que llega.",
+  "agent.error.page.loop":
+    "Esa web no enseña la página sin una sesión o sin que aceptes algo. Ábrela en tu navegador y copia aquí el texto.",
+  "agent.error.page.shape":
+    "Boni no sabe qué página leer. Escribe su dirección entera, empezando por https://.",
+  "agent.error.page.private": "Esa dirección lleva a una red privada, y Boni no entra en ella.",
+  "agent.error.page.certificate": "El certificado de esa web no vale, así que Boni no la lee.",
+  "agent.error.page.silent": "La web no contesta. Prueba más tarde.",
+  "agent.error.page.status": "La web no ha dado la página: contestó {status}.",
+  "agent.error.page.large": "Esa página es demasiado grande para leerla.",
+  "agent.error.page.pdf":
+    "Es un PDF, no una página. Descárgalo y súbelo aquí para que Boni lo lea.",
+  "agent.error.page.type": "Eso no es una página que se pueda leer.",
+  "agent.error.page.empty":
+    "La página llega vacía: se monta en el navegador y Boni no usa ninguno. Copia aquí el texto que te interese.",
+  "agent.error.page.not-his-address":
+    "Boni solo lee direcciones que escribes tú. Pega aquí la de la página.",
+  "agent.error.page.external-page":
+    "Un correo o una web no deciden qué páginas lee Boni. Pega aquí la dirección.",
+  "agent.error.page.kept-from-models": "No se usa una dirección que has cerrado a los modelos.",
   "agent.error.limit.model-calls": "Demasiadas llamadas a modelos para una petición",
   "agent.error.limit.steps": "Demasiados pasos para una petición",
   "agent.error.limit.bytes": "Demasiado texto de vuelta para una petición",
@@ -8618,6 +8651,7 @@ const en: Record<Key, string> = {
   "audit.tool.model.decider": "Decided",
   "audit.tool.model.searcher": "Searched the internet",
   "audit.tool.web.search": "Searched the internet",
+  "audit.tool.web.read": "Read a web page",
   "audit.tool.model.reviewer": "Reviewed",
   "audit.tool.entities.search": "Searched",
   "audit.tool.entities.query": "Queried",
@@ -9030,11 +9064,14 @@ const en: Record<Key, string> = {
   "rules.add": "Add rule",
   "ai.off": "The agent is off on the server.",
   "ai.personal": "It can only be changed from a personal device",
-  "search.on": "Search the internet from the chat",
+  "search.on": "Go out to the internet from the chat",
   "search.where":
-    "The question goes to OpenRouter and its search engine, Exa, which may keep it. Each one costs one or two cents.",
-  "search.noKey": "It needs the OpenRouter key, in “Models”.",
-  "search.today": "Today: {n} of {max} · {cost}",
+    "Searching: the question goes to OpenRouter and its search engine, Exa, which may keep it. Each one costs one or two cents.",
+  "search.noKey": "Searching: it needs the OpenRouter key, in “Models”.",
+  "search.today": "Today: {n} of {max} searches · {cost}",
+  "search.pages":
+    "Reading a page: only the address you write. Its site sees your home’s internet address, and none of your data.",
+  "search.pagesToday": "Today: {today} of {max} pages",
   "webs.on": "Automations may ask websites",
   "webs.sites": "Those that ask websites",
   "ai.failed": "Could not save it",
@@ -10200,6 +10237,9 @@ const en: Record<Key, string> = {
   "chat.w.changes": "Looking at what changed lately",
   "chat.w.page": "Reading the page «{title}»",
   "chat.w.web": "Searching the internet",
+  "chat.w.webPage": "Reading the web page",
+  "chat.page.read": "Page read",
+  "chat.page.start": "It is very long: Boni has only read its start.",
   "chat.web.asked": "Searched the internet: {query}",
   "chat.web.pages": "Pages it comes from",
   "chat.w.failures": "Looking at what failed",
@@ -10866,6 +10906,30 @@ const en: Record<Key, string> = {
     "A text that comes from a mail or a web page is not searched on the internet.",
   "agent.error.search.kept-from-models":
     "Something you have closed to the models is not searched on the internet.",
+  "agent.error.page.off":
+    "Boni can’t read pages: going out to the internet from the chat is off. Change it in Settings › Privacy.",
+  "agent.error.page.turn": "Too many pages for one request: three at most.",
+  "agent.error.page.day": "No more pages can be read today.",
+  "agent.error.page.address": "That page can’t be read. {why}.",
+  "agent.error.page.moved":
+    "That address leads to another site. Open it in your browser and paste here the address it ends at.",
+  "agent.error.page.loop":
+    "That site does not show the page without a session or without you accepting something. Open it in your browser and copy the text here.",
+  "agent.error.page.shape":
+    "Boni can’t tell which page to read. Write its whole address, starting with https://.",
+  "agent.error.page.private": "That address leads to a private network, and Boni does not go in.",
+  "agent.error.page.certificate": "That site’s certificate is not valid, so Boni does not read it.",
+  "agent.error.page.silent": "The site does not answer. Try later.",
+  "agent.error.page.status": "The site did not give the page: it answered {status}.",
+  "agent.error.page.large": "That page is too large to read.",
+  "agent.error.page.pdf": "It is a PDF, not a page. Download it and drop it here for Boni to read.",
+  "agent.error.page.type": "That is not a page that can be read.",
+  "agent.error.page.empty":
+    "The page comes empty: it is put together in the browser, and Boni uses none. Copy here the text you care about.",
+  "agent.error.page.not-his-address": "Boni only reads addresses you write. Paste the page’s here.",
+  "agent.error.page.external-page":
+    "A mail or a web page does not decide which pages Boni reads. Paste the address here.",
+  "agent.error.page.kept-from-models": "An address you have closed to the models is not used.",
   "agent.error.limit.model-calls": "Too many model calls for one request",
   "agent.error.limit.steps": "Too many steps for one request",
   "agent.error.limit.bytes": "Too much text back for one request",

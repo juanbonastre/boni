@@ -3701,6 +3701,13 @@ html.widget-page body {
   overflow-y: auto;
   font-variant-numeric: tabular-nums;
 }
+/* A page's address (D-154): what goes out is never under a scroll, and has the card's whole width. */
+.confirm-card.whole .confirm-value {
+  max-height: none;
+}
+.confirm-card.whole .confirm-row {
+  grid-template-columns: minmax(0, 1fr);
+}
 .confirm-columns {
   margin: 0;
   padding: 0;

@@ -25,8 +25,14 @@ export function addressIn(word: string): Address | null {
   const scheme = word.search(/https?:\/\//i);
   let from = Math.max(scheme, 0);
   let to = word.length;
-  while (to > from && AFTER.has(word[to - 1] as string)) to--;
   if (scheme < 0) while (from < to && BEFORE.has(word[from] as string)) from++;
+  // A «)» whose «(» is in the address is of the address («…/Ley_(derecho)»); any other closes what is around it.
+  let unopened = 0;
+  for (let i = from; i < to; i++) unopened += word[i] === ")" ? 1 : word[i] === "(" ? -1 : 0;
+  while (to > from && AFTER.has(word[to - 1] as string)) {
+    if (word[to - 1] === ")" && unopened-- <= 0) break;
+    to--;
+  }
   const said = word.slice(from, to);
   if (said.length > ADDRESS_MAX) return null;
   if (scheme < 0) {

@@ -14,7 +14,7 @@ import { dayOf } from "./automations/mailCap.ts";
 const OFF = "agent/search-off";
 const COUNT = "search";
 
-/** «Boni puede buscar en internet»: on unless he turned it off. */
+/** «Boni puede salir a internet desde el chat», to search (here) and to read a page (webPage.ts): on unless he turned it off. */
 export const searchOn = (store: UserStore): boolean => store.setting(OFF) !== "1";
 export const setSearchOn = (store: UserStore, on: boolean): void =>
   store.setSetting(OFF, on ? "0" : "1");
