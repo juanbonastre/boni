@@ -679,7 +679,9 @@ test("the first start logs in through the app (the password never stays in the p
   await form.locator("input").nth(1).fill("ejemplo");
   await form.locator("input").nth(2).fill("una-contrasena-larga");
   await form.locator("button[type=submit]").tap();
-  await expect(page.locator(".modal")).toContainText("ejemplo");
+  // In, the window goes and the app is there (task 384).
+  await expect(page.locator(".modal")).toHaveCount(0);
+  await expect(page.locator(".m-tabs")).toBeVisible();
   expect((await calls(page)).filter((c) => c.startsWith("login"))).toEqual(["login (form)"]);
 });
 

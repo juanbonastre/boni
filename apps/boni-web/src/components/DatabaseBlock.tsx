@@ -112,6 +112,7 @@ import { linkedName } from "../core/recordLine.ts";
 import type { RowsLeft } from "../core/rowParts.ts";
 import { type CalcResult, calcValue, currencyIn } from "../core/tableCalc.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
+import { rowsAreFiles } from "../core/uploads.ts";
 import { fieldsInOrder } from "../core/viewColumns.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
@@ -151,6 +152,7 @@ import {
   showMapOf,
   showOrigin,
   tableAsk,
+  takesFiles,
   toast,
   useStore,
   watchRows,
@@ -170,7 +172,7 @@ import {
   type ViewsControl,
   ViewTabs,
 } from "./DatabaseHead.tsx";
-import { focusBack, gridKeys, isTyping } from "./gridKeys.ts";
+import { focusBack, gridKeys, isTyping, writing } from "./gridKeys.ts";
 import { DataDiagram, FlowMap } from "./Later.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { tellApart } from "./mentionLines.ts";
@@ -209,6 +211,7 @@ const LAYOUTS: Layouts = [
  * table has them; a collection's own page and its saved views do not.
  */
 const NO_CONTROLS: readonly ControlBlock[] = [];
+const NO_IDS: readonly string[] = [];
 const isList = (layout: DatabaseView["layout"]) => layout === "table" || layout === "list";
 export const PageControls = createContext<readonly ControlBlock[]>(NO_CONTROLS);
 
@@ -384,21 +387,28 @@ export function DatabaseBlock({
   // flow is looked at and run, never made or changed (docs/sistema.md §4.4): its rows are read only there.
   const lookOnly = flows && phoneLayout();
   const canAdd = (!type?.system || !!type.editable) && !type?.readOnly && !lookOnly;
-  const add = async (values: Record<string, DataValue> = {}) => {
+  /** Its rows are files: a new one is chosen, not written. */
+  const filed = !!type && takesFiles(type.id) && rowsAreFiles(type.titleField, all ?? []);
+  /** Whether there is a new row. */
+  const add = async (values: Record<string, DataValue> = {}): Promise<boolean> => {
     // «Nueva» of «Automatizaciones» opens the empty canvas and saves nothing: its first step makes it (AU-61).
-    if (flows) return showAutomation(null);
+    if (flows) {
+      showAutomation(null);
+      return false;
+    }
     // One at a time: a key pressed on «Nuevo» while the server answers makes no other row.
-    if (adding.current) return;
+    if (adding.current) return false;
     adding.current = true;
     // Where rows are files, a new one is a file chosen (task 213): never an empty row nobody can fill.
     try {
-      if (await newFiles(source, values)) return;
+      if (await newFiles(source, values)) return false;
       // It takes what the filter asks for (109): «estado es Bloqueada» makes a blocked one.
       const start = type ? newRowValues(type, rules, deviceToday()) : {};
       const row = await addRow(source, { ...start, ...values }, server ? table : undefined);
-      if (!row) return;
+      if (!row) return false;
       setAdded((cur) => ({ asks, ids: [row.id, ...(cur.asks === asks ? cur.ids : [])] }));
       setFresh(row.id);
+      return true;
     } finally {
       adding.current = false;
     }
@@ -611,6 +621,10 @@ export function DatabaseBlock({
             system={view.system ?? []}
             columns={data.columns ?? {}}
             onAdd={canAdd ? () => void add() : null}
+            // Where a new row is a file chosen or an empty canvas, a key that goes on opens neither.
+            onNext={canAdd && !type.system && !filed ? () => add() : null}
+            more={more > 0 || !!data.left}
+            made={added.asks === asks ? added.ids : NO_IDS}
             addWord={newWord}
             fresh={fresh}
             back={left.current}
@@ -1756,6 +1770,9 @@ function TableView({
   system,
   columns,
   onAdd,
+  onNext,
+  more: moreRows,
+  made,
   addWord,
   fresh,
   back,
@@ -1779,6 +1796,12 @@ function TableView({
   columns: Record<string, SystemColumns>;
   /** «Nuevo» under its rows; null: nothing is added here. */
   onAdd: (() => void) | null;
+  /** A row made by Tab, from the last value of the one just written (`gridKeys`); null: Tab makes none. */
+  onNext: (() => Promise<boolean>) | null;
+  /** Rows of the view that are not here yet. */
+  more: boolean;
+  /** The rows made here just now, first in the table. */
+  made: readonly string[];
   /** The add row's word: «Nuevo», or «Nueva» in «Automatizaciones» (AU-61). */
   addWord?: string;
   /** The row just made: its title is written at once. */
@@ -2298,6 +2321,8 @@ function TableView({
               <button
                 type="button"
                 className="icon-btn tiny"
+                // Not where Tab leads from the last value: Enter there took the row away (task 384).
+                tabIndex={-1}
                 title={t("db.delete")}
                 aria-label={`${t("db.delete")}: ${name}`}
                 onClick={() => remove([r.id])}
@@ -2414,7 +2439,8 @@ function TableView({
         <table
           ref={table}
           tabIndex={-1}
-          onKeyDown={(e) => gridKeys(e, rename)}
+          onKeyDown={(e) => gridKeys(e, { rename, add: onNext, more: moreRows, made })}
+          {...writing}
           data-boni-action="entities.query"
           className={`db-table fixed${some ? " has-picked" : ""}`}
           style={{ width: total }}
@@ -4100,7 +4126,7 @@ function BoardView({
   rows: DataRow[];
   view: DatabaseView;
   titles: Record<string, string>;
-  onAdd: (values?: Record<string, DataValue>) => Promise<void>;
+  onAdd: (values?: Record<string, DataValue>) => Promise<unknown>;
   fresh: string | null;
 }) {
   const t = useStore((s) => s.t);
@@ -4400,7 +4426,7 @@ function CalendarView({
   sources: { type: DataType; rows: DataRow[]; date?: string }[];
   span: "month" | "week";
   onSpan: (s: "month" | "week") => void;
-  onAdd: (values?: Record<string, DataValue>) => Promise<void>;
+  onAdd: (values?: Record<string, DataValue>) => Promise<unknown>;
 }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);

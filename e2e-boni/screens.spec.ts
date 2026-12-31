@@ -138,6 +138,9 @@ test("a block's panel", async ({ page }) => {
   await page.locator(".doc-tail").click();
   await page.keyboard.type("/Cifra", { delay: 20 });
   await page.locator(".slash-menu").getByRole("menuitem", { name: "Cifra", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Cifra" });
+  await panel.getByRole("combobox", { name: "Colección", exact: true }).selectOption("t_libro");
+  await panel.getByRole("textbox", { name: "Nombre", exact: true }).focus();
   await page.locator(".blk-number .kpi-value").filter({ hasText: "3" }).waitFor();
   await shot(page, "panel-bloque");
 });
