@@ -412,6 +412,33 @@ describe("a connected assistant, at each level", () => {
     } as never);
     expect((await mcp("inbox", {})).text).toContain("p_cambio");
   });
+
+  it("D-146 · the answer to a mail that waits is told only to who may read that mail, and never its words", async () => {
+    const e = plan();
+    const reply = { to: { name: "Ana", address: "ana@example.com" }, text: "El jueves, en casa." };
+    store.journal.addProposal({
+      id: "p_respuesta",
+      run: "r_ejemplo",
+      tool: "mail.reply",
+      args: { values: { mail: { t: "v", value: e.id, label: HIS } }, origins: [], read: [e.id] },
+      view: { title: "x", rows: [{ arg: "text", value: reply.text }], reply },
+      sources: [],
+      created: Date.now(),
+    } as never);
+    for (const [level, told] of [
+      [null, true],
+      ["none", false],
+      ["know", false],
+      ["read", true],
+    ] as const) {
+      give(level as Level | null);
+      const { text } = await mcp("inbox", {});
+      expect(text.includes("p_respuesta"), String(level)).toBe(told);
+      expect(text).not.toContain("jueves");
+      expect(text).not.toContain("ana@");
+    }
+    give(null);
+  });
 });
 
 describe("Ajustes → Privacidad", () => {

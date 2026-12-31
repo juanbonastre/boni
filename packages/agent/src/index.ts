@@ -282,6 +282,20 @@ export {
   weekdayOf,
 } from "./reading.ts";
 export {
+  newWebs,
+  REPLY_LIMITS,
+  REPLY_PROMPT,
+  REPLY_SCHEMA,
+  REPLY_TOOL,
+  type Replies,
+  type ReplyCard,
+  type ReplyFor,
+  type ReplyWarn,
+  replyAsks,
+  replyGap,
+  replyText,
+} from "./reply.ts";
+export {
   AGENT_EXAMPLES_NOTE,
   AGENT_PROMPT,
   AGENT_VIEW,
@@ -386,6 +400,7 @@ export {
   flowLabel,
   type Json,
   leaf,
+  leafFrom,
   list,
   plain,
   rec,

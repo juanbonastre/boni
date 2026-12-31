@@ -1,0 +1,25 @@
+/**
+ * What the answer to a mail may be (D-146), apart from who writes it: the server, the app and the stand-in of the
+ * browser specs hold it to the same.
+ */
+
+/** What one answer may be, and how many there may be. */
+export const REPLY_LIMITS = {
+  /** Letters of the answer, and of what he says to write it from. */
+  text: 10_000,
+  say: 2_000,
+  /** What the model may write. */
+  tokens: 6_000,
+  /** Letters of the mail it is given, and of its thread: how many mails before it, and letters of each. */
+  mail: 20_000,
+  before: 5,
+  beforeText: 4_000,
+  /** Answers written in one turn, and in one day of the account: a loop cannot spend. */
+  perTurn: 3,
+  writtenPerDay: 40,
+  /** Drafts left in one day. */
+  leftPerDay: 20,
+} as const;
+
+/** A gap the writer left for him to fill: with one, it does not go to the drafts. */
+export const replyGap = (text: string): boolean => /\[\s*faltan?(?![\p{L}\p{N}])/iu.test(text);

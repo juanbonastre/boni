@@ -25,7 +25,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { abilityLine } from "../automations/publishing.ts";
 import { localeOf } from "../automations/words.ts";
 import type {
@@ -99,6 +99,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { GmailMark, KeptMail } from "./MailIcons.tsx";
 import { Part, useKept } from "./Part.tsx";
 import { MenuRow, PointMenu } from "./Popover.tsx";
+import { ReplyProposalCard } from "./ReplyCard.tsx";
 import { AcceptedLines, RunProposalCard } from "./RunProposalCard.tsx";
 
 /**
@@ -695,6 +696,7 @@ function ProposalCardOf({ p, wide = false }: { p: Proposal; wide?: boolean }) {
   if (p.runAsked) return <RunProposalCard p={p} asked={p.runAsked} />;
   if (p.automation) return <AutomationProposalCard p={p} auto={p.automation} />;
   if (p.tool === MEMORY) return <MemoryProposalCard p={p} />;
+  if (p.reply) return <ReplyProposalCard p={p} reply={p.reply} />;
   if (p.clash) return <ClashCard p={p} clash={p.clash} />;
   if (p.drop) return <ClashCard p={p} drop={p.drop.who} />;
   if (p.card?.follow) return <FollowCard p={p} card={p.card} follow={p.card.follow} />;
@@ -1742,8 +1744,9 @@ function sameOf(
   return null;
 }
 
-function DecideButtons({
+export function DecideButtons({
   id,
+  between,
   accept,
   acceptLabel,
   acceptBlocked,
@@ -1753,6 +1756,8 @@ function DecideButtons({
   rejectLabel,
 }: {
   id: string;
+  /** What else its card offers, between taking it and leaving it («Copiar» of the answer to a mail). */
+  between?: ReactNode;
   accept: () => void;
   /** The proposal cannot be taken as it is (an automation's «Caducada», AU-140): only «Rechazar». */
   acceptBlocked?: boolean;
@@ -1807,6 +1812,7 @@ function DecideButtons({
           {busy === "done" && <span className="spinner" aria-hidden="true" />}
         </button>
       )}
+      {between}
       <button
         type="button"
         className={`btn decide-btn${busy === "reject" ? " busy" : ""}`}
@@ -2039,6 +2045,12 @@ export function ProposalPage({ id, onDone }: { id: string; onDone?: () => void }
     return (
       <div className="content proposal-page">
         <MemoryProposalCard p={p} />
+      </div>
+    );
+  if (p.reply)
+    return (
+      <div className="content proposal-page">
+        <ReplyProposalCard p={p} reply={p.reply} />
       </div>
     );
   if (p.clash || p.drop)

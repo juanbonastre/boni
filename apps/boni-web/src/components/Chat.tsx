@@ -1361,7 +1361,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
     return () => writingInCard(entry.id, `edit:${entry.id}`, "");
   }, [entry.id, editing]);
   // What this turn proposed that is answered here too: its automations (AU-140), inert until «Abrir borrador», and what
-  // it would remember («¿Lo recuerdo?», task 157).
+  // it would remember («¿Lo recuerdo?», task 157), and the answer to a mail (D-146).
   const inbox = useStore((s) => s.inbox);
   const proposed = useMemo(
     () =>
@@ -1370,7 +1370,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
             // The same words asked in an earlier turn and still waiting are this turn's question too.
             p.tool === MEMORY
               ? p.run === r.run || r.proposals.includes(p.id)
-              : p.automation && p.run === r.run,
+              : (p.automation || p.reply) && p.run === r.run,
           )
         : [],
     [inbox, r?.run, r?.proposals],

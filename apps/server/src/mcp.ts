@@ -875,7 +875,9 @@ function partOpen(c: Ctx, proposal: string): boolean {
     Object.entries(kept?.values ?? {}).map(([k, x]) => [k, x?.t ? plain(x as Val) : x?.value]),
   );
   const types = c.base.schema().types;
-  const about = typeof args.id === "string" ? c.base.get(args.id, { body: false }) : null;
+  // The answer to a mail is of that mail.
+  const of = args.id ?? args.mail;
+  const about = typeof of === "string" ? c.base.get(of, { body: false }) : null;
   const kinds = Object.values(types);
   const byKey = kinds.find((x) => x.key === args.type || x.id === args.type);
   const [t, ...more] = about
@@ -1756,9 +1758,10 @@ const TOOLS: Tool[] = [
       // One about a record (a change, a deletion) is there only when the record is.
       const aboutOf = (id: string): string | null => {
         const args = c.base.journal.proposal(id)?.args as
-          | { values?: { id?: { value?: unknown } } }
+          | { values?: { id?: { value?: unknown }; mail?: { value?: unknown } } }
           | undefined;
-        const about = args?.values?.id?.value;
+        // The answer to a mail is of that mail.
+        const about = (args?.values?.id ?? args?.values?.mail)?.value;
         // The id may be of something else (an automation's): only a record is held to its own level.
         return typeof about === "string" && c.base.get(about) ? about : null;
       };

@@ -134,6 +134,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
       test: "A-53 · «¿por qué falló a las 16:32?»: in his chat, what failed then and what the disk did reaches the reader; with nothing failed the planner is not offered it",
     },
   ],
+  "mail.reply": [
+    {
+      file: "apps/server/src/mailReplies.test.ts",
+      test: "D-146 · in the conversation, «contéstale que…» leaves the same card and sends nothing",
+    },
+  ],
   "web.search": [
     {
       file: "apps/server/src/webSearch.test.ts",
@@ -440,8 +446,9 @@ describe("every tool a model can call has its scenario (A-18)", () => {
   });
 });
 
-/** What he only asks for in a turn, never a step: the mail's own work sooner, starting an automation (AU-142), what failed, when he is free. */
+/** What he only asks for in a turn, never a step: the mail's own work sooner, starting an automation (AU-142), what failed, when he is free, the answer to a mail. */
 const TURN_ONLY = new Set([
+  "mail.reply",
   "web.search",
   "connectors.mail_check",
   "connectors.mail_propose",

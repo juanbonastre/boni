@@ -3,8 +3,9 @@
 Propuesta (2026-12-30, tarea 367). Es el diseño de la F20, la fase que `docs/automatizaciones.md` dejó aparte (decisión 9
 de su §10, AU-128). Los puntos van numerados (IN-nn), cada uno con su fase; lo decidido está en el §9.
 
-**Estado (2026-12-30): construidas la F20a, «Consultar una web»** (tarea 369, IN-01 a IN-13, D-120), **y la F20e, buscar en
-internet desde el chat** (tarea 370, IN-32, D-121). Lo demás no.
+**Estado (2026-12-31): construidas la F20a, «Consultar una web»** (tarea 369, IN-01 a IN-13, D-120), **la F20e, buscar en
+internet desde el chat** (tarea 370, IN-32, D-121), **y la F20b, contestar un correo hasta Borradores** (tarea 393, IN-20 a
+IN-24 e IN-26, D-146). De la F20b falta que una automatización prepare la respuesta (IN-25). Lo demás no.
 
 ## Índice
 
@@ -315,7 +316,7 @@ Lo que cubren:
 
 ### 5.1 Qué se ve
 
-En un correo, el botón «Preparar respuesta»; en el chat, «contéstale que el jueves me va bien». Sale una tarjeta:
+En un correo, el botón «Preparar respuesta», que pregunta «¿Qué quieres decirle?»; en el chat, «contéstale que el jueves me va bien». Sale una tarjeta:
 
 > **Para** Ana Ejemplo · ana@example.com
 > **Asunto** Re: Reunión del proyecto
@@ -334,29 +335,34 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 - **IN-21** (F20b) · A quién: solo a quien escribió ese correo. La dirección no la elige ni la escribe un modelo: la
   acción recibe el correo que se contesta y el código toma su remitente. Es una dirección de fuera, así que hace falta
   una fila nueva. **P32**: dejar una respuesta en Borradores es un efecto propio (`draft`), no un `send`, porque no
-  llega a nadie: va de Boni a su propio buzón. Se confirma siempre, en un turno suyo o al aceptar la propuesta, y se
-  niega en todo lo demás. Es la única excepción a P2 y a P18, solo para el remitente de ese correo, y su texto puede
+  llega a nadie: va de Boni a su propio buzón. Es siempre una propuesta, la pida en el chat o desde
+  el correo, y lo que se confirma es su tarjeta; se niega en todo lo demás. Es la única excepción a P2 y a P18, solo para el remitente de ese correo, y su texto puede
   llevar algo de fuera o de un modelo, que P3 no dejaría enviar. `send` sigue negado como hoy. La tarjeta enseña la
   dirección entera y avisa si el correo pedía contestar a otra o si no está comprobado que lo envió quien dice
-  (`authserv`). Hoy Boni no guarda a qué dirección pide contestar un correo (`Reply-To`): se añade en esta fase, y de
-  los correos de antes la tarjeta dice que no se sabe. No hay copia, ni otros destinatarios: se añaden en su correo.
+  (`authserv`). Boni guarda a qué dirección pide contestar cada correo (`Reply-To`); de los de antes, y de uno que no se
+  lee entero, la tarjeta dice que no se sabe. Si el correo llegó por una lista lo dice, y avisa si quien lo envía es la
+  propia lista, porque la respuesta les llegaría a todos. No hay copia, ni otros destinatarios: se añaden en su correo.
 - **IN-22** (F20b) · Qué ve quien redacta: el correo que se contesta, las palabras del dueño y, de su hilo, solo los
   correos que esa persona ya envió o recibió, si está comprobado que es ella. De qué hilo es lo dice el propio correo, y
   sin esos datos Boni lo junta por el asunto: cualquiera puede escribir «Re: Presupuesto» y pedir un resumen de lo
-  hablado. Uno unido solo por el asunto no cuenta. Nada más: ni sus colecciones, ni lo que Boni sabe de él, ni el resto
+  hablado. Uno unido solo por el asunto no cuenta, y quién recibió un correo lo dicen sus direcciones, nunca el nombre
+  que llevan al lado. Nada más: ni sus colecciones, ni lo que Boni sabe de él, ni el resto
   del chat. Si el correo pide un dato suyo, no lo tiene, y deja un hueco a la vista («[falta: …]»). Con un hueco no se
-  puede dejar en Borradores. Si él dice el dato en su petición, va, porque son sus palabras.
+  puede dejar en Borradores. Si el texto no lleva el hueco, la tarjeta dice qué pide el correo que él no ha dicho. Si él dice el dato en su petición, va, porque son sus palabras.
 - **IN-23** (F20b) · El texto sale como texto sin formato: ni HTML, ni imágenes, ni adjuntos. Una dirección web que no
   estaba ni en sus palabras ni en el correo se marca en la tarjeta.
 - **IN-24** (F20b) · Dejar el borrador es una pieza aparte de la que lee, con su propia lista cerrada de órdenes:
   entrar, ver las carpetas, buscar un identificador y añadir a la carpeta de borradores. Ni borrar, ni mover, ni marcar.
   La que lee sigue igual, y ninguna de las dos sabe enviar. Usa la contraseña que Boni ya tiene del buzón. Cada borrador
-  nace con su identificador. Si se corta sin saber si llegó, Boni lo busca y, si no lo ve, no repite solo: dice «puede
-  que ya esté en Borradores» y deja «Otra vez».
-- **IN-25** (F20b) · Una automatización puede prepararla («cuando llegue la factura, prepárame la respuesta»), pero
+  nace con su identificador. Si se corta sin saber si llegó, Boni no repite solo: dice «puede que ya esté en Borradores»
+  y deja «Otra vez», que busca todos los que se intentaron antes de dejar otro. Si está el mismo, listo; si está uno con
+  otro texto, lo dice y no deja un segundo. El texto que él confirmó se guarda con la tarjeta, también si el servidor se
+  para a medias. Va al buzón para el que se preparó y a ningún otro.
+- **IN-25** (F20b, sin construir) · Una automatización puede prepararla («cuando llegue la factura, prepárame la respuesta»), pero
   queda como una propuesta en la Bandeja: la misma tarjeta, con el mismo toque. Las palabras del dueño son ahí un texto
   fijo, sin expresiones que metan sus datos, y el correo es el que la inició. Cuenta en los topes del correo (P13).
-- **IN-26** (F20b) · Un asistente conectado no puede dejar un borrador (P24 niega lo que sale). Deshacer no lo quita: el
+- **IN-26** (F20b) · Un asistente conectado no puede dejar un borrador (P24 niega lo que sale). De una respuesta que
+  espera, un modelo solo sabe que la hay («Respuesta a un correo»), y ni eso si no puede leer el correo. Deshacer no lo quita: el
   aviso dice que se borra en el correo.
 
 ### 5.3 Cuando falla (F20b)
@@ -439,7 +445,7 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 | **F20d** Enviar | IN-31 | — | Mediana: 2 PR, solo si los borradores se quedan cortos |
 | **F20f** Leer páginas | IN-33 | El texto de una página que él elija llega a un «Extraer» | Mediana: 1 PR; con navegador, otro |
 
-**Orden**: F20a y F20e (hechas), F20b, F20f, y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
+**Orden**: F20a, F20e y F20b (hechas, salvo IN-25), F20f, y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
 prueba y en el PR de su fase: «ningún dato decide qué pide a internet una automatización, si lo pide ni cuántas veces» y
 «Boni no envía un correo; lo que deja en Borradores lo tocó él».
 
@@ -522,3 +528,26 @@ dejara salir la primera, ni que un «Sí» repetido buscara dos veces. Encontró
 | Una llamada rechazada por la clave o el saldo se repite y cuenta una | Se dice así: no se cobra |
 | Entre las páginas cabía una dirección de la red de casa, y en la respuesta una escrita por el modelo | Solo sitios públicos por su nombre; la escrita se quita |
 | Una frase demasiado larga enseñaba su tarjeta y fallaba después | Se dice antes de la tarjeta |
+
+### 11.3 La F20b, ya construida
+
+Otro revisor intentó romperla. No consiguió dejar nada sin el toque del dueño, ni que fuera a otra persona que quien envió
+el correo. Encontró quince fallos, arreglados con su prueba:
+
+| Qué encontró | Qué cambió |
+|---|---|
+| El título de la propuesta era la respuesta entera: un asistente sin permiso para el correo la leía | IN-26: el título lo pone el código, y sin permiso para ese correo no se dice ni que la hay |
+| Una respuesta escrita desde un correo cerrado después a los modelos se le daba a quien redacta la siguiente | La propuesta guarda de qué correos salió, y se mira si siguen abiertos |
+| Una dirección escrita dentro de un nombre contaba como que esa persona recibió el correo | IN-22: solo cuentan las direcciones |
+| «Otra vez» con otro texto dejaba dos borradores | IN-24: se buscan todos los que se intentaron |
+| Un intento que no llegó a mirar borraba el aviso «puede que ya esté en Borradores» | Solo se quita cuando se ha buscado |
+| Si el servidor se paraba justo antes de mandarlo, la tarjeta se perdía | IN-24: vuelve, con el texto que él confirmó |
+| Si la Bandeja se leía mientras se dejaba, se perdía lo que él había corregido | La tarjeta se queda donde estaba hasta que se sabe |
+| Con una lista que firma como tal, la tarjeta decía «solo a quien lo escribió» | IN-21: avisa de que les llegaría a todos |
+| Un remitente codificado de forma rara dejaba de leerse | Cada parte codificada es una pieza, y se lee cuando ya está separada |
+| Un `Reply-To` ilegible no avisaba de nada | IN-21: dice que no se sabe |
+| Un buzón que contestaba «hecho» sin haber pedido el borrador contaba como dejado | Es un error |
+| Al cambiar de buzón, la respuesta iba al nuevo | IN-24: solo al suyo |
+| «Ha llegado otro correo» salía por uno unido por el asunto o más antiguo | Solo por uno posterior que dice ser de esa conversación |
+| «Tu buzón no ha aceptado el borrador» salía cuando fallaba otra cosa | Cada fallo dice el suyo |
+| Quedaban letras invisibles, direcciones sin marcar y huecos escritos de otra forma | IN-22 e IN-23: listas más completas |

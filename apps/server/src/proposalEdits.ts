@@ -1,4 +1,12 @@
-import { type Json, type MemoryPart, plain, readStore, type Val } from "@boni/agent";
+import {
+  type Json,
+  type MemoryPart,
+  plain,
+  REPLY_TOOL,
+  readStore,
+  replyText,
+  type Val,
+} from "@boni/agent";
 import {
   END_PARTS,
   endsBeforeStart,
@@ -71,6 +79,21 @@ export function acceptEdits(
     if (req.title === undefined) return {};
     const words = ownerWords(req.title);
     return words ? { values: { text: words } } : { error: "bad-title" };
+  }
+  // The answer to a mail (D-146): its text as he left it, and nothing else of it.
+  if (p.tool === REPLY_TOOL.name) {
+    const said = req.values as { text?: unknown } | undefined;
+    if (
+      req.title !== undefined ||
+      req.collection !== undefined ||
+      req.done === true ||
+      !said ||
+      typeof said !== "object" ||
+      Object.keys(said).some((k) => k !== "text")
+    )
+      return { error: "edit-not-allowed" };
+    const text = replyText(said.text);
+    return text ? { values: { text } } : { error: "reply-text" };
   }
   // One row of a run's proposal (AU-251) is corrected as a proposal to create, in the collection its step writes.
   const ofRun = runRowOf(p) !== null;

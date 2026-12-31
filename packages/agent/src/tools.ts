@@ -80,6 +80,9 @@ export const EFFECTS = [
   "write_irreversible",
   "egress",
   "send",
+  // Leaves the answer to a mail in the owner's own drafts (docs/internet.md F20b): it reaches nobody, and it is always a card
+  // first, his touch on it what leaves it (P32).
+  "draft",
   "schema",
   "memory",
   "notify",
@@ -335,6 +338,8 @@ export interface Caps {
     }>;
   };
   send: { store: ReadStore; net: Pick<Net, "send"> };
+  /** `leave`: only once he said yes to the card, that text to that mail's sender (reply.ts). */
+  draft: { store: ReadStore; leave?: (text: string) => Promise<void> };
   schema: { store: ReadStore; schema: SchemaWriter; service?: unknown };
   memory: { store: ReadStore; memory: MemoryWriter };
   notify: { store: ReadStore; notifier: Notifier };
@@ -1682,6 +1687,7 @@ export function neutralize(text: string, had = ""): string {
 }
 
 export interface CapsContext {
+  leave?: NonNullable<Caps["draft"]["leave"]>;
   search?: NonNullable<Caps["egress"]["search"]>;
   store: UserStore;
   run: string;
@@ -2341,6 +2347,7 @@ export function makeCaps(c: CapsContext): Caps {
         },
       },
     },
+    draft: { store: ro, ...(c.leave ? { leave: c.leave } : {}) },
     send: {
       store: ro,
       net: {
