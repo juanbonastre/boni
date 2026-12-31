@@ -17,13 +17,14 @@ import {
   ScriptedProvider,
   type Val,
 } from "@boni/agent";
-import { label } from "@boni/entities";
+import { label, type TypeDef } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
 import { BODY, openUserStore, setLanguage, type UserStore } from "@boni/store";
 import { markdownToBlocks, partKey, partOf } from "@boni/views";
 import { afterEach, describe, expect, it } from "vitest";
 import { serverRegistry } from "./actions.ts";
 import { AgentHost } from "./agent.ts";
+import { AnyCharts } from "./anyCharts.ts";
 import { openDb } from "./db.ts";
 import { createPage } from "./pages.ts";
 import {
@@ -36,6 +37,7 @@ import {
 } from "./screen.ts";
 import { MAX_CONTROLS } from "./screenRefs.ts";
 import { seed } from "./seed.test-util.ts";
+import { withFirstCharts } from "./v1/firstCharts.test-util.ts";
 import { V1Service } from "./v1/service.ts";
 import { V1Store } from "./v1/store.ts";
 import { StoreMoney } from "./v1/storeMoney.ts";
@@ -761,7 +763,7 @@ describe("a chart of the first pages pointed at (F9, task 85)", () => {
       notes,
     );
     const svc = new V1Service({
-      store: new V1Store(openDb(":memory:")),
+      store: withFirstCharts(new V1Store(openDb(":memory:"))),
       tz: "Europe/Madrid",
       writable: false,
       now: () => NOW,
@@ -929,6 +931,93 @@ describe("a chart of the first pages pointed at (F9, task 85)", () => {
       expect(pointed()).toEqual({ kind: "closed" });
       store.setAiAccess("t_movimiento", "restricted", "portatil");
       expect(pointed()).toEqual({ kind: "closed" });
+    } finally {
+      store.close();
+    }
+  });
+
+  it("D-178, A-22 · one of any collection is what a page's block of it would be, over the rows the models may read", () => {
+    const { store, page } = money();
+    try {
+      const def = store.schema().types.t_movimiento as TypeDef;
+      const id = (name: string) => def.fields.find((f) => f.name === name)?.id ?? "";
+      const own = new AnyCharts(store, { today: "2026-10-19", zone: "Europe/Madrid", now: NOW });
+      const of = {
+        id: "eating-out",
+        title: "Por comercio",
+        kind: "hbar" as const,
+        collection: "t_movimiento",
+        measure: `sum:${id("amount")}`,
+        x: { field: id("merchant") },
+        period: { kind: "all" as const },
+        filters: [
+          { field: id("merchant"), op: "not_contains" as const, values: ["Nada"] },
+          {
+            field: id("category"),
+            op: "not_in" as const,
+            values: [store.entities("t_categoria")[0]?.id ?? ""],
+          },
+        ],
+      };
+      const over = () => {
+        throw new Error("the money is not asked for one of a collection");
+      };
+      const pointed = (chart = of) =>
+        (
+          plain(
+            screenOf(
+              store,
+              {
+                open: null,
+                inbox: [],
+                chosen: [],
+                pointed: [{ kind: "block", page: page.id, block: "b5" }],
+              },
+              {
+                mailAccount: null,
+                today: "2026-10-19",
+                chart: () => ({ spec: chart, of: chart, over }),
+              },
+            ) as Val,
+          ) as { pointed: Record<string, unknown>[] }
+        ).pointed[0];
+      const mine = own.data(of, "portatil").data;
+      const category = store.entities("t_categoria")[0];
+      expect(pointed()).toMatchObject({
+        kind: "chart",
+        title: "Por comercio",
+        collection: "movimiento",
+        measure: "sum",
+        field: "amount",
+        group: "merchant",
+        total: mine.total,
+        values: mine.series[0]?.points.map((x) => x.value),
+        filter: [
+          { field: "merchant", op: "not_contains", values: ["Nada"] },
+          {
+            field: "category",
+            op: "not_in",
+            values: [category?.values[store.schema().types.t_categoria?.titleField ?? ""]],
+          },
+        ],
+      });
+      expect(pointed()).not.toHaveProperty("partial");
+      // One that names a column that went has no numbers, as on the owner's screen.
+      expect(pointed({ ...of, x: { field: "f_nada" } })).not.toHaveProperty("total");
+      const rule = store.setAiRule(
+        {
+          type: "t_movimiento",
+          level: "restricted",
+          filter: [{ field: id("merchant"), op: "is", value: "Cine" }],
+        },
+        "portatil",
+      );
+      expect(pointed()).toMatchObject({ partial: true });
+      expect(JSON.stringify(pointed())).not.toContain("Cine");
+      store.removeAiRule(rule, "portatil");
+      store.setAiAccess("t_movimiento", "opaque", "portatil");
+      expect(pointed()).toEqual({ kind: "closed" });
+      expect(pointed({ ...of, collection: "t_nada" })).toEqual({ kind: "gone" });
     } finally {
       store.close();
     }

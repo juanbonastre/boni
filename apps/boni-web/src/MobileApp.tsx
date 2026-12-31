@@ -14,6 +14,7 @@ import {
   MoreVertical,
   PanelLeft,
   Pencil,
+  PencilLine,
   Pin,
   PinOff,
   Smartphone,
@@ -93,13 +94,16 @@ import {
   optionList,
   pinToHome,
   pressToast,
+  quickButtons,
   saveShortcut,
   sayCaptured,
+  setQuick,
   setRowHistory,
   showTab,
   submit,
   toast,
   toggleChatList,
+  useHasPeriods,
   useStore,
 } from "./store.ts";
 
@@ -348,7 +352,23 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
       icon: <UserPlus size={20} strokeWidth={1.8} />,
       run: () => askShare(def.id),
     };
-    return <More onClick={() => openMenu({ title: def.name, items: [share] })} />;
+    // In the «+» or not, from the phone too (D-177); its name and what it asks for, on the computer.
+    const { quick } = def;
+    const items = quick
+      ? [
+          {
+            label: t(quick.on ? "quick.takeOut" : "quick.put"),
+            icon: <PencilLine size={20} strokeWidth={1.8} />,
+            run: () =>
+              void setQuick(def, { on: !quick.on }).then(
+                (done) =>
+                  done && toast(t(quick.on ? "quick.isOut" : "quick.isIn", { name: quick.name })),
+              ),
+          },
+          share,
+        ]
+      : [share];
+    return <More onClick={() => openMenu({ title: def.name, items })} />;
   }
   if (view.kind !== "row" && view.kind !== "page") return null;
   const title =
@@ -514,16 +534,42 @@ function TabBar() {
 const samePeriod = (a: ChartSpec["period"], b: { kind: string; months?: number }) =>
   a.kind === b.kind && (a.kind !== "last_months" || a.months === b.months);
 
-function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void }) {
+/** The usual periods, one tap away; none for a chart of a collection that has no day. */
+function Periods({ spec }: { spec: ChartSpec }) {
   const t = useStore((s) => s.t);
-  const spec = useStore((s) => s.chartSpecs.find((c) => c.id === id));
+  const offered = useHasPeriods(spec);
   const periods = useRef<HTMLDivElement>(null);
   // The chosen period in view (a long list scrolls sideways).
   useLayoutEffect(() => {
     const on = periods.current?.querySelector<HTMLElement>(".m-chip.on");
     const box = periods.current;
     if (on && box) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
-  }, [id, spec?.period.kind, spec?.period.months]);
+  }, [spec.id, spec.period.kind, spec.period.months, offered]);
+  if (!offered) return null;
+  return (
+    <div ref={periods} className="m-periods" role="radiogroup" aria-label={t("controls.period")}>
+      {QUICK_PERIODS.map((p) => {
+        const on = samePeriod(spec.period, p);
+        return (
+          <button
+            key={`${p.kind}${"months" in p ? p.months : ""}`}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            className={`m-chip${on ? " on" : ""}`}
+            onClick={() => !on && void changeChart({ ...spec, period: { ...p } })}
+          >
+            {B.periodLabel(t, p)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void }) {
+  const t = useStore((s) => s.t);
+  const spec = useStore((s) => s.chartSpecs.find((c) => c.id === id));
   if (!spec) return null;
   const menu: Menu = {
     title: spec.title,
@@ -599,23 +645,7 @@ function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void
           <MoreVertical size={22} strokeWidth={1.8} />
         </button>
       </header>
-      <div ref={periods} className="m-periods" role="radiogroup" aria-label={t("controls.period")}>
-        {QUICK_PERIODS.map((p) => {
-          const on = samePeriod(spec.period, p);
-          return (
-            <button
-              key={`${p.kind}${"months" in p ? p.months : ""}`}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              className={`m-chip${on ? " on" : ""}`}
-              onClick={() => !on && void changeChart({ ...spec, period: { ...p } })}
-            >
-              {B.periodLabel(t, p)}
-            </button>
-          );
-        })}
-      </div>
+      <Periods spec={spec} />
       <div className="m-chart-body">
         <Part key={id}>
           <ChartCard chartId={id} focused bare className="focus" />
@@ -792,7 +822,11 @@ function ScreenSheet({ screen }: { screen: Screen }) {
 const caretIn = (el: HTMLInputElement | null) => el?.focus();
 function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean }) {
   const t = useStore((s) => s.t);
-  const screen = useStore((s) => s.screens[initial.screen]);
+  const home = useStore((s) => s.home);
+  // A new one from the «+» says which form it fills, when there are several (D-177).
+  const forms = isNew && !Object.keys(initial.values).length ? quickButtons(home) : [];
+  const [screenId, setScreenId] = useState(initial.screen);
+  const screen = useStore((s) => s.screens[screenId]);
   const [label, setLabel] = useState(initial.label);
   const [mode, setMode] = useState(initial.mode);
   const [color, setColor] = useState(initial.color);
@@ -802,8 +836,8 @@ function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean 
   }, [label, mode, color]);
   const form = formOf(screen);
   useEffect(() => {
-    if (!screen) void loadScreen(initial.screen).catch(() => undefined);
-  }, []);
+    if (!screen) void loadScreen(screenId).catch(() => undefined);
+  }, [screenId]);
   if (!form) return <p className="muted m-sheet-pad">{t("chart.loading")}</p>;
   return (
     <div className="m-sheet-body">
@@ -864,8 +898,27 @@ function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean 
           ))}
         </div>
       </div>
+      {forms.length > 1 && (
+        <div className="field">
+          <span className="field-label">{t("shortcut.form")}</span>
+          <fieldset className="choices" aria-label={t("shortcut.form")}>
+            {forms.map((x) => (
+              <button
+                key={x.screen}
+                type="button"
+                aria-pressed={screenId === x.screen}
+                className={`choice${screenId === x.screen ? " on" : ""}`}
+                onClick={() => setScreenId(x.screen)}
+              >
+                {x.label}
+              </button>
+            ))}
+          </fieldset>
+        </div>
+      )}
       <h3 className="m-subhead">{t("shortcut.values")}</h3>
       <FormView
+        key={screenId}
         form={form}
         loadOptions={optionList}
         initial={initial.values}
@@ -894,6 +947,7 @@ function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean 
           try {
             await saveShortcut({
               ...initial,
+              screen: screenId,
               label: label.trim(),
               mode,
               color,

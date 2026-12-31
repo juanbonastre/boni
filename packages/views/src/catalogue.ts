@@ -48,7 +48,7 @@ export interface CatalogueData {
   collections: CatalogueCollection[];
   /** The user's pages a link may open. */
   pages?: Option[];
-  /** The screens a button may open (the server's forms), when known; else Boni's capture. */
+  /** The forms a button may open, one for each collection that has one (D-177), when known. */
   screens?: Option[];
   /** The page's controls (pageValues.ts): what its data blocks may name in their filters and periods. */
   controls?: CatalogueControl[];
@@ -295,6 +295,13 @@ const dataSettings = (group: DataOptions | null): Setting[] => [
     ai: "one of that field's options, by its id as listed in Data, or $<id> of an option control of the page over that field",
   },
 ];
+/**
+ * What a setting taken from the user's data holds while nothing is chosen for it, or while its collection has nothing
+ * for it (task 384). A value of the shape a page may keep, so a block half made never stops its page from being saved,
+ * by an older server neither. No collection nor field has this id: theirs start with `t_` and `f_`.
+ */
+export const NOT_CHOSEN = "none";
+
 /** A control's kinds (pageValues.ts), as the panel names them. */
 export const CONTROL_KIND_OPTIONS: readonly Option[] = [
   { value: "option", label: "Opción" },
@@ -427,7 +434,7 @@ export const CATALOGUE: readonly BlockKind[] = [
     name: "Botón",
     group: "Botones",
     w: 3,
-    ai: "a button: opens a screen (Apuntar gasto) empty, filled with values, or saves those values at once; runs an action on a record, or opens a page with values; or (set by the user in its panel, never by you) starts a flow with values (buttons.ts)",
+    ai: "a button: opens a collection's form empty, filled with values, or saves those values at once; runs an action on a record, or opens a page with values; or (set by the user in its panel, never by you) starts a flow with values (buttons.ts)",
     settings: [
       { key: "label", label: "Nombre", type: "text", max: 80, section: "data" },
       {
@@ -451,7 +458,7 @@ export const CATALOGUE: readonly BlockKind[] = [
         options: "screens",
         when: SCREEN_BUTTON,
         section: "data",
-        ai: "capture-expense (Apuntar gasto)",
+        ai: "capture-<the collection's id>, the form that notes down in it; capture-expense, the money's",
       },
       {
         key: "mode",
@@ -564,7 +571,7 @@ export const CATALOGUE: readonly BlockKind[] = [
         ai: "values for the controls of the page it opens, by their block ids: a value, or $<id> of a control of this page",
       },
     ],
-    defaults: { label: "Apuntar gasto", screen: "capture-expense" },
+    defaults: { label: "Botón", screen: NOT_CHOSEN },
   },
   {
     type: "link",
@@ -594,12 +601,6 @@ export const CATALOGUE: readonly BlockKind[] = [
   },
 ];
 
-/**
- * What a setting taken from the user's data holds while nothing is chosen for it, or while its collection has nothing
- * for it (task 384). A value of the shape a page may keep, so a block half made never stops its page from being saved,
- * by an older server neither. No collection nor field has this id: theirs start with `t_` and `f_`.
- */
-export const NOT_CHOSEN = "none";
 /** The kinds that count a collection's rows: made with none chosen. */
 const COUNTS: readonly string[] = ["number", "bars", "graph"];
 /** The first setting of a number, a bar list or a chart that has nothing chosen; null when it can be computed. */
@@ -678,7 +679,7 @@ export function optionsOf(s: Setting, block: Block, data: CatalogueData): readon
     case "pages":
       return data.pages ?? [];
     case "screens":
-      return data.screens ?? [{ value: "capture-expense", label: "Apuntar gasto" }];
+      return data.screens ?? [];
     case "flows":
       return data.flows ?? [];
     case "recordControls":
@@ -864,7 +865,9 @@ export function catalogueErrors(block: unknown, data?: CatalogueData): BlockProb
       out.push({ block: id, key: s.key, code: "bad", value: v });
       continue;
     }
-    if (data && !optionsOf(s, block, data).some((o) => o.value === v))
+    // Which forms there are is not always told: then any is taken, and the app says when it opens none.
+    const told = s.options !== "screens" || !!data?.screens;
+    if (data && told && !optionsOf(s, block, data).some((o) => o.value === v))
       out.push({ block: id, key: s.key, code: "not-in-data", value: v });
   }
   return out;
@@ -914,6 +917,8 @@ export function fitAfter(
     if (s.type !== "choice") continue;
     const opts = optionsOf(s, b, data);
     if (opts.some((o) => o.value === b[s.key])) continue;
+    // A form that is not among those offered now is his choice all the same: never another one in silence (D-177).
+    if (s.options === "screens" && b[s.key] !== undefined) continue;
     // A sum or an average of a collection with no number field cannot be: it counts rows.
     if (s.key === "field" && !opts[0] && kind.settings.some((x) => x.key === "measure")) {
       b.measure = "count";
@@ -926,7 +931,8 @@ export function fitAfter(
       b[s.key] =
         b[s.key] === NOT_CHOSEN && opts.some((o) => o.value === born) ? born : opts[0].value;
     // Its collection has nothing for it: kept as not chosen, and the page is saved.
-    else if (kind.type === "control" || COUNTS.includes(kind.type)) b[s.key] = NOT_CHOSEN;
+    else if (kind.type === "control" || COUNTS.includes(kind.type) || s.options === "screens")
+      b[s.key] = NOT_CHOSEN;
     else delete b[s.key];
   }
   return b;
@@ -976,6 +982,8 @@ export function newBlock(
       : { ...b, collection: NOT_CHOSEN, field: NOT_CHOSEN };
   }
   if (type === "link") b.to = data.pages?.[0]?.value;
+  const form = data.screens?.[0];
+  if (type === "action" && form) Object.assign(b, { label: form.label, screen: form.value });
   return b;
 }
 

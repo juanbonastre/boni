@@ -219,10 +219,11 @@ test("the editor in the side panel: the card shows the preview; a new chart gets
 
   // A new chart from "/" on the page: saved, it takes that line's place.
   await page.locator(".doc-tail").click();
-  await page.keyboard.type("/gráfica de", { delay: 20 });
+  await page.keyboard.type("/gráfica para", { delay: 20 });
   await expect(page.locator(".slash-menu")).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(page.locator(".chart-card.new")).toBeVisible();
+  await panel.getByLabel("Colección").selectOption({ label: "Libros" });
   await panel.locator(".title-input").fill("Gasto en ocio (prueba)");
   await expect(page.locator(".chart-card.new .card-title")).toHaveText("Gasto en ocio (prueba)");
   await panel.getByRole("button", { name: "Crear gráfica" }).click();

@@ -157,7 +157,8 @@ const viewChanges = new WeakMap<UserStore, number>();
 export const viewsMoved = (store: UserStore) => viewChanges.get(store) ?? 0;
 /** The same of how his collections look, views and all: another window of his asks for it on coming back (D-150). */
 const lookChanges = new WeakMap<UserStore, number>();
-const moveLooks = (store: UserStore) => lookChanges.set(store, (lookChanges.get(store) ?? 0) + 1);
+export const moveLooks = (store: UserStore) =>
+  lookChanges.set(store, (lookChanges.get(store) ?? 0) + 1);
 const STARTED = Date.now().toString(36);
 /** Another one after any of those changes, and after the server starts again. */
 export const looksMark = (store: UserStore) => `${STARTED}.${lookChanges.get(store) ?? 0}`;
@@ -335,6 +336,21 @@ const refusedAs = <T>(code: string | (() => DataError), f: () => T): T => {
 };
 
 export const userTypes = (store: UserStore) => ownTypes(store.schema());
+
+/** The records of a collection and of those under it, by their titles and in their order. */
+export function recordsNamed(store: UserStore, type: string): { id: string; label: string }[] {
+  const schema = store.schema();
+  if (!schema.types[type]) return [];
+  return branch(schema, type)
+    .flatMap((id) => {
+      const title = schema.types[id]?.titleField ?? "";
+      return store
+        .entities(id)
+        .map((e) => ({ id: e.id, label: String(e.values[title] ?? "").trim() }));
+    })
+    .filter((x) => x.label)
+    .sort((a, b) => a.label.toLowerCase().localeCompare(b.label.toLowerCase()));
+}
 
 /** The collections whose rows «Papelera» has: the user's, and those he deleted, whose rows in it stay there. */
 export const trashTypes = (store: UserStore) =>

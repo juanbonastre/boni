@@ -8,6 +8,7 @@ import { storeBook } from "../money/book.ts";
 import { toColumns } from "../money/places.ts";
 import { MOVEMENT_COLUMNS, seed } from "../seed.test-util.ts";
 import { captureScreen } from "./capture.ts";
+import { withFirstCharts } from "./firstCharts.test-util.ts";
 import { V1Service } from "./service.ts";
 import { V1Store } from "./store.ts";
 import { StoreMoney } from "./storeMoney.ts";
@@ -54,7 +55,7 @@ beforeEach(() => {
     NOTES,
   );
   v1 = new V1Service({
-    store: new V1Store(openDb(":memory:")),
+    store: withFirstCharts(new V1Store(openDb(":memory:"))),
     tz: "Europe/Madrid",
     writable: true,
     now: () => Date.UTC(2026, 9, 19, 10),

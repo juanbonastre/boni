@@ -879,7 +879,9 @@ const uuid = (v: unknown) =>
 function askedV1(route: string, b: Rec): Answer | null {
   const chart = (raw: unknown) => {
     try {
-      validate(moneyProfile, normalizeSpec(raw));
+      const spec = normalizeSpec(raw);
+      // Of a collection (D-178), whether its columns are there is for the engine that draws it (chart-engine.ts).
+      if (spec.collection === undefined) validate(moneyProfile, spec);
       return null;
     } catch (e) {
       if (e instanceof Invalid) return v1("bad_request", e.message);
@@ -960,6 +962,25 @@ const changedCalls = (b: Rec) =>
           : key === "gapMin" && [30, 60, 120, 180].includes(v as number),
   );
 
+/** «Formulario rápido» (`setQuick`, apps/server/src/quickForm.ts; the route's own reading, http.ts). */
+function changedQuick(type: Collection | undefined, b: Rec): Answer | null {
+  const names = Array.isArray(b.skip) && b.skip.every((x) => typeof x === "string");
+  if (
+    (b.on !== undefined && typeof b.on !== "boolean") ||
+    (b.label !== undefined && typeof b.label !== "string") ||
+    (b.skip !== undefined && b.skip !== null && !names)
+  )
+    return badRequest();
+  if (!type) return no(404, "not-found");
+  if (names && (b.skip as string[]).some((id) => !type.fields.some((f) => f.id === id)))
+    return bad("unknown-field");
+  const asks = type.fields.filter((f) => !["file", "dates"].includes(f.type));
+  if (names && !asks.some((f) => !(b.skip as string[]).includes(f.id))) return bad("bad-hidden");
+  return typeof b.label === "string" && b.label.trim().length > 60
+    ? bad("too-long", { max: 60 })
+    : null;
+}
+
 /**
  * One of his situations (situations.ts): a name of 60 letters at most and, changed, the device that tells of it; or, by
  * itself, that it goes on or not (`now`).
@@ -1032,6 +1053,8 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
     return held.kindOf(moved[1] as string) !== undefined && !typeOf(b.type as string)
       ? bad("bad-body")
       : null;
+  const quick = at(/^types\/([^/]+)\/quick$/);
+  if (quick && method === "PUT") return changedQuick(typeOf(quick[1]), b);
   const col = at(/^types\/([^/]+)(?:\/(name|parent|roles|fields)(?:\/([^/]+))?)?$/);
   const type = typeOf(col?.[1]);
   if (!col || !type) return null;

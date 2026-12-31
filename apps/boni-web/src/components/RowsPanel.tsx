@@ -1,6 +1,7 @@
 import { controlsOf, currencyOf, runRowTarget, withPassed } from "@boni/views";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DataRow, DataType } from "../core/agent.ts";
+import { isOfCollection } from "../core/anyChart.ts";
 import type { ChartRows } from "../core/api.ts";
 import { type DataBlock, isDataBlock } from "../core/blocks.ts";
 import { showValue } from "../core/cellText.ts";
@@ -171,6 +172,9 @@ function ChartRowsPanel({
 }) {
   const t = useStore((s) => s.t);
   const types = useStore((s) => s.dataTypes);
+  // Of a collection's chart, the column it adds up and the day it goes by; of the money's, the ones of an expense.
+  const spec = useStore((s) => s.chartSpecs.find((c) => c.id === id));
+  const own = spec && isOfCollection(spec) ? spec : null;
   const tick = useStore((s) => s.refreshTick + (s.rowTicks[""] ?? 0));
   const [rows, setRows] = useState<ChartRows | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -224,8 +228,11 @@ function ChartRowsPanel({
           {t("load.again")}
         </button>
       }
-      field={type?.roles?.amount}
-      group={type?.roles?.category}
+      field={own ? own.measure.split(":")[1] : type?.roles?.amount}
+      group={
+        own ? [own.x, own.split].find((d) => d && d.field !== "date")?.field : type?.roles?.category
+      }
+      {...(own?.date ? { date: own.date } : {})}
     />
   );
 }

@@ -23,6 +23,7 @@ import {
   inboxCount,
   inPages,
   loadInbox,
+  newChart,
   openCollection,
   openEditor,
   openOutside,
@@ -221,7 +222,7 @@ export function MobileHome() {
             ))}
           </div>
         ) : (
-          <p className="m-hint">{t("home.noCharts")}</p>
+          <p className="m-hint">{t(off.length ? "home.noCharts" : "home.noChartsYet")}</p>
         )}
         {off.length > 0 && (
           <>
@@ -262,11 +263,7 @@ export function MobileHome() {
             )}
           </>
         )}
-        <button
-          type="button"
-          className="m-add"
-          onClick={() => openEditor(B.newSpec(t("charts.newTitle")), true)}
-        >
+        <button type="button" className="m-add" onClick={() => openEditor(newChart(), true)}>
           <Plus size={20} strokeWidth={1.8} />
           {t("charts.new")}
         </button>

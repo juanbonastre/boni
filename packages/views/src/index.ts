@@ -11,6 +11,7 @@ export * from "./catalogue.ts";
 export * from "./chart.ts";
 export * from "./chartStyle.ts";
 export { type ChartLang, chartLang } from "./chartWords.ts";
+export * from "./collectionChart.ts";
 export * from "./copyAnswer.ts";
 export { currencyCode, currencyOf, EURO } from "./currency.ts";
 export * from "./dates.ts";

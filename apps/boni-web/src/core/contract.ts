@@ -42,10 +42,18 @@ export interface TextField extends FieldBase {
   max_length?: number | null;
   multiline?: boolean;
   placeholder?: string | null;
+  /**
+   * The kind of column it fills («time», «datetime», «duration», «url», «email», «phone»): read as its cell's. A «date»
+   * is a day none is said of, which comes as a text for the apps from before D-177: here it is a date (`parseField`).
+   */
+  column?: string | null;
+  /** «now»: when it is noted down, until another is said. */
+  starts?: string | null;
 }
 
 export interface DateField extends FieldBase {
   type: "date";
+  /** An ISO date, "today" (the device's), or null: none until it is said. */
   default?: string | null;
 }
 
@@ -104,6 +112,8 @@ export interface FormComponent {
   type: "form";
   id: string;
   fields: FormField[];
+  /** Its fields are the ones chosen for it: none is folded away on the phone. */
+  flat?: boolean;
   submit: { action: string; label: string };
 }
 
@@ -215,6 +225,10 @@ export interface ChartSpec {
   color: string | null;
   /** How it looks (Notion's style settings); empty = the defaults. */
   style: ChartStyle;
+  /** The user's collection it counts (D-178), its columns named by their ids; "": not chosen yet. None: the money's. */
+  collection?: string | null;
+  /** Which of its days counts, when it is not its collection's own. */
+  date?: string | null;
 }
 
 export interface FieldInfo {
@@ -225,6 +239,9 @@ export interface FieldInfo {
   ops: string[];
   source?: string | null;
   can_group?: boolean;
+  /** Of a collection's column (core/anyChart.ts): its kind there, and its options when they are its own. */
+  type?: string;
+  inline?: Option[];
 }
 
 export interface CatalogItem {
@@ -240,6 +257,10 @@ export interface ChartCatalog {
   granularities: CatalogItem[];
   periods: CatalogItem[];
   compares: CatalogItem[];
+  /** The server draws a chart of any collection (D-178); one from before, or a shared device: the money's alone. */
+  any?: boolean;
+  /** The collection of the money, whose own charts know what spending is; none, no such charts are offered. */
+  money?: string | null;
 }
 
 export interface Widget {
@@ -286,6 +307,8 @@ const isObject = (v: unknown): v is Raw => typeof v === "object" && v !== null &
 export function parseField(raw: unknown): FormField {
   const o = isObject(raw) ? raw : {};
   const type = String(o.type ?? "");
+  if (type === "text" && o.column === "date")
+    return { ...o, type: "date", default: null } as unknown as FormField;
   if (FIELD_TYPES.has(type)) return o as unknown as FormField;
   return {
     type: "unknown",
@@ -340,6 +363,8 @@ export function parseSpec(raw: unknown): ChartSpec {
     home: o.home === undefined ? true : Boolean(o.home),
     color: typeof o.color === "string" && /^#[0-9a-f]{6}$/.test(o.color) ? o.color : null,
     style: chartStyle(o.style) ?? {},
+    collection: typeof o.collection === "string" ? o.collection : null,
+    ...(typeof o.date === "string" ? { date: o.date } : {}),
   };
 }
 

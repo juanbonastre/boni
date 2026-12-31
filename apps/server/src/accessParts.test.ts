@@ -514,6 +514,7 @@ function calls(): [string, Record<string, unknown>][] {
     ["pages_move_block", { page: ids.page, block: ids.table, where: "start" }],
     ["pages_remove_block", { page: ids.page, block: ids.table }],
     ["notes_in_tree", { type: "plan", on: "true" }],
+    ["quick_form", { type: "plan", on: "true" }],
     ["set_description", { collection: "Planes", description: "Lo de la huerta" }],
     ["upload_file", { path: "notas/plan.txt", content_base64: "aG9sYQ==" }],
     ["extensions_test", { manifest: manifest("nueva", ["horas"]) }],

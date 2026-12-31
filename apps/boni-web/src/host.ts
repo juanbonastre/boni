@@ -201,6 +201,9 @@ export interface AppsState {
   windows?: number;
 }
 
+/** What the tray says, and the forms it opens (D-177); a shell from before 0.4.121 takes only the words. */
+export type TrayLabels = Record<string, string | { label: string; screen: string }[]>;
+
 export interface DesktopHost {
   /** This device's widget list changed (from the server): the shell opens, closes and resizes their windows. */
   setWidgets(widgets: Widget[]): void;
@@ -209,7 +212,7 @@ export interface DesktopHost {
   /** Bring up the main window, optionally on something (see ShellEvent "navigate"). */
   openMain(screen?: string): void;
   /** The tray menu speaks the app's language. */
-  setLabels(labels: Record<string, string>): void;
+  setLabels(labels: TrayLabels): void;
   /** The peek window (a note opened from another app) goes away. */
   peekHide?(): void;
   /** A note in the peek window, a window of its own (task 30: a mail from the conversation): "note:<id>". */
@@ -574,7 +577,7 @@ declare global {
       setWidgets(widgets: Widget[]): void;
       broadcastRefresh(): void;
       openMain(screen?: string): void;
-      setLabels(labels: Record<string, string>): void;
+      setLabels(labels: TrayLabels): void;
       widgetDragStart(kind: "move" | "resize"): void;
       widgetDragMove(): void;
       widgetDragEnd(): void;

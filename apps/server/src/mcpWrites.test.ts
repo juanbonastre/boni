@@ -20,6 +20,7 @@ import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { getPage } from "./pages.ts";
+import { QUICK_UI } from "./quickForm.ts";
 import { seed } from "./seed.test-util.ts";
 
 type Args = Record<string, unknown>;
@@ -408,7 +409,7 @@ function all() {
   );
   const kept = [
     "calendar/defs",
-    ...Object.keys(types).flatMap((t) => [`${ROW_UI}${t}`, `${TREE_UI}${t}`]),
+    ...Object.keys(types).flatMap((t) => [`${ROW_UI}${t}`, `${TREE_UI}${t}`, `${QUICK_UI}${t}`]),
   ];
   return {
     notes: notes.sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
@@ -451,6 +452,7 @@ describe("what an assistant wrote is taken back, and is there once (task 307)", 
       ["move_note", { id: other, type: "proyecto" }],
       ["collection_view", { ...tarea, name: "Todas", view: { layout: "gallery" } }],
       ["notes_in_tree", { ...tarea, on: true }],
+      ["quick_form", { ...tarea, on: true, name: "Una tarea", skip: ["horas"] }],
       ["calendars_split", { calendar, field: "estado" }],
       ["calendars_color", { calendar, color: "#123456" }],
       ["calendars_reminders", { calendar, timed: "1h" }],

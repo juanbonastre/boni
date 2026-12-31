@@ -236,6 +236,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   // A collection's tabs and its notes in the sidebar tree (dataActions.ts).
   "PUT /api/data/types/:type/row-ui": ["schema.set_view"],
   "PUT /api/data/types/:type/tree": ["schema.set_tree"],
+  // Its form in the «+» (quickForm.ts, D-177).
+  "PUT /api/data/types/:type/quick": ["schema.set_quick"],
   // What a collection can do (docs/clases.md §6): Calendario, Tareas, Dinero, from its page.
   "PUT /api/data/types/:type/roles": ["schema.set_roles"],
 };
@@ -316,6 +318,7 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "POST /api/collections/color": "calendars.color",
   "POST /api/collections/definition": "calendars.edit",
   "PUT /api/data/types/:type/tree": "schema.set_tree",
+  "PUT /api/data/types/:type/quick": "schema.set_quick",
   "PUT /api/data/types/:type/roles": "schema.set_roles",
   "PUT /api/data/types/:type/name": "schema.rename_type",
   "PUT /api/data/types/:type/parent": "schema.move_type",
@@ -701,20 +704,20 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/data/calls/:id/answer": "an automation's question, answered aloud in a call",
   "PUT /api/account/prefs":
     "how Boni Calendar shows itself on his devices (a screen's own, docs/sistema.md §4.7)",
-  // Boni's first screens (v1, the transition): their charts, shortcuts and widgets are how the money screen is laid
-  // out; the AI draws a chart on a page (pages.add_block).
-  "POST /api/v1/charts": "the money screen's layout (v1); the AI's charts go on pages",
-  "POST /api/v1/charts/restore": "the money screen's layout (v1); the AI's charts go on pages",
-  "PUT /api/v1/charts/order": "the money screen's layout (v1); the AI's charts go on pages",
-  "PUT /api/v1/charts/:id": "the money screen's layout (v1); the AI's charts go on pages",
-  "DELETE /api/v1/charts/:id": "the money screen's layout (v1); the AI's charts go on pages",
-  "POST /api/v1/shortcuts": "the money screen's layout (v1)",
-  "PUT /api/v1/shortcuts/order": "the money screen's layout (v1)",
-  "PUT /api/v1/shortcuts/:id": "the money screen's layout (v1)",
-  "DELETE /api/v1/shortcuts/:id": "the money screen's layout (v1)",
-  "POST /api/v1/widgets": "the money screen's layout (v1)",
-  "PUT /api/v1/widgets/:id": "the money screen's layout (v1)",
-  "DELETE /api/v1/widgets/:id": "the money screen's layout (v1)",
+  // What he puts on Inicio and in his widgets (v1): saved charts of any collection (D-178), shortcuts and the widgets
+  // themselves are how his screens are laid out; the AI draws a chart on a page (pages.add_block).
+  "POST /api/v1/charts": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "POST /api/v1/charts/restore": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "PUT /api/v1/charts/order": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "PUT /api/v1/charts/:id": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "DELETE /api/v1/charts/:id": "how his Inicio is laid out (v1); the AI's charts go on pages",
+  "POST /api/v1/shortcuts": "how his Inicio is laid out (v1)",
+  "PUT /api/v1/shortcuts/order": "how his Inicio is laid out (v1)",
+  "PUT /api/v1/shortcuts/:id": "how his Inicio is laid out (v1)",
+  "DELETE /api/v1/shortcuts/:id": "how his Inicio is laid out (v1)",
+  "POST /api/v1/widgets": "how his Inicio is laid out (v1)",
+  "PUT /api/v1/widgets/:id": "how his Inicio is laid out (v1)",
+  "DELETE /api/v1/widgets/:id": "how his Inicio is laid out (v1)",
 };
 
 /**
@@ -850,6 +853,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   },
   "schema.set_view": "collection_view",
   "schema.set_tree": "notes_in_tree",
+  "schema.set_quick": "quick_form",
   "schema.set_roles": "set_roles",
   "connectors.mail_view": { why: "an assistant reads the mail Boni brought with query" },
   "connectors.mail": { why: "The owner's touch: his card, in his app (P21)" },
