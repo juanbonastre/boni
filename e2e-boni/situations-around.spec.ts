@@ -295,7 +295,19 @@ test.describe("what Boni proposes (D-180)", () => {
     await all.nth(2).getByRole("button", { name: "Review" }).tap();
     const its = page.getByRole("region", { name: "En el coche" });
     await expect(its).toContainText("Last calls: 3 taken, 4 put off, 1 not taken");
-    expect(await its.evaluate((m) => m.scrollWidth - m.clientWidth)).toBe(0);
+    // With wider letters too, as another phone's: what does not fit goes on another line, never out by either side.
+    for (const spacing of ["normal", "1px"]) {
+      await page.addStyleTag({ content: `* { letter-spacing: ${spacing} !important }` });
+      const out = await its.evaluate((m) => {
+        const { left, right } = m.getBoundingClientRect();
+        return [...m.querySelectorAll(".btn, select")].flatMap((e) => {
+          const r = e.getBoundingClientRect();
+          return r.left < left - 0.5 || r.right > right + 0.5 ? [e.textContent] : [];
+        });
+      });
+      expect(out).toEqual([]);
+      expect(await its.evaluate((m) => m.scrollWidth - m.clientWidth)).toBe(0);
+    }
     await page.close();
   });
 });

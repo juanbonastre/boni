@@ -326,7 +326,7 @@ function Situation(p: {
             </span>
           )}
         </div>
-        <div className="setting-control with-gap">
+        <div className="setting-control with-gap situation-acts">
           {denied && (
             <button type="button" className="btn" onClick={() => host.recorder?.openPermissions()}>
               {t("phoneNotices.allow")}

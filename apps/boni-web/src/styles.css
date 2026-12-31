@@ -2177,6 +2177,10 @@ h3 + .access-title {
   height: 18px;
   flex: none;
 }
+/* Three buttons in English take all of 360 px. */
+.situation-acts {
+  flex-wrap: wrap;
+}
 .situation-new {
   margin-top: 12px;
 }
@@ -2256,6 +2260,9 @@ section:has(> .while) > .setting {
 }
 .while-row {
   display: flex;
+  /* In the letters of some phones, its name and its list are wider than 360 px. */
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
 }
