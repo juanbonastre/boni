@@ -874,6 +874,10 @@ const dated = (schema: Schema, type: string): boolean => {
   return !!(r.date || r.start);
 };
 
+/** Whether a calendar of this collection shows: always, until the account goes by roles, and then with its day. */
+export const showsCalendar = (store: UserStore, type: string): boolean =>
+  !byRoles(store) || dated(store.schema(), type);
+
 /** A calendar column of the type a role's field has (the calendar roles take dates, times, instants and boxes). */
 const columnTypeOf = (t: FieldType): "date" | "time" | "datetime" | "checkbox" | "text" =>
   t === "date" || t === "time" || t === "datetime" || t === "checkbox" ? t : "text";
@@ -1322,7 +1326,12 @@ function restored(store: UserStore, type: string): { id: string } | null {
  * times, the end and the task box: `withRoles`), the first colour of the palette no calendar has, under the account
  * the others have. One taken away before comes back as it was. Null when the collection is no candidate.
  */
-export function addCalendar(store: UserStore, type: string): { id: string } | null {
+export function addCalendar(
+  store: UserStore,
+  type: string,
+  /** The store as who asks has it: a colour skipped for a calendar it is not told of would say there is one (D-100). */
+  seen: UserStore = store,
+): { id: string } | null {
   const back = restored(store, type);
   if (back) return back;
   const schema = store.schema();
@@ -1341,7 +1350,7 @@ export function addCalendar(store: UserStore, type: string): { id: string } | nu
   let id = base;
   for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
   const colours = Object.values(PALETTE);
-  const inUse = new Set(calendarDefs(store).map((p) => p.def.color));
+  const inUse = new Set(calendarDefs(seen).map((p) => p.def.color));
   const color =
     colours.find((c) => !inUse.has(c)) ?? colours[defs.length % colours.length] ?? "#60a5fa";
   const raw: Record<string, unknown> = {

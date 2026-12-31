@@ -1,5 +1,5 @@
 /**
- * A turn that finds nothing says so (D-161, docs/conversacion.md §3.9): on the device that asked, and on any that opens
+ * A turn that finds nothing says so (D-161, D-163, docs/conversacion.md §3.9): on the device that asked, and on any that opens
  * the conversation later. The plans that name what is not there, on both engines, are in the server's turnSteps.test.ts.
  */
 import { afterEach, describe, expect, it } from "vitest";
@@ -36,13 +36,15 @@ const yes = { id: "k", op: "ask", control: "yesno", prompt: lit("¿Sigo?") };
 
 describe("a turn that finds nothing (D-161)", () => {
   const named = says(ref("$q[0].titulo"));
+  const remove = { id: "d", op: "call", tool: "entities.delete", args: { id: ref("$q[0].id") } };
+  const done = says(lit("Hecho"));
   it.each<[string, object[], string[], string[]]>([
     ["an answer about nothing", [query("Nada"), named], ["nothing-found"], ["nothing-found"]],
     [
       "an answer under a condition that does not hold",
       [query("Nada"), { ...named, when: ref("$q[0]") }],
-      ["nothing-to-do"],
-      ["nothing-to-do"],
+      ["nothing-found"],
+      ["nothing-found"],
     ],
     [
       "one about what it did find, under a condition that does not hold",
@@ -55,6 +57,36 @@ describe("a turn that finds nothing (D-161)", () => {
       [query("Nada"), named, { ...make, each: ref("$q") }],
       ["nothing-found"],
       ["nothing-found"],
+    ],
+    [
+      "a change of nothing (D-163)",
+      [query("Nada"), remove, done],
+      ["nothing-found"],
+      ["nothing-found"],
+    ],
+    [
+      "one with something made before",
+      [query("Nada"), make, remove, done],
+      ["saved-in", "stopped-there"],
+      ["stopped-there"],
+    ],
+    [
+      "one with something said before",
+      [query("Nada"), says(lit("Voy a borrarla")), remove],
+      ["stopped-there"],
+      ["stopped-there"],
+    ],
+    [
+      "one under the condition that it is there, and nothing said",
+      [query("Nada"), { ...remove, when: ref("$q[0].id") }],
+      ["nothing-found"],
+      ["nothing-found"],
+    ],
+    [
+      "one said to be done",
+      [query("Nada"), { ...remove, when: ref("$q[0].id") }, done],
+      ["part-not-found"],
+      [],
     ],
     // With something done, it is not said that nothing was.
     [
