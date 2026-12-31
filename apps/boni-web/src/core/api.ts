@@ -147,17 +147,21 @@ export class BoniApi {
     }
     if (r.status < 200 || r.status >= 300) {
       let code = `http_${r.status}`;
-      let message = r.body.slice(0, 200);
+      let message = "";
       try {
         const e = JSON.parse(r.body)?.error;
         if (e?.code) code = String(e.code);
         if (e?.message) message = String(e.message);
       } catch {
-        // not JSON: keep the text
+        // Not the server's own answer (a proxy's page): nothing of it is for a person.
       }
-      throw new ApiError(r.status, code, message);
+      throw new ApiError(r.status, code, message || code);
     }
-    return (r.body ? JSON.parse(r.body) : null) as V;
+    try {
+      return (r.body ? JSON.parse(r.body) : null) as V;
+    } catch {
+      throw new ApiError(0, "bad-answer", "bad-answer");
+    }
   }
 
   home = async (): Promise<Screen> => parseScreen(await this.call("GET", "home"));

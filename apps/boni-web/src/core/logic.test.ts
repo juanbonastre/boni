@@ -8,7 +8,7 @@ import * as M from "./chartMath.ts";
 import { nowIso, today } from "./clock.ts";
 import { type ActionRequest, type ChartSpec, type FormComponent, parseScreen } from "./contract.ts";
 import * as F from "./formLogic.ts";
-import { isUnsent, OfflineQueue, refusedFields, refusedWhy } from "./queue.ts";
+import { isUnsent, NO_WORDS, OfflineQueue, refusedFields, refusedWhy } from "./queue.ts";
 import * as S from "./shortcuts.ts";
 import { MemoryStore } from "./storage.ts";
 
@@ -222,6 +222,19 @@ describe("offline queue", () => {
     expect(await q.flush(async () => Promise.reject(new ApiError(404, "not_found", "no")))).toBe(0);
     expect(await q.pending()).toBe(0);
     expect((await q.items())[0]!.error).toBe("no");
+  });
+  it("D-159 · one refused with only a code, or by a proxy, keeps no code to be shown", async () => {
+    const q = new OfflineQueue(new MemoryStore());
+    await q.put({ request: req("a") });
+    await q.put({ request: req("b") });
+    await q.flush(async (r) => {
+      if (r.client_id === "b") return { status: "error" };
+      throw new ApiError(403, "http_403", "http_403");
+    });
+    expect((await q.items()).map((i) => refusedWhy(i, () => undefined))).toEqual([
+      NO_WORDS,
+      NO_WORDS,
+    ]);
   });
   it("a held capture waits for its Undo: not sent, not pending, until its time", async () => {
     const q = new OfflineQueue(new MemoryStore());

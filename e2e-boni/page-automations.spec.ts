@@ -559,7 +559,7 @@ test("AU-131 · a press the server refuses and one that never leaves are said, a
   await block(page, "b_grafica")
     .getByRole("button", { name: /^Quitar resultado/ })
     .click();
-  await expect(toast).toBeVisible();
+  await expect(toast).toContainText("No se ha podido: el servidor de Boni ha fallado");
   await expect(block(page, "b_grafica").locator(".blk-shown")).toContainText("Fijo");
 });
 

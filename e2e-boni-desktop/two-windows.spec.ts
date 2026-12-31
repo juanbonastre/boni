@@ -16,6 +16,7 @@ import {
   lines,
   lookAt,
   notice,
+  reload,
   row,
   toast,
   tree,
@@ -252,7 +253,7 @@ test("D-150 · a view added from each at once: the two are there, in both, and o
   // At a phone's size: what another window adds is not there with no network, and it is once it is back.
   const size = w.two.viewportSize();
   await w.two.setViewportSize({ width: 390, height: 844 });
-  await w.two.reload();
+  await reload(w.two);
   const third = w.two.getByRole("tab", { name: "Desde otro sitio" });
   await expect(w.two.getByRole("tab", { name: "Lista" })).toBeVisible();
   await w.ctx.setOffline(true);
@@ -268,7 +269,7 @@ test("D-150 · a view added from each at once: the two are there, in both, and o
   await lookAt(w.two);
   await expect(third).toBeVisible();
   await w.two.setViewportSize(size ?? { width: 1440, height: 900 });
-  await w.two.reload();
+  await reload(w.two);
 });
 
 test("D-150 · a column deleted in one while it is written in the other: said, and «Restaurar» saves it", async () => {
@@ -353,7 +354,7 @@ test("D-150 · one page put inside the other from each at once: no page is lost 
   await expect.poll(async () => (await parents()).filter(Boolean)).toHaveLength(1);
   const top = (await parents())[0] ? "Obra" : "Casa";
   await both(async (p) => {
-    await p.reload();
+    await reload(p);
     const inside = tree(p).getByRole("button", { name: `Mostrar subpáginas: ${top}` });
     await expect(tree(p).getByRole("button", { name: top, exact: true })).toBeVisible();
     // The window that moved it has it open already.

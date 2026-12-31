@@ -638,6 +638,9 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     for, answered or not, and waits as any other change («1 cambio por enviar»). On a device with no copy nothing is
     made and a toast says it: «Sin conexión: no se ha hecho nada». A form's lists (an expense's categories) are kept on
     the device, so it can be filled in with the app opened without network.
+  - **When the server fails or refuses** and gives no words for a person, the app has them: «No se ha podido: el servidor de
+    Boni ha fallado» or «…no lo ha aceptado», never a code nor a piece of a proxy's page. What was saved or deleted is
+    shown done though the list could not be read again after it (D-159).
 - **A part that failed** (task 330, I-50; `components/Part.tsx` of each app). A fault in the code that draws a part
   takes only that part: a page's block, a table, a row's panel and each of its properties, a field of a form, an
   editor, a card of the Bandeja, a dialog, the calendar's view, its detail and each property of it. In its place, a
