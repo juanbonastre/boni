@@ -36,6 +36,7 @@ import {
 } from "./account.ts";
 import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
 import { type AgentHost, serveAgent } from "./agent.ts";
+import { AnyCharts } from "./anyCharts.ts";
 import {
   auditAction,
   auditActions,
@@ -62,6 +63,7 @@ import {
   type User,
   userOf,
 } from "./auth.ts";
+import { sandboxBox } from "./automations/box.ts";
 import { onceOf } from "./automations/once.ts";
 import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
@@ -152,6 +154,7 @@ import {
   putRow,
   takeDropBack,
 } from "./offlineWrites.ts";
+import { CalcError, calculate } from "./ownCalcs.ts";
 import {
   createView,
   getView,
@@ -177,6 +180,7 @@ import {
   updatePage,
 } from "./pages.ts";
 import { noteBeside, noteRequest, SLOW_REQUEST_MS } from "./perf.ts";
+import { QuickForms } from "./quickForm.ts";
 import { readFor, rowsRead } from "./reads.ts";
 import { ReadThreads } from "./readThreads.ts";
 import {
@@ -228,6 +232,7 @@ import { typesShown } from "./typeList.ts";
 import { undoBy, undoByActors } from "./undoBy.ts";
 import { ServerUpdate, UpdateError } from "./update.ts";
 import { usageOf } from "./usage.ts";
+import { isOfCollection } from "./v1/contract.ts";
 import { serveV1 } from "./v1/http.ts";
 import { V1Service } from "./v1/service.ts";
 import { V1Store } from "./v1/store.ts";
@@ -661,7 +666,17 @@ export function makeApp(opts: ServerOptions): App {
       if (name !== undefined) agentHost.health.failed(account, { ...thing, name }, code);
     };
   }
-  const v1store = new V1Store(db);
+  /** The account's charts of its collections (D-178); null when it has no data in Boni. */
+  const chartsOf = (account: number) => {
+    if (!opts.agent?.hasData) return null;
+    const at = (opts.now ?? Date.now)();
+    return new AnyCharts(opts.agent.store(account), {
+      today: dayToIso(todayIn(tz, at)),
+      zone: tz,
+      now: at,
+    });
+  };
+  const v1store = new V1Store(db, chartsOf);
   /** The account's store when it keeps its movements in Boni. */
   const moneyStore = (account: number) => {
     if (!opts.agent?.hasData) return null;
@@ -687,7 +702,7 @@ export function makeApp(opts: ServerOptions): App {
       return createByName(store, type, { ...movement, values: kept }, device, id ? { id } : {});
     },
     outOfBoni: (account, record, device) => {
-      const store = moneyStore(account);
+      const store = opts.agent?.hasData ? opts.agent.store(account) : null;
       if (!store) return false;
       try {
         removeRow(store, record, device);
@@ -700,6 +715,15 @@ export function makeApp(opts: ServerOptions): App {
       const store = moneyStore(account);
       return store ? new StoreMoney(store) : null;
     },
+    quickOf: (account, moneyOnly) =>
+      opts.agent?.hasData
+        ? new QuickForms(
+            opts.agent.store(account),
+            opts.agent.mailTypeOf?.(account) ?? null,
+            moneyOnly,
+          )
+        : null,
+    chartsOf,
     hasView: (account, type, id) =>
       !!opts.agent?.hasData && savedView(opts.agent.store(account), type, id) !== null,
     versionOf: (account) => {
@@ -726,6 +750,7 @@ export function makeApp(opts: ServerOptions): App {
       return spec
         ? {
             spec,
+            ...(isOfCollection(spec) ? { of: spec } : {}),
             collection: money ?? "",
             over: (money) => v1.computeOver(money, spec),
           }
@@ -1636,6 +1661,32 @@ export function makeApp(opts: ServerOptions): App {
           }));
           return done === null ? undefined : send(res, 200, {});
         }
+        if (route === "PUT /api/data/types/:type/quick") {
+          // {on, label, skip}: what changes of it; `skip`, the columns not asked for, by id, null for those chosen by none.
+          const b = await bodyOf(req);
+          const { on, label, skip } = b;
+          if (
+            (on !== undefined && typeof on !== "boolean") ||
+            (label !== undefined && typeof label !== "string") ||
+            (skip !== undefined &&
+              skip !== null &&
+              (!Array.isArray(skip) || skip.some((x) => typeof x !== "string")))
+          )
+            return send(res, 400, { error: "bad-request" });
+          const done = await hand(
+            "schema.set_quick",
+            (n) => ({
+              type: n.type(params.type ?? ""),
+              ...(on === undefined ? {} : { on }),
+              ...(label === undefined ? {} : { name: label }),
+              ...(skip === undefined
+                ? {}
+                : { skip: skip && (skip as string[]).map((f) => n.field(params.type, f)) }),
+            }),
+            { "unknown-type": "not-found" },
+          );
+          return done === null ? undefined : send(res, 200, {});
+        }
         if (route === "PUT /api/data/types/:type/roles") {
           // {roles: {role: field id | null, done: {new: name}}, ticks: {all, look}}: the page's controls name fields by
           // id, the action by name.
@@ -2191,6 +2242,7 @@ export function makeApp(opts: ServerOptions): App {
       route === "GET /api/views" ||
       route === "POST /api/views" ||
       route === "POST /api/views/:id/tab" ||
+      route === "POST /api/views/calc" ||
       route === "PUT /api/views/:id" ||
       route === "GET /api/views/:id" ||
       route === "DELETE /api/views/:id" ||
@@ -2206,6 +2258,14 @@ export function makeApp(opts: ServerOptions): App {
         const views = listViews(store).map((v) => ({ ...v, uses: uses.get(v.id)?.length ?? 0 }));
         return send(res, 200, { views });
       }
+      // Any device that shows his rows: it is given the values it shows, and reads nothing (ownCalcs.ts).
+      if (route === "POST /api/views/calc" && !s.scope)
+        try {
+          return send(res, 200, await calculate(store, await bodyOf(req), sandboxBox()));
+        } catch (e) {
+          if (!(e instanceof CalcError)) throw e;
+          return send(res, e.code === "bad-body" ? 400 : 503, { error: e.code });
+        }
       if (s.trust !== "personal" || s.scope)
         return send(res, 403, { error: "personal-device-only" });
       const id = params.id ?? "";

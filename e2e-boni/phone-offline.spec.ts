@@ -31,7 +31,13 @@ test.beforeEach(async () => {
         key: "movimiento",
         name: "Movimiento",
         folder: "movimientos/",
-        fields: { date: "date", amount: "number", category: { type: "relation", to: "categoria" } },
+        // The bank's reference: a column only the first Boni gave its movements, which have «Apuntar gasto» (D-177).
+        fields: {
+          date: "date",
+          amount: "number",
+          category: { type: "relation", to: "categoria" },
+          bank_ref: "text",
+        },
       },
     ],
     { "categorias/cafe.md": "---\nnombre: cafe\n---\n\n# cafe\n", ...Object.fromEntries(expenses) },

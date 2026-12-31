@@ -18,8 +18,7 @@ export function shortcutValues(form: FormComponent, values: F.Values): F.Values 
   const out: F.Values = {};
   for (const f of form.fields) {
     const v = values[f.id];
-    if (f.type === "date" || f.type === "unknown" || F.isEmpty(v) || !F.isVisible(f, values))
-      continue;
+    if (F.isMoment(f) || f.type === "unknown" || F.isEmpty(v) || !F.isVisible(f, values)) continue;
     if (f.type === "toggle" && v !== true && v !== "true") continue;
     out[f.id] = v ?? null;
   }
@@ -78,7 +77,9 @@ export function summary(
         const n =
           typeof v === "number" ? v : F.parseAmount(String(v), lang, f.currency ?? undefined);
         if (n == null) break;
-        parts.push((f.currency ?? "EUR") === "EUR" ? euros(n) : `${number(n)} ${f.currency}`);
+        parts.push(
+          (f.currency ?? "EUR") === "EUR" ? euros(n) : `${number(n)} ${f.currency}`.trim(),
+        );
         break;
       }
       case "choice":
@@ -93,7 +94,7 @@ export function summary(
         if (v === true || v === "true") parts.push(f.label);
         break;
       case "text":
-        parts.push(String(v));
+        parts.push(f.column ? F.typedText(f, v, lang) : String(v));
         break;
       default:
         break;

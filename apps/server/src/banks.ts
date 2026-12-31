@@ -32,6 +32,7 @@ import {
 } from "@boni/store";
 import { accountLabel, backAddress, LABEL_MAX } from "./bankLimits.ts";
 import { endsText, waitText } from "./bankWords.ts";
+import { fieldNamed } from "./byName.ts";
 import type { Db } from "./db.ts";
 import type { Health, Thing } from "./health.ts";
 import {

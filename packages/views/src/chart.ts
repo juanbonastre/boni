@@ -390,7 +390,9 @@ export function matches<R>(p: Profile<R>, r: R, rule: FilterRule): boolean {
   if (p.isNumber(rule.field)) {
     const n = values.length ? num(values[0]) : null;
     if (n === null) return true;
-    const v = p.number(r, rule.field) ?? 0;
+    // One with no number is neither over it nor under it.
+    const v = p.number(r, rule.field);
+    if (v === null) return false;
     return rule.op === "gte" ? v >= n : rule.op === "lte" ? v <= n : true;
   }
   const vals = p.values(r, rule.field).map(fold);

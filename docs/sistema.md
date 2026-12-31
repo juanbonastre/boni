@@ -151,7 +151,8 @@ Probado el 2026-11-05 en un servidor local con la web de main y una cuenta inven
    añadir campo y recordar), avisar, preguntar y responder: nada de páginas, vistas, botones ni otros flujos. D-41
    solo se comprueba para los pasos de un flujo.
 5. **Nada en la pantalla dice qué es.** Ningún componente lleva `data-boni-ref`, y el botón de una página solo abre
-   «Apuntar gasto», de la v1 (`packages/views/src/catalogue.ts`).
+   «Apuntar gasto», de la v1 (`packages/views/src/catalogue.ts`). Desde la tarea 417, el formulario de cualquier
+   colección (D-177).
 6. **Una extensión, cuatro sitios.** La del correo declara su flujo en su manifiesto (`flows: [{ on: { created:
    "correo" }, plan: "read-and-propose" }]`) y además es «Leer correo» en el diario; su buzón y su guía están en
    Ajustes → Correo, su estado en Ajustes → Extensiones y su colección en «Mis datos».
@@ -271,7 +272,8 @@ con Deshacer.
   (`docs/automatizaciones.md` AU-140 a AU-142). Las de los flujos (`flows.*`) se quitaron con su motor (tarea 130).
 - **Vistas de una colección:** `schema.set_view` guarda una vista como pestaña de una colección, por su nombre (el
   mismo nombre la cambia; `remove` la quita), con sus campos por nombre como `pages.set_view`; `schema.set_tree`
-  enseña u oculta sus notas en el árbol. Las mismas funciones que las rutas (`setRowUi`, `setNotesInTree`).
+  enseña u oculta sus notas en el árbol; `schema.set_quick` la pone en el «+» con su formulario rápido (D-177). Las mismas
+  funciones que las rutas (`setRowUi`, `setNotesInTree`).
 - **Calendarios:** `calendars.list` (los calendarios de Boni Calendar y las colecciones con fecha que podrían serlo),
   `calendars.add`, `calendars.split` (por una propiedad, o entero otra vez), `calendars.color`,
   `calendars.edit` (su nombre y sus propiedades; las que la colección tiene solo se añaden o se quitan, y se cambian en
@@ -302,8 +304,8 @@ con Deshacer.
   la política decide antes cada acción de la ruta (ver abajo). Ya no hay lista de pendientes: una ruta nueva que cambia algo sin decir cuál de
   las cuatro es no pasa el CI. No son acciones las conversaciones (una nueva es donde el dueño pregunta; su nombre y su
   modelo son de la conversación misma; borrarla es solo suyo), cómo se ve Boni Calendar en cada dispositivo (de la
-  pantalla, §4.7) y las primeras pantallas del dinero (v1: sus gráficas, atajos y widgets; las gráficas de la IA van
-  en páginas).
+  pantalla, §4.7) y lo que pone en Inicio y en sus widgets (v1: las gráficas guardadas, de cualquier colección desde D-178, los
+  atajos y los widgets; las gráficas de la IA van en páginas).
 - **App:** cada control dice su acción (`data-boni-action`): el nombre por el que Boni sobre la pantalla lo señala
   (la app manda los que están a la vista y el servidor los nombra; §4.7, décima parte), también en Boni Calendar (sus calendarios, su color, «Separar por», sus
   avisos); «Buscar» (`Ctrl+K`) ofrece las acciones que no tienen otro sitio («Nueva página», «Abrir la Bandeja»,
@@ -311,7 +313,7 @@ con Deshacer.
   algo, y tras Deshacer, la app vuelve a leer las páginas y la Bandeja. Ya no hay acciones sin control: la prueba de
   paridad sola guarda D-41.
 - **MCP:** `views_list` (las vistas propias, `vistas.md` §3), `pages_create`, `pages_add_block`, `pages_change_block`, `pages_move_block`, `pages_remove_block`, `pages_set_view`, `pages_update`, `rename_collection`,
-  `move_collection`, `change_property`, `move_note`, `collection_view`, `notes_in_tree`, `calendars`,
+  `move_collection`, `change_property`, `move_note`, `collection_view`, `notes_in_tree`, `quick_form`, `calendars`,
   `calendars_add`, `calendars_split`, `calendars_color`, `calendars_reminders`, cada una con su Deshacer (`undo`
   devuelve también lo que guardó `runUndo.ts`) y solo sobre lo que está del todo
   abierto a los modelos (nivel «visible»). Su toque y

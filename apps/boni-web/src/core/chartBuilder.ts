@@ -1,4 +1,6 @@
+import { ROWS } from "@boni/views";
 import type { T } from "../i18n.ts";
+import { isOfCollection } from "./anyChart.ts";
 import type { ChartCatalog, ChartFilterRule, ChartSpec, Dimension, Period } from "./contract.ts";
 
 /**
@@ -30,6 +32,34 @@ export const newSpec = (title: string): ChartSpec => ({
   style: {},
 });
 
+/** A new one that starts by asking of which collection it is, as a page's blocks do (D-138). */
+export const newOfAny = (title: string): ChartSpec => ({
+  ...newSpec(title),
+  collection: "",
+  measure: ROWS,
+});
+
+/** This chart, made anew of another collection («null», the money): its looks stay, what named a column does not. */
+export const madeOf = (spec: ChartSpec, collection: string | null, cat: ChartCatalog): ChartSpec =>
+  normalize(
+    {
+      ...newSpec(spec.title),
+      id: spec.id,
+      kind: spec.kind,
+      home: spec.home,
+      color: spec.color,
+      style: spec.style,
+      collection,
+      x: null,
+      // With no day in it, all of it counts.
+      ...(collection === null || cat.fields.some((f) => f.id === "date")
+        ? {}
+        : { period: { kind: "all" } }),
+      ...(collection === null ? {} : { measure: ROWS }),
+    },
+    cat,
+  );
+
 export const duplicate = (spec: ChartSpec, copyLabel: string): ChartSpec => ({
   ...spec,
   id: "",
@@ -46,8 +76,53 @@ function withGranularity(d: Dimension | null): Dimension | null {
   return d;
 }
 
-/** Keeps a definition coherent after one change (the kind, the axis, the split...). */
-export function normalize(spec: ChartSpec): ChartSpec {
+/** What a collection's chart may show side by side, the best first: a choice, a list or a record, then any text. */
+function groupsOf(cat: ChartCatalog): string[] {
+  const rank = (kind: string) => ["set", "multi"].indexOf(kind) + 1 || 3;
+  return cat.fields
+    .filter((f) => f.can_group !== false && f.id !== "date")
+    .sort((a, b) => rank(a.kind) - rank(b.kind))
+    .map((f) => f.id);
+}
+
+/** The same for a chart of a collection, whose columns only its catalogue knows: with none, nothing is made up. */
+function ofColumns(spec: ChartSpec, cat: ChartCatalog | null | undefined): ChartSpec {
+  let s = spec;
+  if (s.kind === "number") s = { ...s, x: null, split: null, top: null, sort: "auto" };
+  if (!SPLIT_KINDS.has(s.kind)) s = { ...s, split: null };
+  // A point opens the rows it counts: there is no detail in between.
+  s = { ...s, drilldown: false, x: withGranularity(s.x), split: withGranularity(s.split) };
+  if (cat?.fields.length) {
+    const groups = groupsOf(cat);
+    const day = cat.fields.some((f) => f.id === "date");
+    const byDay: Dimension | null = day ? { field: "date", granularity: "month" } : null;
+    const other = (x: Dimension | null): Dimension | null => {
+      const id = groups.find((g) => g !== x?.field);
+      return id ? { field: id } : null;
+    };
+    // What names a day that went stays as it is, for the editor to say it and to be right again if it comes back.
+    if (!day && s.period.kind === "all") s = { ...s, compare: "none" };
+    if (s.kind !== "number" && !s.x)
+      s = { ...s, x: CATEGORY_KINDS.has(s.kind) ? (other(null) ?? byDay) : (byDay ?? other(null)) };
+    const same =
+      s.x?.field === s.split?.field &&
+      (s.x?.granularity ?? null) === (s.split?.granularity ?? null);
+    if (s.split && same) s = { ...s, split: other(s.x) };
+    if (s.kind === "stacked_bar" && !s.split) {
+      // Its only column, already across: each bar is a month instead.
+      const split = other(s.x);
+      s = split ? { ...s, split } : { ...s, x: byDay ?? s.x, split: byDay ? s.x : null };
+    }
+  }
+  return s.split ? { ...s, compare: "none" } : s;
+}
+
+/** Keeps a definition coherent after one change (the kind, the axis, the split...). `cat`: its catalogue. */
+export function normalize(spec: ChartSpec, cat?: ChartCatalog | null): ChartSpec {
+  return settled(isOfCollection(spec) ? ofColumns(spec, cat) : ofMoney(spec));
+}
+
+function ofMoney(spec: ChartSpec): ChartSpec {
   let s: ChartSpec =
     spec.kind === "number"
       ? { ...spec, x: null, split: null, top: null, drilldown: false, sort: "auto" }
@@ -69,6 +144,12 @@ export function normalize(spec: ChartSpec): ChartSpec {
       compare: "none",
     };
   }
+  return s;
+}
+
+/** What holds whatever it counts. */
+function settled(spec: ChartSpec): ChartSpec {
+  let s = spec;
   if (s.kind === "donut" && s.compare !== "none") s = { ...s, compare: "none" };
   if (s.x?.field === "date" && s.top != null) s = { ...s, top: null };
   // An empty box is not a number of months: it stays empty, and the editor says so (chartProblems.ts).
@@ -95,13 +176,17 @@ export interface Editing {
 export const editingOf = (spec: ChartSpec): Editing => ({ spec, meant: spec });
 
 /** One change, made on what is shown: only what it touched is chosen anew. */
-export function edited(e: Editing, change: (s: ChartSpec) => ChartSpec): Editing {
+export function edited(
+  e: Editing,
+  change: (s: ChartSpec) => ChartSpec,
+  cat?: ChartCatalog | null,
+): Editing {
   const next = change(e.spec);
   const touched = (Object.keys({ ...e.spec, ...next }) as (keyof ChartSpec)[]).filter(
     (k) => JSON.stringify(next[k]) !== JSON.stringify(e.spec[k]),
   );
   const meant = { ...e.meant, ...Object.fromEntries(touched.map((k) => [k, next[k]])) };
-  return { spec: normalize(meant), meant };
+  return { spec: normalize(meant, cat), meant };
 }
 
 export const OPS = [
@@ -120,8 +205,10 @@ export const OPS = [
 /** Ops whose values are a list of options ("es", "empieza por"); the others take a text, a number or nothing. */
 export const LIST_OPS = new Set(["in", "not_in", "prefix", "not_prefix"]);
 
-export function opLabel(t: T, field: string, op: string): string {
-  if (field === "amount" && (op === "gte" || op === "lte")) return t(`op.amount.${op}`);
+/** `kind`, the field's in the catalogue: a number is «mayor o igual que», a day «desde». */
+export function opLabel(t: T, field: string, op: string, kind?: string): string {
+  if ((field === "amount" || kind === "number") && (op === "gte" || op === "lte"))
+    return t(`op.amount.${op}`);
   if (field === "category" && (op === "prefix" || op === "not_prefix"))
     return t(`op.category.${op}`);
   return (OPS as readonly string[]).includes(op) ? t(`op.${op}`) : op;

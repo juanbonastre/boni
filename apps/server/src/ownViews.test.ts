@@ -238,6 +238,40 @@ describe("D-170: a view of his own is drawn, saved by his hand and used", () => 
     expect(tabs()).toEqual([]);
   });
 
+  it("a drawing with a literal inside another, or without the title that opens the row, is read as what it is", async () => {
+    // A calc said also as a slot, a slot nothing uses, and an automation said to be none: each means one thing.
+    const pieces = [
+      { type: "image", slot: "portada" },
+      { type: "note", text: { lit: "Una nota" } },
+      { type: "value", slot: "mitad" },
+      { type: "button", label: "Preparar", run: "prepara" },
+    ];
+    const slots = [
+      { id: "portada", name: "Portada", kind: "image" },
+      { id: "largo", name: "Largo", kind: "number" },
+      { id: "mitad", name: "Mitad", kind: "number" },
+      { id: "titulo", name: "Título", kind: "any" },
+      { id: "prepara", name: "Preparar", kind: "automation" },
+    ];
+    const calcs = [{ id: "mitad", name: "Mitad", code: "$json.largo / 2 + $json.leido" }];
+    const view = { version: 1, shape: "cards", slots, calcs, pieces };
+    const args = { collection: "libros", name: "Ficha", view };
+    const t = await turn([
+      "screen.draft_view",
+      { ...args, slots: { portada: "portada", titulo: "titulo", prepara: null } },
+    ]);
+    expect(t.error).toBeNull();
+    const said = JSON.stringify(t).replaceAll("\\", "");
+    expect(said).toContain(
+      '"pieces":[{"type":"image","slot":"portada"},{"type":"title"},{"type":"note","text":"Una nota"}',
+    );
+    expect(said).toContain('"id":"largo"');
+    // And a column its code reads by its key, with no slot said for it, is a slot that this column fills.
+    expect(said).toContain('"id":"leido"');
+    expect(said).toContain(`"leido":"${L.leido}"`);
+    expect(said).not.toContain('"id":"titulo"');
+  });
+
   it("a drawing with a piece Boni has not, a slot it has not or a column that does not fit is refused, saying so", async () => {
     for (const [args, code] of [
       [{ view: { ...SPEC, pieces: [{ type: "html", text: "<b>" }] } }, "tool-bad-view"],
@@ -733,6 +767,58 @@ describe("D-170: a view of his own is drawn, saved by his hand and used", () => 
     const its = rowUiOf(store, LIBROS).views.filter((v) => v.own);
     expect(its.map((v) => v.own?.view)).toEqual([copy.id, copy.id]);
     expect(its[1]?.own?.slots).toEqual(whole);
+  });
+
+  it("a view with a calculation is saved once its code is one, and with no code box the app is told so", async () => {
+    const more = (code: string) => ({
+      spec: {
+        ...SPEC,
+        calcs: [{ id: "resto", name: "Quedan", code }],
+        pieces: [...SPEC.pieces, { type: "value", slot: "resto" }],
+      },
+    });
+    expect((await save(more("$json.otro + 1"))).error).toBe("bad-view");
+    expect((await save(more("$json.largo +"))).error).toBe("bad-view");
+    expect((await save(more("500 - $json.largo"))).error).toBeUndefined();
+    const asked = { calcs: ["1 + 1"], rows: [{}], tz: "Europe/Madrid" };
+    process.env.BONI_SANDBOX_SOCKET = join(dir, "nadie.sock");
+    try {
+      expect((await send("personal", "/api/views/calc", asked)).error).toBe("no-box");
+    } finally {
+      delete process.env.BONI_SANDBOX_SOCKET;
+    }
+    expect((await send("personal", "/api/views/calc", { ...asked, tz: "Marte" })).error).toBe(
+      "bad-body",
+    );
+    expect((await send("lector", "/api/views/calc", asked)).error).toBeTruthy();
+    const view = more("$json.largo.").spec;
+    const t = await turn(["screen.draft_view", { collection: "libros", name: "F", view }]);
+    expect(JSON.stringify(t)).toContain("bad-view");
+  });
+
+  it("a button that starts an automation: a model draws it and never says which, his hand does, and its slot is no column", async () => {
+    const view = {
+      ...SPEC,
+      slots: [...SPEC.slots, { id: "prepara", name: "Preparar", kind: "automation" }],
+      pieces: [...SPEC.pieces, { type: "button", label: "Preparar", run: "prepara" }],
+    };
+    const draw = (slots: object) =>
+      turn(["screen.draft_view", { collection: "libros", name: "F", view, slots }]);
+    const said = JSON.stringify(await draw({}));
+    expect(said).not.toContain("bad-view");
+    expect(said).not.toContain('\\"prepara\\":\\"');
+    expect(JSON.stringify(await draw({ prepara: "a_una" }))).toContain("bad-view");
+    const saved = (slots: object) => save({ spec: view, slots });
+    expect((await saved({ prepara: "titulo" })).error).toBe("bad-slots");
+    const { view: kept, tab } = (await saved({ prepara: "a_una" })) as unknown as Saved;
+    // Nor does it take away the one he picked, or put another, in a tab that has it.
+    for (const flow of ["a_otra", null]) {
+      const own = { view: kept.id, slots: { prepara: flow } };
+      const name = tabs().find((v) => v.id === tab.id)?.name;
+      const set = { type: "libros", name, view: { layout: "own", own } };
+      expect(JSON.stringify(await turn(["schema.set_view", set]))).toContain("bad-view");
+    }
+    expect(tabs().at(-1)?.own?.slots).toEqual({ prepara: "a_una" });
   });
 
   it("a copy says as little to a model as the view it came from, and one deleted for good is not said to be back", async () => {

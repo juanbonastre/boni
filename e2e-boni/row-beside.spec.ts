@@ -192,10 +192,12 @@ test("task 231 · a new chart asked for in the panel's text goes in the row, whi
   await press(page, "r1");
   await write(page, "");
   await page.keyboard.press("Enter");
-  await page.keyboard.type("/Gráfica de gastos");
+  await page.keyboard.type("/Gráfica para Inicio");
   await page.keyboard.press("Enter");
   await expect(whole(page)).toHaveValue("Rayuela");
-  await page.locator(".side-panel").getByRole("button", { name: "Crear gráfica" }).click();
+  const editor = page.locator(".side-panel");
+  await editor.getByLabel("Colección").selectOption({ label: "Libros" });
+  await editor.getByRole("button", { name: "Crear gráfica" }).click();
   await expect.poll(async () => (await kept(page, "r1")).body).toContain("chart");
   const { body } = await kept(page, "r1");
   expect(body).toContain("Acta");

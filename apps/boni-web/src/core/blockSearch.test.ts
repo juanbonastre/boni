@@ -13,13 +13,18 @@ const ITEMS = [
   item("Cifras y gráficas", "Gráfica"),
   { ...item("Bases de datos", "Tabla nueva"), also: TABLE },
   { ...item("Bases de datos", "Archivos"), also: TABLE },
-  item("Gráficas", "Gráfica de gastos…"),
+  item("Gráficas", "Gráfica para Inicio y widgets…"),
 ];
 const labels = (q: string) => blocksFor(ITEMS, q).map((i) => i.label);
 
 it("problem 95 · the block named by what is typed goes first, before the rest of its group", () => {
   for (const q of ["Gráfica", "grafica", "gráf"])
-    expect(labels(q), q).toEqual(["Gráfica", "Cifra", "Lista de barras", "Gráfica de gastos…"]);
+    expect(labels(q), q).toEqual([
+      "Gráfica",
+      "Cifra",
+      "Lista de barras",
+      "Gráfica para Inicio y widgets…",
+    ]);
   expect(labels("archivo")).toEqual(["Archivo", "Archivos"]);
   expect(labels("lista")).toEqual(["Lista", "Lista numerada", "Lista de barras"]);
   expect(labels("numerada")).toEqual(["Lista numerada"]);

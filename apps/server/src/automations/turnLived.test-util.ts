@@ -179,7 +179,7 @@ export async function lived(store: UserStore, c: Case, onNew: boolean, restarts 
       store,
       registry: serverRegistry(),
       // As the server gives it while nothing has failed (A-53).
-      idle: () => ["server.failures", ...MONEY_ACTIONS],
+      idle: () => ["server.failures", "schema.set_quick", ...MONEY_ACTIONS],
       planner: fakePlanner([c.plan]),
       reader,
       ...(c.unsure

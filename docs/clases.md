@@ -320,6 +320,73 @@ gasto, las gráficas de dinero, el banco y cerrar un mes ya no buscan una colecc
   hay nada que elegir y la fila no sale.
 - **Móvil:** la misma fila, en una columna.
 
+**Hecho, paso 3d (2026-12-31, tarea 417; D-177): el formulario rápido es de cualquier colección.** «Apuntar gasto» estaba en
+el «+» de todas las cuentas, tuvieran o no dónde apuntarlo. Ahora es una opción de cada colección
+(`apps/server/src/quickForm.ts`):
+- **Dónde se pone:** en la página de la colección, la píldora «Formulario rápido», junto a sus papeles: «Mostrar en el
+  «+»», cómo se llama allí y qué columnas pregunta. En el móvil, «Poner en el «+»» en «…» de la colección. Un asistente lo
+  hace con `quick_form`, con su Deshacer.
+- **Por defecto, apagado.** Una cuenta nueva no tiene ninguno. Los movimientos del primer Boni ya lo tenían y siguen
+  con él, sin migrar nada, hasta que se apague; si el dinero pasa a otra colección, su botón va con él.
+- **Dónde sale el encendido:** en «Apuntar» del «+», en el icono de la bandeja del escritorio (un submenú si hay
+  varios) y en los atajos. Apagarlo solo lo quita de ahí: un atajo o un botón de una página hechos con él siguen
+  abriendo su formulario.
+- **El botón de una página** elige entre los formularios de todas las colecciones, primero los del «+». Uno que nadie ha
+  elegido lo dice al pulsarlo; uno que ya no se ofrece se queda como estaba, nunca se cambia por otro.
+- **Qué pregunta:** sus columnas, el título primero y luego en su orden, cada una con el control de su tipo. Mientras no
+  se elija, las que sus filas no esconden; una columna nueva entra sola. Los archivos y las listas de días no se
+  preguntan. El día es hoy solo en la columna que hace de día; en otra, ninguno. Una app de antes pone hoy en todo día
+  del que no se dice nada, así que a ella esas columnas le llegan como un texto.
+- **Lo que se guarda** es una fila de la colección. Una casilla sin marcar no dice nada (D-140) y no se envía.
+- **La del dinero** sigue preguntando lo que el dinero necesita (D-144, D-169), también desde un atajo hecho antes de que
+  lo guardara: ahí solo se elige el nombre.
+- **Desde un aparato que no es solo suyo** se apunta un gasto, como hasta ahora, y en ninguna otra colección.
+- **Fuera:** «Banco» y el correo, que los llena Boni. Que el dueño componga un formulario que no salga de una colección.
+
+**Cuando falla (3d).**
+- **Límites:** un nombre de 60 letras como mucho; el campo no admite más y el servidor lo rechaza. Una lista de más de ocho
+  opciones se busca en vez de enseñarse entera.
+- **Errores:** si encenderlo o cambiarlo falla o no hay red, se dice y vuelve a como estaba. Lo que no encaja se dice en su
+  campo y lo escrito se queda. Sin conexión, lo apuntado espera y se guarda con el día en que se apuntó.
+- **Conflicto:** si la columna ya no está cuando llega lo que esperaba, se rechaza diciéndolo, nunca se guarda sin ella en
+  silencio; si es la colección la que ya no está, también. Con «Corregir» se abre con lo que queda, o dice que ya no hay
+  dónde. Dos cambios seguidos de sus casillas van uno detrás de otro; si dos aparatos eligen columnas a la vez, queda lo
+  que eligió el último.
+- **Vacío:** sin ninguno encendido, «Apuntar» dice cómo poner uno y «Nuevo atajo» no sale. Un formulario pregunta al menos
+  una columna.
+- **Móvil:** el formulario ocupa la pantalla con sus botones abajo; el nombre y las columnas se eligen en el ordenador.
+
+**Hecho, paso 3e (2026-12-31, tarea 417; D-178): una gráfica guardada es de cualquier colección.** Las de Inicio, las que se
+ponen en varias páginas y las de los widgets solo contaban movimientos, y una cuenta nueva nacía con tres del dinero. Ahora:
+- **«Nueva gráfica» pregunta primero la colección** y ofrece lo que sus columnas permiten: se agrupa y se separa por opciones,
+  listas, casillas, relaciones, textos o su día; se mide cuántas filas hay, o la suma o la media de una columna de número,
+  importe o duración; se filtra por cualquiera de ellas (`core/anyChart.ts` en la app, `collectionChart.ts` en el motor).
+- **El día** es el de la colección; si tiene varias columnas de día, se elige cuál cuenta. Sin ninguna no hay periodo ni
+  comparación: cuenta todo.
+- **«Gastos e ingresos»** está en la misma lista mientras haya una colección del dinero (D-169). Es la gráfica de siempre, que
+  sabe qué es un gasto, un traspaso o un reembolso. Las que ya había siguen iguales, sin migrar nada.
+- **Una cuenta nueva empieza sin gráficas.**
+- **Cuenta con el motor de los bloques de una página**, así que las dos dan el mismo número, y con las hijas de la colección.
+  Tocar un punto abre las filas que cuenta. Que un número suba no es bueno ni malo: solo el dinero lleva verde o rojo.
+- **Dónde se guardan:** en el almacén del dueño (el ajuste `ui/charts`), no en `system.db` (D-02). El orden es uno solo
+  para todas.
+- **Al cambiar lo que cuenta,** la gráfica abierta y los widgets se actualizan solos (A-63).
+- **Los modelos** leen de ella lo que podrían leer de su colección (A-22).
+- **Desde un aparato que no es solo suyo** se ven las del dinero, como hasta ahora, y ninguna de otra colección.
+- **Una app de antes** las dibuja; si cambia su título o su color, la gráfica sigue siendo de su colección.
+- **Fuera:** una gráfica que junte dos colecciones, y los registros de Boni.
+
+**Cuando falla (3e).**
+- **Límites:** los del editor (título de 80 letras, 60 meses, 731 días). Solo se guarda cuando se ha elegido colección.
+- **Errores:** si la colección, una columna o la única opción por la que filtra ya no están, la tarjeta lo dice y no enseña los
+  últimos números. En el editor, lo que falta pone «Ya no está» y se elige otra cosa; también se puede renombrar, quitar de
+  Inicio o borrar tal como está. Si vuelve la columna, vuelve la gráfica: nada de lo que nombraba se cambia solo, tampoco su
+  día. Si le falta su día y queda otro, se elige en «Fecha que cuenta»; si no queda ninguno, el editor pide «Todo».
+- **Sin conexión:** los últimos números, diciendo de cuándo son, como las demás.
+- **Conflicto:** dos aparatos que cambian la misma gráfica: queda el último, como hasta ahora.
+- **Vacío:** «Todavía no tienes ninguna gráfica»; una sin filas en su periodo lo dice.
+- **Móvil:** el mismo editor en una hoja, con la gráfica encima.
+
 ## 7. Orden
 
 Cada paso es un PR con sus pruebas, y se despliega al cerrarse:

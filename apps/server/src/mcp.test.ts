@@ -164,6 +164,7 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
       "move_note",
       "collection_view",
       "notes_in_tree",
+      "quick_form",
       "set_roles",
       "server_failures",
       "calendars",

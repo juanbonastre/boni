@@ -11,7 +11,8 @@ export interface ChartState {
   offline: boolean;
   /**
    * "timeout": the server took longer than its limit (task 175), said as that, not as offline. "gone": the chart was
-   * deleted; "signed-out": the session is over. Of neither is an older copy shown.
+   * deleted; "signed-out": the session is over; "collection_gone" and "column_gone": what it counts is. Of none is an
+   * older copy shown.
    */
   error: "offline" | "timeout" | "not-configured" | "gone" | "signed-out" | string | null;
 }
@@ -23,8 +24,13 @@ export const emptyState = (data: ChartData | null = null): ChartState => ({
   error: null,
 });
 
+/** What the server answers of a chart whose collection went, or a column or an option it names (D-178). */
+const LOST = ["collection_gone", "column_gone"] as const;
+export const isChartGone = (code: string | null): boolean =>
+  (LOST as readonly (string | null)[]).includes(code);
+
 /** What asking again does not change. */
-const FINAL: ReadonlySet<string> = new Set(["gone", "signed-out", "not-configured"]);
+const FINAL: ReadonlySet<string> = new Set(["gone", "signed-out", "not-configured", ...LOST]);
 
 /** Same file names as the first client: chart-<id>.json, chart-<id>--<drill>.json. */
 export const cacheName = (chartId: string, drill?: string | null) =>
@@ -109,6 +115,8 @@ export class ChartRepository {
     const running = this.asking.get(key);
     if (running) return running;
     const job = this.fetch(chartId, drill, key).then((state) => {
+      // What it counts went: its last numbers do not stay as if they were today's.
+      if (isChartGone(state.error)) return state;
       if (!state.data || state.offline || state.error) throw new Error(state.error ?? "no data");
       // A refresh went by meanwhile, and what it got is as new or newer.
       const now = this.fresh.get(key);
@@ -148,6 +156,10 @@ export class ChartRepository {
         // Deleted, or no longer this account's to see: its last numbers would look like today's.
         if (e.status === 404) await this.store.remove(key).catch(() => undefined);
         return { ...base, data: null, error: e.status === 404 ? "gone" : "signed-out" };
+      }
+      if (e instanceof ApiError && isChartGone(e.code)) {
+        await this.store.remove(key).catch(() => undefined);
+        return { ...base, data: null, error: e.code };
       }
       const data = await this.cached(chartId, drill);
       if (e instanceof TimeoutError) return { ...base, data, error: "timeout" };

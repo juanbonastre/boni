@@ -67,6 +67,14 @@ describe("what was typed and has no answer yet (task 100)", () => {
     expect(partsOf(list[0] as UnsentWrite)).toHaveLength(2);
   });
 
+  it("D-170 · a button's values refused are not sent again one by one", () => {
+    const pressed = {
+      ...rowWrite("e_01", { a: "1", b: "2" }, undefined, 10),
+      whole: true as const,
+    };
+    expect(partsOf(pressed)).toEqual([pressed]);
+  });
+
   it("keeps one write per page or row, the later one's fields over the earlier's", () => {
     let list: UnsentWrite[] = [];
     list = merged(list, rowWrite("r_01", { lugar: "Sala 2" }, undefined, 10));

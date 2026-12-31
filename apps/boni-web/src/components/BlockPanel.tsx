@@ -40,6 +40,7 @@ import {
   loadDataTypes,
   loadScreen,
   optionList,
+  quickButtons,
   setPageBlocks,
   toast,
   useEditing,
@@ -73,6 +74,7 @@ export function BlockPanel({ id }: { id: string }) {
   const page = useEditing();
   const dataTypes = useStore((s) => s.dataTypes);
   const pages = useStore((s) => s.pages);
+  const home = useStore((s) => s.home);
   useEffect(() => {
     if (!dataTypes) void loadDataTypes();
   }, []);
@@ -112,6 +114,7 @@ export function BlockPanel({ id }: { id: string }) {
       </p>
     );
   const controls = controlsOf(blocks);
+  const noted = quickButtons(home);
   const starts = links && buttonStarts(links);
   // What it names and cannot start now (an automation not published yet, one that went, the list still on its way): kept
   // while something else of the button changes, never swapped for the first of the list.
@@ -120,8 +123,8 @@ export function BlockPanel({ id }: { id: string }) {
     named && !starts?.some((f) => f.value === named)
       ? [{ value: named, label: draft ?? named, inputs: Object.keys(raw.inputs ?? {}) }]
       : [];
-  const data = catalogueOf(dataTypes, pages, controls, [...(starts ?? []), ...apart]);
-  const offered = draft || !starts ? data : catalogueOf(dataTypes, pages, controls, starts);
+  const data = catalogueOf(dataTypes, pages, controls, [...(starts ?? []), ...apart], noted);
+  const offered = draft || !starts ? data : catalogueOf(dataTypes, pages, controls, starts, noted);
   // A control's value is changed on the page, in the control itself.
   // With no collection yet, what is counted, how and in which rows waits for it.
   const unset = notChosen(raw) === "collection";

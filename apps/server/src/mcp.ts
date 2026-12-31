@@ -1142,6 +1142,15 @@ const ACTION_TOOLS: readonly {
     kinds: { on: ["boolean", "string"] },
   },
   {
+    name: "quick_form",
+    action: "schema.set_quick",
+    description:
+      'Puts a collection among those the owner notes down in from the "+" of the phone, the tray, a shortcut or a page\'s button, with a form of its own columns (on: "true"), or takes it out ("false"). name: what it is called there ("" for the collection\'s own name); skip: the properties the form does not ask for (null for the ones its records hide).',
+    required: ["type"],
+    nullable: ["skip"],
+    kinds: { on: ["boolean", "string"], skip: ["array"] },
+  },
+  {
     name: "set_roles",
     action: "schema.set_roles",
     description:
@@ -1324,6 +1333,7 @@ const TO_DO: Record<string, string> = {
   "options-need-a-list":
     "give options as a list of texts, all of them, each by its name (one there is may have a comma in its own)",
   "select-needs-options": "a list needs 1 to 50 options",
+  "bad-hidden": "a form asks for one property at least",
   "bad-role": "not one of the roles",
   "bad-roles": "those properties do not fit those roles together",
   "bad-ticks": 'ticks is {all: true, false or null, look: "strike", "dim", "plain" or null}',
@@ -1391,7 +1401,7 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
   const props = Object.fromEntries(
     Object.entries(def.args).map(([k, a]) => [
       k,
-      a.role === "definition"
+      a.role === "definition" && !t.kinds?.[k]
         ? { type: t.nullable?.includes(k) ? ["object", "null"] : "object" }
         : t.kinds?.[k] || t.nullable?.includes(k)
           ? {

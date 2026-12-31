@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { numberText } from "../core/answers.ts";
+import { chartable, dayColumn, dayColumns, isOfCollection } from "../core/anyChart.ts";
+import { cellText, isAmount, readCell } from "../core/cellInput.ts";
 import * as B from "../core/chartBuilder.ts";
 import type { ChartProblems } from "../core/chartProblems.ts";
 import type { ChartCatalog, ChartFilterRule, ChartSpec, FieldInfo } from "../core/contract.ts";
@@ -139,14 +141,17 @@ function OptRow({
   label,
   value,
   items,
+  gone,
   onPick,
 }: {
   label: string;
   value: string;
   items: { id: string; label: string }[];
+  /** What is said of a value that is none of them (a column that went); its own id, when not given. */
+  gone?: string;
   onPick: (id: string) => void;
 }) {
-  const current = items.find((i) => i.id === value)?.label ?? value;
+  const current = items.find((i) => i.id === value)?.label ?? gone ?? value;
   return (
     <div className="opt-row">
       <span className="opt-label">{label}</span>
@@ -183,6 +188,60 @@ function OptToggle({
   );
 }
 
+/** The money's own chart in the list of collections: it is a chart of none of them. */
+const MONEY = "money";
+
+/** Which collection it counts (D-178), the first thing chosen: the rest of the editor is what its columns let it show. */
+function CollectionRow({
+  spec,
+  cat,
+  problem,
+  onChoose,
+}: {
+  spec: ChartSpec;
+  cat: ChartCatalog;
+  problem?: string | undefined;
+  onChoose: (collection: string | null) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const id = useId();
+  const types = chartable(useStore((s) => s.dataTypes) ?? []);
+  const money = types.find((x) => x.id === cat.money);
+  const options = types.map((x) => ({ value: x.id, label: x.name }));
+  // Its own chart, which knows what an expense is, a transfer or a refund; and still the last one, had it gone.
+  if (money || !isOfCollection(spec))
+    options.unshift({
+      value: MONEY,
+      label: money ? t("editor.moneyOf", { name: money.name }) : t("editor.money"),
+    });
+  const value = isOfCollection(spec) ? spec.collection || undefined : MONEY;
+  if (value && !options.some((o) => o.value === value))
+    options.push({ value, label: t("editor.gone") });
+  return (
+    <label className="field">
+      <span className="field-label">{t("editor.collection")}</span>
+      <select
+        className="input"
+        value={value ?? ""}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? id : undefined}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v) onChoose(v === MONEY ? null : v);
+        }}
+      >
+        {!value && <option value="" />}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <Wrong id={id} text={problem} />
+    </label>
+  );
+}
+
 /**
  * The chart's settings, laid out as Notion's chart view settings: its name, the chart type as icons, then
  * sections of rows (name on the left, value on the right): the X axis (what it shows, its order, zero
@@ -195,14 +254,24 @@ export function EditorForm({
   cat,
   problems,
   edit,
+  choose,
 }: {
   spec: ChartSpec;
+  /** What it may show (core/anyChart.ts, `catalogOf`). */
   cat: ChartCatalog;
   /** What is wrong with it, by field (core/chartProblems.ts). */
   problems: ChartProblems;
   edit: (c: (s: ChartSpec) => ChartSpec) => void;
+  /** Another collection (null: the money): the chart is made anew of it. */
+  choose: (collection: string | null) => void;
 }) {
   const t = useStore((s) => s.t);
+  const type = useStore((s) => s.dataTypes?.find((x) => x.id === spec.collection));
+  const own = isOfCollection(spec);
+  // With no collection chosen, or gone, what is counted and how waits for it.
+  const unset = own && cat.measures.length === 0;
+  const gone = own ? t("editor.gone") : undefined;
+  const days = type ? dayColumns(type) : [];
   const wrong = useId();
   const [moreStyle, setMoreStyle] = useState(false);
   const style = fullStyle(spec.style);
@@ -217,7 +286,7 @@ export function EditorForm({
     label: t(`editor.sort.${id}`),
   }));
   const others = cat.kinds.filter((k) => !MAIN_KINDS.includes(k.id));
-  const choose = (list: string[], prefix: string) =>
+  const listed = (list: string[], prefix: string) =>
     list.map((id) => ({ id, label: t(`${prefix}.${id}`) }));
   return (
     <div className="chart-options">
@@ -233,6 +302,10 @@ export function EditorForm({
         />
         <Wrong id={`${wrong}-title`} text={problems.title} />
       </label>
+
+      {cat.any && (
+        <CollectionRow spec={spec} cat={cat} problem={problems.collection} onChoose={choose} />
+      )}
 
       <section className="opt-section">
         <h3>{t("editor.chartType")}</h3>
@@ -270,13 +343,14 @@ export function EditorForm({
         )}
       </section>
 
-      {spec.kind !== "number" && (
+      {spec.kind !== "number" && !unset && (
         <section className="opt-section">
           <h3>{category ? t("editor.data") : t("editor.xSection")}</h3>
           <OptRow
             label={category ? t("editor.groupBy") : t("editor.whatToShow")}
             value={spec.x?.field ?? ""}
             items={fieldItems}
+            gone={gone}
             onPick={(id) =>
               edit((s) => ({
                 ...s,
@@ -310,107 +384,127 @@ export function EditorForm({
             checked={style.omitZero}
             onChange={(omitZero) => setStyle({ omitZero })}
           />
-          <OptToggle
-            label={t("editor.drilldown")}
-            checked={spec.drilldown}
-            onChange={(drilldown) => edit((s) => ({ ...s, drilldown }))}
-          />
+          {!own && (
+            <OptToggle
+              label={t("editor.drilldown")}
+              checked={spec.drilldown}
+              onChange={(drilldown) => edit((s) => ({ ...s, drilldown }))}
+            />
+          )}
         </section>
       )}
 
-      <section className="opt-section">
-        <h3>{spec.kind === "number" || category ? t("editor.value") : t("editor.ySection")}</h3>
-        <OptRow
-          label={t("editor.whatToShow")}
-          value={spec.measure}
-          items={cat.measures}
-          onPick={(measure) => edit((s) => ({ ...s, measure }))}
-        />
-        {B.SPLIT_KINDS.has(spec.kind) && (
+      {!unset && (
+        <section className="opt-section">
+          <h3>{spec.kind === "number" || category ? t("editor.value") : t("editor.ySection")}</h3>
           <OptRow
-            label={t("editor.split")}
-            value={spec.split?.field ?? ""}
-            items={[
-              ...(spec.kind === "stacked_bar" ? [] : [{ id: "", label: t("editor.noSplit") }]),
-              ...fieldItems,
-            ]}
-            onPick={(id) =>
-              edit((s) => ({
-                ...s,
-                split: id ? { field: id, granularity: id === "date" ? "month" : null } : null,
-              }))
-            }
+            label={t("editor.whatToShow")}
+            value={spec.measure}
+            items={cat.measures}
+            gone={gone}
+            onPick={(measure) => edit((s) => ({ ...s, measure }))}
           />
-        )}
-        {time && (
-          <OptToggle
-            label={t("editor.cumulative")}
-            checked={style.cumulative}
-            onChange={(cumulative) => setStyle({ cumulative })}
-          />
-        )}
-        {!spec.split && spec.kind !== "donut" && (
-          <OptRow
-            label={t("editor.compare")}
-            value={spec.compare}
-            items={cat.compares}
-            onPick={(compare) => edit((s) => ({ ...s, compare }))}
-          />
-        )}
-        {time && (
-          <OptRow
-            label={t("editor.reference")}
-            value={style.reference}
-            items={choose(["none", "average"], "editor.ref")}
-            onPick={(reference) => setStyle({ reference: reference as ChartStyle["reference"] })}
-          />
-        )}
-      </section>
-
-      <section className="opt-section">
-        <h3>{t("editor.period")}</h3>
-        <OptRow
-          label={t("editor.period")}
-          value={spec.period.kind}
-          items={cat.periods}
-          onPick={(kind) => edit((s) => ({ ...s, period: { kind } }))}
-        />
-        {spec.period.kind === "last_months" && (
-          <NumberInput
-            label={t("editor.months")}
-            value={spec.period.months}
-            problem={problems.months}
-            onChange={(months) => edit((s) => ({ ...s, period: { ...s.period, months } }))}
-          />
-        )}
-        {spec.period.kind === "last_days" && (
-          <NumberInput
-            label={t("editor.days")}
-            value={spec.period.days}
-            problem={problems.days}
-            onChange={(days) => edit((s) => ({ ...s, period: { ...s.period, days } }))}
-          />
-        )}
-        {spec.period.kind === "range" && (
-          <div className="row wrap">
-            <DateInput
-              label={t("editor.from")}
-              value={spec.period.start}
-              problem={problems.range && `${wrong}-range`}
-              onChange={(d) => edit((s) => ({ ...s, period: { ...s.period, start: d } }))}
+          {B.SPLIT_KINDS.has(spec.kind) && (
+            <OptRow
+              label={t("editor.split")}
+              value={spec.split?.field ?? ""}
+              gone={gone}
+              items={[
+                ...(spec.kind === "stacked_bar" ? [] : [{ id: "", label: t("editor.noSplit") }]),
+                ...fieldItems,
+              ]}
+              onPick={(id) =>
+                edit((s) => ({
+                  ...s,
+                  split: id ? { field: id, granularity: id === "date" ? "month" : null } : null,
+                }))
+              }
             />
-            <DateInput
-              label={t("editor.to")}
-              value={spec.period.end}
-              problem={problems.range && `${wrong}-range`}
-              onChange={(d) => edit((s) => ({ ...s, period: { ...s.period, end: d } }))}
+          )}
+          {time && (
+            <OptToggle
+              label={t("editor.cumulative")}
+              checked={style.cumulative}
+              onChange={(cumulative) => setStyle({ cumulative })}
             />
-            <Wrong id={`${wrong}-range`} text={problems.range} />
-          </div>
-        )}
-      </section>
+          )}
+          {!spec.split && spec.kind !== "donut" && cat.compares.length > 1 && (
+            <OptRow
+              label={t("editor.compare")}
+              value={spec.compare}
+              items={cat.compares}
+              onPick={(compare) => edit((s) => ({ ...s, compare }))}
+            />
+          )}
+          {time && (
+            <OptRow
+              label={t("editor.reference")}
+              value={style.reference}
+              items={listed(["none", "average"], "editor.ref")}
+              onPick={(reference) => setStyle({ reference: reference as ChartStyle["reference"] })}
+            />
+          )}
+        </section>
+      )}
 
-      <FiltersEditor spec={spec} cat={cat} problems={problems} edit={edit} />
+      {/* A collection with no day has no period: all of it counts. */}
+      {(cat.periods.length > 1 || (!unset && spec.period.kind !== "all")) && (
+        <section className="opt-section">
+          <h3>{t("editor.period")}</h3>
+          {type && (days.length > 1 || (days.length > 0 && !dayColumn(type, spec.date))) && (
+            <OptRow
+              label={t("editor.dateColumn")}
+              value={dayColumn(type, spec.date)?.id ?? ""}
+              items={days.map((f) => ({ id: f.id, label: f.name }))}
+              gone={gone}
+              onPick={(id) => edit((s) => ({ ...s, date: id === dayColumn(type)?.id ? null : id }))}
+            />
+          )}
+          <OptRow
+            label={t("editor.period")}
+            value={spec.period.kind}
+            items={cat.periods}
+            gone={B.periodLabel(t, spec.period)}
+            onPick={(kind) => edit((s) => ({ ...s, period: { kind } }))}
+          />
+          {cat.periods.length < 2 && <p className="field-error">{t("editor.noDay")}</p>}
+          {spec.period.kind === "last_months" && (
+            <NumberInput
+              label={t("editor.months")}
+              value={spec.period.months}
+              problem={problems.months}
+              onChange={(months) => edit((s) => ({ ...s, period: { ...s.period, months } }))}
+            />
+          )}
+          {spec.period.kind === "last_days" && (
+            <NumberInput
+              label={t("editor.days")}
+              value={spec.period.days}
+              problem={problems.days}
+              onChange={(days) => edit((s) => ({ ...s, period: { ...s.period, days } }))}
+            />
+          )}
+          {spec.period.kind === "range" && (
+            <div className="row wrap">
+              <DateInput
+                label={t("editor.from")}
+                value={spec.period.start}
+                problem={problems.range && `${wrong}-range`}
+                onChange={(d) => edit((s) => ({ ...s, period: { ...s.period, start: d } }))}
+              />
+              <DateInput
+                label={t("editor.to")}
+                value={spec.period.end}
+                problem={problems.range && `${wrong}-range`}
+                onChange={(d) => edit((s) => ({ ...s, period: { ...s.period, end: d } }))}
+              />
+              <Wrong id={`${wrong}-range`} text={problems.range} />
+            </div>
+          )}
+        </section>
+      )}
+
+      {!unset && <FiltersEditor spec={spec} cat={cat} problems={problems} edit={edit} />}
 
       <section className="opt-section">
         <h3>{t("editor.style")}</h3>
@@ -464,7 +558,7 @@ export function EditorForm({
               <OptRow
                 label={t("editor.height")}
                 value={style.height}
-                items={choose(["s", "m", "l", "xl"], "editor.heights")}
+                items={listed(["s", "m", "l", "xl"], "editor.heights")}
                 onPick={(height) => setStyle({ height: height as ChartStyle["height"] })}
               />
             )}
@@ -472,7 +566,7 @@ export function EditorForm({
               <OptRow
                 label={t("editor.grid")}
                 value={style.grid}
-                items={choose(["h", "v", "both", "none"], "editor.grids")}
+                items={listed(["h", "v", "both", "none"], "editor.grids")}
                 onPick={(grid) => setStyle({ grid: grid as ChartStyle["grid"] })}
               />
             )}
@@ -480,7 +574,7 @@ export function EditorForm({
               <OptRow
                 label={t("editor.axes")}
                 value={style.axes}
-                items={choose(["none", "x", "y", "both"], "editor.axesNames")}
+                items={listed(["none", "x", "y", "both"], "editor.axesNames")}
                 onPick={(axes) => setStyle({ axes: axes as ChartStyle["axes"] })}
               />
             )}
@@ -526,15 +620,15 @@ export function FiltersEditor({
           <div key={i} className="filter">
             <div className="row">
               <MenuButton
-                label={field?.label ?? rule.field}
+                label={field?.label ?? (isOfCollection(spec) ? t("editor.gone") : rule.field)}
                 items={fieldItems}
                 onPick={(f) => setRule(i, B.newRule(f, cat))}
               />
               <MenuButton
-                label={B.opLabel(t, rule.field, rule.op)}
+                label={B.opLabel(t, rule.field, rule.op, field?.kind)}
                 items={(field?.ops ?? [rule.op]).map((op) => ({
                   id: op,
-                  label: B.opLabel(t, rule.field, op),
+                  label: B.opLabel(t, rule.field, op, field?.kind),
                 }))}
                 onPick={(op) => {
                   // values of "is" (a list) do not carry over to "contains" (a text), and vice versa
@@ -555,6 +649,8 @@ export function FiltersEditor({
             </div>
             {field && B.needsValues(rule.op) && (
               <RuleValues
+                // Another column or operation starts with its own box, not with what was written in this one.
+                key={`${rule.field} ${B.LIST_OPS.has(rule.op)}`}
                 rule={rule}
                 field={field}
                 onChange={(values) => setRule(i, { ...rule, values })}
@@ -576,6 +672,9 @@ export function FiltersEditor({
   );
 }
 
+/** A collection's column in the catalogue, as its cells know it. */
+const asColumn = (f: FieldInfo) => ({ id: f.id, name: f.label, type: f.type ?? "number" });
+
 function RuleValues({
   rule,
   field,
@@ -590,7 +689,11 @@ function RuleValues({
   const current = rule.values.map(String);
   const first = rule.values[0];
   const [text, setText] = useState(
-    typeof first === "number" ? numberText(first, lang) : (current[0] ?? ""),
+    typeof first !== "number"
+      ? (current[0] ?? "")
+      : field.type
+        ? cellText({ ...asColumn(field), type: field.type }, first, lang)
+        : numberText(first, lang),
   );
   if (field.kind === "time") {
     return (
@@ -604,12 +707,22 @@ function RuleValues({
   if (field.kind === "number") {
     return (
       <label className="inline-field">
-        <span className="field-label">{t("editor.amount")}</span>
+        <span className="field-label">{field.label}</span>
         <input
           className="input num wide"
-          inputMode="decimal"
+          inputMode={field.type ? "text" : "decimal"}
           value={text}
           onChange={(e) => {
+            if (field.type) {
+              // As its cell reads it: a minus, or «1 h 30 min» in a length.
+              const typed = e.target.value.slice(0, 24);
+              setText(typed);
+              const read = readCell(asColumn(field), typed, { lang });
+              const value = read.ok ? read.value : null;
+              const n = isAmount(value) ? value.amount : value;
+              onChange(typeof n === "number" ? [n] : []);
+              return;
+            }
             const v = e.target.value.replace(/[^\d.,]/g, "").slice(0, 10);
             setText(v);
             const n = parseAmount(v, lang);
@@ -619,7 +732,7 @@ function RuleValues({
       </label>
     );
   }
-  if (rule.op === "contains" || rule.op === "not_contains" || !field.source) {
+  if (rule.op === "contains" || rule.op === "not_contains" || (!field.source && !field.inline)) {
     return (
       <label className="field">
         <span className="field-label">{t("editor.text")}</span>
@@ -640,8 +753,8 @@ function RuleValues({
   const prefix = field.id === "category" && (rule.op === "prefix" || rule.op === "not_prefix");
   return (
     <SearchList
-      source={prefix ? "groups+categories" : field.source}
-      inline={null}
+      source={prefix ? "groups+categories" : (field.source ?? null)}
+      inline={field.inline ?? null}
       multi
       selected={current}
       loadOptions={

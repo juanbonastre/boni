@@ -33,6 +33,8 @@ import { reaches, type UserStore } from "@boni/store";
 import {
   type BlockShown,
   feedOf,
+  type OwnUse,
+  ownViewOf,
   type PageEventKind,
   pageUsesOf,
   type ShownCell,
@@ -360,6 +362,13 @@ interface Uses {
   feeds: Map<string, FedBlock[]>;
 }
 const uses = new WeakMap<UserStore, Uses & { version: number }>();
+/** How the button of a view of his own (docs/vistas.md §5) that starts `flow` in a page's table is called. */
+export function labelIn(store: UserStore, own: OwnUse | undefined, flow: string): string {
+  const spec = ownViewOf(own && store.get(own.view)?.entity.values.f_spec);
+  const pieces = spec?.pieces.flatMap((p) => (p.type === "row" ? p.pieces : [p])) ?? [];
+  const its = pieces.find((p) => p.type === "button" && "run" in p && own?.slots[p.run] === flow);
+  return its?.type === "button" ? its.label : "";
+}
 /** What of his pages uses each automation, by its id: read once per version of the store (A-15). */
 function pageUses(store: UserStore): Uses {
   const version = store.version();
@@ -371,6 +380,8 @@ function pageUses(store: UserStore): Uses {
     const p = getPage(store, id);
     if (!p) continue;
     for (const { how, flow, block: b } of pageUsesOf(p.spec)) {
+      // Kept for a slot that the drawing has no more: nothing there starts it.
+      if (b?.type === "database" && how === "button" && !labelIn(store, b.view.own, flow)) continue;
       const at = { page: id, title: p.title, block: b?.id ?? "" };
       if (how === "feed") feeds.set(flow, [...(feeds.get(flow) ?? []), at]);
       // Its chat says itself where the automation is: the page it names (AU-137).
@@ -379,7 +390,14 @@ function pageUses(store: UserStore): Uses {
           ...(of.get(flow) ?? []),
           {
             ...at,
-            button: b?.type === "action" ? b.label : b?.type === "control" ? b.name : "",
+            button:
+              b?.type === "action"
+                ? b.label
+                : b?.type === "control"
+                  ? b.name
+                  : b?.type === "database"
+                    ? labelIn(store, b.view.own, flow)
+                    : "",
             ...(how === "button" ? {} : { event: how }),
           },
         ]);

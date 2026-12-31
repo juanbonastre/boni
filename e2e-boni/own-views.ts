@@ -43,6 +43,14 @@ export interface FakeOwnView {
   versions?: Version[];
 }
 type Answer = [number, string];
+type Row = Record<string, unknown>;
+/** The calculations of the tests, each by its code and with what it gives; `{}`, it throws. */
+const CODES: Record<string, (r: Row) => string | number | object> = {
+  "$json.largo + 10": (r) => Number(r.largo) + 10,
+  "Math.ceil($json.largo / 40)": (r) => Math.ceil(Number(r.largo) / 40),
+  "$json.largo.toUpperCase()": () => ({}),
+  "Math.min(5, $json.largo / 100)": (r) => Math.min(5, Number(r.largo) / 100),
+};
 const ok = (b: unknown): Answer => [200, JSON.stringify(b)];
 const no = (status: number, error: string, more = {}): Answer => [
   status,
@@ -133,8 +141,30 @@ export function ownViewsServer(
       : [...views, tab];
     return tab;
   };
+  /** The code box, as `apps/server/src/ownCalcs.ts` answers. The page's own rules let nothing be evaluated: see `CODES`. */
+  const worked = (b: { calcs: string[]; rows: Row[]; tz?: string }): Answer => {
+    if (!b.calcs?.length || b.calcs.length > 6 || !b.rows?.length || b.rows.length > 200 || !b.tz)
+      return no(400, "bad-body");
+    const failed: { calc: number; rows: number[]; message: string }[] = [];
+    const values = b.calcs.map((code, calc) => {
+      const run = CODES[code];
+      if (!run) throw new Error(`the stand-in's code box does not know ${code}`);
+      const fails: number[] = [];
+      const out = b.rows.map((r, i) => {
+        if (Object.entries(r).some(([k, v]) => v === null && code.includes(k))) return null;
+        const got = run(r);
+        if (typeof got !== "object") return got;
+        fails.push(i);
+        return null;
+      });
+      if (fails.length) failed.push({ calc, rows: fails, message: "not a function" });
+      return out;
+    });
+    return ok({ values, failed });
+  };
   const answer = (method: string, path: string, body: unknown): Answer => {
     const [p = "", query] = path.split("?");
+    if (method === "POST" && p === "api/views/calc") return worked(body as never);
     const m = /^api\/views(?:\/([^/]+)(\/tab|\/restore)?)?$/.exec(p);
     if (!m) return no(404, "not-found");
     if (method === "GET" && !m[1])

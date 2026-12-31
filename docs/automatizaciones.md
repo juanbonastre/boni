@@ -4598,7 +4598,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   mira, se ejecuta y se enciende o apaga, sin «Publicar» ni «⋯»; una en el flujo de antes dice «Formato anterior» y no tiene interruptor; ir y volver entre el flujo y la automatización no se ofrece. Las rutas nuevas están
   bajo `api/agent`, así que `Net.kt` y `paths.cjs` no cambian («AU-229 · …»). Falta: `GET /api/agent/flows` con la
   lista vacía cuando se quite el motor de antes (AU-152), y el MCP (AU-144).
-  Hecho (tareas 130 y 287, 2026-12-31): `GET /api/agent/flows` contestó una lista vacía en las versiones 75 a 77, y ya no
+  Hecho (tareas 130 y 287, 2026-12-31): `GET /api/agent/flows` contestó una lista vacía en las versiones 75 a 78, y ya no
   está: ninguna ruta de los flujos contesta (`agent.test.ts`, «AU-229 · …»). Ya no hay una «en el flujo de antes» en el teléfono.
 
 ### 5.14 Dónde se cumple cada condición

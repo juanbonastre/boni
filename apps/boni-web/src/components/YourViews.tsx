@@ -24,6 +24,7 @@ import { Modal } from "./AutomationModal.tsx";
 import { RenameInput } from "./CollectionTree.tsx";
 import { OwnCards } from "./DatabaseBlock.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { CalcsCode } from "./OwnView.tsx";
 import { BackRow } from "./Popover.tsx";
 
 /** How many rows show how it draws. */
@@ -209,6 +210,7 @@ function One({ v, onLeave }: { v: OwnView; onLeave: () => void }) {
           </p>
         )
       )}
+      {spec && <CalcsCode spec={spec} />}
       {past && past !== d?.versions[0] && (
         <div className="yv-back">
           <p>{t("views.looking", { when: moment(past.at) })}</p>

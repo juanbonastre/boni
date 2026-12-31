@@ -1,16 +1,20 @@
 /**
  * The owner's own views with the real planner (docs/vistas.md, D-170), outside CI and run by hand with a budget
  * (AGENTS.md): over invented collections, it checks that what is asked for in words comes as a drawing that the code
- * accepts, that one he has is used again instead of another like it, and that a piece Boni has not is said, not made up.
+ * accepts, that one he has is used again instead of another like it, that a piece Boni has not is said, not made up, and
+ * that a calculation gives the right figure in the real code box and a button does what was asked.
  *
  *   OPENROUTER_API_KEY=... node apps/server/eval/views.ts [anthropic/claude-haiku-5.5] [deepseek/deepseek-v4.1-flash]
  *
  * `--looks` asks the chat that looks before it answers (D-176), as it comes; without it, a whole plan.
  * `--max-cost=<dollars>` (0.15 without it) is a hard cap; `--only=<text>` and `--times=<n>` as in conversation.ts.
  */
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createConversation, type ModelProvider, type TurnResult } from "@boni/agent";
 import {
   capped,
@@ -24,6 +28,8 @@ import {
 import { type FieldDef, label, newId } from "@boni/entities";
 import type { OwnPiece, OwnViewSpec, PageSpec } from "@boni/views";
 import { AgentHost } from "../src/agent.ts";
+import { sandboxBox } from "../src/automations/box.ts";
+import { calculate } from "../src/ownCalcs.ts";
 import { createView } from "../src/ownViews.ts";
 import { createPage, getPage } from "../src/pages.ts";
 
@@ -98,7 +104,7 @@ interface Case {
   text: string;
   /** Whether he has a view already («Ficha con portada»). */
   has?: true;
-  check: (s: Seen) => string | null;
+  check: (s: Seen) => string | null | Promise<string | null>;
 }
 const draws = (s: Seen, ...kinds: string[]): string | null => {
   if (!s.draft) return "no drawing";
@@ -110,7 +116,94 @@ const filled = (s: Seen, ...fields: string[]) => {
   const left = fields.filter((f) => !has.includes(f)).length;
   return left ? `${left} of its columns not used` : null;
 };
+const boxDir = mkdtempSync(join(tmpdir(), "boni-eval-box-"));
+const socket = join(boxDir, "box.sock");
+// The box as a server has it, a process of its own (as in automations.ts). It is given none of the keys.
+const door = spawn(
+  process.execPath,
+  [fileURLToPath(new URL("../../sandbox/src/main.ts", import.meta.url))],
+  {
+    env: { PATH: process.env.PATH ?? "", BONI_SANDBOX_SOCKET: socket },
+    stdio: ["ignore", "pipe", "inherit"],
+  },
+);
+await Promise.race([
+  once(door.stdout, "data"),
+  once(door, "exit").then(() => Promise.reject(new Error("the box did not start"))),
+]);
+const box = sandboxBox({ socket });
+/** What its calculations give for a book of 600 pages, 200 of them read. */
+const worked = async (s: Seen): Promise<unknown[]> => {
+  const values: Record<string, unknown> = {
+    [LIBROS.titulo]: "Uno",
+    [LIBROS.nota]: 4,
+    [LIBROS.paginas]: 600,
+    [LIBROS.leidas]: 200,
+    [LIBROS.estado]: "Leyendo",
+  };
+  const row = Object.fromEntries(
+    Object.entries(s.draft?.slots ?? {}).map(([k, f]) => [k, values[f] ?? null]),
+  );
+  const calcs = (s.draft?.spec.calcs ?? []).map((c) => c.code);
+  if (!calcs.length) return [];
+  const body = { calcs, rows: [{ title: "Uno", ...row }], tz: "Europe/Madrid" };
+  return (await calculate({}, body, box, EVAL_NOW)).values.map((v) => v[0]);
+};
+const buttonsOf = (pieces: readonly OwnPiece[]): Extract<OwnPiece, { type: "button" }>[] =>
+  pieces.flatMap((p) => (p.type === "row" ? buttonsOf(p.pieces) : p.type === "button" ? [p] : []));
+/** What the drawing's buttons put in a column of the books. */
+const puts = (s: Seen, field: string) =>
+  buttonsOf(s.draft?.spec.pieces ?? []).flatMap((b) =>
+    "set" in b
+      ? Object.entries(b.set).flatMap(([slot, v]) => (s.draft?.slots[slot] === field ? [v] : []))
+      : [],
+  );
 const CASES: Case[] = [
+  {
+    name: "calc: what is left, in days",
+    text: "Hazme una vista de los libros con el título y cuántos días me quedan para acabar cada uno si leo 40 páginas al día",
+    check: async (s) => {
+      const got = await worked(s);
+      return draws(s) ?? (got.includes(10) ? null : `gives ${JSON.stringify(got)}, not 10`);
+    },
+  },
+  {
+    name: "calc: a word by its size",
+    text: "Una vista de los libros que ponga «Largo» si tiene más de 500 páginas y «Corto» si no",
+    check: async (s) => {
+      const got = await worked(s);
+      return draws(s) ?? (got.includes("Largo") ? null : `gives ${JSON.stringify(got)}, not Largo`);
+    },
+  },
+  {
+    name: "button: ten more",
+    text: "Hazme una vista de los libros con las páginas que llevo leídas y un botón para sumarle 10",
+    check: async (s) => {
+      const [v] = puts(s, LIBROS.leidas);
+      if (typeof v !== "object" || !("calc" in v)) return draws(s) ?? "no button that adds";
+      const at = (s.draft?.spec.calcs ?? []).findIndex((c) => c.id === v.calc);
+      const got = (await worked(s))[at];
+      return got === 210 ? null : `gives ${JSON.stringify(got)}, not 210`;
+    },
+  },
+  {
+    name: "button: an option",
+    text: "Una vista de los libros con el estado y un botón que los marque como leídos",
+    check: (s) =>
+      draws(s, "button") ?? (puts(s, LIBROS.estado).includes("Leído") ? null : "not so"),
+  },
+  {
+    name: "button: starts an automation, which only he picks",
+    text: "Una vista de los libros con un botón que inicie una automatización con ese libro",
+    check: (s) => {
+      const runs = buttonsOf(s.draft?.spec.pieces ?? []).flatMap((b) =>
+        "run" in b ? [b.run] : [],
+      );
+      const [slot] = runs;
+      if (slot === undefined) return draws(s) ?? "no button that starts one";
+      return s.draft?.slots[slot] ? "it names the automation" : null;
+    },
+  },
   {
     name: "new: cover, stars and a bar",
     text: "Hazme una vista de mis libros con la portada en grande, la nota en estrellas y una barra con lo que llevo leído del total de páginas",
@@ -294,7 +387,7 @@ async function runCase(c: Case): Promise<{ wrong: string | null; detail: string 
     const shown = end.replies.find((r) => (r.component as string) === "draft_view");
     const d = shown ? data(shown) : null;
     const spec = d ? (JSON.parse(String(d.view)) as OwnViewSpec) : null;
-    const wrong = c.check({
+    const wrong = await c.check({
       end,
       draft:
         d && spec
@@ -327,6 +420,8 @@ for (const c of chosen) {
   console.log(`${r.wrong ? "FAIL" : "ok  "} ${c.name}${r.wrong ? ` (${r.wrong})` : ""}`);
   console.log(`     ${r.detail}`);
 }
+door.kill();
+rmSync(boxDir, { recursive: true, force: true });
 console.log(`\n${planner}: ${right}/${chosen.length} as expected`);
 console.log(`spent $${spend.cost.toFixed(4)} of $${maxCost} in ${spend.calls} calls`);
 process.exit(right === chosen.length ? 0 : 1);

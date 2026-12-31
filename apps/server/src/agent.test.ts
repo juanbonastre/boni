@@ -30,6 +30,8 @@ import type { MemoryView } from "./memories.ts";
 import { pendingFacts } from "./origin.ts";
 import { createPage } from "./pages.ts";
 import { keep } from "./runUndo.ts";
+import { withFirstCharts } from "./v1/firstCharts.test-util.ts";
+import { V1Store } from "./v1/store.ts";
 
 /** The conversation API over HTTP with a scripted planner (no model, no network). */
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -73,6 +75,7 @@ beforeAll(async () => {
   db = openDb(join(dir, "system.db"));
   addUser(db, "elena", PASSWORD);
   addUser(db, "otra", PASSWORD);
+  withFirstCharts(new V1Store(db));
   // With models to call, as the first: what is asked here is whose the run is, not whose the keys (D-125).
   setKeepsServer(db, "otra", true);
   planner = fakePlanner([]);

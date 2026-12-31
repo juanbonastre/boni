@@ -45,6 +45,7 @@ import { boniOf } from "./automations/boni.ts";
 import { hearsOf } from "./automations/calls.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { packageBy, packageNames, packageOf } from "./automations/packageNames.ts";
+import { labelIn } from "./automations/pages.ts";
 import { FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "./boniIds.ts";
 import { userTypes } from "./data.ts";
 import { getPage, listPages } from "./pages.ts";
@@ -789,7 +790,11 @@ function makeMap(
     const cols = [...collectionsOfSpec(own)].filter((x) => known(x));
     const pageId = `page:${p.id}`;
     // What of it uses an automation, and what an automation does in it (§5.11, AU-134, AU-139): each by its block.
-    const uses = pageUsesOf(page.spec).filter((u) => nodes.has(`auto:${u.flow}`));
+    const uses = pageUsesOf(page.spec).filter(
+      ({ how, flow, block: b }) =>
+        nodes.has(`auto:${flow}`) &&
+        !(b?.type === "database" && how === "button" && !labelIn(store, b.view.own, flow)),
+    );
     const acts = actsIn.get(p.id) ?? [];
     if (!cols.length && !uses.length && !acts.length) continue;
     const pack = packed.get(p.id) ?? null;

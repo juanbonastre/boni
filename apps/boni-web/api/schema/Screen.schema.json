@@ -285,7 +285,7 @@
             }
           ],
           "default": null,
-          "description": "ISO date, or 'today' (device's local date)",
+          "description": "ISO date, 'today' (device's local date), or null: none until it is said",
           "title": "Default"
         },
         "help": {
@@ -373,6 +373,12 @@
           },
           "title": "Fields",
           "type": "array"
+        },
+        "flat": {
+          "default": false,
+          "description": "No field is folded away on the phone",
+          "title": "Flat",
+          "type": "boolean"
         },
         "id": {
           "title": "Id",
@@ -550,6 +556,19 @@
     },
     "TextField": {
       "properties": {
+        "column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The kind of column it fills (date, time, datetime, duration, url, email, phone): typed and read as its cell's",
+          "title": "Column"
+        },
         "default": {
           "anyOf": [
             {
@@ -615,6 +634,19 @@
           "default": false,
           "title": "Required",
           "type": "boolean"
+        },
+        "starts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "now: when it is noted down, until another is said",
+          "title": "Starts"
         },
         "type": {
           "const": "text",
