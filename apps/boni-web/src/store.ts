@@ -313,6 +313,7 @@ import {
 } from "./core/uploads.ts";
 import { filterBack, movedTo, withoutField } from "./core/viewColumns.ts";
 import { type ViewOf, viewFile, viewOf } from "./core/viewWidget.ts";
+import { withSaid } from "./core/voice.ts";
 import { type Waiting, type Waits, waitingIn } from "./core/waits.ts";
 import { withItsEnd } from "./core/when.ts";
 import {
@@ -333,6 +334,7 @@ import type { CopyState } from "./offline/keep.ts";
 import { MadeHere } from "./offline/made.ts";
 import type { Wrote } from "./offline/reader.ts";
 import { pageValues } from "./offline/sent.ts";
+import { forgetVoice, madeVoice } from "./voice.ts";
 
 /**
  * App state, one store per page (the main window, each widget). No business logic: the server decides; this moves
@@ -2185,6 +2187,7 @@ const asides = new Serial();
 
 /** `user` is out: what it was writing is kept for it, and nothing of it stays on the screen nor on the device. */
 function leaveAccount(user: string) {
+  forgetVoice();
   forgetFiles();
   leaveTyping();
   flushPage();
@@ -4134,6 +4137,15 @@ export const draftOf = (s: Pick<State, "conversationId" | "chatDrafts">): Draft 
 const putDraft = (change: (d: Draft) => Draft) =>
   set((s) => ({ chatDrafts: withDraft(s.chatDrafts, s.conversationId, change) }));
 export const setDraftText = (text: string) => putDraft((d) => ({ ...d, text }));
+/** What was dictated goes after what that conversation's bar has, which may not be the one open now (D-124). */
+export function sayInDraft(conversation: string | null, said: string) {
+  set((s) => ({
+    chatDrafts: withDraft(s.chatDrafts, conversation, (d) => ({
+      ...d,
+      text: withSaid(d.text, said),
+    })),
+  }));
+}
 /** Takes a chip off the bar. */
 export const unpoint = (key: string) =>
   putDraft((d) => ({ ...d, pointed: d.pointed.filter((p) => pointKey(p.ref) !== key) }));
@@ -4380,7 +4392,8 @@ async function madeFor(request: string, sent: string): Promise<string> {
     talkMoved++;
     // Its title, as the server will give it from this first message (its first words).
     const title = request.length <= 60 ? request : `${request.slice(0, 57).trimEnd()}…`;
-    // What the owner wrote on while the server made it is this conversation's draft now.
+    // What the owner wrote on while the server made it is this conversation's draft now; and what he is dictating.
+    madeVoice(made.id);
     set((s) => ({
       // Another opened meanwhile stays open.
       conversationId: s.conversationId ?? made.id,

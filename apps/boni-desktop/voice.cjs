@@ -1,0 +1,229 @@
+// Dictation on this computer (docs/conversacion.md §3.7, D-124): the recogniser's files, downloaded once from their
+// public release and checked against the SHA-256 written here, and the process that turns what was said into words
+// (voice-worker.cjs). The page hands over the sound and gets the words: the sound is never written down nor sent.
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFile } = require("node:child_process");
+
+/** Parakeet TDT 0.6b v3 (NVIDIA, CC-BY-4.0), as sherpa-onnx packs it. The same in boni-android's Voice.kt. */
+const MODEL = {
+  name: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+  url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+  bytes: 488140948,
+  sha256: "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d",
+  /** What it is used for, and how long each is: with one missing or cut short it is not here. */
+  files: {
+    "encoder.int8.onnx": 42455691,
+    "encoder.int8.weights": 610897920,
+    "decoder.int8.onnx": 11845274,
+    "joiner.int8.onnx": 6355277,
+    "tokens.txt": 93939,
+  },
+};
+/**
+ * How long a download may stand still; how long the recogniser, about 1 GB of memory, stays with nothing to do; and
+ * the longest a piece may take (they are of 25 s at most).
+ */
+const LIMITS = { stallMs: 60_000, idleMs: 3 * 60_000, pieceMs: 90_000 };
+/** What has to stay free on the disk besides. */
+const SPARE = 200 * 1024 * 1024;
+
+const run = (command, args, signal) =>
+  new Promise((ok, no) => {
+    execFile(command, args, { signal }, (e) => (e ? no(e) : ok()));
+  });
+
+/**
+ * `dir`: a folder of this app's for the files. `fetch`: the app's own. `start(dir)`: the process that recognises, as
+ * Electron's `utilityProcess`. `unpack(file, into, signal)` and `free(dir)`: the system's, or a test's.
+ */
+function createVoice({
+  dir,
+  fetch,
+  start,
+  model = MODEL,
+  limits = LIMITS,
+  log = () => {},
+  unpack = (file, into, signal) => run("tar", ["-xjf", file, "-C", into], signal),
+  free = async (at) => {
+    const s = await fs.promises.statfs(at);
+    return s.bavail * s.bsize;
+  },
+}) {
+  const home = path.join(dir, model.name);
+  const part = path.join(dir, `${model.name}.part`);
+  const fresh = path.join(dir, "new");
+  const sizeOf = (f) => fs.statSync(f, { throwIfNoEntry: false })?.size ?? 0;
+  const whole = (at) =>
+    Object.entries(model.files).every(([name, bytes]) => sizeOf(path.join(at, name)) === bytes);
+
+  const state = () => {
+    const ready = whole(home);
+    return { ready, bytes: model.bytes, have: ready ? model.bytes : sizeOf(part) };
+  };
+
+  // ---------- the download ----------
+  /** The one there is, for every window that asks for it meanwhile. */
+  let getting = null;
+  let stop = null;
+
+  /** From where it was left: what is on the disk is asked for no more. */
+  async function download(signal, progress) {
+    let have = sizeOf(part);
+    if (have > model.bytes) have = 0;
+    if (have === model.bytes) return;
+    const stall = new AbortController();
+    let timer = setTimeout(() => stall.abort(), limits.stallMs);
+    let f;
+    try {
+      const res = await fetch(model.url, {
+        headers: have ? { Range: `bytes=${have}-` } : {},
+        signal: AbortSignal.any([signal, stall.signal]),
+      });
+      if (!res.ok || !res.body) throw new Error(`download ${res.status}`);
+      // It may give the whole file instead of the rest.
+      if (res.status !== 206) have = 0;
+      f = await fs.promises.open(part, have ? "a" : "w", 0o600);
+      for await (const piece of res.body) {
+        clearTimeout(timer);
+        timer = setTimeout(() => stall.abort(), limits.stallMs);
+        have += piece.length;
+        await f.writeFile(piece);
+        // More than it is: whatever it is, it is thrown away whole.
+        if (have > model.bytes) break;
+        progress(have);
+      }
+    } finally {
+      clearTimeout(timer);
+      await f?.close();
+    }
+  }
+
+  async function sha(file) {
+    const hash = crypto.createHash("sha256");
+    for await (const piece of fs.createReadStream(file)) hash.update(piece);
+    return hash.digest("hex");
+  }
+
+  async function bring(signal, progress) {
+    try {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.rmSync(fresh, { recursive: true, force: true });
+      const open = Object.values(model.files).reduce((a, b) => a + b, 0);
+      if ((await free(dir)) < model.bytes - sizeOf(part) + open + SPARE) return "space";
+      await download(signal, progress);
+      if (sizeOf(part) < model.bytes) throw new Error("download cut short");
+      if (sizeOf(part) !== model.bytes || (await sha(part)) !== model.sha256) {
+        fs.rmSync(part, { force: true });
+        log("voice: what came is not the recogniser");
+        return "error";
+      }
+      fs.mkdirSync(fresh, { mode: 0o700 });
+      await unpack(part, fresh, signal);
+      const came = path.join(fresh, model.name);
+      if (!whole(came)) throw new Error("not whole once unpacked");
+      signal.throwIfAborted();
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.renameSync(came, home);
+      fs.rmSync(part, { force: true });
+      return "ready";
+    } catch (e) {
+      if (signal.aborted) return "cancelled";
+      log(`voice: ${e.message}`);
+      if (e.code === "ENOSPC") return "space";
+      return sizeOf(part) < model.bytes ? "offline" : "error";
+    } finally {
+      fs.rmSync(fresh, { recursive: true, force: true });
+    }
+  }
+
+  function get(progress) {
+    if (state().ready) return Promise.resolve("ready");
+    if (!getting) {
+      const abort = new AbortController();
+      const heard = new Set();
+      stop = () => abort.abort();
+      const tell = (have) => {
+        for (const h of heard) h(have, model.bytes);
+      };
+      getting = { heard, done: null };
+      getting.done = bring(abort.signal, tell).finally(() => {
+        getting = null;
+        stop = null;
+      });
+    }
+    getting.heard.add(progress);
+    return getting.done;
+  }
+
+  // ---------- the words ----------
+  /** The process, what it was asked and has not answered (one at a time inside), and when it goes. */
+  let worker = null;
+  let asked = 0;
+  const waiting = new Map();
+  let idle = null;
+
+  function close(why) {
+    const w = worker;
+    worker = null;
+    clearTimeout(idle);
+    for (const { no, timer } of waiting.values()) {
+      clearTimeout(timer);
+      no(new Error(why));
+    }
+    waiting.clear();
+    w?.kill();
+  }
+
+  function rest() {
+    clearTimeout(idle);
+    if (worker && !waiting.size) idle = setTimeout(() => close("idle"), limits.idleMs);
+  }
+
+  function open() {
+    if (worker) return worker;
+    const w = start(home);
+    worker = w;
+    w.on("message", ({ id, text, error }) => {
+      const a = waiting.get(id);
+      if (!a) return;
+      waiting.delete(id);
+      clearTimeout(a.timer);
+      if (error) a.no(new Error(error));
+      else a.ok(text);
+      rest();
+    });
+    w.on("exit", (code) => {
+      if (worker !== w) return;
+      log(`voice: the recogniser ended (${code})`);
+      close("ended");
+    });
+    return w;
+  }
+
+  /** Ready for the first words, which come sooner so. */
+  function warm() {
+    if (!state().ready) return;
+    open();
+    rest();
+  }
+
+  /** `pcm`: an ArrayBuffer of 16-bit samples, one channel, 16,000 a second. */
+  function recognise(pcm) {
+    if (!state().ready) return Promise.reject(new Error("not here"));
+    return new Promise((ok, no) => {
+      const w = open();
+      clearTimeout(idle);
+      const id = ++asked;
+      // The time of the ones before it counts too: they go one at a time.
+      const timer = setTimeout(() => close("too long"), limits.pieceMs * (waiting.size + 1));
+      waiting.set(id, { ok, no, timer });
+      w.postMessage({ id, pcm });
+    });
+  }
+
+  return { state, get, cancel: () => stop?.(), warm, recognise, close: () => close("closed") };
+}
+
+module.exports = { createVoice, MODEL };

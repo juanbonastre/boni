@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -23,6 +24,13 @@ android {
         targetSdk = 35
         versionCode = versionBase + runNumber
         versionName = "0.2.$runNumber"
+        // Boni has native code since the dictation (D-124): only for today's phones, or the APK would weigh four times it.
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    // sherpa-onnx's other ways in (C and C++), which the Kotlin one does not load.
+    packaging {
+        jniLibs { excludes += listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so") }
     }
 
     signingConfigs {
@@ -68,7 +76,26 @@ dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.androidx.work)
     implementation(libs.unifiedpush.connector)
+    implementation(variantOf(libs.sherpa.onnx) { artifactType("aar") })
+    implementation(libs.commons.compress)
     testImplementation(libs.junit)
     testImplementation(libs.json)
     testImplementation(libs.tink)
 }
+
+/** The SHA-256 of sherpa-onnx's library: it comes from a GitHub release, whose files its owner can change. */
+val sherpaSha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
+val sherpaFile = configurations.detachedConfiguration(
+    dependencies.create("com.k2fsa:sherpa-onnx:${libs.versions.sherpa.get()}@aar"),
+)
+val checkSherpa by tasks.registering {
+    val files: FileCollection = sherpaFile
+    val expected = sherpaSha256
+    inputs.files(files)
+    doLast {
+        val hash = MessageDigest.getInstance("SHA-256").digest(files.singleFile.readBytes())
+        val sha = hash.joinToString("") { "%02x".format(it) }
+        check(sha == expected) { "sherpa-onnx is not the one this app was tried with: $sha" }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkSherpa) }

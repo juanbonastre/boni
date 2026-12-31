@@ -1919,6 +1919,16 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     buttons»: a supplementary action of a bar as a standard icon button with its tooltip; Android developers,
     «Access documents and other files from shared storage»: the system picker chooses a file without the app asking
     to read the phone's storage; Apple HIG, «File management»: let people choose files with the system's own browser.
+  - **The microphone on its bar** (task 81, D-124; `Dictation.tsx`, `voice.ts`; docs/conversacion.md §3.7): an icon button
+    beside «Enviar», 28 px (48 px on the phone), «Dictar». Pressed, it is lit as the pointer's button is, its icon is a
+    square and its name «Terminar de dictar», a ring of up to 6 px grows with the voice it hears, and the time it has
+    been goes on its left («0:07», `--muted`, tabular figures). What he says is written in the box at each rest; closed, «Escribiendo…»
+    stands in its place until the last words are there. Meanwhile «Enviar» is disabled, and `Enter` and `Escape` end the dictation.
+    What stops it is one line over the box, as «Sobre «…»» is: «Dictado · 488 MB» with «Descargar», then its percent and
+    «Preparando…»; or what is missing in two or three words («Micrófono sin permiso», with «Permisos» on the phone;
+    «Sin conexión», «Sin espacio», «Faltan palabras», with «Reintentar»), and a «×». Only the installed apps have it. Material
+    Design 3, «Icon buttons»: a toggle shows its selected state; Apple HIG, «Privacy»: make it plain when the
+    microphone is on, and ask for it when it is first used; NN/g, «Visibility of system status».
 - **What Boni acts on, lit** (F9, task 85, fifth part; `App.tsx` `ScreenLight`, `store.ts` `screenActs`; docs/sistema.md
   §4.7; I-34): what `screen.highlight` or `screen.scroll` names (rows, blocks, an automation's steps, paragraphs), and the
   step that stopped a run opened over the map, get a 2 px `--accent` outline, 2 px away, held for half the time and

@@ -12,6 +12,9 @@ json = "20240303"
 unifiedpush = "3.0.10"
 # The Tink the connector decrypts notices with (its own dependency), for the unit test that opens a sealed notice.
 tink = "1.17.0"
+# The dictation's recogniser (D-124); a new one needs its SHA-256 in app/build.gradle.kts.
+sherpa = "2.0.4"
+compress = "1.28.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -23,6 +26,8 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 json = { group = "org.json", name = "json", version.ref = "json" }
 unifiedpush-connector = { group = "org.unifiedpush.android", name = "connector", version.ref = "unifiedpush" }
 tink = { group = "com.google.crypto.tink", name = "tink", version.ref = "tink" }
+sherpa-onnx = { group = "com.k2fsa", name = "sherpa-onnx", version.ref = "sherpa" }
+commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "compress" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

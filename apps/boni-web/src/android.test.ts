@@ -114,3 +114,36 @@ describe("Boni Android's host", () => {
     expect(await host.chooseFiles?.()).toEqual([]);
   });
 });
+
+describe("D-124 · dictation on the phone", () => {
+  it("an app built before it has no microphone, and the hidden page of this one neither", () => {
+    expect(androidHost({ call: () => undefined, take: () => "" }).voice).toBeUndefined();
+    const hidden = { call: () => undefined, take: () => "", hasVoice: () => false };
+    expect(androidHost(hidden).voice).toBeUndefined();
+  });
+
+  it("hands over each piece as text, the low byte first, and says how much has come", async () => {
+    const calls: [string, unknown[]][] = [];
+    const answers = new Map<string, string>();
+    const w = window as unknown as {
+      __boniReply: (id: string) => void;
+      __boniEvent: (json: string) => void;
+    };
+    const says: Record<string, unknown> = { voiceGet: "ready", voiceRecognise: "Compra pan." };
+    const host = androidHost({
+      call(id, method, args) {
+        calls.push([method, JSON.parse(args)]);
+        if (method === "voiceGet") w.__boniEvent('{"type":"voice","have":5,"bytes":10}');
+        answers.set(id, JSON.stringify({ ok: true, value: says[method] ?? null }));
+        queueMicrotask(() => w.__boniReply(id));
+      },
+      take: (id) => answers.get(id) ?? "",
+      hasVoice: () => true,
+    });
+    const seen: number[][] = [];
+    expect(await host.voice?.get((have, bytes) => seen.push([have, bytes]))).toBe("ready");
+    expect(seen).toEqual([[5, 10]]);
+    expect(await host.voice?.recognise(Int16Array.of(1, -2))).toBe("Compra pan.");
+    expect(calls.at(-1)).toEqual(["voiceRecognise", [btoa("\x01\x00\xfe\xff")]]);
+  });
+});
