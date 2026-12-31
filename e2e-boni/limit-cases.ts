@@ -671,6 +671,19 @@ export function limitCases(automation: string): LimitCase[] {
     { now: { on: true, until: 1 } },
     no("bad-request"),
   )("ended until an hour", { now: { on: false, until: 4e12 } }, no("bad-request"));
+  add("PUT", "data/intention")("nothing to change", {}, no("bad-request"))(
+    "a word for now that has passed",
+    { now: { mode: "quiet", until: 1 } },
+    no("bad-request"),
+  )(
+    "a word for now for more than a day",
+    { now: { mode: "open", until: 4e12 } },
+    no("bad-request"),
+  )("a word for now there is not", { now: { mode: "always", until: 4e12 } }, no("bad-request"))(
+    "a rule there is not",
+    { situation: "s_nada", rule: { calls: "silent" } },
+    no("bad-request"),
+  )("a situation left as it was", { situation: "s_nada", rule: {} }, no("bad-request"));
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»

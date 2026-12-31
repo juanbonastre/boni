@@ -77,9 +77,10 @@ export function SettingsModal() {
   useEffect(() => {
     if (configured(settings)) void loadPageLinks();
   }, []);
-  const asked = useStore((s) => s.settingsSection) as Section | null;
-  const [chosen, setSection] = useState<Section>(asked ?? "account");
-  const section: Section = sections.includes(chosen) ? chosen : "account";
+  // Kept in the store: what opens a section (a notice, a link in another) does it also with Ajustes open.
+  const chosen = useStore((s) => s.settingsSection) as Section | null;
+  const setSection = (id: Section) => openSettings(true, id);
+  const section: Section = chosen && sections.includes(chosen) ? chosen : "account";
 
   // The arrows go through the tabs, round at the ends, and open each (problem 443): Tab stops only at the one open.
   const tabKeys = (e: React.KeyboardEvent<HTMLDivElement>) => {

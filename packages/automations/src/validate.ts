@@ -196,7 +196,7 @@ export const PROBLEMS = [
   "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
   // «Llamada» in the «Por dónde» of a «Preguntar» (phoneCall.ts, D-127)
   "situation.hours", // «Cuando empieza o acaba una situación» ends before it begins. param
-  "situation.unknown", // he has none with that id (any more). param
+  "situation.unknown", // he has none with that id (any more). param; detail: gone, how many of several
   "call.start", // something besides a «Programada», a situation or his own hand may start it. detail: name
   "call.fixed", // what it says aloud holds an expression. param
   "call.long", // too long to be said, or to be shown as its name. param
@@ -1057,7 +1057,15 @@ class StepCheck {
         else if (!p.options.includes(v)) this.problem("param.value", path);
         return;
       case "picker":
-        if (typeof v !== "string") this.problem("param.value", path);
+        if (p.many) {
+          if (!Array.isArray(v) || !v.every((x) => typeof x === "string"))
+            this.problem("param.value", path);
+          else if (new Set(v).size !== v.length) this.problem("param.value", path);
+          else {
+            const gone = v.filter((x) => this.context.situation?.(x as string) === false).length;
+            if (gone) this.problem("situation.unknown", path, { gone });
+          }
+        } else if (typeof v !== "string") this.problem("param.value", path);
         else if (p.of === "collection" && !this.context.collection(v))
           this.problem("collection.unknown", path, { collection: v });
         else if (p.of === "page" && this.context.pages?.(v) === undefined)

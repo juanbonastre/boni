@@ -29,6 +29,7 @@ import { languageOf, type UserStore } from "@boni/store";
 import { FailureLog } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
 import { backText, downText, type HealthKind } from "./healthWords.ts";
+import type { NoticeDoor } from "./noticeDoor.ts";
 import { slowDisk } from "./perf.ts";
 
 export const HEALTH = {
@@ -159,9 +160,8 @@ export interface HealthHost {
   readonly tz: string;
   /** Whether an app of the account is listening now (the desktop's). */
   listening(account: number): boolean;
-  emit(account: number, event: string, data: unknown): void;
-  /** The account's phones; false when there are some and none could be reached now. */
-  readonly pushNotice: ((account: number, text: string, more?: { again?: true }) => unknown) | null;
+  /** Where its notices leave by (noticeDoor.ts): to the phones, a promise of false when none could be reached now. */
+  readonly door: Pick<NoticeDoor, "say">;
 }
 
 const AT = "health";
@@ -519,6 +519,8 @@ export class Health {
             )
           : null);
       if (text === null) continue;
+      // None of these waits: they say that something of Boni's stopped working, or that it is back (D-171).
+      const said = { text, integrity: "own", must: true, id: `health-${o.notice}-${o.way}` };
       const heard = (device: "phone" | "desktop") => {
         for (const f of of) {
           f.heard = { ...f.heard, [device]: true };
@@ -528,10 +530,10 @@ export class Health {
       if (o.desktop && this.host.listening(account)) {
         o.desktop = false;
         heard("desktop");
-        this.host.emit(account, "notify", { text, integrity: "own" });
+        this.host.door.say(account, { ...said, where: "desktop" });
       }
       if (!o.phone || o.next > now) continue;
-      const sent = this.host.pushNotice?.(account, text, { again: true });
+      const sent = this.host.door.say(account, { ...said, where: "phone", more: { again: true } });
       if (!(sent instanceof Promise)) {
         o.phone = false;
         heard("phone");

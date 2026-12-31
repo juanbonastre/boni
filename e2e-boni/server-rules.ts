@@ -1005,6 +1005,29 @@ const saidByHand = (x: unknown) => {
   return on && ahead > 0 && ahead <= 31 * 24 * 60 * 60_000;
 };
 
+/** Whether Boni may interrupt him (intention.ts): his word for now, until a day later at most, or a situation's rule. */
+const askedIntention = (b: Rec) => {
+  const keys = Object.keys(b).sort().join();
+  if (keys === "now") {
+    if (b.now === null) return true;
+    const { mode, until, ...more } = (b.now ?? {}) as Rec;
+    const ahead = typeof until === "number" ? until - Date.now() : 0;
+    const known = (mode === "quiet" || mode === "open") && !Object.keys(more).length;
+    return known && ahead > 0 && ahead <= 25 * 60 * 60_000;
+  }
+  const said: Rec = {
+    calls: ["later", "notice", "no", null],
+    notices: ["silent", "later", "no", null],
+  };
+  const rule = Object.entries((b.rule ?? {}) as Rec);
+  return (
+    keys === "rule,situation" &&
+    typeof b.situation === "string" &&
+    rule.length > 0 &&
+    rule.every(([k, v]) => (said[k] as unknown[] | undefined)?.includes(v))
+  );
+};
+
 // ------------------------------------------------------------------ every request
 
 function askedData(method: string, p: string, b: Rec, held: Held): Answer | null {
@@ -1025,6 +1048,7 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
     return b.language === "es" || b.language === "en" ? null : badRequest();
   if (method === "PUT" && p === "left-notice") return changedLeftNotice(b) ? null : badRequest();
   if (method === "PUT" && p === "calls") return changedCalls(b) ? null : badRequest();
+  if (method === "PUT" && p === "intention") return askedIntention(b) ? null : badRequest();
   if (method === "POST" && p === "situations") return askedSituation(b, true) ? null : badRequest();
   if (method === "PUT" && p.startsWith("situations/"))
     return askedSituation(b, false) ? null : badRequest();

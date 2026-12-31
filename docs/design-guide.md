@@ -2006,6 +2006,18 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   name, then, on the phone, what it connects to; with none chosen he begins it and ends it, and the form says so. Before Android's question, one line says what it is for and that the choice stays on the
   phone; after it, the devices paired for calls or music as boxes, each a whole line of 44 px. «Crear» waits for a name. In an
   automation, the trigger's «Situación» is a list with «Ver en Ajustes» beside it; with none, «Crear en Ajustes».
+- **«Interrumpirme ahora» and «Lo que no sonó»** (task 424, D-171; `Intention.tsx`): at the top of Ajustes › Avisos, only
+  where the server has situations turned on and on a device of his alone. First his word for now: two buttons, «No me
+  interrumpas» and «Ahora sí», each opening under the row «hasta cuándo» (an hour, or a set time; `UntilForm.tsx`, the same
+  form as «Empezar»), which Esc closes; said, the line tells what it does and until when, and one button, «Quitarlo»,
+  takes the place of both. Then the list, the last first, ten at once and «Ver los N»: what it said, as plain text (a call,
+  «Llamada: Clases»), and in `--muted` when, why and how it was left, in whole sentences: «Hoy, 11:20. Estaba en curso
+  «Estudiando». Llegó sin sonido.» One of a run has «Ver», which opens it. Empty, it says «Nada en los últimos siete días».
+- **«Mientras dura»** (task 424, D-171): under each situation, two lists, «Llamadas» and «Avisos», both «Como siempre» until
+  he chooses; with any chosen, «Ver lo que no sonó» goes to the list above. In a «Preguntar» with «Llamada», «Añadir opción»
+  has «Llamar también durante»: his situations as boxes, and a line that says what it passes over and what it never does.
+- **A notice with no sound** (D-171): on Android, a channel of its own, «Avisos sin sonido», of low importance: in the
+  phone's list, never over the screen. On the desktop, a notification without sound and of low urgency.
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears

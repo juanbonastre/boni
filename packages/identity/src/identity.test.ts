@@ -246,7 +246,9 @@ describe("accounts and sessions", () => {
       login(db, "ana", PASS, device, { listener: "tailnet", ...(app ? { app } : {}) })?.token ?? "";
     const old = enter(was, "portatil");
     // As that server left it.
-    was.exec("DROP TABLE shares; ALTER TABLE sessions DROP COLUMN app; PRAGMA user_version = 4;");
+    was.exec(
+      "DROP TABLE shares; ALTER TABLE push DROP COLUMN silent; ALTER TABLE sessions DROP COLUMN app; PRAGMA user_version = 4;",
+    );
     was.close();
     const db = openSystemDb(path);
     const said = () =>
@@ -277,7 +279,7 @@ describe("accounts and sessions", () => {
     addAccount(was, "bea", PASS);
     // As that server left it.
     was.exec(
-      "DROP TABLE shares; ALTER TABLE accounts DROP COLUMN keeps_server; ALTER TABLE sessions DROP COLUMN app; PRAGMA user_version = 3;",
+      "DROP TABLE shares; ALTER TABLE push DROP COLUMN silent; ALTER TABLE accounts DROP COLUMN keeps_server; ALTER TABLE sessions DROP COLUMN app; PRAGMA user_version = 3;",
     );
     was.close();
     const db = openSystemDb(path);

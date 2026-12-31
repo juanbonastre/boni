@@ -112,7 +112,7 @@ import {
 } from "./automations/waits.ts";
 import { setWebsOn, websView } from "./automations/web.ts";
 import { leaving } from "./automations/words.ts";
-import { REVIEW_FLOW } from "./boniIds.ts";
+import { BUDGET_FLOW, REVIEW_FLOW } from "./boniIds.ts";
 import { boniMap, mapOwnerOf } from "./boniMap.ts";
 import { pressButton } from "./buttons.ts";
 import type { Calls } from "./calls.ts";
@@ -155,6 +155,7 @@ import { mailOfRun } from "./mailReview.ts";
 import { type AccountModels, type PlannerChoice, serveModels } from "./models.ts";
 import { closesMonths } from "./money/month.ts";
 import { MONEY_ACTIONS, type MoneyService } from "./money/monthActions.ts";
+import { NoticeDoor } from "./noticeDoor.ts";
 import type { Dated } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
 import { viewsTold } from "./ownViewActions.ts";
@@ -290,6 +291,16 @@ const OFF_PROVIDERS: Providers = { planner: OFF_MODEL, reader: OFF_MODEL };
 
 /** What a connected device gets as it happens; false when its session is over and it got nothing. */
 type Listener = (event: string, data: unknown) => unknown;
+
+/**
+ * A notice as this device is told it (D-171): what is said for a device of his own alone in its place, and one with no
+ * sound only to an app that knows how; null, nothing.
+ */
+function noticeSeen(data: unknown, trust: Trust, silent: boolean): unknown {
+  const { own, ...n } = data as { own?: string; silent?: true };
+  if (n.silent && !silent) return null;
+  return own && trust === "personal" ? { ...n, text: own } : n;
+}
 
 export interface AgentHostOptions {
   /** Where the users' stores live (`users/` in it); null: no agent. */
@@ -551,17 +562,14 @@ export class AgentHost {
         const n = e.notice;
         const text = noticeText(n);
         const about = e.run ? { automation: e.automation, run: e.run } : undefined;
-        if (n.where !== "phone")
-          this.emit(account, "notify", {
-            text,
-            integrity: n.label.integrity,
-            ...(about ? { about } : {}),
-          });
-        if (n.where !== "desktop")
-          this.pushNotice?.(account, text, {
-            ...(about ? { about } : {}),
-            ...(about && e.ask ? { ask: e.ask } : {}),
-          });
+        this.door.say(account, {
+          text,
+          integrity: n.label.integrity,
+          ...(n.where === "all" ? {} : { where: n.where }),
+          more: { ...(about ? { about } : {}), ...(about && e.ask ? { ask: e.ask } : {}) },
+          ...(e.asks ? { asks: e.asks } : {}),
+          must: e.automation === BUDGET_FLOW,
+        });
       });
       // A run of an automation still marked as running when its store is first opened was cut by a restart: it is
       // closed as interrupted and never run again (AU-190, decision 12). No run of this process can be in it yet.
@@ -1000,7 +1008,8 @@ export class AgentHost {
     if (e.notice?.kind === "held" || e.notice?.lost) {
       // Mail waits for his answers: no failure, so nothing is said to work again after it (task 242). One left unread
       // for good is said whatever else explains it (task 345): nothing else will name it.
-      this.notify(account, e.notice.text, "own", { automation: e.automation, run: e.run });
+      const { text, lost } = e.notice;
+      this.notify(account, text, "own", { automation: e.automation, run: e.run }, !!lost);
     } else if (e.notice?.kind === "failed") {
       // Cut or missed because Boni was off: over once it is on (and told as the store opens, before `health` may ask it).
       let why: string | null = null;
@@ -1020,7 +1029,7 @@ export class AgentHost {
         );
         return;
       }
-      this.notify(account, e.notice.text, "own", { automation: e.automation, run: e.run });
+      this.notify(account, e.notice.text, "own", { automation: e.automation, run: e.run }, true);
       if (onItsHour) failed();
     } else if (e.state === "failed" && onItsHour) {
       // Its streak was told already (by an hour Boni was off for, or by this one before): its return is to be told.
@@ -1042,7 +1051,7 @@ export class AgentHost {
     for (const l of this.listeners.get(account) ?? []) l(event, data);
   }
   /** The same to one device alone, the last that connected; false when none is there to hear it. */
-  private emitToOne(account: number, event: string, data: unknown): boolean {
+  emitToOne(account: number, event: string, data: unknown): boolean {
     return [...(this.listeners.get(account) ?? [])].reverse().some((l) => l(event, data) !== false);
   }
 
@@ -1089,9 +1098,11 @@ export class AgentHost {
   /**
    * How a notice reaches the account's devices that are not connected now (UnifiedPush, reminders.ts; task 62), with
    * the run it opens there and the question it can answer (`NoticeMore`). A promise of false when it has some and none
-   * took it.
+   * took it. `alone`: it goes to no computer.
    */
-  pushNotice: ((account: number, text: string, more?: NoticeMore) => unknown) | null = null;
+  pushNotice:
+    | ((account: number, text: string, more?: NoticeMore, alone?: boolean) => unknown)
+    | null = null;
   /**
    * What failed of a day or at a time, as a model reads it (failures.ts). An automation or a calendar goes by its id:
    * its name may be a package's words, or say what a closed one is about.
@@ -1108,6 +1119,8 @@ export class AgentHost {
       nameOf: () => null,
     });
   }
+  /** Where every notice leaves by, once it may sound (noticeDoor.ts, D-171). */
+  readonly door = new NoticeDoor(this);
   /** What of Boni's own stopped working, told once, and its return (health.ts, task 208). */
   readonly health = new Health(this);
   /**
@@ -1121,16 +1134,18 @@ export class AgentHost {
     integrity: string,
     /** The run it is about, so the app and the phone open it (AU-102). */
     about?: { automation: string; run: string },
+    /** One that never waits (intention.ts `mayNotify`). */
+    must = false,
   ): void {
-    this.emit(account, "notify", { text, integrity, ...(about ? { about } : {}) });
-    this.pushNotice?.(account, text, about && { about });
+    this.door.say(account, { text, integrity, must, ...(about ? { more: { about } } : {}) });
   }
   /** What was left undone, as «Hoy» lists it now (today.ts), or null without a calendar; set by the server. */
   leftUndone: ((account: number) => Promise<{ items: LeftItem[]; total: number } | null>) | null =
     null;
   /**
    * A notice for one device of the account and no more (task 331): the phone, which goes with him, and the computer
-   * only when no phone took it. False when nobody did. `one`: as `NoticeMore` says. `about`: the run it opens.
+   * only when no phone took it. False when nobody did; one that waits, or that is only in «Lo que no sonó», is taken.
+   * `one`: as `NoticeMore` says. `about`: the run it opens. `how`: one that never waits, or is said with no sound.
    */
   async notifyOne(
     account: number,
@@ -1138,13 +1153,11 @@ export class AgentHost {
     opens: "today" | null,
     one: { id: string; ttl: number },
     about?: { automation: string; run: string },
+    how: "must" | "quiet" | null = null,
   ): Promise<boolean> {
-    const place = { ...(opens ? { opens } : {}), ...(about ? { about } : {}) };
-    if (this.phones?.(account)) {
-      const taken = await this.pushNotice?.(account, text, { ...place, one, again: true });
-      if (taken) return true;
-    }
-    return this.emitToOne(account, "notify", { text, integrity: "own", ...place });
+    const more = { ...(opens ? { opens } : {}), ...(about ? { about } : {}), one };
+    const o = { text, integrity: "own", more, must: how === "must" };
+    return !!(await this.door.say(account, how === "quiet" ? { ...o, quiet: true } : o));
   }
   /** His phone ringing to ask him something (calls.ts, D-127); set by the server. */
   calls: Calls | null = null;
@@ -1363,9 +1376,17 @@ export async function serveAgent(
     }
     // What the account's agent tells its devices, while it is open: with the models off too, since the desktop app
     // keeps it for Boni's notices (task 62).
+    // `silent=1`: this app knows a notice with no sound (D-171); to one of before it does not go.
     case "GET /api/agent/events": {
       const stream = openStream(res, who.stands);
-      stream.closed(host.subscribe(who.account, (event, data) => stream.say(event, data)));
+      const q = new URL(req.url ?? "/", "http://boni").searchParams;
+      const silent = q.get("silent") === "1";
+      stream.closed(
+        host.subscribe(who.account, (event, data) => {
+          const d = event === "notify" ? noticeSeen(data, who.trust, silent) : data;
+          return d !== null && stream.say(event, d);
+        }),
+      );
       // How an automation's run goes (AU-97): its start, each step that ends with its counts, its end; never a row.
       if (host.hasData)
         stream.closed(onRunEvent(host.store(who.account), (e) => stream.say("run", e)));

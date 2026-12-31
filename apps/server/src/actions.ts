@@ -700,6 +700,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "DELETE /api/data/situations/:id": "a situation of his taken away in «Ajustes»",
   "POST /api/data/situations/signs":
     "one of his devices tells that what it noticed began or ended: what he set for then starts",
+  "PUT /api/data/intention":
+    "whether Boni may interrupt him, now and in each situation of his, said in «Ajustes» (D-171)",
   "PUT /api/data/calls":
     "which of his phones Boni may ring to ask him something, and within what limits, chosen in «Ajustes» (D-127)",
   "POST /api/data/calls/:id": "his phone says how a call goes: it rings, he takes it, it is over",

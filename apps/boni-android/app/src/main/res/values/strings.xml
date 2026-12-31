@@ -11,6 +11,7 @@
     <string name="widget_pick_title">Elige una gráfica</string>
     <string name="widget_no_charts">Abre Boni y entra con tu usuario: aquí saldrán tus gráficas.</string>
     <string name="notices_channel">Avisos</string>
+    <string name="notices_silent_channel">Avisos sin sonido</string>
     <!-- Boni's own connection for its notices (task 358): the fixed notification, and what the server's machine says. -->
     <string name="own_push_channel">Conexión de los avisos</string>
     <string name="own_push_on">Boni recibe tus avisos</string>

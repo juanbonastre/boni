@@ -8,15 +8,16 @@ import { useEffect, useRef, useState } from "react";
 import { loadPageLinks } from "../automations/pagePress.ts";
 import type { SituationView } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
-import { nextAt } from "../core/clock.ts";
 import { localeOf, moment } from "../core/format.ts";
 import { failedOf } from "../core/notLoaded.ts";
 import { type BluetoothDevice, type BluetoothSigns, host } from "../host.ts";
 import type { T } from "../i18n.ts";
 import { agentApi, toast, useStore } from "../store.ts";
 import { Loading } from "./Disclosure.tsx";
+import { useIntention, WhileItLasts } from "./Intention.tsx";
 import { LoadFailed, whyNotLoaded } from "./LoadFailed.tsx";
 import { Sure } from "./Sure.tsx";
+import { UntilForm } from "./UntilForm.tsx";
 import { beforeIsNull, useRead } from "./useRead.ts";
 
 const NAME_MOST = 60;
@@ -25,6 +26,7 @@ const REFUSED = ["taken", "full", "personal-device-only"] as const;
 export function SituationSettings() {
   const t = useStore((s) => s.t);
   const { value, setValue, failed, again } = useRead(() => beforeIsNull(agentApi.situations()));
+  const intention = useIntention();
   const [phone, setPhone] = useState<BluetoothSigns | null>(null);
   /** The one being written: an id, or "" for a new one. */
   const [open, setOpen] = useState<string | null>(null);
@@ -138,6 +140,7 @@ export function SituationSettings() {
             key={s.id}
             s={s}
             phone={phone}
+            intention={intention}
             back={last === s.id}
             change={() => setOpen(s.id)}
             say={async (now) => !!(await ask(agentApi.changeSituation(s.id, { now })))}
@@ -165,6 +168,7 @@ export function SituationSettings() {
 function Situation(p: {
   s: SituationView;
   phone: BluetoothSigns | null;
+  intention: ReturnType<typeof useIntention>;
   /** Its form has just closed. */
   back: boolean;
   change: () => void;
@@ -278,7 +282,10 @@ function Situation(p: {
         </div>
       </div>
       {starting && (
-        <Start
+        <UntilForm
+          of={["open", "hour", "at"]}
+          label={t("situations.start.until")}
+          go={t("situations.start")}
           busy={busy}
           begin={(until) => void say({ on: true, ...(until ? { until } : {}) })}
           close={() => {
@@ -287,6 +294,7 @@ function Situation(p: {
           }}
         />
       )}
+      <WhileItLasts of={s} intention={p.intention} />
     </section>
   );
 }
@@ -302,71 +310,6 @@ function nowWords(t: T, s: SituationView, at: (ms: number) => string): string {
   return s.until === null
     ? t("situations.on.hand", { when })
     : t("situations.on.until", { when, until: at(s.until) });
-}
-
-const UNTIL = ["open", "hour", "at"] as const;
-/** «Empezar»: until when, before it begins. */
-function Start(p: { busy: boolean; begin: (until: number | null) => void; close: () => void }) {
-  const t = useStore((s) => s.t);
-  const [until, setUntil] = useState<(typeof UNTIL)[number]>("open");
-  const [time, setTime] = useState("");
-  return (
-    <form
-      className="situation-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (p.busy || (until === "at" && !time)) return;
-        p.begin(
-          until === "open" ? null : until === "hour" ? Date.now() + 60 * 60_000 : nextAt(time),
-        );
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        e.preventDefault();
-        p.close();
-      }}
-    >
-      <label>
-        <span>{t("situations.start.until")}</span>
-        <select
-          className="input"
-          // biome-ignore lint/a11y/noAutofocus: what opened it gives its place to it
-          autoFocus
-          value={until}
-          onChange={(e) => setUntil(UNTIL.find((x) => x === e.target.value) ?? "open")}
-        >
-          {UNTIL.map((x) => (
-            <option key={x} value={x}>
-              {t(`situations.start.${x}`)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {until === "at" && (
-        <label>
-          <span>{t("situations.start.time")}</span>
-          <input
-            type="time"
-            className="input"
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-          />
-        </label>
-      )}
-      <div className="situation-form-foot">
-        <button type="button" className="btn" onClick={p.close}>
-          {t("situations.cancel")}
-        </button>
-        <button
-          type="submit"
-          className="btn primary"
-          disabled={p.busy || (until === "at" && !time)}
-        >
-          {t("situations.start")}
-        </button>
-      </div>
-    </form>
-  );
 }
 
 /** A name and, on a phone, the devices whose joining begins it. With none, he begins it and ends it. */

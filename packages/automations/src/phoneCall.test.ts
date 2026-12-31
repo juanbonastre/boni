@@ -11,6 +11,7 @@ import { ANSWER_FIELD, ASK_TYPE, askNotice, NOTIFY_TYPE } from "./people.ts";
 import { asksByCall, CALL_ANSWERS, notRinging, RING_LIMITS } from "./phoneCall.ts";
 import { deps, OWN } from "./run.test-util.ts";
 import { validate } from "./validate.ts";
+import { stopsRun } from "./versions.ts";
 
 const HAND = label("user", "personal", [{ kind: "user-edit", id: "d_ejemplo" }]);
 /** What a locked phone's answer carries: anyone may have picked it up. */
@@ -128,6 +129,32 @@ describe("a question asked by a call (D-127)", () => {
       expect(open.label?.integrity, answer).not.toBe("ambient");
       expect(open.marked, answer).toBeUndefined();
     }
+  });
+
+  it("D-171 · «Llamar también durante…» names situations of his, each once and there; the run keeps them, and only with «Llamada»", async () => {
+    const found = (callDuring: unknown) =>
+      validate(calling({ callDuring }).automation, {
+        collection: () => undefined,
+        people: true,
+        webs: [],
+        situation: (id: string) => id !== "s_borrada",
+      } as never)
+        .filter((p) => p.param === "callDuring")
+        .map((p) => p.code);
+    expect(found(["s_coche", "s_clase"])).toEqual([]);
+    expect(found([])).toEqual([]);
+    expect(found(["s_coche", "s_borrada"])).toEqual(["situation.unknown"]);
+    for (const bad of ["s_coche", ["s_coche", "s_coche"], [1]])
+      expect(found(bad), JSON.stringify(bad)).toEqual(["param.value"]);
+    // One he deleted later does not stop the automation: its call no longer rings in it, and that is all.
+    expect(stopsRun({ code: "situation.unknown", detail: { gone: 1 } })).toBe(false);
+    expect(stopsRun({ code: "situation.unknown" })).toBe(true);
+    const kept = async (params: Record<string, unknown>) => {
+      const a = calling(params);
+      return (await go(a)).steps[a.id]?.ask?.callDuring;
+    };
+    expect(await kept({ callDuring: ["s_coche"] })).toEqual(["s_coche"]);
+    expect(await kept({})).toBeUndefined();
   });
 
   it("D-127 · the run keeps the call's name, and its notification leaves the phone alone: only the computer shows it", async () => {

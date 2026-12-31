@@ -189,6 +189,30 @@ describe("AU-141: a model's answer is an edit of the draft, read and applied by 
     });
     expect(model({ type: "notify", params: { text: "y" } })).toEqual({ text: "y" });
   });
+
+  it("D-171: a model neither sees nor sets in which situations of his a call may ring", () => {
+    const his = { question: "¿Qué tal?", via: ["call"], callDuring: ["s_coche"] };
+    const base = sketch(6)
+      .step("Inicio", "manual")
+      .step("Preguntar", "ask", his)
+      .arrow("Inicio", "Preguntar")
+      .build();
+    const step = base.steps[1] as Step;
+    expect(withoutHis(step).params).toEqual({ question: "¿Qué tal?", via: ["call"] });
+    const params = { ...his, question: "¿Y ahora?", callDuring: ["s_clase"] };
+    expect(apply(base, edit({ steps: [{ ...step, params }] })).steps[1]?.params).toEqual({
+      ...params,
+      callDuring: ["s_coche"],
+    });
+    // With no call left, there is none; nor in a step that is new.
+    const noCall = { question: "¿Qué tal?", via: ["inbox"] };
+    expect(apply(base, edit({ steps: [{ ...step, params: noCall }] })).steps[1]?.params).toEqual(
+      noCall,
+    );
+    const added = apply(base, edit({ steps: [{ ...step, id: "nuevo", name: "Otra", params }] }));
+    expect(added.steps[2]?.params.question).toBe("¿Y ahora?");
+    expect(added.steps[2]?.params).not.toHaveProperty("callDuring");
+  });
 });
 
 describe("AU-141: accepted step by step", () => {

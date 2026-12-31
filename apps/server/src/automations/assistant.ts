@@ -32,6 +32,7 @@ import {
   blocking,
   type Cell,
   FormatError,
+  keepOwnDuring,
   keepOwnExamples,
   keepOwnModels,
   lowerYes,
@@ -143,8 +144,9 @@ export function proposalDoc(
   const safe = kept(a, base?.automation);
   const problems = [
     // The address of a web is his to write and to allow (IN-07): a proposal comes without it, and says so in its card.
+    // One of the situations he chose for a call may be gone: it is not the assistant's to see nor to mend (D-171).
     ...publishChecks(safe, contextOf(store, safe.id, {}, known)).blocks.filter(
-      (p) => !OF_THE_WEB.has(p.code),
+      (p) => !OF_THE_WEB.has(p.code) && !(p.code === "situation.unknown" && p.detail?.gone),
     ),
     ...blocking(safe, aiProblems(store, safe)),
   ].map((p) => `${p.step ?? "automation"}:${p.code}`);
@@ -218,10 +220,11 @@ const UNASKED: ReadonlySet<string> = new Set(["web.address", "web.untested"]);
 
 /**
  * The floor of every document no hand wrote (AU-188, AU-243): its «Modelo»s his, the «Ejemplos» it was not told of kept
- * (D-118), and no «Sí» but those he gave.
+ * (D-118), its calls in the situations he chose alone (D-171), and no «Sí» but those he gave.
  */
 function kept(a: Automation, base: Automation | undefined): Automation {
-  const steps = keepOwnExamples(base?.steps ?? [], a.steps);
+  const had = base?.steps ?? [];
+  const steps = keepOwnDuring(had, keepOwnExamples(had, a.steps));
   return lowerYes({ ...a, steps: keepOwnModels(base?.steps ?? null, steps) }, base);
 }
 

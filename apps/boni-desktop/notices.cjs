@@ -55,15 +55,27 @@ function aboutOf(e) {
   }
 }
 
-/** What the page shows for a "notify" event's click: its run, «Hoy» for what was left undone (task 331), or null. */
+/** What a "notify" event may open besides a run: «Hoy» (task 331), and «Lo que no sonó» in Ajustes (D-171). */
+const OPENS = ["today", "settings:notices"];
+/** What the page shows for a "notify" event's click: its run, one of `OPENS`, or null. */
 function screenOf(e) {
   const about = aboutOf(e);
   if (about) return `run:${about.automation}:${about.run}`;
   if (e.event !== "notify") return null;
   try {
-    return JSON.parse(e.data).opens === "today" ? "today" : null;
+    const { opens } = JSON.parse(e.data);
+    return OPENS.includes(opens) ? opens : null;
   } catch {
     return null;
+  }
+}
+
+/** Whether a "notify" event comes without sound: something he is doing asked for it (D-171). */
+function silentOf(e) {
+  try {
+    return e.event === "notify" && JSON.parse(e.data).silent === true;
+  } catch {
+    return false;
   }
 }
 
@@ -94,9 +106,9 @@ function runOf(e) {
 }
 
 /**
- * Keeps the agent's stream open while `target()` gives a server and a token; `onNotice(text, screen)` for each notice
- * (`screen`: what its click opens, or null for the window as it is) and
- * `onRun(run)` for each run's event. A session
+ * Keeps the agent's stream open while `target()` gives a server and a token; `onNotice(text, screen, silent)` for each
+ * notice (`screen`: what its click opens, or null for the window as it is; `silent`: without sound, which this app asks
+ * for with `?silent=1`, as one from before would sound them) and `onRun(run)` for each run's event. A session
  * that ended waits for the next `restart` (a new login); a server without the stream is asked again in ten minutes;
  * anything else reconnects as the live changes do (live.cjs). `fetch` is Electron's `net.fetch` (injectable in tests).
  */
@@ -112,7 +124,7 @@ function createNotices({ fetch, target, onNotice, onRun = () => {}, log = () => 
     if (stopped || !t) return;
     controller = new AbortController();
     try {
-      const r = await fetch(new URL("api/agent/events", `${t.serverUrl}/`).href, {
+      const r = await fetch(new URL("api/agent/events?silent=1", `${t.serverUrl}/`).href, {
         headers: { Authorization: `Bearer ${t.token}`, Accept: "text/event-stream" },
         signal: controller.signal,
       });
@@ -139,7 +151,7 @@ function createNotices({ fetch, target, onNotice, onRun = () => {}, log = () => 
         buffer = rest;
         for (const e of events) {
           const text = noticeOf(e);
-          if (text) onNotice(text, screenOf(e));
+          if (text) onNotice(text, screenOf(e), silentOf(e));
           const run = runOf(e);
           if (run) onRun(run);
         }
@@ -171,4 +183,13 @@ function createNotices({ fetch, target, onNotice, onRun = () => {}, log = () => 
   };
 }
 
-module.exports = { noticeBody, noticeOf, aboutOf, screenOf, runOf, createNotices, RETRY_MS };
+module.exports = {
+  noticeBody,
+  noticeOf,
+  aboutOf,
+  screenOf,
+  silentOf,
+  runOf,
+  createNotices,
+  RETRY_MS,
+};

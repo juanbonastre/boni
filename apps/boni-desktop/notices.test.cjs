@@ -1,6 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { noticeBody, noticeOf, aboutOf, screenOf, runOf, createNotices } = require("./notices.cjs");
+const {
+  noticeBody,
+  noticeOf,
+  aboutOf,
+  screenOf,
+  silentOf,
+  runOf,
+  createNotices,
+} = require("./notices.cjs");
 
 // Boni's notices on this computer (task 62, A-17): the agent's stream, and what a notification may say.
 
@@ -51,9 +59,20 @@ test("a click opens the notice's run, or «Hoy» for what was left undone (task 
   assert.equal(screen({ opens: "today" }), "today");
   assert.equal(screen({ about: { automation: "a_1", run: "r_1" } }), "run:a_1:r_1");
   assert.equal(screen({}), null);
+  // «Lo que no sonó», where the notices that waited are (D-171).
+  assert.equal(screen({ opens: "settings:notices" }), "settings:notices");
   assert.equal(screen({ opens: "settings" }), null);
   assert.equal(screen({ opens: "today" }, "run"), null);
   assert.equal(screenOf({ event: "notify", data: "{no es json" }), null);
+});
+
+test("D-171 · a notice is silent only when the server says so", () => {
+  const silent = (data, event = "notify") => silentOf({ event, data });
+  assert.equal(silent('{"text":"x","silent":true}'), true);
+  assert.equal(silent('{"text":"x"}'), false);
+  assert.equal(silent('{"text":"x","silent":"yes"}'), false);
+  assert.equal(silent('{"silent":true}', "run"), false);
+  assert.equal(silent("{no es json"), false);
 });
 
 test("F14d P2 · a «run» event gives its ids, state, step and counts to the windows, and nothing else", () => {
@@ -132,7 +151,7 @@ test("the agent's stream gives each notice once, with the session's token, from 
   });
   notices.restart();
   await new Promise((r) => setTimeout(r, 50));
-  assert.equal(asked, "https://boni.example/api/agent/events");
+  assert.equal(asked, "https://boni.example/api/agent/events?silent=1");
   assert.equal(auth, "Bearer tok");
   assert.deepEqual(seen, ["Resumen de hoy", "Falló → run:a_1:r_2"]);
   notices.stop();

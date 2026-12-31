@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join, normalize, resolve, sep } from "node:path";
@@ -128,6 +129,7 @@ import { failuresShown } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
 import { busyNow, type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
 import { inboxContext } from "./inboxCard.ts";
+import { intentionView, noteMissed, setIntention, tidyIntention } from "./intention.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
 import { changeLeft, modelOf, ownEvents } from "./leftUndone.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
@@ -299,6 +301,9 @@ const COPY_IDLE_MS = 120_000;
  *   GET · POST /api/data/situations · PUT · DELETE /api/data/situations/:id: his situations; PUT { now: { on, until } },
  *        by his hand · POST /api/data/situations/signs { sign, state, ago, still }: one of his devices tells of what it
  *        noticed, or repeats how it is (situations.ts, D-127)
+ *   GET · PUT /api/data/intention -> { now, rules, missed }: whether Boni may interrupt him, by his word for now
+ *        (PUT { now: { mode, until } | null }) and in each situation (PUT { situation, rule }), and what did not sound
+ *        (intention.ts, D-171; a personal device, to see it too)
  *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
@@ -645,15 +650,27 @@ export function makeApp(opts: ServerOptions): App {
         log: (line) => console.log(line),
       });
     if (push)
-      agentHost.pushNotice = (account, text, more) =>
+      agentHost.pushNotice = (account, text, more, alone) =>
         push
-          .notice(account, text, more)
+          .notice(account, text, more, alone)
           // With no phone it is told all the same, on the computer; one that is for a single device says who took it.
-          .then((n) => n > 0 || (!more?.one && !push.shows(account)))
+          .then((n) => n > 0 || (!more?.one && !push.shows(account, more?.silent)))
           .catch((e) => {
             console.warn("push notice failed", e instanceof Error ? e.message : e);
             return false;
           });
+    if (push) {
+      push.say = (account, text) =>
+        void agentHost.door.say(account, { text, integrity: "own", where: "phone" });
+      push.onLeft = (account, text, more, alone) => {
+        // It sounded on his computer.
+        if (!alone && agentHost.listening(account)) return;
+        const why = { by: "many" as const };
+        const m = { id: randomUUID(), what: "notice" as const, text, how: "no" as const, why };
+        const about = more.about ? { about: more.about } : {};
+        noteMissed(agentHost.store(account), { ...m, ...about }, agentHost.now());
+      };
+    }
     // Task 208: the phone's distributor and the external calendars, among what is told when it stops working.
     if (push)
       push.onPost = (account, code) =>
@@ -1514,7 +1531,10 @@ export function makeApp(opts: ServerOptions): App {
                   : said !== undefined && Object.keys(body as object).length === 1
                     ? await byHand(store, id, said, { now: now(), zone: opts.agent.tz })
                     : changeSituation(store, device, id, body);
-          if (req.method === "DELETE" && did === "ok") forgetBegun(store, now());
+          if (req.method === "DELETE" && did === "ok") {
+            forgetBegun(store, now());
+            tidyIntention(store, now());
+          }
           if (did === "bad") return send(res, 400, { error: "bad-request" });
           if (did === "gone") return send(res, 404, { error: "not-found" });
           if (did === "taken" || did === "full") return send(res, 409, { error: did });
@@ -1528,6 +1548,19 @@ export function makeApp(opts: ServerOptions): App {
               starts: (of) => startedByIt(store, of),
             }),
           });
+        }
+        // Whether Boni may interrupt him, and what did not sound (intention.ts, D-171): his alone, to see too.
+        if (url.pathname === "/api/data/intention") {
+          if (!SITUATIONS.on) return send(res, 404, { error: "not-found" });
+          if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+          if (req.method === "PUT") {
+            const set = setIntention(store, await bodyOf(req), now());
+            if (set === "bad") return send(res, 400, { error: "bad-request" });
+            if (set === "gone") return send(res, 404, { error: "not-found" });
+            // What waited for this goes at once.
+            void opts.agent.door.tick([s.user.id]);
+          }
+          return send(res, 200, intentionView(store, now()));
         }
         // His phone ringing to ask him something (calls.ts, D-127): each by the very device of the session.
         if (url.pathname === "/api/data/calls" || url.pathname.startsWith("/api/data/calls/")) {
@@ -2685,6 +2718,7 @@ export function makeApp(opts: ServerOptions): App {
           user.id,
           endpoint,
           b.for === "notices" ? (b.keys as PushKeys) : undefined,
+          b.silent === true,
         );
         return send(res, 200, {});
       }

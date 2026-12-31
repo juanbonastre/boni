@@ -234,7 +234,7 @@ const OF_ANOTHER: ReadonlySet<string> = new Set([
 export const OF_THE_WEB: ReadonlySet<string> = new Set(["web.address", "web.permission"]);
 
 /**
- * Whether what stops a publish stops a run too. All of it but what another automation became (`OF_ANOTHER`), a web with no permission (`OF_THE_WEB`) and two: a field the rows that arrive do not bring, and an
+ * Whether what stops a publish stops a run too. All of it but what another automation became (`OF_ANOTHER`), a web with no permission (`OF_THE_WEB`), one deleted of the situations a call rings in too (D-171) and two: a field the rows that arrive do not bring, and an
  * option its field no longer has. A version published with one, or whose collection lost it later, goes on running as
  * it did (that condition passes no row); only testing and publishing say it.
  */
@@ -243,6 +243,7 @@ export const stopsRun = (p: Pick<Problem, "code" | "detail">): boolean =>
     OF_ANOTHER.has(p.code) ||
     OF_THE_WEB.has(p.code) ||
     (p.code === "field.unknown" && p.detail?.input !== undefined) ||
+    (p.code === "situation.unknown" && p.detail?.gone !== undefined) ||
     (p.code === "param.value" && p.detail?.option !== undefined)
   );
 
