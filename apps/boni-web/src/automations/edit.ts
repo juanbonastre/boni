@@ -839,6 +839,13 @@ function changePeople(
   // «Por dónde» as he saw it: one never written reads its type's born value, which the other type's differs from.
   if (!(NOTIFY_PARAMS.via in params))
     params[NOTIFY_PARAMS.via] = [...VIA_BORN[before.type === ASK_TYPE ? "ask" : "notify"]];
+  // Only «Preguntar» calls (D-127): by that alone, what it tells goes as a notice.
+  const via = params[NOTIFY_PARAMS.via];
+  if (action !== ASK_TYPE && Array.isArray(via) && via.includes("call")) {
+    const rest = via.filter((v) => v !== "call");
+    params[NOTIFY_PARAMS.via] = rest.length ? rest : ["notification"];
+    gone.add(ASK_PARAMS.via);
+  }
   const shown = rowsOf(before).map((r) => r.param.key);
   const dropped = [
     ...shown.filter((k) => gone.has(k)),

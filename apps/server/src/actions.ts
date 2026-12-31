@@ -651,6 +651,10 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "the hours, days and calendars «Cuándo estás libre» works with, chosen in its own window (DT-55)",
   "PUT /api/data/left-notice":
     "whether his devices are told each day of what was left undone, and when, chosen in «Ajustes» (A-17)",
+  "PUT /api/data/calls":
+    "which of his phones Boni may ring to ask him something, and within what limits, chosen in «Ajustes» (D-127)",
+  "POST /api/data/calls/:id": "his phone says how a call goes: it rings, he takes it, it is over",
+  "POST /api/data/calls/:id/answer": "an automation's question, answered aloud in a call",
   "PUT /api/account/prefs":
     "how Boni Calendar shows itself on his devices (a screen's own, docs/sistema.md §4.7)",
   // Boni's first screens (v1, the transition): their charts, shortcuts and widgets are how the money screen is laid

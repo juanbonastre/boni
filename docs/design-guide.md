@@ -16,7 +16,7 @@ adds, removes or renames a section or an entry of section 6 changes its line her
 - **4b. Quality (learned 2026-10-21)**: cognitive load, the states of a control, counts, motion, waiting, copy, worst realistic data and the review before a pull request that changes a screen.
 - **5. Language and copy**: Spanish first and English second through `src/i18n.ts`, names in one or two words, no explanations in the app, and the established software term for a state, a label or a button.
 - **6. Adapting it to other platforms**: Boni's own screens, one entry each; the lines below name the entries in the order they are written.
-  - The platforms and the window: Boni desktop (and later its Android app) · Boni on a phone («El móvil») · Desktop widgets · Boni's notices outside the app · Boni's main window
+  - The platforms and the window: Boni desktop (and later its Android app) · Boni on a phone («El móvil») · Desktop widgets · Boni's notices outside the app · Boni's call · Boni's main window
   - Pages: A page is a Notion page · The page's grid and the block catalogue · Buttons · A page's values · A page's chat · Boni's template pages · Boni's own collections
   - Databases and notes: Databases as Notion's · Notes as pages · Editing as a document · Inline format · Relacionado · Files in a note's text · Images in a note · Peek · Speed · More of Notion
   - Widgets and charts: This computer's desktop widgets (its label is not at the start of the line) · Charts look as Notion's · Chart controls
@@ -949,6 +949,15 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     that names nothing: «Sin enviar: toca para entrar en Boni».
   - **The text is text:** at most 500 characters (the server cuts it), never bold or a link (on Linux its markup shows
     as it was typed), and it travels sealed for each device (the distributor never reads it).
+- **Boni's call** (task 373, D-127; `CallActivity.kt`; docs/llamadas.md §11): the phone rings with its own ringtone and shows
+  Boni's screen, also over the lock, in the app's dark tokens with nothing drawn on it: Boni's circle (96 dp), «Boni», the
+  name he gave the call («Una pregunta» at first; never the question) and, at the bottom, where the thumb is, «Contestar»
+  in the accent over «Ahora no», 72 dp high. With the phone in use it is Android's own call notice, with the same two.
+  «Ahora no» turns the same screen into «¿Te llamo más tarde?» with «En 15 minutos», «Esta tarde», «Hoy no» and, quieter,
+  «No me llames más para esto», which asks to unlock. In the call it says «Boni habla» or «Boni te escucha», with
+  «Altavoz» and «Colgar»; at the end, «Llamada terminada» with «Seguir en Boni», and it goes by itself in 6 s. Nothing of
+  it has to be read or touched while he talks. From Android's «Call style» notices and Apple's CallKit: a call looks and
+  is answered as any other.
 - **A row beside its table** (task 231, I-45; Notion's side peek and Linear's are the model). In Boni, pressing a row in
   a table, a board, a list, a gallery or a calendar opens its page in the right side panel, and the table stays where it
   was, the open row marked in it (`--beside`, a faint accent, and an accent
@@ -1883,6 +1892,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   asks for the list again. One a day in all, on the phone used last or, if it cannot be reached, on the computer; a day
   with nothing left says nothing. Refused or with no connection, the switch and the hour go back to what the server has,
   and a toast says why.
+- **«Que Boni me llame para preguntarme»** (task 373, D-127; `CallSettings.tsx`): under the one above, a switch, off until
+  it is turned on, and only from the phone that rings: elsewhere it is disabled and says where it is done, and once on it
+  says «Llama a pixel» and can be changed or turned off. On that phone, first what it still needs, one thing at a time with
+  the button that gives it (the microphone, the notices, the download of the voices with its «%», the screen over the lock),
+  then «Probar una llamada», which rings in a few seconds and keeps nothing. Then the hours, how many a day and the time
+  between two. A server or an app from before shows none of it.
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
@@ -2955,7 +2970,9 @@ AU-222). Who answers it or puts it away is what the server
   dónde»** and, for «Preguntar», «Respuesta» (with «Opciones» when it has them) and «Días de espera»: three rows for
   «Avisar», five for «Preguntar». «Por dónde» is a row of checkboxes, «Notificación» and «Bandeja», on one line
   (`.auto-many`, wrapping on the phone); the last ticked one is disabled, so one always stays. «Avisar» is born with
-  «Notificación», «Preguntar» with both. In the card's summary they read «Notificación, Bandeja». In SALIDA a notice
+  «Notificación», «Preguntar» with both, and only «Preguntar» has a third, **«Llamada»** (D-127), with «Nombre de la
+  llamada» in «Añadir opción»; under them, in `--muted`, that the calls are off and where they are turned on. What cannot
+  go with a call (a date, several rows, who starts it) is said in `--danger` under what it is about, as it is chosen. In the card's summary they read «Notificación, Bandeja». In SALIDA a notice
   says where it would go, «Archivados 3 · ordenador · Bandeja». An «Avisar» with «Bandeja» leaves a **notice card**
   in the Bandeja: the muted line on top «Aviso» with a bell, its text as the title (plain text, as a question's
   prompt), «De «Archivar leídos»» in `--muted` and one quiet «Descartar»: nothing to answer. **A waiting run's

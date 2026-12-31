@@ -15,6 +15,7 @@ class BoniPushService : PushService() {
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) = Notices.endpoint(this, endpoint)
 
     override fun onMessage(message: PushMessage, instance: String) {
+        CallRules.parse(message.content, message.decrypted)?.let { return Calls.told(this, it) }
         val notice = NoticeRules.parse(message.content, message.decrypted) ?: return
         Notices.of(this) { Notices.show(this, notice) }
     }

@@ -16,7 +16,13 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
-import { assistantSession, closeDevice, keepsServer, signedInDevices } from "@boni/identity";
+import {
+  assistantSession,
+  closeDevice,
+  keepsServer,
+  sessionOf,
+  signedInDevices,
+} from "@boni/identity";
 import { languageOf, setLanguage, type UserStore } from "@boni/store";
 import { automationRowTarget, dataRowTarget, readShow } from "@boni/views";
 import {
@@ -74,6 +80,7 @@ import {
   storedCalendarDefs,
   windowsOf,
 } from "./calendarStore.ts";
+import { Calls } from "./calls.ts";
 import type { MailService } from "./connectorActions.ts";
 import type { CopiesOut } from "./copiesOut.ts";
 import { COPY_CAN, copyAsked } from "./copy.ts";
@@ -115,7 +122,7 @@ import {
   SYS_FLOWS,
   withFlows,
 } from "./flowsCollection.ts";
-import { type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
+import { busyNow, type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
 import { changeLeft, modelOf, ownEvents } from "./leftUndone.ts";
@@ -581,6 +588,20 @@ export function makeApp(opts: ServerOptions): App {
       (await calendarOf({ id: account })?.ensureLinkField(typeId, device)) ?? null;
     // Task 62: a notice of Boni's also goes by UnifiedPush to the account's devices with Boni closed.
     if (push) agentHost.phones = (account) => push.shows(account);
+    if (push)
+      agentHost.calls = new Calls({
+        host: agentHost,
+        push: (account, device, message, o) =>
+          push.tell(account, device, message, o).catch(() => false),
+        reaches: (account, device) => push.tells(account, device),
+        busy: async (account) => {
+          const source = freeSource(account, agentHost.tz);
+          return source ? busyNow(source) : false;
+        },
+        tz: agentHost.tz,
+        ...(opts.now ? { now: opts.now } : {}),
+        log: (line) => console.log(line),
+      });
     if (push)
       agentHost.pushNotice = (account, text, more) =>
         push
@@ -1396,6 +1417,26 @@ export function makeApp(opts: ServerOptions): App {
           if (route.startsWith("PUT") && !setLeftNotice(store, await bodyOf(req), now()))
             return send(res, 400, { error: "bad-request" });
           return send(res, 200, leftNoticeView(store, now(), zone));
+        }
+        // His phone ringing to ask him something (calls.ts, D-127): each by the very device of the session.
+        if (url.pathname === "/api/data/calls" || url.pathname.startsWith("/api/data/calls/")) {
+          const calls = opts.agent.calls;
+          const device = sessionOf(db, tokenOf(req))?.device;
+          if (!calls || !device) return send(res, 404, { error: "not-found" });
+          const bad = () => send(res, 400, { error: "bad-request" });
+          if (route === "PUT /api/data/calls") {
+            const set = await calls.set(s.user.id, device, await bodyOf(req));
+            if (set === "bad") return bad();
+            if (set === "no-phone") return send(res, 409, { error: "no-phone" });
+          }
+          const id = params.id;
+          if (!id) return send(res, 200, calls.view(s.user.id, device));
+          if (route.startsWith("GET")) return send(res, 200, calls.open(s.user.id, device, id));
+          const said = await bodyOf(req);
+          const r = route.endsWith("/answer")
+            ? await calls.answer(s.user.id, device, id, said)
+            : await calls.report(s.user.id, device, id, said);
+          return r === "bad" ? bad() : send(res, 200, r);
         }
         // Who reads and writes each collection (F6): the automations and flows that name it, and who did in the last 30 days.
         if (route === "GET /api/data/usage")

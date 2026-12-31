@@ -750,6 +750,14 @@ export async function runPublished(
 /** Called from a page's chat, every «Sí» is read as «Preguntar»: the chat writes nothing alone through another (A-46). */
 const inChat = (a: Automation, call: CallStart | null) => (call?.chat ? lowerYes(a) : a);
 
+/** Whether anything this run was answered was said in a call with the phone locked (D-127), in this wait or one before. */
+export const wasOverheard = (
+  kept: Pick<Execution, "steps">,
+  answers: Record<string, (GivenAnswer | null)[]>,
+): boolean =>
+  Object.values(kept.steps).some((r) => r.ask?.overheard) ||
+  Object.values(answers).some((all) => all.some((a) => a?.overheard));
+
 /** Whose the trigger's row is when nothing else says: the code's at its hour or for a failure, else his hand's. */
 const startLabel = (startedBy: StartedBy, hand: Hand): Label =>
   startedBy === "schedule" || startedBy === "failure" || isChangeType(startedBy)
@@ -838,11 +846,13 @@ export async function resumePublished(
   const started = parseAutomation(JSON.parse(v.doc));
   // Another automation called it (AU-112): what it gave, with its labels.
   const call = callStartOf(store.journal.automationRun(run));
-  // And a cell paused since it started asks too (AU-210), as does one called from a page's chat: all only lower.
+  // And a cell paused since it started asks too (AU-210), as does one called from a page's chat, and one with an answer
+  // said to a locked phone (D-127): all only lower.
+  const lowest = inChat(lowerYes(started, publishedOf(store, id)?.automation), call);
   const automation = pausedDoc(
     store,
     id,
-    inChat(lowerYes(started, publishedOf(store, id)?.automation), call),
+    wasOverheard(going.kept, going.answers) ? lowerYes(lowest) : lowest,
   );
   const names = JSON.parse(v.names) as KeptNames;
   const chatRun = chatTriggered(automation, request.trigger);

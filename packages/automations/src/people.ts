@@ -40,6 +40,8 @@ export const ASK_PARAMS = {
   where: "where",
   personal: "personal",
   collection: "collection",
+  /** With «Llamada» in «Por dónde», what the phone shows before it is answered (phoneCall.ts). */
+  callName: "callName",
 } as const;
 /**
  * «Respuesta» (AU-125): the controls the Bandeja already has (a choice or a text), and a number, a civil
@@ -89,10 +91,10 @@ export const NOTIFY_PARAMS = { text: "text", via: "via", mode: "mode", where: "w
 /**
  * «Por dónde» (AU-246, decision 29 of §10): the surfaces of the owner's own a notice or a question reaches him by, one or
  * both, a closed list fixed in the step. `notification`: a notification on the devices «Dónde» names. `inbox`: a card
- * in the Bandeja (a notice's, with its text and nothing to answer; a question's, with its controls). The list grows
- * only by code.
+ * in the Bandeja (a notice's, with its text and nothing to answer; a question's, with its controls). `call`: a question
+ * only, his phone rings and it is asked aloud (phoneCall.ts, D-127). The list grows only by code.
  */
-export const PEOPLE_VIA = ["notification", "inbox"] as const;
+export const PEOPLE_VIA = ["notification", "inbox", "call"] as const;
 export type PeopleVia = (typeof PEOPLE_VIA)[number];
 /** What «Por dónde» holds when born, and what a step saved without it reads: «Avisar» notifies, «Preguntar» does both. */
 export const VIA_BORN: Readonly<Record<"ask" | "notify", readonly PeopleVia[]>> = {
@@ -191,11 +193,18 @@ export interface AskRecord {
   via?: PeopleVia[];
   /** «Dónde» of its notification (AU-201): absent is `all`. */
   where?: NotifyWhere;
+  /** The name he gave its call, with «Llamada» in `via`; empty, the phone's own words. */
+  callName?: string;
   /**
    * The server told its notification already (AU-247: one per run of the step), so waiting again after another
    * question of the run was answered tells nothing new. Written by the server into the run it keeps.
    */
   notified?: true;
+  /**
+   * One of its answers was said in a call with the phone locked (D-127). From then on every «Sí» of the run asks, whatever
+   * its rows came through after: a label can be lost with the rows, or be joined with a lower one; this cannot.
+   */
+  overheard?: true;
   /** How it ended, once it did: answered, or left by «sin respuesta». Absent while it waits. */
   ended?: "answered" | "noAnswer";
   /**
@@ -214,6 +223,8 @@ export interface AskRecord {
 export interface GivenAnswer {
   value: Cell;
   by: Label;
+  /** Said in a call with the phone locked (D-127): a chosen answer carries `by` too, so what follows from it is proposed. */
+  overheard?: true;
 }
 
 /** What the run counted before it waited, carried across the wait (AU-203): only its running time adds up. */
@@ -286,13 +297,16 @@ export function askNotice(
 ): Notice | null {
   const via = ask.via ?? VIA_BORN.ask;
   if (!via.includes("notification") || !ask.questions.length) return null;
+  // His phone rings: a notification beside it would show the question that the call does not. The computer has it.
+  const where = ask.where ?? "all";
+  if (via.includes("call") && where === "phone") return null;
   const one = ask.questions.length === 1 ? ask.questions[0] : undefined;
   return {
     automation,
     step,
     text: one ? cut(one.text, NOTIFY_LIMITS.chars) : "",
     label: one ? one.label : own,
-    where: ask.where ?? "all",
+    where: via.includes("call") ? "desktop" : where,
     via: ["notification"],
     ...(one ? {} : { questions: ask.questions.length }),
   };

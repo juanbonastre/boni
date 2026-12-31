@@ -124,6 +124,10 @@ class AndroidBridge(
     @JavascriptInterface
     fun hasWake(): Boolean = activity != null
 
+    /** Whether it can ring to ask him something (Calls, D-127). */
+    @JavascriptInterface
+    fun hasCalls(): Boolean = activity != null
+
     private fun ok(value: Any?): String =
         JSONObject().put("ok", true).put("value", value ?: JSONObject.NULL).toString()
 
@@ -202,6 +206,19 @@ class AndroidBridge(
             it.forEach(bytes::putShort)
             Base64.encodeToString(bytes.array(), Base64.NO_WRAP)
         }
+        // Boni rings to ask him something (Calls, D-127): what the phone lets it do, and one to try how it goes. Whether
+        // it is on, the server says.
+        "calls" -> Calls.state(context)
+        "readyCalls" -> {
+            activity?.ask(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) activity?.ask(Manifest.permission.POST_NOTIFICATIONS)
+            Calls.state(context)
+        }
+        "callsScreen" -> {
+            Calls.openScreenSetting(context)
+            null
+        }
+        "tryCall" -> Calls.tryOne(context, a.getString(0))
         // Boni's voice (Speech): a sentence comes back as its sound, in base64 too.
         "speechState" -> Speech.get(context).state()
         "speechGet" -> bring(Speech.get(context), "speech", VoiceModel.SUPERTONIC)
@@ -304,7 +321,7 @@ class AndroidBridge(
         fun lane(method: String, args: String): Lane = when (method) {
             "uploadFile" -> Lane.UPLOAD
             // They wait for the owner: the picker, the phone's question about its places.
-            "chooseFiles", "setRecorder", "setWake" -> Lane.OWNER
+            "chooseFiles", "setRecorder", "setWake", "readyCalls" -> Lane.OWNER
             // Told by how it begins: what a request carries may be long, and this runs on the page's own call.
             "request" -> if (args.startsWith(REACHES)) Lane.REACH else Lane.NETWORK
             "voiceGet", "speechGet" -> Lane.FETCH

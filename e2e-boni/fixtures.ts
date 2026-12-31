@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
+import type { CallSettings } from "../apps/boni-web/src/core/agent.ts";
 import type { TypeDef } from "../packages/entities/src/schema.ts";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
@@ -414,6 +415,8 @@ export interface Options {
   left?: (Record<string, unknown> & { id: string; day: string; time: string | null })[];
   /** Its notice of each day (`/api/data/left-notice`, task 331), kept as it is changed; null: a server before it. */
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
+  /** Boni's calls (`/api/data/calls`, D-127), kept as they are changed; null: a server before them. Default: off, as seen from a device that takes notices. */
+  calls?: Partial<CallSettings> | null;
   /**
    * Who else has a session on the account (`/api/data/devices`, D-137), after this device, kept here as the server keeps
    * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
@@ -1148,6 +1151,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         min: 60,
         without: [] as string[],
       };
+      let calls: CallSettings | null = null;
       let leftNotice: { on: boolean; at: string; next: number; zone: string } | null = null;
       let movedToday: unknown[] = [];
       const leftUndos = new Map<number, () => void>();
@@ -2239,6 +2243,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 "names",
                 ...(opts.beforeAssistant ? [] : ["assistant"]),
                 ...(opts.beforeCalls || opts.beforeChanges ? [] : ["changes"]),
+                ...(opts.calls === null || opts.beforeCalls ? [] : ["calls"]),
                 ...(opts.beforeWebs ? [] : ["web", ...(opts.sharedDevice ? [] : ["web-allow"])]),
               ],
             }),
@@ -3640,6 +3645,32 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             leftNotice.next = next.getTime();
           }
           return [200, JSON.stringify(leftNotice)];
+        }
+        // Boni's calls (the server's calls.ts): turned on, it is this device that rings.
+        if (p === "api/data/calls") {
+          if (opts.calls === null) return [404, '{"error":"not-found"}'];
+          calls ??= {
+            on: false,
+            from: "09:00",
+            to: "21:00",
+            perDay: 3,
+            gapMin: 60,
+            zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            device: null,
+            here: false,
+            reached: false,
+            could: true,
+            ...opts.calls,
+          };
+          if (method === "PUT") {
+            const b = body as Partial<CallSettings>;
+            if (b.on && !calls.could) return [409, '{"error":"no-phone"}'];
+            if ((b.to ?? calls.to) <= (b.from ?? calls.from))
+              return [400, '{"error":"bad-request"}'];
+            const mine = { device: settings.device, here: true, reached: true };
+            calls = { ...calls, ...b, ...(b.on ? mine : {}) };
+          }
+          return [200, JSON.stringify(calls)];
         }
         // «Cuándo estás libre» (the server's free.ts): the days and hours asked for, said as the server says them; what
         // it works them out from is the server's own test.
