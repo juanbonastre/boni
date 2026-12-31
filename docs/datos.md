@@ -972,6 +972,12 @@ las reglas de los modelos.
   elige entre los libres de los que se le nombran: saltarse uno diría que hay más. El dueño los tiene todos en Boni Calendar.
 - De un registro que estuvo oculto y ya no lo está, su historial no enseña lo que tenía entonces.
 - Una propuesta de un asistente sobre lo que ya no puede ver deja de salir en su Bandeja; en la del dueño sigue.
+- Una propuesta que espera se lee con las reglas del registro que sería (D-175, `wouldBe.ts`): si al aceptarla quedaría
+  uno que una regla cierra a los modelos, o lo es ya el que cambia, no se le dice a otro asistente, ni a los lectores de
+  correo ni a la «Revisora»; la conversación sabe a lo sumo que espera una, sin su título. El asistente que la hizo la
+  sigue viendo, salvo la que cambia un registro que ya no puede leer (el punto de antes). La que nombra un registro, una
+  colección, una columna o una opción que ya no se encuentra cuenta como cerrada donde haya algo cerrado; de una ya
+  decidida cuentan también lo que se corrigió al aceptarla y lo que se guardó. De una tarjeta que pide varios registros solo se dice cuántos, como hasta ahora.
 
 **Lo que aún se puede saber**, y por qué se deja:
 
