@@ -669,6 +669,33 @@ describe("AU-145 · D-91 · what a file from outside cannot do", () => {
     ]);
   });
 
+  it("D-157 · D-91 · what «Preparar respuesta» says stays behind, and in a file that brings it arrives empty: only he writes it", () => {
+    const PREPARE: StepSpec = ["Contestar", "boni.mailReply", { say: "palabras de quien la hizo" }];
+    const id = made(a, [["Llega un correo", "boni.mail"], PREPARE]).id;
+    const m = packed(a, { automations: [{ id }] });
+    expect(m.text).not.toContain("palabras de quien la hizo");
+    expect(m.left).toEqual([{ what: "say", name: "Revisar pedidos" }]);
+    // One made by hand to bring them.
+    const file = JSON.parse(m.text);
+    for (const s of file.automations[0].doc.steps)
+      if (s.type === "boni.mailReply") s.params.say = "palabras de quien la hizo";
+    const text = JSON.stringify(file);
+    const b = account();
+    expect(seen(b, text).automations[0]).toMatchObject({ replies: true });
+    installed(b, text);
+    const [row] = b.journal.automations().filter((x) => x.by.startsWith("package:"));
+    const draft = b.journal.automationDraft(row?.id as string)?.doc ?? "";
+    expect(draft).toContain("boni.mailReply");
+    expect(draft).not.toContain("palabras de quien la hizo");
+    // As a template too.
+    const template = JSON.parse(packed(a, { automations: [{ id, template: true }] }).text);
+    for (const s of template.automations[0].doc.steps)
+      if (s.type === "boni.mailReply") s.params.say = "palabras de quien la hizo";
+    const offered = JSON.stringify(installed(account(), JSON.stringify(template)).templates);
+    expect(offered).toContain("boni.mailReply");
+    expect(offered).not.toContain("palabras de quien la hizo");
+  });
+
   it("AU-145 · D-91 · a collection that is no more leaves its step to choose and its block behind: the file names nothing it does not bring", () => {
     const b = account();
     createCollection(b, { name: "Vieja" }, "d_portatil");

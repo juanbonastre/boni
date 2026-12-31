@@ -18,6 +18,7 @@ import {
   type KeptNames,
   type Look,
   limitsOf,
+  MAIL_REPLY_TYPE,
   RUN_LIMIT_KEYS,
   type RunLimit,
   type SavedFunction,
@@ -199,6 +200,10 @@ export function abilityLine(
   if (a.outside) parts.push(t("auto.can.outside"));
   return parts.join(" · ");
 }
+
+/** What a «Preparar respuesta» among its steps leaves (IN-25), wherever «Lo que podrá hacer» is said. */
+export const replyLines = (t: T, steps: readonly { type: string }[]): string[] =>
+  steps.some((s) => s.type === MAIL_REPLY_TYPE) ? [t("auto.prepared.can")] : [];
 
 /** What its writes start (AU-113): another automation, one that comes back to this one, or itself, which none does. */
 export const startsLine = (

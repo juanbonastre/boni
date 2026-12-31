@@ -10,6 +10,7 @@ import {
   type Category,
   CHANGE_TYPE,
   FAILURE_TYPE,
+  MAIL_TYPES,
   OFFERED,
   PAGE_ACTS,
   PAGE_CATEGORY,
@@ -114,7 +115,7 @@ const entriesOfType = (spec: StepTypeSpec): PanelEntry[] =>
 const CALLS: readonly string[] = [WAIT_TYPE, BATCH_TYPE, CALL_TYPE, RETURN_TYPE, FAILURE_TYPE];
 /**
  * The steps that work with a page (F17), with other automations (F18) or with a web (F20) that the server does not have: each came with a
- * version of it.
+ * version of it. And those of a mailbox, when none is connected (IN-25).
  */
 export const missingTypes = (links: PageLinks | null): readonly string[] => [
   ...Object.keys(PAGE_ACTS).filter((type) =>
@@ -127,6 +128,7 @@ export const missingTypes = (links: PageLinks | null): readonly string[] => [
   ...(links?.callable ? [] : CALLS),
   ...(links?.knows.includes("changes") ? [] : [CHANGE_TYPE, UPLOAD_TYPE]),
   ...(links?.knows.includes("web") ? [] : [WEB_TYPE]),
+  ...(links?.knows.includes("mail") ? [] : MAIL_TYPES),
 ];
 
 /** Everything the panel lists, in its order: what the arrows go through and the search looks in. */

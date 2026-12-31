@@ -15,6 +15,7 @@ import {
   ASK_TYPE,
   type Automation,
   asksByCall,
+  BONI_LIMITS,
   BONI_PARAMS,
   boniPiece,
   CALL_PARAMS,
@@ -33,7 +34,9 @@ import {
   isReaderType,
   isTrigger,
   limitsOf,
+  MAIL_REPLY_TYPE,
   MAX_RETRIES,
+  mailReplyFaults,
   type ParamSpec,
   type ParamValue,
   PERMISSION,
@@ -149,7 +152,7 @@ import {
   BoniCap,
   ChosenCells,
   MailExamples,
-  MailInstructions,
+  MailWords,
   SenderRules,
 } from "./AutomationMail.tsx";
 import {
@@ -165,7 +168,7 @@ import {
   usePageFields,
   usePlaces,
 } from "./AutomationPages.tsx";
-import { PeopleOut } from "./AutomationPeople.tsx";
+import { PeopleOut, PreparedOut } from "./AutomationPeople.tsx";
 import {
   BoniOwnContext,
   CellAimContext,
@@ -1482,8 +1485,8 @@ export function AutomationStepView({
   // What its code caps is said; a panel with nothing at all says that, never a blank one (AU-127).
   const cap = capOf(t, step.type, boniOwn);
   const stray = lost.filter((p) => p.code === "step.unknownType");
-  // What cannot go with «Llamada» (D-127) is said under what it is about: chosen together, they are changed together.
-  const notCalled = callFaults(state.draft, step);
+  // What cannot go with «Llamada» (D-127) or in «Preparar respuesta» (IN-25) is said under what it is about: chosen together, they are changed together.
+  const notCalled = [...callFaults(state.draft, step), ...mailReplyFaults(state.draft, step)];
   const nothing =
     (piece || isBoniTrigger(step.type)) &&
     cap === null &&
@@ -1643,6 +1646,7 @@ export function AutomationStepView({
       <PutOut step={step} test={state.tests[step.id]} />
       <CalledOut test={state.tests[step.id]} />
       <OpenOut test={state.tests[step.id]} />
+      <PreparedOut test={state.tests[step.id]} />
       <WebOut test={state.tests[step.id]} locale={cite.locale} />
       <StepOutput
         key={step.id}
@@ -1717,6 +1721,9 @@ export function AutomationStepView({
           </p>
         ))}
         {cap !== null && <BoniCap t={t} words={cap} />}
+        {step.type === MAIL_REPLY_TYPE && (
+          <p className="auto-boni-said">{t("auto.boni.replyHow")}</p>
+        )}
         {nothing && <p className="auto-boni-said">{t("auto.boni.nothing")}</p>}
         {step.type === CREATE_CHOSEN && (
           <ChosenCells
@@ -1786,7 +1793,10 @@ export function AutomationStepView({
                     ? edit((d) => removeOption(d, step.id, START_FROM))
                     : edit((d) => setParam(d, step.id, param.key, value, names), typing);
           // «Leer correo»'s own panels (AU-249) and an «Agente»'s «Ejemplos» (D-118): called, not drawn as a component, so each keeps its own type.
-          const own = piece || (isAgent && param.key === AGENT_PARAMS.examples);
+          const own =
+            piece ||
+            step.type === MAIL_REPLY_TYPE ||
+            (isAgent && param.key === AGENT_PARAMS.examples);
           const mail = own
             ? {
                 t,
@@ -1836,7 +1846,9 @@ export function AutomationStepView({
                 ) : mail && param.key === BONI_PARAMS.rules ? (
                   <SenderRules {...mail} collections={collectionList} />
                 ) : mail && param.key === BONI_PARAMS.instructions ? (
-                  <MailInstructions {...mail} />
+                  <MailWords {...mail} max={BONI_LIMITS.instructions} />
+                ) : mail && param.key === BONI_PARAMS.say ? (
+                  <MailWords {...mail} />
                 ) : mail && param.key === BONI_PARAMS.examples ? (
                   <MailExamples {...mail} />
                 ) : code && param.key === AGENT_PARAMS.code ? (

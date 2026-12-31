@@ -68,6 +68,8 @@ export interface PackagePlan {
     can: (Omit<Ability, "steps"> & { name: string })[];
     /** It has an «Acción de Boni». */
     boni?: true;
+    /** It prepares answers to his mails (IN-25), and he has yet to write what they say. */
+    replies?: true;
   }[];
   /** When this very file was installed and is still here. */
   before: number | null;
@@ -78,7 +80,7 @@ export interface PackagePlan {
 export type LeftBehind =
   | { what: "rows"; n: number }
   | { what: "blocks"; name: string; n: number }
-  | { what: "boni" | "template" | "tests" | "mail" | "examples"; name: string }
+  | { what: "boni" | "template" | "tests" | "mail" | "say" | "examples"; name: string }
   | { what: "column" | "inside"; name: string; of: string };
 export interface PackageMade {
   text: string;

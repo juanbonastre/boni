@@ -86,6 +86,7 @@ test.describe("adding a step", () => {
       "Cuando cambia una colección",
       "Al subir un archivo",
       "Falla una automatización",
+      "Llega un correo",
     ]);
     await expect(
       p.locator("> *").first().getByRole("textbox", { name: "Buscar un paso" }),
