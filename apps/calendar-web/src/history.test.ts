@@ -30,7 +30,7 @@ const collection = (id: string, columns: string[]): Collection => ({
   name: id,
   columns: columns.map((c) => ({ id: c, name: c, type: "text" })),
 });
-const view = (id: string, title: string, location: string): CalendarView => ({
+const view = (id: string, title: string, location: string, series = {}): CalendarView => ({
   id,
   collectionId: id,
   accountId: "acc",
@@ -40,16 +40,20 @@ const view = (id: string, title: string, location: string): CalendarView => ({
     title,
     location,
     when: { kind: "split", date: "date", startTime: "start", endTime: "end" },
+    ...series,
   },
 });
 const WHEN = ["date", "start", "end"];
 /** Two calendars that keep a title and a place in columns of their own; «Nivel» is a property of the first alone. */
 const model = makeModel(
   [
-    collection("clases", ["titulo", "lugar", "nivel", ...WHEN]),
+    collection("clases", ["titulo", "lugar", "nivel", "regla", "fuera", ...WHEN]),
     collection("planes", ["nombre", "sitio", ...WHEN]),
   ],
-  [view("clases", "titulo", "lugar"), view("planes", "nombre", "sitio")],
+  [
+    view("clases", "titulo", "lugar", { recurrence: "regla", exdates: "fuera" }),
+    view("planes", "nombre", "sitio"),
+  ],
   { defaultTz: "Europe/Madrid" },
 );
 
@@ -139,6 +143,31 @@ describe("a step taken back on the rows of now", () => {
     // A text is kept trimmed.
     const spaced = stepOf([A], [set(A, { titulo: "Con espacio " })]);
     expect(take(spaced, [set(A, { titulo: "Con espacio" })]).rows).toEqual([A]);
+  });
+
+  it("a list in the order the server keeps it is no change from elsewhere (task 396)", () => {
+    const step = stepOf([set(A, { nivel: ["m"] })], [set(A, { nivel: ["m", "b"] })]);
+    expect(take(step, [set(A, { nivel: ["b", "m"] })]).rows).toEqual([set(A, { nivel: ["m"] })]);
+    const since = [set(A, { nivel: ["b", "m", "x"] })];
+    expect(take(step, since).rows).toBe(since);
+  });
+
+  it("the days a step took out of a series go back, and one taken out elsewhere since stays out (task 396)", () => {
+    const series = (days: string[] | null) => row("s", { fuera: days });
+    const [first, second, other] = ["2026-11-19", "2026-11-05", "2026-11-26"] as const;
+    const loose = row("l", { date: second });
+    const step = stepOf([series([first])], [series([first, second]), loose]);
+    // As the server gives them back: in their order.
+    const undone = take(step, [series([second, first]), loose]);
+    expect(undone.rows).toEqual([series([first])]);
+    expect(take(undone.done, undone.rows).rows).toEqual([series([second, first]), loose]);
+    expect(take(step, [series([second, first, other]), loose]).rows).toEqual([
+      series([first, other]),
+    ]);
+    // The only one, and one put back elsewhere since.
+    const one = stepOf([series(null)], [series([second]), loose]);
+    expect(take(one, [series([second, other]), loose]).rows).toEqual([series([other])]);
+    expect(take(step, [series([first]), loose]).rows).toEqual([series([first])]);
   });
 
   it("acts on the row a temporary id became, also after it was removed and made again", () => {
