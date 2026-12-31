@@ -9,3 +9,5 @@
   - A website you had told Boni of before counts once you save it again in «Memoria».
   - Only for mails read from now on; «Volver a leer» brings it to one already read.
   - How well it chooses with a real model is still to be measured.
+- **A mail that arrives just as Boni looks at a mailbox for the first time is no longer missed.** It happened only with
+  mail servers that do not say where the mailbox ends.
