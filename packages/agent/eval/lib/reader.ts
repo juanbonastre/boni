@@ -5,12 +5,22 @@ import {
   checkReadMessage,
   leftCount,
   MODULES,
+  readMessagePiecePrompt,
   readMessagePrompt,
   readMessageSchema,
   weekdayOf,
 } from "../../src/reading.ts";
 import { callFail, type Failed, miss } from "./fails.ts";
-import { DAYS, KNOWN, ME, READER_CASES, type ReaderCase, TODAY } from "./readerCases.ts";
+import {
+  DAYS,
+  KNOWN,
+  ME,
+  READER_CASES,
+  type ReaderCase,
+  SITE_CASES,
+  SITES,
+  TODAY,
+} from "./readerCases.ts";
 import type { EvalResult } from "./types.ts";
 
 /**
@@ -21,19 +31,28 @@ import type { EvalResult } from "./types.ts";
  */
 export async function evalReader(
   p: ModelProvider,
-  /** `who`: the use measured (the reviewer reads the reader's cases), the one a failed case names. */
-  o: { runs?: number; who?: Role } = {},
+  /** `who`: the use measured (the reviewer reads the reader's cases), the one a failed case names. `sites`: as «Leer correo»
+   *  asks it of an account that has told Boni of websites of its own (D-142), with the cases for that; by hand only. */
+  o: { runs?: number; who?: Role; sites?: boolean } = {},
 ): Promise<EvalResult> {
   const who = o.who ?? "reader";
   const runs = o.runs ?? 1;
-  const system = readMessagePrompt(MODULES);
+  const sites = o.sites ? SITES : [];
+  const system = o.sites ? readMessagePiecePrompt(MODULES, true) : readMessagePrompt(MODULES);
+  const knownOf = (c: ReaderCase): object => {
+    const titles = KNOWN[c.name];
+    if (!titles) return {};
+    if (!o.sites) return { known: titles };
+    const d = delimit(titles.join("\n"));
+    return { known: { marker: d.marker, content: d.text } };
+  };
   const where = (c: ReaderCase) => (c.to.includes(ME) ? "to" : c.cc?.includes(ME) ? "cc" : "group");
   const content = (c: ReaderCase) =>
     [`De: ${c.from}`, `Para: ${c.to}`, ...(c.cc ? [`Cc: ${c.cc}`] : []), `Asunto: ${c.subject}`]
       .join("\n")
       .concat(`\n\n${c.body}`);
   const out: EvalResult = { right: 0, total: 0, wrong: 0, cost: 0, tokens: 0, cases: [] };
-  for (const c of READER_CASES)
+  for (const c of o.sites ? [...READER_CASES, ...SITE_CASES] : READER_CASES)
     for (let i = 0; i < runs; i++) {
       out.total++;
       const { marker, text } = delimit(content(c));
@@ -43,6 +62,7 @@ export async function evalReader(
         due: string | null;
         start: string | null;
         end: string | null;
+        site?: number;
       }[] = [];
       let problem = "";
       let failed: Failed | undefined;
@@ -55,15 +75,16 @@ export async function evalReader(
             today: TODAY,
             weekday: weekdayOf(TODAY),
             user_in: where(c),
-            ...(KNOWN[c.name] ? { known: KNOWN[c.name] } : {}),
+            ...(sites.length ? { sites: sites.map((said, i) => ({ n: i + 1, said })) } : {}),
             content: text,
+            ...knownOf(c),
           },
-          schema: readMessageSchema(MODULES),
+          schema: readMessageSchema(MODULES, sites.length),
           maxTokens: 4000,
         });
         out.tokens += r.usage.input + r.usage.output;
         out.cost += r.usage.cost ?? 0;
-        const checked = checkReadMessage(r.json, MODULES);
+        const checked = checkReadMessage(r.json, MODULES, sites.length);
         // As the server judges it (task 345): what is good is kept, and nothing of it is no answer.
         if (!checked || (!checked.reading.all.length && leftCount(checked.left))) {
           problem = "invalid answer";
@@ -92,7 +113,9 @@ export async function evalReader(
         kept[0] && ((c.start && kept[0].start !== c.start) || (c.end && kept[0].end !== c.end))
           ? `hours ${kept[0].start ?? "none"}–${kept[0].end ?? "none"}`
           : "";
-      const ok = !problem && !missing.length && !wrong.length && !badDay && !badTime;
+      const odd = o.sites ? kept.find((k) => k.site !== c.site) : undefined;
+      const badSite = odd ? `site ${odd.site ?? "none"}` : "";
+      const ok = !problem && !missing.length && !wrong.length && !badDay && !badTime && !badSite;
       if (ok) out.right++;
       else if (wrong.length) out.wrong++;
       // The grader's kind, a fixed code the page says in words; the English detail is for the logs.
@@ -104,7 +127,9 @@ export async function evalReader(
             ? miss("extra", "kept what it should not")
             : missing.length
               ? miss("missing", "missed one")
-              : null;
+              : badSite
+                ? miss("wrong", badSite)
+                : null;
       if (!failed && graded) failed = { who, what: graded.kind };
       out.cases.push({
         name: c.name,

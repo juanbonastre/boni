@@ -4095,6 +4095,8 @@ async function chosenUnit(ctx: StepContext, rows: readonly Row[]): Promise<StepO
       const quote = row.json[CHOSEN.quote];
       if (typeof quote === "string" && quote)
         result.asked.why = { value: quote, label, derived: true };
+      const site = row.json[CHOSEN.site];
+      if (typeof site === "string" && site) result.asked.site = site;
     }
     if (!result || result.kind === "asked") continue;
     const { json, fields: labels, origin } = result.row;

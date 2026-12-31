@@ -444,7 +444,7 @@ export function proposeRun(
   };
   const add = (rows: readonly AnyAsked[], row: number | null): string => {
     const proposal = randomUUID();
-    const why = row === null ? undefined : (rows[0] as Asked).why;
+    const { why, site }: Partial<Asked> = row === null ? {} : (rows[0] as Asked);
     const view: RunProposalView = {
       tool: ACCEPT_RUN,
       title: "Guardar lo que propuso una automatización",
@@ -470,6 +470,8 @@ export function proposeRun(
         },
         // Its reason, shown on its card (inboxCard.ts) and never applied, as the agent keeps a proposal's.
         ...(why ? { why: leaf(why.value as Json, why.label) } : {}),
+        // The website of his it is done in, by its id (sites.ts): its card reads the address when it is shown.
+        ...(site ? { site } : {}),
         origins: [],
       },
       view,

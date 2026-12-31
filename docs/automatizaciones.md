@@ -5612,8 +5612,9 @@ automatewithai) y las páginas de Zapier de correo a tarea.
     no entra;
   - **sus parámetros**, fuera de las marcas: lo que dice su panel («Busca», «Indicaciones») y listas cerradas que
     comprueba el código: las opciones de la «Decisora» (las colecciones de su panel), los campos de la colección
-    elegida en la «Rellenadora» (los lee el código de la definición de la colección, como hoy) y dónde está él entre
-    los destinatarios (uno de tres valores).
+    elegida en la «Rellenadora» (los lee el código de la definición de la colección, como hoy), dónde está él entre
+    los destinatarios (uno de tres valores) y, desde la tarea 389, lo que ha contado de cada web suya, sin su dirección
+    (D-142; `docs/correo.md` §9): solo palabras de su mano, hasta 20 de 200 caracteres.
 
   Nunca una fila suya, un valor de su mano que no esté en el panel ni un texto de fuera sin sus marcas; lo que él
   guarda fuera de los modelos sigue sin llegar (R3). Un lector de una pieza al que le llega otra cosa falla con

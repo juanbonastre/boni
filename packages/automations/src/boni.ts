@@ -196,7 +196,8 @@ export const CREATE_CHOSEN = "boni.createChosen";
  * field id. Boni's code («Rellenadora») writes them; the engine reads them and asks its cell. `before`: what «Plegar
  * hilo» found was already asked or made of the same thing, which this row changes or repeats. `quote`: the mail's words
  * it comes from, shown with its proposal as its reason and never saved. `note`: what the reading adds that the title
- * does not say, saved as the record's text (`CHOSEN_BODY`, the store's key of it).
+ * does not say, saved as the record's text (`CHOSEN_BODY`, the store's key of it). `site`: the website of his where he
+ * does it, by the id Boni's code keeps it under (never an address), shown with its proposal and never saved.
  */
 export const CHOSEN = {
   collection: "collection",
@@ -204,6 +205,7 @@ export const CHOSEN = {
   before: "before",
   quote: "quote",
   note: "note",
+  site: "site",
 } as const;
 export const CHOSEN_BODY = "$body";
 
@@ -238,7 +240,8 @@ export const BONI_VALUE = "value";
  * label, which the port puts between markers (the step's row, and for the «Lectora» its «Ejemplos» and what that
  * sender has waiting). Outside the markers it gets only its panel, which the engine resolves from the step itself
  * («Busca», «Indicaciones», «Modelo»), and the closed lists its code computed: the «Decisora»'s options, the
- * «Rellenadora»'s fields (from the collection's definition), where he is among the recipients. Nothing else of his.
+ * «Rellenadora»'s fields (from the collection's definition), where he is among the recipients, and what he said of each
+ * website of his (`sites`, D-142). Nothing else of his.
  */
 export interface PieceRead {
   texts: Labeled<string>[];
@@ -250,6 +253,11 @@ export interface PieceRead {
    */
   collection?: string;
   userIn?: (typeof BONI_USER_IN)[number];
+  /**
+   * What he told Boni of each website of his, in his own words and with no address (D-142): the reader answers one's
+   * place among them. One that is not his words, or that no model may have, is refused.
+   */
+  sites?: Labeled<string>[];
   /** The second call of AU-59, after an answer its code refused: the rules it broke, their keys joined by commas. */
   again?: { fault: string };
 }

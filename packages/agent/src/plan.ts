@@ -153,10 +153,15 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 const onlyKeys = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every((k) => keys.includes(k));
 
+/** Whether an address or a site's name that `quote` ends in goes on in what comes after it. */
+const cutsAddress = (quote: string, after: string): boolean =>
+  /^[./\-:?#=&_@%+~]+[\p{L}\p{N}]/u.test(after) &&
+  /:\/\/|\p{L}\.\p{L}/u.test(quote.split(/\s/u).at(-1) as string);
 const SEPARATOR = /[\s,.;:!?¿¡()[\]{}"'«»“”‘’/\\-]/u;
 /**
  * Whether `quote` is a whole span of `text`: it starts and ends at a separator (or the ends of the
- * text) and has at least 3 characters, so letters cannot be picked one by one.
+ * text) and has at least 3 characters, so letters cannot be picked one by one. An address is never cut: the start of
+ * one is another site («https://a.co» of «https://a.co.example.org»).
  */
 export function isWholeSpan(text: string, quote: string): boolean {
   if ([...quote.trim()].length < 3 || quote !== quote.trim()) return false;
@@ -164,7 +169,7 @@ export function isWholeSpan(text: string, quote: string): boolean {
     const before = i === 0 || SEPARATOR.test(text[i - 1] as string);
     const end = i + quote.length;
     const after = end === text.length || SEPARATOR.test(text[end] as string);
-    if (before && after) return true;
+    if (before && after && !cutsAddress(quote, text.slice(end))) return true;
   }
   return false;
 }

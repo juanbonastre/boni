@@ -284,6 +284,10 @@ const box = {
   dropOn: 0,
   /** Whether every message is older than any day a search asks for. */
   old: false,
+  /** Whether it says the next UID when examined: a server need not. */
+  saysNext: true,
+  /** Called once, when a search by day has been answered. */
+  afterSince: null as (() => void) | null,
   /** The UIDs the owner opened (\Seen). */
   seen: new Set<number>(),
 };
@@ -353,7 +357,7 @@ function fakeImap(): Promise<void> {
             continue;
           }
           s.write(
-            `* ${uids.length} EXISTS\r\n* OK [UIDVALIDITY ${box.uidValidity}] x\r\n* OK [UIDNEXT ${(uids.at(-1) ?? 0) + 1}] x\r\n${tag} OK\r\n`,
+            `* ${uids.length} EXISTS\r\n* OK [UIDVALIDITY ${box.uidValidity}] x\r\n${box.saysNext ? `* OK [UIDNEXT ${(uids.at(-1) ?? 0) + 1}] x\r\n` : ""}${tag} OK\r\n`,
           );
         } else if (cmd.startsWith("UID SEARCH UID ")) {
           const from = Number(/UID (\d+):/.exec(cmd)?.[1]);
@@ -362,9 +366,11 @@ function fakeImap(): Promise<void> {
           s.write(
             `* SEARCH ${(found.length ? found : last ? [last] : []).join(" ")}\r\n${tag} OK\r\n`,
           );
-        } else if (cmd.startsWith("UID SEARCH SINCE "))
+        } else if (cmd.startsWith("UID SEARCH SINCE ")) {
           s.write(`* SEARCH ${(box.old ? [] : uids).join(" ")}\r\n${tag} OK\r\n`);
-        else if (cmd.startsWith("UID FETCH ")) {
+          box.afterSince?.();
+          box.afterSince = null;
+        } else if (cmd.startsWith("UID FETCH ")) {
           const uid = Number(/UID FETCH (\d+)/.exec(cmd)?.[1]);
           if (box.dropOn && uid === box.dropOn) {
             s.destroy();
@@ -5399,6 +5405,24 @@ describe("connecting, changing and disconnecting the mailbox (task 366)", () => 
       expect(a.subjects()).toEqual(["De hace ocho días"]);
     } finally {
       box.old = false;
+      await a.done();
+    }
+  });
+
+  it("D-117 · a mail that arrives while a mailbox that does not say its next UID is looked at for the first time comes in at the next check", async () => {
+    const a = fresh();
+    try {
+      box.uidValidity = 85;
+      box.saysNext = false;
+      box.mails = new Map();
+      box.afterSince = () => box.mails.set(1, mail(851, "Recién llegado", "Hola."));
+      await a.m.save(1, BOX);
+      await a.m.check(1);
+      expect(await a.m.check(1)).toMatchObject({ lastError: null, count: 1 });
+      expect(a.subjects()).toEqual(["Recién llegado"]);
+    } finally {
+      box.saysNext = true;
+      box.afterSince = null;
       await a.done();
     }
   });

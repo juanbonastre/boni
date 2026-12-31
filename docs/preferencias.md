@@ -34,7 +34,7 @@ el dueño lo acepta (A11).
 | | Qué guarda | Quién lo escribe | Quién lo lee | Dónde lo ve el dueño |
 |---|---|---|---|---|
 | **Prompts del producto** | Cómo planear, cómo leer un correo, sus módulos | El código | Los modelos | El repo |
-| **Memoria** (colección de sistema) | Cualquier texto, hechos e instrucciones mezclados | El dueño, Boni, lo importado; el planificador con `memory.save` | El planificador, en cada turno; lo que quiere guardar un modelo, solo con el «sí» del dueño (A11) | «Memoria», desde la conversación y «Buscar»: cada recuerdo en su parte, con de dónde viene; lo que espera su «sí», en el turno y en la Bandeja |
+| **Memoria** (colección de sistema) | Cualquier texto, hechos e instrucciones mezclados | El dueño, Boni, lo importado; el planificador con `memory.save` | El planificador, en cada turno; lo que quiere guardar un modelo, solo con el «sí» del dueño (A11); de un recuerdo con una dirección, el código saca además la web que abre la tarjeta de un correo, y el lector del correo recibe lo dicho de ella sin la dirección (D-142; `docs/correo.md` §9) | «Memoria», desde la conversación y «Buscar»: cada recuerdo en su parte, con de dónde viene; lo que espera su «sí», en el turno y en la Bandeja |
 | **Guía del correo** | Sus indicaciones (hasta 2.000 caracteres), reglas de un catálogo cerrado y ejemplos de correos que decidió | El dueño; la revisora, con su visto bueno | El lector de correos en segundo plano y, desde el 2026-11-03, los lectores de correo de la conversación | Ajustes → Correo |
 | **La revisora** | Sugerencias de reglas y ejemplos a partir de lo que el dueño acepta, corrige o rechaza; un «no» no se repite | El código (las reglas que muestran sus correcciones repetidas) y un modelo, sobre sus decisiones; como mucho una al día que él no pida (`docs/fiabilidad.md` F4) | — | Ajustes → Correo; su acierto en Ajustes → Decisiones |
 | **Pseudoaceptación** | Si Boni acertaría al aceptar solo: mismo remitente y colección, 3 decisiones, las 5 últimas sin corregir. Solo se mide | El código | — | La Bandeja y el Registro |
@@ -186,8 +186,8 @@ misma forma.
 **Hecho, de P1: «¿Lo recuerdo?» (2026-12-23, tarea 157).** Lo que el modelo quiere recordar con palabras suyas ya no se
 guarda en silencio: pregunta, en el turno del que sale y en la Bandeja, con lo que recordaría entero y [Sí] [No]
 [Cambiarlo…]. «Sí» lo guarda con integridad `user`, «Cambiarlo…» guarda lo escrito en la tarjeta, y «No» no guarda nada. Las palabras del
-dueño citadas de su petición se guardan sin preguntar, como antes: ya son suyas (A-11). Dónde se decide: P9 de
-`docs/nucleo.md` §7.5.
+dueño citadas de su petición se guardan sin preguntar, como antes: ya son suyas (A-11); con una dirección web dentro
+preguntan también, desde la tarea 389 (D-142). Dónde se decide: P9 de `docs/nucleo.md` §7.5.
 
 **Hecho, de P1: Memoria en dos partes (2026-12-24, tarea 241).** «Memoria» es una pantalla: «Sobre ti» y «Hechos», cada
 recuerdo entero, con cómo se guardó, cuándo, si se cambió después y qué se había dicho, que abre su conversación. En ella
