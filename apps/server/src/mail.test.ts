@@ -4046,6 +4046,16 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
               : there
                 ? { provider: other, model: "modelo-de-ejemplo", tag: null, key: "account" }
                 : { refused: "no-key" },
+          resolveModel: (a, kind, value) =>
+            value !== OTHER
+              ? of.models.resolveModel(a, kind, value)
+              : there
+                ? {
+                    id: OTHER,
+                    route: { connection: "openrouter", model: "modelo-de-ejemplo", zdr: false },
+                  }
+                : { refused: "no-model" },
+          offered: (a, id, kind) => (id === OTHER ? there : of.models.offered(a, id, kind)),
         },
         accountOf: () => 1,
       });
@@ -4074,6 +4084,16 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       expect([said.asked, asked.length]).toEqual([1, 1]);
       const [last] = store.journal.automationRuns(REVIEW_FLOW, { filter: "all", limit: 1 });
       expect(last?.state).toBe("failed");
+      // «Publicar» would say it before: the step's «Modelo» has to be another.
+      const again = ok(
+        keepDraft(store, REVIEW_FLOW, { ...doc, name: "Otro nombre", steps }, OWNER),
+      );
+      expect(
+        publish(store, REVIEW_FLOW, { rev: again.rev }, { ...OWNER, trust: "personal" }),
+      ).toMatchObject({
+        refused: "blocked",
+        problems: [{ code: "param.value", step: "p-reviewer", param: "model" }],
+      });
     } finally {
       close();
     }

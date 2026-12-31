@@ -15,6 +15,7 @@
 
 import {
   abilities,
+  BONI_PARAMS,
   BONI_TRIGGERS,
   calledBy,
   graphOf,
@@ -26,6 +27,7 @@ import {
   type PageDoes,
   pageActsOf,
   parseAutomation,
+  REVIEWER_TYPE,
   type StepsGraph,
   startersOf,
   viaOf,
@@ -68,7 +70,8 @@ export interface MapNode {
   /** The models that answered in the period, and the roles its steps ask for (the app names the role's model). */
   models?: string[];
   roles?: string[];
-  /** The models that would answer its steps now, by their ids, one per role (AU-245: a use's node is its model). */
+  /** The models that would answer its steps now, by their ids: one per role (AU-245: a use's node is its model), or, with
+   * no role, the one that reviews («Revisar instrucciones»). */
   answers?: string[];
   /** Proposals made in the period and how many were accepted (and, the Bandeja, rejected). */
   proposals?: number;
@@ -205,6 +208,8 @@ export function flowMap(
     mailAccount: string | null;
     /** The model that would answer a role's calls now (`AccountModels.answerOf`); null: none answers. */
     answerOf?: (role: string) => string | null;
+    /** The model a reading step's own «Modelo» answers with now, by its id; null: none. */
+    stepAnswer?: (value: string) => string | null;
   },
 ): MapView {
   return timed("the map", 400, () => {
@@ -232,6 +237,8 @@ function makeMap(
     tz: string;
     mailType: string | null;
     mailAccount: string | null;
+    answerOf?: (role: string) => string | null;
+    stepAnswer?: (value: string) => string | null;
   },
 ): MapView {
   const to = o.now;
@@ -444,6 +451,12 @@ function makeMap(
     }
     const id = `auto:${a.id}`;
     const asked = proposed.get(`${id}|`);
+    // Which model reviews (AU-245): the one the «Revisora» has in her step, else the account's. Said as the model, never as
+    // a role: an app of before would name the server's reviewer for it.
+    const reviewer = doc.steps.find((s) => s.type === REVIEWER_TYPE);
+    const its = reviewer?.params[BONI_PARAMS.model];
+    const reviews =
+      typeof its === "string" && its ? o.stepAnswer?.(its) : reviewer && o.answerOf?.("reviewer");
     node({
       id,
       kind: "automation",
@@ -460,6 +473,7 @@ function makeMap(
       proposals: asked?.made ?? 0,
       accepted: asked?.accepted ?? 0,
       graph: graphOf(doc),
+      ...(reviews ? { answers: [reviews] } : {}),
     });
     // The mail: what a mail starts, by its collection; and «Traer correo», which the connector
     // brings the mail to and which keeps it there.

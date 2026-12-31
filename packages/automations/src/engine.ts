@@ -264,6 +264,7 @@ import {
 import { blocking, stopsRun } from "./versions.ts";
 import {
   addressOf,
+  readsPage,
   WEB_TYPE,
   type WebFailure,
   WebFault,
@@ -1309,6 +1310,17 @@ class Run {
     return given.rows.map((json) => ({ json, label }));
   }
 
+  /** The text of each page a web of this run gave (D-165): an «Extraer» reads more of it than of any other. */
+  private pageTexts(): string[] {
+    return this.input.automation.steps.flatMap((s) =>
+      s.type === WEB_TYPE && readsPage(s) && !s.settings?.off
+        ? (this.records[s.id]?.out[OUT.main] ?? []).flatMap((r) =>
+            typeof r.json.text === "string" ? [r.json.text] : [],
+          )
+        : [],
+    );
+  }
+
   /** Decides the steps of `ids`, in order; a «Por tandas» decides what hangs from it with it. */
   async walk(ids: readonly string[]): Promise<void> {
     const done = new Set<string>();
@@ -2296,6 +2308,7 @@ class Run {
           zone: clock.zone,
           locale: this.deps.locale,
           model: modelLabelOf(this.input.automation.id, step.id),
+          pages: this.pageTexts(),
           record: record.ai,
         });
         read = got.outcomes;
@@ -3688,6 +3701,7 @@ function joinedRecords(a: StepRecord, b: StepRecord): StepRecord {
       models: [...new Set([...a.ai.models, ...b.ai.models])],
       ms: a.ai.ms + b.ai.ms,
       cut: a.ai.cut + b.ai.cut,
+      ...(a.ai.pages || b.ai.pages ? { pages: (a.ai.pages ?? 0) + (b.ai.pages ?? 0) } : {}),
       ...(a.ai.retried || b.ai.retried
         ? { retried: (a.ai.retried ?? 0) + (b.ai.retried ?? 0) }
         : {}),

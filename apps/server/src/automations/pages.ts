@@ -398,7 +398,7 @@ export const fedBlocks = (store: UserStore): ReadonlyMap<string, FedBlock[]> =>
 /**
  * What this server knows of pages and automations beside the first of it: an app offers each only when it is here, so it
  * goes on working with the server of before (F17's third part). `assistant`: «El asistente» of «La pueden iniciar» (AU-142);
- * `web`: «Consultar una web» (IN-01). `calls`: «Llamada» in the «Por dónde» of a «Preguntar» (D-127).
+ * `web`: «Consultar una web» (IN-01); `web-page`: that it can read a page's text (D-165). `calls`: «Llamada» in the «Por dónde» of a «Preguntar» (D-127).
  */
 export const KNOWS = [
   "rows",
@@ -408,6 +408,7 @@ export const KNOWS = [
   "assistant",
   "changes",
   "web",
+  "web-page",
   "calls",
 ] as const;
 /** On a personal device, also this: only there he allows a web's address (IN-07). */

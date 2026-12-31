@@ -1939,6 +1939,45 @@ describe("mail as an automation (§5.17)", () => {
     }
   });
 
+  it("AU-221 · AU-245 · a new drawing of Boni's runs with the «Modelo» he chose for the «Lectora» even when it could not be chosen today: publishing by hand asks for another, a deploy does not", () => {
+    const s = mailStore();
+    try {
+      wired(s);
+      converted(s);
+      const model = "openrouter:ejemplo/modelo-viejo";
+      const mine = () => publishedOf(s, MAIL_FLOW)?.automation as Automation;
+      const his = {
+        ...mine(),
+        steps: mine().steps.map((x) =>
+          x.type === "boni.mailReader"
+            ? { ...x, params: { ...x.params, [BONI_PARAMS.model]: model } }
+            : x,
+        ),
+      };
+      const { rev } = ok(keepDraft(s, MAIL_FLOW, his, HAND));
+      expect(publish(s, MAIL_FLOW, { rev }, OWNER)).toMatchObject({
+        refused: "blocked",
+        problems: [{ code: "param.value", param: "model" }],
+      });
+      // Published while it could be chosen.
+      wireAutomationModels(null);
+      ok(publish(s, MAIL_FLOW, { rev }, OWNER));
+      wired(s);
+      const roomier = () => {
+        const a = drawReadMail(CONFIG) as Automation;
+        return { ...a, settings: { limits: { ...a.settings.limits, ms: 450_000 } } };
+      };
+      const boni = { id: MAIL_FLOW, boni: "readMail" as const, draw: roomier };
+      expect(keepBoni(s, boni, NOW + 60_000)).toBe("published");
+      expect(mine().settings.limits?.ms).toBe(450_000);
+      expect(
+        mine().steps.find((x) => x.type === "boni.mailReader")?.params[BONI_PARAMS.model],
+      ).toBe(model);
+    } finally {
+      s.close();
+    }
+  });
+
   it("AU-221 · a deploy with a new drawing of Boni's adds it «De Boni» with the panels of the one that runs: it runs over Boni's or over his panels, a «Sí» stays only while its step's fingerprint does not change, and over a drawing he changed it waits in «Versiones» and the list says «Boni tiene una versión nueva»", () => {
     const s = mailStore();
     try {

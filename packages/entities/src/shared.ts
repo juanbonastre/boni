@@ -50,6 +50,19 @@ export const ORIGIN_BY = [
   "boni",
 ] as const;
 export type OriginBy = (typeof ORIGIN_BY)[number];
+/** The colours an option of a list may have, by name: the app's palette (its `--opt-…`). */
+export const OPTION_COLORS = [
+  "gray",
+  "brown",
+  "orange",
+  "yellow",
+  "green",
+  "blue",
+  "purple",
+  "pink",
+  "red",
+] as const;
+export type OptionColor = (typeof OPTION_COLORS)[number];
 /** What the Papelera holds. */
 export const TRASH_KINDS = ["row", "page", "conversation", "automation", "collection"] as const;
 export type TrashKind = (typeof TRASH_KINDS)[number];
@@ -105,6 +118,32 @@ export const CODE_COMPONENTS = [
   "asked",
 ] as const;
 export type ReplyComponent = (typeof REPLY_COMPONENTS)[number] | (typeof CODE_COMPONENTS)[number];
+
+/**
+ * The two parts of what Boni remembers (docs/preferencias.md §4): `you`, «Sobre ti», how the owner wants Boni to talk to
+ * him; `fact`, «Hechos», what Boni knows of him, which is what everything kept without a part is.
+ */
+export const MEMORY_PARTS = ["you", "fact"] as const;
+export type MemoryPart = (typeof MEMORY_PARTS)[number];
+/**
+ * Whether what Boni remembers is used (docs/preferencias.md §4). `used`: the planner has it. `asks`: a model wrote it
+ * before Boni asked («¿Lo recuerdo?»), and nobody said yes (A-11). `closed`: it comes from something the owner keeps from
+ * the models, now or when it was read.
+ */
+export const MEMORY_STATES = ["used", "asks", "closed"] as const;
+export type MemoryState = (typeof MEMORY_STATES)[number];
+/**
+ * Where a memory comes from. `asked`: a «¿Lo recuerdo?» he said yes to; `words`: his own words, quoted from what he asked;
+ * `model`: a model's, kept before Boni asked.
+ */
+export const MEMORY_FROM = ["asked", "words", "model"] as const;
+export type MemoryFrom = (typeof MEMORY_FROM)[number];
+/**
+ * Who reads the answer to a mail that came through a list: one person, or, its sender being the list itself, everyone in
+ * it; or the list does not say its address and it is not known which.
+ */
+export const LIST_READERS = ["one", "everyone", "unknown"] as const;
+export type ListReaders = (typeof LIST_READERS)[number];
 
 // ---------------------------------------------------------------- the models
 

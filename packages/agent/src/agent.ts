@@ -54,7 +54,14 @@ import {
   stillCurrent,
   trusted,
 } from "./confirm.ts";
-import { endWaitingTurn, recordTurn, type TurnChip, turnOfRun } from "./conversations.ts";
+import {
+  endWaitingTurn,
+  type Missing,
+  notFound,
+  recordTurn,
+  type TurnChip,
+  turnOfRun,
+} from "./conversations.ts";
 import { TURN_READER_INPUT, turnReaderAction } from "./convert.ts";
 import { checkAnswers, type DecisionQuestion } from "./decider.ts";
 import { calibrate, levelsOf, resolve, type Thresholds } from "./decisions.ts";
@@ -146,6 +153,7 @@ import {
   type Caps,
   columnsSaid,
   EndRun,
+  emptyField,
   entityVal,
   type FlowStarter,
   fieldByName,
@@ -203,6 +211,7 @@ import {
   paint,
   parseRef,
   plain,
+  reached,
   rec,
   sizeOf,
   taint,
@@ -519,7 +528,12 @@ export interface Notice {
     | "denied"
     | "undone"
     | "saved-in"
-    | "added-to";
+    | "added-to"
+    /** Its answer was about something that is not there (D-161): and nothing was done, or some of it was. */
+    | "nothing-found"
+    | "part-not-found"
+    /** Nothing was done nor said, because no condition of its plan held. */
+    | "nothing-to-do";
   rule?: string;
   n?: number;
   /** Where what he said was put, by the names he gave (`saysWhere`): collections, or records text was added to. */
@@ -789,6 +803,18 @@ class Stop extends Error {
     this.code = code;
   }
 }
+/** Something asked of an empty list, or of a step that did not run (`there`), with the label of what was empty. */
+class NothingThere extends Stop {
+  label: Label;
+  why: Missing;
+  constructor(l: Label, why: Missing) {
+    super("bad-ref");
+    this.label = l;
+    this.why = why;
+  }
+}
+/** What a path that does not exist gives: it stops the turn, null in a condition, what `there` says in an answer. */
+type Paths = "stop" | "null" | "said";
 /**
  * An automation is the last thing a turn does (AU-142), and one alone: it may wait for days, and what the plan had after
  * it would never be done, with nobody told. The planner mends such a plan as any other error of it.
@@ -3071,15 +3097,46 @@ export class Agent {
     if (l.noModel && st.origin.kind === "turn") st.closed = true;
   }
 
-  /** In a condition (`lenient`), a path that does not exist is null instead of an error. */
-  private evalAtom(st: RunState, a: Expr, lenient = false): Val {
+  /**
+   * What an answer finds at a path: null in a field that its record has empty (D-161), and `NothingThere` where it asks
+   * for something of an empty list or of a step that did not run. Only an answer: anything that would write or look for
+   * something with it stops the turn, or it would leave a row half empty, or find every one that has none.
+   */
+  private there(st: RunState, head: Val, part: (string | number)[]): Val | null {
+    const v = at(head, part);
+    if (v) return v;
+    const { in: from, left } = reached(head, part);
+    const [key] = left;
+    if (left.length === 1 && typeof key === "string") {
+      const store = readStore(this.storeOf(st), this.now, this.o.tz);
+      const none = emptyField(store, from, key);
+      if (none) return none;
+    }
+    const l = join(head.label, from.label);
+    if (from.t === "list" && !from.items.length) throw new NothingThere(l, "empty");
+    if (from === head && from.t === "v" && !from.asked && from.value === null)
+      throw new NothingThere(l, "skipped");
+    return null;
+  }
+
+  /**
+   * In a condition (`null`), a path that does not exist is null instead of an error; in an answer (`said`), what `there`
+   * says.
+   */
+  private evalAtom(st: RunState, a: Expr, mode: Paths = "stop"): Val {
     if ("lit" in a) return leaf(a.lit, st.litLabel ?? modelLabel(st.id));
     if ("quote" in a) return leaf(a.quote, this.quoteLabel(st));
     if ("ref" in a) {
       const path = parseRef(a.ref);
       const head = path ? st.env.get(path[0] as string) : undefined;
       const part = path && head ? path.slice(1) : [];
-      const v = path && head ? (lenient ? atOrNull(head, part) : at(head, part)) : null;
+      const v = !head
+        ? null
+        : mode === "null"
+          ? atOrNull(head, part)
+          : mode === "said"
+            ? this.there(st, head, part)
+            : at(head, part);
       if (!v) throw new Stop("bad-ref");
       if (part.length) this.goesBy(st, join((head as Val).label, deepLabel(v)));
       return v;
@@ -3087,11 +3144,11 @@ export class Agent {
     throw new Stop("bad-expression");
   }
 
-  private evalExpr(st: RunState, e: Expr, lenient = false): Val {
+  private evalExpr(st: RunState, e: Expr, mode: Paths = "stop"): Val {
     if ("fn" in e) {
       try {
         const args = e.args.map((a) =>
-          "fn" in a ? this.evalExpr(st, a, lenient) : this.evalAtom(st, a, lenient),
+          "fn" in a ? this.evalExpr(st, a, mode) : this.evalAtom(st, a, mode),
         );
         for (const a of args) this.goesBy(st, deepLabel(a));
         return callFn(e.fn, args, this.today());
@@ -3100,7 +3157,7 @@ export class Agent {
         throw err;
       }
     }
-    return this.evalAtom(st, e, lenient);
+    return this.evalAtom(st, e, mode);
   }
 
   private log(
@@ -3165,7 +3222,7 @@ export class Agent {
   private lets(st: RunState, step: Step): boolean {
     st.control = null;
     if (!step.when) return true;
-    const w = this.evalExpr(st, step.when, true);
+    const w = this.evalExpr(st, step.when, "null");
     this.goesBy(st, deepLabel(w));
     st.control = decidedBy(deepLabel(w));
     if (truthy(w)) return true;
@@ -3195,7 +3252,7 @@ export class Agent {
     }
     // Which items there are decided it, and each answer has what its own item says now.
     if (items) control.push(decidedBy(items.label));
-    const zip = step.zip ? this.evalAtom(st, step.zip, true) : null;
+    const zip = step.zip ? this.evalAtom(st, step.zip, "null") : null;
     const answers = was.gave.items.map((v, i) => {
       st.env.set("item", items?.items[i] ?? leaf(null, codeLabel("rehearsal"), true));
       if (zip)
@@ -3222,9 +3279,9 @@ export class Agent {
     step: Extract<Step, { op: "read" }>,
   ): (Extract<Val, { t: "list" }> & { which: string[] }) | null {
     const of = step.each ?? (BATCH_READERS.has(step.reader) ? step.input : null);
-    const v = of ? this.evalExpr(st, of, true) : null;
+    const v = of ? this.evalExpr(st, of, "null") : null;
     if (v?.t !== "list") return null;
-    const zip = step.zip ? this.evalExpr(st, step.zip, true) : null;
+    const zip = step.zip ? this.evalExpr(st, step.zip, "null") : null;
     const beside = zip?.t === "list" ? zip.items : [];
     return { ...v, which: v.items.map((x, i) => whichOf(x, beside[i])) };
   }
@@ -3236,7 +3293,7 @@ export class Agent {
    */
   private wordsRead(st: RunState, step: Extract<Step, { op: "read" }>): Label[] {
     return [step.input, ...Object.values(step.params ?? {})].map((e) =>
-      deepLabel(this.evalExpr(st, e, true)),
+      deepLabel(this.evalExpr(st, e, "null")),
     );
   }
 
@@ -3401,11 +3458,32 @@ export class Agent {
         return this.execAsk(st, step, control);
       case "reply": {
         const data: Record<string, Val> = {};
-        for (const [k, e] of Object.entries(step.data)) data[k] = this.evalExpr(st, e);
+        try {
+          for (const [k, e] of Object.entries(step.data)) data[k] = this.evalExpr(st, e, "said");
+        } catch (e) {
+          // An answer about what is not there is not said, and the app says so (`notFound`), as long as nothing is left
+          // to do after it. In a rehearsal nothing is there yet.
+          const after = st.plan.steps.slice(st.plan.steps.indexOf(step) + 1);
+          if (!(e instanceof NothingThere) || st.dry || !after.every((s) => this.idle(st, s)))
+            throw e;
+          this.goesBy(st, e.label);
+          this.log(st, step, "skip", "skip", null, { missing: e.why });
+          return leaf(null, codeLabel("reply"));
+        }
         this.reply(st, step.component, data, this.rowsOfReply(st, step.data));
         return leaf(null, codeLabel("reply"));
       }
     }
+  }
+
+  /** Whether a step still to run does nothing: it answers or reads, or walks a list that is empty. */
+  private idle(st: RunState, s: Step): boolean {
+    if (s.op === "reply" || s.op === "read") return true;
+    if (s.op === "call" && this.o.registry.get(s.tool)?.effect === "read") return true;
+    const [name, ...part] = s.each ? (parseRef(s.each.ref) ?? []) : [];
+    const head = typeof name === "string" ? st.env.get(name) : undefined;
+    const walked = head ? at(head, part) : null;
+    return walked?.t === "list" && !walked.items.length;
   }
 
   /**
@@ -5498,6 +5576,10 @@ export class Agent {
     // Said too when he answers «No» to a card: what was saved before it stays, and he is told where.
     if (status === "done" || error === "declined")
       st.notices = [...st.notices, ...this.saysWhere(st)];
+    if (status === "done" && st.origin.kind === "turn") {
+      const none = notFound(this.o.store, st.id, st.replies.length > 0);
+      if (none) st.notices = [...st.notices, { code: none }];
+    }
     this.o.store.journal.finishRun(
       st.id,
       error ? `${status}:${error}` : status,

@@ -715,8 +715,7 @@ export function entityVal(s: StoredEntity, def: TypeDef | undefined): Val {
 
 /**
  * A record as a write would leave it (`entityVal`), for a write that was only proposed: the one there is, if any, with
- * each value asked for by its field's name and its own label. A field with nothing is null, not missing: the answer may
- * name it, and the card is there all the same.
+ * each value asked for by its field's name and its own label. One left empty is not there, as in any record (`emptyField`).
  */
 function askedFields(
   store: ReadStore,
@@ -728,18 +727,12 @@ function askedFields(
   const now = had ? entityVal(had, def) : null;
   const fields: Record<string, Val> =
     now?.t === "rec" ? { ...now.fields } : { type: leaf(typeName(def), codeLabel("store")) };
-  // Which fields a closed record has filled in is something of it (D-133).
-  const shut = had
-    ? Object.values(had.labels).some((l) => l.noModel)
-    : !!store.opaqueIn?.([def.id]);
+  const shut = closedHere(store, def, had);
   // As the store would label it, and as the models would read it from there.
   const seen = (l: Label, f?: FieldDef | null): Label => ({
     ...raiseSensitivity(raiseSensitivity(l, def.sensitivity), f?.sensitivity ?? "public"),
     ...(shut || l.noModel ? { noModel: true as const } : {}),
   });
-  const none = seen(codeLabel("store"));
-  for (const f of def.fields)
-    if (!f.hidden && !f.archived) fields[fieldName(f)] ??= leaf(null, none);
   for (const [k, v] of Object.entries(values.fields)) {
     const l = deepLabel(v);
     const f = k === "body" || k === "$body" ? null : fieldByName(def, k);
@@ -750,6 +743,10 @@ function askedFields(
     );
     const named = (id: unknown, i: number) => options[i]?.name ?? id;
     const value = Array.isArray(said) ? said.map(named) : named(said, 0);
+    if (value === null) {
+      delete fields[f ? fieldName(f) : "body"];
+      continue;
+    }
     const refs = readFrom(v);
     const kept: Val =
       v.t === "v" ? v : { ...leaf(null, l, v.derived), ...(refs.length ? { refs } : {}) };
@@ -774,6 +771,31 @@ const recordAt = (store: ReadStore, id: Val | undefined): StoredEntity | undefin
   const s = id?.t === "v" && typeof id.value === "string" ? store.get(id.value) : undefined;
   return s && s.entity.deleted === undefined ? s : undefined;
 };
+
+/**
+ * What an answer has of a field that a record a step gave, or that was only asked for (`Val.asked`), does not carry: null
+ * when it is empty (`entityVal` leaves out what is), closed as the record is, also one with nothing else in it (D-133).
+ * Undefined for a field its collection has not, or hidden from the models, and for one the record does have: some
+ * tools give a record in part (what is on his screen).
+ */
+export function emptyField(store: ReadStore, row: Val, name: string): Val | undefined {
+  const fields = row.t === "rec" ? row.fields : row.t === "v" ? row.asked : undefined;
+  if (!fields) return undefined;
+  const s = recordAt(store, fields.id);
+  const { types } = store.schema();
+  const type = row.t === "v" && fields.type ? plain(fields.type) : null;
+  const def = s ? types[s.entity.type] : Object.values(types).find((t) => typeName(t) === type);
+  const shown = (f: FieldDef) => !f.hidden && !f.archived && fieldName(f) === name;
+  if (!def || !(name === "body" || def.fields.some(shown))) return undefined;
+  const now = s && row.t === "rec" ? entityVal(s, def) : null;
+  if (now?.t === "rec" && now.fields[name]) return undefined;
+  const l = deepLabel(row);
+  return leaf(null, closedHere(store, def, s) ? { ...l, noModel: true } : l);
+}
+
+/** Whether the models only know that a record exists, or that one made now in its collection would. */
+const closedHere = (store: ReadStore, def: TypeDef, s: StoredEntity | undefined): boolean =>
+  s ? Object.values(s.labels).some((l) => l.noModel) : !!store.opaqueIn?.([def.id]);
 
 /** A name the planner may not see (it came from outside) is known to it by its id only (view.ts). */
 export const fieldName = (f: FieldDef) => (plannerMaySee(f.label) ? f.key : `field_${f.id}`);

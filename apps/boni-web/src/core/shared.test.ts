@@ -16,6 +16,9 @@ import {
   parseTurn,
   parseUsage,
 } from "./agent.ts";
+import { parseMailReply } from "./mailReply.ts";
+import { parseMemory } from "./memories.ts";
+import { optionColorName } from "./optionColor.ts";
 import { readRef } from "./pointing.ts";
 
 type Case = (word: string) => unknown;
@@ -62,6 +65,8 @@ const choices = (kind: string, state = "ok", privacy = "unknown") =>
 const role = (r: string, connection = "openrouter") =>
   parseModels({ roles: [{ role: r, connection, model: "m", zdr: false, privacy: "unknown" }] })
     ?.roles[0];
+const memory = (m: Record<string, unknown>) =>
+  parseMemory({ id: "e_1", version: 1, text: "Ejemplo", ...m });
 const NODES = ["conn:a", "col:b"].map((id) => ({ id, kind: "collection" }));
 
 /** What the app reads of an answer that says each word, where it should read that word. */
@@ -82,6 +87,15 @@ const LISTS: Record<string, Case> = {
   TRASH_KINDS: async (w) =>
     (await over({ items: [{ kind: w, id: "x_1", title: "Ejemplo", deleted: 1 }] }).trash()).items[0]
       ?.kind,
+  OPTION_COLORS: (w) => optionColorName([{ id: "o_1", name: "Ejemplo", color: w }], "o_1"),
+  MEMORY_PARTS: (w) => memory({ part: w })?.part,
+  MEMORY_STATES: (w) => memory({ state: w })?.state,
+  MEMORY_FROM: (w) => memory({ from: { how: w } })?.from.how,
+  LIST_READERS: (w) =>
+    parseMailReply(
+      { reply: { mail: "m_1", to: { address: "ana@example.com" }, warn: { list: w } } },
+      null,
+    )?.list,
   RUN_ACTIONS: async (w) =>
     (
       await over({

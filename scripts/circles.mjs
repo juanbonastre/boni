@@ -7,7 +7,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { ROOT, trackedFiles } from "./map.mjs";
 
-const IMPORT = /^(?:import|export)\s+(?!type\b)(?:[\w$*{][^;"']*?\sfrom\s+)?["'](\.[^"']+)["']/gm;
+/** An import that loads a file; its braces are read whole, so a comment in them may say anything but a brace. */
+const IMPORT =
+  /^(?:import|export)\s+(?!type\b)(?:(?:[\w$]+\s*,?\s*)?(?:\{[^}]*\}|\*(?:\s+as\s+[\w$]+)?)?\s*from\s+)?["'](\.[^"']+)["']/gm;
 
 /** The source files of the apps and packages: not their tests, which nothing imports, nor what is generated. */
 export const isSource = (f) =>

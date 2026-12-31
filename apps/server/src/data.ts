@@ -35,6 +35,7 @@ import {
   type Value,
   valueAs,
 } from "@boni/entities";
+import { OPTION_COLORS } from "@boni/entities/shared";
 import {
   AI_LEVELS,
   type AiLevel,
@@ -1433,18 +1434,7 @@ const taken = (store: UserStore, def: TypeDef, name: string, but?: string) => {
     ),
   );
 };
-/** The colours an option may have, by name: the app's palette (its `--opt-…`). */
-const OPTION_COLORS: ReadonlySet<unknown> = new Set([
-  "gray",
-  "brown",
-  "orange",
-  "yellow",
-  "green",
-  "blue",
-  "purple",
-  "pink",
-  "red",
-]);
+const COLORS: ReadonlySet<unknown> = new Set(OPTION_COLORS);
 /** A list's options as the user wrote them: names (and colours), each with its id; the same id when kept. */
 function optionsFrom(raw: unknown, was: readonly SelectOption[], l: Label): SelectOption[] {
   if (!Array.isArray(raw)) throw new DataError("bad-body");
@@ -1465,8 +1455,7 @@ function optionsFrom(raw: unknown, was: readonly SelectOption[], l: Label): Sele
     out.push({
       id,
       name,
-      ...(OPTION_COLORS.has(o.color) ||
-      (typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color))
+      ...(COLORS.has(o.color) || (typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color))
         ? { color: o.color as string }
         : o.color === undefined && old?.color
           ? { color: old.color }

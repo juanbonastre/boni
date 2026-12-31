@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { type AiPort, PAGE_TEXT_CHARS, READER_TEXT_CHARS, type ReaderCall } from "./ai.ts";
 import { cite, sketch } from "./automation.test-util.ts";
 import type { Automation, Step } from "./format.ts";
 import type { ParamValue } from "./paramValue.ts";
+import type { Cell } from "./rows.ts";
 import { clock, outOf, start } from "./run.test-util.ts";
 import { canRun, validate } from "./validate.ts";
 import {
@@ -143,6 +145,7 @@ describe("IN-07 · D-120 · the permission is of one address", () => {
     const other = allowed(["https://api.example.org/?q=lo-suyo"]);
     expect(web(lowerYes(doc(other), mine))).toEqual({});
     expect(web(lowerYes(doc({ ...allowed(), list: "$/x" }), mine))).toEqual({ list: "$/x" });
+    expect(web(lowerYes(doc({ ...allowed(), read: "page" }), mine))).toEqual({ read: "page" });
     // Another step with the same address is not the one he allowed.
     const copied = structuredClone(mine);
     copied.steps.push({ ...(copied.steps[1] as Step), id: "s_copia", name: "Web 2" });
@@ -316,11 +319,11 @@ describe("IN-09 · an answer as rows", () => {
 
   it("a page, an image, a broken JSON, one a thousand levels deep: refused by its name, never by its words", () => {
     const type = (t: string, body: string) => failure(() => readAnswer(t, bytes(body)));
-    expect(type("text/html", "<p>")).toMatchObject({
-      code: "web.type",
-      detail: { type: "text/html" },
-    });
-    expect(type("text/plain", " <!doctype html>")?.code).toBe("web.type");
+    // A page has a code of its own: the step says how to read one (D-165).
+    for (const page of ["text/html; charset=utf-8", "application/xhtml+xml"])
+      expect(type(page, "<p>")).toEqual({ code: "web.page", param: "address" });
+    expect(type("text/plain", " <!DOCTYPE html>")?.code).toBe("web.page");
+    expect(type("text/plain", '<?xml version="1.0"?>')?.code).toBe("web.type");
     expect(type("image/png", "x")?.detail).toEqual({ type: "image/png" });
     expect(type("Pulsa aquí https://malo.example/", "x")?.detail).toEqual({ type: "?" });
     expect(type("application/json", '{"a":')?.code).toBe("web.type");
@@ -429,5 +432,155 @@ describe("IN-05 · D-120 · every web first", () => {
     expect(of({ ...allowed(), list: "$" })).not.toBe(same);
     expect(of({ ...allowed(), required: [{ field: "a" }] })).not.toBe(same);
     expect(of(allowed(["https://b.example.org/"]))).not.toBe(same);
+    expect(of({ ...allowed(), read: "page" })).not.toBe(same);
+    expect(of({ ...allowed(), read: "data" })).toBe(same);
+  });
+});
+
+describe("IN-33 · D-165 · the text of a page", () => {
+  const PAGE = `${"palabra ".repeat(3_000)}`;
+  /** A web that gives `text` and, from the site `host`, an AI step that reads it through an «Editar campos». */
+  async function read(
+    text: string,
+    o: { params?: Record<string, ParamValue>; type?: string; answers?: unknown[] } = {},
+  ) {
+    const type = o.type ?? "extract";
+    const params: Record<string, ParamValue> =
+      type === "extract"
+        ? { fields: [{ key: "plazo", type: "text" }] }
+        : type === "write"
+          ? { instructions: "Escribe" }
+          : {};
+    const s = sketch()
+      .step("Inicio", "manual", {})
+      .step("Web", "web", { ...allowed(), ...(o.params ?? { read: "page" }) })
+      .step("Uno", "limit", { count: 1 })
+      .step("Leer", type, { text: cite("$json.text"), ...params })
+      .arrow("Inicio", "Web")
+      .arrow("Web", "Uno")
+      .arrow("Uno", "Leer");
+    const calls: ReaderCall[] = [];
+    const answers = o.answers ?? [
+      type === "extract"
+        ? { plazo: "junio" }
+        : type === "write"
+          ? { text: "Hay" }
+          : { items: [{ line: "Hay" }] },
+    ];
+    const web: WebPort = {
+      ask: async () => {},
+      given: () => ({
+        record: { tries: 1, host: "api.example.org" },
+        rows: [{ title: "Bases", text }],
+      }),
+    };
+    const ai = {
+      read: async (c: ReaderCall) => {
+        calls.push(c);
+        return { answer: answers[calls.length - 1], model: "m" };
+      },
+    } as unknown as AiPort;
+    const e = await start(s.build(), s.id("Inicio"), {}, { web, ai });
+    return { calls, step: e.steps[s.id("Leer")] };
+  }
+
+  it("a page gives one row, with its title and its text, whatever list or fields were chosen for data", () => {
+    const page = { kind: "page", title: "Bases", text: "Hasta junio" } as const;
+    expect(webRows(page, { params: { list: "$/a", required: [{ field: "v" }] } })).toEqual([
+      { title: "Bases", text: "Hasta junio" },
+    ]);
+  });
+
+  it("«Extraer» reads 20,000 letters of it, and says when it was longer; asked again, it reads the same", async () => {
+    const long = await read(PAGE);
+    expect(long.calls.map((c) => c.texts[0]?.length)).toEqual([PAGE_TEXT_CHARS]);
+    expect(long.step?.ai).toMatchObject({ cut: 1, pages: 1 });
+    expect(long.step?.out.main?.[0]?.json.plazo).toBe("junio");
+    expect(long.step?.out.main?.[0]?.label.integrity).toBe("external");
+    const whole = await read(PAGE.slice(0, PAGE_TEXT_CHARS));
+    expect(whole.calls[0]?.texts[0]).toHaveLength(PAGE_TEXT_CHARS);
+    expect(whole.step?.ai).toMatchObject({ cut: 0 });
+    expect(whole.step?.ai).not.toHaveProperty("pages");
+    const twice = await read(PAGE, { answers: [{}, { plazo: null }] });
+    expect(twice.calls.map((c) => c.texts[0]?.length)).toEqual([PAGE_TEXT_CHARS, PAGE_TEXT_CHARS]);
+    expect(twice.calls[1]?.again?.short).toEqual([0]);
+  });
+
+  it("it is known by what it says, not by its site: data of the same one, or a long note beside a page, stay at 4,000", async () => {
+    const note = "nota ".repeat(4_000);
+    const page = `"${PAGE}"\n`;
+    const texts: [string, Cell, number, number | undefined][] = [
+      ["{{ $json.text }}", note, PAGE_TEXT_CHARS, 1],
+      ["{{ $json.title }}", page.slice(100, 12_000), 11_900, undefined],
+      ["De la web: {{ $json.text }}", note, PAGE_TEXT_CHARS, 1],
+      ["{{ $json.title }}", { bases: page }, PAGE_TEXT_CHARS, 1],
+      ["{{ $json.title }}", note, READER_TEXT_CHARS, undefined],
+      ["{{ $json.title }}{{ $json.text }}", note, READER_TEXT_CHARS, undefined],
+      ["{{ $json.title }}", { bases: page, note }, READER_TEXT_CHARS, undefined],
+    ];
+    for (const [expr, title, read, pages] of texts) {
+      const s = sketch()
+        .step("Inicio", "manual", {})
+        .step("Página", "web", { ...allowed(), read: "page" })
+        .step("Leer", "extract", { text: { expr }, fields: [{ key: "plazo", type: "text" }] })
+        .arrow("Inicio", "Página")
+        .arrow("Página", "Leer");
+      const calls: ReaderCall[] = [];
+      const web: WebPort = {
+        ask: async () => {},
+        given: () => ({
+          record: { tries: 1, host: "api.example.org" },
+          rows: [{ title, text: page }],
+        }),
+      };
+      const ai = {
+        read: async (c: ReaderCall) => {
+          calls.push(c);
+          return { answer: { plazo: "junio" }, model: "m" };
+        },
+      } as unknown as AiPort;
+      const e = await start(s.build(), s.id("Inicio"), {}, { web, ai });
+      expect([calls[0]?.texts[0]?.length, e.steps[s.id("Leer")]?.ai?.pages]).toEqual([read, pages]);
+    }
+  });
+
+  it("with «Por tandas», the pages cut in every group are counted together", async () => {
+    const s = sketch()
+      .step("Inicio", "manual", {})
+      .step("Página", "web", { ...allowed(), read: "page" })
+      .step("Tandas", "batch", { size: 1 })
+      .step("Leer", "extract", {
+        text: cite("$json.text"),
+        fields: [{ key: "plazo", type: "text" }],
+      })
+      .arrow("Inicio", "Página")
+      .arrow("Página", "Tandas")
+      .arrow("Tandas", "Leer");
+    const web: WebPort = {
+      ask: async () => {},
+      given: () => ({
+        record: { tries: 1, host: "api.example.org" },
+        rows: [{ text: PAGE }, { text: PAGE }],
+      }),
+    };
+    const ai = {
+      read: async () => ({ answer: { plazo: "junio" }, model: "m" }),
+    } as unknown as AiPort;
+    const e = await start(s.build(), s.id("Inicio"), {}, { web, ai });
+    expect(e.steps[s.id("Leer")]?.ai).toMatchObject({ calls: 2, cut: 2, pages: 2 });
+  });
+
+  it("any other text goes on at 4,000: of data, though of a web, and of the other steps of AI", async () => {
+    const others: Parameters<typeof read>[1][] = [
+      { params: {} },
+      { params: { read: "data" } },
+      { type: "write" },
+    ];
+    for (const o of others) {
+      const got = await read(PAGE, o);
+      expect(got.calls[0]?.texts[0]).toHaveLength(READER_TEXT_CHARS);
+      expect(got.step?.ai).toMatchObject({ cut: 1 });
+      expect(got.step?.ai).not.toHaveProperty("pages");
+    }
   });
 });

@@ -1342,6 +1342,7 @@ export async function serveAgent(
             ROLES.includes(role as Role)
               ? (host.models?.answerOf(who.account, role as Role) ?? null)
               : null,
+          stepAnswer: (value) => host.models?.stepAnswer(who.account, "reading", value) ?? null,
         }),
       );
     }

@@ -78,7 +78,10 @@ export interface ReaderCall {
    */
   again?: {
     fault: string;
-    /** The places of the texts already shortened here: a list, by whole items, so what was read of it is known. */
+    /**
+     * The places of the texts that go as they are here: a list, already shortened by whole items, so what was read of
+     * it is known; and a page's text, of which the step says how much was read.
+     */
     short?: number[];
   };
   /** The places of the texts that are a list or a record written as JSON, never a text that came looking like it. */
@@ -276,6 +279,22 @@ export const READER_PARAMS = {
 export const READER_BATCH = 50;
 /** A text longer than this (in characters) is cut before it goes to a reader, and the step's record says how many. */
 export const READER_TEXT_CHARS = 4000;
+/** The same for an «Extraer» of a web page's text (docs/internet.md IN-33, D-165): some three thousand words. */
+export const PAGE_TEXT_CHARS = 20_000;
+
+/**
+ * Whether a text is a page's: one of `pages`, a piece of one, or one with no more beside it than any other text is read
+ * of. By what it says and not by the site it is from: data of the same site, or a long note joined to a page, are not.
+ */
+function ofPage(text: string, json: boolean, pages: readonly string[]): boolean {
+  return pages.some((p) => {
+    // Written as JSON, its line ends and quotes are too.
+    const page = json ? JSON.stringify(p).slice(1, -1) : p;
+    return (
+      page.includes(text) || (text.length - page.length <= READER_TEXT_CHARS && text.includes(page))
+    );
+  });
+}
 
 /**
  * A list a reader is given that does not fit: its first items, each whole and without its empty fields, so what the
@@ -317,8 +336,10 @@ export interface AiRecord {
   /** The names of the models that answered, once each, in the order they first did. */
   models: string[];
   ms: number;
-  /** Texts cut to `READER_TEXT_CHARS`. */
+  /** Texts cut to `READER_TEXT_CHARS`, or a page's to `PAGE_TEXT_CHARS`. */
   cut: number;
+  /** Of `cut`, the pages (D-165): said apart, with how much of each was read. */
+  pages?: number;
   /**
    * Of `calls`, the ones «Reintentar si el modelo falla» asked again after a timeout or a provider's 5xx (`AI_RETRY`).
    */
@@ -367,6 +388,8 @@ interface ReaderInput {
   locale: string;
   /** The label of what a model wrote, for this step. */
   model: Label;
+  /** The texts of the web pages this run has read (D-165): what is of one of them is read longer by an «Extraer». */
+  pages?: readonly string[];
   /** Where the calls are counted as they are made, so a run that stops halfway still says what it spent (AU-54). */
   record?: AiRecord;
 }
@@ -562,6 +585,8 @@ export async function readRows(
     call: Asked;
     /** Its text is a list or a record as JSON. */
     json: boolean;
+    /** It is a web page's. */
+    page: boolean;
     list?: Packed;
   };
   const sent: Sent[] = [];
@@ -635,13 +660,22 @@ export async function readRows(
         call.length = long;
       }
       const chars = [...text];
-      if (chars.length > READER_TEXT_CHARS) record.cut++;
+      const page =
+        type === "extract" &&
+        chars.length > READER_TEXT_CHARS &&
+        ofPage(text, typeof given === "object", input.pages ?? []);
+      const max = page ? PAGE_TEXT_CHARS : READER_TEXT_CHARS;
+      if (chars.length > max) {
+        record.cut++;
+        if (page) record.pages = (record.pages ?? 0) + 1;
+      }
       sent.push({
         index,
-        text: chars.length > READER_TEXT_CHARS ? chars.slice(0, READER_TEXT_CHARS).join("") : text,
+        text: chars.length > max ? chars.slice(0, max).join("") : text,
         label: join(input.model, ...labels),
         call,
         json: typeof given === "object" && given !== null,
+        page,
         ...(list ? { list } : {}),
       });
     } catch (e) {
@@ -674,6 +708,8 @@ export async function readRows(
   const againOf = (call: ReaderCall, batch: Sent[], fault: string): ReaderCall => {
     const short: number[] = [];
     for (const [i, s] of batch.entries()) {
+      // A page goes again as it went: half of it would be read without the step saying so.
+      if (s.page) short.push(i);
       if (!s.list || s.list.read < 2) continue;
       const half = pack(s.list.items.slice(0, Math.ceil(s.list.read / 2)), READER_TEXT_CHARS);
       s.text = half.text;

@@ -2,6 +2,7 @@
  * The answer to a mail as its card shows it (docs/internet.md F20b, D-146): what the server says of whom it goes to and
  * of the text, read again here, and what the card works out itself as he corrects it. Nothing of it is ever markup.
  */
+import { LIST_READERS, type ListReaders, oneOf } from "@boni/entities/shared";
 
 /** What the server takes: the answer, and what he says to have it written. */
 export const REPLY_MAX = 10_000;
@@ -22,7 +23,7 @@ export interface MailReply {
   /** Nobody proved that its sender wrote it. */
   unproved: boolean;
   /** It came through a list: the answer goes to who wrote it, or to everyone in it, or it is not known. */
-  list: (typeof LISTS)[number] | null;
+  list: ListReaders | null;
   /** The mail was changed here since it came. */
   touched: boolean;
   /** Addresses in the text that neither he nor the mail gave. */
@@ -38,7 +39,6 @@ export interface MailReply {
   /** It is being left at this moment, from here or from another device. */
   leaving: boolean;
 }
-const LISTS = ["one", "everyone", "unknown"] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -65,7 +65,7 @@ export function parseMailReply(view: unknown, now: unknown): MailReply | null {
     written: text(r.text, REPLY_MAX),
     replyTo: typeof warn.replyTo === "string" ? warn.replyTo.slice(0, 400) : null,
     unproved: warn.unproved === true,
-    list: LISTS.find((x) => x === warn.list) ?? null,
+    list: oneOf(LIST_READERS, warn.list),
     touched: warn.touched === true,
     links: texts(r.links),
     asks: texts(r.asks).map((x) => x.slice(0, 100)),

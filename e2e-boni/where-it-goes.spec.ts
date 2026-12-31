@@ -125,3 +125,73 @@ test("D-128 · one made with that name while the card waited: his «Sí» makes 
     await expect(page.locator(".turn-error").last()).toHaveText(why);
   }
 });
+
+test("D-161 · a turn that found nothing says so, never «Hecho» nor an error, on the phone too", async ({
+  page,
+}) => {
+  const nothing = {
+    ...DONE,
+    run: "run-w4",
+    replies: [],
+    notices: [{ code: "nothing-found" }],
+    changed: false,
+  };
+  await openApp(page, "/?still", { agent: { "POST api/agent/turn": [nothing] } });
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  await send(page, "Escribe a Boni…", "apunta lo que pide el último correo del banco");
+  const answer = page.locator(".turn-answer").last();
+  const line = answer.locator(".reply-text");
+  await expect(line).toHaveText(["No he encontrado nada de eso, así que no he hecho nada."]);
+  await expect(answer.locator(".turn-notices")).toHaveCount(0);
+  await expect(answer).not.toContainText("Hecho.");
+  await expect(answer.locator(".turn-error")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(line).toBeVisible();
+  expect(await line.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `${SHOTS}/nothing-found-phone.png` });
+});
+
+test("D-161 · in English, on a phone: what it did not find, beside what it did say, and nothing to do", async ({
+  page,
+}) => {
+  const none = (code: string, replies: object[] = []) => ({
+    ...DONE,
+    run: `run-${code}`,
+    replies,
+    notices: [{ code }],
+    changed: false,
+  });
+  const template = {
+    t: "v",
+    value: "You have two orders.",
+    integrity: "model",
+    sensitivity: "public",
+  };
+  const said = { component: "text", data: { template } };
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: {
+      "POST api/agent/turn": [
+        none("nothing-found"),
+        none("part-not-found", [said]),
+        none("nothing-to-do"),
+      ],
+    },
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).click();
+  const write = page.getByRole("textbox", { name: "Write to Boni…" });
+  for (const lines of [
+    ["I found nothing of that, so I did nothing."],
+    ["You have two orders.", "Some of what you asked for, I did not find."],
+    ["There was nothing to do, or to tell you."],
+  ]) {
+    await write.fill("what does the last mail ask for?");
+    await write.press("Enter");
+    const line = page.locator(".turn-answer").last().locator(".reply-text");
+    await expect(line).toHaveText(lines);
+    expect(await line.last().evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+      0,
+    );
+  }
+});

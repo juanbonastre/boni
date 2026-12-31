@@ -442,6 +442,31 @@ MCP, y no podía añadir texto a una nota que ya existe.
   encajan y si propone columnas con sentido. Los casos están en `apps/server/eval/conversation.ts` (los que empiezan por
   «where:»), para la próxima evaluación.
 
+### 3.9 Cuando no encuentra nada (la 409, 2026-12-31; D-161)
+
+«Apunta lo que pide este correo y dime el título», y el correo no pide nada: no se hace ninguna tarea, y la respuesta
+del plan habla de la primera de una lista vacía. Antes el turno acababa en un error; y si el plan la ponía con una
+condición, decía «Hecho.» sin haber hecho nada.
+
+- **Lo dice el código, no el modelo**, con una de tres frases, que se pintan y se leen en voz alta como una respuesta:
+  - «No he encontrado nada de eso, así que no he hecho nada.», si lo que buscó volvió vacío y no hizo nada;
+  - «Algo de lo que pedías no lo he encontrado.», si además hizo o contestó otra cosa;
+  - «No había nada que hacer ni que contarte.», si ninguna condición de su plan se cumplió («si hay más de treinta,
+    dímelo»): no dice que no encontró nada, porque pudo encontrarlo.
+- **Solo una respuesta.** Una escritura sobre lo que no está («borra el pedido Tres», sin ninguno así) para el turno, como
+  siempre, y también una respuesta con algo por hacer detrás.
+- **En una respuesta, un campo vacío es nulo.** Una tarea recién apuntada sin fecha, o una fila que la tiene vacía, se
+  puede nombrar. En lo demás para el turno: escribir con él dejaría una fila sin título, y buscar por él encontraría
+  todas las que no lo tienen. Un campo que su colección no tiene, que está oculto a los modelos o que la fila sí tiene
+  (lo que hay en su pantalla llega solo con el título) también lo para.
+- **Cuando falla:**
+  - **Límites**: una línea por turno, por muchas respuestas que hablen de lo que no está.
+  - **Errores**: ninguno propio; si el diario del turno ya se borró, al volver a abrirlo dice lo de antes.
+  - **Conflicto**: no aplica; sale de lo que el turno leyó y escribió.
+  - **Vacío**: es de lo que trata. Tras una pregunta sin nada dicho no se dice nada de esto: puede ser su «No».
+  - **Móvil**: la misma línea. Al volver a abrir la conversación sigue ahí si el turno no tuvo otra respuesta; si la
+    tuvo, no, como los demás avisos (§3.8).
+
 ## 4. La conciliación dentro de esta estructura
 
 > **Lo que se hizo (tarea 89, 2026-12-31, D-152).** El mes se cierra en la conversación general, con cinco acciones de

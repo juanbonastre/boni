@@ -36,7 +36,8 @@ test("T-30 · a circle is found through any import that loads the file, and thro
   const files = {
     "apps/x/src/a.ts": 'import { b } from "./b.ts";\nimport type { C } from "./c.ts";',
     "apps/x/src/b.ts": 'export {\n  c,\n  type D,\n} from "./c.ts";\nimport "./d.tsx";',
-    "apps/x/src/c.ts": 'import * as a from "./a.ts";\nimport { z } from "@boni/views";',
+    "apps/x/src/c.ts":
+      'import {\n  // It\'s "a"; no more.\n  a,\n} from "./a.ts";\nimport { z } from "@boni/views";',
     "apps/x/src/d.tsx": 'const a = () => import("./a.ts");\nexport type { A } from "./a.ts";',
     "apps/x/src/e.ts": 'export * from "./f/index.ts";\nimport A, { type B } from "./a.ts";',
     "apps/x/src/f/index.ts": 'import { e } from "../e.ts";',
