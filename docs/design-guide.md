@@ -725,7 +725,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **Four places at the bottom, always in view:** Inicio, Páginas, Boni and Bandeja (its count on a badge). Capturing
     is not a tab: it is the **+ button** (56 px, `--accent`, 18 px radius, bottom right above the bar) on every place's
     own screen but Boni's, where the action is to write. Inside a collection it makes a record there and opens it (in
-    one of files, the phone's own picker: what is chosen is added there, its lines over the list);
+    one of files, the phone's own picker: what is chosen is added there, its lines over the list; in the money's, the
+    form of «Apuntar gasto», D-144);
     what it made and is left with nothing written goes to the trash unsaid (task 225); anywhere else it opens **«Crear»**: «Apuntar» first (the server's capture buttons, then the shortcuts, each with
     its menu by ⋮ or a long press: edit, on the launcher, delete with Undo) and «Nuevo» (a page, a record in a
     collection, a file kept in Boni). From «¿En qué colección?» Back returns to it; the cross closes both.
@@ -1263,7 +1264,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   values, accents or not, nothing kept; Esc closes it), the view's settings
   (Ajustes de la vista), then «Nuevo»: the new row opens with the caret in its name, holding what the view's filter
   asks for («Estado es Leído»: it is «Leído», so it is seen; task 219), and where the view still does not show it (a
-  filter that names no one value, a search, a calendar) its page opens, on its name (task 217). An icon
+  filter that names no one value, a search, a calendar) its page opens, on its name (task 217). **In the collection of the
+  money «Nuevo» opens the form of «Apuntar gasto»** in the panel (D-144, task 391), Gasto or Ingreso first, with the day
+  and the account set and what the filter or the calendar's day asks for: an empty row took 14,50 as income. So do the
+  row under the table, the tree's «Nueva nota» and the phone's + inside it. With something typed in the form, «Nuevo» leaves it as it is; saved,
+  it is a row of the table, and its notice has «Deshacer». An icon
   whose part of the view is on (a filter, an order) is in the accent's colour. Filtro and Ordenar show **the bar**
   under the head, Notion's: the order on the left with a vertical line after it, then the filters and «+ Filtro» (at
   the table's edge when there is no order, and with only the table's own line under it; task 223), each a

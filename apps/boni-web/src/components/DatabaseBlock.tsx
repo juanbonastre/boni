@@ -132,6 +132,7 @@ import {
   loadTableRows,
   moveRowTo,
   nameCollection,
+  newByForm,
   newFiles,
   openFile,
   openLinked,
@@ -394,8 +395,10 @@ export function DatabaseBlock({
     try {
       if (await newFiles(source, values)) return;
       // It takes what the filter asks for (109): «estado es Bloqueada» makes a blocked one.
-      const start = type ? newRowValues(type, rules, deviceToday()) : {};
-      const row = await addRow(source, { ...start, ...values }, server ? table : undefined);
+      const start = { ...(type ? newRowValues(type, rules, deviceToday()) : {}), ...values };
+      // Money is noted down with its form, which asks whether it is spent or earned (D-144).
+      if (await newByForm(source, start, data?.titles)) return;
+      const row = await addRow(source, start, server ? table : undefined);
       if (!row) return;
       setAdded((cur) => ({ asks, ids: [row.id, ...(cur.asks === asks ? cur.ids : [])] }));
       setFresh(row.id);

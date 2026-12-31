@@ -21,6 +21,7 @@ import {
   CAPTURE_SCREEN,
   configured,
   deleteShortcut,
+  newByForm,
   newFiles,
   newPageByPlus,
   openCollection,
@@ -70,6 +71,7 @@ export function Fab({ openMenu }: { openMenu: (m: Menu) => void }) {
           adding.current = true;
           try {
             if (await newFiles(inCollection)) return;
+            if (await newByForm(inCollection)) return;
             const row = await addRow(inCollection);
             if (row) await openRowByPlus(inCollection, row);
           } finally {
@@ -117,6 +119,7 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
                     showTab("pages");
                     openCollection(d.id);
                     if (await newFiles(d.id)) return;
+                    if (await newByForm(d.id)) return;
                     const row = await addRow(d.id);
                     if (row) void openRowByPlus(d.id, row);
                   }}
