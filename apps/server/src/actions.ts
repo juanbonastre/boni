@@ -41,6 +41,7 @@ import { withInboxActions } from "./inboxActions.ts";
 import { withInvitations } from "./invitationEvents.ts";
 import { withMoneyActions } from "./money/monthActions.ts";
 import { handLabel } from "./ownerLabels.ts";
+import { withOwnViewActions } from "./ownViewActions.ts";
 import { withPageActions } from "./pageActions.ts";
 import { withPageEditActions } from "./pageEditActions.ts";
 import { withPieces } from "./pieces.ts";
@@ -78,9 +79,11 @@ export function serverRegistry(): ToolRegistry {
                                     withTurnActions(
                                       withDataActions(
                                         withAccountActions(
-                                          withPageEditActions(
-                                            withPageActions(
-                                              withFunctionSteps(withPieces(coreTools())),
+                                          withOwnViewActions(
+                                            withPageEditActions(
+                                              withPageActions(
+                                                withFunctionSteps(withPieces(coreTools())),
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -629,6 +632,9 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
     "una versión de una extensión se acepta viendo su código, en Ajustes (P16)",
   "DELETE /api/pages/:id/shown/:block":
     "quita lo que una automatización mostró en un bloque: volver a pulsar su botón lo muestra otra vez (AU-134)",
+  "POST /api/views": "guarda una vista que ha visto dibujada: solo su mano (D-170)",
+  "POST /api/views/:id/tab": "pone una vista suya en otra colección, que ha visto dibujada (D-170)",
+  "PUT /api/views/:id": "cambia una vista suya allí donde se usa, y la ha visto dibujada (D-170)",
   "DELETE /api/pages-trash": "vacía la papelera para siempre, sin Deshacer (D-73)",
   "DELETE /api/pages-trash/:id": "borra algo para siempre, sin Deshacer (D-73)",
   "DELETE /api/agent/conversations/:id": "lo que dijo en una conversación lo borra él",
@@ -760,6 +766,10 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "screen.highlight": {
     why: "The owner's screen is his app's: an assistant has its own chat, not his screen (P22)",
   },
+  "screen.draft_view": {
+    why: "it is shown in the owner's conversation and saved by his hand (P22, D-170); an assistant uses the ones he has with set_view and pages_set_view",
+  },
+  "views.list": { why: "it goes with the assistants' part of docs/vistas.md, phase 3" },
   "screen.filter": {
     why: "The owner's screen is his app's: an assistant has its own chat, not his screen (P22)",
   },

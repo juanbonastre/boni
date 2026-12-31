@@ -987,6 +987,16 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the text stays, to go with the next letter; a note over the limit says so in the panel; with no network the row says
   it could not be opened, with the table still there, or what is typed waits and goes later; a row deleted elsewhere says
   so, with «Restaurar» and «Descartar».
+- **A view of his own** (task 418, D-170; docs/vistas.md): a row drawn from Boni's own pieces, as cards or as wide rows,
+  with the look the gallery already has: the same tokens, the same values written in place, the title that opens the row.
+  Stars and a bar only show, and say their number to a screen reader. **In the conversation** Boni shows it as a card
+  («Vista nueva: «…»») with the first four real rows, «Huecos» folded under them (which column fills each) and «Aún no se ha
+  guardado. Para cambiar algo, dilo.», with one accent button, «Guardar vista»; a change of one saved says in how many places
+  it is used, with «Guardar cambios» and, quieter, «Guardar como otra»; one he has, for another collection, only «Usar en …».
+  Saved, the card says where and opens it. **Everywhere else** it is one more layout: «Tus vistas», by their names, under
+  the usual ones in the layout's list, and «Huecos» («3 de 4») among the view's settings, where a slot offers only the columns
+  that fit. An empty slot or value leaves no gap; a missing image keeps its background, so the cards stay level. One deleted,
+  unread or of a newer Boni is a gallery with a line that says so. On the phone, one or two cards a line by their size, and a collection's list has «Tus vistas» beside its filter (a sheet: his views, and the slots of the one open).
 - **Boni's main window** is laid out as this app: the sidebar, the main area and the right side panel. The sidebar
   (decided 2026-10-28; docs/clases.md §2.7): Buscar, «Hoy», the conversation, «Mis datos» and «Automatizaciones» at the top,
   always in view (only what is under them scrolls: task 225); then two

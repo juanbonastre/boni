@@ -151,6 +151,15 @@ import {
   takeDropBack,
 } from "./offlineWrites.ts";
 import {
+  createView,
+  getView,
+  listViews,
+  placeView,
+  updateView,
+  ViewError,
+  viewUses,
+} from "./ownViews.ts";
+import {
   copyPage,
   createPage,
   getPage,
@@ -386,6 +395,8 @@ export const carriesFile = (method: string | undefined, url: string): boolean =>
  * The server's state and routes. The tailnet entry and the public one are two servers over the same
  * app, so a change made through one reaches the live streams of the other. Failed logins are each entry's own.
  */
+/** What the views he built refuse because of what is there (409). */
+const VIEW_CONFLICTS = new Set(["stale", "taken", "too-many", "too-many-views", "unreadable"]);
 /** Data errors that say the request clashes with what is there (409), not that it is malformed. */
 // «locked»: a private collection lowered away from its own page (myData.ts says it as the protection route does).
 const CONFLICTS = new Set([
@@ -2093,6 +2104,41 @@ export function makeApp(opts: ServerOptions): App {
             ...(e.code === "stale" ? { page: getPage(store, id) } : {}),
           });
         throw e;
+      }
+    }
+    if (
+      route === "GET /api/views" ||
+      route === "POST /api/views" ||
+      route === "POST /api/views/:id/tab" ||
+      route === "PUT /api/views/:id"
+    ) {
+      // The views he built (ownViews.ts, docs/vistas.md): read by any device of the account, saved by a personal one's hand.
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (!opts.agent?.hasData) return send(res, 503, { error: "no-store" });
+      const store = opts.agent.store(s.user.id);
+      if (route === "GET /api/views") {
+        const uses = viewUses(store);
+        const views = listViews(store).map((v) => ({ ...v, uses: uses.get(v.id)?.length ?? 0 }));
+        return send(res, 200, { views });
+      }
+      if (s.trust !== "personal" || s.scope)
+        return send(res, 403, { error: "personal-device-only" });
+      const id = params.id ?? "";
+      const body = await bodyOf(req);
+      try {
+        if (route === "POST /api/views") return send(res, 200, createView(store, body, s.device));
+        if (route === "PUT /api/views/:id")
+          return send(res, 200, updateView(store, id, body, s.device));
+        return send(res, 200, placeView(store, id, body));
+      } catch (e) {
+        if (!(e instanceof ViewError)) throw e;
+        const status = STATUS[e.code] ?? (VIEW_CONFLICTS.has(e.code) ? 409 : 400);
+        return send(res, status, {
+          error: e.code,
+          // Changed elsewhere since he saw it: as it is now.
+          ...(e.code === "stale" ? { view: getView(store, id) } : {}),
+        });
       }
     }
     if (
