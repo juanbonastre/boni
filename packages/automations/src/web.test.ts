@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type AiPort, PAGE_TEXT_CHARS, READER_TEXT_CHARS, type ReaderCall } from "./ai.ts";
 import { cite, sketch } from "./automation.test-util.ts";
-import type { Automation, ParamValue, Step } from "./format.ts";
+import type { Automation, Step } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import type { Cell } from "./rows.ts";
 import { clock, outOf, start } from "./run.test-util.ts";
 import { canRun, validate } from "./validate.ts";

@@ -15,7 +15,6 @@ import {
   type UndoWay,
   type Val,
 } from "@boni/agent";
-import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { withAccountActions } from "./accountActions.ts";
 import {
@@ -41,6 +40,7 @@ import { withFunctionSteps } from "./functionSteps.ts";
 import { withInboxActions } from "./inboxActions.ts";
 import { withInvitations } from "./invitationEvents.ts";
 import { withMoneyActions } from "./money/monthActions.ts";
+import { handLabel } from "./ownerLabels.ts";
 import { withPageActions } from "./pageActions.ts";
 import { withPieces } from "./pieces.ts";
 import { withKept } from "./runUndo.ts";
@@ -379,7 +379,7 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
   "POST /api/observations/:series/promote":
     "the event is made as the calendar makes its own (its defaults, where a split puts it), with what the series says",
   "POST /api/data/today":
-    "a task of the calendar ticked or put on today as Boni Calendar does it, one day of a series alone (leftUndone.ts)",
+    "a task, in a calendar or in none, ticked or put on today as Boni Calendar does it, one day of a series alone (leftUndone.ts)",
   "POST /api/data/series":
     "events of a series changed or deleted as Boni Calendar does it, each record by its own values (seriesEdit.ts)",
   "POST /api/apply":
@@ -442,6 +442,8 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
   origin: "it says where a note came from in the MCP's own words",
   timeline:
     "it answers his dated notes, from the same code as the action (datedRecords), together with what Boni records by itself",
+  free_time:
+    "not the action's hours, which count what is closed and no model reads: worked out from what this assistant may read (DT-55, freeSeen)",
   recent_changes:
     "it answers the log's operations one by one with their numbers, to ask again from one, in the MCP's own words",
   inbox: "it answers the Bandeja's cards with their day, in the MCP's own words",
@@ -466,10 +468,6 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
   automations_test: "it tries his draft and keeps nothing, answering facts: codes and counts",
   automations_runs: "it answers runs in the MCP's own words, codes and counts and no texts",
 };
-
-/** The owner's words, typed on his device: what a route's arguments are labelled as for the policy. */
-export const handLabel = (device: string): Label =>
-  label("user", "personal", [{ kind: "user-edit", id: `device:${device}` }]);
 
 /** The store as the owner's own hand reads it: all of it (the models' view hides what is closed to them). */
 export function handStore(store: UserStore): ReadStore {
@@ -694,9 +692,8 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "entities.origin": "origin",
   "entities.dated": "timeline",
   "entities.changes": "recent_changes",
-  "calendar.free": {
-    why: "no model may read it (DT-55): beside timeline, his free hours would say that something is kept from it",
-  },
+  // Not the same hours: an assistant is told only of what it may read (DT-55, `freeSeen`).
+  "calendar.free": "free_time",
   "pages.read": {
     why: "no tool of the MCP reads a page: an assistant reads the rows it shows with query, and writes pages by their id",
   },

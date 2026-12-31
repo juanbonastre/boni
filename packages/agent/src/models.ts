@@ -9,12 +9,17 @@
  * shown as such, never as "keeps nothing".
  */
 
-/** What the owner reads: understand his requests, read mail, decide among options, review what was learned. */
-export const ROLES = ["planner", "reader", "decider", "reviewer"] as const;
-export type Role = (typeof ROLES)[number];
+import {
+  MODEL_CONNECTIONS as CONNECTIONS,
+  type ModelConnection as Connection,
+  MODEL_KINDS as KINDS,
+  type ModelKind as Kind,
+  type ModelPrivacy as Privacy,
+  MODEL_ROLES as ROLES,
+  type ModelRole as Role,
+} from "@boni/entities/shared";
 
-export const CONNECTIONS = ["openrouter", "anthropic", "typesafe"] as const;
-export type Connection = (typeof CONNECTIONS)[number];
+export { CONNECTIONS, type Connection, KINDS, type Kind, type Privacy, ROLES, type Role };
 
 export interface RoleChoice {
   connection: Connection;
@@ -38,9 +43,6 @@ export const DEFAULT_MODELS: ModelsConfig = {
   budget: { monthlyEur: 10, warnAt: 0.8 },
   usdToEur: 0.9,
 };
-
-/** What a route does with the data, as code knows it (never a model's claim). */
-export type Privacy = "keeps-nothing" | "deletes-in-30-days" | "may-keep" | "unknown";
 
 export function privacyOf(c: Pick<RoleChoice, "connection" | "zdr">): Privacy {
   if (c.connection === "openrouter") return c.zdr ? "keeps-nothing" : "may-keep";
@@ -179,14 +181,6 @@ export function anthropicOptions(
 }
 
 // ---------------------------------------------------------------- «Modelos» without uses (docs/automatizaciones.md §5.16)
-
-/**
- * The kinds of call (§5.16): an «Agente» calls by rounds with tools within its connections, a reader gives a text with
- * no tools and asks for a closed shape, the «Decisora» chooses among the code's options. The step's type fixes the
- * kind, never the model, a tag or the person: reading outside content without tools is how a step calls the model.
- */
-export const KINDS = ["agent", "reading", "decision"] as const;
-export type Kind = (typeof KINDS)[number];
 
 /** The kind of call each use of before made (AU-244): the reviewer read with the reader's cases. */
 export const KIND_OF_ROLE: Record<Role, Kind> = {

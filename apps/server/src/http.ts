@@ -128,7 +128,8 @@ import { inboxContext } from "./inboxCard.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
 import { changeLeft, modelOf, ownEvents } from "./leftUndone.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
-import { MailError, type Mails } from "./mail.ts";
+import type { Mails } from "./mail.ts";
+import { MailError } from "./mailSettings.ts";
 import { mcpAnswer } from "./mcp.ts";
 import { measuresView } from "./measures.ts";
 import { ServerMeasures } from "./measuring.ts";
@@ -199,7 +200,8 @@ import { changeSeries, writtenIn } from "./seriesEdit.ts";
 import { sharedMark, sharing } from "./shared.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { openStream } from "./streams.ts";
-import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
+import { systemCollections } from "./systemCollections.ts";
+import { isSystemCollection, SYS_DATA } from "./systemIds.ts";
 import { leftOf, todayOf } from "./today.ts";
 import { emptyTrash, fileUses, missing, purged, purgeOne, trashOf } from "./trash.ts";
 import { typesShown } from "./typeList.ts";
@@ -569,9 +571,7 @@ export function makeApp(opts: ServerOptions): App {
       external.has(account, readAccount(db, key, account).externals, id);
     // Task 331: the notice of each day takes the very list of «Hoy», in the account's zone.
     agentHost.leftUndone = async (account) => {
-      const calendar = calendarOf({ id: account });
-      if (!calendar) return null;
-      return leftOf(agentHost.store(account), calendar, {
+      return leftOf(agentHost.store(account), calendarOf({ id: account }), {
         tz: agentHost.tz,
         now: (opts.now ?? Date.now)(),
         linked: (own) => external.linked(account, readAccount(db, key, account).externals, own),
@@ -1378,7 +1378,6 @@ export function makeApp(opts: ServerOptions): App {
               external.linked(s.user.id, readAccount(db, key, s.user.id).externals, own),
           };
           if (route === "GET /api/data/today") {
-            if (!calendar) return send(res, 200, { day: null, items: [], total: 0 });
             // Only to an app that knows what an event of an external calendar is: another would open it as a record.
             const calendars = url.searchParams.get("can") === "external" && externalsOf(s.user.id);
             const outside = calendars && {

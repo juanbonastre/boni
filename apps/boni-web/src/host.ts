@@ -189,7 +189,8 @@ export type ShellEvent =
     };
 
 /**
- * An update of the desktop apps (A-52): its `phase`, "downloading" (with its `percent`), "installing", "restart"
+ * An update of the desktop apps (A-52): its `phase`, "downloading" (with its `percent`), "installing", "again"
+ * (the password's window did not show and is asked for again), "restart"
  * (installed: Boni has to start again), null for none; and why the last one failed.
  */
 export interface AppsState {

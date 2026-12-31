@@ -111,8 +111,9 @@ test.beforeAll(async () => {
   );
   setRoles(dir, 2, "viajes", { date: "salida" });
   // Two proposals waiting in the inbox (as a mail read in the background leaves them: values by field key).
-  // Movimiento gets its day's role (as `roles --apply` does): a calendar candidate, not a calendar yet.
-  setRoles(dir, 1, "movimiento", { date: "date" });
+  // Movimiento gets its roles as `roles --apply` gives them: its day makes it a calendar candidate, not a calendar
+  // yet, and its amount makes it the money's (D-169).
+  setRoles(dir, 1, "movimiento", { date: "date", amount: "amount", category: "category" });
   setRoles(dir, 1, "tareas", { done: "hecha" });
   // Docencia's, as the owner's Agenda has them: an account with roles goes by them alone (D-64).
   setRoles(dir, 1, "docencia", {

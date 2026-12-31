@@ -5,6 +5,7 @@
  * one that no longer names it or was deleted. Code only; the names are Boni's words and the user's own. It names every
  * automation and collection there is, so only his own devices are told (http.ts), never an assistant (D-92, D-100).
  */
+
 import {
   AGENT_TYPE,
   type Automation,
@@ -15,11 +16,13 @@ import {
   parseAutomation,
   type Step,
 } from "@boni/automations";
+import type { WhoKind } from "@boni/entities/shared";
 import type { UserStore } from "@boni/store";
 import { declared } from "./accessList.ts";
+import { automationIn, nameOfActor } from "./actorNames.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { installed } from "./extensions.ts";
-import { actorOf, automationIn, nameOfActor, recentActivity } from "./systemCollections.ts";
+import { actorOf, recentActivity } from "./systemCollections.ts";
 
 export interface Who {
   /**
@@ -28,7 +31,7 @@ export interface Who {
   id: string;
   name: string;
   /** `flow`: an automation (its name from when they were flows, so an app from before shows it). */
-  kind: "flow" | "user" | "assistant" | "model" | "boni";
+  kind: WhoKind;
   /** How many: an automation's runs; an actor's records read or changed in the period. */
   n: number;
   /** An automation: whether it is on. */

@@ -93,7 +93,7 @@ test("problem 303 · «Hoy» with nothing says so; one that cannot be read says 
   await expect(page.locator(".today-page .load-failed")).toBeVisible();
   await fault(page, null);
   await page.locator(".today-page").getByRole("button", { name: "Reintentar" }).click();
-  await expect(page.locator(".today-page")).toContainText("Nada en tus calendarios para hoy.");
+  await expect(page.locator(".today-page")).toContainText("Nada para hoy.");
 });
 
 test("problem 303, task 325 · «Hoy»: a tick the server refuses goes back and says so; one that does not get there stays, and waits; what another device changes shows by itself", async ({
@@ -121,10 +121,13 @@ test("problem 303, task 325 · «Hoy»: a tick the server refuses goes back and 
     const before = await ticked();
     await box.click();
     await expect.poll(ticked).toBe(before + 1);
-    await expect(toast).toContainText("se guardará al volver la red: Rayuela");
+    await expect(toast).toContainText("Hecha, y se guardará al volver la red: Rayuela");
     await expect(box).toBeChecked();
+    // Its write fails at once: one still on its way would say its notice over the next one's.
+    await fault(page, { on: "PUT api/data/rows/r1" });
     await undo.click();
     await expect(box).not.toBeChecked();
+    await expect.poll(ticked).toBe(before + 2);
   }
   await fault(page, null);
   // Reached again, what waited goes with the next one: until then it is over what others say.
@@ -152,6 +155,12 @@ test("problem 303, task 325 · «Hoy»: a tick the server refuses goes back and 
     )
     .toBeGreaterThan(2);
   await expect(list(page).getByRole("listitem")).toHaveCount(3);
+});
+
+test("problem 303 · on a phone, in English, with nothing today", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "/?still", { today: [], language: "en" });
+  await expect(page.getByText("Nothing today.", { exact: true })).toBeVisible();
 });
 
 test("problem 303 · writing to Boni with «Hoy» open says it as Inicio, which a server from before knows", async ({

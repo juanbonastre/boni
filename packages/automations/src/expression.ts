@@ -17,9 +17,10 @@
  * inside `{{ }}`, do not count. Anything else between `{{ }}` is `code`: `.all()` too, which gives a list of rows
  * and not a field (it works from F14c; what the app says for `noPair` names it, AU-13).
  */
+
 import { join, type Label, type Labeled } from "@boni/entities";
-import { isExpr, type ParamValue } from "./format.ts";
 import { isWholeExpression, renameInCode } from "./javascript.ts";
+import { isExpr, type ParamValue } from "./paramValue.ts";
 import { type Cell, cellOf, type Row } from "./rows.ts";
 
 export interface Citation {

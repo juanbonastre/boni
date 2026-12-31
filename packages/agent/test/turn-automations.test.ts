@@ -16,7 +16,7 @@ afterEach(() => env?.close());
 const lit = (v: string | number | boolean | null) => ({ lit: v });
 
 const text = (words: string) => ({
-  component: "text",
+  component: "text" as const,
   data: { template: leaf("{a}", codeLabel("prueba")), a: leaf(words, codeLabel("prueba")) },
 });
 const ENDED: AutomationRan = {

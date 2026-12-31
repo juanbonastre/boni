@@ -124,7 +124,7 @@ campos):
 
 | Interfaz | En la app | Papeles | Se usa en |
 |---|---|---|---|
-| *Fechable* | Calendario | `fecha` (o `inicio`), y si los tiene `hora`, `fin`, `zona` | el calendario, «Hoy», los avisos |
+| *Fechable* | Calendario | `fecha` (o `inicio`), y si los tiene `hora`, `fin`, `zona` | el calendario, «Hoy» (con *Completable*, también sin estar en el calendario, D-167), los avisos |
 | *Completable* | Tareas | `hecha` (una casilla) | las listas, «Hoy», las tareas del calendario |
 | *Importe* | Dinero | `importe`, `fecha` y `categoría` | las gráficas de dinero, la conciliación |
 
@@ -177,7 +177,7 @@ maqueta antes (I-09).
   papeles. Un papel cuyo campo se archiva deja de valer.
 - **Quién los usa ya:**
   - la casilla de las tareas (`taskDoneField`: Inicio, las listas del móvil y «Ya lo hice») mira primero el papel
-    `done`;
+    `done`: es el único sitio que dice qué columna significa «hecho», y una vista de lista lo sigue (D-168);
   - si una colección guarda eventos además de tareas (`allTasks`, D-140, tarea 386): los guarda si tiene un papel de fin
     (`end`, `endTime` o `endDate`), salvo la hija cuya casilla es suya y cuyo fin es heredado de su madre;
   - `GET /api/data/types` da los papeles de cada colección;

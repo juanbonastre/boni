@@ -1,7 +1,7 @@
 /**
  * What a page starts by itself (docs/automatizaciones.md §5.9, AU-116, AU-131, phase F17): the automation of a control the
  * owner has just changed by hand («Al cambiar»), or of a page he has just opened («Al abrir»). The app says which; what
- * it starts, what it passes and his word are read from the saved page, as a button's (buttons.ts `startAutomation`).
+ * it starts, what it passes and his word are read from the saved page, as a button's (pageStart.ts).
  *
  * Nobody pressed anything, so the server holds four things, whatever the app does:
  * - Only his hand is an event. What an automation, the assistant, a link or an undo puts in a control starts nothing,
@@ -12,11 +12,12 @@
  *   writes, uses the AI or tells does not either, whatever changed in his data; only another value of a control counts.
  * - Past `EVENT_STARTS` in a minute, an automation is not started by an event until some of them are a minute old.
  */
+
 import type { UserStore } from "@boni/store";
 import { controlsOf, PAGE_EVENTS, type PageEventKind, pageEventAt } from "@boni/views";
-import { type Out, startAutomation } from "../buttons.ts";
 import { getPage } from "../pages.ts";
 import { heldNow } from "./controls.ts";
+import { type Out, startAutomation } from "./pageStart.ts";
 import { startableOf } from "./pages.ts";
 import type { RunHand } from "./runs.ts";
 

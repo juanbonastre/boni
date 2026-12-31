@@ -7,6 +7,163 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-31 (seventy-seventh) — server 0.8.153 · Boni desktop 0.4.120 · Boni Calendar desktop 0.8.46 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, a chat that answers sooner with the models that think a lot, and that says that it did not find
+something instead of ending in an error; a month closed with the bank by talking; web pages read from the chat and from an
+automation; any collection with a box seen as a list that is ticked; and a leak closed.
+
+**The leak, there since release 41 (0.8.117):** with a calendar split by the records of a collection closed to the AI models,
+an assistant connected to Boni, or the chat's model, was told the titles of those records when it asked for the calendars.
+Titles alone, nothing else of them, and only with a calendar split that way. The server closes it by itself. A conversation
+from before keeps what was said in it.
+
+Needs:
+- **First the server, 0.8.153**, from «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the
+  owner's one-time code. No copy by hand, because the piece copies the databases with the server stopped.
+- **Then Boni's apps, on every device**: Boni desktop 0.4.120, with «Actualizar» in «Ajustes → Escritorio», and Boni Android
+  0.2.812, from main, through Obtainium. An app from before does not show a page with a list that goes by a box, nor that
+  view, so none should be made until they are all updated.
+- The update of Boni desktop that brings the mended password's window still uses the old one. If it says that no password was
+  written and none was asked for, close Boni, open it and press «Actualizar» again.
+- Boni Calendar's apps, desktop 0.8.46 and Android 0.1.326, are for the quick create, and wait for nothing.
+- It was tried over 0.8.152 (release 76). Over an older one it does all that release 75 says under its own «Needs», in the
+  same order.
+- **The databases do not change.** Going back to 0.8.152 is possible and loses nothing written. There, a view that goes by a
+  box is not shown until this version is back, an automation with «Preparar respuesta» or «El texto de una página» does not
+  run, and the leak is open again.
+- The decisions on mail of «Revisar instrucciones» may be read by another model than before, the one of «Lectura» in
+  «Modelos»: look there at which one it is.
+
+Not verified: the password's window on a real desktop that refuses it; a real phone; an assistant connected to a real server
+asking when its owner is free; the chat's lower effort with every model of the catalogue; the owner's own server and data.
+
+What it brings:
+- Boni open in two windows, or on two devices, looks the same in both when you go back to one: a view added, a width or
+  a hidden property changed in the other is there, without loading the page again.
+- A value added to a list («Valores» of a column) from two windows at once is kept in both: before, the second one could
+  take the first one's out.
+- «Compartir», «Mover a…» and any other window opened from the right button's menu give the keyboard back, once closed,
+  to what had it.
+- What is typed for a new event, in Boni Calendar's quick create, is understood in more of the ways people write it, and
+  no longer as something else:
+  - «cena esta noche a las 9» is at 21:00 (it was 9:00 in the morning), and so are «mañana por la tarde a las 5» and
+    «a las 9 p. m.»;
+  - «reunión mañana, a las 9», with its comma, is tomorrow (it was today);
+  - «a las 9 y diez» is 9:10, «las 12 de la mañana» is noon and «las 12 de la noche» is the end of that day, not its
+    start;
+  - «mesa para 4 a las 21:00» starts at 21:00 (it was from 4:00 to 21:00), and «viaje al mar» is no Tuesday;
+  - «el 28/12», «para el lunes» or «el lunes que viene» leave no loose word in the title.
+- In a day's cell of Boni, «el 3 de marzo» and «el lunes que viene» are read too. An amount written in a cell with the
+  sign in the middle («12€50») is refused instead of being saved as 1250.
+- Faults found by using 75 whole, where two of its new things meet:
+  - An expense, or any form, half filled over a collection, a row or «Hoy» is still there when the session was closed from
+    another device and the same account signs in again: it was lost.
+  - The Bandeja counts an event with its own time zone at the hour it is here: what is already in the calendar, what
+    overlaps and the free hour it suggests were worked out with the hour of there. A proposed event with a zone says the
+    hour of here too, as Boni Calendar draws it.
+  - Somebody you share Movimientos with is asked Gasto or Ingreso when they add one: what they spent came in as income.
+  - A zone given in a table to an all-day event that repeats is saved in that event too, also with «Solo este evento».
+  - An event that repeats in one row, opened from «Hoy», is changed on today's day, not on its first.
+  - A mail that is only HTML no longer starts with its «<!doctype …>» line as text.
+  - A chat step with a condition says that the part of the server that works them out is not answering, not «engine-other».
+- **The chat no longer stops when it names something it only proposed.** Ask it to note down something from a mail or a
+  web page: the card waits in the Bandeja as before, and the answer that says the task's name now comes too. It used to
+  end in an error with the card already there.
+- Automations: the «Modelo» chosen in the «Revisora» of «Revisar instrucciones» is the one that reviews. Before, the step
+  offered it and the review went on with the account's.
+- When an assistant tries an automation whose «Código» or «Agente» would ask before saving, the test says how many changes
+  it would ask about. Before, it said none.
+- The tests of automations that were noted and never written are written, and each rule says what it still lacks.
+- **A month is closed by talking with Boni.** «Cierra noviembre», or the button «Cerrar noviembre» of Ajustes → Bancos:
+  Boni enters what the bank gave after his «Sí», asks what it does not know (the category, how an expense is split, what
+  an income pays back, which movement a doubtful line is), closes what is complete and says what is left and who owes
+  him. «Deshacer» takes it all back. A statement dropped in the chat counts too.
+- With his money kept from the AI models, it is not offered.
+- What was left of the faults of 75:
+  - An event that repeats in one row, opened from the widget of «Hoy» on the computer or the phone: «Solo este evento» is
+    that day, not the first of them.
+  - The Bandeja counts such an event on each of its days: what is already in the calendar, what overlaps and the free hour
+    it suggests knew only of the first one.
+  - Somebody you share Movimientos with is asked Gasto or Ingreso also when they fill in the amount of one that had none.
+- Renaming, moving or deleting a collection, taking a column out, moving a record, deleting a page and asking for the mail
+  now run inside the server by the same action Boni uses. Nothing changes in the apps.
+- A window left open that still showed a deleted collection could change another one made later with the same name (its
+  notes in the sidebar, what it can do). It no longer can.
+- **Boni reads a web page whole when you ask** (D-154): write its address in the chat with what you want to know («¿qué
+  dice https://… de los plazos?») and it answers from what the page says, with which page it read. It only reads: it does
+  not click, sign in nor fill anything, and it only opens addresses you have written, never one from a mail, a page or a
+  model. A page that is only put together in a browser cannot be read, and it says so.
+- Ajustes › Privacidad: «Buscar en internet desde el chat» is now «Salir a internet desde el chat», for both searching
+  and reading a page. Reading needs no OpenRouter key.
+- In a very long note, putting the cursor on a mention (`[[…]]`) or taking it away no longer holds the writing for an
+  instant: the app worked out the look of the whole note each time.
+- **An automation can prepare the answer to a mail** (D-157): the new step «Preparar respuesta», in one that starts with
+  «Llega un correo». You write what to answer once, and each mail that gets to the step leaves its answer on a card in the
+  Bandeja, which says which automation prepared it. You read it, correct it and leave it in your drafts: Boni sends
+  nothing. «Probar» shows the answer and leaves nothing. At most 20 a day among all your automations.
+- «Llega un correo» can now be added from the editor's panel, and «Pedir a Boni» knows it, when a mailbox is connected.
+- Boni Calendar's quick create understands how long something lasts in words («correr a las 9 media hora», «una hora y
+  cuarto», «tres cuartos de hora») and several days at once: «viaje del 28/12 al 3/1», «congreso del 3 al 5 de marzo» or
+  «del lunes al viernes» make one event of all those days, over the year's end too.
+- What could mean two things stays in the title instead of being guessed: «clase de lunes a viernes» was made next
+  Monday, and «beber agua cada 2h a las 9» lasted two hours.
+- A duration's cell in Boni takes «media hora», «una hora» and «1 hora y 20 minutos» too.
+- When the server fails or refuses, Boni says so in words. In many places it showed the server's own code («server»,
+  «http_500») or a piece of what a proxy had answered.
+- A chart, shortcut or widget that was saved or deleted while its list could not be read again no longer says it failed:
+  pressing again made a second one, and a deleted chart came back to the screen.
+- **An automation can read a web page** (D-165): «Consultar una web» has «Qué trae», with «El texto de una página» beside the
+  data of before. It gives one row with the page's title and its text. Put an «Extraer» after it to take what you want
+  from it, such as a deadline or a price: of a page it reads the first 20,000 letters (4,000 of any other text), and says
+  so when the page was longer. A page that is only put together in a browser cannot be read, and the step says it.
+- **When Boni finds nothing, it says so.** Ask it to note down what a mail asks for when the mail asks for nothing: it used
+  to end in an error, or in «Hecho», and now it says that it found nothing and did nothing. Naming a field left empty, as
+  the date of a task without one, no longer stops the chat either.
+- **«Revisar instrucciones» reviews with the model of «Lectura».** Until now its step «Revisora», left on «El de la
+  cuenta», went on with the reviewer the server brings even after «De la cuenta · Lectura» was changed in «Modelos», so
+  the decisions on mail went to a model the account had not chosen. A reviewer the account chose before, another than its
+  reader, stays. **From this release those decisions may be read by another model than before**: the one of «Lectura».
+- The step and the map name the model that really reviews.
+- «Publicar» stops, and says which step, when the «Modelo» of one of Boni's pieces («Lectora», «Decisora»,
+  «Rellenadora», «Revisora») can no longer be used, as it did for the other AI steps. What is already published keeps
+  its own, also when an update brings a new drawing of Boni's.
+- With a calendar split by the records of another collection (one calendar for each), a connected assistant that asked for
+  the calendars, and the model of the chat when you asked Boni for them, were told the titles of those records, also with that
+  collection closed to them. Now they are told only of the ones they may read, also in a conversation that had named one
+  before you closed it. Boni Calendar shows you all of them, as before.
+- **Asking to delete or change something that does not exist says that it was not found.** It used to end in a general
+  error, and now it ends there, with nothing changed by mistake. When the answer takes for done what found nothing to
+  change, Boni adds that it did not find it.
+- «Hoy» always has the tasks of today and the overdue ones, also of a collection that is not added to Boni Calendar: any with
+  a day and a done box. They are in Inicio, in both widgets and in the notice of what was left undone, and they are ticked and
+  put on today as the others. The week of Boni Calendar stays as it was.
+- Nothing changes in the apps. Inside the server, 43 files that imported one another are now 6, and a test keeps new
+  circles out.
+- Nothing changes in the apps. The lists of words that the server and the apps share are written once, so a new one can no
+  longer be known by the server and dropped by the app without a word.
+- **Any collection with a checkbox column can be seen as a list that is ticked**, on the computer too: add a view, choose
+  «Lista», and the box is before each name. Ticking it marks the row as done, with «Deshacer», and «Pendientes»,
+  «Hechas» and «Todas» say what the list shows. The table stays as it was, and it is still what opens.
+- With several checkbox columns, «Casilla» in the view's settings says which one the list goes by, or «Ninguna». The
+  phone follows it in that view.
+- Lists made before stay as they were, on the computer and on the phone, until a box is chosen for them.
+- Such a view as a widget shows what its list opens on: with a box, what is to do.
+- Boni and the assistants can choose the box of a list too («box» of a view).
+- An assistant connected to Boni (Claude, for example) can be asked «¿cuándo estoy libre el jueves?». It is told the free
+  hours, between the hours and on the days you chose in «Cuándo estás libre», and nothing about your events.
+- It counts only the collections that assistant may read. What you keep from it and your external calendars are not
+  counted, and it is always told so: before giving somebody an hour, look at «Cuándo estás libre» in «Hoy», which counts
+  everything.
+- **«Actualizar» in Boni desktop asks for the password again when its window could not show.** Some desktops cannot open
+  it while another program has a menu open or holds the keyboard, and Boni said that the password had not been typed. Now
+  it asks again by itself, says what happened (with a system notice if Boni is behind another program), and trying again
+  does not download the packages twice. It helps from this version on: the update that brings it still uses the old one.
+- **The chat answers sooner with models of OpenRouter that think a lot.** Boni now asks them to think less before they
+  answer: with Kimi K3.1 Pro, an invented conversation of 20 to 30 seconds a message took 3 to 7, and cost less from the
+  second message on. A model that hardly thought may not change.
+- **«Apúntamelo como tarea», about a mail, no longer fails** when the sender's name comes with the address beside it.
+
 ## 2026-12-31 (seventy-sixth) — server 0.8.152 · Boni desktop 0.4.119 · Boni Android
 
 What it brings is three faults of the chat mended, found in 0.8.151 the day it was installed: a count by a done box that could
