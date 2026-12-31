@@ -51,9 +51,10 @@ import { isTransient, readerRequest, serverAi, wireAutomationModels } from "./ai
 import { reachStore, storeCollections } from "./collections.ts";
 import { automationPolicy } from "./policy.ts";
 import type { RunProposalView } from "./proposal.ts";
-import { publish, setEnabled } from "./publish.ts";
+import { aiProblems, publish, setEnabled } from "./publish.ts";
 import {
   cite,
+  docOf,
   folder,
   made,
   NOW,
@@ -771,6 +772,27 @@ describe("«Modelo» with a model, a tag or nothing (§5.16)", () => {
       refused: "blocked",
       problems: [expect.objectContaining({ code: "param.value", param: "model" })],
     });
+  });
+
+  it("AU-245 · «Publicar» checks the «Modelo» of Boni's pieces as any other step's, each against its kind of call", () => {
+    const t = server();
+    t.evaluated("reading", "modelo-a");
+    const wrong = (type: string, model: string) => {
+      const doc = docOf([["Pieza", type, { model }]], new Map());
+      return aiProblems(t.s, doc).map((p) => [p.code, p.step === doc.steps[0]?.id, p.param]);
+    };
+    const said = [["param.value", true, "model"]];
+    for (const type of ["boni.guideReviewer", "boni.mailReader", "boni.mailFiller"]) {
+      expect(wrong(type, ""), type).toEqual([]);
+      expect(wrong(type, A), type).toEqual([]);
+      expect(wrong(type, "openrouter:modelo-que-no-esta"), type).toEqual(said);
+      expect(wrong(type, "tag:no-existe"), type).toEqual(said);
+    }
+    // One that reads well decides nothing: the «Decisora»'s is asked of its own kind.
+    expect(wrong("boni.mailDecider", A)).toEqual(said);
+    // Its evaluation expired.
+    t.at.now += 40 * DAY_MS;
+    expect(wrong("boni.guideReviewer", A)).toEqual(said);
   });
 
   it("AU-235 · a published step keeps its model when its evaluation expires; a new publish asks for it in date", async () => {

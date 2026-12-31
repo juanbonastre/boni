@@ -1,6 +1,7 @@
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
 import { budgetNotice, fetchMail, readMail, reviewInstructions } from "./automation-data.ts";
+import { AGENT, BEFORE, CHOICES } from "./automations-agent-kit.ts";
 import { serverDown } from "./automations-kit.ts";
 import { fault, openApp } from "./fixtures.ts";
 
@@ -274,6 +275,41 @@ test.describe("the panels of «Traer correo», «Revisar instrucciones» and «A
     for (const a of ALL) expect(await drafts(page, a.id)).toEqual([]);
   });
 
+  /** The choices of a reading, with the model that reviews apart (AU-245). */
+  const READING = { ...CHOICES, kind: "reading", reviewer: "anthropic:claude-ejemplo-revisor" };
+  test("AU-245 · the «Revisora»'s «Modelo» names the model that reviews, which may not be the reading's", async ({
+    page,
+  }) => {
+    const reading = READING;
+    await openApp(page, "/?still", {
+      automations: ALL as never,
+      agenda: true,
+      agent: { ...AGENT(), "GET api/agent/models/choices?kind=reading": [reading] },
+    });
+    await openOne(page, REVIEW.name);
+    await openStep(page, "p-reviewer");
+    const model = param(page, "model").getByRole("combobox", { name: "Modelo" });
+    await expect(model.locator("option:checked")).toHaveText(
+      "El de la cuenta · claude-ejemplo-revisor",
+    );
+    await expect(model.locator("option").nth(1)).toHaveText("Rápido · claude-ejemplo-rapido");
+
+    // A server that does not say who reviews, or that refuses the list: no name, never the reading's model.
+    const { reviewer: _, ...older } = reading;
+    for (const list of [[older], []]) {
+      await openApp(page, "/?still", {
+        automations: ALL as never,
+        agenda: true,
+        agent: { ...BEFORE(), "GET api/agent/models/choices": list },
+      });
+      await openOne(page, REVIEW.name);
+      await openStep(page, "p-reviewer");
+      await expect(model).toHaveValue("");
+      await expect(model.locator("option:checked")).toHaveText("El de la cuenta");
+      await expect(model.locator("option")).toHaveCount(list.length ? 7 : 1);
+    }
+  });
+
   test("AU-127 · AU-211 · «Cada cuántas decisiones», «Cuántos casos repite» and the notice's «Texto» are his to change; the draft keeps them and what the pieces pass on", async ({
     page,
   }) => {
@@ -491,8 +527,8 @@ test.describe("the panels of «Traer correo», «Revisar instrucciones» and «A
       page,
     }) => {
       await page.setViewportSize({ width: 360, height: 740 });
-      // In a column with the three opened first, within the phone's canvas (as «Leer correo»'s, below).
-      const order = ["p-decisions", "p-measure", "p-suggest", "trigger", "p-reviewer"];
+      // In a column with the four opened first, within the phone's canvas (as «Leer correo»'s, below).
+      const order = ["p-decisions", "p-measure", "p-suggest", "p-reviewer", "trigger"];
       const column = {
         ...REVIEW,
         places: REVIEW.places.map((p) => ({ ...p, x: 0, y: order.indexOf(p.step) * 120 })),
@@ -501,6 +537,7 @@ test.describe("the panels of «Traer correo», «Revisar instrucciones» and «A
         automations: [column] as never,
         agenda: true,
         language: "en",
+        agent: { ...BEFORE(), "GET api/agent/models/choices": [READING] },
       });
       await page
         .locator(".m-tabs")
@@ -525,6 +562,13 @@ test.describe("the panels of «Traer correo», «Revisar instrucciones» and «A
           await expect(param(page, "mails").getByRole("spinbutton")).toBeDisabled();
         await view(page).getByRole("button", { name: "Close" }).tap();
       }
+      // Which model reviews, to read (AU-245).
+      await card(page, "p-reviewer").tap();
+      const model = param(page, "model").getByRole("combobox");
+      await expect(model).toBeDisabled();
+      await expect(model.locator("option:checked")).toHaveText(
+        "The account's · claude-ejemplo-revisor",
+      );
     });
   });
 

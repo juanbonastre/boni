@@ -213,6 +213,8 @@ export const BONI_PIECES: readonly BoniPieceDef[] = [
   { type: "boni.guideMeasure", old: "guide.measure", owner: "reviewGuide", params: ["mails"] },
   { type: "boni.guideSuggest", old: "guide.suggest", owner: "reviewGuide", params: [] },
 ];
+/** «Revisora»: the one piece whose «El de la cuenta» may be a reviewer the account chose before (AU-245). */
+export const REVIEWER_TYPE = "boni.guideReviewer";
 /** «Crear en la elegida» (AU-250). */
 export const CREATE_CHOSEN = "boni.createChosen";
 /**

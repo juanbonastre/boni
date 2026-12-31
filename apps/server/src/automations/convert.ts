@@ -411,9 +411,15 @@ function followDrawn(store: UserStore, b: BoniDrawing, now: number): Exclude<Kep
     j.offerAutomationVersion(version, n);
     return "waits";
   }
+  // A «Modelo» of his the running version already has is no news of the drawing: it keeps its own (AU-199).
+  const had = new Set(
+    aiProblems(store, running.automation).flatMap((p) => (p.param === "model" ? [p.step] : [])),
+  );
   const blocks = [
     ...publishChecks(next, contextOf(store, b.id, running.names)).blocks.filter(stopsRun),
-    ...blocking(next, aiProblems(store, next)),
+    ...blocking(next, aiProblems(store, next)).filter(
+      (p) => p.param !== "model" || !had.has(p.step),
+    ),
   ];
   // Blocked over the collections of today: it waits too, for him to look at it (it never runs blocked).
   if (blocks.length) {
