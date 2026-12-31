@@ -7,6 +7,47 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-31 (seventy-sixth) — server 0.8.152 · Boni desktop 0.4.119 · Boni Android
+
+What it brings is three faults of the chat mended, found in 0.8.151 the day it was installed: a count by a done box that could
+say 0, «Ponme al día» that could stop half way, and a new collection made without its first record. And one thing new, off
+until its owner turns it on: Boni can call the phone at an hour and ask something aloud.
+
+Needs:
+- **The server, 0.8.152, is what mends the chat, and may go alone.** From «Ajustes → Servidor», also on the phone, or by
+  asking an assistant for it, with the owner's one-time code. No copy by hand, because the piece copies the databases with
+  the server stopped.
+- It was tried over 0.8.151 (release 75). Over an older one it does all that release 75 says under its own «Needs», in the
+  same order.
+- For the calls, after the server: Boni Android 0.2.786, from main, through Obtainium. Boni desktop 0.4.119, with
+  «Actualizar» in «Ajustes → Escritorio», lets a step ask by «Llamada». Until then nothing of the calls is shown.
+- Boni Calendar's apps do not need to change.
+- **The databases do not change.** Going back to 0.8.151 is possible at any time and loses nothing; there, an automation with
+  «Llamada» in one of its steps does not run, and says that it has errors, until this version is back.
+- A count the chat gave with 0.8.150 or 0.8.151 may have been wrong, so ask it again. Nothing was written because of it; only
+  a new collection may have been left without the record asked for with it.
+
+Not verified: a call on a real phone (that it rings asleep, the microphone, how it sounds, the screen over the lock); the
+owner's own server and data; the chat with other models than the two it was tried with (Haiku 5.5 and DeepSeek V4.1 Flash),
+over invented data.
+
+What it brings:
+- Boni can call you on the phone at an hour you set and ask you something aloud: tick «Llamada» in «Por dónde» of a
+  «Preguntar» step whose automation starts by «Programada». You answer by talking, also with the phone locked, and what
+  you answer goes on in the automation as if you had written it. It uses no phone line and no model, so it costs nothing.
+- It comes switched off: turn it on in Boni on the phone, in Ajustes › Avisos, where it says what the phone still needs
+  and lets you try a call. There you also choose the hours (9:00 to 21:00 at first), how many a day (three) and the time
+  between two (one hour). It never rings during an event of your calendar, in another call or with the phone on silent:
+  it leaves you a notice instead. Three in a row not answered turn that automation off, and it says so.
+- With the phone locked anyone may have answered, so what is said then is never written by itself: it waits in the
+  Bandeja for you to accept it. «No me llames más para esto», in the call itself, turns off the automation that calls.
+- The chat counts right again by a checkbox. Asked «¿Cuántas tareas tengo?», since release 74 it could say 0 pending with
+  some pending, when its plan said «not ticked» in another way. Every way now means the same, in the chat and in what a
+  connected assistant asks, and a condition that cannot be understood is never answered with «none».
+- «Ponme al día» no longer stops half way for how the chat wrote «the next seven days».
+- «Crea una colección Libros y añade…» makes the collection and saves the first record in it: it could stop after making
+  it.
+
 ## 2026-12-31 (seventy-fifth) — server 0.8.151 · Boni desktop 0.4.118 · Boni Calendar desktop 0.8.45 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, that an event can have its own time zone and one day of a repeated event is changed by itself,
