@@ -1790,6 +1790,8 @@ async function answerAgent(
             } catch {
               // a proposal the card cannot read still shows with its rows
             }
+            // Its address is what «Memoria» says, which a shared device does not see.
+            if (card && who.trust !== "personal") card.site = null;
             const accepted = acceptedOf(p);
             return {
               id: p.id,

@@ -7,7 +7,7 @@
 // keys, D-14); the mail is invented.
 import { type Label, label } from "@boni/entities";
 import { describe, expect, it } from "vitest";
-import type { AiPort, PieceCall } from "./ai.ts";
+import { type AiPort, PIECE_SITES, type PieceCall } from "./ai.ts";
 import { cite, collection, ids, knowing, sketch } from "./automation.test-util.ts";
 import {
   BONI_ACTION_TYPE,
@@ -893,5 +893,54 @@ describe("«Leer correo» remade (F16, §5.17)", () => {
     expect(o.state).toBe("failed");
     expect(o.steps[mine.id("Lectora")]?.error?.ai?.code).toBe("ai.private");
     expect(own.calls).toEqual([]);
+  });
+
+  it("D-142 · AU-255 · the «Lectora» gets what he said of his websites only in his own words, with no address and within its limits: anything else is refused before any call", async () => {
+    const drawn = sketch(144)
+      .step("Inicio", BONI_TRIGGERS.mail, {})
+      .step("Lectora", "boni.mailReader", { modules: ["events"] })
+      .arrow("Inicio", "Lectora");
+    const HIS: Label = { ...OUTSIDE, integrity: "user", sources: [{ kind: "guide", id: "sites" }] };
+    const said = "La asistencia la paso en this site";
+    const given = async (sites: { value: string; label: Label }[]) => {
+      const m = models(() => ({ events: [] }));
+      let got: BoniAnswer["label"] | undefined;
+      const reader = port("readMail", async (c) => {
+        const reply = await c.read?.({
+          texts: [
+            { value: String(c.row?.json.text), label: c.row?.label ?? OUTSIDE, derived: false },
+          ],
+          sites: sites.map((x) => ({ ...x, derived: false })),
+        });
+        if (!reply || "refused" in reply) throw new Error("refused");
+        got = reply.label;
+        return { value: "leído", label: reply.label };
+      });
+      const e = await go(drawn.build(), { boni: reader, ai: m.ai }, { json: MAIL, outside: true });
+      return {
+        calls: m.calls,
+        label: got,
+        fault: e.steps[drawn.id("Lectora")]?.error?.ai?.code,
+      };
+    };
+    const good = await given([{ value: said, label: HIS }]);
+    expect(good.calls.map((c) => c.sites)).toEqual([[said]]);
+    // What it answers is still from outside, and says it also comes from his words.
+    expect(good.label?.integrity).toBe("external");
+    expect(good.label?.sources).toEqual(expect.arrayContaining([...HIS.sources]));
+    // An account with none makes the call of always.
+    expect((await given([])).calls[0]).not.toHaveProperty("sites");
+    const bad: [string, { value: string; label: Label }[]][] = [
+      ["a mail's words", [{ value: said, label: OUTSIDE }]],
+      ["a model's words", [{ value: said, label: { ...HIS, integrity: "model" } }]],
+      ["kept from the models", [{ value: said, label: { ...HIS, noModel: true } }]],
+      ["an address", [{ value: "La paso en https://asistencia.example.org", label: HIS }]],
+      ["too long", [{ value: "a".repeat(PIECE_SITES.chars + 1), label: HIS }]],
+      ["too many", Array.from({ length: PIECE_SITES.n + 1 }, () => ({ value: said, label: HIS }))],
+    ];
+    for (const [what, sites] of bad) {
+      const r = await given(sites);
+      expect([what, r.fault, r.calls.length]).toEqual([what, "ai.private", 0]);
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { answered, FILE_ASK } from "./agent-scenarios.ts";
+import { answered, CARD_DETAILED, FILE_ASK } from "./agent-scenarios.ts";
 import { audit } from "./audit.ts";
 import { EXAMPLES } from "./fixtures.ts";
 
@@ -71,6 +71,7 @@ async function openAndroid(
               ? "chart-spending-by-category-drill.json"
               : "chart-spending-by-category.json",
           );
+        if (p === "api/agent/proposals" && examples["proposals.json"]) return ok("proposals.json");
         // A record Boni Calendar opens in Boni («Abrir en Boni»), invented.
         if (p === "api/data/types")
           return [
@@ -808,6 +809,25 @@ test("signing out on the phone leaves no file of the account in the app (A-61, t
     .getByRole("button", { name: "Cerrar sesión" })
     .tap();
   await expect.poll(files).toEqual([]);
+});
+
+test("D-142 · the website of a mail's card opens in the phone's browser; one the phone could not open says so, and the card stays", async ({
+  page,
+}) => {
+  const site = "https://asistencia.example.org/hoy";
+  const p = { ...CARD_DETAILED, card: { ...CARD_DETAILED.card, site } };
+  // This stand-in's phone has no browser: every «openUrl» fails.
+  await openAndroid(page, { examples: { "proposals.json": JSON.stringify({ proposals: [p] }) } });
+  await page
+    .locator(".m-tabs")
+    .getByRole("button", { name: /^Bandeja/ })
+    .tap();
+  await page.getByRole("button", { name: "Abrir asistencia.example.org" }).tap();
+  await expect(page.locator(".toast")).toContainText("No se pudo abrir");
+  expect((await calls(page)).filter((c) => c.startsWith("openUrl"))).toEqual([
+    `openUrl ["${site}"]`,
+  ]);
+  await expect(page.locator(".inbox-card")).toHaveCount(1);
 });
 
 test("a server older than a feature says so instead of showing its raw answer", async ({

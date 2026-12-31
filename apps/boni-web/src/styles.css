@@ -8890,6 +8890,19 @@ textarea.db-input {
   flex: 1;
   min-width: 0;
 }
+/* The website of his a mail's card opens (D-142): one line, a long name cut at its end and whole in its title. */
+.btn.inbox-site {
+  align-self: flex-start;
+}
+.inbox-site > svg {
+  flex: none;
+}
+.inbox-site > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .inbox-why {
   margin: 0 0 4px;
   font-size: 12px;

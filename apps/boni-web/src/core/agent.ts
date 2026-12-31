@@ -619,6 +619,11 @@ export interface InboxCard {
   now: { fromToday: -1 | 0 | 1 | null; state: CardState | null };
   /** Why it was made: the reader's quote of the mail (verbatim when the server found it in the mail). */
   why: { text: string; verbatim: boolean } | null;
+  /**
+   * The website of his where he does what the mail asks (D-142): the address he told Boni, from «Memoria», never the
+   * mail's. Null when there is none, or the server is one of before.
+   */
+  site: string | null;
   familiar: number;
   complete: boolean;
   /** "Marcar como hecha" can make it already done (its collection has a task column). */
@@ -840,6 +845,7 @@ function parseCard(v: unknown): InboxCard | null {
       isObj(v.why) && typeof v.why.text === "string" && v.why.text.trim()
         ? { text: v.why.text.slice(0, 300), verbatim: v.why.verbatim === true }
         : null,
+    site: typeof v.site === "string" && v.site.length <= 2000 ? v.site : null,
     familiar: typeof v.familiar === "number" ? v.familiar : 0,
     complete: v.complete === true,
     canMarkDone: v.canMarkDone === true,

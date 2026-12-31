@@ -2183,7 +2183,11 @@ AU-222). Who answers it or puts it away is what the server
   already ticked), «En el calendario: …», or «Pasado» (its hour ended; a task without a time, its day).
   The words are the state, never a sentence; nothing leaves the Bandeja by itself. «Aceptar» on a card whose word
   changed since it was drawn is not taken: «Modificada» under the buttons, and the card read again shows its
-  word; pressed again, it goes. The proposal's own page says the same line under its title. The mail's line ends
+  word; pressed again, it goes. The proposal's own page says the same line under its title. A mail that asks for
+  something done in a website the user has told Boni of has, under the mail's line, a small button with the outside
+  link's icon and the site's name, «Abrir asistencia.example.org» (D-142, `docs/correo.md` §9), on the card small or
+  whole and on its page: one line, a long name cut at its end, the whole address in its title. It opens the site and
+  decides nothing: the card stays. The mail's line ends
   in «· Leído» (never cut by a long sender) once the owner opened that mail in his mailbox. Where it came
   from once (the mailbox and the sender, or the note's path; never "Viene de fuera" on every row), its day and times,
   and a mini calendar: the day (detailed) or the day before, the day and the day after (compact), each a short list in

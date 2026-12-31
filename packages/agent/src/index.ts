@@ -1,3 +1,4 @@
+export { type Address, addressIn, saysAddress } from "./addresses.ts";
 export {
   Agent,
   type AgentOptions,

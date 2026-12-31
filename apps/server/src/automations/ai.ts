@@ -229,7 +229,8 @@ const DECIDE_INSTRUCTIONS =
  * - **«Lectora»** (`read_message`): the first text is the mail; the others are what that sender already has proposed
  *   (and an invitation's title), all from outside, in their own markers as «known» (`readMessagePiecePrompt`). Its
  *   prompt differs from the measured one only in that: it must be measured again by hand with the evaluation before
- *   it is deployed (docs/correo.md §4.5). «Ejemplos» go each between their own markers, as the guide's did.
+ *   it is deployed (docs/correo.md §4.5). «Ejemplos» go each between their own markers, as the guide's did. What he said
+ *   of each website of his goes numbered, with no address (D-142), and only when he has told Boni of one.
  * - **«Decisora»** (`decide`): the decision model (Jev) gets the text between markers as its state and one choice
  *   among the options in the order given; the piece asks twice, in both orders.
  * - **«Rellenadora»** (`fill`): the chosen collection's fields as the code reads them from its definition
@@ -250,6 +251,7 @@ export function pieceRequest(call: PieceCall, store: UserStore): ModelRequest | 
   if (call.reader === "read_message") {
     const mods = modulesOf(call.modules ?? []);
     const known = rest.length ? delimit(rest.join("\n")) : null;
+    const sites = call.sites ?? [];
     const examples = (call.examples ?? []).map((e) => {
       const d = delimit(e.mail);
       // What the guide's example wanted, as the conversion wrote it (a list, as JSON), or his text as it is.
@@ -269,18 +271,19 @@ export function pieceRequest(call: PieceCall, store: UserStore): ModelRequest | 
     return {
       role: "reader",
       kind: "read_message",
-      system: readMessagePiecePrompt(mods),
+      system: readMessagePiecePrompt(mods, !!sites.length),
       input: {
         marker,
         today,
         weekday: weekdayOf(today),
         user_in: call.userIn ?? "group",
         ...(guide ? { guide } : {}),
+        ...(sites.length ? { sites: sites.map((said, i) => ({ n: i + 1, said })) } : {}),
         content: text,
         ...(known ? { known: { marker: known.marker, content: known.text } } : {}),
         ...again,
       },
-      schema: readMessageSchema(mods),
+      schema: readMessageSchema(mods, sites.length),
       maxTokens: 4000,
     };
   }
