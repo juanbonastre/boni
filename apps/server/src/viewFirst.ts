@@ -1,6 +1,6 @@
 // The first rows of a view the user saved, for a widget of his (task 336): the rows and the order its table has, picked here so that nothing of the rest of the collection is sent.
 import { createHash } from "node:crypto";
-import { branch, rolesOf, type TypeDef } from "@boni/entities";
+import { branch, type FieldDef, rolesOf, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
   boxOfView,
@@ -11,6 +11,8 @@ import {
   listSections,
   liveRules,
   matchesFilters,
+  type OwnUse,
+  type OwnViewSpec,
   opensOn,
   type RecordSays,
   recordSays,
@@ -23,6 +25,7 @@ import {
 import { recordUserRead } from "./audit.ts";
 import { doneLookOf, onlyTasks, taskDoneField } from "./calendarStore.ts";
 import { rowUiOf, userTypes } from "./data.ts";
+import { getView } from "./ownViews.ts";
 
 /** At most this many lines: what a widget on the desktop has room for at its tallest. */
 export const VIEW_ROWS = 30;
@@ -37,7 +40,18 @@ export interface ViewLine {
   done?: true;
   /** The group it is in, in a view that has them: `key` as `groupRows` makes it, `name` an option's or a record's. */
   group?: { key: string; name?: string };
+  /** In a view drawn with one of his own: its title and the columns that the drawing shows, and no other. */
+  values?: Record<string, unknown>;
 }
+/** What draws the rows when the view is one of his own (docs/vistas.md §6), whole: the widget asks for nothing else. */
+export interface ViewDrawn {
+  spec: OwnViewSpec;
+  slots: Record<string, string>;
+  type: { id: string; name: string; titleField: string; fields: DrawnField[] };
+  /** The names of the records that those columns point to. */
+  titles: Record<string, string>;
+}
+type DrawnField = Pick<FieldDef, "id" | "name" | "type" | "options" | "relation">;
 export interface ViewFirst {
   /** What tells this answer from the next: sent back as `had`, the answer is `same` while nothing it is made of changed. */
   mark: string;
@@ -49,6 +63,7 @@ export interface ViewFirst {
   look?: "dim" | "plain";
   /** The column its rows are grouped by: a table's groups, or a board's columns. */
   by?: { name: string; type: string };
+  own?: ViewDrawn;
   rows: ViewLine[];
   /** How many rows the view has. */
   total: number;
@@ -85,6 +100,8 @@ export function viewFirst(
   // The look is of the box that means done (D-173): a list by another box of its own strikes through.
   const look = box && box === done && doneLookOf(schema, type);
 
+  const drawing = view.layout === "own" && view.own ? drawingOf(store, view.own, fields) : null;
+
   const version = store.version();
   const reads = new Set(
     [type, ...fields.flatMap((f) => (f.relation ? [f.relation.target] : []))].flatMap((t) =>
@@ -93,7 +110,7 @@ export function viewFirst(
   );
   // What is not a record: the day, the view itself, and how the collections it reads are made.
   const made = [
-    ...[o.today, o.zone, view, roles, box, look, events],
+    ...[o.today, o.zone, view, drawing, roles, box, look, events],
     [...reads].map((t) => schema.types[t]),
   ];
   const shape = createHash("sha256").update(JSON.stringify(made)).digest("base64url").slice(0, 16);
@@ -127,7 +144,11 @@ export function viewFirst(
     : view.layout === "table"
       ? fields.find((f) => f.id === view.group && f.id !== def.titleField && groupable(f))
       : undefined;
-  const ordered = new Set([...sortsOf(view).map((s) => s.field), by?.id]);
+  const ordered = new Set([
+    ...sortsOf(view).map((s) => s.field),
+    by?.id,
+    ...(drawing?.shows ?? []),
+  ]);
   const shown = shownRows(
     schema.types,
     { ...def, fields: fields.filter((f) => ordered.has(f.id)) },
@@ -159,7 +180,9 @@ export function viewFirst(
     return typeof v === "string" ? v : undefined;
   };
   const says = saysOf(def, view, roles);
-  const first = lines.slice(0, VIEW_ROWS).map(({ row, key }): ViewLine => {
+  const cards =
+    drawing && drawn(schema.types, def, drawing, lines.slice(0, VIEW_ROWS), shown.titles, find);
+  const first = lines.slice(0, VIEW_ROWS).map(({ row, key }, i): ViewLine => {
     const title = row.values[def.titleField];
     // A record with no name says so ("" is not the same as not knowing it).
     const name = key
@@ -169,12 +192,15 @@ export function viewFirst(
       id: row.id,
       title: typeof title === "string" ? title : "",
       says: recordSays(says, row.values, titleOf),
+      ...(cards ? { values: cards.values[i] } : {}),
       ...(box && row.values[box] === true ? { done: true } : {}),
       ...(key === undefined ? {} : { group: { key, ...(name === undefined ? {} : { name }) } }),
     };
   });
   const ids = [...new Set(first.map((r) => r.id))];
-  const read = fields.filter((f) => f.id === own || !view.hide?.includes(f.id)).map((f) => f.id);
+  const read = fields
+    .filter((f) => f.id === own || drawing?.shows.has(f.id) || !view.hide?.includes(f.id))
+    .map((f) => f.id);
   recordUserRead(store, o.device, "data.rows", type, ids, false, o.now, read);
   return {
     mark,
@@ -183,9 +209,80 @@ export function viewFirst(
     ...(fields.some((f) => f.type === "file") ? { files: true } : {}),
     ...(look ? { look } : {}),
     ...(by ? { by: { name: by.name, type: by.type } } : {}),
+    ...(cards ? { own: cards.as } : {}),
     rows: first,
     total: picked.length,
   };
+}
+
+/** The drawing of a view that uses one of his own, and the columns it shows; null when it is not there or not readable. */
+function drawingOf(store: UserStore, own: OwnUse, fields: readonly FieldDef[]) {
+  const spec = getView(store, own.view)?.spec;
+  if (!spec) return null;
+  const slots = Object.fromEntries(
+    spec.slots.flatMap((s) => {
+      const f = own.slots[s.id];
+      return f && fields.some((x) => x.id === f) ? [[s.id, f] as const] : [];
+    }),
+  );
+  return { spec, slots, shows: new Set(Object.values(slots)) };
+}
+
+/** The rows as the drawing takes them: the image of a related file goes as a column of its own, with the file it is. */
+function drawn(
+  types: Readonly<Record<string, TypeDef>>,
+  def: TypeDef,
+  { spec, slots, shows }: NonNullable<ReturnType<typeof drawingOf>>,
+  lines: readonly { row: ShownRow }[],
+  named: Readonly<Record<string, string>>,
+  find: (id: string) => { type: string; values: Record<string, unknown> } | null,
+): { as: ViewDrawn; values: Record<string, unknown>[] } {
+  const fileOf = (type: string) =>
+    types[type]?.fields.find((f) => f.type === "file" && !f.archived);
+  const column = (f: FieldDef, id = f.id): DrawnField => ({
+    id,
+    name: f.name,
+    type: id === f.id ? f.type : "file",
+    ...(f.options ? { options: f.options } : {}),
+    ...(f.relation && id === f.id ? { relation: f.relation } : {}),
+  });
+  /** The columns whose first record gives an image, by the id that image has as a column. */
+  const files = new Map<string, FieldDef>();
+  const uses = Object.fromEntries(
+    spec.slots.flatMap((s) => {
+      const f = def.fields.find((x) => x.id === slots[s.id]);
+      if (!f) return [];
+      if (s.kind !== "image" || !f.relation || !fileOf(f.relation.target)) return [[s.id, f.id]];
+      files.set(`${f.id}_image`, f);
+      return [[s.id, `${f.id}_image`]];
+    }),
+  );
+  const taken = new Set(Object.values(uses));
+  const own = def.fields.filter(
+    (f) => f.id === def.titleField || (shows.has(f.id) && taken.has(f.id)),
+  );
+  const titles: Record<string, string> = {};
+  const idsIn = (v: unknown) =>
+    (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === "string");
+  const values = lines.map(({ row }) => {
+    const out: Record<string, unknown> = {};
+    for (const f of own) {
+      const v = row.values[f.id];
+      if (v === undefined || v === null) continue;
+      if (f.relation) for (const id of idsIn(v)) titles[id] = named[id] ?? "";
+      out[f.id] = v;
+    }
+    for (const [id, f] of files) {
+      const [first] = idsIn(row.values[f.id]);
+      const e = first ? find(first) : null;
+      const sha = e && e.values[fileOf(e.type)?.id ?? ""];
+      if (sha) out[id] = sha;
+    }
+    return out;
+  });
+  const fields = [...own.map((f) => column(f)), ...[...files].map(([id, f]) => column(f, id))];
+  const type = { id: def.id, name: def.name, titleField: def.titleField, fields };
+  return { as: { spec, slots: uses, type, titles }, values };
 }
 
 /**

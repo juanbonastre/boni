@@ -248,6 +248,7 @@ const chosen = (over: Partial<PackageChosen> = {}): PackageChosen => ({
   about: "Lo que hace falta para cerrarlos",
   automations: [],
   pages: [],
+  views: [],
   ...over,
 });
 const packed = (s: UserStore, over: Partial<PackageChosen>) =>
@@ -278,6 +279,7 @@ describe("AU-145: «Crear paquete»", () => {
       collections: ["Pedido", "Cliente"],
       functions: ["iva"],
       pages: ["Pedidos"],
+      views: [],
     });
     expect(file.left).toEqual([
       { what: "blocks", name: "Pedidos", n: 1 },

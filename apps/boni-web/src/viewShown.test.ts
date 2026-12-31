@@ -115,6 +115,43 @@ describe("a widget with a view he saved (task 336)", () => {
     expect(w.titles()).toEqual(["Luz", "Agua"]);
   });
 
+  it("D-170 · one drawn with a view of his own opens on its cards too; a drawing this app cannot read is its lines", async () => {
+    const values = { f_que: "Luz", f_n: 5 };
+    const spec = {
+      version: 1,
+      shape: "cards",
+      slots: [{ id: "n", name: "N", kind: "number" }],
+      pieces: [{ type: "title" }, { type: "bar", slot: "n", of: 10 }],
+    };
+    const fields = [
+      { id: "f_que", name: "Qué", type: "text" },
+      { id: "f_n", name: "N", type: "number" },
+    ];
+    const drawn = (drawing: object) => {
+      const said = list("1.a", "Luz");
+      const type = { id: "t_pagos", name: "Pagos", titleField: "f_que", fields };
+      return {
+        ...said,
+        rows: said.rows.map((r) => ({ ...r, values })),
+        own: { spec: drawing, slots: { n: "f_n" }, type, titles: {} },
+      };
+    };
+    answer = () => ({ status: 200, body: drawn(spec) });
+    let w = await widget();
+    await w.load();
+    answer = () => null;
+    w = await widget();
+    expect(w.state().list).toMatchObject({
+      rows: [{ values }],
+      own: { spec, slots: { n: "f_n" } },
+    });
+    expect(w.state().list?.own?.type.fields).toMatchObject(fields);
+    answer = () => ({ status: 200, body: drawn({ ...spec, pieces: [{ type: "nueva" }] }) });
+    await w.load();
+    expect(w.state().list?.own).toBeUndefined();
+    expect(w.titles()).toEqual(["Luz"]);
+  });
+
   it("its view deleted: none of its rows stays, only which it was; made again as it was, they come", async () => {
     let w = await widget();
     await w.load();
@@ -138,6 +175,24 @@ describe("a widget with a view he saved (task 336)", () => {
       expect(w.state()).toMatchObject({ over: null, missed: { why: "error" } });
       expect(w.titles()).toEqual(["Luz"]);
     }
+  });
+
+  it("D-170 · of a view taken away nothing of its drawing is kept, nor the names of what its rows were with", async () => {
+    const w = await widget();
+    const own = {
+      spec: { version: 1, shape: "cards", slots: [], pieces: [{ type: "title" }] },
+      slots: {},
+      type: { id: "t_pagos", name: "Pagos", titleField: "f_que", fields: [] },
+      titles: { e_x: "Luz del Norte" },
+    };
+    answer = () => ({ status: 200, body: { ...list("1.a", "Luz"), own } });
+    await w.load();
+    expect(files.get(FILE)).toContain("Luz del Norte");
+    answer = () => ({ status: 404, body: { error: "view-gone" } });
+    await w.load();
+    expect(w.state()).toMatchObject({ over: "gone", list: { name: "Lo que vence", rows: [] } });
+    expect(w.state().list).not.toHaveProperty("own");
+    expect(files.get(FILE) ?? "").not.toContain("Luz del Norte");
   });
 
   it("on a device made a shared one nothing of it stays", async () => {

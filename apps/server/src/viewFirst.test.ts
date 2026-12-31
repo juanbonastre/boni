@@ -1,10 +1,14 @@
 // The first rows of a saved view, for a widget (viewFirst.ts, task 336): the rows and order of the view's table, what each line says, and when nothing of it changed.
-import { type FieldDef, label } from "@boni/entities";
+
+import { ensureSystemTypes } from "@boni/agent";
+import { type FieldDef, label, newId } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
 import { openUserStore, type UserStore } from "@boni/store";
 import type { SavedView } from "@boni/views";
 import { afterEach, describe, expect, it } from "vitest";
+import { setAuditSettings } from "./audit.ts";
 import { setRowUi } from "./data.ts";
+import { createView, updateView } from "./ownViews.ts";
 import { savedView, VIEW_ROWS, type ViewFirst, viewFirst } from "./viewFirst.ts";
 
 const L = label("user", "personal", []);
@@ -88,6 +92,75 @@ const table = (more: Partial<SavedView> = {}): SavedView => ({
 });
 
 describe("the first rows of a saved view (task 336)", () => {
+  it("D-170 · one drawn with a view of his own goes with its drawing and, of each row, the columns it shows and no other", () => {
+    const { store, add, views, got, ask } = open();
+    ensureSystemTypes(store);
+    const files = [f("f_nom", "Nombre", "text"), f("f_sha", "Archivo", "file")];
+    const type = { id: "t_fotos", key: "fotos", name: "Fotos", titleField: "f_nom", fields: files };
+    store.applySchema(
+      { op: "create_type", type: { ...type, sensitivity: "personal", schemaVersion: 1, label: L } },
+      { actor: "user" },
+    );
+    const foto = f("f_foto", "Foto", "relation", { relation: { target: "t_fotos", many: false } });
+    store.applySchema({ op: "add_field", type: "t_pagos", field: foto }, { actor: "user" });
+    const sha = "a".repeat(64);
+    const luz = add({ f_nombre: "Luz del Norte" }, "t_quien");
+    const f_foto = add({ f_nom: "Recibo", f_sha: sha }, "t_fotos");
+    add({ f_que: "Luz", f_importe: eur(31.5), f_vence: "2026-10-25", f_quien: luz, f_foto });
+    const spec = {
+      version: 1 as const,
+      shape: "cards" as const,
+      slots: [
+        { id: "foto", name: "Foto", kind: "image" as const },
+        { id: "quien", name: "Quién", kind: "option" as const },
+        { id: "cuanto", name: "Cuánto", kind: "number" as const },
+        { id: "de", name: "De qué", kind: "option" as const },
+      ],
+      pieces: [
+        { type: "title" as const },
+        { type: "image" as const, slot: "foto" },
+        { type: "value" as const, slot: "quien" },
+        { type: "value" as const, slot: "de" },
+        { type: "bar" as const, slot: "cuanto", of: 100 },
+      ],
+    };
+    // One column in two slots: its image is one thing and its name another.
+    const slots = { foto: "f_foto", quien: "f_quien", cuanto: "f_importe", de: "f_foto" };
+    const id = newId("e");
+    createView(store, { id, name: "Ficha", spec, type: "t_pagos", slots });
+    setAuditSettings(store, { userReads: ["visible"] });
+    // The column hidden in the table is drawn all the same: the drawing says what is seen.
+    const own = table({ layout: "own", own: { view: id, slots }, hide: ["f_importe"] });
+    views([own]);
+    const { rows, own: how, mark } = got();
+    // The line of always goes too, for an app from before that draws no view.
+    expect(rows[0]).toMatchObject({ title: "Luz", says: { words: "Luz del Norte" } });
+    expect(store.audit.seenBy(rows[0]?.id ?? "")[0]?.fields).toContain("f_importe");
+    expect(rows[0]?.values).toEqual({
+      f_que: "Luz",
+      f_quien: luz,
+      f_importe: eur(31.5),
+      f_foto,
+      f_foto_image: sha,
+    });
+    expect(how?.slots).toEqual({ ...slots, foto: "f_foto_image" });
+    expect(how?.titles).toEqual({ [luz]: "Luz del Norte", [f_foto]: "Recibo" });
+    expect(how?.spec).toEqual(spec);
+    expect(how?.type.fields.map((x) => [x.id, x.type])).toEqual([
+      ["f_que", "text"],
+      ["f_importe", "money"],
+      ["f_quien", "relation"],
+      ["f_foto", "relation"],
+      ["f_foto_image", "file"],
+    ]);
+    // The drawing changed is another answer; the drawing gone, the lines alone.
+    expect(ask("v_a", { had: mark })).toMatchObject({ same: true });
+    updateView(store, id, { spec: { ...spec, shape: "rows" }, base: 1 });
+    expect(got("v_a", { had: mark }).own?.spec.shape).toBe("rows");
+    store.remove(id, { actor: "user" });
+    expect(got().own).toBeUndefined();
+    expect(got().rows[0]?.values).toBeUndefined();
+  });
   it("D-168 · of a list that ticks a box, the ones it opens on; its own filter goes first", () => {
     const { store, add, views, names, got } = open();
     store.applySchema(

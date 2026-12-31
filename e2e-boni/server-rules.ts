@@ -825,9 +825,11 @@ function badPackage(method: string, rest: string, b: Rec, held: Held): Answer | 
   if (rest === "file") {
     const chosen = Array.isArray(b.automations) ? b.automations.map(rec) : [];
     const pages = Array.isArray(b.pages) ? b.pages : [];
-    return (chosen.length || pages.length) &&
+    const views = Array.isArray(b.views) ? b.views : [];
+    return (chosen.length || pages.length || views.length) &&
       chosen.every((a) => typeof a.id === "string" && held.automation(a.id)) &&
-      pages.every((id) => held.pages.some((p) => p.id === id))
+      pages.every((id) => held.pages.some((p) => p.id === id)) &&
+      views.every((id) => typeof id === "string")
       ? null
       : badRequest();
   }

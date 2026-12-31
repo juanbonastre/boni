@@ -18,7 +18,9 @@ import {
   pageOfRecord,
   type SavedView,
   useErrors,
+  VIEW_FROM_OUTSIDE,
 } from "@boni/views";
+import { packageNames, packageOf } from "./automations/packageNames.ts";
 import { moveViews, ROW_UI, rowUiOf, tabsOf, userTypes } from "./data.ts";
 import { calcErrors } from "./ownCalcs.ts";
 
@@ -41,7 +43,9 @@ export interface OwnView {
 
 /** A model wrote it and his hand saved it: it is never taken for his own words (P2). */
 const DRAWN: Label = label("model", "personal", [{ kind: "code", id: "views" }]);
-const val = (value: string) => ({ value, label: DRAWN });
+/** Somebody else drew it: it came in a package, or is a copy of one that did. */
+const OUTSIDE: Label = label("external", "personal", [{ kind: "code", id: "views" }]);
+const val = (value: string, by = DRAWN) => ({ value, label: by });
 const meta = (device?: string) => ({ actor: "system" as const, ...(device ? { device } : {}) });
 /** A record's id as the apps make it, as a page's (D-70). */
 const CLIENT_ID = /^e_[0-9a-hjkmnp-tv-z]{26}$/;
@@ -152,10 +156,13 @@ export function viewDetail(store: UserStore, id: string) {
   if (!view) throw new ViewError("not-found");
   const uses = viewUses(store).get(id) ?? [];
   const versions = versionsOf(store, id);
-  const made = madeFor(store, id)[0];
+  const made = madeFor(store, id).find((t) => t !== VIEW_FROM_OUTSIDE);
+  const pack = packageOf(store).get(id);
+  const from = pack && packageNames(store).get(pack);
   return {
     view: { ...view, uses: uses.length },
     ...(made ? { madeFor: made } : {}),
+    ...(from ? { from } : {}),
     uses: uses.slice(0, SHOWN.uses),
     versions: versions.slice(0, SHOWN.versions),
     older: Math.max(0, versions.length - SHOWN.versions),
@@ -175,8 +182,13 @@ function specOf(raw: unknown): OwnViewSpec {
 }
 
 /** A view's name, with a number behind it while another is called so: the chat and the lists tell them by it. */
-function freeName(store: UserStore, name: string, own?: string): string {
-  const taken = new Set(listViews(store).flatMap((v) => (v.id === own ? [] : [plainName(v.name)])));
+const freeName = (store: UserStore, name: string, own?: string): string =>
+  freeViewName(
+    name,
+    listViews(store).flatMap((v) => (v.id === own ? [] : [v.name])),
+  );
+export function freeViewName(name: string, names: readonly string[]): string {
+  const taken = new Set(names.map(plainName));
   let free = name;
   for (let n = 2; taken.has(plainName(free)); n++)
     free = `${name.slice(0, OWN_LIMITS.name - 4).trimEnd()} ${n}`;
@@ -271,6 +283,8 @@ export function createView(
     from?: unknown;
   },
   device?: string,
+  /** It comes in a package: its words are from outside, and no model is told of it nor of a copy (`readStore`). */
+  packed = false,
 ): { view: OwnView; tab?: SavedView } {
   const name = nameOf(b.name);
   const spec = specOf(b.spec);
@@ -282,18 +296,23 @@ export function createView(
     if (prior?.entity.deleted !== undefined) throw new ViewError("deleted");
     if (!prior && listViews(store).length >= OWN_LIMITS.views) throw new ViewError("too-many");
     const source = b.from ?? b.instead;
+    // One in the trash is a source too: what is told of it is told of its copy.
+    if (!prior && source !== undefined && !store.get(String(source)))
+      throw new ViewError("not-found");
     const of = [
       String(b.type ?? b.madeFor ?? "").slice(0, 80),
-      ...(typeof source === "string" && getView(store, source) ? madeFor(store, source) : []),
+      ...(source === undefined ? [] : madeFor(store, String(source))),
+      ...(packed ? [VIEW_FROM_OUTSIDE] : []),
     ];
+    const by = of.includes(VIEW_FROM_OUTSIDE) ? OUTSIDE : DRAWN;
     const made =
       prior ??
       store.create(
         VIEW_TYPE,
         {
-          f_name: val(freeName(store, name)),
-          f_spec: val(JSON.stringify(spec)),
-          f_for: val([...new Set(of)].join(" ").trim()),
+          f_name: val(freeName(store, name), by),
+          f_spec: val(JSON.stringify(spec), by),
+          f_for: val([...new Set(of)].join(" ").trim(), by),
         },
         meta(device),
         id,
@@ -333,13 +352,14 @@ export function updateView(
   if (typeof b.base !== "number" || !Number.isInteger(b.base)) throw new ViewError("bad-base");
   if (!now.spec) throw new ViewError("unreadable");
   const w: Record<string, ReturnType<typeof val>> = {};
-  if (b.name !== undefined) w.f_name = val(freeName(store, nameOf(b.name), id));
-  if (b.spec !== undefined) w.f_spec = val(JSON.stringify(specOf(b.spec)));
+  const made = madeFor(store, id);
+  const by = made.includes(VIEW_FROM_OUTSIDE) ? OUTSIDE : DRAWN;
+  if (b.name !== undefined) w.f_name = val(freeName(store, nameOf(b.name), id), by);
+  if (b.spec !== undefined) w.f_spec = val(JSON.stringify(specOf(b.spec)), by);
   if (!Object.keys(w).length) throw new ViewError("bad-body");
   // Drawn over another collection, its slots may be called as what is in that one.
-  const made = madeFor(store, id);
   if (w.f_spec && typeof b.type === "string" && !made.includes(b.type))
-    w.f_for = val([...made, b.type].join(" "));
+    w.f_for = val([...made, b.type].join(" "), by);
   if (b.base !== now.version) throw new ViewError("stale");
   try {
     return store.batch(() => {
@@ -370,6 +390,7 @@ export function restoreView(store: UserStore, id: string, device?: string): OwnV
     const back = getView(store, id) as OwnView;
     const name = freeName(store, back.name, id);
     if (name === back.name) return back;
-    return ownViewFrom(store.update(id, { f_name: val(name) }, meta(device)).entity);
+    const by = madeFor(store, id).includes(VIEW_FROM_OUTSIDE) ? OUTSIDE : DRAWN;
+    return ownViewFrom(store.update(id, { f_name: val(name, by) }, meta(device)).entity);
   });
 }

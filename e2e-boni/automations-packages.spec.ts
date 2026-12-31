@@ -230,7 +230,7 @@ test.describe("«Paquetes» (AU-145)", () => {
     await (await picker).setFiles({
       name: "otro.json",
       mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify({ ...FILE, format: 2 })),
+      buffer: Buffer.from(JSON.stringify({ ...FILE, format: 3 })),
     });
     await expect(w.getByRole("alert")).toContainText("una versión más nueva de Boni");
     // One damaged, and one over a limit: what is wrong with each, by its words.
@@ -281,7 +281,9 @@ test.describe("«Paquetes» (AU-145)", () => {
     await press(page, "Continuar").in(w);
     await expect(w.getByRole("alert")).toHaveText("Falta el nombre");
     await w.getByLabel("Nombre").fill("Lecturas de otoño");
-    await expect(w.getByRole("alert")).toHaveText("Elige al menos una automatización o una página");
+    await expect(w.getByRole("alert")).toHaveText(
+      "Elige al menos una automatización, una página o una vista",
+    );
     await w.getByRole("checkbox", { name: "Libros por leer" }).check();
     await w.getByRole("checkbox", { name: "Como plantilla: Libros por leer" }).check();
     await page.screenshot({ path: `${SHOTS}/paquetes-crear.png`, animations: "disabled" });
@@ -357,6 +359,86 @@ test.describe("«Paquetes» (AU-145)", () => {
     await toast(page).getByRole("button", { name: "Deshacer" }).click();
     await expect(toast(page)).toContainText("ha vuelto, con sus automatizaciones apagadas");
     await expect(mine).toBeVisible();
+  });
+
+  test("D-170 · AU-145 · his own views go in a file, and one that comes is drawn, with its code and what its buttons do, before he says yes", async ({
+    page,
+  }) => {
+    const ficha = {
+      version: 1,
+      shape: "cards",
+      size: "m",
+      slots: [
+        { id: "nota", name: "Nota", kind: "number" },
+        { id: "paginas", name: "Páginas", kind: "number" },
+        { id: "estado", name: "Estado", kind: "option" },
+        { id: "prepara", name: "Preparar", kind: "automation" },
+      ],
+      calcs: [{ id: "faltan", name: "Días que faltan", code: "$json.paginas / 20" }],
+      pieces: [
+        { type: "title" },
+        { type: "stars", slot: "nota" },
+        { type: "bar", slot: "paginas", of: 500 },
+        {
+          type: "row",
+          pieces: [
+            { type: "value", slot: "estado" },
+            { type: "value", slot: "faltan" },
+          ],
+        },
+        { type: "button", label: "Acabado", set: { estado: "Leído" } },
+        { type: "button", label: "Avisar", run: "prepara" },
+      ],
+    };
+    const views = [
+      { name: "Ficha", as: "Ficha 2", same: false, spec: ficha },
+      { name: "Lista corta", as: "La mía", same: true, spec: ficha },
+    ];
+    const made = {
+      text: "{}",
+      holds: {
+        automations: [],
+        templates: [],
+        collections: [],
+        functions: [],
+        pages: [],
+        views: ["Ficha"],
+      },
+      left: [{ what: "starts", name: "Lecturas" }],
+    };
+    await open(page, {
+      packages: { plan: { ...PLAN, views }, made, views: [{ id: "e_ficha", name: "Ficha" }] },
+    });
+    await packages(page);
+    await press(page, "Crear paquete").in(screen(page));
+    const w = screen(page, "Crear paquete");
+    await w.getByLabel("Nombre").fill("Mis vistas");
+    await w.getByRole("checkbox", { name: "Ficha" }).check();
+    await press(page, "Continuar").in(w);
+    await expect(w.locator(".auto-pack-parts")).toContainText("Ficha");
+    await expect(w).toContainText("la elige quien lo instale");
+    expect((await sent(page, "POST api/agent/automations/packages/file "))[0]).toMatchObject({
+      views: ["e_ficha"],
+    });
+    await page.keyboard.press("Escape");
+    await choose(page);
+    const at = installing(page);
+    const row = at.locator(".auto-pack-plan > li", { hasText: "Se llamará «Ficha 2»" });
+    await expect(row.locator(".own-stars .on")).toHaveCount(3);
+    await expect(row.locator(".own-bar-says")).toHaveText("60 %");
+    await expect(row).toContainText("El botón «Acabado» pone: Estado = «Leído»");
+    await expect(row).toContainText("El botón «Avisar» inicia la automatización que tú elijas");
+    await row.getByText("Cálculos").click();
+    await expect(row.locator("code")).toHaveText("$json.paginas / 20");
+    // Nothing of it has run, nor is pressed.
+    expect((await asked(page)).filter((x) => x.includes("calc"))).toEqual([]);
+    await expect(row.getByRole("button", { name: "Acabado" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await expect(at).toContainText("Ya tienes una igual, «La mía»: se usa esa");
+    await row.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/paquetes-vistas.png`, animations: "disabled" });
   });
 
   test("AU-145 · reloaded while he looks at a package, nothing was installed and the list is as it was", async ({

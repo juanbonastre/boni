@@ -14,6 +14,8 @@
  *   (`parsePackage`): with a name or an id he has, it would work on his without a word.
  * - **What he saw is what is made.** The preview says what it will do and signs it (`seen`): if his data changed since, or
  *   the package was installed meanwhile by an answer that was lost, installing is refused as `stale` and he looks again.
+ * - **Its views are only drawings** (docs/vistas.md §7): one like his is his, and one with a name he has gets another. No
+ *   model is told of the ones it brings, nor of a copy, and which automation a button starts arrives empty.
  * - **What it brings came from outside.** The texts of its pages and its collections' descriptions are labelled so and
  *   no planner reads them; the names of its collections and columns, which he saw before saying yes, are `imported`.
  */
@@ -38,6 +40,7 @@ import {
   MAIL_REPLY_TYPE,
   type PackageCollection,
   type PackageField,
+  type PackageOwnView,
   type PackageProblem,
   type PackageThere,
   parseAutomation,
@@ -57,8 +60,25 @@ import {
   type TypeDef,
 } from "@boni/entities";
 import type { AutomationPackageRow, OpMeta, UserStore } from "@boni/store";
-import { buttonDoes, type PageSpec } from "@boni/views";
+import {
+  buttonDoes,
+  OWN_LIMITS,
+  type OwnViewSpec,
+  type PageBlock,
+  type PageSpec,
+} from "@boni/views";
 import { deleteCollection, restoreCollection, userTypes } from "../data.ts";
+import { calcErrors } from "../ownCalcs.ts";
+import {
+  createView,
+  freeViewName,
+  getView,
+  listViews,
+  removeView,
+  restoreView,
+  ViewError,
+  viewUses,
+} from "../ownViews.ts";
 import {
   createPage,
   getPage,
@@ -73,7 +93,7 @@ import { actorOfAutomation } from "./calls.ts";
 import { functionsView } from "./functions.ts";
 import { libraryOf } from "./library.ts";
 import { collectionsNamed, packable } from "./packageExport.ts";
-import { keptOf, packageBy } from "./packageNames.ts";
+import { keptOf, packageBy, packageOf } from "./packageNames.ts";
 import {
   automationId,
   BAD,
@@ -129,6 +149,8 @@ export interface PackagePlan {
   /** `same`: his is the same one, and it is the one called; else a new one, called `as`. */
   functions: { name: string; as: string; same: boolean }[];
   pages: PagePlan[];
+  /** Each as it is drawn. `same`: his is the same one, called `as`, and it is the one used. */
+  views: { name: string; as: string; same: boolean; spec: OwnViewSpec }[];
   automations: AutomationPlan[];
   /** When this very package was installed before and is still here (the last time): installing makes it all again. */
   before: number | null;
@@ -143,7 +165,9 @@ export type PackageRefusal =
   /** What he saw is not what it would do now. */
   | { refused: "stale" }
   /** «Funciones» is full. */
-  | { refused: "full"; max: number };
+  | { refused: "full"; max: number }
+  /** With its views he would have too many. */
+  | { refused: "views-full"; max: number };
 
 /** Which of the package's collections he wants new although his would do. */
 export type Choose = readonly string[];
@@ -154,7 +178,17 @@ export interface PackageKept {
   /** The file's hash. */
   file: string;
   /** What it made, by id. */
-  made: { automations: string[]; pages: string[]; functions: string[]; collections: string[] };
+  made: {
+    automations: string[];
+    pages: string[];
+    functions: string[];
+    collections: string[];
+    /**
+     * Those it uses that another package brought before too: they go with the last of them. Not in one installed before
+     * they could bring views.
+     */
+    views?: string[];
+  };
   templates: PackageTemplate[];
   /** What «Quitar» took away, while it is. */
   took?: PackageKept["made"];
@@ -223,6 +257,10 @@ interface Resolved {
   there: PackageThere;
   /** The package as it would be here. */
   here: Pick<AutomationPackage, "automations" | "functions" | "pages">;
+  /** The views to make, with the names they take; the rest are his already. */
+  views: PackageOwnView[];
+  /** Those of another package that are the same. */
+  shared: string[];
   /** The collections to make, each with the ids and names it takes. */
   fresh: { from: PackageCollection; to: CollectionThere }[];
   /** The functions to keep: the rest are his already. */
@@ -277,9 +315,12 @@ function resolve(
   // Its functions as they would be here; his of the same name is called when it does the same, else its own has another.
   const library = libraryOf(store);
   const functionNames = new Set(library.map((f) => f.name));
+  const own = viewsHere(store, pkg.views);
+  if ("refused" in own) return own;
   const ids = new Map([
     ...pkg.automations.map((a) => [a.doc.id, automationId()] as const),
     ...pkg.pages.map((p) => [p.id, newId("e")] as const),
+    ...own.ids,
   ]);
   const functions = new Map<string, string>();
   const keep: string[] = [];
@@ -336,14 +377,23 @@ function resolve(
       return { name: f.name, as, same: !keep.includes(as) };
     }),
     pages: here.pages.map((p): PagePlan => {
+      /** A table whose rows have a button that changes them, by the view of his it is drawn with. */
+      const changes = (b: PageBlock, type: string) =>
+        b.type === "database" &&
+        b.source === type &&
+        pkg.views.some(
+          (v) =>
+            ids.get(v.id) === b.view.own?.view && JSON.stringify(v.spec.pieces).includes('"set":'),
+        );
       const can = [...collections.values()].flatMap(({ id, key, name }) =>
         BUTTON_CAN.flatMap(([does, action]) =>
           p.spec.blocks.some(
             (b) =>
-              b.type === "action" &&
-              buttonDoes(b) === "action" &&
-              b.action === does &&
-              b.collection === id,
+              (action === "update" && changes(b, id)) ||
+              (b.type === "action" &&
+                buttonDoes(b) === "action" &&
+                b.action === does &&
+                b.collection === id),
           )
             ? [{ collection: key, name, action }]
             : [],
@@ -351,6 +401,7 @@ function resolve(
       );
       return { title: p.title, icon: p.icon, can };
     }),
+    views: own.plan,
     automations: here.automations.map((a): AutomationPlan => {
       const whole = withFunctions(a.doc, [...here.functions, ...library]);
       return {
@@ -374,9 +425,52 @@ function resolve(
     plan: { ...plan, seen },
     there,
     here,
+    views: own.fresh,
+    shared: own.shared,
     fresh,
     keep: here.functions.filter((f) => keep.includes(f.name)),
   };
+}
+
+/** Its views as they would be here: the one of his that draws the same, or a new one with a name of its own. */
+function viewsHere(
+  store: UserStore,
+  views: readonly PackageOwnView[],
+):
+  | {
+      ids: [string, string][];
+      plan: PackagePlan["views"];
+      fresh: PackageOwnView[];
+      shared: string[];
+    }
+  | PackageRefusal {
+  const broken = views.findIndex((v) => calcErrors(v.spec).length);
+  if (broken >= 0)
+    return { refused: "package", problem: { why: "broken", where: `views.${broken}` } };
+  const his = listViews(store);
+  const drawn = new Map(his.flatMap((v) => (v.spec ? [[canonical(v.spec), v] as const] : [])));
+  const names = his.map((v) => v.name);
+  const ids: [string, string][] = [];
+  const plan: PackagePlan["views"] = [];
+  const fresh: PackageOwnView[] = [];
+  const shared: string[] = [];
+  const packed = packageOf(store);
+  for (const { id, name, spec } of views) {
+    const same = drawn.get(canonical(spec));
+    const as = same?.name ?? freeViewName(name, names);
+    const here = same?.id ?? newId("e");
+    ids.push([id, here]);
+    plan.push({ name, as, same: !!same, spec });
+    if (same) {
+      if (packed.has(here)) shared.push(here);
+      continue;
+    }
+    names.push(as);
+    fresh.push({ id: here, name: as, spec });
+  }
+  if (his.length + fresh.length > OWN_LIMITS.views && fresh.length)
+    return { refused: "views-full", max: OWN_LIMITS.views };
+  return { ids, plan, fresh, shared };
 }
 
 /** Takes out of `mine` a collection whose relation, there, goes to another collection than the package's does here. */
@@ -485,6 +579,7 @@ export function installPackage(
         );
         return fn;
       });
+      for (const v of r.views) createView(store, v, hand.device ?? undefined, true);
       const outside = label("external", "personal", [{ kind: "code", id: `package:${id}` }]);
       const pages = r.here.pages.map((p, i) => {
         try {
@@ -513,7 +608,13 @@ export function installPackage(
       const kept: PackageKept = {
         about: pkg.about,
         file: sha256(text),
-        made: { automations, pages, functions, collections: r.fresh.map((c) => c.to.id) },
+        made: {
+          automations,
+          pages,
+          functions,
+          collections: r.fresh.map((c) => c.to.id),
+          views: [...r.views.map((v) => v.id), ...r.shared],
+        },
         templates,
       };
       store.journal.keepAutomationPackage({
@@ -607,6 +708,7 @@ export interface PackageView {
   installed: number;
   automations: { id: string; name: string; state: "unpublished" | "on" | "off" }[];
   pages: { id: string; title: string; icon: string }[];
+  views: { id: string; name: string }[];
   functions: string[];
   /** The collections it made. */
   collections: { id: string; name: string }[];
@@ -635,6 +737,10 @@ function viewOf(store: UserStore, row: AutomationPackageRow): PackageView | null
       const p = getPage(store, id);
       return p ? [{ id, title: p.title, icon: p.icon }] : [];
     }),
+    views: (k.made.views ?? []).flatMap((id) => {
+      const v = getView(store, id);
+      return v ? [{ id, name: v.name }] : [];
+    }),
     functions: functions.flatMap((f) => (k.made.functions.includes(f.id) ? [f.name] : [])),
     collections: types.flatMap((t) =>
       k.made.collections.includes(t.id) ? [{ id: t.id, name: t.name }] : [],
@@ -656,7 +762,7 @@ export function packagesView(store: UserStore): {
 
 /** What stays after «Quitar», and why: a collection with something in it, a function he changed, what others use. */
 export interface Stays {
-  what: "automation" | "page" | "collection" | "function";
+  what: "automation" | "page" | "view" | "collection" | "function";
   name: string;
   why: "rows" | "used" | "changed";
 }
@@ -714,9 +820,9 @@ function release<X>(going: Set<X>, used: (x: X) => boolean): X[] {
 }
 
 /**
- * «Quitar»: its automations go to «Eliminadas» and its pages to the trash, with whatever he changed in them; its
+ * «Quitar»: its automations go to «Eliminadas» and its pages and views to the trash, with whatever he changed in them; its
  * functions go when he did not change them, and its collections when they are empty. Nothing that something of his uses
- * goes (an automation another one or a page of his starts, a collection his page shows): it stays with what it needs,
+ * goes (an automation another one or a page of his starts, a view a tab of his draws with, a collection his page shows): it stays with what it needs,
  * and is said.
  */
 export function removePackage(
@@ -791,6 +897,23 @@ export function removePackage(
       deleteCollection(store, t.id, device);
       took.collections.push(t.id);
     }
+    // The views last: the tabs and the pages that went use none.
+    const uses = viewUses(store);
+    const others = new Set(
+      store.journal
+        .automationPackages()
+        .flatMap((p) => (p.id === id ? [] : (keptOf(p)?.made.views ?? []))),
+    );
+    took.views = (kept.made.views ?? []).filter((v) => {
+      const view = getView(store, v);
+      if (!view) return false;
+      if (uses.has(v) || others.has(v)) {
+        stays.push({ what: "view", name: view.name, why: "used" });
+        return false;
+      }
+      removeView(store, v, view.version, device);
+      return true;
+    });
     store.journal.setAutomationPackageDeleted(id, true, JSON.stringify({ ...kept, took }));
   });
   return { stays };
@@ -808,19 +931,28 @@ export function restorePackage(
   if (!kept?.took) return NOT_FOUND;
   const { took, ...rest } = kept;
   const device = hand.device ?? undefined;
-  store.batch(() => {
-    for (const t of [...took.collections].reverse())
-      if (store.schema().types[t]?.archived) restoreCollection(store, t, device);
-    const names = new Set(store.journal.savedFunctions().map((f) => f.name));
-    for (const f of took.functions) {
-      const fn = store.journal.savedFunction(f);
-      // One of his took its name meanwhile: his stays, and is the one called.
-      if (fn?.deleted && !names.has(fn.name)) store.journal.setSavedFunctionDeleted(f, false);
-    }
-    for (const p of took.pages)
-      if (store.get(p)?.entity.deleted !== undefined) restorePage(store, p, device);
-    for (const a of took.automations) setDeleted(store, a, false);
-    store.journal.setAutomationPackageDeleted(id, false, JSON.stringify(rest));
-  });
+  try {
+    store.batch(() => {
+      for (const v of took.views ?? [])
+        if (store.get(v)?.entity.deleted !== undefined) restoreView(store, v, device);
+      for (const t of [...took.collections].reverse())
+        if (store.schema().types[t]?.archived) restoreCollection(store, t, device);
+      const names = new Set(store.journal.savedFunctions().map((f) => f.name));
+      for (const f of took.functions) {
+        const fn = store.journal.savedFunction(f);
+        // One of his took its name meanwhile: his stays, and is the one called.
+        if (fn?.deleted && !names.has(fn.name)) store.journal.setSavedFunctionDeleted(f, false);
+      }
+      for (const p of took.pages)
+        if (store.get(p)?.entity.deleted !== undefined) restorePage(store, p, device);
+      for (const a of took.automations) setDeleted(store, a, false);
+      store.journal.setAutomationPackageDeleted(id, false, JSON.stringify(rest));
+    });
+  } catch (e) {
+    // He made others meanwhile: nothing comes back until there is room for them.
+    if (e instanceof ViewError && e.code === "too-many")
+      return { refused: "views-full", max: OWN_LIMITS.views };
+    throw e;
+  }
   return viewOf(store, store.journal.automationPackage(id) as AutomationPackageRow) ?? NOT_FOUND;
 }

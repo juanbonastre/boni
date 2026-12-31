@@ -13,6 +13,7 @@ import {
   ownViewWritten,
   slotTakes,
   useErrors,
+  withoutButtons,
 } from "./ownView.ts";
 import { databaseViewOk, savedViewsOf } from "./page.ts";
 
@@ -255,6 +256,28 @@ describe("D-170: an own view is drawn from a closed list of pieces", () => {
       view: { ...bare, slots: [] },
       dropped: CARD.slots.map((s) => s.id),
     });
+  });
+
+  it("where it is only looked at it has no buttons, nor what only they work out", () => {
+    const run = { type: "button" as const, label: "Más", set: { leido: { calc: "mas" } } };
+    const calc = (id: string) => ({ id, name: id, code: "$json.leido + 1" });
+    const spec: OwnViewSpec = {
+      ...CARD,
+      calcs: [calc("mas"), calc("otra")],
+      pieces: [
+        { type: "title" },
+        run,
+        { type: "row", pieces: [run] },
+        { type: "row", pieces: [run, { type: "value", slot: "otra" }] },
+      ],
+    };
+    const looked = withoutButtons(spec);
+    expect(looked.pieces).toEqual([
+      { type: "title" },
+      { type: "row", pieces: [{ type: "value", slot: "otra" }] },
+    ]);
+    expect(looked.calcs).toEqual([calc("otra")]);
+    expect(withoutButtons(CARD)).toEqual(CARD);
   });
 
   it("a bar is a part of its whole: never less than none nor more than all, and none without both", () => {

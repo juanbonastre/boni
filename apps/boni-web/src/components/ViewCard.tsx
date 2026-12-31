@@ -2,8 +2,16 @@
  * A view he saved, in a widget of the computer (task 336): its first rows, in the order its table has them, each with
  * what the lists say of a record; one opens in Boni with a click. What it says is the server's or says of when it is.
  */
-import { Fragment, type ReactNode, useCallback, useEffect } from "react";
-import { type DoneLook, doneClass, type ViewFirst, type ViewLine } from "../core/agent.ts";
+import { withoutButtons } from "@boni/views";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo } from "react";
+import {
+  type DataRow,
+  type DoneLook,
+  doneClass,
+  type ViewDrawn,
+  type ViewFirst,
+  type ViewLine,
+} from "../core/agent.ts";
 import { groupText } from "../core/cellText.ts";
 import { fileName } from "../core/fileName.ts";
 import { localeOf } from "../core/format.ts";
@@ -12,6 +20,7 @@ import type { ViewOf } from "../core/viewWidget.ts";
 import { host } from "../host.ts";
 import { memoriesKey, useStore, watchDay } from "../store.ts";
 import { loadView, useShownView } from "../viewShown.ts";
+import { OwnCards } from "./DatabaseBlock.tsx";
 import { ListCard, NotHere, SinceWhen } from "./ListCard.tsx";
 
 const LAYOUTS = ["table", "board", "list", "gallery"] as const;
@@ -65,6 +74,7 @@ export function ViewCard({
 function Rows({ list }: { list: ViewFirst }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
+  if (list.own && list.rows.length) return <Drawn list={list} own={list.own} />;
   const groups: { key?: string; name?: string; rows: ViewLine[] }[] = [];
   for (const r of list.rows) {
     const last = groups.at(-1);
@@ -91,6 +101,32 @@ function Rows({ list }: { list: ViewFirst }) {
         );
       })}
       {!list.rows.length && <p className="day-none">{t("widgets.view.none")}</p>}
+      {list.total > list.rows.length && (
+        <p className="day-none">{t("db.left", { n: list.rows.length, all: list.total })}</p>
+      )}
+    </div>
+  );
+}
+
+/** The rows as a view of his own draws them (docs/vistas.md §6), to look at: its buttons are pressed in Boni. */
+function Drawn({ list, own }: { list: ViewFirst; own: ViewDrawn }) {
+  const t = useStore((s) => s.t);
+  const spec = useMemo(() => withoutButtons(own.spec), [own.spec]);
+  const rows = useMemo(
+    () => list.rows.map((r): DataRow => ({ id: r.id, values: r.values ?? {}, updated: 0 })),
+    [list.rows],
+  );
+  return (
+    <div className="day-lists own-widget">
+      <OwnCards
+        type={own.type}
+        rows={rows}
+        spec={spec}
+        slots={own.slots}
+        titles={own.titles}
+        inside
+        onOpen={(r) => host.desktop?.openMain(`note:${r.id}`)}
+      />
       {list.total > list.rows.length && (
         <p className="day-none">{t("db.left", { n: list.rows.length, all: list.total })}</p>
       )}

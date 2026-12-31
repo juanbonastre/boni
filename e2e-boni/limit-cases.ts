@@ -860,7 +860,7 @@ export function limitCases(automation: string): LimitCase[] {
     no("bad-request"),
   )("a file that is no package", { text: "{}" }, unread({ why: "not" }))(
     "a package of a newer Boni",
-    pack({ format: 2 }),
+    pack({ format: 3 }),
     unread({ why: "newer" }),
   )(
     "a package whose name is over its limit",

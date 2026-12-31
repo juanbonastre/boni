@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { seed } from "../apps/server/src/seed.test-util.ts";
 import { FORMAT } from "../packages/automations/src/format.ts";
+import { newId } from "../packages/entities/src/index.ts";
 import { openUserStore } from "../packages/store/src/index.ts";
 import { ask, head, launch, PASSWORD, ROOT } from "./automations-kit.ts";
 import { type Server, startServer } from "./server.ts";
@@ -173,4 +174,57 @@ test("AU-145 · a package made, kept as a file, installed beside his own and pub
   await expect(mine).toHaveCount(0);
   await expect(w.locator(".toast")).toContainText("«Lecturas» quitado.");
   expect(await titles(w, "t_aviso")).toEqual([]);
+});
+
+test("D-170 · AU-145 · a view of his own in a file comes back from it to «Tus vistas», over the real server", async () => {
+  test.setTimeout(120_000);
+  const w = await (app as ElectronApplication).firstWindow();
+  await w.keyboard.press("Escape");
+  const id = newId("e");
+  const spec = {
+    version: 1,
+    shape: "cards",
+    slots: [{ id: "paginas", name: "Páginas", kind: "number" }],
+    calcs: [{ id: "horas", name: "Horas", code: "$json.paginas / 30" }],
+    pieces: [
+      { type: "title" },
+      { type: "bar", slot: "paginas", of: 1000 },
+      { type: "value", slot: "horas" },
+    ],
+  };
+  const { view } = await ask(w, "POST", "api/views", {
+    id,
+    name: "Ficha",
+    spec,
+    madeFor: "t_libro",
+  });
+  const { text } = await ask(w, "POST", "api/agent/automations/packages/file", {
+    name: "Fichas",
+    about: "",
+    automations: [],
+    pages: [],
+    views: [id],
+  });
+  // In another account it would not be there: here, he takes his away.
+  await ask(w, "DELETE", `api/views/${id}?base=${view.version}`);
+  await packages(w);
+  const picker = w.waitForEvent("filechooser");
+  await window(w, "Paquetes").getByRole("button", { name: "Instalar paquete…" }).click();
+  await (await picker).setFiles({
+    name: "fichas.boni.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(text),
+  });
+  const looking = window(w, "Instalar «Fichas»");
+  await expect(looking.locator(".own-bar-says")).toHaveText("60 %");
+  await looking.getByRole("button", { name: "Instalar", exact: true }).click();
+  const mine = window(w, "Paquetes").getByRole("region", { name: "Fichas" });
+  await mine.getByRole("button", { name: "Ficha", exact: true }).click();
+  const yours = window(w, "Tus vistas");
+  await expect(yours).toContainText("De: Fichas");
+  await w.keyboard.press("Escape");
+  await packages(w);
+  await mine.getByRole("button", { name: "Quitar" }).click();
+  await expect(w.locator(".toast")).toContainText("Sus vistas están en la papelera.");
+  expect((await ask(w, "GET", "api/views")).views).toEqual([]);
 });

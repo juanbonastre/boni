@@ -17,6 +17,7 @@ import {
 } from "@playwright/test";
 import { seed } from "../apps/server/src/seed.test-util.ts";
 import { giveFirstCharts } from "../apps/server/src/v1/firstCharts.test-util.ts";
+import { newId } from "../packages/entities/src/index.ts";
 import { openUserStore } from "../packages/store/src/index.ts";
 import { ask, launch, PASSWORD, ROOT } from "./automations-kit.ts";
 import { type Server, startServer } from "./server.ts";
@@ -544,6 +545,52 @@ test("task 336 · a view of his on the desktop: the rows and the order of its ta
   await pays().keyboard.press("Enter");
   w = await mainPage();
   await expect(w.locator(".doc-title")).toHaveValue("Alquiler", LONG);
+});
+
+test("D-170 · a view of his drawn with one of his own: its cards on the desktop, none of its buttons, after a restart too; a card opens its row, and the drawing gone they are lines again", async () => {
+  let w = await mainPage();
+  await addView(w);
+  const id = newId("e");
+  const spec = {
+    version: 1,
+    shape: "cards",
+    slots: [
+      { id: "cuanto", name: "Cuánto", kind: "number" },
+      { id: "cuando", name: "Cuándo", kind: "date" },
+    ],
+    calcs: [{ id: "doble", name: "El doble", code: "$json.cuanto * 2" }],
+    pieces: [
+      { type: "title" },
+      { type: "bar", slot: "cuanto", of: 1000 },
+      { type: "value", slot: "cuando" },
+      { type: "value", slot: "doble", named: true },
+      { type: "button", label: "Pasarlo a hoy", set: { cuando: { today: true } } },
+    ],
+  };
+  const slots = { cuanto: "f_importe", cuando: "f_vence" };
+  await fromPhone("POST", "views", { id, name: "Ficha de pago", spec, madeFor: "t_pagos" });
+  await setViews([{ ...DUE, layout: "own", own: { view: id, slots } }]);
+  const cards = () => pays().locator(".own-item");
+  await expect(cards()).toHaveCount(3, LONG);
+  await expect(pays().locator(".day-line")).toHaveCount(0);
+  await expect(cards().nth(1)).toContainText("Alquiler");
+  await expect(cards().nth(1)).toContainText("70 %");
+  await expect(pays().getByRole("button", { name: "Pasarlo a hoy" })).toHaveCount(0);
+  // This server has no code box: the calculation keeps its place, and it is said once.
+  await expect(cards().nth(1)).toContainText(/El doble\s*…/);
+  await expect(pays().locator(".own-calcs-said")).toHaveCount(1);
+  await pays().screenshot({ path: test.info().outputPath("widget-own.png") });
+  await onlyTray();
+  await again();
+  await opened(pays);
+  await expect(cards()).toHaveCount(3, LONG);
+  await onlyTray();
+  // Anywhere in the card, as in a line.
+  await cards().nth(1).locator(".own-bar").click({ force: true });
+  w = await mainPage();
+  await expect(w.locator(".doc-title")).toHaveValue("Alquiler", LONG);
+  await fromPhone("DELETE", `views/${id}?base=1`, {});
+  await expect.poll(names, LONG).toEqual(["Luz", "Alquiler", "Seguro inventado"]);
 });
 
 test("task 336 · A-61 · with no server the widget says since when its list is, after a restart too; its view deleted, it says so; signed out, nothing of it is left", async () => {

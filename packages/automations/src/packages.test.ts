@@ -57,13 +57,14 @@ const doc = (steps: Step[]): Automation => ({
 });
 const pkg = (over: Partial<AutomationPackage> = {}): AutomationPackage => ({
   boni: "package",
-  format: 1,
+  format: 2,
   name: "Ejemplo",
   about: "",
   automations: [],
   collections: [collection("t_a", "a", "Ana"), collection("t_b", "b", "Bea")],
   functions: [],
   pages: [],
+  views: [],
   ...over,
 });
 const there = (names: [string, string][], ids: Record<string, Record<string, string>> = {}) => ({

@@ -689,7 +689,7 @@ export function withPackageActions(r: ToolRegistry): ToolRegistry {
     undo: undoOf("automations.package"),
     title: "Crear, instalar o quitar paquete de automatización",
     describe:
-      "Make a file of the owner's automations and pages with what they need, look at one, install it, take an installed one away or bring it back",
+      "Make a file of the owner's automations, pages and views with what they need, look at one, install it, take an installed one away or bring it back",
     args: {
       do: { role: "option", required: true, describe: "file, preview, install, remove or restore" },
       id: { role: "option", describe: "remove and restore: the package's id" },
@@ -697,6 +697,7 @@ export function withPackageActions(r: ToolRegistry): ToolRegistry {
       about: { role: "definition", describe: "file: what it is for" },
       automations: { role: "definition", describe: "file: [{ id, template? }]" },
       pages: { role: "definition", describe: "file: the pages' ids" },
+      views: { role: "definition", describe: "file: the ids of his own views" },
       text: { role: "definition", describe: "preview and install: the file's text" },
       choose: {
         role: "definition",
@@ -724,6 +725,7 @@ export function withPackageActions(r: ToolRegistry): ToolRegistry {
                   : null;
               }),
               pages: listOf(a.pages, wordOf),
+              views: listOf(a.views, wordOf),
             },
             h,
           ),

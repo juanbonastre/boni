@@ -7973,6 +7973,20 @@ textarea.db-input {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+/* In a widget all of a card opens its row: what is under the pointer is its name's button. */
+.own-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.own-widget .own-item:hover {
+  background: var(--hover);
+}
+.own-widget .own-cards {
+  --own: 130px;
+  gap: 8px;
+}
 button.own-title {
   padding: 4px 0;
   text-align: left;
@@ -17753,6 +17767,10 @@ button.auto-log-line {
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
   font-size: 13px;
+}
+.auto-pack-plan li > .own-cards,
+.auto-pack-plan li > .own-rows {
+  margin: 6px 0;
 }
 .auto-pack-collection {
   display: flex;
