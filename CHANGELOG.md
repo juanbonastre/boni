@@ -7,6 +7,103 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-31 (seventy-ninth) — server 0.8.155 · Boni desktop 0.4.122 · Boni Android
+
+What it brings is, above all, the situations: what the person is doing («En el coche», «En clase»), told by the signs they
+choose, and what follows from it: whether Boni may interrupt, automations that start by it, and a line in «Hoy». Also sample
+tables to start from, views of one's own in the desktop's widget and in packages, and a Boni desktop that can update again
+without being closed first.
+
+Nothing sounds otherwise until a situation is made and «Mientras dura» is chosen in it. No phone tells anything until it is
+added on it, and the chat is told of none until «El chat sabe qué estás haciendo» is turned on.
+
+Needs:
+- **First the server, 0.8.155**, from «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the
+  owner's one-time code. No copy by hand, because the piece copies the databases with the server stopped.
+- **Then Boni desktop, 0.4.122.** The one before cannot ask for the password if it was opened by an update: close it with
+  «Salir» in the tray's icon, open it, and only then press «Actualizar» in «Ajustes → Escritorio». Once it is installed, close
+  it and open it the same way one more time. It is the last time that this is needed.
+- **Then Boni Android, 0.2.843**, from main, through Obtainium. It is the one that tells of the car and of places, and it asks
+  for one more permission, «Dispositivos cercanos», when the first car is chosen. A situation by place needs «Permitir
+  siempre» in the location's. It is updated together with the server: with only one of the two there are no situations.
+- An app from before gets no notice without sound: it is in «Lo que no sonó».
+- Boni Calendar's apps do not change.
+- It was tried over 0.8.154 (release 78). Over an older one it does all that releases 75, 77 and 78 say under their own
+  «Needs», in the same order.
+- **The databases change by themselves**: the named places leave «Dónde has estado» for a list of the account. Going back to
+  0.8.154 is possible, keeps the places, and a name changed there arrives here again. There, the situations are not seen
+  and are back with this version; an automation that starts by one does not start, and one with «Empezar o acabar una situación» or
+  «Llamar también durante» does not run.
+
+Not verified: anything on a real phone (the car's Bluetooth, how long a place takes to be noticed, the battery, the notices
+without sound); two updates in a row on a real desktop; the owner's own server and data.
+
+What it brings:
+- Nothing changes in the apps. Inside the assistant and the web app, the files that imported one another no longer do.
+- Nothing changes in the apps. In the code, what is an automation or Boni's map is no longer called a «flow», and the
+  server stops answering the empty list of flows it kept for the apps of before release 75.
+- **After an update, Boni desktop can update again without being closed first.** The one that opened by itself after an
+  update could not ask for the password: the download reached 100 % and it failed, until Boni was closed and opened. The
+  update that brings this still leaves it so, once: Boni says it, and closing and opening it is enough.
+- **Your own views in a package.** «Crear paquete» offers them, and the ones a chosen page uses go with it. Before you install one
+  you see each view drawn, the code of its calculations and what its buttons change; then it is in «Tus vistas» with the
+  package's name. One you already have is not made twice.
+- Which automation a button starts never travels: you pick it. And no model or connected assistant is told of a view that came
+  in a package, since somebody else wrote its words.
+- **A view of yours on the desktop.** The «Vista guardada» widget of a tab that uses one of your own views shows its cards, with the
+  cover, the stars and the bar, instead of a line per row. A press on a card opens it in Boni; the view's buttons are there,
+  not in the widget.
+- **Sample tables to start from.** An account with no table yet is offered three: tasks, expenses and books. One touch adds
+  one, empty and ready: the tasks as a list with its box, the expenses with their form, the books with a board. After that it
+  is an ordinary table, to change or delete. With tables of yours already, they are in «Crear» on the phone and at the
+  bottom of «Mis datos» on the computer.
+- A task just written in a list and ticked right away now leaves «Pendientes» at once, and a list with nothing in it says how
+  to start instead of «Nada con estos filtros».
+- Boni asks before it interrupts you. In Ajustes → Situaciones, each situation has «Mientras dura»: whether calls wait until
+  it ends, become a notice or do not ring, and whether notices come without sound, wait or do not come. Until you choose,
+  everything sounds as always.
+- In Ajustes → Avisos, «No me interrumpas» holds everything for an hour or until a set time, and «Ahora sí» lets
+  everything sound, also outside the hours of the calls or during an event. How many calls a day still holds.
+- What waited comes together in one notice when the situation ends, or without sound after twelve hours. Nothing is lost:
+  «Lo que no sonó», in the same place, keeps seven days of the notices and calls that did not interrupt you, and why.
+- Three notices never wait, at most they come without sound: something of Boni that stopped working, a bank that asks for
+  its permission again, and the spending that reaches its limit.
+- In an automation, a «Preguntar» with «Llamada» has a new option, «Llamar también durante»: the situations in which it
+  rings all the same.
+- On the phone, the notices without sound have a channel of their own in Android's settings, «Avisos sin sonido».
+- A situation can begin and end by more things than the car (Ajustes → Situaciones): being at a place, something going on in
+  the calendars you choose, or some days between two hours. With several, choose whether one is enough or all are needed.
+  What the phone notices is added on the phone; any of them is taken away from anywhere.
+- To add a place, be there with Boni on the phone: «Poner nombre a donde estoy ahora». It works with «Dónde has estado» off,
+  and then no point of where you have been is kept: the phone only tells your server that you arrived or left. Android has
+  to have «Permitir siempre». No model sees the list of your places.
+- «When I leave the office, if I go by car»: the trigger «Cuando empieza o acaba una situación» has «Solo si también está
+  en curso», with another of your situations; one that ended up to half an hour ago counts too.
+- A situation with something of the calendar cannot make Boni call you: others may write in a calendar. The editor says so.
+- Your named places are no longer inside «Dónde has estado»: they are in Ajustes → Situaciones → «Sitios», to rename or
+  forget. When you delete a stretch, Boni asks which of the places you were at then to forget too.
+- A situation that begins more than six times in an hour starts nothing until the next hour, and says so.
+- Boni can start something when you get in the car, such as calling you. In Boni on the phone, Ajustes → Situaciones →
+  «Nueva situación»: give it a name («En el coche») and choose your car among the paired Bluetooth devices. Android asks
+  whether Boni may see «Dispositivos cercanos», only then. Which device it is stays on the phone.
+- You can also begin and end a situation by hand, on the phone or the computer: «Empezar», until you end it or until an
+  hour. If Boni takes you for being in the car and you are not, «No es así» ends it until the phone disconnects and connects again.
+- Boni does not keep a history of your situations: a run forgets after 30 days, or when you delete the situation, that one began it.
+- In an automation, the new trigger «Cuando empieza o acaba una situación» starts the first time of each day, on the days
+  and between the hours you choose. With «Preguntar» by «Llamada», Boni calls you as you set off and asks aloud. If you are
+  out of the car already, you get the notice instead. A phone that turns on «No molestar» while driving does not ring.
+- The app now asks Android for one more permission (Bluetooth). It never looks for devices nor connects to any.
+- «Hoy», and Inicio on the phone, says what Boni takes you to be doing and since when, only while something goes on, with
+  «No es así» to correct it, or «Acabar» when you began it yourself.
+- After four calls in a row put off, or not taken, during the same situation, Boni proposes in the Bandeja to wait for its
+  end or to leave a notice instead. Nothing changes until your «Sí», which is then a rule you see and change in Ajustes →
+  Situaciones. After three «No es así» it proposes to review what tells of that situation. It stops with «Aprender».
+- An automation can begin or end one of your situations, for some hours or until something ends it («Empezar o acabar una
+  situación»). What you say yourself always counts first. It is refused when something from outside (a mail, a web, a file,
+  an assistant, somebody else's change) had a say in the run, and nothing that comes of it makes the phone ring.
+- Ajustes → Privacidad → «El chat sabe qué estás haciendo», off until you turn it on: the model is told the name of what
+  goes on and since when, never what tells of it or where, and answers in a sentence or two if you are driving or in class.
+
 ## 2026-12-31 (seventy-eighth) — server 0.8.154 · Boni desktop 0.4.121 · Boni Calendar desktop 0.8.47 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, a chat that looks at the data before it answers; views of one's own, built by asking Boni for
