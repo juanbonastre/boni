@@ -206,9 +206,9 @@ anterior. Las pruebas lo encienden. Lo enciende para todos el último PR, cuando
 
 | Pieza | Qué trae | Hecha cuando |
 |---|---|---|
-| 1. El coche | Ajustes → Situaciones con el Bluetooth, el disparador y la llamada (`llamadas.md`, fase 2) | Sube al coche y Boni le llama una vez |
+| 1. El coche | Ajustes → Situaciones con el Bluetooth y a mano, «No es así», el disparador y la llamada (`llamadas.md`, fase 2); el último contacto y el olvido a los 30 días (§4, §7) | Sube al coche, Boni le llama una vez, y «No es así» la acaba |
 | 2. La intención | Una sola puerta para llamadas y avisos (§5): «Mientras dura», «No me interrumpas hasta…», el motivo, lo que espera, «Lo que no sonó» y el aviso sin sonido en el móvil y en el ordenador | Un aviso que llega durante una situación callada no suena, se ve después y dice por qué. Sin situaciones, todo suena como antes |
-| 3. El contexto | Los sitios fuera de la serie, con su migración; las señales a mano, de sitio, de calendario y de horas; «todas» o «basta una»; «No es así»; la condición en las automatizaciones; el último contacto y el olvido a los 30 días (§4, §7) | Al salir de un sitio en coche le llama, y en autobús no |
+| 3. El contexto | Los sitios fuera de la serie, con su migración; las señales de sitio, de calendario y de horas; «todas» o «basta una»; la condición en las automatizaciones | Al salir de un sitio en coche le llama, y en autobús no |
 | 4. Lo que se apoya en ellas | La línea de «Hoy», el chat si él lo abre, lo que Boni propone y el paso «Empezar una situación». Enciende el interruptor | Se corrige desde «Hoy», y una propuesta aceptada se ve como una regla |
 
 La 2 y la 3 se construyen a la vez: solo comparten la lista de situaciones de la 1. La 4 va detrás de las dos y pide una
@@ -252,6 +252,8 @@ Vale para todas las piezas; cada una añade lo suyo antes de su primer PR.
 - **En un teléfono**: que el aviso de Bluetooth llegue con Boni cerrada y el móvil dormido, cuánto tarda en notar un sitio
   sin los servicios de Google y qué gasta vigilarlo. La documentación de Android dice que el aviso de Bluetooth se entrega
   con la app cerrada, y cuenta de dos a seis minutos para los sitios, pero con sus servicios.
+- **«No molestar» al conducir.** Muchos móviles lo encienden solos, y entonces Boni no llama: deja el aviso. Android no deja
+  saberlo de antemano, así que solo se verá al probarlo.
 - **Los números** (doce horas, seis veces, cuatro seguidas) son una primera elección, sin datos detrás.
 - **De fuera**: las páginas de Android se leyeron enteras. Lo de Apple, Tasker, Home Assistant y los estudios sale de
   resúmenes de búsqueda, algunos de terceros.
