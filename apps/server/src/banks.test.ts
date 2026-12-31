@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Transport } from "@boni/banks";
+import type { Label } from "@boni/entities";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser, listUsers } from "./auth.ts";
@@ -554,6 +555,41 @@ describe("its consent", () => {
     const f = await ask("DELETE", "/app");
     expect(f.json).toMatchObject({ revoked: false, banks: { configured: false, connections: [] } });
     expect(store().setting("ext/bancos/settings")).toBeNull();
+  });
+});
+
+describe("where his money goes", () => {
+  it("D-169 · with two collections of money he says which; what cannot be one is refused", async () => {
+    await connect();
+    expect(await view()).toMatchObject({
+      places: [{ id: "t_movimiento", name: "Movimiento" }],
+      place: "t_movimiento",
+    });
+    const label = store().schema().types.t_movimiento?.label as Label;
+    const f = (key: string, type: "text" | "date" | "number") => ({
+      ...{ id: `f_casa_${key}`, key, name: key, type, label },
+    });
+    const meta = { actor: "user" as const, device: "prueba" };
+    store().applySchema(
+      {
+        op: "create_type",
+        type: {
+          ...{ id: "t_casa", key: "casa", name: "Casa", titleField: "f_casa_que", label },
+          ...{ sensitivity: "personal", schemaVersion: 1 },
+          fields: [f("que", "text"), f("dia", "date"), f("importe", "number")],
+        },
+      },
+      meta,
+    );
+    const roles = { date: "f_casa_dia", amount: "f_casa_importe" };
+    store().applySchema({ op: "set_roles", type: "t_casa", roles }, meta);
+    expect((await view()).place).toBe("t_movimiento");
+    for (const type of ["t_categoria", "t_nada", 3, undefined])
+      expect((await ask("PUT", "/money", { type })).json.error).toBe("not-found");
+    const r = await ask("PUT", "/money", { type: "t_casa" });
+    expect(r.json.banks).toMatchObject({ place: "t_casa", money: true });
+    expect((await ask("POST", "/enter")).json.done).toMatchObject({ joined: 0, created: 2 });
+    expect(store().entities("t_casa")).toHaveLength(2);
   });
 });
 

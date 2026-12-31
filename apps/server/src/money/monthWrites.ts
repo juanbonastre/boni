@@ -12,7 +12,7 @@ import { fieldNamed, propWrites } from "../byName.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "../paths.ts";
 import { bankType, LineError, settleLine } from "./bankLines.ts";
 import { bankFeed } from "./bankState.ts";
-import { BOOK, CATEGORIES, storeBook, titleOf } from "./book.ts";
+import { categoryNameField, storeBook, titleOf } from "./book.ts";
 import { categoryIds } from "./collections.ts";
 import {
   amountOf,
@@ -32,6 +32,7 @@ import {
   splitOf,
   waitsOf,
 } from "./month.ts";
+import { bankColumns, moneyIn } from "./places.ts";
 import { joinedProps, type MoneyNote, newMovement, type PropValue, ruleOf } from "./reconcile.ts";
 import {
   planBring,
@@ -45,8 +46,6 @@ import {
 import { readRows } from "./sheets.ts";
 import { parseStatement } from "./statements.ts";
 import { statementRow, storeFiles } from "./storeFiles.ts";
-
-const [_MOVEMENTS, DEBTS] = BOOK;
 
 export interface Writing {
   meta: OpMeta & { actor: "agent"; run: string };
@@ -245,9 +244,11 @@ function write(
     ...from,
     sensitivity: f?.sensitivity ?? "sensitive",
   });
-  const writes = propWrites(store, type, props, l, o.meta);
+  const isDebt = branch(store.schema(), moneyIn(store).debts ?? "").includes(type);
+  const said = isDebt ? props : bankColumns(store, type, props, o.meta);
+  const writes = propWrites(store, type, said, l, o.meta);
   // `propWrites` leaves out what has no value; here it empties it.
-  for (const [prop, v] of Object.entries(props)) {
+  for (const [prop, v] of Object.entries(said)) {
     const f = v === null ? fieldNamed(store.schema().types[type]?.fields ?? [], prop) : null;
     if (f) writes[f.id] = { value: null, label: l(f) };
   }
@@ -263,15 +264,19 @@ function categoryFor(
   o: Writing,
 ): string {
   const e = store.get(to, { body: false })?.entity;
+  const { categories } = moneyIn(store);
   const inside =
-    e && branch(store.schema(), CATEGORIES).includes(e.type) && e.deleted === undefined;
+    e &&
+    categories &&
+    branch(store.schema(), categories).includes(e.type) &&
+    e.deleted === undefined;
   const names = categoryIds(store);
   if (!inside) {
     const id = names.get(to) ?? [...names].find(([name]) => sameName(name, to))?.[1];
     if (!id) throw new MonthError("bad-answer");
     return id;
   }
-  const name = String(e.values.f_nombre ?? "").trim();
+  const name = String(e.values[categoryNameField(store.schema(), e.type)] ?? "").trim();
   if (name) return e.id;
   const title = titleOf(store, e.id).trim();
   if (!title) throw new MonthError("bad-answer");
@@ -331,7 +336,10 @@ function repay(store: UserStore, r: Reader, n: MoneyNote, to: string, from: Labe
     o,
   );
   if (!debt) return;
-  const by = fieldNamed(store.schema().types[DEBTS]?.fields ?? [], "settled_by");
+  const by = fieldNamed(
+    store.schema().types[moneyIn(store).debts ?? ""]?.fields ?? [],
+    "settled_by",
+  );
   write(store, target.id, { status: "pagada", ...(by ? { settled_by: n.id } : {}) }, from, o);
 }
 
@@ -358,7 +366,7 @@ function split(
   const rest = all - his - known;
   owing.forEach((person, i) => {
     const cents = Math.floor(rest / owing.length) + (i < rest % owing.length ? 1 : 0);
-    const def = store.schema().types[DEBTS];
+    const def = store.schema().types[moneyIn(store).debts ?? ""];
     if (!def) throw new MonthError("not-found");
     const l = (f: FieldDef | null): Label => ({
       ...from,
@@ -374,9 +382,9 @@ function split(
       date: String(n.fm.date ?? "") || null,
     };
     store.create(
-      DEBTS,
+      def.id,
       {
-        ...propWrites(store, DEBTS, props, l, o.meta),
+        ...propWrites(store, def.id, props, l, o.meta),
         [def.titleField]: {
           value: said([titleOf(store, person), r.nameOf(n)]),
           label: join(l(null), r.labelled("", [person, n.id]).label),

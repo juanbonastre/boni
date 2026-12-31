@@ -242,6 +242,8 @@ describe("the export", () => {
       "csv/movimiento.csv",
       "csv/persona.csv",
       "csv/proyecto.csv",
+      // The views he built (D-170): the pages that use them name them by their id.
+      "json/boni_view.ndjson",
       // The owner's conversations with Boni are his data too (docs/conversacion.md 3.1).
       "json/conversation.ndjson",
       "json/extension.ndjson",
@@ -615,6 +617,7 @@ describe("the export comes back", () => {
       pending: JSON.stringify({ kind: "confirm" }),
     });
     own("memory", "e_01memoria", { text: "Prefiere el tren" });
+    own("view", "e_01vista", { name: "Ficha", spec: '{"version":1}' });
     own("extension", "e_01ext", { key: "inventada", name: "Inventada", state: "on" });
     return a;
   }
@@ -626,12 +629,12 @@ describe("the export comes back", () => {
     const files = zipOf(a);
     const b = store();
     const dry = importExport(files, b);
-    expect(dry).toMatchObject({ created: 13, failed: [] });
+    expect(dry).toMatchObject({ created: 14, failed: [] });
     expect(importExport(files, b, { apply: true, trustLabels: true })).toMatchObject({
-      created: 13,
+      created: 14,
       failed: [],
     });
-    for (const type of ["page", "conversation", "memory", "extension"])
+    for (const type of ["page", "conversation", "memory", "view", "extension"])
       expect(
         b.list(type).map((s) => [s.entity.id, s.entity.values]),
         type,
@@ -643,6 +646,18 @@ describe("the export comes back", () => {
     expect(importExport(files, b, { apply: true })).toMatchObject({ created: 0, failed: [] });
     // Only the code writes them, and the log says that an import asked for it.
     expect(b.log({ target: "e_01pagina" }).at(-1)).toMatchObject({ actor: "system", by: "import" });
+  });
+
+  it("D-170 · beside a collection of his called «View», the views he built come back too", () => {
+    const a = withOwn();
+    const his = makeType(a, "view", "View", []);
+    a.create(his, { f_title: { value: "Desde el mirador", label: SCHEMA } }, { actor: "user" });
+    const b = store();
+    expect(importExport(readZip(exportZip(a, { now: NOW })), b, { apply: true }).failed).toEqual(
+      [],
+    );
+    expect(b.list(his)).toHaveLength(1);
+    expect(b.get("e_01vista")?.entity.values.f_spec).toBe('{"version":1}');
   });
 
   it("A-27 · a file that may have been changed gives a page no word to start anything, nor an extension its place (task 274)", () => {
@@ -705,7 +720,7 @@ describe("the export comes back", () => {
     });
     const b = store();
     expect(importExport(files, b, { apply: true })).toMatchObject({
-      created: 12,
+      created: 13,
       failed: [{ id: "e_01dentro", error: "no values" }],
     });
     expect(b.get("e_01pagina")?.entity.values.f_spec).not.toContain("acts");
@@ -752,7 +767,7 @@ describe("the export comes back", () => {
     const b = server();
     const files = zipOf(a);
     const r = importExport(files, b.s, { apply: true, trustLabels: true });
-    expect(r).toMatchObject({ created: 13, existing: [], failed: [] });
+    expect(r).toMatchObject({ created: 14, existing: [], failed: [] });
     expect(b.s.list("page")).toHaveLength(4);
     expect(b.s.get(b.page)?.entity.values.f_spec).toContain("De Boni");
     expect(b.s.get("e_01debajo")?.entity.values.f_parent).toBe(b.page);

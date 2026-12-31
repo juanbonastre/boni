@@ -104,15 +104,15 @@ import {
 import { fitArgs, unknownIn } from "./mcpArgs.ts";
 import { modelMeasures, type StoreMeasures } from "./measures.ts";
 import { bankFeed } from "./money/bankState.ts";
-import { BOOK, CATEGORIES } from "./money/book.ts";
-import { RULES } from "./money/collections.ts";
 import { moneyKept } from "./money/month.ts";
+import { bookOf, moneyIn } from "./money/places.ts";
 import { type MoneyFiles, reconcileClose, reconcileImport } from "./money/service.ts";
 import { FILES, storeFiles } from "./money/storeFiles.ts";
 import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } from "./noteParts.ts";
 import type { SeriesTold } from "./observations/service.ts";
 import { type Dated, datedRecords, localText, MAX_DATED_DAYS } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, runOf } from "./origin.ts";
+import { VIEW_TYPE } from "./ownViews.ts";
 import { leftOfBlock, leftOfView, NO_VALUE, UnfitError } from "./pageActions.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { proposals, propose } from "./proposals.ts";
@@ -906,7 +906,7 @@ function moneyOpen(c: Ctx, apply: boolean): void {
   const kept = moneyKept(c.base);
   if (kept === "money")
     throw new ToolFail("Movimientos or Deudas are kept from the models (Privacidad)");
-  for (const t of BOOK) {
+  for (const t of bookOf(c.base)) {
     const def = c.store.schema().types[t];
     if (def && apply) mustDo(c, def);
   }
@@ -918,9 +918,12 @@ function moneyOpen(c: Ctx, apply: boolean): void {
   // What the owner lets this one do, in all it goes through: what is inside them, the names and rules it goes by, the
   // statements (DT-20).
   const schema = c.store.schema();
+  const { categories, rules } = moneyIn(c.base);
   for (const [root, writes] of [
-    ...BOOK.map((t) => [t, apply] as const),
-    ...[CATEGORIES, RULES, FILES, ...(banco ? [banco] : [])].map((t) => [t, false] as const),
+    ...bookOf(c.base).map((t) => [t, apply] as const),
+    ...[categories, rules, FILES, banco]
+      .filter((t): t is string => !!t)
+      .map((t) => [t, false] as const),
   ])
     for (const id of schema.types[root] ? branch(schema, root) : []) {
       const parts = c.base.access.limits([whoOf(c)], id);
@@ -2154,6 +2157,7 @@ const TOOLS: Tool[] = [
           base: c.base,
           store: c.store,
           whole: v.whole,
+          as: [whoOf(c)],
           types: v.types(),
           calendars: c.dated,
           tz: c.tz,
@@ -2236,6 +2240,7 @@ const TOOLS: Tool[] = [
           base: c.base,
           store: c.store,
           whole: v.whole,
+          as: [whoOf(c)],
           types: v.types(),
           calendars: c.dated,
           tz: c.tz,
@@ -2282,6 +2287,10 @@ const TOOLS: Tool[] = [
       for (const s of targets)
         if (v.level(s.entity.type) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
           throw new ToolFail(`${s.entity.id}: not writable for a model`);
+      // One of his views (docs/vistas.md) is saved, changed and taken away by his hand alone.
+      for (const s of targets)
+        if (s.entity.type === VIEW_TYPE)
+          throw new ToolFail(`${s.entity.id}: a view he built is his to take away, in Boni`);
       const types = c.store.schema().types;
       const typeOf = (s: StoredEntity) => types[s.entity.type] as TypeDef;
       const asks = targets.filter(

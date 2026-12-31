@@ -36,10 +36,10 @@ import {
   ROW_UI,
   removeColumn,
   renameCollection,
-  rowUiOf,
   setNotesInTree,
   setRowUi,
   TREE_UI,
+  tabsOf,
 } from "./data.ts";
 import { viewOf } from "./pageActions.ts";
 import { rolesToSet } from "./roles.ts";
@@ -318,7 +318,7 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
     service: "data",
     title: "Guardar vista",
     describe:
-      'Save a view of one of the owner\'s collections as one of its tabs, by its name (the same name: that tab changed): view {"lit": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": field | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [...], "order": [...], "filter": [...], "calc": {field: "count" | "sum" | "average" | ...}, "pin": field, "wrap": [...]}} by its fields\' keys; remove true (and no view): that tab taken out',
+      'Save a view of one of the owner\'s collections as one of its tabs, by its name (the same name: that tab changed): view {"lit": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": field | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [...], "order": [...], "filter": [...], "own": {"view", "slots"} (with "layout": "own": drawn with one of his views, of views.list), "calc": {field: "count" | "sum" | "average" | ...}, "pin": field, "wrap": [...]}} by its fields\' keys; remove true (and no view): that tab taken out',
     args: {
       type,
       name: { role: "content", required: true, describe: "the tab's name" },
@@ -333,14 +333,14 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
       // A plan says it with `remove`; the MCP also with view null.
       if (raw === null && !a.view && !(a.remove && plain(a.remove) === true))
         throw new ToolError("bad-argument");
-      const views = rowUiOf(s.store, def.id).views;
+      const views = tabsOf(s.store, def.id);
       const at = views.findIndex((v) => v.name.toLowerCase() === name.toLowerCase());
       let next = views;
       if (raw === null) {
         if (at < 0) throw new ToolError("no-such-view");
         next = views.filter((_, i) => i !== at);
       } else {
-        const view = viewOf(def, raw, false, c.store);
+        const view = viewOf(def, raw, false, c.store, views[at]?.own);
         const id = views[at]?.id ?? `v_${Date.now().toString(36)}${views.length}`;
         const saved = { ...view, id, name };
         next = at < 0 ? [...views, saved] : views.map((v, i) => (i === at ? saved : v));

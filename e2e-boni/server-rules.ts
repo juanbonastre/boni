@@ -62,6 +62,7 @@ import { controlsOf } from "../packages/views/src/pageValues.ts";
 import { SYS } from "../packages/views/src/templates.ts";
 import { textMark } from "../packages/views/src/textMark.ts";
 
+export { ownViewsServer } from "./own-views.ts";
 export { sharedServer } from "./shared-rules.ts";
 export { nameKey, nameWith, placeOf, sameName, textMark };
 
