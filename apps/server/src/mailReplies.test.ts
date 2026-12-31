@@ -68,7 +68,7 @@ interface Card {
   id: string;
   tool: string;
   view: { reply: Record<string, unknown> };
-  reply?: { later?: true; unsure?: true; text?: string };
+  reply?: { later?: true; unsure?: true; text?: string; leaving?: true };
 }
 
 const open: (() => Promise<void> | void)[] = [];
@@ -304,6 +304,11 @@ describe("IN-21 · whom it goes to", () => {
         more: ["List-Id: Vecinos <vecinos.example.com>"],
       },
       { id: "masivo", more: ["Precedence: bulk"] },
+      {
+        id: "otro-id",
+        from: "vecinos@example.com",
+        more: ["List-Post: <mailto:x@example.com>", "List-Id: <vecinos.example.com>"],
+      },
       { id: "rara", more: ["Reply-To: cobros"] },
       { id: "vacio", subject: "" },
     ]);
@@ -320,7 +325,9 @@ describe("IN-21 · whom it goes to", () => {
     });
     expect((await says("sin"))?.warn).toEqual({ unproved: true });
     expect((await says("lista"))?.warn).toEqual({ list: "one" });
-    expect((await says("masivo"))?.warn).toEqual({ list: "one" });
+    // One that does not say its address: it is not known whether the sender is the list.
+    expect((await says("masivo"))?.warn).toEqual({ list: "unknown" });
+    expect((await says("otro-id"))?.warn).toEqual({ list: "everyone" });
     // Its sender is the list: everybody in it would read the answer.
     expect((await says("todos"))?.warn).toEqual({ list: "everyone" });
     // It asks for another address and it cannot be read: it is not known, never «nobody else».
@@ -459,6 +466,33 @@ describe("IN-24 · leaving it", () => {
     expect(s.host.store(1).setting("mail/replies-tried")).toBe("{}");
   });
 
+  it("D-146 · discarded and brought back, it still knows what may be in his drafts, whatever other cards were left since", async () => {
+    const s = await setup([{ id: "uno" }, { id: "dos" }], { cut: "kept" });
+    await s.prepare("uno");
+    const id = (await s.cards())[0]?.id as string;
+    expect((await s.accept(id, "Mejor el viernes.")).error).toBe("tool-reply-unsure");
+    await s.becomes({});
+    await s.call("POST", `proposals/${id}/reject`, {});
+    await s.prepare("dos");
+    expect((await s.accept((await s.cards())[0]?.id as string)).error).toBeNull();
+    expect((await s.call("POST", `proposals/${id}/restore`, {})).status).toBe(200);
+    expect((await s.cards())[0]?.reply).toEqual({ unsure: true, text: "Mejor el viernes." });
+    expect((await s.accept(id)).error).toBe("tool-reply-other-text");
+    expect(s.mailbox().drafts).toHaveLength(2);
+    // Among many, what goes is the text of the oldest, never that one of its drafts may be there.
+    const store = s.host.store(1);
+    const many = Object.fromEntries(
+      Array.from({ length: 80 }, (_, i) => [`x${i}`, { text: "a", ids: [] }]),
+    );
+    const kept = JSON.parse(store.setting("mail/replies-tried") as string);
+    store.setSetting("mail/replies-tried", JSON.stringify({ ...kept, ...many }));
+    await s.prepare("dos");
+    const other = (await s.cards()).find((c) => c.id !== id)?.id as string;
+    expect((await s.accept(other)).error).toBeNull();
+    expect((await s.cards())[0]?.reply).toEqual({ unsure: true });
+    expect((await s.accept(id)).error).toBe("tool-reply-other-text");
+  });
+
   it("D-146 · prepared for one mailbox, it is not left in another", async () => {
     const s = await setup([{ id: "uno" }]);
     await s.prepare("uno");
@@ -530,6 +564,9 @@ describe("IN-24 · leaving it", () => {
     await s.becomes({ silent: true });
     const cut = s.accept(id, "Mío").catch(() => null);
     await expect.poll(() => s.mailbox().asked.some((l) => l.includes("LIST"))).toBe(true);
+    // From another device it is there, being left: not decided, and not to be pressed again.
+    expect((await s.cards()).map((c) => c.reply)).toEqual([{ text: "Mío", leaving: true }]);
+    expect((await s.accept(id)).error).toBe("no-such-proposal");
     // What is on disk now is what the server finds when it starts again.
     const store = s.host.store(1);
     expect(store.journal.proposal(id)?.status).toBe("accepted");

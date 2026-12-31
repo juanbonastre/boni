@@ -19,8 +19,8 @@ export interface MailReply {
   replyTo: string | null;
   /** Nobody proved that its sender wrote it. */
   unproved: boolean;
-  /** It came through a list: the answer goes to who wrote it, or to everyone in it. */
-  list: "one" | "everyone" | null;
+  /** It came through a list: the answer goes to who wrote it, or to everyone in it, or it is not known. */
+  list: (typeof LISTS)[number] | null;
   /** Addresses in the text that neither he nor the mail gave. */
   links: string[];
   /** What the mail asks for that he did not say and the text leaves out. */
@@ -31,7 +31,10 @@ export interface MailReply {
   later: boolean;
   /** It was cut while it was left: it may be in his drafts already. */
   unsure: boolean;
+  /** It is being left at this moment, from here or from another device. */
+  leaving: boolean;
 }
+const LISTS = ["one", "everyone", "unknown"] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -57,21 +60,24 @@ export function parseMailReply(view: unknown, now: unknown): MailReply | null {
     written: text(r.text, REPLY_MAX),
     replyTo: typeof warn.replyTo === "string" ? warn.replyTo.slice(0, 400) : null,
     unproved: warn.unproved === true,
-    list: warn.list === "one" || warn.list === "everyone" ? warn.list : null,
+    list: LISTS.find((x) => x === warn.list) ?? null,
     links: texts(r.links),
     asks: texts(r.asks).map((x) => x.slice(0, 100)),
     marks: texts(r.marks),
     later: at.later === true,
     unsure: at.unsure === true,
+    leaving: at.leaving === true,
   };
 }
 
+/** The server's own (`replyGaps` of @boni/agent). */
+const GAP = /(?:[[［][\s*_]*faltan?(?![\p{L}\p{N}])|[(（][\s*_]*faltan?\s?:)[^\])］）\n]*/iu;
 /** The first gap left for him to fill («[falta: el día]»), where it is in the text; null with none. */
 export function replyGapAt(said: string): { start: number; end: number } | null {
-  const at = said.search(/\[\s*faltan?(?![\p{L}\p{N}])/iu);
-  if (at < 0) return null;
-  const close = said.indexOf("]", at);
-  return { start: at, end: close < 0 ? said.length : close + 1 };
+  const at = GAP.exec(said);
+  if (!at) return null;
+  const end = at.index + at[0].length;
+  return { start: at.index, end: /[\])］）]/.test(said[end] ?? "") ? end + 1 : end };
 }
 
 /** The addresses that nobody gave and are still in the text he has now. */

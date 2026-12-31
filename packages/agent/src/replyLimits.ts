@@ -21,5 +21,7 @@ export const REPLY_LIMITS = {
   leftPerDay: 20,
 } as const;
 
-/** A gap the writer left for him to fill: with one, it does not go to the drafts. */
-export const replyGap = (text: string): boolean => /\[\s*faltan?(?![\p{L}\p{N}])/iu.test(text);
+/** A gap the writer left for him to fill, however it wrote it: with one, it does not go to the drafts. */
+const GAP = /(?:[[［][\s*_]*faltan?(?![\p{L}\p{N}])|[(（][\s*_]*faltan?\s?:)[^\])］）\n]*/giu;
+export const replyGaps = (text: string): string[] => text.match(GAP) ?? [];
+export const replyGap = (text: string): boolean => replyGaps(text).length > 0;

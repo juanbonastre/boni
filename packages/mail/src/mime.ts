@@ -31,7 +31,8 @@ export interface Message {
   replyTo: Address[] | null;
   /**
    * It came through a mailing list, or says it is one of many (List-Id, Precedence): the address that writes to all of it
-   * (List-Post, else its List-Id, which is that address with a dot for its @), or "" when it does not say. Null: no list.
+   * (List-Post) and its identifier (List-Id, which is that address with a dot for its @), the ones it says, with a space
+   * between, or "" when it says neither. Null: no list.
    */
   list: string | null;
   /** ISO 8601, or null when the header is missing or unreadable. */
@@ -129,6 +130,8 @@ interface Part {
   headers: Map<string, string>;
   /** Every Authentication-Results header, in order (there may be several, unlike the others kept once). */
   auth: string[];
+  /** The headers it has more than once: only the first is read. */
+  twice: Set<string>;
   body: string; // bytes as a binary string (one char per byte)
 }
 
@@ -138,15 +141,17 @@ function splitHead(raw: string): Part {
   const body = m ? raw.slice(m.index + m[0].length) : "";
   const headers = new Map<string, string>();
   const auth: string[] = [];
+  const twice = new Set<string>();
   for (const line of head.replace(/\r?\n[ \t]+/g, " ").split(/\r?\n/)) {
     const i = line.indexOf(":");
     if (i <= 0) continue;
     const k = line.slice(0, i).trim().toLowerCase();
     const value = line.slice(i + 1).trim();
     if (k === "authentication-results") auth.push(value.slice(0, AUTH_MAX));
-    if (!headers.has(k)) headers.set(k, utf8IfValid(value));
+    if (headers.has(k)) twice.add(k);
+    else headers.set(k, utf8IfValid(value));
   }
-  return { headers, auth, body };
+  return { headers, auth, twice, body };
 }
 
 /** Splits at each `mark` with an even number of quotes after it (outside a quoted string, when all are closed). */
@@ -231,9 +236,11 @@ function listOf(h: (k: string) => string | undefined): string | null {
   const post = /<mailto:([^\s<>?]{1,300}@[^\s<>?]{1,300})[^<>]{0,300}>/i.exec(
     (h("list-post") ?? "").slice(0, 2000),
   )?.[1];
-  if (post) return post.toLowerCase();
-  const id = h("list-id");
-  if (id) return (/<([^\s<>]{1,300})>\s*$/.exec(id.slice(0, 2000))?.[1] ?? "").toLowerCase();
+  const said = (h("list-id") ?? "").slice(0, 2000).replace(/\([^()]*\)/g, " ");
+  // Between «<» and «>», after its name; or alone, as some write it.
+  const id = [...said.matchAll(/<([^\s<>]{1,300})>/g)].at(-1)?.[1] ?? said.trim();
+  const known = [post, /^[^\s<>]{1,300}$/.test(id) ? id : ""].filter(Boolean).join(" ");
+  if (known || h("list-id") || h("list-post")) return known.toLowerCase();
   return /^\s*(?:bulk|list|junk)\b/i.test(h("precedence") ?? "") ? "" : null;
 }
 
@@ -413,7 +420,7 @@ export function parseMessage(raw: Uint8Array, partial = false, o: { keep?: numbe
     from: parseAddresses(h("from")),
     to: parseAddresses(h("to")),
     cc: parseAddresses(h("cc")),
-    replyTo: replyToOf(h("reply-to")),
+    replyTo: top.twice.has("reply-to") ? null : replyToOf(h("reply-to")),
     list: listOf(h),
     date: Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : null,
     // Some senders put HTML entities in the subject ("&#8220;Tu investigación&#8221;"): read as the characters.

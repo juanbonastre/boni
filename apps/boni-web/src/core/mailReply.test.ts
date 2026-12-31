@@ -36,6 +36,7 @@ describe("the answer to a mail, as its card shows it (D-146)", () => {
       marks: [],
       later: true,
       unsure: false,
+      leaving: false,
     });
     // The text he said yes to and could not be left takes the place of the first one.
     expect(parseMailReply(CARD, { text: "Mejor no.", unsure: true })).toMatchObject({
@@ -54,6 +55,8 @@ describe("the answer to a mail, as its card shows it (D-146)", () => {
       "[falta]",
       "[falta tu DNI]",
       "[faltaba]",
+      "(falta: x)",
+      "[**falta** x]",
       "me falta: el día",
       "nada",
     ])

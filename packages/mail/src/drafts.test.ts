@@ -187,11 +187,15 @@ describe("D-146 · the answer as a mail", () => {
     // One it does not read whole is not known, never «nobody else».
     for (const v of ["cobros", "Ana <ana@example.com>, cobros", "Cobros: a@example.net;"])
       expect(of(`Reply-To: ${v}\r\n`).replyTo, v).toBeNull();
+    expect(of("Reply-To: ana@example.com\r\nReply-To: otra@example.net\r\n").replyTo).toBeNull();
     expect(of("").list).toBeNull();
+    for (const v of ["vecinos.example.com", "Vecinos <vecinos.example.com> (de ejemplo)"])
+      expect(of(`List-Id: ${v}\r\n`).list, v).toBe("vecinos.example.com");
+    expect(of("List-Id: Vecinos de la calle\r\n").list).toBe("");
     expect(of("List-Id: Vecinos <vecinos.Example.com>\r\n").list).toBe("vecinos.example.com");
     expect(
       of("List-Id: <x.example.com>\r\nList-Post: <mailto:vecinos@example.com?subject=a>\r\n").list,
-    ).toBe("vecinos@example.com");
+    ).toBe("vecinos@example.com x.example.com");
     expect(of("List-Post: NO\r\nPrecedence: bulk\r\n").list).toBe("");
   });
 });

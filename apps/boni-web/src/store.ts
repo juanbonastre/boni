@@ -5614,7 +5614,12 @@ export async function loadInbox() {
     const fresh = inboxSeen !== null && ids.some((id) => !inboxSeen?.has(id));
     inboxSeen = new Set([...(inboxSeen ?? []), ...ids]);
     // A card whose decision failed stays, saying why, until the owner takes it out (the server no longer lists it).
-    const errors = get().decideErrors;
+    // One taken for decided that the server has waiting again (it could not be left from another device) is not.
+    const errors = Object.fromEntries(
+      Object.entries(get().decideErrors).filter(
+        ([id, e]) => e.code !== "no-such-proposal" || !inbox.some((p) => p.id === id),
+      ),
+    );
     // One being decided right now stays too, where it was and with what he corrected: it may come back to wait.
     const under = get().deciding;
     const stay = <T extends { id: string }>(had: T[], now: T[]): T[] => {
@@ -5628,6 +5633,7 @@ export async function loadInbox() {
     keepCorrections(cards.map((p) => p.id));
     set({
       inbox: cards,
+      decideErrors: errors,
       requests: stay(get().requests, requests),
       cellNotices,
       instructionNotices,

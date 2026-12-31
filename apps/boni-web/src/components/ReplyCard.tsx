@@ -14,6 +14,7 @@ import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import {
   acceptProposal,
   firstInbox,
+  loadInbox,
   mailboxHost,
   prepareReply,
   rejectProposal,
@@ -35,10 +36,25 @@ function Over({ n, max }: { n: number; max: number }) {
   ) : null;
 }
 
+const LIST_WORDS = {
+  one: "mail.reply.list",
+  everyone: "mail.reply.everyone",
+  unknown: "mail.reply.listUnknown",
+} as const;
+/** How often a card being left elsewhere is asked for again. */
+const LEAVING_MS = 3000;
+
 export function ReplyProposalCard({ p, reply }: { p: Proposal; reply: MailReply }) {
   const t = useStore((s) => s.t);
   const failed = useStore((s) => s.decideErrors[p.id]);
-  const busy = useStore((s) => !!s.deciding[p.id]);
+  // Being left from another device, or still on the server after its answer did not come: it is not decided yet.
+  const elsewhere = reply.leaving && !failed;
+  const busy = useStore((s) => !!s.deciding[p.id]) || elsewhere;
+  useEffect(() => {
+    if (!elsewhere || !p) return;
+    const again = setTimeout(() => void loadInbox(), LEAVING_MS);
+    return () => clearTimeout(again);
+  }, [elsewhere, p]);
   const edit = useCorrectionOf(p.id);
   const box = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -108,8 +124,8 @@ export function ReplyProposalCard({ p, reply }: { p: Proposal; reply: MailReply 
           </li>
         )}
         {reply.list && (
-          <li className={reply.list === "everyone" ? "mark-warn" : undefined}>
-            {t(reply.list === "everyone" ? "mail.reply.everyone" : "mail.reply.list")}
+          <li className={reply.list === "one" ? undefined : "mark-warn"}>
+            {t(LIST_WORDS[reply.list])}
           </li>
         )}
         {reply.later && <li>{t("mail.reply.later")}</li>}
@@ -152,6 +168,7 @@ export function ReplyProposalCard({ p, reply }: { p: Proposal; reply: MailReply 
       <div className="inbox-actions">
         <DecideButtons
           id={p.id}
+          elsewhere={elsewhere}
           accept={leave}
           acceptLabel={t(again ? "mail.reply.again" : "mail.reply.leave")}
           between={

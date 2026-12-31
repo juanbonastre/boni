@@ -377,11 +377,19 @@ describe("IN-23 · the text", () => {
   it("a gap is seen however it is written, and a web neither he nor the mail gave is marked", () => {
     expect(replyGap("el [falta: día]")).toBe(true);
     expect(replyGap("el [ Falta : día]")).toBe(true);
-    for (const x of ["[falta]", "[falta tu DNI]", "[faltan: las fechas]"])
+    for (const x of [
+      "[falta]",
+      "[falta tu DNI]",
+      "[faltan: las fechas]",
+      "(falta: x)",
+      "[**falta: x**]",
+      "［falta: x］",
+    ])
       expect(replyGap(x)).toBe(true);
-    for (const x of ["me falta: el día", "[faltaba]", "[Faltas] de ayer"])
+    for (const x of ["me falta: el día", "[faltaba]", "[Faltas] de ayer", "(falta poco)"])
       expect(replyGap(x)).toBe(false);
     expect(newWebs("Entra en pago.cloud o en premio.sh", [])).toEqual(["pago.cloud", "premio.sh"]);
+    expect(newWebs("banco.com.ar, bit.ly, tienda.cl/x y pago.xn--p1ai", [])).toHaveLength(4);
     const known = ["Mira https://sala.example.com/plano.", "va a https://mia.example.org"];
     expect(newWebs("EE.UU., p.ej. a las 10.30: S.L. informe.pdf…", [])).toEqual([]);
     expect(
@@ -404,6 +412,10 @@ describe("IN-23 · the text", () => {
     await s.agent.prepareReply(s.mail, SAY, { trust: "personal" });
     expect(s.card()?.asks).toEqual(["DNI", "x".repeat(100)]);
     gives = { missing: ["DNI"], text: "Sí. Mi DNI es [falta: DNI]." };
+    gives = { missing: ["DNI", "teléfono"], text: "Mi DNI es [falta: DNI]." };
+    const one = await s.agent.prepareReply(s.mail, SAY, { trust: "personal" });
+    expect(s.card(one.proposals[0])?.asks).toEqual(["teléfono"]);
+    gives = { missing: ["DNI"], text: "Sí. Mi DNI es [falta: el número]." };
     const next = await s.agent.prepareReply(s.mail, SAY, { trust: "personal" });
     expect(s.card(next.proposals[0])?.asks).toEqual([]);
   });

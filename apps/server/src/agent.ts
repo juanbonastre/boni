@@ -144,7 +144,7 @@ import {
 } from "./invitationEvents.ts";
 import { learningOn, setLearning } from "./learning.ts";
 import type { Mails } from "./mail.ts";
-import { reopenCutReplies, replyNow } from "./mailReplies.ts";
+import { leavingNow, reopenCutReplies, replyNow } from "./mailReplies.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { type AccountModels, type PlannerChoice, serveModels } from "./models.ts";
 import type { Dated } from "./observations/timeline.ts";
@@ -1791,8 +1791,8 @@ async function answerAgent(
       const mailAccount = host.mailAccountOf?.(who.account) ?? null;
       const acceptedOf = acceptedReader(store);
       return send(res, 200, {
-        proposals: store.journal
-          .proposals("pending")
+        proposals: [...store.journal.proposals("pending"), ...leavingNow(store)]
+          .sort((a, b) => a.created - b.created)
           .filter((p) => (!off || isRunProposal(store, p)) && stillThere(store, p))
           .map((p) => {
             let card: InboxCard | null = null;

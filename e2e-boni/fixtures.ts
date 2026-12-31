@@ -357,6 +357,8 @@ export interface Options {
   sharedPages?: boolean;
   /** The card that «Preparar respuesta» on a mail leaves (D-146), as `GET proposals` has it. */
   reply?: object;
+  /** Another device is leaving it as it is pressed here (`no-such-proposal`): how long until that one could not. */
+  leftElsewhere?: number;
   /** Pending proposals of Libros drawn as ghost rows (`{ id, proposal, values }`); deciding one takes it out. */
   ghosts?: { id: string; proposal: string; values: Record<string, unknown>; updated: number }[];
   /** The desktop apps installed here (A-52), and how an update goes as the page opens; none: a shell without it. */
@@ -4829,9 +4831,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             | { __status?: unknown; error?: unknown }
             | undefined;
           // An answer that could not be left in his drafts still waits; cut half way, it says that it may be there.
-          const left = String(item?.error ?? "").startsWith("tool-reply-");
+          const left = String(item?.error ?? "").startsWith("tool-reply-") || !!opts.leftElsewhere;
+          if (inbox && opts.leftElsewhere) {
+            const is = (reply: object) =>
+              (inbox ?? []).map((x) => (x.id === decided[1] ? { ...x, reply } : x));
+            inbox = is({ leaving: true, text: "Lo del otro" });
+            setTimeout(() => {
+              inbox = is({ text: "Lo del otro" });
+            }, opts.leftElsewhere);
+          }
           if (inbox && !left) inbox = inbox.filter((x) => x.id !== decided[1]);
-          if (inbox && left && decided[2] === "accept") {
+          if (inbox && left && !opts.leftElsewhere && decided[2] === "accept") {
             const said = (body as { edits?: { values?: { text?: string } } } | undefined)?.edits
               ?.values?.text;
             const next = (x: { id: string }) =>

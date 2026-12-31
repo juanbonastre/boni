@@ -357,7 +357,8 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
   nace con su identificador. Si se corta sin saber si llegó, Boni no repite solo: dice «puede que ya esté en Borradores»
   y deja «Otra vez», que busca todos los que se intentaron antes de dejar otro. Si está el mismo, listo; si está uno con
   otro texto, lo dice y no deja un segundo. El texto que él confirmó se guarda con la tarjeta, también si el servidor se
-  para a medias. Va al buzón para el que se preparó y a ningún otro.
+  para a medias o si descarta la tarjeta y la recupera. Va al buzón para el que se preparó y a ningún otro. Mientras se
+  deja, los demás dispositivos la enseñan ocupada, no decidida.
 - **IN-25** (F20b, sin construir) · Una automatización puede prepararla («cuando llegue la factura, prepárame la respuesta»), pero
   queda como una propuesta en la Bandeja: la misma tarjeta, con el mismo toque. Las palabras del dueño son ahí un texto
   fijo, sin expresiones que metan sus datos, y el correo es el que la inició. Cuenta en los topes del correo (P13).
@@ -551,3 +552,16 @@ el correo. Encontró quince fallos, arreglados con su prueba:
 | «Ha llegado otro correo» salía por uno unido por el asunto o más antiguo | Solo por uno posterior que dice ser de esa conversación |
 | «Tu buzón no ha aceptado el borrador» salía cuando fallaba otra cosa | Cada fallo dice el suyo |
 | Quedaban letras invisibles, direcciones sin marcar y huecos escritos de otra forma | IN-22 e IN-23: listas más completas |
+
+Una segunda revisión miró solo esos arreglos. Tampoco consiguió dejar nada sin el toque ni para otra persona. Lo que quedaba:
+
+| Qué encontró | Qué cambió |
+|---|---|
+| Descartada y recuperada, la tarjeta olvidaba que podía estar en Borradores, y otro texto dejaba un segundo | IN-24: lo recuerda también descartada |
+| Si dos dispositivos la tenían abierta y el otro no podía dejarla, aquí se perdía lo corregido o ponía «Decidida» | IN-24: se ve ocupada hasta que se sabe, y vuelve con lo suyo |
+| De algunas listas, la tarjeta no avisaba de que la dirección era la de todos | IN-21: se miran las dos direcciones que da la lista; si no da ninguna, dice que se compruebe |
+| Con dos `Reply-To`, solo se leía el primero | IN-21: dice que no se sabe |
+| Más finales de dirección, huecos entre paréntesis, y un dato que faltaba tapado por el hueco de otro | IN-22 e IN-23 |
+
+Queda sin resolver: si el buzón cambia el identificador del borrador, o tarda en enseñarlo, «Otra vez» puede dejar otro. Por
+eso la tarjeta pide mirar el correo antes de repetir.

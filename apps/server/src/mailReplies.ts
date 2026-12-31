@@ -57,8 +57,8 @@ const LEFT = "reply-left";
  */
 const TRIED = "mail/replies-tried";
 interface Tried {
-  /** The text he said yes to last: the card shows it, wherever it is opened again. */
-  text: string;
+  /** The text he said yes to last: the card shows it, wherever it is opened again. Left out of the oldest ones. */
+  text?: string;
   /** Its drafts' identifiers that began to go out: any of them may be in the mailbox. */
   ids: string[];
   /** It went out and nobody said whether it arrived. */
@@ -86,6 +86,17 @@ function mailIn(store: Pick<UserStore, "get">, type: string, id: string): Kept |
 /** Which mailbox it is: the one the card was made for is the one it goes to. */
 const boxOf = (box: ReplyBox): string => `${box.user}@${box.host}`.toLowerCase();
 
+/**
+ * Who reads an answer to a mail that came through a list: everyone in it when its sender is the list's own address, as some
+ * lists write it (`through`: the address that writes to it and its identifier, which is that address with a dot).
+ */
+function listed(address: string, through: string): "one" | "everyone" | "unknown" {
+  if (through === "-") return "unknown";
+  return through.split(" ").some((x) => x === address || x === address.replace("@", "."))
+    ? "everyone"
+    : "one";
+}
+
 /** Whom an answer to this mail goes to, and what the card says of them; a ToolError when it can go to nobody. */
 function addressed(e: Kept, box: ReplyBox): Omit<ReplyFor, "read" | "from"> {
   const address = senderOf(e);
@@ -109,10 +120,7 @@ function addressed(e: Kept, box: ReplyBox): Omit<ReplyFor, "read" | "from"> {
     warn: {
       ...(others === null ? { replyTo: "" } : others ? { replyTo: others } : {}),
       ...(authenticatedMail(e, address, box.trustedAuthserv) ? {} : { unproved: true as const }),
-      // The list's own address as the sender, as some lists write it: whoever is in it would read the answer.
-      ...(!through
-        ? {}
-        : { list: [address, address.replace("@", ".")].includes(through) ? "everyone" : "one" }),
+      ...(through ? { list: listed(address, through) } : {}),
     },
   };
 }
@@ -175,16 +183,32 @@ const triedOf = (store: UserStore): Record<string, Tried> => {
     return {};
   }
 };
-/** Writes what an answer's card has been through, or takes it out; those already decided go with it. */
+/** How many cards are remembered with their text, and how many in all by the drafts that may be there. */
+const TEXTS = 50;
+const CARDS = 1000;
+/**
+ * Writes what an answer's card has been through, or takes it out. One he discarded stays: it comes back with «Deshacer», or
+ * later from the Registro, and what may be in his drafts is still there.
+ */
 function setTried(store: UserStore, id: string, next: Tried | null): void {
-  const waits = (x: string) =>
-    ["pending", "accepted"].includes(store.journal.proposal(x)?.status ?? "");
-  const others = Object.entries(triedOf(store)).filter(([k]) => k !== id && waits(k));
+  const all = Object.entries(triedOf(store)).filter(([k]) => k !== id);
+  if (next) all.push([id, next]);
+  const old = all
+    .slice(0, -TEXTS)
+    .filter(([, x]) => x.ids.length)
+    .map(([k, { text: _, ...x }]) => [k, x]);
   store.setSetting(
     TRIED,
-    JSON.stringify(Object.fromEntries([...others, ...(next ? [[id, next]] : [])].slice(-50))),
+    JSON.stringify(Object.fromEntries([...old.slice(-CARDS), ...all.slice(-TEXTS)])),
   );
 }
+
+/** The answers being left right now: their cards are there still, for no other device to take them for decided. */
+export const leavingNow = (store: UserStore): ProposalRow[] =>
+  Object.keys(triedOf(store)).flatMap((id) => {
+    const p = store.journal.proposal(id);
+    return p?.status === "accepted" ? [p] : [];
+  });
 
 /**
  * A server that stopped while it left an answer: its card waits again, with the text he said yes to, and says that it may
@@ -257,7 +281,7 @@ export function repliesOf(d: ReplyDeps): Replies {
       const own = plainAddress(box.user) ? box.user : null;
       // Its own identifier, by its card and its words: pressing again finds the one that is there.
       const mark = createHash("sha256").update(`${proposal}\n${said}`).digest("hex").slice(0, 40);
-      const messageId = `boni-${mark}@${own ? own.slice(own.lastIndexOf("@") + 1) : "boni.invalid"}`;
+      const messageId = `boni-${mark}@${own ? own.slice(own.lastIndexOf("@") + 1).toLowerCase() : "boni.invalid"}`;
       const answers = idOf(e.entity.values.f_id_mensaje) || null;
       const raw = replyMail({
         from: own,
@@ -305,8 +329,8 @@ export function repliesOf(d: ReplyDeps): Replies {
           keep({ ...gone, unsure: true });
           throw new ToolError("reply-unsure");
         }
-        // It was looked for, was not there, and the mailbox did not take it: none is there.
-        if (sending) keep({ text: said, ids: [] });
+        // The mailbox did not take this one; of those tried before, what was known: it may be slow to show them.
+        if (sending) keep(had);
         throw new ToolError(
           code === "auth"
             ? "reply-auth"
@@ -329,8 +353,8 @@ export function repliesOf(d: ReplyDeps): Replies {
  */
 export function replyNow(
   store: UserStore,
-  p: Pick<ProposalRow, "id" | "created" | "view">,
-): { later?: true; unsure?: true; text?: string } {
+  p: Pick<ProposalRow, "id" | "created" | "view" | "status">,
+): { later?: true; unsure?: true; text?: string; leaving?: true } {
   const card = (p.view as ConfirmView | null)?.reply;
   const e = card ? store.get(card.mail) : null;
   const thread = text(e?.entity.values.f_hilo);
@@ -347,6 +371,7 @@ export function replyNow(
   return {
     ...(later ? { later: true as const } : {}),
     ...(tried?.unsure ? { unsure: true as const } : {}),
-    ...(tried && tried.text !== card?.text ? { text: tried.text } : {}),
+    ...(tried?.text !== undefined && tried.text !== card?.text ? { text: tried.text } : {}),
+    ...(p.status === "accepted" ? { leaving: true as const } : {}),
   };
 }

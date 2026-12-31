@@ -213,6 +213,31 @@ test("D-146 · read again while it is being left, the card stays with his words;
     expect(r).toContain(JSON.stringify({ edits: { values: { text: "Lo mío" } } }));
 });
 
+test("D-146 · being left from another device, the card waits for it: when it could not be, his words are there and it can be pressed", async ({
+  page,
+}) => {
+  await open(page, {
+    leftElsewhere: 2000,
+    agent: {
+      "GET api/agent/proposals": [{ proposals: [card()] }],
+      "POST api/agent/proposals/:id/accept": [
+        { ...DONE, status: "stopped", error: "no-such-proposal" },
+      ],
+    },
+  });
+  await page.getByRole("button", { name: "Bandeja (1)" }).click();
+  const shown = page.locator(".inbox-panel .reply-card");
+  await words(page).fill("Lo mío");
+  await leave(page).click();
+  // Not «Decidida»: it is being left, so nothing can be pressed.
+  await expect(words(page)).toHaveAttribute("readonly", "");
+  await expect(shown.getByRole("button", { name: "Descartar" })).toBeDisabled();
+  await expect(shown.getByRole("alert")).toHaveCount(0);
+  // It asks again by itself, and the other one could not leave it.
+  await expect(shown.getByRole("button", { name: "Descartar" })).toBeEnabled({ timeout: 8000 });
+  await expect(words(page)).toHaveValue("Lo mío");
+});
+
 test("with no network what he wrote stays, here and in the card; a refusal says why", async ({
   page,
 }) => {

@@ -2666,7 +2666,7 @@ AU-222). Who answers it or puts it away is what the server
   «Dejar en Borradores» (primary), «Copiar», «Descartar», under the text also on the phone. With a gap («[falta: la
   hora]») the first one leaves nothing and selects the gap. What could not be left says why under the buttons, the text
   stays, the one he had corrected on any device, and the first button is «Otra vez». While it is being left the card stays where
-  it was. Left, the card goes and the toast says «Está en tus Borradores. Envíala desde
+  it was, on every device: busy, with nothing to press, until it is known. Left, the card goes and the toast says «Está en tus Borradores. Envíala desde
   tu correo.» with «En Gmail» where there is one, and no «Deshacer»: it is deleted in the mail. Discarded, «Deshacer»
   brings it back with what he wrote.
 - **«Memoria»** (task 241, `MemoryView.tsx`; docs/preferencias.md §8): what Boni remembers, a page as «Hoy» is, opened

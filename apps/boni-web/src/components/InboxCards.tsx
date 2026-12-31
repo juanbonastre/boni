@@ -1746,6 +1746,7 @@ function sameOf(
 
 export function DecideButtons({
   id,
+  elsewhere,
   between,
   accept,
   acceptLabel,
@@ -1756,6 +1757,8 @@ export function DecideButtons({
   rejectLabel,
 }: {
   id: string;
+  /** Another device is taking it at this moment. */
+  elsewhere?: boolean;
   /** What else its card offers, between taking it and leaving it («Copiar» of the answer to a mail). */
   between?: ReactNode;
   accept: () => void;
@@ -1772,7 +1775,7 @@ export function DecideButtons({
   rejectLabel?: string;
 }) {
   const t = useStore((s) => s.t);
-  const busy = useStore((s) => s.deciding[id]);
+  const busy = useStore((s) => s.deciding[id]) ?? (elsewhere ? "accept" : undefined);
   const failed = useStore((s) => s.decideErrors[id]);
   return (
     <>

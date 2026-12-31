@@ -4235,6 +4235,8 @@ const es = {
   "mail.reply.elsewhere": "El correo pedía contestar a otra dirección: {address}",
   "mail.reply.elsewhereUnknown": "No se sabe si el correo pedía contestar a otra dirección.",
   "mail.reply.list": "Este correo llegó por una lista: la respuesta va solo a esta dirección.",
+  "mail.reply.listUnknown":
+    "Este correo llegó por una lista o fue a mucha gente: mira si esta dirección es de una persona.",
   "mail.reply.everyone":
     "Esta dirección es la de una lista: la respuesta le llegaría a todos los que están en ella.",
   "mail.reply.later": "Ha llegado otro correo de esta conversación.",
@@ -9663,6 +9665,8 @@ const en: Record<Key, string> = {
   "mail.reply.elsewhereUnknown":
     "It is not known whether the email asked for replies at another address.",
   "mail.reply.list": "This email came through a list: the reply goes only to this address.",
+  "mail.reply.listUnknown":
+    "This email came through a list or went to many people: check that this address is a person’s.",
   "mail.reply.everyone": "This address belongs to a list: the reply would reach everyone on it.",
   "mail.reply.later": "Another email of this conversation has arrived.",
   "mail.reply.gap": "Fill in what is missing between brackets before leaving it.",
