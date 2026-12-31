@@ -3008,6 +3008,9 @@ const pointRow = (t: T, type: DataType, r: DataRow) => {
 /** A value drawn as a chip: its button's class and what it says. */
 type ChipLook = { className: string; label: ReactNode };
 
+/** The rows seen here with their box never touched, where a collection keeps events too: they were events (D-140). */
+const EVENTS_HERE = new Set<string>();
+
 export function Cell({
   type,
   field,
@@ -3046,6 +3049,12 @@ export function Cell({
   const t = useStore((s) => s.t);
   const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
   const value = row.values[field.id] ?? null;
+  // An event ticked by mistake and unticked is an event again, not a task to do (D-140): its box holds nothing.
+  // Known while the app is open, also once the table is left.
+  if (type.events && type.done === field.id && value !== true)
+    if (value === null) EVENTS_HERE.add(row.id);
+    else EVENTS_HERE.delete(row.id);
+  const off = type.done === field.id && EVENTS_HERE.has(row.id) ? null : false;
   const save =
     onSave ??
     ((v: DataValue, from?: DataValue) => void editCell(type.id, row.id, field.id, v, from));
@@ -3079,7 +3088,7 @@ export function Cell({
           className="db-check"
           checked={value === true}
           aria-label={field.name}
-          onChange={(e) => save(e.target.checked)}
+          onChange={(e) => save(e.target.checked || off)}
         />
       );
     case "select":

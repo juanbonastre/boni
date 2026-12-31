@@ -31,7 +31,7 @@ import {
   RUNS_TURN_TOLD,
 } from "./agent-scenarios.ts";
 import { autoNode, LEER_CORREO, mapWith, TESTED, withRuns } from "./automation-data.ts";
-import { fault, mapSettled, openApp, openInTree, recorded, TEMPLATE } from "./fixtures.ts";
+import { entered, fault, mapSettled, openApp, openInTree, recorded, TEMPLATE } from "./fixtures.ts";
 
 /**
  * Boni's models (design audit, decided 2026-10-25; without uses since task 154, §5.16): what configures them is Ajustes →
@@ -1288,16 +1288,16 @@ test("a step pressed while the map is still fitting opens its panel: the map hol
       { intervals: [0], timeout: 20_000 },
     )
     .toBeGreaterThan(3);
+  // The page itself rises into place as it opens (I-14), on the browser's own time, which the clock above does not stop:
+  // caught in its last tenths of a pixel, it passed for the map moving (task 387).
+  await entered(page);
   const b = await step.boundingBox();
   if (!b) throw new Error("no step");
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
   // Longer than what is left of the fit: the step is still under the pointer.
   await page.clock.runFor(300);
-  // To a tenth of a pixel: the browser places a box again to the nearest 1/64 of one, which the map's scale carries.
-  const held = await step.boundingBox();
-  for (const k of ["x", "y", "width", "height"] as const)
-    expect(Math.abs((held?.[k] ?? 0) - b[k]), k).toBeLessThan(0.1);
+  expect(await step.boundingBox()).toEqual(b);
   await page.mouse.up();
   await expect(page.locator(".mp-panel h3")).toHaveText("Buscar filas en Libros");
   // Then the fit goes on to its end.

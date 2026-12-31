@@ -41,6 +41,7 @@ import {
   addLine,
   agentConnections,
   deniedOf as agentDeniedOf,
+  agentExamplesOf,
   agentSchema,
   codeToolsOf,
   type Gathered,
@@ -3132,12 +3133,14 @@ class Run {
       ...codeTools.map((t) => ({ name: t.name, inputs: t.inputs })),
       ...(page?.abilities ?? []).map((a) => PAGE_TOOLS[a]),
     ];
+    const examples = agentExamplesOf(step.params[P.examples]);
     const reply = await port.agent({
       use: "agent",
       model: typeof model === "string" && model ? model : null,
       instructions: instructions.map((p) => p.value),
       rows,
       connections: agentSchema(step.connections ?? [], (c) => collections.shape(c)),
+      ...(examples.length ? { examples } : {}),
       answer,
       ...(chat ? { cites: true } : {}),
       reads: !byCode,
@@ -3166,7 +3169,12 @@ class Run {
         noteModel(ai, name, instead);
       },
       now: () => clock.now(),
-      tool: (name, args) => tools.call(name, args),
+      tool: async (name, args) => {
+        const got = await tools.call(name, args);
+        const rows = "rows" in got ? got.rows : "value" in got ? [got.value] : null;
+        if (rows) unit.handles = !!unit.handles || hiddenLines([], rows).length > 0;
+        return got;
+      },
     });
     unit.rounds = reply.rounds;
     unit.seen = [...reply.seen];

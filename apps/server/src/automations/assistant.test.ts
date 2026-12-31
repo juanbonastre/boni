@@ -613,6 +613,42 @@ describe("an automation proposed by a model (F16)", () => {
     }
   });
 
+  it("AU-144 · D-118 · an «Agente»'s «Ejemplos» are not given to an assistant, and a change it proposes to that step keeps them", async () => {
+    const store = host.store(1);
+    const examples = [{ read: "nota: Un secreto de ejemplo", want: "" }];
+    const params = { instructions: "Ordena los pedidos", examples };
+    const a = his("Con ejemplos");
+    const doc: Automation = {
+      ...a.doc,
+      steps: [
+        ...a.doc.steps,
+        { id: "s_agente", type: "agent", name: "Ordenar", params, connections: [] } as never,
+      ],
+    };
+    ok(keepDraft(store, a.id, doc, { device: "d", now: 1 }));
+    const { rev } = ok(automationView(store, a.id));
+    ok(publish(store, a.id, { rev }, { device: "d", now: 1, trust: "personal" }));
+    const d = (await tool("automations_describe")).json as {
+      automations: { id: string; automation?: Automation }[];
+    };
+    const given = d.automations.find((x) => x.id === a.id)?.automation as Automation;
+    expect(JSON.stringify(given)).toContain("Ordena los pedidos");
+    expect(JSON.stringify(given)).not.toContain("secreto");
+    const steps = given.steps.map((s) =>
+      s.type === "agent" ? { ...s, params: { ...s.params, instructions: "Por día" } } : s,
+    );
+    const p = (await tool("automations_propose", { id: a.id, automation: { ...given, steps } }))
+      .json as { proposal?: string };
+    const kept = JSON.stringify(store.journal.proposals("pending").map((x) => x.args));
+    expect([p.proposal !== undefined || kept !== "[]", kept.includes("Por día")]).toEqual([
+      true,
+      true,
+    ]);
+    expect(kept).toContain("Un secreto de ejemplo");
+    // Nor does the answer, or the Bandeja it reads, say them.
+    expect(JSON.stringify([p, (await tool("inbox")).json])).not.toContain("secreto");
+  });
+
   it("AU-144 · `automations_propose` validates, lowers every «Sí», tries it dry and leaves an inert proposal; `automations_test` writes nothing and returns facts; `automations_runs` returns codes and counts, no texts", async () => {
     const store = host.store(1);
     const token = await login();

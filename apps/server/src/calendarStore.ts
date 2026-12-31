@@ -32,6 +32,7 @@ import {
   withNewRowProperties,
 } from "@boni/calendar";
 import {
+  allTasks,
   ancestors,
   applySchemaOp,
   branch,
@@ -920,11 +921,14 @@ export function withRoles(
     };
   }
   // By roles alone, a branch with no `done` keeps no tasks, whatever its definition said (D-64).
-  const task = done
+  const named = done
     ? { column: col(taskType, done) as string }
     : strict
       ? undefined
       : def.mapping.task;
+  // Its tasks made in a daughter: which row is one goes by its own collection (`onlyTasks`), never by the calendar.
+  const all = done && taskType === type && allTasks(schema, type);
+  const task = named && all ? { ...named, all: true as const } : named;
   const { task: _t, ...mapping } = def.mapping;
   return { ...def, columns, mapping: { ...mapping, when, ...(task ? { task } : {}) } };
 }
@@ -966,6 +970,23 @@ export function taskDoneField(store: UserStore, type: string): FieldDef | null {
     .schema()
     .types[type]?.fields.find((x) => (x.name === name || x.key === col) && !x.archived);
   return f?.type === "checkbox" ? f : null;
+}
+
+/**
+ * Whether all that a collection keeps is something to do, so that a box never touched is «not done» (rule D-140): the one
+ * place that says it, for «Hoy», the phone's lists, Boni Calendar and what was left undone. False, a record is a task only
+ * once its box holds a value, done or not. A collection whose roles are not set yet goes by its calendar's definition.
+ */
+export function onlyTasks(store: UserStore, type: string): boolean {
+  const schema = store.schema();
+  if (rolesOf(schema, type).done) return allTasks(schema, type);
+  if (!taskDoneField(store, type)) return false;
+  const p = calendarDefs(store).find(
+    (x) => x.type === type || (x.where && branch(schema, x.type).includes(type)),
+  );
+  if (p?.make) return p.make.task === type && p.make.event !== type;
+  const w = p?.def.mapping.when;
+  return !!w && !(w.kind === "split" ? w.endTime || w.endDate : w.end);
 }
 
 /** The field of `type` that each column of its calendar is, by the column's id; null when it has no calendar. */
@@ -1569,10 +1590,37 @@ export class StoreCalendar implements CalendarSource {
     }
   }
 
+  /** The box of each collection whose records are all tasks (`onlyTasks`); null, of any other. For one reading of them. */
+  private boxes = new WeakMap<readonly Placed[], Map<string, string | null>>();
+  private boxOf(type: string): string | null {
+    const known = this.boxes.get(this.placed) ?? new Map<string, string | null>();
+    this.boxes.set(this.placed, known);
+    let box = known.get(type);
+    if (box === undefined) {
+      box = (onlyTasks(this.store, type) && taskDoneField(this.store, type)?.id) || null;
+      known.set(type, box);
+    }
+    return box;
+  }
+
+  /**
+   * A row as a device sent it, that says nothing of a box nobody has touched: the copy it was made on is from before that
+   * box was read as not done (`rowOf`). It is no word on it, so the record stays a task; one made an event says `null`.
+   */
+  private untouched(p: Placed, eid: string, row: Row): Row {
+    const e = this.store.get(eid, { body: false })?.entity;
+    const box = e && this.boxOf(e.type);
+    const prop = box && this.fieldsOf(p, e.type).find((x) => x.field.id === box)?.prop;
+    if (!prop || prop in row.values || (e.values[box] ?? null) !== null) return row;
+    return { ...row, values: { ...row.values, [prop]: false } };
+  }
+
   private rowOf(e: Entity, p: Placed): Row {
     const values: Record<string, PropValue> = {};
+    const box = this.boxOf(e.type);
     for (const { prop, field } of this.fieldsOf(p, e.type)) {
-      const v = this.toProp(field, e.values[field.id]);
+      // One never touched, where all is something to do, is read as not done (D-140); nothing is written for it.
+      const v = this.toProp(field, e.values[field.id]) ?? (field.id === box ? false : null);
       if (v !== null) values[prop] = v;
     }
     return {
@@ -2445,7 +2493,7 @@ export class StoreCalendar implements CalendarSource {
     if (others.some((f) => over(f).some((w) => w.by.person && w.by.seq <= known))) return null;
     // Another window of his wrote it, also under what an automation wrote after.
     const another = (f: string) => over(f).some((w) => w.by.person);
-    const row = this.wholeDays(p, c.row);
+    const row = this.untouched(p, eid, this.wholeDays(p, c.row));
     const dropped = new Set<string>();
     // What the row changes of the record with these fields as they were.
     const from = (was: (f: string) => Value) => {
@@ -2663,7 +2711,7 @@ export class StoreCalendar implements CalendarSource {
         if (isSet(c.row.values[prop])) left.push({ id: c.row.id, prop });
       };
       const sent = this.wholeDays(p, c.row);
-      const row = id === c.row.id ? sent : { ...sent, id };
+      let row = id === c.row.id ? sent : { ...sent, id };
       let eid = this.entityOf.get(id);
       let before = eid ? (this.rows.get(id) ?? null) : null;
       const trashed = eid ? undefined : this.store.get(id)?.entity;
@@ -2675,6 +2723,7 @@ export class StoreCalendar implements CalendarSource {
         eid = id;
         before = this.rowOf(trashed, was);
       }
+      if (eid && before) row = this.untouched(p, eid, row);
       if (eid && before && before.collectionId !== row.collectionId) {
         // Moved to another calendar: the same record (docs/clases.md §2.5: its id and its history stay; what both
         // share stays), in the collection it belongs in there (within one branch it may stay: only its field

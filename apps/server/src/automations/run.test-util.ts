@@ -46,6 +46,12 @@ export function folder(name: string) {
       seeded(s);
       return s;
     },
+    /** Another store that starts as `s` is now: what is slow to write is written once and copied. */
+    copy(s: UserStore): UserStore {
+      const path = join(dir, `u${++n}.db`);
+      s.copyTo(path);
+      return openUserStore(path, { now: () => NOW });
+    },
     done: () => rmSync(dir, { recursive: true, force: true }),
   };
 }

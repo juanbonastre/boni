@@ -30,6 +30,7 @@ import {
   blocking,
   type Cell,
   FormatError,
+  keepOwnExamples,
   keepOwnModels,
   lowerYes,
   OF_THE_WEB,
@@ -213,9 +214,13 @@ export async function tryProposal(
 /** Why a web gives nothing in a test that is not of his hand: the address is his to write, and the step to test. */
 const UNASKED: ReadonlySet<string> = new Set(["web.address", "web.untested"]);
 
-/** The floor of every document no hand wrote (AU-188, AU-243): its «Modelo»s his, and no «Sí» but those he gave. */
+/**
+ * The floor of every document no hand wrote (AU-188, AU-243): its «Modelo»s his, the «Ejemplos» it was not told of kept
+ * (D-118), and no «Sí» but those he gave.
+ */
 function kept(a: Automation, base: Automation | undefined): Automation {
-  return lowerYes({ ...a, steps: keepOwnModels(base?.steps ?? null, a.steps) }, base);
+  const steps = keepOwnExamples(base?.steps ?? [], a.steps);
+  return lowerYes({ ...a, steps: keepOwnModels(base?.steps ?? null, steps) }, base);
 }
 
 /**

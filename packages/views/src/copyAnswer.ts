@@ -32,6 +32,8 @@ export interface CopyNames<T = unknown> {
   notes: string[];
   /** The zone the server counts the days in. */
   zone: string;
+  /** His external calendars, by name: their events are not in the copy, and what searches it says so (task 386). */
+  external?: readonly string[];
 }
 
 export interface CopyAnswer<T = unknown> {

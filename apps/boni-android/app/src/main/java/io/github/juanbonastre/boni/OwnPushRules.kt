@@ -65,7 +65,7 @@ object OwnPushRules {
         offered && (choice == OWN || (choice != APP && !otherApp))
 
     // ---------- the apps it brings messages to ----------
-    private const val CALENDAR = "io.github.juanbonastre.bonicalendar"
+    const val CALENDAR = "io.github.juanbonastre.bonicalendar"
 
     /** The only apps that get an address: Boni itself (`me`) and Boni Calendar. */
     fun answers(app: String?, me: String) = app != null && (app == me || app == CALENDAR)

@@ -316,6 +316,7 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
     (e) => calendars.find((c) => c.id === e.calendarId)?.readOnly === true,
   );
   const canTask = targets.every((e) => useApp.getState().supportsTasks(e.calendarId));
+  const canEvent = targets.every((e) => useApp.getState().supportsEvents(e.calendarId));
   // Each line says how many it changes, not how many are selected.
   const tasks = targets.filter((e) => e.isTask);
   const plain = targets.filter((e) => !e.isTask);
@@ -375,7 +376,7 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
             : t("ctx.markUndone") + count(tasks.length)}
         </Item>
       )}
-      {canTask && (
+      {canTask && (plain.length > 0 || canEvent) && (
         <Item
           icon={<CalendarDays size={14} />}
           disabled={locked}

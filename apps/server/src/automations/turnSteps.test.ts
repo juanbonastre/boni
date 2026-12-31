@@ -47,8 +47,25 @@ afterAll(() => {
   fixed.done();
 });
 
+/** The store each case that prepares its own starts from, made once: one writes 2,000 rows, over a second each time. */
+const starts = new Map<Case, UserStore>();
+const startOf = (c: Case): UserStore => {
+  let s = starts.get(c);
+  if (!s) {
+    s = files.store();
+    prepared(s);
+    c.prepare?.(s);
+    starts.set(c, s);
+  }
+  return s;
+};
+
 /** One engine's turn of `c` over a store of its own, his «Dos» with a note from outside. */
 const lived = (c: Case, onNew: boolean, restarts = false) => {
+  if (c.prepare) {
+    const { prepare: _, ...rest } = c;
+    return livedOver(files.copy(startOf(c)), rest, onNew, restarts);
+  }
   const store = files.store();
   prepared(store);
   return livedOver(store, c, onNew, restarts);
@@ -126,6 +143,8 @@ const many = (n: number) => (s: UserStore) => {
   for (let i = 0; i < n; i++)
     s.create(PEDIDO, { f_title: { value: `Lote ${i}`, label: OUTSIDE } }, { actor: "user" });
 };
+/** As many rows as a collection of his has. */
+const lot2000 = many(2000);
 
 /** He puts «Uno» in the trash. */
 const trashed = (s: UserStore) => {
@@ -1114,7 +1133,7 @@ const CASES: Case[] = [
   {
     name: "a rehearsal among 2,000 rows: fifty of them copied, a count and an answer that says it",
     why: "tool",
-    prepare: many(2000),
+    prepare: lot2000,
     limits: { maxWrites: 60, maxStepRuns: 200 },
     proposes: 48,
     plan: plan(
@@ -1164,13 +1183,15 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
     same(by("tool")));
   it("AU-267 · AU-261 · a question by a property, by a file or with computed or repeated options leaves the same on both engines, labels and all", () =>
     same(by("op", (c) => !c.unsure)));
-  // In two halves: each lives every case on both engines, and all of them at once is near a test's limit.
-  it.each(["one half", "the other"])(
-    "AU-261 · a rehearsal on the new engine runs the rest dry there, writes nothing, shows what it would do and calls no reader twice: the same as on the old one, labels and all (%s)",
-    async (half) => {
-      await same(CASES.filter(rehearses).filter((_, i) => (i % 2 === 0) === (half === "one half")));
-    },
+  // In four parts, and the one of 2,000 rows apart: in two, one was at a test's limit in the whole check (20 s; 4.5 s by
+  // itself, task 387).
+  const alike =
+    "AU-261 · a rehearsal on the new engine runs the rest dry there, writes nothing, shows what it would do and calls no reader twice: the same as on the old one, labels and all";
+  const large = (c: Case) => c.prepare === lot2000;
+  it.each([0, 1, 2, 3])(`${alike} (part %i)`, (part) =>
+    same(CASES.filter((c) => rehearses(c) && !large(c)).filter((_, i) => i % 4 === part)),
   );
+  it(`${alike} (2,000 rows)`, () => same(CASES.filter((c) => rehearses(c) && large(c))));
   // Every turn above that waits for him, with a server started again before each thing he does (task 276).
   // In eight parts: in four, one was at a test's limit in the whole check (20 s; 6 s by itself).
   it.each([0, 1, 2, 3, 4, 5, 6, 7])(

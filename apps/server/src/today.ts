@@ -5,6 +5,8 @@ import {
   daysAround,
   dayToIso,
   expandAll,
+  externalCalendarOf,
+  isExternalId,
   overlapsDays,
   pad2,
   seenIn,
@@ -42,6 +44,11 @@ export interface TodayItem {
    */
   time: string | null;
   day: string | null;
+  /**
+   * An event of an external calendar (task 386): `id` is its own in Boni Calendar, `collection` the calendar's name, and
+   * `type` empty, since it is no record of his. Only looked at.
+   */
+  external?: true;
 }
 
 /** A task whose day passed with its box unticked (task 323; leftUndone.ts). */
@@ -67,12 +74,30 @@ const MAX = 30;
 
 const hour = (minute: number) => `${pad2(Math.floor(minute / 60))}:${pad2(minute % 60)}`;
 
+/** Its hour when it starts that day at one, and where it goes among the rest: what takes the whole day first. */
+function startOn(e: CalEvent, day: number, tz: string): { start: string | null; at: number } {
+  const local = e.when.kind === "timed" ? toLocal(e.when.start, tz) : null;
+  if (local?.day !== day) return { start: null, at: -1 };
+  const minute = Math.floor(local.minute);
+  return { start: hour(minute), at: minute };
+}
+
 /** When it is asked, and where: the zone says which day it is. */
 interface When {
   tz: string;
   now: number;
   /** The events at the time of the outside ones they are linked to (`ExternalItems.linked`). */
   linked?: (own: CalEvent[]) => CalEvent[];
+}
+
+/** The account's external calendars as «Hoy» shows them, for an app that knows how to (`can=external`). */
+export interface TodayExternal {
+  calendars: readonly { id: string; name: string }[];
+  /** The user's own events and theirs, each thing once (`ExternalItems.merged`), and those there is no copy of. */
+  merged: (own: readonly CalEvent[]) => {
+    events: readonly CalEvent[];
+    missing: readonly { name: string }[];
+  };
 }
 
 /** The day it is there, and the user's own events as the calendar has them now. */
@@ -130,26 +155,43 @@ export async function leftOf(
 export async function todayOf(
   store: UserStore,
   calendar: Pick<CalendarSource, "snapshot">,
-  opts: When & { device: string },
+  opts: When & { device: string; external?: TodayExternal },
 ): Promise<{
   day: string;
   items: TodayItem[];
   total: number;
+  /**
+   * With external calendars, those whose events are not here, by name: the server has no copy of them yet, and one is
+   * on its way. Without any, it is not said.
+   */
+  missing?: string[];
   left: { items: LeftItem[]; total: number };
 }> {
   const day = todayIn(opts.tz, opts.now);
-  const { model, events } = await eventsNow(calendar, opts);
+  const { external } = opts;
+  const now = await eventsNow(calendar, external ? { tz: opts.tz, now: opts.now } : opts);
+  const { model } = now;
+  const all = external?.merged(now.events);
+  const events = all ? all.events.filter((e) => !isExternalId(e.id)) : now.events;
+  const names = new Map(external?.calendars.map((c) => [c.id, c.name]));
   const types = store.schema().types;
   const items: (TodayItem & { at: number })[] = [];
-  for (const e of expandAll(events, ...daysAround(day, day))) {
+  for (const e of expandAll(all?.events ?? events, ...daysAround(day, day))) {
     if (!overlapsDays(e, day, day, opts.tz)) continue;
     const id = e.seriesId ?? e.id;
+    if (isExternalId(id)) {
+      items.push({
+        ...{ id: e.id, type: "", external: true },
+        collection: names.get(externalCalendarOf(id) ?? "") ?? "",
+        title: e.title,
+        ...startOn(e, day, opts.tz),
+        ...{ task: false, done: false, doneField: null, time: null, day: null },
+      });
+      continue;
+    }
     const s = store.get(id);
     const def = s && s.entity.deleted === undefined ? types[s.entity.type] : undefined;
     if (!s || !def) continue;
-    const local = e.when.kind === "timed" ? toLocal(e.when.start, opts.tz) : null;
-    const timed = local !== null && local.day === day;
-    const minute = local ? Math.floor(local.minute) : 0;
     const time = e.isTask ? (e.occurrenceDay ?? null) : null;
     // In a calendar that keeps no days taken out, one time of it alone cannot be ticked.
     const box =
@@ -159,13 +201,12 @@ export async function todayOf(
       type: def.id,
       collection: def.name,
       title: e.title,
-      start: timed ? hour(minute) : null,
+      ...startOn(e, day, opts.tz),
       task: e.isTask,
       done: e.done,
       doneField: box?.id ?? null,
       time: time === null ? null : dayToIso(time),
       day: time === null ? null : dayToIso(lastDay(e, opts.tz)),
-      at: timed ? minute : -1,
     });
   }
   // All day first, then by the hour; what is done after what is not.
@@ -173,7 +214,7 @@ export async function todayOf(
   const kept = items.slice(0, MAX);
   const left = leftList(store, leftUndone(events, model, day, opts.tz), opts.tz);
   const byType = new Map<string, Pick<TodayItem, "id" | "type" | "doneField">[]>();
-  for (const it of [...kept, ...left.items])
+  for (const it of [...kept.filter((x) => !x.external), ...left.items])
     byType.set(it.type, [...(byType.get(it.type) ?? []), it]);
   for (const [type, list] of byType) {
     const def = types[type];
@@ -194,6 +235,7 @@ export async function todayOf(
     day: dayToIso(day),
     items: kept.map(({ at: _, ...it }) => it),
     total: items.length,
+    ...(all && external?.calendars.length ? { missing: all.missing.map((c) => c.name) } : {}),
     left,
   };
 }

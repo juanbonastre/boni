@@ -1,5 +1,5 @@
 // The phone's «Páginas» as lists for a finger (docs/design-guide.md, «El móvil»): the library, and a collection's records.
-import { type DatabaseView, filterRulesOf, sortRows } from "@boni/views";
+import { type DatabaseView, type FilterItem, filterRulesOf, sortRows } from "@boni/views";
 import { ChevronRight, Database, ListFilter, Search, Trash2, Workflow, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DataRow } from "../core/agent.ts";
@@ -24,7 +24,7 @@ import { BoniFilterBar, useBoniFilter } from "./BoniFilterBar.tsx";
 import { filterRows, RowsLeftLine } from "./DatabaseBlock.tsx";
 import { ViewBar } from "./DatabaseHead.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
-import { doneOf, LargeTitle } from "./MobileParts.tsx";
+import { boxOf, doneOf, LargeTitle } from "./MobileParts.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { useSteadyRows } from "./steadyRows.ts";
 import { TableFiles } from "./TableFiles.tsx";
@@ -165,7 +165,9 @@ export function MobileList({ type }: { type: string }) {
   const { view, onView, control: views } = useViews(type, TABLE);
   const [filtering, setFiltering] = useState(false);
   const chosen = !!view.sort || !!view.filter?.length;
-  const [filter, setFilter] = useState(() => (listFilters.get(type) ?? "todo") as Filter);
+  const [picked, setFilter] = useState(() => listFilters.get(type) as Filter | undefined);
+  // What it keeps besides its tasks is not hidden from the first moment: his meetings are most of an agenda (D-140).
+  const filter = picked ?? (def?.events ? "all" : "todo");
   const [query, setQuery] = useState(() => listSearches.get(type) ?? "");
   useEffect(() => {
     const stop = watchRows(type);
@@ -191,19 +193,26 @@ export function MobileList({ type }: { type: string }) {
   const listKey = useId();
   const looks = query.trim();
   const box = show === "all" ? undefined : done?.id;
+  const events = !!def?.events;
   useEffect(() => {
     if (!looks && !box) return;
     const op = show === "done" ? ("checked" as const) : ("unchecked" as const);
-    setTableNow(listKey, { type, search: looks, rules: box ? [{ field: box, op }] : [] });
+    const rules: FilterItem[] = box ? [{ field: box, op }] : [];
+    // Its events are left out too, and an empty box counts as unticked.
+    if (box && events && op === "unchecked") rules.push({ field: box, op: "not_empty" });
+    setTableNow(listKey, { type, search: looks, rules });
     return () => setTableNow(listKey, null);
-  }, [looks, box, show, type, listKey]);
+  }, [looks, box, show, events, type, listKey]);
   // In the view's order, or null when it has none; one ticked in a list that goes by its box stays under the finger.
   const list = useRef<HTMLElement>(null);
   const [inOrder, own] = useMemo((): [DataRow[], PhoneSection[] | null] => {
     if (!def) return [NO_ROWS, []];
     const rules = boni ? [...(view.filter ?? []), ...boni.rules] : view.filter;
     const kept = filterRows(rows, def, rules).filter(
-      (r) => show === "all" || !done || (r.values[done.id] === true) === (show === "done"),
+      (r) =>
+        show === "all" ||
+        !done ||
+        (!!boxOf(def, r) && (r.values[done.id] === true) === (show === "done")),
     );
     const found = foundRows(def, kept, titles, query, lang);
     return view.sort

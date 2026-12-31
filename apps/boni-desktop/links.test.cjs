@@ -1,6 +1,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { linkIn, outsideLink, peekScreen, screenOfUrl, windowScreen } = require("./links.cjs");
+const {
+  calendarEvent,
+  linkIn,
+  outsideLink,
+  peekScreen,
+  screenOfUrl,
+  windowScreen,
+} = require("./links.cjs");
 
 test("an outside address opens in the system's browser only when it is http(s) and short (task 55)", () => {
   assert.equal(
@@ -18,6 +25,21 @@ test("an outside address opens in the system's browser only when it is http(s) a
     null,
   ])
     assert.equal(outsideLink(bad), false, String(bad));
+});
+
+test("only the id of an event of an external calendar goes to Boni Calendar (task 386)", () => {
+  for (const id of ["ext:c1:uid-1@ejemplo.example", "ext:c1:una clase; rm -rf ~~20650"])
+    assert.equal(calendarEvent(id), true, id);
+  for (const bad of [
+    "e_1",
+    "--updated",
+    "ext:",
+    "ext:a\nb",
+    "ext:a\0b",
+    `ext:${"x".repeat(1001)}`,
+    null,
+  ])
+    assert.equal(calendarEvent(bad), false, String(bad));
 });
 
 test("a boni:// link opens a record by its id, nothing else (notes have no paths)", () => {
