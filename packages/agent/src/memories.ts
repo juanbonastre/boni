@@ -2,16 +2,14 @@
  * What Boni remembers of the owner (docs/preferencias.md) and which of it a model may have: the planner's memories, the
  * audit of what it saw and whoever lists them read it here, the same way.
  */
+
 import { type Label, modelMaySee, type TypeDef } from "@boni/entities";
+import type { MemoryPart, MemoryState } from "@boni/entities/shared";
 import type { ProposalRow, StoredEntity, UserStore } from "@boni/store";
 import { closedNow } from "./tools.ts";
 import { deepLabel, type From, type Val } from "./values.ts";
 
-/**
- * Its two parts (docs/preferencias.md §4): `you`, «Sobre ti», how the owner wants Boni to talk to him; `fact`, «Hechos»,
- * what Boni knows of him, which is what everything kept without a part is.
- */
-export type MemoryPart = "you" | "fact";
+export type { MemoryPart };
 
 /** The field that says a memory's part, by its id; null in a store its type has none in. */
 export const memoryPart = (def: TypeDef | undefined): string | null =>
@@ -25,11 +23,7 @@ export interface Memory {
   text: string;
   label: Label;
   part: MemoryPart;
-  /**
-   * `used`: the planner has it. `asks`: a model wrote it before Boni asked («¿Lo recuerdo?»), and nobody said yes
-   * (A-11). `closed`: it comes from something the owner keeps from the models, now or when it was read.
-   */
-  state: "used" | "asks" | "closed";
+  state: MemoryState;
 }
 
 /**

@@ -15,7 +15,6 @@ import {
   type UndoWay,
   type Val,
 } from "@boni/agent";
-import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { withAccountActions } from "./accountActions.ts";
 import {
@@ -41,6 +40,7 @@ import { withFunctionSteps } from "./functionSteps.ts";
 import { withInboxActions } from "./inboxActions.ts";
 import { withInvitations } from "./invitationEvents.ts";
 import { withMoneyActions } from "./money/monthActions.ts";
+import { handLabel } from "./ownerLabels.ts";
 import { withPageActions } from "./pageActions.ts";
 import { withPieces } from "./pieces.ts";
 import { withKept } from "./runUndo.ts";
@@ -467,10 +467,6 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
   automations_runs: "it answers runs in the MCP's own words, codes and counts and no texts",
 };
 
-/** The owner's words, typed on his device: what a route's arguments are labelled as for the policy. */
-export const handLabel = (device: string): Label =>
-  label("user", "personal", [{ kind: "user-edit", id: `device:${device}` }]);
-
 /** The store as the owner's own hand reads it: all of it (the models' view hides what is closed to them). */
 export function handStore(store: UserStore): ReadStore {
   return {
@@ -576,6 +572,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/agent/models/keys/:connection": "las claves (A-05)",
   "PUT /api/agent/models/roles/:role": "qué modelos usa la IA",
   "PUT /api/agent/models/budget": "lo que la IA puede gastar (P13)",
+  "PUT /api/agent/models/chat": "si el modelo del chat ve sus datos antes de contestar (D-176)",
   "PUT /api/agent/models/plan": "si el chat gasta los límites de su propio plan (D-126)",
   "POST /api/agent/models/evaluate": "gasta su presupuesto en modelos",
   // «Modelos» without uses (AU-243): a model does not choose where a text goes nor what it costs.

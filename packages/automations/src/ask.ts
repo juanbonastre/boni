@@ -6,18 +6,19 @@
  * An edit and not a document for two reasons: a step the edit does not name stays exactly as it was, so a model cannot
  * change by carelessness what was not asked, and a long draft does not have to be written again to change one step.
  */
+
 import { AGENT_PARAMS } from "./agent.ts";
 import { keepOwnModels, READER_PARAMS } from "./ai.ts";
 import {
   type Arrow,
   type Automation,
   FORMAT,
-  FormatError,
   MAIN,
   parseAutomation,
   renameStep,
   type Step,
 } from "./format.ts";
+import { FormatError } from "./formatError.ts";
 import { OFFERED } from "./offered.ts";
 import { type Problem, validate } from "./validate.ts";
 import { type AutomationDiff, diffAutomations, type StepDiff } from "./versions.ts";

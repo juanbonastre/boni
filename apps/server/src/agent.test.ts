@@ -615,7 +615,7 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
     const now = Date.UTC(2026, 10, 3, 9);
     const answer = (value: string) => [
       {
-        component: "text",
+        component: "text" as const,
         data: {
           template: { t: "v" as const, value, label: label("model", "public", []), derived: false },
         },

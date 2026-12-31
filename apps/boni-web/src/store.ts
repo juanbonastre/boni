@@ -11,6 +11,7 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { newId as entityId, MAX_LONGTEXT } from "@boni/entities";
+import type { OpenKind, OpenScreen } from "@boni/entities/shared";
 import {
   automationRowTarget,
   type ControlBlock,
@@ -559,6 +560,8 @@ export interface LiveTurn {
   thinking: boolean;
   steps: LiveStep[];
   replies: Reply[];
+  /** The answer as far as it is written (D-176). */
+  text: string;
 }
 
 export type SubmitOutcome =
@@ -4118,7 +4121,7 @@ async function agentCall(
   if (card) answeredHere.add(card);
   set({
     chatBusy: true,
-    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [] },
+    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [], text: "" },
   });
   let after = 0;
   /** What the turn did since the last look; true once it ended or waits on the owner. */
@@ -4127,7 +4130,10 @@ async function agentCall(
     if (!r) return false;
     after += r.events.length;
     const l = get().live;
-    if (l?.id === liveId && r.events.length) set({ live: r.events.reduce(applyLive, l) });
+    if (l?.id === liveId && (r.events.length || r.text !== l.text)) {
+      const now = r.events.reduce(applyLive, l);
+      set({ live: { ...now, text: r.text, ...(r.text ? { thinking: false } : {}) } });
+    }
     return r.done;
   };
   // One look at a time, each from where the last ended: the last look, made once it answers, could otherwise ask
@@ -4754,12 +4760,12 @@ export function inboxOrder(
 }
 
 /** The screens a server from before does not know, as one it does; `screen` says which it is to the others. */
-const SAID_AS: Readonly<Record<string, { kind: string; screen?: "today" | "memory" }>> = {
+const SAID_AS: Readonly<Record<string, { kind: OpenKind; screen?: OpenScreen }>> = {
   today: { kind: "home", screen: "today" },
   memory: { kind: "chat", screen: "memory" },
   // Another person's: Boni is told nothing of it, not even that it is open (D-139).
   shared: { kind: "home" },
-};
+} satisfies Record<Exclude<View["kind"], OpenKind>, { kind: OpenKind; screen?: OpenScreen }>;
 /** What filters the open collection now and its view does not keep (task 351): Boni's filter, the phone's, the search. */
 function filteredNow(s: State, type: string): Pick<OpenRef, "filter" | "search"> {
   const now = Object.values(s.tableNow).find((x) => x.type === type);

@@ -765,6 +765,10 @@ const es = {
   "models.kpi.unpriced.one": "1 llamada sin precio conocido, sin sumar",
   "models.add": "Añadir modelo",
   "models.account": "De la cuenta",
+  "models.chat": "Chat",
+  "models.looks": "Mirar tus datos antes de contestar",
+  "models.looks.help":
+    "Va mirando lo que necesita y contesta con lo que ve: suele tardar menos y acertar más. A cambio, lo que hay escrito en tus datos puede influir en lo que hace después. Lo que cierras a la IA sigue cerrado, y lo que ahora te pide un «Sí» lo sigue pidiendo.",
   "models.kind.agent": "Agente",
   "models.kind.reading": "Lectura",
   "models.kind.decision": "Decisión",
@@ -6480,6 +6484,10 @@ const en: Record<Key, string> = {
   "models.kpi.unpriced.one": "1 call of unknown price, not added",
   "models.add": "Add model",
   "models.account": "Account's",
+  "models.chat": "Chat",
+  "models.looks": "Look at your data before answering",
+  "models.looks.help":
+    "It looks at what it needs and answers with what it sees: it usually takes less time and gets more right. In return, what is written in your data can influence what it does next. What you close to the AI stays closed, and what asks for your “Yes” now still does.",
   "models.kind.agent": "Agent",
   "models.kind.reading": "Reading",
   "models.kind.decision": "Decision",

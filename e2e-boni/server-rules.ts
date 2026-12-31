@@ -18,9 +18,9 @@ import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { REPLY_LIMITS } from "../packages/agent/src/replyLimits.ts";
 import {
   DRAFT_MAX,
-  FormatError,
   parseAutomation as readAutomation,
 } from "../packages/automations/src/format.ts";
+import { FormatError } from "../packages/automations/src/formatError.ts";
 import { parsePackage } from "../packages/automations/src/packages.ts";
 import {
   type FunctionDoc,
@@ -700,6 +700,7 @@ function askedModels(route: string, b: Rec, { own, tags }: Held["models"]): Answ
   const role = /^PUT models\/roles\/([^/]+)$/.exec(route)?.[1];
   if (role && !(USES as readonly string[]).includes(role)) return no(404, "not-found");
   if (role) return b.connection === undefined || isModel(role, b) ? null : bad("invalid");
+  if (route === "PUT models/chat") return typeof b.looks === "boolean" ? null : badRequest();
   if (route === "PUT models/plan") return typeof b.on === "boolean" ? null : badRequest();
   if (route === "PUT models/budget") {
     const n = (v: unknown, was: number) => (typeof v === "number" ? v : was);

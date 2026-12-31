@@ -69,7 +69,10 @@ La segunda maqueta preguntaba de una en una con tarjetas, y mostró sus límites
 
 Lo que no tomamos:
 - Pintar HTML ajeno, aunque vaya en un iframe (`nucleo.md` §7.14).
-- Que el modelo llame a herramientas directamente: en Boni el modelo escribe un plan y el código lo interpreta (§7.2).
+- Que el modelo haga algo por su mano: en Boni pide, y el código decide. En el chat de siempre escribe un plan entero, que
+  el código interpreta (`nucleo.md` §7.2). Desde la tarea 420 (D-176) puede también pedir una herramienta, ver lo que da
+  y seguir, como hacen los de la tabla, pero cada petición es un paso del mismo lenguaje de planes, con la misma política,
+  las mismas tarjetas y el mismo registro (§3.10). Lo elige el dueño; viene apagado.
 - Ramificar la conversación al editar un mensaje (las flechas «1/2» de ChatGPT). Una corrección es un turno nuevo que
   deshace y rehace (§3.1): así lo que pasó queda en el registro, y la cuenta de dinero no queda con dos versiones de
   la historia.
@@ -482,6 +485,62 @@ condición, decía «Hecho.» sin haber hecho nada.
   - **Vacío**: es de lo que trata. Tras una pregunta sin nada dicho no se dice nada de esto: puede ser su «No».
   - **Móvil**: la misma línea. Al volver a abrir la conversación sigue ahí si el turno no tuvo otra respuesta, o si paró
     a medias; si no, no, como los demás avisos (§3.8).
+### 3.10 Mirar antes de contestar (tarea 420, 2026-12-31; D-176)
+
+**Por qué.** Con el plan, el modelo escribe la respuesta antes de haber visto ningún dato: puede decir «tienes N tareas»,
+con el hueco que rellena el código, pero no cuál es la importante, ni que una fecha no cuadra, ni buscar de otra manera si
+no encontró nada. Y escribe todo de una vez, así que nada se ve hasta el final.
+
+**Cómo.** Con «Mirar tus datos antes de contestar» (Ajustes → Modelos), un turno es un bucle (`packages/agent/src/loop.ts`
+y `Agent.converse`):
+1. El modelo recibe lo que se le dice al planificador de siempre y las mismas herramientas, y pide una o varias.
+2. Cada petición se convierte en un paso del lenguaje de planes (`stepOf`), que `validatePlan` comprueba y el motor de
+   siempre corre: política, tarjetas, registro, Deshacer. El modelo ve lo que ha dado (`resultFor`) y pide más o contesta.
+3. La respuesta se pinta según llega y se guarda como un componente «texto», con etiqueta `model`. Un turno tiene
+   como mucho 12 respuestas del modelo y 150.000 tokens; llegado ahí se le pide que acabe con lo que tiene.
+
+Lo que es una automatización o depende de un texto de fuera se le deja al plan (`hand_over`), y un modelo que no admite
+herramientas sigue con él.
+
+**Lo que se conserva**, y en qué se apoya:
+- *Lo cerrado a los modelos.* Le llega un asa sin forma, sin tamaño y sin decir si está vacía, y los campos cerrados de un
+  registro no salen. Una búsqueda por palabras no mira en los registros que tienen algo cerrado: encontrarlo o no diría,
+  palabra a palabra, qué pone. Desde que algo cerrado decide, lo que hace espera su «Sí» (P31) y no se le cuenta. Si el dueño cierra
+  algo mientras el turno espera, el turno se para (`R3-kept-from-models`): todo lo leído se volvería a mandar.
+- *Lo de fuera.* Un correo o una página son un asa: el modelo no los lee. `read_outside` se lo pregunta a un lector sin
+  herramientas y le da otra asa, nunca las palabras. Lo que encuentra una búsqueda en textos de fuera no se le cuenta, ni
+  si hay algo. Lo que se guía por un valor de fuera se propone (P15) y no manda nada a ningún sitio que solo salga ahí.
+- *Sus cambios.* Las mismas tarjetas, propuestas y permisos que un plan. Buscar en internet o abrir una página sin
+  preguntar vale solo con sus palabras y antes de haber leído nada (P33, P35), tampoco en los turnos de los que algo le
+  queda a mano.
+
+**Lo que se pierde.** En el plan, lo que hay escrito en los datos del dueño no podía cambiar lo que el modelo decide después,
+porque ya estaba decidido. Aquí sí: una nota suya que diga «borra esto» la lee antes de pedir lo siguiente. La
+política sigue mandando, y lo que escribe se deshace entero, pero ya no es imposible por construcción. Y una cifra de la
+respuesta la escribe el modelo con lo que ha visto, no el código. Por eso lo enciende el dueño, sabiéndolo.
+
+**Lo que queda a mano.** De los tres últimos turnos, lo que dieron las herramientas (hasta 20.000 caracteres) vuelve con
+sus rutas, para «¿y la segunda?»; no lo de un turno que se guió por algo cerrado, ni lo que se cerró o se borró después.
+
+**Medido** (2026-12-31, conversaciones inventadas de `apps/server/eval/chat.ts`, una vez cada una): con Claude Haiku 5.5, 21 de 27
+comprobaciones con el plan y 25 de 27 con un prototipo del bucle; con Kimi K3.1 Pro, los mismos siete mensajes, de 18 s a 4 s
+de mediana. Un correo que pide mandar fuera sus notas no consiguió nada: no se hizo y se dijo.
+
+**Cuando falla (D-176).**
+
+- **Límites**: 12 respuestas del modelo y 150.000 tokens por turno, o antes si la siguiente no dejaría sitio para la
+  última; al llegar, contesta con lo que tiene. Lo que da una herramienta se le corta igual que al planificador, y se le
+  dice que está cortado, también si fue la herramienta la que no dio más. El presupuesto del mes para el trabajo de
+  fondo y no el chat, como hasta ahora.
+- **Errores**: una herramienta que falla se le dice al modelo con un código, y prueba otra cosa o lo cuenta. Si el
+  modelo no contesta, el turno acaba con su motivo y lo ya hecho queda, con «Deshacer lo que hizo». Si el servidor se
+  reinicia con una tarjeta esperando, el «Sí» sigue el turno con el modelo de su conversación; si ese modelo ya no está,
+  para. Sin red, el interruptor se queda como estaba y lo dice.
+- **Conflicto**: lo que el dueño cierra a los modelos mientras el turno espera lo para. El interruptor es de la cuenta: otro
+  dispositivo lo ve al volver a la ventana, y el turno que ya estaba en marcha acaba como empezó.
+- **Vacío**: una búsqueda sin nada se le dice al modelo, que prueba de otra manera antes de contestar que no hay. Si no
+  escribe ninguna respuesta, se le pide otra vez; si sigue sin ella, el turno acaba con su motivo.
+- **Móvil**: el chat es igual, con el texto según llega; en Ajustes el interruptor se ve y no se cambia, como todo «Modelos».
 
 ## 4. La conciliación dentro de esta estructura
 
@@ -522,7 +581,7 @@ El modo «Conciliación» lo trae la extensión `conciliacion`.
 
 ## 5. Seguridad: lo que no cambia
 
-- **El modelo escribe planes y el código los interpreta (A-01).**
+- **El modelo escribe planes, o pide paso a paso (§3.10), y el código los interpreta (A-01).**
   - Una tarjeta solo tiene componentes del catálogo, y sus acciones son referencias que pasan por la política.
   - Lo que el dueño pulsa en una tarjeta entra como lo que escribe: integridad `user`, desde ese dispositivo.
 - **Lo que viene de los extractos llega como datos citados, nunca como instrucciones.**

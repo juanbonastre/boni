@@ -4,6 +4,7 @@
  * same box, the rows the step's test kept and that test's instant and seed, so what it shows is what the run gave.
  * It reads no collection (an expression cannot) and writes nothing. Built in F14c's E3.
  */
+
 import type { Label } from "@boni/entities";
 import { type Box, type EvaluateInput, evaluate, seedOf } from "./box.ts";
 import { actionOf, inputsOf, isTrigger, outputsOf } from "./catalogue.ts";
@@ -12,16 +13,10 @@ import { agentFixed } from "./connections.ts";
 import { CLOSED, startedInTest } from "./engine.ts";
 import { type Citation, CiteError, codeParts, resolve, type Scope } from "./expression.ts";
 import { type StepFailure, StepFault } from "./failures.ts";
-import {
-  type Automation,
-  isExpr,
-  OUT,
-  type ParamValue,
-  SETTINGS_DEFAULTS,
-  type Step,
-} from "./format.ts";
+import { type Automation, OUT, SETTINGS_DEFAULTS, type Step } from "./format.ts";
 import { arrowsInto, byCodeUnit, executionOrder } from "./graph.ts";
 import { readCode } from "./javascript.ts";
+import { isExpr, type ParamValue } from "./paramValue.ts";
 import { citedBy, type Kept, type Print } from "./partial.ts";
 import type { Cell, Row } from "./rows.ts";
 

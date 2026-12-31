@@ -11,6 +11,7 @@
  * The catalogue and validation are not asked: the app imports `@boni/automations` and runs the same code the
  * server runs (the server validates again before it tests: it trusts nothing the app says).
  */
+
 import type {
   Ability,
   AgentRecord,
@@ -40,7 +41,9 @@ import type {
   WebSite,
   WriteAction,
 } from "@boni/automations";
+import { ASK_ANSWERS } from "@boni/automations";
 import type { Label } from "@boni/entities";
+import type { AskedAction } from "@boni/entities/shared";
 import type { ShownContent } from "@boni/views";
 import {
   type AgentApi,
@@ -262,7 +265,7 @@ export interface RowView {
   fields?: Record<string, Label>;
   /** «Haría esto» (AU-72): the saved row as it is now; null for one it would make. */
   before?: Record<string, Cell> | null;
-  would?: "create" | "update" | "trash";
+  would?: AskedAction;
 }
 
 /**
@@ -375,7 +378,7 @@ export type RunState =
 export interface RunCount {
   collection: string;
   name: string | null;
-  action: "create" | "update" | "trash";
+  action: AskedAction;
   n: number;
 }
 
@@ -509,21 +512,12 @@ export interface RunAsk {
   mayAnswer: boolean;
 }
 
-const ANSWERS: readonly string[] = [
-  "yesNo",
-  "one",
-  "several",
-  "text",
-  "number",
-  "date",
-  "row",
-  "file",
-];
+const ANSWERS: ReadonlySet<string> = new Set(ASK_ANSWERS);
 /** A run's waiting questions as the server sent them; what does not read as one is left out. 200 at most. */
 export function runAsksOf(x: unknown): RunAsk[] {
   if (!Array.isArray(x)) return [];
   return x.slice(0, 200).flatMap((a): RunAsk[] => {
-    if (!isObj(a) || typeof a.step !== "string" || !ANSWERS.includes(a.answer as string)) return [];
+    if (!isObj(a) || typeof a.step !== "string" || !ANSWERS.has(a.answer as string)) return [];
     const questions = (Array.isArray(a.questions) ? a.questions : []).flatMap((q) =>
       isObj(q) && typeof q.text === "string"
         ? [

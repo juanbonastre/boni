@@ -18,6 +18,7 @@
  * The server keeps, per automation, the last test of each step (`Kept`), and decides with the prints what a test
  * reuses and what is «puede estar vieja» (AU-92). The app never computes a print.
  */
+
 import { BATCH_TYPE } from "./calls.ts";
 import { actionOf, inputsOf, isTrigger } from "./catalogue.ts";
 import { CODE_PARAMS, CODE_TYPE } from "./code.ts";
@@ -34,15 +35,10 @@ import {
   validationOf,
 } from "./engine.ts";
 import { type Citation, citationsIn, parseExpression } from "./expression.ts";
-import {
-  type Automation,
-  isExpr,
-  type ParamValue,
-  SETTINGS_DEFAULTS,
-  type Step,
-} from "./format.ts";
+import { type Automation, SETTINGS_DEFAULTS, type Step } from "./format.ts";
 import { arrowsInto, byCodeUnit, downstream, executionOrder } from "./graph.ts";
 import { readCode, renameInCode } from "./javascript.ts";
+import { isExpr, type ParamValue } from "./paramValue.ts";
 import type { Cell } from "./rows.ts";
 import { functionsOf } from "./savedFunctions.ts";
 import { canonical } from "./steps.ts";

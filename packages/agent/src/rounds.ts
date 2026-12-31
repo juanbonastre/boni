@@ -6,7 +6,9 @@
 // It is pure: the model is a `Planner` the server's port gives (S1) or a test scripts, and every call to a collection
 // is the engine's (`AgentCall.tool`), which narrows it by the step's connection as saved and asks the policy. Nothing
 // a model writes chooses what is allowed (A-01): a plan is only a list of requests.
+
 import { isDay, join, type Label, LINK_OR_HTML } from "@boni/entities";
+import { ASKED_ACTIONS } from "@boni/entities/shared";
 import { callFn, FnError } from "./fns.ts";
 import {
   type Expr,
@@ -56,7 +58,7 @@ export interface AnswerField {
 
 /** The tools a round may call: the reads only with «Las decide la IA» (AU-51), the writes, and the answer. */
 export const READ_TOOLS = ["find", "get", "count", "sum"] as const;
-export const WRITE_TOOLS = ["create", "update", "trash"] as const;
+export const WRITE_TOOLS = ASKED_ACTIONS;
 export type AgentTool = (typeof READ_TOOLS)[number] | (typeof WRITE_TOOLS)[number];
 
 /**
@@ -269,7 +271,7 @@ export function labelledOf(v: Val): Labelled {
  * The planner's view of `v`, cut to what is left of the round's budget (AU-198): the items of a list one by one while
  * rows and characters last, and what was left out in `seen`. A value that is not a list is whole or not at all.
  */
-function cutView(
+export function cutView(
   v: Val,
   path: string,
   budget: { rows: number; chars: number },

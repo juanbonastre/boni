@@ -5,6 +5,9 @@
  * JSON schema is not recursive). `validatePlan` refuses anything else, with fixed error codes that
  * never quote data.
  */
+import { ASK_CONTROLS, type AskControl, REPLY_COMPONENTS } from "@boni/entities/shared";
+
+export { ASK_CONTROLS, type AskControl, REPLY_COMPONENTS };
 export type Atom = { lit: string | number | boolean | null } | { quote: string } | { ref: string };
 export type Expr = Atom | { fn: string; args: Expr[] };
 /** A function may take another's result, a few levels deep (`first(pick(...), ...)`), never without end. */
@@ -29,24 +32,8 @@ export type ReaderKind = (typeof READERS)[number];
  * (docs/automatizaciones.md AU-262): the planner is not offered them, and a plan of a turn that has one is refused.
  */
 export const CODE_READERS: readonly ReaderKind[] = ["fill", "read_message", "review_reading"];
-/**
- * The controls of a question (docs/conversacion.md §3.4): choose one or several, words, a number, a civil day, a file,
- * yes or no, and the rehearsal (what the rest of the plan would do, saved or not with one button). Only a turn asks.
- */
-export const ASK_CONTROLS = [
-  "choice",
-  "several",
-  "text",
-  "number",
-  "date",
-  "file",
-  "yesno",
-  "rehearsal",
-] as const;
-export type AskControl = (typeof ASK_CONTROLS)[number];
 /** The questions whose options may be a property's (`field`): a choice among categories. */
 const FIELD_ASKS: readonly AskControl[] = ["choice", "several"];
-export const REPLY_COMPONENTS = ["text", "number", "list", "table", "chart", "run"] as const;
 /** The places of the app `screen.open` may name (F9): the Bandeja, «Flujos», the Registro, «Mis datos». */
 export const OPEN_PLACES = ["inbox", "flows", "log", "data"] as const;
 /**
@@ -74,6 +61,8 @@ export type Step = { id: string; when?: Expr; each?: { ref: string }; zip?: { re
 export interface Plan {
   version: 1;
   steps: Step[];
+  /** Written step by step by a model that saw what the ones before gave (loop.ts, D-176); the code says it, never a model. */
+  looks?: true;
 }
 
 /** Pure functions and how many arguments each takes ([min, max]). */

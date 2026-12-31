@@ -8,6 +8,7 @@
 //
 // The real server's pieces, as ai.test.ts wires them: an account with «Modelos» and a scripted provider (no model is
 // ever called), a store seeded with collections shaped like his, an invented page, and the real policy.
+
 import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -48,6 +49,7 @@ import { addUser } from "../auth.ts";
 import { createRow } from "../data.ts";
 import { openDb } from "../db.ts";
 import { AccountModels } from "../models.ts";
+import { automationLabel } from "../ownerLabels.ts";
 import { blockFrom, withBlock } from "../pageActions.ts";
 import { createPage, getPage, type Page, updatePage } from "../pages.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "../paths.ts";
@@ -66,6 +68,7 @@ import {
 } from "./policy.ts";
 import type { RunProposalView } from "./proposal.ts";
 import { publish } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import {
   docOf,
   folder,
@@ -89,7 +92,7 @@ import {
   startRun,
   undoAutomationRun,
 } from "./runs.ts";
-import { automationLabel, automationView, keepDraft, publishedOf } from "./service.ts";
+import { automationView, keepDraft } from "./service.ts";
 import { askCardId } from "./waits.ts";
 
 const files = folder("pagina");

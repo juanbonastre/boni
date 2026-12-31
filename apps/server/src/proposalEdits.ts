@@ -21,9 +21,9 @@ import { type FieldDef, isDay, rolesOf, type Schema } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import { taskDoneField } from "./calendarStore.ts";
-import { timeSuggested } from "./inboxCard.ts";
 import { lackedBy } from "./intoRecord.ts";
 import { dueField } from "./mailTargets.ts";
+import { timeSuggested } from "./proposalReading.ts";
 
 /** What the server and the card say of a proposal whose end would be before its start: it is not accepted (problem 26). */
 export const END_BEFORE_START = "end-before-start";

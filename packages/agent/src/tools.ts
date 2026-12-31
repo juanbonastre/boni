@@ -24,6 +24,7 @@ import {
   type TypeDef,
   theCalled,
 } from "@boni/entities";
+import type { AskedAction, CardState, OriginBy } from "@boni/entities/shared";
 import {
   type AiLevel,
   BODY,
@@ -220,7 +221,7 @@ export interface MemoryWriter {
  */
 export type Undecided = "stale" | "gone" | "by-hand" | "changed" | "failed";
 /** What a card of the Bandeja says of its proposal now: the same is done, it is in the calendar, or its time has gone. */
-export type ProposalWord = "done" | "calendar" | "past";
+export type ProposalWord = CardState;
 /** The same, from the code `acceptProposal` stopped with. */
 export const undecidedBy = (code: string): Undecided =>
   code === "stale"
@@ -249,7 +250,7 @@ export interface FlowStarter {
 export interface RecordOrigin {
   /** Who made it: a flow's run, the conversation, the user, an assistant by the MCP, another account's person he shares
    * the collection with, an import, the mail's connector, or Boni's own code. */
-  by: "flow" | "chat" | "user" | "assistant" | "guest" | "import" | "connector" | "boni";
+  by: OriginBy;
   at: number;
   /** The user's device, or the name of the assistant or of the other person. */
   device: string | null;
@@ -295,7 +296,7 @@ export interface RunAsks {
   counts: {
     collection: string;
     name: string | null;
-    action: "create" | "update" | "trash";
+    action: AskedAction;
     n: number;
   }[];
   /** The titles of the first rows it changes. */
@@ -1067,11 +1068,15 @@ const labelIn = (s: StoredEntity, field: string): Label | undefined =>
  * so each is closed as a record; the ones that are open anyway stay so when nothing is cut.
  */
 function cutRows(rows: Val[], limit: number, l: Label): Val {
-  const cut = l.noModel && rows.length > limit;
-  return list(
-    rows.slice(0, limit).map((r) => (cut ? { ...r, label: { ...r.label, noModel: true } } : r)),
-    l,
-  );
+  const more = rows.length > limit;
+  const cut = l.noModel && more;
+  return {
+    ...list(
+      rows.slice(0, limit).map((r) => (cut ? { ...r, label: { ...r.label, noModel: true } } : r)),
+      l,
+    ),
+    ...(more ? { more: true } : {}),
+  };
 }
 
 /**
@@ -2124,6 +2129,27 @@ export function readStore(
     },
   };
 }
+
+/**
+ * For the search of a model that sees what it gives and may try again (D-176): only the records it reads whole. With
+ * one that has anything closed, finding it or not would tell what is in it, a word at a time (D-133).
+ */
+export const openOnly = (store: ReadStore): ReadStore => ({
+  ...store,
+  opaqueIn: () => false,
+  search: (text, o) => {
+    const limit = o?.limit ?? 50;
+    const open = (id: string) => {
+      const s = store.get(id);
+      return s !== null && !Object.values(s.labels).some((l) => l.noModel);
+    };
+    for (let ask = limit; ; ask *= 4) {
+      const found = store.search(text, { ...o, limit: ask });
+      const out = found.filter(open);
+      if (out.length >= limit || found.length < ask) return out.slice(0, limit);
+    }
+  },
+});
 
 /**
  * The ids a search finds among the records `keep` lets through, as many as asked for: what it leaves out is left out

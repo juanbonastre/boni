@@ -72,8 +72,8 @@ import {
 import type { AgentHost, Providers } from "./agent.ts";
 import { type BoniRow, boniEnabled, boniOf } from "./automations/boni.ts";
 import { type BoniDrawing, keepBoni } from "./automations/convert.ts";
+import { publishedOf } from "./automations/published.ts";
 import { runBoni } from "./automations/runs.ts";
-import { publishedOf } from "./automations/service.ts";
 import { BUDGET_FLOW } from "./boniIds.ts";
 import type { Db } from "./db.ts";
 import { watched } from "./health.ts";
@@ -101,6 +101,8 @@ const WARNED = "models/warned";
 const EVALS = "models/evals";
 /** «Modelos» without uses (§5.16): the list, its tags and «De la cuenta» (AU-232), and each model's evaluation. */
 const LIST = "models/list";
+/** Its chat looks before it answers («on»). */
+const LOOKS = "models/looks";
 const MARKS = "models/evaluation";
 
 /**
@@ -1637,6 +1639,14 @@ export class AccountModels {
     store.setSetting(LIST, JSON.stringify(list));
   }
 
+  /** Whether the chat looks at his data before it answers (D-176): his choice, off until he turns it on. */
+  looks(account: number): boolean {
+    return this.o.host.store(account).setting(LOOKS) === "on";
+  }
+  setLooks(account: number, on: boolean): void {
+    this.o.host.store(account).setSetting(LOOKS, on ? "on" : null);
+  }
+
   /** «Aviso del presupuesto» is on: its automation's switch (on when it is not made yet: the code tells). */
   private noticeOn(store: UserStore): boolean {
     return !boniOf(store, BUDGET_FLOW) || boniEnabled(store, BUDGET_FLOW);
@@ -1661,6 +1671,7 @@ export class AccountModels {
       }),
       // Offered with his own Anthropic key, whether or not OpenRouter's list can be read (D-122).
       direct: DIRECT_MODELS,
+      looks: this.looks(account),
       budget: c.budget,
       // «Aviso del presupuesto» is on: passing the warning tells (off, Ajustes says the notice is off; D-53).
       notice: this.noticeOn(this.o.host.store(account)),
@@ -1912,6 +1923,12 @@ export async function serveModels(
       return r === "started"
         ? send(res, 202, models.view(who.account))
         : send(res, 409, { error: r });
+    }
+    case "PUT /api/agent/models/chat": {
+      const { looks } = await bodyOf(req);
+      if (typeof looks !== "boolean") return bad(res);
+      models.setLooks(who.account, looks);
+      return send(res, 200, models.view(who.account));
     }
     case "PUT /api/agent/models/budget": {
       const b = await bodyOf(req);

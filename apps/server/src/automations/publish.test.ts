@@ -3,6 +3,7 @@
 // does. The rule's id is kept in each test's name (`make check` reads them, T-10). A store per test, with collections
 // whose keys and names are shaped like the user's (seed.test-util.ts), and no model call. The map's two (AU-47) are
 // S4's (the map's node of an automation, flowMap.ts).
+
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import type { Server } from "node:http";
@@ -38,6 +39,7 @@ import { flowMap, type MapView } from "../flowMap.ts";
 import { flowsCollection } from "../flowsCollection.ts";
 import { makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
+import { automationLabel } from "../ownerLabels.ts";
 import { ROUTES } from "../routes.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { withAutomationActions, withPublishActions } from "./actions.ts";
@@ -54,7 +56,6 @@ import {
 } from "./publish.ts";
 import { AUTOMATION_ROUTES, PUBLISH_ACTIONS, PUBLISH_ROUTES, RUN_ROUTES } from "./routes.ts";
 import {
-  automationLabel,
   automationView,
   createAutomation,
   DRAFT_WRITERS,

@@ -932,6 +932,11 @@ export function limitCases(automation: string): LimitCase[] {
     { monthlyEur: 10_001 },
     no("invalid"),
   );
+  add("PUT", "agent/models/chat")(
+    "the chat's way by no yes or no",
+    { looks: "on" },
+    no("bad-request"),
+  );
   add("POST", "agent/models/list")(
     "a model of no connection",
     { connection: "nadie", model: "uno" },

@@ -25,6 +25,7 @@ import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
 import { keepBoni } from "./automations/convert.ts";
 import { publish, setEnabled } from "./automations/publish.ts";
+import { publishedOf } from "./automations/published.ts";
 import {
   cite,
   made as madeAutomation,
@@ -38,7 +39,6 @@ import {
   automationView,
   duplicateAutomation,
   keepDraft,
-  publishedOf,
   setDeleted,
   testAutomation,
 } from "./automations/service.ts";
@@ -2167,4 +2167,146 @@ describe("«Modelos» without uses (§5.16)", () => {
     params: Record<string, string>,
     body: unknown,
   ) => t.ask(r, { params, body });
+});
+
+describe("the chat that looks before it answers (D-176)", () => {
+  it("is off until he turns it on; on, his message is a turn as a loop and the answer is told as it is written", async () => {
+    const dir2 = mkdtempSync(join(tmpdir(), "boni-looks-"));
+    const asked: ModelRequest[] = [];
+    let writes = (_: string) => {};
+    const model = {
+      id: "openrouter",
+      privacy: "external-api" as const,
+      chats: true,
+      complete: async (req: ModelRequest, call?: { onText?: (x: string) => void }) => {
+        asked.push(req);
+        const plan = {
+          version: 1,
+          steps: [
+            { id: "r", op: "reply", component: "text", data: { template: { lit: "Del plan" } } },
+          ],
+        };
+        call?.onText?.("Hola, veo");
+        writes("Hola, veo");
+        return {
+          json: req.chat ? { text: "Hola, veo tus datos", calls: [] } : plan,
+          usage: { input: 1, output: 1 },
+          model: "m",
+        };
+      },
+    };
+    const own = new AgentHost({ dataDir: dir2, providers: { planner: model, reader: model } });
+    const its = new AccountModels({
+      db,
+      key: randomBytes(32),
+      host: own,
+      defaults: { planner: { connection: "openrouter", model: "m" } },
+      serverKeys: { openrouter: SERVER_KEY },
+      now: () => now,
+      makeProvider: () => model,
+    } as never);
+    own.models = its;
+    own.serverKeysFor = () => true;
+    try {
+      expect(its.view(1).looks).toBe(false);
+      const agent = own.agent(1);
+      const say = (looks: boolean) => {
+        const live = own.liveStart(1, "vivo-inventado-01");
+        writes = () => {
+          const now = own.liveRead(1, "vivo-inventado-01", 0);
+          // The words go apart from the events: an app from before counts only those it knows.
+          expect(now?.text).toBe(looks ? "Hola, veo" : undefined);
+          expect(now?.events.some((e) => e.type === "text")).toBe(false);
+        };
+        return agent.turn({
+          text: "hola",
+          origin: { kind: "turn", trust: "personal", device: "portatil-ejemplo" },
+          live,
+          looks,
+        });
+      };
+      expect((await say(its.looks(1))).replies[0]?.data.template).toMatchObject({
+        value: "Del plan",
+      });
+      its.setLooks(1, true);
+      expect(its.view(1).looks).toBe(true);
+      expect((await say(its.looks(1))).replies[0]?.data.template).toMatchObject({
+        value: "Hola, veo tus datos",
+      });
+      expect(asked.map((r) => !!r.chat)).toEqual([false, true]);
+      expect(own.liveRead(1, "vivo-inventado-01", 0)?.text).toBeUndefined();
+    } finally {
+      own.close();
+      rmSync(dir2, { recursive: true, force: true });
+    }
+  });
+
+  it("a turn that waited for his «Sí» over a restart goes on with the model of its conversation, never with another", async () => {
+    const dir2 = mkdtempSync(join(tmpdir(), "boni-looks-"));
+    const asked: string[] = [];
+    const model = (id: string, answer: object) => ({
+      id: "openrouter",
+      privacy: "external-api" as const,
+      chats: true,
+      complete: async () => {
+        asked.push(id);
+        return { json: answer, usage: { input: 1, output: 1 }, model: id };
+      },
+    });
+    const ends = { text: "Creada.", calls: [] };
+    const makes = (name: string) => ({
+      text: "",
+      calls: [
+        {
+          id: "c",
+          name: "schema_create_type",
+          args: { name, about: "Platos inventados", columns: "Tiempo: number" },
+        },
+      ],
+    });
+    const the = model("the account's", ends);
+    const open = () => new AgentHost({ dataDir: dir2, providers: { planner: the, reader: the } });
+    let own = open();
+    try {
+      const its: string[] = [];
+      for (const there of [true, false]) {
+        const c = createConversation(own.store(1), { model: "openrouter:suyo", now });
+        const r = await own.agent(1).turn({
+          text: "crea una colección de recetas",
+          origin: { kind: "turn", trust: "personal", device: "portatil-ejemplo" },
+          conversation: c,
+          planner: model("before", makes(there ? "Recetas" : "Libros")),
+          looks: true,
+        });
+        expect([r.status, r.error]).toEqual(["waiting", null]);
+        own.close();
+        own = open();
+        own.plannerFor = (_, id) => (there ? model(id, ends) : null);
+        const end = await own.agent(1).confirm(r.run, r.pending?.id as string, "personal");
+        its.push(end.error ?? end.status);
+      }
+      expect(its).toEqual(["done", "model-none-left"]);
+      expect(asked).toEqual(["before", "openrouter:suyo", "before"]);
+    } finally {
+      own.close();
+      rmSync(dir2, { recursive: true, force: true });
+    }
+  });
+
+  it("only yes or no is taken, and his message goes the way he chose", async () => {
+    expect((await put("/api/agent/models/chat", { looks: "sí" })).status).toBe(400);
+    for (const looks of [true, false]) {
+      expect(await (await put("/api/agent/models/chat", { looks })).json()).toMatchObject({
+        looks,
+      });
+      const turn = vi.spyOn(host.agent(1), "turn").mockRejectedValueOnce(new Error("not run"));
+      await fetch(`${base}/api/agent/turn`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify({ text: "hola" }),
+      });
+      expect(turn.mock.calls[0]?.[0].looks).toBe(looks ? true : undefined);
+      turn.mockRestore();
+    }
+  });
 });

@@ -1298,12 +1298,6 @@ function Steps({
   return (
     <div className="turn-steps" aria-live="polite">
       <ol>
-        {thinking && (
-          <li className="going">
-            <span className="step-dot" aria-hidden="true" />
-            {t("chat.planning")}
-          </li>
-        )}
         {steps.map((s) => (
           <li key={s.id} className={s.done ? "done" : "going"}>
             {s.done ? (
@@ -1318,6 +1312,12 @@ function Steps({
             </span>
           </li>
         ))}
+        {thinking && (
+          <li className="going">
+            <span className="step-dot" aria-hidden="true" />
+            {t("chat.planning")}
+          </li>
+        )}
       </ol>
     </div>
   );
@@ -1611,6 +1611,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
           {live.replies.map((reply, i) => (
             <ReplyView key={i} reply={reply} />
           ))}
+          {live.text && <p className="reply-text">{live.text}</p>}
         </div>
       )}
     </div>

@@ -10,7 +10,9 @@
  * puts it inside. React Flow draws it, dagre lays it out (`core/diagram.ts`); «Recolocar» lays it out again. Docs:
  * docs/design-guide.md «Mis datos».
  */
+
 import { MAX_NAME } from "@boni/entities";
+import { AI_LEVELS } from "@boni/entities/shared";
 import { SYS } from "@boni/views";
 import {
   Background,
@@ -84,7 +86,6 @@ import { MenuRow, MenuSep, PointMenu } from "./Popover.tsx";
 import { LEVEL_ICONS, ProtectionMenu } from "./Protection.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
 
-const LEVELS: AiLevel[] = ["visible", "opaque", "restricted", "private"];
 /** How many names a card says of who writes it and who reads it. */
 const SHOWN = 2;
 
@@ -509,7 +510,7 @@ function Canvas({
             {select(
               "level",
               t("data.level"),
-              LEVELS.map((l) => ({ id: l, name: t(`ai.level.${l}`) })),
+              AI_LEVELS.map((l) => ({ id: l, name: t(`ai.level.${l}`) })),
             )}
           </>
         )}

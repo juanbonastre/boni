@@ -1,5 +1,56 @@
-import type { Ability, StepsGraph } from "@boni/automations";
+import {
+  ABILITY_HOW,
+  type Ability,
+  type StepsGraph,
+  WRITE_ACTIONS,
+  type WriteAction,
+} from "@boni/automations";
 import type { Repeats, Scope } from "@boni/calendar";
+import {
+  ACCESS_KINDS,
+  ACCESS_LEVELS,
+  type AccessKind,
+  type AccessLevel,
+  AI_LEVELS,
+  type AiLevel,
+  ASK_CONTROLS,
+  ASKED_ACTIONS,
+  type AskControl,
+  type AskedAction,
+  CARD_ACTIONS,
+  CARD_KINDS,
+  CARD_STATES,
+  type CardAction,
+  type CardKind,
+  type CardState,
+  CODE_COMPONENTS,
+  MAP_EDGES,
+  MAP_KINDS,
+  MODEL_CONNECTIONS,
+  MODEL_KINDS,
+  MODEL_PRIVACIES,
+  MODEL_ROLES,
+  type ModelConnection,
+  type ModelKind,
+  type ModelPrivacy,
+  type ModelRole,
+  type OpenScreen,
+  ORIGIN_BY,
+  type OriginBy,
+  oneOf,
+  PART_LEVELS,
+  type PartLevel,
+  REPLY_COMPONENTS,
+  type ReplyComponent,
+  RUN_ACTIONS,
+  type RunAction,
+  TAG_STATES,
+  type TagState,
+  TRASH_KINDS,
+  type TrashKind,
+  WHO_KINDS,
+  type WhoKind,
+} from "@boni/entities/shared";
 import {
   type ControlBlock,
   type DatabaseFilter,
@@ -35,7 +86,7 @@ import { type BodyPart, bodySender } from "./bodyPart.ts";
 import { formatLanguage } from "./format.ts";
 import { type DropRow, type NewRow, sentBefore, versionNames } from "./made.ts";
 import { type MailReply, parseMailReply } from "./mailReply.ts";
-import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./mapLayout.ts";
+import type { MapEdgeLike, MapNodeLike } from "./mapLayout.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
 import { parseRecorded, parseSeries } from "./observations.ts";
 import { startOnce } from "./once.ts";
@@ -82,25 +133,21 @@ export type Painted =
   | { t: "list"; items: Painted[]; integrity: string }
   | { t: "rec"; fields: Record<string, Painted>; integrity: string };
 
+export {
+  type AccessLevel,
+  AI_LEVELS,
+  type AiLevel,
+  type AskControl,
+  type CardState,
+  MODEL_CONNECTIONS,
+  MODEL_KINDS,
+  type ModelConnection,
+  type ModelKind,
+  type PartLevel,
+};
+
 export interface Reply {
-  /** open, filter, highlight, scroll: what Boni does on the screen (F9), done once when the turn comes. */
-  component:
-    | "text"
-    | "number"
-    | "list"
-    | "table"
-    | "chart"
-    | "run"
-    | "open"
-    | "filter"
-    | "highlight"
-    | "scroll"
-    /** What the internet answered, with its pages: from outside, always (D-121). */
-    | "web"
-    /** The web page Boni read, at the address he wrote (D-154). */
-    | "page"
-    /** A question Boni asked, kept as text once answered, with the answer (docs/conversacion.md §3.4, rule 3). */
-    | "asked";
+  component: ReplyComponent;
   data: Record<string, Painted>;
   /** Of a figure in it (by its data key): the rows it is, as the server's code said (D-08, §4.6 point 7). */
   rows?: Record<string, RowsOf>;
@@ -153,7 +200,7 @@ export interface ConfirmRow {
   /** A new collection's columns (D-128), each with its kind and, a list, its options. */
   columns?: { name: string; type: string; options?: string[] }[];
   /** What the card of a proposal says of it now, worded as its card in the Bandeja (`inbox.state.*`). */
-  word?: (typeof CARD_STATES)[number];
+  word?: CardState;
 }
 /** The changes a run's proposal asks for: the automation, how many of each kind, and the titles of the first rows. */
 export interface RunAsks extends Pick<RunProposal, "name" | "counts"> {
@@ -164,18 +211,6 @@ export interface ConfirmView {
   title: string;
   rows: ConfirmRow[];
 }
-/** The kinds of question (docs/conversacion.md §3.4); background work asks only `choice` and `text`. */
-export const ASK_CONTROLS = [
-  "choice",
-  "several",
-  "text",
-  "number",
-  "date",
-  "file",
-  "yesno",
-  "rehearsal",
-] as const;
-export type AskControl = (typeof ASK_CONTROLS)[number];
 /** What one call of the rest of a rehearsal would do: the confirmation's own rows, and whether it would ask. */
 export interface RehearsalItem {
   decision: "allow" | "propose" | "confirm";
@@ -425,7 +460,7 @@ export interface AskedRow {
   step: string;
   /** The step is an «Agente» in the version that ran (the server reads it there): an AI chose this change (AU-42, AU-200). */
   byAgent: boolean;
-  action: "create" | "update" | "trash";
+  action: AskedAction;
   /** The collection's key, and its name when the run asked. */
   collection: string;
   name: string | null;
@@ -476,13 +511,10 @@ const acceptedLines = (v: unknown): AcceptedLine[] =>
         ]
       : [];
   });
-const ASKED_ACTIONS = ["create", "update", "trash"] as const;
-const askedAction = (v: unknown): AskedRow["action"] | null =>
-  (ASKED_ACTIONS as readonly unknown[]).includes(v) ? (v as AskedRow["action"]) : null;
 /** One change of what a run asked, or null when it is not one. Its values stay values: the screen paints them as text. */
 export function parseAskedRow(v: unknown): AskedRow | null {
   if (!isObj(v)) return null;
-  const action = askedAction(v.action);
+  const action = oneOf(ASKED_ACTIONS, v.action);
   if (!action) return null;
   const row =
     isObj(v.row) && typeof v.row.id === "string"
@@ -530,7 +562,7 @@ export function parseAskedRow(v: unknown): AskedRow | null {
 /** How many changes of each kind a run asked for. */
 const askedCounts = (v: unknown): RunProposal["counts"] =>
   (Array.isArray(v) ? v : []).slice(0, 50).flatMap((c) => {
-    const action = isObj(c) ? askedAction(c.action) : null;
+    const action = isObj(c) ? oneOf(ASKED_ACTIONS, c.action) : null;
     return isObj(c) && action
       ? [{ collection: str(c.collection, 80) ?? "", name: str(c.name, 80), action, n: num(c.n) }]
       : [];
@@ -571,7 +603,7 @@ function runCard(
 export interface Who {
   id: string;
   name: string;
-  kind: "flow" | "user" | "assistant" | "model" | "boni";
+  kind: WhoKind;
   n: number;
   /** A flow (its `n` is its runs): whether it is on. */
   on?: boolean;
@@ -582,7 +614,6 @@ export interface DataUsage {
   days: number;
   types: Record<string, { reads: Who[]; writes: Who[] }>;
 }
-const WHO_KINDS = ["flow", "user", "assistant", "model", "boni"] as const;
 export function parseUsage(b: unknown): DataUsage {
   const out: DataUsage = { days: 30, types: {} };
   if (!isObj(b) || !isObj(b.types)) return out;
@@ -593,7 +624,7 @@ export function parseUsage(b: unknown): DataUsage {
           isObj(w) &&
           typeof w.id === "string" &&
           typeof w.name === "string" &&
-          (WHO_KINDS as readonly unknown[]).includes(w.kind)
+          WHO_KINDS.some((k) => k === w.kind)
             ? [
                 {
                   id: w.id.slice(0, 80),
@@ -613,12 +644,12 @@ export function parseUsage(b: unknown): DataUsage {
 }
 /** The inbox card (decided 2026-10-22): what it does, where it came from, its day and the days around it. */
 export interface InboxCard {
-  action: "create" | "update" | "delete" | "other";
+  action: CardAction;
   /** The connected assistant that proposes it, when it may only propose there (DT-20); its device's name. */
   by: string | null;
   collection: string | null;
   collectionId: string | null;
-  kind: "event" | "task" | "item";
+  kind: CardKind;
   title: string | null;
   day: string | null;
   start: string | null;
@@ -748,8 +779,6 @@ export interface FollowSaid {
   where: { was: string; now: string } | null;
 }
 /** A card's state word (task 73): the same task already done, already in the calendar, or its day or hour passed. */
-export type CardState = "done" | "calendar" | "past";
-const CARD_STATES = ["done", "calendar", "past"] as const;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const optStr = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
@@ -828,8 +857,6 @@ function parseFollow(v: unknown): FollowSaid | null {
 }
 function parseCard(v: unknown): InboxCard | null {
   if (!isObj(v)) return null;
-  const actions = ["create", "update", "delete", "other"] as const;
-  const kinds = ["event", "task", "item"] as const;
   const src = isObj(v.source) ? v.source : null;
   const source: InboxCard["source"] =
     src?.kind === "mail"
@@ -848,11 +875,11 @@ function parseCard(v: unknown): InboxCard | null {
         }
       : null;
   return {
-    action: actions.find((a) => a === v.action) ?? "other",
+    action: oneOf(CARD_ACTIONS, v.action) ?? "other",
     by: optStr(v.by, 200),
     collection: optStr(v.collection, 200),
     collectionId: optStr(v.collectionId, 100),
-    kind: kinds.find((k) => k === v.kind) ?? "item",
+    kind: oneOf(CARD_KINDS, v.kind) ?? "item",
     title: optStr(v.title, 300),
     day: optMatch(v.day, DAY_RE),
     start: optMatch(v.start, TIME_RE),
@@ -863,7 +890,7 @@ function parseCard(v: unknown): InboxCard | null {
         isObj(v.now) && (v.now.fromToday === -1 || v.now.fromToday === 0 || v.now.fromToday === 1)
           ? v.now.fromToday
           : null,
-      state: (isObj(v.now) && CARD_STATES.find((x) => isObj(v.now) && x === v.now.state)) || null,
+      state: isObj(v.now) ? oneOf(CARD_STATES, v.now.state) : null,
     },
     why:
       isObj(v.why) && typeof v.why.text === "string" && v.why.text.trim()
@@ -969,9 +996,6 @@ function parseCard(v: unknown): InboxCard | null {
       : [],
   };
 }
-/** What the models may see of a collection (the owner's choice; the agent cannot change it). */
-export type AiLevel = "visible" | "opaque" | "restricted" | "private";
-export const AI_LEVELS: readonly AiLevel[] = ["visible", "opaque", "restricted", "private"];
 const levelOf = (v: unknown): AiLevel => AI_LEVELS.find((l) => l === v) ?? "visible";
 /** A vault zone moved into Boni: no AI ever sees it, and no screen changes that. */
 export type Zone = "restricted" | "private";
@@ -1009,14 +1033,10 @@ const levelFrom = (t: Record<string, unknown>, level: AiLevel) => {
   };
 };
 
-/** What somebody may do in a collection, from nothing to everything (docs/datos.md DT-20). */
-export const ACCESS_LEVELS = ["none", "know", "read", "propose", "write", "admin"] as const;
-export type AccessLevel = (typeof ACCESS_LEVELS)[number];
-const ACCESS_KINDS = ["assistant", "automation", "extension", "connection"] as const;
 /** One of those who reach a collection, as Privacidad lists them (`GET api/agent/access`). */
 export interface Reached {
   actor: string;
-  kind: (typeof ACCESS_KINDS)[number];
+  kind: AccessKind;
   /** Null for the mail, which the app names. */
   name: string | null;
   /** The most it does here by itself; `set` is what the owner chose instead, and `level` what it can do now. */
@@ -1032,8 +1052,6 @@ export interface Reached {
   /** The fields that cannot be at «nada». */
   needs: string[];
 }
-const PART_LEVELS = ["none", "read", "propose"] as const;
-export type PartLevel = (typeof PART_LEVELS)[number];
 /** A field, or the records a filter matches. */
 export interface AccessPart {
   id: string;
@@ -1185,7 +1203,7 @@ export interface RunDetail {
 
 /** Who made a record and from what («¿De dónde viene?», apps/server origin.ts). */
 export interface Origin {
-  by: "flow" | "chat" | "user" | "assistant" | "import" | "connector" | "boni" | "guest";
+  by: OriginBy;
   at: number;
   /** The user's device, or the assistant's name. */
   device: string | null;
@@ -1207,19 +1225,9 @@ export interface Origin {
   /** The automation's run that made it or asked it (task 300), `drawn` when the map has that automation. */
   automation: { id: string; name: string; run: string; at: number; drawn: boolean } | null;
 }
-const ORIGIN_BY: readonly Origin["by"][] = [
-  "flow",
-  "chat",
-  "user",
-  "assistant",
-  "import",
-  "connector",
-  "boni",
-  "guest",
-];
 export function parseOrigin(b: unknown): Origin | null {
   if (!isObj(b)) return null;
-  const by = ORIGIN_BY.find((x) => x === b.by);
+  const by = oneOf(ORIGIN_BY, b.by);
   if (!by || typeof b.at !== "number") return null;
   const r = isObj(b.run) ? b.run : null;
   const i = isObj(b.input) ? b.input : null;
@@ -1341,7 +1349,7 @@ export interface AreaAccuracy {
   levels: { from: number; to: number; judged: number; right: number }[];
 }
 export interface RunChange {
-  action: "create" | "update" | "delete" | "restore";
+  action: RunAction;
   title: string;
   collection: string;
   undone: boolean;
@@ -1445,10 +1453,10 @@ export type RequestAnswer =
 export interface CellName {
   step: string;
   collection: string;
-  action: "create" | "update" | "remove";
+  action: WriteAction;
 }
 
-const CELL_ACTIONS = new Set(["create", "update", "remove"]);
+const CELL_ACTIONS: ReadonlySet<string> = new Set(WRITE_ACTIONS);
 /** The step, collection and action of a cell from the wire, or null. */
 export function cellNameOf(x: unknown): CellName | null {
   if (!x || typeof x !== "object") return null;
@@ -1704,11 +1712,6 @@ export interface InboxRequest {
 }
 
 /** «Modelos» (decided 2026-10-24): which model does each role, what it spends, how it treats the data. */
-export const MODEL_ROLES = ["planner", "reader", "decider", "reviewer"] as const;
-export type ModelRole = (typeof MODEL_ROLES)[number];
-export const MODEL_CONNECTIONS = ["openrouter", "anthropic", "typesafe"] as const;
-export type ModelConnection = (typeof MODEL_CONNECTIONS)[number];
-export type ModelPrivacy = "keeps-nothing" | "deletes-in-30-days" | "may-keep" | "unknown";
 export interface ModelChoice {
   connection: ModelConnection;
   model: string;
@@ -1756,6 +1759,8 @@ export interface ModelsView {
   direct: DirectModel[];
   /** This account has its own Claude plan on the server, and this device may use it (D-126). */
   plan: boolean;
+  /** The chat looks at his data before it answers (D-176); null from a server that cannot. */
+  looks: boolean | null;
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -1794,8 +1799,6 @@ export interface CatalogueModel {
 }
 const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 const s200 = (v: unknown, max = 200) => (typeof v === "string" ? v.slice(0, max) : "");
-const oneOf = <T extends string>(list: readonly T[], v: unknown): T | null =>
-  list.find((x) => x === v) ?? null;
 function choiceOf(v: Record<string, unknown>): ModelChoice | null {
   const connection = oneOf(MODEL_CONNECTIONS, v.connection);
   return connection ? { connection, model: s200(v.model, 120), zdr: v.zdr === true } : null;
@@ -1807,8 +1810,6 @@ const numOf = (v: unknown, d = 0): number => (typeof v === "number" && Number.is
  * which, never its model), the list of loaded models in the person's order with their tags, and «De la cuenta», a row
  * per kind. What answers is the server's (`resolveModel`); these are what the screen paints.
  */
-export const MODEL_KINDS = ["agent", "reading", "decision"] as const;
-export type ModelKind = (typeof MODEL_KINDS)[number];
 /** Where a model, a tag or a row is used: its rows «De la cuenta», how many automations and conversations. */
 export interface ModelUses {
   rows: ModelKind[];
@@ -1881,7 +1882,7 @@ export interface ModelChoices {
     id: string;
     name: string;
     answers: string | null;
-    state: "ok" | "no-model" | "expired";
+    state: TagState;
   }[];
   models: (ModelChoice & { id: string; privacy: ModelPrivacy; server: boolean })[];
   /** What only the chat may be answered with: the models of the owner's own Claude plan (D-126). */
@@ -1952,31 +1953,6 @@ export interface MapView {
   /** The name of each installed package something came in, by its id (AU-145); none from a server before them. */
   packs: Record<string, string>;
 }
-const MAP_KINDS: readonly MapKind[] = [
-  "connector",
-  "collection",
-  "boni",
-  "actor",
-  "page",
-  "block",
-  "device",
-  "automation",
-];
-const MAP_EDGES: readonly MapEdgeKind[] = [
-  "brings",
-  "starts",
-  "reads",
-  "writes",
-  "proposes",
-  "accepts",
-  "decides",
-  "learns",
-  "improves",
-  "shows",
-  "controls",
-  "opens",
-  "tells",
-];
 const MAP_ID = /^(conn|col|flow|auto|boni|actor|page|block|dev):[A-Za-z0-9_.:@-]{1,120}$/;
 /** The account's devices on the map (the server's `DEVICES`): where what Boni tells arrives. */
 export const MAP_DEVICES = "dev:all";
@@ -2156,8 +2132,8 @@ export interface AutomationProposalView {
   /** A change over a draft that changed since: «Caducada». */
   stale: boolean;
 }
-const ABILITY_ACTIONS = new Set(["read", "create", "update", "remove"]);
-const ABILITY_HOW = new Set(["saves", "asks", "noAsk"]);
+const ABILITY_ACTIONS: ReadonlySet<string> = new Set(["read", ...WRITE_ACTIONS]);
+const ABILITY_WAYS: ReadonlySet<string> = new Set(ABILITY_HOW);
 export function parseAutomationProposal(v: unknown): AutomationProposalView | undefined {
   if (!isObj(v) || typeof v.name !== "string") return undefined;
   const c = isObj(v.changes) && typeof v.changes.id === "string" ? v.changes : null;
@@ -2181,7 +2157,7 @@ export function parseAutomationProposal(v: unknown): AutomationProposalView | un
       .map((a) => ({
         collection: String(a.collection).slice(0, 80),
         action: a.action as Ability["action"],
-        ...(ABILITY_HOW.has(String(a.how)) ? { how: a.how as Ability["how"] } : {}),
+        ...(ABILITY_WAYS.has(String(a.how)) ? { how: a.how as Ability["how"] } : {}),
         ...(a.outside === true ? { outside: true as const } : {}),
         ...(a.byAgent === true ? { byAgent: true as const } : {}),
         steps: strs(a.steps),
@@ -2195,9 +2171,7 @@ export function parseModels(b: unknown): ModelsView | null {
     const role = oneOf(MODEL_ROLES, r.role);
     const c = choiceOf(r);
     if (!role || !c) return [];
-    const privacy =
-      oneOf(["keeps-nothing", "deletes-in-30-days", "may-keep", "unknown"] as const, r.privacy) ??
-      "unknown";
+    const privacy = oneOf(MODEL_PRIVACIES, r.privacy) ?? "unknown";
     return [{ ...c, role, privacy, chosen: r.chosen === true, missingKey: r.missingKey === true }];
   });
   const sp = isObj(b.spending) ? b.spending : {};
@@ -2240,6 +2214,7 @@ export function parseModels(b: unknown): ModelsView | null {
       }))
       .filter((m) => m.model),
     plan: b.plan === true,
+    looks: typeof b.looks === "boolean" ? b.looks : null,
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
     usdToEur: num(b.usdToEur, 0.9),
@@ -2322,7 +2297,6 @@ export function parseModels(b: unknown): ModelsView | null {
     evaluating: evalRole && evalChoice ? { ...evalChoice, role: evalRole } : null,
   };
 }
-const PRIVACIES = ["keeps-nothing", "deletes-in-30-days", "may-keep", "unknown"] as const;
 const kindsIn = (v: unknown): ModelKind[] =>
   Array.isArray(v) ? MODEL_KINDS.filter((k) => v.includes(k)) : [];
 const usesOf = (v: unknown): ModelUses => {
@@ -2361,7 +2335,7 @@ export function parseModelsList(b: unknown): ModelsList | null {
           {
             ...c,
             id,
-            privacy: oneOf(PRIVACIES, m.privacy) ?? "unknown",
+            privacy: oneOf(MODEL_PRIVACIES, m.privacy) ?? "unknown",
             server: m.server === true,
             kinds: kindsIn(m.kinds),
             tags: tagsIn(m.tags).flatMap((t) => {
@@ -2403,7 +2377,6 @@ export function parseModelsList(b: unknown): ModelsList | null {
     personal: b.personal !== false,
   };
 }
-const TAG_STATES = ["ok", "no-model", "expired"] as const;
 /** `GET …/models/choices?kind=` (apps/server/src/models.ts `choices`). */
 export function parseModelChoices(b: unknown): ModelChoices | null {
   if (!isObj(b)) return null;
@@ -2438,7 +2411,7 @@ export function parseModelChoices(b: unknown): ModelChoices | null {
               {
                 ...c,
                 id,
-                privacy: oneOf(PRIVACIES, m.privacy) ?? "unknown",
+                privacy: oneOf(MODEL_PRIVACIES, m.privacy) ?? "unknown",
                 server: m.server === true,
               },
             ]
@@ -2525,7 +2498,7 @@ export interface OpenRef {
   automation?: string;
   run?: string;
   /** The screen a server from before does not know by its kind. */
-  screen?: "today" | "memory";
+  screen?: OpenScreen;
   /** He is in the conversation, and this is what he had open before it. */
   before?: true;
 }
@@ -2603,14 +2576,13 @@ function parseCatalogue(b: unknown): CatalogueModel[] {
     );
 }
 
-const ACTIONS = ["create", "update", "delete", "restore"] as const;
 function runChanges(v: unknown): RunChange[] | undefined {
   if (!Array.isArray(v)) return undefined;
   return v
     .filter(isObj)
     .slice(0, 20)
     .flatMap((c) => {
-      const action = ACTIONS.find((a) => a === c.action);
+      const action = oneOf(RUN_ACTIONS, c.action);
       if (!action) return [];
       return [
         {
@@ -2723,7 +2695,7 @@ const columnsOf = (v: unknown): Pick<ConfirmRow, "columns"> => {
 };
 /** A proposal's word, only one this app knows. */
 const cardWord = (v: unknown): Pick<ConfirmRow, "word"> => {
-  const word = CARD_STATES.find((x) => x === v);
+  const word = oneOf(CARD_STATES, v);
   return word ? { word } : {};
 };
 /** A proposal's day (YYYY-MM-DD) and time (HH:MM), only in that shape. */
@@ -2734,21 +2706,7 @@ const whenOf = (v: unknown): { day: string; start?: string } | null => {
   return { day: v.day, ...(start ? { start } : {}) };
 };
 
-const COMPONENTS = new Set([
-  "text",
-  "number",
-  "list",
-  "table",
-  "chart",
-  "run",
-  "open",
-  "filter",
-  "highlight",
-  "scroll",
-  "web",
-  "page",
-  "asked",
-]);
+const COMPONENTS: ReadonlySet<string> = new Set([...REPLY_COMPONENTS, ...CODE_COMPONENTS]);
 
 /** In place of which model another answered, and why (task 133); undefined when it does not say both. */
 function parseInstead(v: unknown): { of: string; why: string } | undefined {
@@ -3520,9 +3478,8 @@ function parsePageInfo(v: unknown): PageInfo | null {
 }
 
 /** What «Papelera» lists: a row of a collection (a note, a file), a page, a conversation, an automation, a collection. */
-const TRASH_KINDS = ["row", "page", "conversation", "automation", "collection"] as const;
 export interface TrashItem {
-  kind: (typeof TRASH_KINDS)[number];
+  kind: TrashKind;
   id: string;
   title: string;
   icon: string;
@@ -3537,7 +3494,7 @@ export interface TrashItem {
 function parseTrashItem(v: unknown): TrashItem | null {
   if (!isObj(v)) return null;
   const id = str(v.id, 80);
-  const kind = TRASH_KINDS.find((k) => k === v.kind);
+  const kind = oneOf(TRASH_KINDS, v.kind);
   if (!id || !kind) return null;
   return {
     kind,
@@ -4645,8 +4602,14 @@ export class AgentApi {
     }
     return out;
   }
-  /** What the turn `id` did since event `after`; null while the server does not know it yet. */
-  async live(id: string, after: number): Promise<{ events: LiveEvent[]; done: boolean } | null> {
+  /**
+   * What the turn `id` did since event `after`, and its answer as far as it is written (D-176); null while the server does
+   * not know it yet.
+   */
+  async live(
+    id: string,
+    after: number,
+  ): Promise<{ events: LiveEvent[]; done: boolean; text: string } | null> {
     try {
       const b = await this.call("GET", `live/${encodeURIComponent(id)}?after=${after}`);
       if (!isObj(b)) return null;
@@ -4656,6 +4619,7 @@ export class AgentApi {
           return x ? [x] : [];
         }),
         done: b.done === true,
+        text: typeof b.text === "string" ? b.text.slice(0, 20_000) : "",
       };
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
@@ -4969,6 +4933,9 @@ export class AgentApi {
     parseModels(await this.call("PUT", `models/keys/${connection}`, { key }));
   setModelBudget = async (b: { monthlyEur?: number; warnAt?: number; usdToEur?: number }) =>
     parseModels(await this.call("PUT", "models/budget", b));
+  /** Whether the chat looks at his data before it answers (D-176). */
+  setChatLooks = async (looks: boolean) =>
+    parseModels(await this.call("PUT", "models/chat", { looks }));
   /** The owner's Claude plan (D-126): asked of the server, which asks Claude Code beside it. */
   claudePlan = async () => parseClaudePlan(await this.call("GET", "models/plan"));
   setClaudePlan = async (on: boolean) =>

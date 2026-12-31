@@ -2129,7 +2129,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   («Hecha: no»), never as the code writes it; a tool the app does not word (an extension's) keeps its own title. Each step of an action starts with its action's
   icon (12 px, `--muted`; its definition's, task 95: the same one «Buscar» and «Añadir paso» show). The one going on has a pulsing
   `--accent` dot on its left (still with reduced motion) and the done ones with a tick; once it answered, its steps fold
-  into a quiet «Pasos (n)» above the answer. **The bar** (3.6): one rounded box (16 px) whose text grows with what is
+  into a quiet «Pasos (n)» above the answer. With the chat that looks before it answers (D-176) «Pensando…» comes back under the steps done
+  each time it thinks over what they gave, and its answer is painted under them as it is written, as plain text in the
+  answer's own type and place, so that nothing moves when it ends. **The bar** (3.6): one rounded box (16 px) whose text grows with what is
   written, up to about eight lines, with no resize grip; inside, below the text, the model the conversation plans with, by its name
   («Claude Opus 5.5»; `calledModel`, wherever a model is named; one the code does not know is said by its id)
   (a quiet chip; its menu lists «El de la cuenta» with the model that answers it and the models offered for «Agente»,
@@ -3412,7 +3414,10 @@ AU-222). Who answers it or puts it away is what the server
   per million tokens and providers; each group cheapest first; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
   enters at the end «Sin evaluar», asking for its connection's key in «Claves» when missing. On the phone and on a
   shared device the page only reads: no grip, no «Mover», «Cambiar», «Quitar», «Evaluar», «Añadir modelo» nor tag
-  field, and a muted «Solo lectura en este dispositivo» (AU-243). **«Tu plan de Claude»** (task 363, D-126), only for the
+  field, and a muted «Solo lectura en este dispositivo» (AU-243). **«Chat»** (task 420, D-176), under «De la cuenta»: one
+  switch, «Mirar tus datos antes de contestar», off until he turns it on, with what he gains and what he loses under it in
+  muted text, both in the same breath; seen but not moved on the phone and on a shared device, and not there with a server
+  from before. **«Tu plan de Claude»** (task 363, D-126), only for the
   account whose plan the server has and on a personal device: one box with a switch, «Contestar en el chat con mi plan de
   Claude»; under it, muted, what it spends and where it is used, what Anthropic keeps, with «Verlo en Claude», and its state in
   a line («Listo: Claude Code 2.1.358, con la sesión iniciada», «Falta iniciar sesión: …», «El contenedor de Claude Code no
