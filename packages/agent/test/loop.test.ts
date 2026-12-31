@@ -172,6 +172,12 @@ describe("a turn as a loop (D-176)", () => {
     expect(JSON.stringify(m.requests[1])).not.toContain("coche");
     const r = await turn(agent, "borra lo del pan");
     expect(r.status).toBe("waiting");
+    // Told and not kept: with the hour of each call, it would be a history of his days. Nor while it waits.
+    const db = JSON.stringify([
+      ...env.store.journal.modelCalls(r.run),
+      env.store.journal.runState(r.run),
+    ]);
+    expect([db.includes("borra lo del pan"), db.includes("coche")]).toEqual([true, false]);
     closed = true;
     const then = await agent.confirm(r.run, r.pending?.id as string, "personal");
     expect(then).toMatchObject({ status: "stopped", error: "R3-kept-from-models" });

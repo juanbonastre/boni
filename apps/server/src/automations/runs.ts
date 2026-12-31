@@ -1268,6 +1268,7 @@ async function callInside(
     label: c.fields.label,
     fields: c.fields.fields,
     path: c.path,
+    ...(c.outside ? { outside: true as const } : {}),
     ...(inChat || hand.overheard ? { chat: true as const } : {}),
   };
   const request = { trigger, fields: c.fields.json };

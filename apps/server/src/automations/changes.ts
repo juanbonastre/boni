@@ -25,6 +25,7 @@
 import { type Box, CHANGE_LIMITS, mayFollow, UPLOAD_TYPE, type Watch } from "@boni/automations";
 import type { TypeDef } from "@boni/entities";
 import {
+  byOf,
   type Change,
   reaches,
   SERVER_DEVICE,
@@ -56,6 +57,9 @@ interface Waiting {
   trashed?: true;
   chain: string[];
   afterFailure?: true;
+  /** Whose runs made its changes, and whether somebody else made one (`ChangeStart`, D-180). */
+  runs?: string[];
+  others?: true;
   /** It starts, when its turn comes. */
   ready?: true;
 }
@@ -378,7 +382,7 @@ function look(
     const rest = j.what === "file" ? otherFiles(w.type, r.was, j.was) : {};
     if (Object.keys(rest).length) rows[row] = { ...r, was: rest };
     else delete rows[row];
-    const { chain, afterFailure } = r;
+    const { chain, afterFailure, runs, others } = r;
     starts.push({
       w,
       start: {
@@ -389,6 +393,8 @@ function look(
         decided: [...new Set([...filterFields(w.type, w.watch.where), ...Object.keys(j.was)])],
         chain,
         ...(afterFailure ? { afterFailure } : {}),
+        ...(runs ? { runs } : {}),
+        ...(others ? { others } : {}),
       },
     });
     kept.starts[w.automation] = [...(kept.starts[w.automation] ?? []), now];
@@ -419,6 +425,16 @@ function look(
     return [...runs, ...told];
   });
   return { started: going.flatMap((go) => go() ?? []), due, kept, upto };
+}
+
+/**
+ * Whose a change is (D-180): his hand's, which a «Sí» of his in the Bandeja is too; an automation's, by its run; or
+ * somebody else's, an assistant, the chat's model or who he shares the collection with.
+ */
+const his = (device: string | null) => byOf("user", device);
+function madeBy(store: UserStore, c: Change): { run?: string; others?: true } {
+  if (c.run && store.journal.automationRun(c.run)) return { run: c.run };
+  return c.actor === "user" && (c.by ?? his(c.device)) === his(c.device) ? {} : { others: true };
 }
 
 /** The changes read, each with the rows that wait: none is judged here. */
@@ -463,6 +479,8 @@ function hear(
           : (had?.born ?? (fresh > c.at - CHANGE_LIMITS.freshMs ? fresh : undefined));
       if (!had && !hears(w, c, born !== undefined)) continue;
       const chain = [...new Set([...(had?.chain ?? []), ...by.chain])];
+      const whose = madeBy(store, c);
+      const runs = [...new Set([...(had?.runs ?? []), ...(whose.run ? [whose.run] : [])])];
       h.rows[c.target] = {
         at: c.at,
         from: had?.from ?? c.at,
@@ -471,6 +489,8 @@ function hear(
         ...(c.kind === "delete" ? { trashed: true as const } : {}),
         chain,
         ...(had?.afterFailure || by.afterFailure ? { afterFailure: true as const } : {}),
+        ...(runs.length ? { runs } : {}),
+        ...(had?.others || whose.others ? { others: true as const } : {}),
         ...(had?.ready ? { ready: true as const } : {}),
       };
     }

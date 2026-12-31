@@ -94,6 +94,8 @@ export interface CallStart {
   label: Label;
   fields: Record<string, FieldLabel>;
   path: Label | null;
+  /** The caller had read something from outside that it had not kept yet (D-180, `Call.outside`). */
+  outside?: true;
   /**
    * Its chain began with a message of a page's chat, or has an answer said to a locked phone (D-127): everything it
    * writes asks, as there (A-46).
@@ -137,6 +139,10 @@ export interface ChangeStart {
   chain: string[];
   /** One of them was started by the failure of another: no failure of this one is heard (AU-118). */
   afterFailure?: true;
+  /** The runs that made those changes, for who asks whether something from outside had a say in it (D-180). */
+  runs?: string[];
+  /** One of them was made neither by his hand nor by an automation: an assistant, the chat's model, somebody else. */
+  others?: true;
 }
 
 const partOf = <T>(text: string | null | undefined, key: string): T | null => {

@@ -1463,6 +1463,7 @@ class Run {
         const now = this.records[x] as StepRecord;
         const had = together[x];
         together[x] = had ? joinedRecords(had, now) : now;
+        this.metOutside ||= readOutside({ [x]: now }, null);
       }
     }
     this.batches.pop();
@@ -1637,6 +1638,7 @@ class Run {
           fields: { json, label: this.deps.own, fields },
           path,
           left: this.mostMs - this.elapsed(),
+          ...(this.inGroups && this.outside(path) ? { outside: true as const } : {}),
         });
       } catch (e) {
         // One that failed left its run, and this step's record names it: that is where the reason is.
@@ -1903,13 +1905,15 @@ class Run {
       now: this.deps.clock.now(),
     });
   }
+  /** A group of a «Por tandas» before this one read something from outside: its records are not here any more. */
+  private metOutside = false;
   /** Whether the run has read something from outside so far; a web is asked before its first step. */
   private outside(path: Label | null): boolean {
     const asks = this.order.some((id) => {
       const s = this.byId.get(id);
       return s?.type === WEB_TYPE && !s.settings?.off;
     });
-    return asks || readOutside(this.records, path);
+    return asks || this.metOutside || readOutside(this.records, path);
   }
 
   /** What a page's controls hold now (AU-134), as the row a «Leer valores» gives. */

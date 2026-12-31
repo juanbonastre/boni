@@ -3861,8 +3861,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               return [404, '{"error":"not-found"}'];
             else {
               // His «Sí» to what Boni proposes (situationHabits.ts) is a rule like the ones he sets.
-              if (b.habit)
-                habits = habits?.filter((h) => h.situation !== id || h.habit !== b.habit);
+              if (b.habit) {
+                const left = habits?.filter((h) => h.situation !== id || h.habit !== b.habit);
+                // Answered already, on another device.
+                if (left?.length === habits?.length) return [404, '{"error":"not-found"}'];
+                habits = left;
+              }
               const rule = !b.habit
                 ? b.rule
                 : b.yes && b.habit !== "signs"

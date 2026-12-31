@@ -80,7 +80,7 @@ interface Live {
    * his hand before it, so anything he says takes this away.
    */
   auto?: { since: number; at: number; until?: number };
-  /** What last began it was an automation: nothing that comes of that makes his phone ring. */
+  /** What last began it, or ended it, was an automation: nothing that comes of that makes his phone ring. */
   made?: true;
   /** When it last began, and when it last ended; `from`: when that one had begun, if it is known. */
   began?: number;
@@ -483,10 +483,18 @@ export function sayByAutomation(
   keepNow(store, all);
   return { did: true, turns: [...late, ...turns] };
 }
-/** What an automation began is over at `at`, unless its signs say, as is known now, that it goes on. */
+/**
+ * What an automation said is over at `at`, unless its signs say, as is known now, that it goes on: from then on it is as if
+ * they had begun it. It ends when the automation chose, even if a sign had begun it, so that end rings no phone either.
+ */
 function autoOver(store: UserStore, s: Situation, at: number, now: number): Turn[] {
   delete s.auto;
-  return standing(store, s, now).on ? [] : counted(s, [{ id: s.id, when: "ended", at }]);
+  if (standing(store, s, now).on) {
+    delete s.made;
+    return [];
+  }
+  s.made = true;
+  return counted(s, [{ id: s.id, when: "ended", at }]);
 }
 
 /**
@@ -835,6 +843,7 @@ export function doingNow(
 export function toldBefore(store: UserStore, run: string): boolean {
   const c = read<ChatKnows | null>(store, CHAT, null);
   if (!c || chatKnows(store)) return false;
-  const at = store.journal.run(run)?.started;
-  return at !== undefined && at >= c.from && at <= (c.to ?? at);
+  const r = store.journal.run(run);
+  // By all the time it took: one that waited its turn as he opened it was told.
+  return !!r && (r.finished ?? c.from) >= c.from && r.started <= (c.to ?? r.started);
 }

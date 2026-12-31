@@ -103,6 +103,7 @@ import {
   soFar,
   stepOf,
   systemOf,
+  withoutDoing,
 } from "./loop.ts";
 import { closedToModels, type MemoryPart, memoriesOf, refusedMemory } from "./memories.ts";
 import {
@@ -1670,15 +1671,23 @@ const unraw = (m: unknown) => {
   return rest;
 };
 /** The same of a turn as a loop: his words, the names of its tools, and only the messages the calls before had not. */
-const keptOf = (req: ModelRequest, request: string, told = 0): unknown =>
-  req.chat
-    ? {
-        ...req,
-        ...(told ? { system: "" } : {}),
-        input: { request, messages: (req.input as ChatMessage[]).slice(told).map(unraw) },
-        chat: { ...req.chat, tools: req.chat.tools.map((t) => t.name) },
-      }
-    : kept(req);
+const keptOf = (req: ModelRequest, request: string, told = 0, doing?: string): unknown => {
+  if (req.chat) {
+    const messages = withoutDoing(req.input as ChatMessage[], doing)
+      .slice(told)
+      .map(unraw);
+    return {
+      ...req,
+      ...(told ? { system: "" } : {}),
+      input: { request, messages },
+      chat: { ...req.chat, tools: req.chat.tools.map((t) => t.name) },
+    };
+  }
+  // What he was doing is told and not kept (D-180): with the hour of each call it would be a history of his days.
+  if (req.role !== "planner" || !isObj(req.input) || !("doing" in req.input)) return kept(req);
+  const { doing: _d, ...input } = req.input;
+  return kept({ ...req, input });
+};
 /** What a model answered, as the journal keeps it: of a loop, without what only its provider reads (`raw`). */
 const saidOf = (req: ModelRequest, json: unknown): unknown =>
   req.chat && isObj(json) ? unraw(json) : json;
@@ -3074,9 +3083,9 @@ export class Agent {
     promptHash: string,
     seen: Seen[] = [],
     /** Of a turn as a loop: who hears its words as they come, and which of its messages the journal has already. */
-    loop: { onText?: (soFar: string) => void; told?: number } = {},
+    loop: { onText?: (soFar: string) => void; told?: number; doing?: string } = {},
   ) {
-    const request = keptOf(req, st.turn.text, loop.told);
+    const request = keptOf(req, st.turn.text, loop.told, loop.doing);
     st.counters.modelCalls++;
     if (st.counters.modelCalls > this.limits.maxModelCalls) throw new Stop("P12-model-calls");
     if (st.origin.kind === "background" || st.prepares) this.inBudget(st);
@@ -3297,7 +3306,7 @@ export class Agent {
       fresh: [...bound],
       at: this.now(),
       memories: this.memories().map((m) => m.id),
-      ...(doing !== undefined ? { doing: true as const } : {}),
+      ...(doing !== undefined ? { doing: `,"doing":${JSON.stringify(doing)}` } : {}),
       chosen: !!st.planner,
       n: Math.max(0, ...before.map((l) => l.n)),
       said: shown.reduce((l, v) => saidAfter(st.id, l, v), modelLabel(st.id)),
@@ -3321,6 +3330,11 @@ export class Agent {
     for (;;) {
       for (let c = l.todo[0]; c; c = l.todo[0]) {
         const gave = await this.loopCall(st, l, c);
+        // It may wait for days: by then it is something else that he is doing.
+        if (gave === BLOCKED && l.doing) {
+          l.messages = withoutDoing(l.messages, l.doing);
+          l.doing = "";
+        }
         if (gave === BLOCKED || gave === OVER) return gave;
         if (gave === HANDED) {
           // The planner is told nothing of what was seen, but that it was handed over may come of it.
@@ -3365,7 +3379,10 @@ export class Agent {
   private async askChat(st: RunState, l: LoopState, end: boolean): Promise<ChatAnswer | null> {
     // He may have closed something while the turn waited for him: all it was told goes out again with each call.
     // What he was doing, among it: he may have closed that to the models since (D-180).
-    if (closedNow(this.o.store).since(l.at) || (l.doing && this.o.doing?.closed(st.id)))
+    if (
+      closedNow(this.o.store).since(l.at) ||
+      (l.doing !== undefined && this.o.doing?.closed(st.id))
+    )
       throw new Stop("R3-kept-from-models");
     const vals = l.fresh.flatMap((id) => st.env.get(id) ?? []);
     const seen = [
@@ -3401,7 +3418,7 @@ export class Agent {
         },
         LOOP_PROMPT_HASH,
         seen,
-        { onText, told: l.told },
+        { onText, told: l.told, ...(l.doing ? { doing: l.doing } : {}) },
       );
     } catch (e) {
       if (!(e instanceof Stop) || e.code !== "model-no-tools" || l.told) throw e;

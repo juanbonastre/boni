@@ -23,6 +23,7 @@ import {
   changeSituation,
   removeSituation,
   SITUATIONS,
+  sayByAutomation,
   sayByHand,
   situationSigns,
 } from "./situations.ts";
@@ -171,7 +172,7 @@ describe("four in a row the same way (D-180)", () => {
     expect(w.later(MINUTE)).toBe(true);
   });
 
-  it("D-180 · «No es así» counts where his signs or an automation of his began it, not where he did", async () => {
+  it("D-180 · «No es así» counts where his signs said it, not where he or an automation of his did", async () => {
     const w = world();
     const s = w.make("En casa", [{ kind: "bluetooth" }]);
     const [sign] = situationSigns(w.store, s);
@@ -180,6 +181,9 @@ describe("four in a row the same way (D-180)", () => {
       toldSign(w.store, ME, { sign, state, ago: 0 }, { now, zone: ZONE });
     sayByHand(w.store, s, { on: true }, NOW);
     expect(await end(NOW + MINUTE)).toBe("ok");
+    expect(w.store.setting("live:situation-habits")).toBeNull();
+    sayByAutomation(w.store, s, { when: "began", until: null, test: false }, NOW + 2 * MINUTE);
+    expect(await end(NOW + 3 * MINUTE)).toBe("ok");
     expect(w.store.setting("live:situation-habits")).toBeNull();
     for (let i = 1; i < 4; i++) {
       await tells("ended", NOW + i * DAY);

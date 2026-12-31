@@ -88,8 +88,11 @@ export interface LoopState {
   at: number;
   /** The memories it was told, by their id: one he takes out while it waits for him stops it too. */
   memories: string[];
-  /** It was told what he was doing (D-180): closed while it waits for him, it stops too. */
-  doing?: true;
+  /**
+   * What it was told that he was doing, as it stands in its first message (D-180): closed while it waits for him, it stops
+   * too, though by then it is empty: neither the journal nor a turn that waits keeps it (`withoutDoing`).
+   */
+  doing?: string;
   /** The conversation's own model answers, not the account's: after a restart it is asked for again. */
   chosen: boolean;
   /** What came from outside and decided how a call ended (an error the model was told of): the acts after it go by it. */
@@ -298,6 +301,18 @@ export function openingMessages(o: {
   };
   return [{ role: "user", text: `[Boni's code: ${JSON.stringify(beside)}]\n\n${o.request}` }];
 }
+
+/**
+ * The messages without what he was doing: kept with the day of each call, it would be a history of his days (D-180). It is
+ * JSON in JSON's place, so no words of his can be taken for it.
+ */
+export const withoutDoing = (
+  messages: readonly ChatMessage[],
+  doing: string | undefined,
+): ChatMessage[] =>
+  messages.map((m, i) =>
+    doing && i === 0 && m.role === "user" ? { ...m, text: m.text.replace(doing, () => "") } : m,
+  );
 
 export const systemOf = (about: Record<string, unknown>): string =>
   `${LOOP_PROMPT}\n\nWhat is there (JSON): his collections, what you know of him and his automations.\n${JSON.stringify(about)}`;

@@ -2065,6 +2065,10 @@ describe("what he is doing, for the chat (D-180, A-12)", () => {
         });
         expect(r.body.status).toBe("done");
         const { input } = asked.at(-1) as { input: { doing?: { now: unknown } } };
+        // Told, and not kept: with the hour of each call it would be a history of his days (docs/situaciones.md §7).
+        const [kept] = store.journal.modelCalls(r.body.run);
+        expect(JSON.stringify(kept?.request)).toContain("hola");
+        expect(JSON.stringify(kept?.request)).not.toMatch(/"doing"|En el coche/);
         return { now: input.doing?.now, all: JSON.stringify(asked.at(-1)) };
       };
       const place = store.observations.putPlace(newPlace("Oficina inventada", 40.4, 0));

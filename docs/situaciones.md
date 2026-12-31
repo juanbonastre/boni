@@ -167,16 +167,18 @@ Una automatización dice que una situación suya empieza, por unas horas o hasta
 situación, qué se hace y cuánto dura son fijos en el paso.
 
 - **Quién manda.** Su mano, siempre: lo que él empezó, una automatización ni lo acaba ni lo acorta, y lo que él acabó sigue
-  acabado hasta que pase algo nuevo. La automatización va antes que las señales. Acabada su hora, quedan las señales: si
-  alguna sigue diciendo que sí, la situación sigue. Acabar por este paso acaba lo que empezó otro paso, no lo que dicen
+  acabado hasta que pase algo nuevo: una señal que se va y vuelve, o el siguiente paso de una automatización, aunque su
+  ejecución empezara antes. La automatización va antes que las señales. Acabada su hora, quedan las señales: si
+  alguna sigue diciendo que sí, la situación sigue, ya como suya. Acabar por este paso acaba lo que empezó otro paso, no lo que dicen
   las señales.
 - **Nada de fuera la empieza.** Una situación decide quién puede interrumpirle, así que el paso se niega si la ejecución ha
   leído algo de otros (un correo, una web, un archivo que llegó, una respuesta dicha con el móvil bloqueado), en la rama que sea y también
   antes de una espera; si un modelo decidió el camino; y si la inició algo así, aunque sea a través de otra automatización
-  o de una situación con un calendario donde escriben otros. Cuando ya se sabe al publicar (detrás de «Llega un correo», de
+  (que la llama, o que cambia el registro que inicia esta) o de una situación con un calendario donde escriben otros. Un
+  cambio que hizo el chat, un asistente u otra persona tampoco la empieza; uno de su mano, sí. Cuando ya se sabe al publicar (detrás de «Llega un correo», de
   un archivo o de una web), no se publica.
 - **Nunca es un modo de hacer sonar el móvil.** Lo que empieza porque una automatización empezó una situación no llama: deja
-  su aviso. «Llamar también durante…» tampoco cuenta una situación empezada así. Lo que sí puede es callar, que es lo que él ha montado.
+  su aviso; ni lo que empieza porque acabó ella, por su paso o a su hora, aunque la hubiera empezado una señal. «Llamar también durante…» tampoco cuenta una situación empezada así. Lo que sí puede es callar, que es lo que él ha montado.
 - **Empezar lo que ya está en curso** no inicia nada otra vez. Más de seis principios en una hora se paran como los demás.
 - **Lo que queda en la ejecución**: que empezó o acabó una situación y hasta cuándo, sin cuál. «Probar» no cambia nada.
 
@@ -185,7 +187,8 @@ lo abre. Abierto, un turno que él inicia desde un dispositivo personal lleva al
 y desde cuándo, con una frase que dice para qué: contestar en una o dos frases y ofrecer dejar el resto. Nunca la señal, el
 aparato, el sitio ni las que no están en curso. No lo llevan el chat de una página, lo que corre solo, un dispositivo
 compartido ni un asistente conectado. Al cerrarlo, lo que Boni contestó mientras estuvo abierto deja de dársele al modelo
-(él lo sigue viendo): puede nombrar lo que hacía, y no se guarda qué se le dijo, porque sería un historial. Sin nada en
+(él lo sigue viendo): puede nombrar lo que hacía. Qué se le dijo no se guarda: en el registro de lo que se pide a cada modelo, con su
+hora, sería un historial, así que ahí falta, y un turno que se queda esperando un «Sí» tampoco lo conserva. Sin nada en
 curso, o cerrado, el modelo no recibe ni una palabra de esto.
 
 Medido con Haiku 5.5 y datos inventados (2026-12-31, `apps/server/eval/chat.ts --doing=…`, una a tres repeticiones, así que
@@ -258,7 +261,7 @@ Atendida es que habló; aplazada, que dijo cuándo; sin coger, que nadie la toc�
 cuenta, ni la de una pregunta que puede sonar también durante esa situación. Aplazadas, propone que esperen; sin coger, un
 aviso. No propone lo que su regla ya dice o lo que diría menos, y la tarjeta se va si él pone la regla antes. Como los demás
 aprendices, una propuesta al día entre todos. Contestada, vuelve a contar desde cero; un «No» es para siempre en esa
-situación. Cambiarle las señales pone a cero sus «No es así». Las últimas veinte se ven en la situación, en Ajustes:
+situación. Sus «No es así» cuentan cuando lo decían sus señales, no si la empezó una automatización; cambiarle las señales los pone a cero. Las últimas veinte se ven en la situación, en Ajustes:
 «Últimas llamadas: 3 cogidas, 4 aplazadas, 1 sin coger». No van en la copia diaria, y se borran con ella.
 
 ### Cómo está hecha (pieza 2, tarea 424)
@@ -435,7 +438,8 @@ Vale para todas las piezas; cada una añade lo suyo antes de su primer PR.
 - **Vacío**: sin nada en curso no hay línea. Sin situaciones, el paso ofrece «Crear en Ajustes».
 - **Móvil**: la línea está en Inicio, entera a 360 px con un nombre largo; la tarjeta, en su Bandeja.
 - **Deshacer**: lo que se dijo por error en «Hoy» se vuelve a empezar en Ajustes → Situaciones. La regla de un «Sí» se quita
-  ahí con «Como siempre». Deshacer una ejecución no vuelve atrás una situación, como no recoge un aviso.
+  ahí con «Como siempre». Deshacer una ejecución no vuelve atrás una situación, como no recoge un aviso. Un «No» a una propuesta no se deshace, pero la regla se puede poner a mano ahí
+  mismo. El interruptor de Privacidad se vuelve a pulsar.
 
 ## 11. Lo que no se toma
 
