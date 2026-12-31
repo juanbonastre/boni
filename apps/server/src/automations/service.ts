@@ -151,6 +151,8 @@ export interface Hand {
   as?: readonly string[];
   /** A test a model asked for (`tryOnly`): its steps read only the records the models read whole (`readWhole`). */
   whole?: true;
+  /** An answer said in a call with the phone locked (D-127): even a chosen one carries the room's label, and what its run writes asks. */
+  overheard?: true;
 }
 
 /** One output of a step in its last test: how many rows, never the rows (they are asked by page: `testRows`). */

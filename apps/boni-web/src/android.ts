@@ -1,6 +1,7 @@
 import type { TransportAnswer } from "./core/api.ts";
 import type { UploadAnswer } from "./core/uploads.ts";
 import type {
+  CallsPhone,
   ChosenFile,
   ClientSettings,
   Downloaded,
@@ -38,6 +39,7 @@ export interface AndroidNative {
   hasVoice?(): boolean;
   hasSpeech?(): boolean;
   hasWake?(): boolean;
+  hasCalls?(): boolean;
 }
 
 type Answer = { ok: true; value: unknown } | { ok: false; code: string; message: string };
@@ -231,6 +233,16 @@ export function androidHost(native: AndroidNative): Host {
               const said = await call<string | null>("wakeTake").catch(() => null);
               return said === null ? null : sound(said);
             },
+          },
+        }
+      : {}),
+    ...(native.hasCalls?.()
+      ? {
+          calls: {
+            state: () => call<CallsPhone>("calls"),
+            ready: () => call<CallsPhone>("readyCalls"),
+            openScreen: () => void call("callsScreen").catch(() => undefined),
+            try: (language) => call<string>("tryCall", language),
           },
         }
       : {}),

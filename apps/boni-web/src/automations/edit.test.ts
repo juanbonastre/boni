@@ -584,6 +584,18 @@ describe("a step's parameters and its name", () => {
       question: "Hecho",
       via: ["notification"],
     });
+    // «Llamada» is only a question's (D-127): the notice goes by what else there was, or as a notice.
+    for (const [via, left] of [
+      [["call"], ["notification"]],
+      [["inbox", "call"], ["inbox"]],
+    ] as const) {
+      const called = automation([
+        step("s_c", "ask", "Preguntar", { question: "¿Sí?", via: [...via] }),
+      ]);
+      const told = changeAction(called, "s_c", "notify", names);
+      expect(told.draft.steps[0]?.params).toEqual({ text: "¿Sí?", via: [...left] });
+      expect(told.dropped).toEqual(["via"]);
+    }
     const mine = rename(draft, "s_p", "Confirmar el gasto");
     expect(changeAction(mine, "s_p", "notify", names).draft.steps[0]?.name).toBe(
       "Confirmar el gasto",

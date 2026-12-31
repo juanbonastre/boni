@@ -14,6 +14,7 @@ import {
   freeText,
   freeTime,
   isoToDay,
+  takesTime,
   todayIn,
 } from "@boni/calendar";
 import { type AppLanguage, languageOf, type UserStore } from "@boni/store";
@@ -90,7 +91,10 @@ export interface FreeSource {
   store: UserStore;
   calendar: Pick<CalendarSource, "snapshot">;
   /** His own events with those of his external calendars, and the ones with no copy here (`ExternalItems.merged`). */
-  merged: (own: CalEvent[]) => { events: readonly CalEvent[]; missing: { name: string }[] };
+  merged: (own: CalEvent[]) => {
+    events: readonly CalEvent[];
+    missing: { id: string; name: string }[];
+  };
   external: readonly { id: string; name: string }[];
   tz: string;
   now: number;
@@ -167,6 +171,24 @@ export async function freeOf(s: FreeSource, asked: FreeAsked): Promise<FreeAnswe
       ...(more > 0 ? [say.more(more)] : []),
     ],
   };
+}
+
+/**
+ * Whether an event with an hour takes him now, in the calendars that count for «Cuándo estás libre» (calls.ts). One from
+ * outside that has not been read yet may have it: he is taken.
+ */
+export async function busyNow(s: FreeSource): Promise<boolean> {
+  const { now, tz } = s;
+  const snap = await s.calendar.snapshot();
+  const without = new Set(freePrefs(s.store).without);
+  const counts = (e: CalEvent) => !without.has(e.calendarId);
+  const { events, missing } = s.merged(ownEvents(modelOf(snap, tz), snap.rows).filter(counts));
+  if (missing.some((c) => !without.has(c.id))) return true;
+  const today = todayIn(tz, now);
+  return expandAll(events.filter(counts), ...daysAround(today, today)).some(
+    ({ when, ...e }) =>
+      takesTime(e) && when.kind === "timed" && when.start <= now && now < when.end,
+  );
 }
 
 const known = (v: string | null, is: (v: unknown) => boolean) => v === null || is(v);

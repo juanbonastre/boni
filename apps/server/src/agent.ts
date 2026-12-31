@@ -110,6 +110,7 @@ import { setWebsOn, websView } from "./automations/web.ts";
 import { leaving } from "./automations/words.ts";
 import { REVIEW_FLOW } from "./boniIds.ts";
 import { pressButton } from "./buttons.ts";
+import type { Calls } from "./calls.ts";
 import { type ClashesService, isClash, offerClashes, onClash } from "./clashes.ts";
 import type { MailService } from "./connectorActions.ts";
 import { levelsOf, setProtection, setProtectionForAll } from "./data.ts";
@@ -520,6 +521,7 @@ export class AgentHost {
       onRunEvent(s, (e) => {
         this.runTold(account, s as UserStore, e);
         if (e.waited) this.mails?.answered(account, e.run);
+        this.calls?.ran(account, s as UserStore, e);
       });
       // A value that did not stay (DT-16) waits in the Bandeja: its devices ask for it again.
       onClash(s, () => this.emit(account, "proposals", {}));
@@ -527,6 +529,7 @@ export class AgentHost {
       // app and any app open), the phone, or both; a «Preguntar» refreshes the Bandeja (AU-203; automations/waits.ts).
       onPeople(s, (e) => {
         if (e.kind === "asked") return this.emit(account, "requests", {});
+        if (e.kind === "call") return this.calls?.asks(account, e);
         const n = e.notice;
         const text = noticeText(n);
         const about = e.run ? { automation: e.automation, run: e.run } : undefined;
@@ -1062,21 +1065,24 @@ export class AgentHost {
     null;
   /**
    * A notice for one device of the account and no more (task 331): the phone, which goes with him, and the computer
-   * only when no phone took it. False when nobody did. `one`: as `NoticeMore` says.
+   * only when no phone took it. False when nobody did. `one`: as `NoticeMore` says. `about`: the run it opens.
    */
   async notifyOne(
     account: number,
     text: string,
     opens: "today" | null,
     one: { id: string; ttl: number },
+    about?: { automation: string; run: string },
   ): Promise<boolean> {
-    const place = opens ? { opens } : {};
+    const place = { ...(opens ? { opens } : {}), ...(about ? { about } : {}) };
     if (this.phones?.(account)) {
       const taken = await this.pushNotice?.(account, text, { ...place, one, again: true });
       if (taken) return true;
     }
     return this.emitToOne(account, "notify", { text, integrity: "own", ...place });
   }
+  /** His phone ringing to ask him something (calls.ts, D-127); set by the server. */
+  calls: Calls | null = null;
   /** Whether it has a phone that shows Boni's notices (`Push.shows`); set by the server. */
   phones: ((account: number) => boolean) | null = null;
 

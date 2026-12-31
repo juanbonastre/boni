@@ -93,7 +93,10 @@ export interface CallStart {
   label: Label;
   fields: Record<string, FieldLabel>;
   path: Label | null;
-  /** Its chain began with a message of a page's chat: everything it writes asks, as there (A-46). */
+  /**
+   * Its chain began with a message of a page's chat, or has an answer said to a locked phone (D-127): everything it
+   * writes asks, as there (A-46).
+   */
   chat?: true;
 }
 /**

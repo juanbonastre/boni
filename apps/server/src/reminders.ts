@@ -286,7 +286,7 @@ export class Push {
   private rows(userId: number, kind: PushKind) {
     return this.db
       .prepare(
-        `SELECT p.token_hash, p.endpoint, p.p256dh, p.auth, d.trust FROM push p
+        `SELECT p.token_hash, p.endpoint, p.p256dh, p.auth, d.trust, d.id AS device FROM push p
          JOIN sessions s ON s.token_hash = p.token_hash JOIN devices d ON d.id = s.device_id
          WHERE p.account_id = ? AND p.kind = ? ORDER BY p.updated DESC`,
       )
@@ -296,6 +296,7 @@ export class Push {
       p256dh: string | null;
       auth: string | null;
       trust: "personal" | "shared" | "ambient";
+      device: string;
     }[];
   }
 
@@ -404,6 +405,40 @@ export class Push {
     }
     this.log(`push ${userId}: notice sent to ${n} of ${rows.length} devices`);
     return n;
+  }
+
+  /** Whether this device takes Boni's notices, sealed for it, and is his alone: only such a one may be made to ring. */
+  tells(userId: number, device: string): boolean {
+    return this.rows(userId, "notices").some((r) => r.device === device && r.trust === "personal");
+  }
+  /**
+   * A message for one device that is no notice (calls.ts, D-127: that it rings, or that it stops), sealed as they are.
+   * `counts`: it takes a place among the hour's notices, and with none left it is not sent. False when not taken.
+   */
+  async tell(
+    userId: number,
+    device: string,
+    message: Record<string, unknown>,
+    o: { ttl: number; counts: boolean },
+  ): Promise<boolean> {
+    const r = this.rows(userId, "notices").find(
+      (x) => x.device === device && x.trust === "personal",
+    );
+    if (!r) return false;
+    const now = this.opts.now?.() ?? Date.now();
+    const recent = this.inHour(userId, now);
+    if (o.counts && recent.length >= NOTICES_PER_HOUR) return false;
+    let body: Buffer;
+    try {
+      const keys = { p256dh: r.p256dh ?? "", auth: r.auth ?? "" };
+      body = encrypt(Buffer.from(JSON.stringify(message)), keys);
+    } catch {
+      this.unregister(r.token_hash);
+      return false;
+    }
+    if (o.counts) this.sentAt.set(userId, [...recent, now]);
+    const headers = { ...SEALED, ttl: String(o.ttl), urgency: "high" };
+    return this.post(userId, r.token_hash, r.endpoint, body, headers, true);
   }
 
   private inHour(userId: number, now: number): number[] {

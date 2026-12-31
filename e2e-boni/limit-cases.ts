@@ -551,6 +551,15 @@ export function limitCases(automation: string): LimitCase[] {
     {},
     no("bad-request"),
   )("no day of the week", { days: [] }, no("bad-request"));
+  add("PUT", "data/calls")("an hour there is not", { from: "24:00" }, no("bad-request"))(
+    "nothing to change",
+    {},
+    no("bad-request"),
+  )("more calls a day than there may be", { perDay: 6 }, no("bad-request"))(
+    "a time between two that is not offered",
+    { gapMin: 5 },
+    no("bad-request"),
+  );
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»

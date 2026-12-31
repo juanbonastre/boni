@@ -2918,6 +2918,23 @@ export interface LeftNotice {
   next: number;
   zone: string;
 }
+export type LeftNoticeChange = { on: boolean } | { at: string };
+/** «Llamadas» (D-127): whether Boni rings a phone to ask, between which hours ("HH:MM", in `zone`), how many times a day at most and the minutes between two. */
+export interface CallSettings {
+  on: boolean;
+  from: string;
+  to: string;
+  perDay: number;
+  gapMin: number;
+  zone: string;
+  /** The phone that rings; whether it is this one, and whether it still can be told to. */
+  device: string | null;
+  here: boolean;
+  reached: boolean;
+  /** This device takes the notices that a call needs. */
+  could: boolean;
+}
+export type CallsChange = Partial<Pick<CallSettings, "on" | "from" | "to" | "perDay" | "gapMin">>;
 /** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
 export interface SignedInDevice {
   id: string;
@@ -5446,11 +5463,29 @@ export class AgentApi {
   setLanguage = async (language: string) =>
     void (await this.call("PUT", "", { language }, "api/data/language", true));
   /** The notice of each day of what was left undone (task 331), and a change of its switch or its hour alone. */
-  leftNotice = async (change?: { on: boolean } | { at: string }): Promise<LeftNotice> => {
+  leftNotice = async (change?: LeftNoticeChange): Promise<LeftNotice> => {
     const b = await this.call(change ? "PUT" : "GET", "", change, "api/data/left-notice");
     if (!isObj(b) || typeof b.at !== "string" || typeof b.next !== "number")
       throw new ApiError(502, "bad-answer", "bad-answer");
     return { on: b.on === true, at: b.at, next: b.next, zone: str(b.zone, 80) ?? "" };
+  };
+  /** Boni's calls (D-127), and a change of some of it. */
+  calls = async (change?: CallsChange): Promise<CallSettings> => {
+    const b = await this.call(change ? "PUT" : "GET", "", change, "api/data/calls");
+    if (!isObj(b) || typeof b.from !== "string" || typeof b.to !== "string")
+      throw new ApiError(502, "bad-answer", "bad-answer");
+    return {
+      on: b.on === true,
+      from: b.from,
+      to: b.to,
+      perDay: typeof b.perDay === "number" ? b.perDay : 1,
+      gapMin: typeof b.gapMin === "number" ? b.gapMin : 60,
+      zone: str(b.zone, 80) ?? "",
+      device: str(b.device, 200) ?? null,
+      here: b.here === true,
+      reached: b.reached === true,
+      could: b.could === true,
+    };
   };
   /** Who has a session on the account (D-137), and who still has once that device's is ended. */
   devices = async () => parseDevices(await this.call("GET", "", undefined, "api/data/devices"));

@@ -34,6 +34,7 @@ import { LoginGuard } from "./limits.ts";
 import { Mails } from "./mail.ts";
 import { AccountModels } from "./models.ts";
 import { bankState, saveBankState } from "./money/bankState.ts";
+import { Push } from "./reminders.ts";
 
 const PASSWORD = "una contraseña larga de ejemplo";
 const L = label("user", "personal", [{ kind: "user-edit", id: "test" }]);
@@ -41,6 +42,7 @@ let dir: string;
 let db: Db;
 let host: AgentHost;
 let app: App;
+let push: Push;
 let http: Server;
 let base = "";
 let bearer = "";
@@ -137,7 +139,10 @@ beforeAll(async () => {
   const key = randomBytes(32);
   host = new AgentHost({ dataDir: dir, providers: { planner, reader: planner } });
   host.models = new AccountModels({ db, key, host, defaults: {}, serverKeys: {} });
+  push = new Push(db, { hosts: [], log: () => {} });
   app = makeApp({
+    // Without it there is nobody to ring (calls.ts).
+    push,
     db,
     key,
     feeds: new Feeds(async () => ""),
@@ -191,6 +196,7 @@ afterAll(async () => {
   http.closeAllConnections();
   await new Promise((r) => http.close(r));
   app.close();
+  push.close();
   host.close();
   db.close();
   rmSync(dir, { recursive: true, force: true });

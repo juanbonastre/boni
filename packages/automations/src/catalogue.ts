@@ -1406,7 +1406,8 @@ const PEOPLE_MODE: ParamSpec = {
 const via = (type: "ask" | "notify"): ParamSpec => ({
   key: ASK_PARAMS.via,
   control: "choice",
-  options: PEOPLE_VIA,
+  // Only a question is asked by a call: a notice has nothing to be answered (D-127).
+  options: type === "ask" ? PEOPLE_VIA : PEOPLE_VIA.filter((v) => v !== "call"),
   many: true,
   place: "shown",
   required: true,
@@ -1477,6 +1478,14 @@ const ASK_ACTION: ActionSpec = {
     WHERE,
     // «Solo desde un dispositivo personal» (decision 26 of §10): off when born, any device of the account answers.
     { key: ASK_PARAMS.personal, control: "toggle", place: "option", shape: true, default: false },
+    {
+      key: ASK_PARAMS.callName,
+      control: "value",
+      of: "text",
+      place: "option",
+      shape: true,
+      when: { param: ASK_PARAMS.via, in: ["call"] },
+    },
   ],
 };
 const ASK_STEP: StepTypeSpec = {
