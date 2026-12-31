@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const {
   boniOrigin,
+  eventIn,
   loadPrefs,
   savePrefs,
   serverOrigin,
@@ -64,6 +65,19 @@ test("the peek's address with none set: the origin of the server the calendar us
   assert.equal(serverOrigin("http://192.0.2.7:8787/api"), "http://192.0.2.7:8787");
   for (const none of [undefined, null, "", "no", "file:///etc", "javascript:alert(1)"])
     assert.equal(serverOrigin(none), "", String(none));
+});
+
+test("Boni starts the calendar on an event of an external calendar, and on nothing else (task 386)", () => {
+  const id = "ext:c1:uid-1@ejemplo.example~20650";
+  assert.equal(eventIn(["/usr/bin/boni-calendar", "--hidden", `--event=${id}`]), id);
+  for (const none of [
+    [],
+    ["--updated"],
+    ["--event="],
+    ["--event=e_1"],
+    [`--event=ext:${"x".repeat(1001)}`],
+  ])
+    assert.equal(eventIn(none), null, String(none));
 });
 
 test("starting with the session writes an autostart entry that starts hidden, and removes it", () => {

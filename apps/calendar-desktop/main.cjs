@@ -22,6 +22,7 @@ const path = require("node:path");
 const {
   autostartDir,
   boniOrigin,
+  eventIn,
   loadPrefs,
   savePrefs,
   serverOrigin,
@@ -279,6 +280,13 @@ function showNotice(n) {
   });
   note.show();
 }
+// Boni opens an event of an external calendar here (task 386), as `--event=<its id>` at a start or a second start.
+let askedEvent = null;
+ipcMain.handle("events:take", () => {
+  const id = askedEvent;
+  askedEvent = null;
+  return id;
+});
 ipcMain.on("notify:schedule", (e, list) => {
   if (!Notification.isSupported()) return;
   noticePage = e.sender;
@@ -662,8 +670,10 @@ if (
 } else {
   // Opening the app again (the menu, the dock) shows the one that runs, also from the tray.
   app.on("second-instance", (_e, argv) => {
-    if (!argv.includes("--updated")) return showWindow();
-    void startUpdated();
+    if (argv.includes("--updated")) return void startUpdated();
+    askedEvent = eventIn(argv) ?? askedEvent;
+    showWindow();
+    if (askedEvent) mainWin?.webContents.send("events:asked");
   });
   // Quitting waits half a second for what the page is sending (a change made right before: task 56), once.
   let graced = false;
@@ -687,6 +697,7 @@ if (
       prefs = loadPrefs(prefsFile());
       updateTray();
     }
+    askedEvent = eventIn(process.argv);
     // Started with the session: in the tray, the window comes when asked for.
     createWindow(!bench && process.argv.includes("--hidden") && prefs.background);
     app.on("activate", () => !mainWin && createWindow());

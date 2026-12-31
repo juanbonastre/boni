@@ -6,9 +6,9 @@ import { type ReactNode, useState } from "react";
 import type { LeftTask, TodayItem } from "../core/agent.ts";
 import { dayText } from "../core/recordLine.ts";
 import { host } from "../host.ts";
-import { changeLeft, leftKey, tickToday, useStore } from "../store.ts";
+import { changeLeft, leftKey, openOutside, tickToday, useStore } from "../store.ts";
 import { ListCard, NotHere, SinceWhen } from "./ListCard.tsx";
-import { dayWords, TodayLeft, useToday } from "./TodayView.tsx";
+import { dayWords, OutsideOf, TodayLeft, useToday } from "./TodayView.tsx";
 
 const open = (screen: string) => host.desktop?.openMain(screen);
 const NONE: LeftTask[] = [];
@@ -93,7 +93,7 @@ function DayLine({
   when,
   tick,
 }: {
-  item: Pick<TodayItem, "id" | "title">;
+  item: Pick<TodayItem, "id" | "title" | "external"> & { collection: string };
   done: boolean;
   box: boolean;
   when: string;
@@ -121,11 +121,16 @@ function DayLine({
       <button
         type="button"
         className="day-title"
-        title={title}
-        onClick={() => open(`note:${item.id}`)}
+        title={item.external ? `${title} · ${item.collection}` : title}
+        onClick={() => (item.external ? void openOutside(item.id) : open(`note:${item.id}`))}
       >
         {title}
       </button>
+      {item.external && (
+        <span className="day-of-calendar">
+          <OutsideOf item={item} />
+        </span>
+      )}
       {when && <span className="day-when">{when}</span>}
     </li>
   );

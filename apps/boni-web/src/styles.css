@@ -2517,6 +2517,22 @@ html.widget-page body {
   color: var(--muted);
   text-decoration: line-through;
 }
+/* Whose an event of an external calendar is; its name first, when both do not fit. */
+.day-of-calendar {
+  flex: 0 1 auto;
+  max-width: 40%;
+  margin-left: 10px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* It opens in another app. */
+.outside-mark {
+  margin-left: 5px;
+  vertical-align: -1px;
+}
 .day-when {
   flex: none;
   margin-left: 10px;

@@ -8,13 +8,13 @@ tests guard most of them.
 - **Rows are the truth.** The store keeps `collections`, `views` and `rows`; `data.events`, `data.calendars` and
   `data.projects` are derived (events are rows projected through each calendar's mapping, memoised per row object).
   Never write them: edit through the store actions, which turn event changes into row changes (`reconcileRows`) and
-  hand them to the `CollectionProvider`. `isTask` and `done` come from the calendar's task column (`supportsTasks`);
+  hand them to the `CollectionProvider`. `isTask` and `done` come from the calendar's task column (`supportsTasks`): a
+  box with a value is a task, and an empty one only where the server says all is something to do (`task.all`, D-140);
   «Descripción» and «Lugar» are offered only where the mapping has a place for them (`supportsDescription`,
-  `supportsLocation`), and an edit that changes
-  no row is no undo step. A step of the undo history is what an edit changed in the rows (`history.ts`), taken back on
-  the rows as they are now: what arrived from elsewhere since is never written, and a change the server refused leaves
-  no step (task 209). A toast's `undo` is such a step, and goes when the step leaves `past`. An event that a snapshot
-  takes away while its detail is open is kept in `lost`, with what its field held, until the user answers.
+  `supportsLocation`), and an edit that changes no row is no undo step. A step of the undo history is what an edit
+  changed in the rows (`history.ts`), taken back on the rows as they are now: what arrived from elsewhere since is never
+  written, and a change the server refused leaves no step (task 209). A toast's `undo` is such a step, and goes when the
+  step leaves `past`. An event that a snapshot takes away while its detail is open is kept in `lost` until he answers.
 - **Two times on a clock become an event through `timedSpan`** (`packages/calendar/src/shift.ts`), never through two
   `fromLocal`: each end alone moves out of the hour March skips, and the event would be left with no length.
   A time that October's clock says twice is the first of the two (`fromLocal`, as RFC 5545 reads it, task 245); a record
@@ -65,11 +65,11 @@ tests guard most of them.
 - **External calendars** (`src/external.ts`): read-only iCal subscriptions. The address is a secret (device storage,
   or the account's, encrypted); the last copy is in IndexedDB. They are merged into `data` (`withExternal`) but are
   never rows: `reconcileRows` never sees them (`isExternalEvent`), so nothing of them reaches a provider. With a
-  server, the server downloads them (its copy, on disk, serves for ten minutes unless asked `fresh`; D-96); the app asks fresh at
-  start, every ten minutes and when its window comes back (`needsRefresh`, task 60), and `loadExternal(id)` is
-  «Actualizar». The server logs each download (`external <id>: N KB in M ms`). They are an account's (task 209): the device
-  records whose (`ACCOUNT_SYNCED_KEY`) in the same step as it shows them, before sending anything, so a sync that
-  fails half-way still marks them; another account logging in, or a logout, takes them off (`forgetAccountExternals`).
+  server, the server downloads them (its copy, on disk, serves for ten minutes unless asked `fresh`; D-96) and logs each
+  (`external <id>: N KB in M ms`); the app asks fresh at start, every ten minutes and when its window comes back
+  (`needsRefresh`, task 60), and `loadExternal(id)` is «Actualizar». Boni opens one with `?event=<id>` (`openAsked`). They are an account's (task 209): the device records whose
+  (`ACCOUNT_SYNCED_KEY`) as it shows them, before sending anything, so a sync that fails half-way still marks them;
+  another account logging in, or a logout, takes them off (`forgetAccountExternals`).
   Each tab saves its whole settings, so a tab whose account another tab changed takes the account's part from storage
   first (`catchUpAccount`) and never writes the old one back, nor sends one account's calendars over the session of
   another (`server.key`). An account that another one replaces gets first what a sync could not send it.

@@ -1,7 +1,16 @@
-import { Database, FileText, MessageCircle, RotateCcw, Search, Trash2, X } from "lucide-react";
+import {
+  CalendarDays,
+  Database,
+  FileText,
+  MessageCircle,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { whenWords } from "../automations/runWords.ts";
-import type { Found as FoundRow, TrashItem } from "../core/agent.ts";
+import type { FoundOutside, Found as FoundRow, TrashItem } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { deviceZone } from "../core/clock.ts";
 import { fileName, titleShown } from "../core/fileName.ts";
@@ -20,6 +29,7 @@ import {
   openCollection,
   openConversation,
   openFind,
+  openOutside,
   openPage,
   openSettings,
   openTalkAt,
@@ -89,7 +99,7 @@ interface Found {
  * aside; tasks 169 and 221), the best first, arrows and Enter to run or open one, Esc to close. The records come from the
  * server's index after a pause in the typing, and last the conversations where it was said, each with its line (D-93);
  * the wait is shown where they will appear. The rest at once, from this device. Records of one name are told apart by
- * their day.
+ * their day. The events of his external calendars come with them, and open in Boni Calendar (task 386).
  */
 export function QuickFind() {
   useBackLayer();
@@ -106,6 +116,9 @@ export function QuickFind() {
   const [records, setRecords] = useState<{
     q: string;
     rows: FoundRow[];
+    /** Events of his external calendars, and those the server has no copy of yet, by name (task 386). */
+    external?: readonly FoundOutside[];
+    missing?: readonly string[];
     /** The records could not be asked for: that is said, never «Sin resultados» (problem 296). */
     failed?: NotLoaded;
     /** From this device's copy (docs/datos.md §11.5): of when it is, what is not in it, and whether more may come. */
@@ -139,6 +152,7 @@ export function QuickFind() {
   const keptWords = useKeptWords(kept?.at ?? null);
   // From the copy, which has no conversation: said with what else is not in it.
   const failed = typed ? (records.failed ?? (kept ? undefined : talks.failed)) : undefined;
+  const coming = typed && records.q === typed ? (records.missing ?? []) : [];
   const missing = [...(kept?.missing ?? []), ...(talks.failed ? [t("chats.title")] : [])];
   const found = useMemo((): Found[] => {
     const words = wordsOf(typed);
@@ -205,6 +219,13 @@ export function QuickFind() {
         fit,
       };
     });
+    // After the records that fit as well: his own first. They open in Boni Calendar.
+    const outside = (records.external ?? []).map((e): Found => {
+      const base = { key: e.id, name: e.title, run: () => void openOutside(e.id) };
+      const beside = join([dayText(e.day, lang), e.start ?? undefined, e.calendar]);
+      const fit = e.inTitle ? (fits(fold(e.title), words) ?? 2) : 3;
+      return { ...base, beside, fit, icon: <CalendarDays size={15} strokeWidth={1.8} /> };
+    });
     const conversation = (c: { conversation: string; title: string }, at?: TalkFound): Found => ({
       key: c.conversation,
       icon: <MessageCircle size={15} strokeWidth={1.8} />,
@@ -222,7 +243,7 @@ export function QuickFind() {
       ...talks.titled.filter((c) => !saidIn.has(c.conversation)).map((c) => conversation(c)),
       ...talks.found.map((f) => conversation(f, f)),
     ].slice(0, MAX_TALKS);
-    const list = [...actions, ...places, ...shown, ...collections, ...rows, ...said]
+    const list = [...actions, ...places, ...shown, ...collections, ...rows, ...outside, ...said]
       .sort((a, b) => a.fit - b.fit)
       .slice(0, MAX_SHOWN);
     // Two that say the same are told apart by when each last changed (379).
@@ -352,6 +373,11 @@ export function QuickFind() {
               keptWords,
               ...(missing.length ? [t("offline.without", { names: missing.join(", ") })] : []),
             ].join(" · ")}
+          </p>
+        )}
+        {coming.length > 0 && (
+          <p className="find-kept muted small" role="status">
+            {t("outside.missing", { names: coming.join(", ") })}
           </p>
         )}
         {failed && (

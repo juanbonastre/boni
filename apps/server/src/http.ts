@@ -8,6 +8,7 @@ import {
   dayToIso,
   formatReminderDefaults,
   isZone,
+  occurrenceKey,
   ownReminders,
   parseReminderDefaults,
   type RowChange,
@@ -108,7 +109,7 @@ import {
 } from "./data.ts";
 import type { Db } from "./db.ts";
 import { receiveDrop } from "./drops.ts";
-import { ExternalItems } from "./externalItems.ts";
+import { ExternalItems, recordsOf } from "./externalItems.ts";
 import { failuresShown } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
 import {
@@ -120,7 +121,7 @@ import {
 import { type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
-import { changeLeft } from "./leftUndone.ts";
+import { changeLeft, modelOf, ownEvents } from "./leftUndone.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
 import { MailError, type Mails } from "./mail.ts";
 import { mcpAnswer } from "./mcp.ts";
@@ -161,6 +162,7 @@ import { readFor, rowsRead } from "./reads.ts";
 import { ReadThreads } from "./readThreads.ts";
 import {
   foundRows,
+  MAX_QUERY,
   namedNow,
   relatedReads,
   relatedTo,
@@ -509,6 +511,25 @@ export function makeApp(opts: ServerOptions): App {
     return got;
   };
   const external = new ExternalItems(opts.feeds, tz);
+  const externalsOf = (account: number) => readAccount(db, key, account).externals;
+  /**
+   * What «Buscar» finds in the account's external calendars (task 386), without those that are a record of his: that
+   * record is found in their place (`records`).
+   */
+  const outsideFound = async (user: { id: number }, q: string, tz: string, now: number) => {
+    const calendars = q.length <= MAX_QUERY ? externalsOf(user.id) : [];
+    const { events: hits, missing } = external.found(user.id, calendars, q, {
+      tz,
+      today: todayIn(tz, now),
+    });
+    const calendar = hits.length ? calendarOf(user) : null;
+    const snap = await calendar?.snapshot();
+    const own = snap ? recordsOf(ownEvents(modelOf(snap, tz), snap.rows)) : new Map();
+    return {
+      records: hits.flatMap((h) => own.get(occurrenceKey(h.id)) ?? []),
+      said: { external: hits.filter((h) => !own.has(occurrenceKey(h.id))), missing },
+    };
+  };
   /** What «Cuándo estás libre» is worked out from (free.ts), with the days as they are in `tz`; null without a store. */
   const freeSource = (account: number, tz: string): FreeSource | null => {
     const calendar = calendarOf({ id: account });
@@ -1300,12 +1321,20 @@ export function makeApp(opts: ServerOptions): App {
             linked: (own: CalEvent[]) =>
               external.linked(s.user.id, readAccount(db, key, s.user.id).externals, own),
           };
-          if (route === "GET /api/data/today")
+          if (route === "GET /api/data/today") {
+            if (!calendar) return send(res, 200, { day: null, items: [], total: 0 });
+            // Only to an app that knows what an event of an external calendar is: another would open it as a record.
+            const calendars = url.searchParams.get("can") === "external" && externalsOf(s.user.id);
+            const outside = calendars && {
+              calendars,
+              merged: (own: readonly CalEvent[]) => external.merged(s.user.id, calendars, own),
+            };
             return send(
               res,
               200,
-              calendar ? await todayOf(store, calendar, at) : { day: null, items: [], total: 0 },
+              await todayOf(store, calendar, { ...at, ...(outside ? { external: outside } : {}) }),
             );
+          }
           // A task left undone, ticked or put on today (leftUndone.ts, task 323).
           const body = await bodyOf(req);
           const r = await changeLeft(store, calendar, body, at);
@@ -1508,6 +1537,7 @@ export function makeApp(opts: ServerOptions): App {
               device: s.device,
               mailType: opts.agent?.mailTypeOf?.(s.user.id) ?? null,
               zone: opts.tz ?? "Europe/Madrid",
+              external: externalsOf(s.user.id).map((c) => c.name),
             },
             gzip: String(req.headers["accept-encoding"] ?? "").includes("gzip"),
           };
@@ -1584,8 +1614,13 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, namedNow(store, body));
         }
         // What «Buscar» (Ctrl+K) finds among the records and pages (task 169).
-        if (route === "GET /api/data/search")
-          return send(res, 200, foundRows(store, url.searchParams.get("q") ?? ""));
+        if (route === "GET /api/data/search") {
+          const q = url.searchParams.get("q") ?? "";
+          const tz = url.searchParams.get("tz") ?? "";
+          // An app from before says no zone, and shows only records.
+          const events = isZone(tz) ? await outsideFound(s.user, q, tz, now()) : null;
+          return send(res, 200, { ...foundRows(store, q, events?.records), ...events?.said });
+        }
         // «Memoria» (memories.ts): what Boni remembers, by part, for him to correct, move or take out.
         if (route === "GET /api/data/memories")
           return send(res, 200, { memories: memoriesView(store) });

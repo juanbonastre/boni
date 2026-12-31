@@ -758,15 +758,17 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     on Inicio, not a gear on every screen.
   - **Inicio is the day:** the date over its title, what waits in the Bandeja (an `--accent-soft` banner), «Seguir con»
     (a row of 136 px tiles of what was open last), «Hoy» (what the calendars hold today, as Boni Calendar reads them:
-    all day first, then by the hour, done last; a task with its box; at midnight it changes with the date on top, and
-    a list of another day never shows, task 220), «Sin hacer de días anteriores» when there is any (task 323, below: each
+    all day first, then by the hour, done last; a task with its box, and the events of his external calendars among them,
+    task 386, below; at midnight it changes with the date on top, and a list of another day never shows, task 220), «Sin hacer de días anteriores» when there is any (task 323, below: each
     with its box, its day under its name and «Pasar a hoy» in `--accent`, 48 px high) and the charts kept on Inicio (each with its
     total; its menu takes it off or puts it back; those off it wait folded under «Fuera de Inicio (2)», each with a
     pin that brings it back).
   - **Lists for a thumb:** grouped lists (16 px radius, `--surface`, a hairline between rows); each row two lines
     (its title on one line, cut with «…»; its date and its first choice below in `--muted`), at least 56 px high. A
     collection that keeps tasks (its calendar says which box) shows the box in the row and chips to see what is to do,
-    done or all; ticking one says so in a notice with Undo, as on Inicio. Dragged left a row shows its actions (done
+    done or all; ticking one says so in a notice with Undo, as on Inicio. Where it keeps events too (D-140) an event has
+    no box, there, in its swipe or in its menu, it is neither to do nor done, and the list opens on all of it; «+» with
+    «Pendientes» on makes a task. Dragged left a row shows its actions (done
     in `--good`, delete in `--bad`, with Undo); held for half a second it opens its menu from below («Abrir», «Duplicar», «Eliminar»; «Duplicar» is in an open
     record's «Más» too, task 242). No sentence says so.
     What tells a record apart is chosen by its fields' types, never their names (task 221, `recordSays`): its money,
@@ -865,8 +867,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
 - **The widget of «Hoy»** (task 325) is the day on the computer's desktop and on the phone's home screen, to look at and
   tick without opening anything. The same card and the same line in both: the date; what the calendars hold today, in
   «Hoy»'s order; and «Sin hacer de días anteriores» under it, when there is any. One line each: its box, or a 3 px
-  `--accent` bar for an event; its name, cut with «…»; and at the right its hour, or its day for one left undone. Done,
-  it is struck and in `--muted`. A name opens its note in Boni. A press on a box shows at once, and without a
+  `--accent` bar for an event; its name, cut with «…»; one of an external calendar, that calendar's name in `--muted` (task 386; on
+  the computer with the sign of what opens elsewhere, on Android after its own, the first to be cut); and at the right its hour, or its day for one left undone. Done,
+  it is struck and in `--muted`. A name opens its note in Boni, an external event in Boni Calendar. A press on a box shows at once, and without a
   connection it is kept on the device and sent when it is back, once (on the computer, not one time of a task kept in one
   record that repeats: it goes back and says so). A list of another day never shows.
   - **On the computer** (`TodayCard.tsx`) it is added in Ajustes → Escritorio → «Añadir widget» → «Hoy», first in the
@@ -1802,6 +1805,15 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Ticked without a connection it stays ticked and says «Hecha, y se guardará al volver la red», with «Deshacer», here
   and among those left undone (task 325). Of a task kept in one record that repeats only that day is ticked: that needs
   the connection in the app, and it says so.
+- **The events of his external calendars** (task 386, D-140) are in «Hoy», in Inicio's and in both widgets, each in its
+  hour: no box, and where a record says its collection, its calendar's name with a 12 px «opens elsewhere» sign. It is
+  read only: pressed, it opens in Boni Calendar on that event (its page in a browser, its app on the computer and the
+  phone), and a toast says when that app is not there or did not open. One linked to a record (D-36) is there once, as
+  the record. A calendar whose events have not come is said under the list, by its name, and they show by themselves
+  when they do; Android's widget says it in its last line. Inicio opened with nothing of the day to show says why, as
+  «Hoy» does, with «Reintentar». «Buscar» has them after his own records, with a calendar's sign and «30 dic · 20:00 · Conciertos» at the
+  right, one line for a series (its next time, or its last); without a connection it says those calendars are not on
+  this device.
 - **«Sin hacer de días anteriores»** (task 323, `LeftUndone.tsx`): under «Hoy», here and on the phone's Inicio, the tasks
   of the calendars whose day passed with their box unticked, the latest first; never an event, nor a task with no day.
   Each says its day where the hour is, and its hour by its collection; its box ticks it and «Pasar a hoy» puts it on

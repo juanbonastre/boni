@@ -19,7 +19,7 @@ export const KEPT_FOR = 60_000;
 
 export interface FoundHere {
   rows: FoundRow[];
-  /** The collections that are not on this device, by their names (DT-46). */
+  /** The collections that are not on this device, by their names (DT-46), and his external calendars. */
   missing: string[];
   /** The texts are still being gone through: more may come. */
   more: boolean;
@@ -163,6 +163,8 @@ export class CopySearch {
         .filter((t) => !t.system || t.id === "page")
         .map((t) => t.id),
     );
+    // Nor are the events of his external calendars, which only the server has (task 386).
+    missing.push(...(look.read.names.external ?? []));
     const says = matching(q);
     const turn = pace();
     await ready.titles;
