@@ -249,14 +249,13 @@ const CASES: Case[] = [
     ),
   },
   {
-    name: "a field of a step whose condition did not hold stops the turn",
+    name: "an answer about a step whose condition did not hold is not said, and the turn ends",
     why: "condition",
     plan: plan(
       { ...Q, when: lit(false) },
       create("a", lit("Antes")),
       said("r", ref("$q[0].title")),
     ),
-    ends: "bad-ref",
   },
   {
     name: "a step after one that did not run, and its value whole",
@@ -1592,8 +1591,8 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
         ],
         [
           ["Cerrado", "model"],
-          [null, "model"],
-          [null, "own"],
+          [null, "external"],
+          [null, "external"],
         ],
       ],
       "a row changed: what was asked for, and the rest as it is": [
@@ -1684,6 +1683,76 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
       );
       expect([id.r.status, id.r.error]).toEqual(["stopped", "bad-ref"]);
     }
+  });
+
+  it("D-161 · an answer about what is not there ends the turn, which says that nothing was found; an empty field is null, on both engines", async () => {
+    const tasks = { id: "s", op: "read", reader: "extract_tasks", input: lit("Un boletín") };
+    const each = (id: string, of: unknown) => create(id, ref("$item.title"), { each: of });
+    const none = ["nothing-found"];
+    const part = ["part-not-found"];
+    const cases: Record<string, [unknown[], string[], unknown[]]> = {
+      "a mail that asks for nothing": [
+        [tasks, each("c", ref("$s.tasks")), said("r", ref("$c[0].title"))],
+        none,
+        [],
+      ],
+      "by what the reader gave": [
+        [tasks, each("c", ref("$s.tasks")), said("r", ref("$s.tasks[0].title"))],
+        none,
+        [],
+      ],
+      "a query that finds nothing": [[NONE, said("r", ref("$q[0].title"))], none, []],
+      "every answer under a condition that does not hold": [
+        [NONE, said("r", ref("$q[0].title"), { when: ref("$q[0]") })],
+        ["nothing-to-do"],
+        [],
+      ],
+      "with something else said": [
+        [NONE, said("r", ref("$q[0].title")), said("e", lit("Eso es todo"))],
+        part,
+        ["Eso es todo"],
+      ],
+      "with something done before": [
+        [NONE, create("a", lit("Antes")), said("r", ref("$q[0].title"))],
+        part,
+        [],
+      ],
+      "an empty field of a row just made, and of one found": [
+        [
+          Q,
+          create("c", lit("Nuevo")),
+          said("r", ref("$c.importe")),
+          said("f", ref("$q[0].estado")),
+        ],
+        [],
+        [null, null],
+      ],
+    };
+    for (const on of [false, true])
+      for (const [name, [steps, notices, says]] of Object.entries(cases)) {
+        const { r } = await lived({ name, why: "row", plan: plan(...steps) }, on);
+        expect([r.status, r.error], name).toEqual(["done", null]);
+        expect(
+          r.notices.map((n) => n.code),
+          name,
+        ).toEqual(notices);
+        expect(
+          r.replies.map((x) => (x.data.a as { value: unknown }).value),
+          name,
+        ).toEqual(says);
+      }
+    // Something to do after it, a field that is none, or a row past the last: it stops, as before.
+    const stops = [
+      [NONE, said("r", ref("$q[0].title")), create("d", lit("Después"))],
+      [Q, said("r", ref("$q[0].nada"))],
+      [Q, said("r", ref("$q[7].title"))],
+    ];
+    for (const on of [false, true])
+      for (const steps of stops) {
+        const { r, all } = await lived({ name: "stops", why: "row", plan: plan(...steps) }, on);
+        expect([r.status, r.error]).toEqual(["stopped", "bad-ref"]);
+        expect((all.rows as { rows: unknown[] }).rows).toEqual([]);
+      }
   });
 
   it("AU-265 · the file of what the old engine left keeps each of these turns and no other", () =>

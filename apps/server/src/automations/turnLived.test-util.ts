@@ -154,6 +154,7 @@ export async function lived(store: UserStore, c: Case, onNew: boolean, restarts 
           choice: i.options?.[0],
         })),
       };
+    if (req.kind === "extract_tasks" && text === "Un boletín") return { tasks: [] };
     if (req.kind === "extract_tasks")
       return {
         tasks: [
