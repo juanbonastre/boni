@@ -466,7 +466,7 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
               />
             </div>
           </div>
-          {tasks && (
+          {tasks && app.supportsEvents(ev.calendarId) && (
             <div className="prop-row">
               <span className="prop-icon">
                 <CheckSquare size={15} strokeWidth={1.8} />

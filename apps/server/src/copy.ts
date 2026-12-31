@@ -39,6 +39,8 @@ export interface CopyFor {
   device: string;
   mailType: string | null;
   zone: string;
+  /** The names of the account's external calendars. */
+  external?: readonly string[];
 }
 
 const print = (what: unknown) =>
@@ -89,6 +91,7 @@ function looks(store: UserStore, types: readonly TypeDef[], o: CopyFor) {
     defs: types,
     notes: types.filter((t) => !t.system && notesInTree(store, t)).map((t) => t.id),
     zone: o.zone,
+    ...(o.external?.length ? { external: o.external } : {}),
   };
 }
 

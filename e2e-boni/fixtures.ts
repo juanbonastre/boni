@@ -391,6 +391,12 @@ export interface Options {
   /** How many things there are today, the ones «Hoy» leaves out too (task 245); without it, the answer does not say. */
   todayTotal?: number;
   /**
+   * His external calendars (task 386), as the server gives them: their events among `today`'s items (`external`), only to
+   * an app that says it knows them, those with no copy yet (`missing`), and what «Buscar» finds in them (`found`), by the
+   * words in the name. A test changes them while the page is open through `window.__outside`.
+   */
+  outside?: { missing?: string[]; found?: { title: string; [k: string]: unknown }[] };
+  /**
    * What was left undone before today (`left` of the same answer, task 323), kept here as the server keeps it: ticked or
    * put on today it goes from it, and its «Deshacer» brings it back. Without it, a server of before.
    */
@@ -3607,6 +3613,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             }),
           ];
         }
+        const outside = (w.__outside as Options["outside"]) ?? opts.outside;
+        const outsideToo = new URLSearchParams(path.split("?")[1] ?? "").get("can") === "external";
         if (p === "api/data/today")
           return opts.today === null
             ? [404, '{"error":"not-found"}']
@@ -3620,13 +3628,16 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                       opts.today ??
                       []),
                     ...movedToday,
-                  ].map((x) => {
-                    // As the row's box was left since.
-                    const it = x as { id: string; doneField?: string | null };
-                    const on = boxes.get(`${it.id} ${it.doneField}`);
-                    return on === undefined ? it : { ...it, done: on };
-                  }),
+                  ]
+                    .filter((x) => outsideToo || !(x as { external?: true }).external)
+                    .map((x) => {
+                      // As the row's box was left since.
+                      const it = x as { id: string; doneField?: string | null };
+                      const on = boxes.get(`${it.id} ${it.doneField}`);
+                      return on === undefined ? it : { ...it, done: on };
+                    }),
                   ...(opts.todayTotal !== undefined ? { total: opts.todayTotal } : {}),
+                  ...(outside && outsideToo ? { missing: outside.missing ?? [] } : {}),
                   ...(left
                     ? {
                         left: {
@@ -3927,6 +3938,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               columns: {},
             }),
           ];
+        if (extra && method === "POST") {
+          const row = { id: `x${extra.rows.length + 1}`, values: { ...(b.values ?? {}) } };
+          extra.rows.push(row);
+          return [200, JSON.stringify({ row: { updated: 1, type: extra.type.id, ...row } })];
+        }
         const extraOf = opts.collections?.find((c) =>
           c.rows.some((r) => p === `api/data/rows/${r.id}/related`),
         );
@@ -4638,7 +4654,19 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               .filter((h) => !has(h.title) && has(h.text))
               .map((h) => ({ ...h, inTitle: false })),
           ].map(({ text: _, ...h }) => h);
-          return [200, JSON.stringify({ rows: found.slice(0, 30) })];
+          const outside = (w.__outside as Options["outside"]) ?? opts.outside;
+          const external = new URLSearchParams(path.split("?")[1] ?? "").has("tz")
+            ? (outside?.found ?? [])
+                .filter((e) => words.length && has(e.title))
+                .map((e) => ({ ...e, inTitle: true }))
+            : null;
+          return [
+            200,
+            JSON.stringify({
+              rows: found.slice(0, 30),
+              ...(external ? { external, missing: outside?.missing ?? [] } : {}),
+            }),
+          ];
         }
         // «Eliminadas» (AU-191): the list's own read with `deleted=1`, the deleted automations' rows.
         if (
@@ -5238,6 +5266,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         setWidgets: (list: unknown[]) => record("__calls", `setWidgets ${list.length}`),
         broadcastRefresh: () => record("__calls", "broadcastRefresh"),
         openMain: (screen?: string) => record("__calls", `openMain ${screen ?? ""}`.trim()),
+        // `__calendarSays`: what became of it («none»: Boni Calendar is not on this computer).
+        openCalendar: async (event: string) => {
+          record("__calls", `openCalendar ${event}`);
+          return (w as Record<string, unknown>).__calendarSays ?? "opened";
+        },
         setLabels: () => undefined,
         widgetDragStart: (kind: string) => record("__calls", `dragStart ${kind}`),
         widgetDragMove: () => record("__calls", "dragMove"),

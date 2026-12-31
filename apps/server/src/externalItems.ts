@@ -13,10 +13,16 @@ import {
   isExternalId,
   isoToDay,
   linkExternals,
+  occurrenceDays,
+  occurrenceKey,
   parseIcal,
   resolveOccurrence,
+  seenIn,
   toLocal,
+  whenEndDay,
+  whenStartDay,
 } from "@boni/calendar";
+import { foldedText, matching } from "@boni/entities";
 import type { Feeds } from "./feeds.ts";
 
 /** An external calendar as the account keeps it (account.ts): what the cards need of it. */
@@ -35,6 +41,33 @@ export interface ExternalItem {
   external: string;
   /** The external calendar's name. */
   calendar: string;
+}
+
+/** An event «Buscar» found in an external calendar (task 386): its id in Boni Calendar, whose it is and when. */
+export interface ExternalFound {
+  id: string;
+  title: string;
+  calendar: string;
+  /** Its day where he is; of one that repeats, the next one or, over, its last. */
+  day: string;
+  /** "HH:MM", or null for all day. */
+  start: string | null;
+  inTitle: boolean;
+}
+/** So many at most: they come beside his records, never in their place. */
+export const MAX_FOUND_EXTERNAL = 15;
+/** How far ahead, and back, the next time of one that repeats is looked for, in days: a yearly one has one in it. */
+const NEAR = 400;
+
+/** What an event is found by, folded once while the copy it is of serves. */
+const words = new WeakMap<CalEvent, { title: string; all: string }>();
+function wordsOf(e: CalEvent) {
+  const known = words.get(e);
+  if (known) return known;
+  const title = foldedText(e.title);
+  const said = { title, all: title + foldedText(e.location) };
+  words.set(e, said);
+  return said;
 }
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -114,6 +147,48 @@ export class ExternalItems {
     );
   }
 
+  /**
+   * The events that say what is sought in their name or their place, as the index does (`matching`): those with it in the
+   * name first, then what comes, the soonest first, and what passed, the latest first. One that repeats is there once.
+   * `missing`: the calendars there is no copy of yet, by their names.
+   */
+  found(
+    account: number,
+    calendars: readonly ExternalRef[],
+    q: string,
+    at: { tz: string; today: number },
+  ): { events: ExternalFound[]; missing: string[] } {
+    const says = matching(q);
+    const missing: string[] = [];
+    if (!says) return { events: [], missing };
+    const hits: { e: CalEvent; calendar: string; day: number; inTitle: boolean }[] = [];
+    for (const c of calendars) {
+      const all = this.eventsOf(account, c);
+      if (!all) missing.push(c.name);
+      const here = (all ?? []).filter((e) => says(wordsOf(e).all));
+      const series = new Set(here.filter((e) => e.recurrence).map((e) => e.id));
+      for (const e of here) {
+        // One time of a series that its calendar changed is that series.
+        if (!e.recurrence && series.has(e.id.slice(0, e.id.lastIndexOf(":")))) continue;
+        const inTitle = says(wordsOf(e).title);
+        hits.push({ e, calendar: c.name, day: nearDay(e, at.tz, at.today), inTitle });
+      }
+    }
+    const order = (day: number) => (day >= at.today ? day - at.today : 1e6 + at.today - day);
+    const events = hits
+      .sort((a, b) => Number(b.inTitle) - Number(a.inTitle) || order(a.day) - order(b.day))
+      .slice(0, MAX_FOUND_EXTERNAL)
+      .map(({ e, calendar, day, inTitle }) => {
+        const local = e.when.kind === "timed" ? toLocal(e.when.start, at.tz) : null;
+        const id = e.recurrence
+          ? `${e.id}~${day + (whenStartDay(e.when) - firstDay(e, at.tz))}`
+          : e.id;
+        const start = local && hhmm(local.minute);
+        return { id, title: e.title, calendar, day: isoOf(day), start, inTitle };
+      });
+    return { events, missing };
+  }
+
   /** Whether the account's calendars have that event now (`ext:<calendar>:<uid>`), from the copies the server has. */
   has(account: number, calendars: readonly ExternalRef[], id: string): boolean {
     const c = calendars.find((x) => x.id === externalCalendarOf(id));
@@ -174,5 +249,21 @@ export class ExternalItems {
     return events;
   }
 }
+
+/** The day an event starts where he is. */
+const firstDay = (e: CalEvent, tz: string) => whenStartDay(seenIn(e, tz).when);
+/** The day to say of an event: its first; of one that repeats, the next that is not over or, with none, the last. */
+function nearDay(e: CalEvent, tz: string, today: number): number {
+  const first = firstDay(e, tz);
+  if (!e.recurrence) return first;
+  const own = whenStartDay(e.when);
+  const span = whenEndDay(e.when) - own;
+  const next = occurrenceDays(e, today - span, today + NEAR)[0];
+  const day = next ?? occurrenceDays(e, today - NEAR, today).at(-1) ?? own;
+  return day + first - own;
+}
+/** The user's own records that are one of those events, by the event's id (D-36). */
+export const recordsOf = (own: readonly CalEvent[]): Map<string, string> =>
+  new Map(own.flatMap((e) => (e.external ? [[occurrenceKey(e.external), e.id] as const] : [])));
 
 export { isoOf as isoDayOf };

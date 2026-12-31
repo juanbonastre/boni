@@ -48,4 +48,9 @@ const outsideLink = (url) => {
   }
 };
 
-module.exports = { linkIn, outsideLink, peekScreen, screenOfUrl, windowScreen };
+/** The id in Boni Calendar of an event of an external calendar (task 386), part of which its calendar wrote. */
+const calendarEvent = (id) =>
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: it goes as a program's argument
+  typeof id === "string" && /^ext:[^\u0000-\u001f\u007f]{1,1000}$/.test(id);
+
+module.exports = { calendarEvent, linkIn, outsideLink, peekScreen, screenOfUrl, windowScreen };
