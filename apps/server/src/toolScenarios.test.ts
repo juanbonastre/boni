@@ -241,11 +241,21 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
       test: "changes a record at the owner's request, in his words, and Undo puts it back as it was",
     },
   ],
+  "entities.append": [
+    {
+      file: "apps/server/src/whereItGoes.test.ts",
+      test: "D-128 · an idea about a task he has is added at the end of its text, which stays as it was; it is said which, and Undo takes it back",
+    },
+  ],
   "entities.delete": [
     { file: AGENT, test: "asks the owner to confirm a deletion, bound to those values, once" },
   ],
   "schema.create_type": [
     { file: AGENT, test: "changes the schema at the owner's request and says so" },
+    {
+      file: "apps/server/src/whereItGoes.test.ts",
+      test: "D-128 · a new collection is his to see whole on a card, with its columns; on his «Sí» it is made with what he said in it, and Undo takes back both",
+    },
   ],
   "schema.add_field": [
     { file: AGENT, test: "changes the schema at the owner's request and says so" },

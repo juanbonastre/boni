@@ -1308,6 +1308,55 @@ describe("the store", () => {
     );
   });
 
+  it("D-128 · a run that made a collection and saved in it is taken back whole, and brought back; with something of his in it, left alone", () => {
+    const { store } = fresh();
+    const made = { id: "t_vino", key: "vino", name: "Vinos", titleField: "f_titulo" };
+    const field = {
+      id: "f_titulo",
+      key: "titulo",
+      name: "Título",
+      type: "text",
+      label: OWNER,
+    } as const;
+    const make = (run: string) => {
+      store.applySchema(
+        {
+          op: "create_type",
+          type: {
+            ...made,
+            fields: [field],
+            sensitivity: "personal",
+            schemaVersion: 1,
+            label: OWNER,
+          },
+        },
+        agent(run),
+      );
+      return store.create("t_vino", { f_titulo: { value: "A", label: OWNER } }, agent(run)).entity
+        .id;
+    };
+    const row = make("r1");
+    const back = store.undoRun("r1", agent("r2"));
+    expect(back).toHaveLength(2);
+    // Out of the tree, and what is in the trash still says what it was of.
+    expect(store.schema().types.t_vino?.archived).toBe(true);
+    expect(store.get(row)?.entity).toMatchObject({ type: "t_vino", values: { f_titulo: "A" } });
+    expect(store.get(row)?.entity.deleted).toBeDefined();
+    expect(store.runUndoable("r1")).toBe(false);
+    // Undone in its turn, both come back; and once more.
+    store.undoRun("r2", agent("r3"));
+    expect(store.schema().types.t_vino?.archived).toBeUndefined();
+    expect(store.get(row)?.entity.deleted).toBeUndefined();
+    // Something saved in it since is not of that run: nothing of it is taken back.
+    const his = store.create("t_vino", { f_titulo: { value: "B", label: OWNER } }, me).entity.id;
+    expect(() => store.undoRun("r3", me)).toThrow(/changed since/);
+    expect(store.schema().types.t_vino?.archived).toBeUndefined();
+    expect(store.get(row)?.entity.deleted).toBeUndefined();
+    store.remove(his, me);
+    store.undoRun("r3", me);
+    expect(store.schema().types.t_vino?.archived).toBe(true);
+  });
+
   it("protects Boni's own types from anything but its code", () => {
     const { store } = fresh();
     const memory: TypeDef = {

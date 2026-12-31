@@ -11,6 +11,13 @@
     <string name="widget_pick_title">Choose a chart</string>
     <string name="widget_no_charts">Open Boni and sign in: your charts will show here.</string>
     <string name="notices_channel">Notices</string>
+    <string name="own_push_channel">Notices connection</string>
+    <string name="own_push_on">Boni is receiving your notices</string>
+    <string name="own_push_connecting">Connecting to the notices server…</string>
+    <string name="own_push_down">No connection since: %1$s. Notices will arrive when it is back.</string>
+    <string name="own_push_refused">The notices server does not accept Boni\'s key</string>
+    <string name="alerts_channel">Server alerts</string>
+    <string name="alerts_quiet_channel">Server news</string>
     <string name="notice_outside">From outside</string>
     <string name="answer_yes">Yes</string>
     <string name="answer_no">No</string>

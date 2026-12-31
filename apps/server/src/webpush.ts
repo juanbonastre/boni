@@ -1,8 +1,8 @@
 /**
  * Web Push encryption (RFC 8291, over RFC 8188's aes128gcm) for a notice of Boni's (task 62): what the server posts
  * to a device's UnifiedPush address can only be read with the keys that device made, so the distributor (the ntfy
- * server and the phone's ntfy app) passes bytes it cannot read. One record of at most 4096 bytes, as the UnifiedPush
- * connector of Boni's Android app reads it (Tink's web push decryption).
+ * server and, on the phone, Boni itself or the ntfy app) passes bytes it cannot read. One record of at most 4096 bytes,
+ * as the UnifiedPush connector of Boni's Android app reads it (Tink's web push decryption).
  */
 import { createCipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
 

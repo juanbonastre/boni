@@ -21,7 +21,10 @@ import {
   join,
   type Label,
   label,
+  MAX_NAME,
   modelMaySee,
+  plainName,
+  sameName,
   type TypeDef,
   theCalled,
 } from "@boni/entities";
@@ -117,6 +120,7 @@ import { countOf, type Instead, stoodIn } from "./standby.ts";
 import {
   asNamed,
   type Caps,
+  columnsSaid,
   EndRun,
   entityVal,
   type FlowStarter,
@@ -269,6 +273,18 @@ one "op":
   fields, caption; chart: labels (a list of names), values (a list of numbers from tools, one per label), kind ("bar"
   or "line"), unit, caption; run: run (a run's id, as entities.origin or inbox.pending give it), caption: draws where
   it came from and where it went, after the text that says it (when the user asks where something comes from).
+Where it goes: when he tells you something to keep (an idea, a plan, a thing to do or to buy, a detail of something) and
+does not say where, you choose, by "schema": each collection's name, its description and its fields. First what is
+there. If it is about a record he may have already (a task, a project, a note he names or describes), look for it with
+entities.search, and with "when" on what it found, entities.append adds it to that one's text, else it is saved as a
+new record. If one collection fits, one entities.create there, its fields filled only with what he said ("body" is a
+record's own text, for what does not fit in its title). If two fit equally, ask him (op ask, "choice", their names as
+options, before anything is written) and write under "when" with eq of the answer: never pick one of them, never write in both,
+never make another. Only when none fits, or when he asks for a new one, schema.create_type, with a few columns he would fill for
+things like this one, and then entities.create in it with "type": {"ref": "$id"} of that step, its values by the
+columns' names; the user says yes to it on a card. The text reply always says where it went, by the collection's name
+(or the record's title when it was added to one). memory.save is not a place for these: only for how he is and what he
+prefers.
 On the user's screen (the "screen.*" tools; once each, never in "each"): screen.open when he asks to open, show or go
 to something (ONE of a collection, a record, a place, a run or an automation; map: true on the map of
 «Automatizaciones»: a run that stopped, with its step lit, or "where is this"); screen.filter when he asks to see some of a collection's records
@@ -460,9 +476,19 @@ export type AskAnswer =
   | { file: string }
   | { save: boolean };
 export interface Notice {
-  code: "memory-refused" | "schema-changed" | "proposals" | "budget" | "denied" | "undone";
+  code:
+    | "memory-refused"
+    | "schema-changed"
+    | "proposals"
+    | "budget"
+    | "denied"
+    | "undone"
+    | "saved-in"
+    | "added-to";
   rule?: string;
   n?: number;
+  /** Where what he said was put, by the names he gave (`saysWhere`): collections, or records text was added to. */
+  in?: string[];
 }
 /** A model that answered in place of the chosen one, whose provider refused the account (standby.ts). */
 export interface OtherModel extends Instead {
@@ -721,6 +747,67 @@ const afterAutomation = (plan: Plan): string[] =>
       ? [`steps[${i}]: automation-not-last`]
       : [],
   );
+
+/** A name as one and several of a thing share it («Idea», «Ideas»; «Lección», «Lecciones»). */
+const oneOrMany = (name: string) =>
+  plainName(name)
+    .split(" ")
+    .map((w) => w.replace(/(?<=[^aeiou])es$|s$/, ""))
+    .join(" ");
+
+/**
+ * What a planner is told before anything runs of a new collection it plans (D-128): one there already, by the same name or, when
+ * the name is its own and not the user's words, by its singular or its plural; a name too long; columns that do not
+ * read; and columns added after it, which its card would not show. It plans again with it, once, instead of asking the
+ * user for what could not be made or for less than it makes.
+ */
+const newCollectionErrors = (plan: Plan, types: readonly TypeDef[]): string[] => {
+  const made = new Map<string, string | null>();
+  return plan.steps.flatMap((s, i) => {
+    if (s.op !== "call") return [];
+    if (s.tool === "schema.add_field") {
+      const type = s.args.type;
+      const to = type && "lit" in type ? String(type.lit) : null;
+      const ref = type && "ref" in type ? type.ref.replace(/^\$/, "").split(/[.[]/)[0] : null;
+      const its = [...made].some(
+        ([id, name]) => id === ref || (to !== null && name !== null && sameName(name, to)),
+      );
+      return its ? [`steps[${i}]: goes-in-columns: a new collection's card shows them all`] : [];
+    }
+    if (s.tool !== "schema.create_type") return [];
+    const errors: string[] = [];
+    const { name, columns } = s.args;
+    const said =
+      name && "quote" in name ? name.quote : name && "lit" in name ? String(name.lit) : null;
+    made.set(s.id, said);
+    if (said !== null && said.trim().length > MAX_NAME) errors.push(`steps[${i}].name: too-long`);
+    const there =
+      said === null
+        ? undefined
+        : types.find(
+            (t) =>
+              sameName(t.name, said) ||
+              (name && "lit" in name && oneOrMany(t.name) === oneOrMany(said)),
+          );
+    if (there) errors.push(`steps[${i}]: collection-exists "${typeName(there)}": use that one`);
+    if (columns && !("lit" in columns)) errors.push(`steps[${i}].columns: one lit text`);
+    else if (columns)
+      try {
+        columnsSaid(columns.lit as Json);
+      } catch (e) {
+        errors.push(`steps[${i}].columns: ${e instanceof ToolError ? e.code : "bad-columns"}`);
+      }
+    return errors;
+  });
+};
+
+/** Whether a text says a name as it is written, whole: «mis ideas» does not say the collection «Ideas». */
+const namedIn = (text: string, name: string): boolean => {
+  const letter = /[\p{L}\p{N}]/u;
+  for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1))
+    if (!letter.test(text[i - 1] ?? "") && !letter.test(text[i + name.length] ?? "")) return true;
+  return false;
+};
 
 /** The turn's plan ends here, and an automation it ran goes on waiting (AU-142): for his answer to `ask`, or by itself. */
 class LeftWaiting extends Error {
@@ -1242,6 +1329,9 @@ export function checkPlan(
     bound,
   );
 }
+
+/** At most this many places are named where a turn put what he said (`saysWhere`); past them, how many more. */
+const WHERE_MAX = 3;
 
 /**
  * What still waited on a flow of before, closed as «Caducada» at the store's opening (docs/automatizaciones.md AU-226):
@@ -2629,7 +2719,14 @@ export class Agent {
       bound,
     );
     if (!v.ok) return v;
-    const errors = afterAutomation(v.plan);
+    const known = Object.values(readStore(this.o.store).schema().types);
+    const errors = [
+      ...afterAutomation(v.plan),
+      ...newCollectionErrors(
+        v.plan,
+        known.filter((t) => !t.system && !t.archived),
+      ),
+    ];
     return errors.length ? { ok: false as const, errors } : v;
   }
 
@@ -3386,7 +3483,8 @@ export class Agent {
           rule: d.rule,
           result: { proposed: id },
         });
-        return leaf({ proposal: id }, codeLabel("proposal"));
+        const goesOn = tool.proposed?.(args);
+        return goesOn ?? leaf({ proposal: id }, codeLabel("proposal"));
       }
       case "confirm": {
         const ro = readStore(this.o.store);
@@ -4815,6 +4913,47 @@ export class Agent {
     };
   }
 
+  /**
+   * Where a turn of the conversation put what he said, when none of its answers says it (D-128): the collections of the
+   * records it made, and the records it added text to. By code, from the log and the names he gave; the app words it.
+   */
+  private saysWhere(st: RunState): Notice[] {
+    if (!st.conversation || !st.plan || !this.o.store.runUndoable(st.id)) return [];
+    const texts = (v: Painted): string[] =>
+      v.t === "v"
+        ? typeof v.value === "string"
+          ? [v.value]
+          : []
+        : (v.t === "list" ? v.items : Object.values(v.fields)).flatMap(texts);
+    const said = st.replies.flatMap((r) => Object.values(r.data).flatMap(texts)).join("\n");
+    const { types } = this.o.store.schema();
+    const [made, added] = [new Set<string>(), new Set<string>()];
+    const news = new Set<string>();
+    const adds = new Set(
+      this.o.store.audit
+        .actions({ run: st.id, limit: 1000 })
+        .filter((a) => a.tool === "entities.append")
+        .flatMap((a) => this.o.store.log({ action: a.seq }).map((o) => o.target)),
+    );
+    for (const o of this.o.store.runOps(st.id)) {
+      if (o.undone || (o.kind !== "create" && o.kind !== "update")) continue;
+      const e = this.o.store.get(o.target, { body: false })?.entity;
+      const def = e && e.deleted === undefined ? types[e.type] : undefined;
+      if (!e || !def || def.system) continue;
+      if (o.kind === "create") {
+        news.add(e.id);
+        made.add(def.name);
+      } else if (adds.has(e.id) && !news.has(e.id)) {
+        const title = e.values[def.titleField];
+        added.add(typeof title === "string" && title ? title : def.name);
+      }
+    }
+    const untold = (names: ReadonlySet<string>) => [...names].filter((n) => !namedIn(said, n));
+    const notice = (code: "saved-in" | "added-to", names: string[]): Notice[] =>
+      names.length ? [{ code, n: names.length, in: names.slice(0, WHERE_MAX) }] : [];
+    return [...notice("saved-in", untold(made)), ...notice("added-to", untold(added))];
+  }
+
   /** `shown`: how the turn stands for him, when what it ran goes on without it (`LeftWaiting`). */
   private finish(
     st: RunState,
@@ -4837,6 +4976,9 @@ export class Agent {
         // Nothing of it in the store (a notice or a proposal only), or a later change of the owner's in the way:
         // it stays, with Undo in the log.
       }
+    // Said too when he answers «No» to a card: what was saved before it stays, and he is told where.
+    if (status === "done" || error === "declined")
+      st.notices = [...st.notices, ...this.saysWhere(st)];
     this.o.store.journal.finishRun(
       st.id,
       error ? `${status}:${error}` : status,
