@@ -1119,7 +1119,8 @@ describe("the agent, with a planner that behaves", () => {
     expect(data.a).toMatchObject({ integrity: "external" });
     // Into a collection the models may not see, a proposal is not theirs to see either.
     env.store.setAiAccess("t_tarea", "restricted", "portatil");
-    expect((await ask()).status).toBe("stopped");
+    const none = await ask();
+    expect([none.replies, none.notices]).toEqual([[], [{ code: "nothing-found" }]]);
   });
 
   it("keeps the step each model answered in, so a flow's steps count their calls (task 90); the planner's has none", async () => {

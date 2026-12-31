@@ -309,7 +309,8 @@ export function WebOut({ test, locale }: { test: StepTest | undefined; locale: s
   const line = [
     ...(web.status === undefined ? [] : [t("auto.web.status", { status: String(web.status) })]),
     ...(web.bytes === undefined ? [] : [amountOf("memoryBytes", web.bytes, locale)]),
-    ...(web.rows === undefined ? [] : [t("auto.rows", { n: n(web.rows) })]),
+    ...(web.page ? [t(`auto.web.page.${web.page}`)] : []),
+    ...(web.rows === undefined || web.page ? [] : [t("auto.rows", { n: n(web.rows) })]),
     ...(web.tries > 1 ? [t("auto.web.tries", { n: n(web.tries) })] : []),
   ].join(" · ");
   return (

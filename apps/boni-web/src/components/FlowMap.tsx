@@ -94,7 +94,7 @@ import {
   type StepLayout,
   withTold,
 } from "../core/mapLayout.ts";
-import { modelName, modelsByUse } from "../core/modelChoices.ts";
+import { modelName, modelsByUse, nodeModels } from "../core/modelChoices.ts";
 import {
   chipTitle,
   mapRef,
@@ -237,12 +237,6 @@ function KindIcon({ n, size = 14 }: { n: Pick<MapNode, "kind" | "code">; size?: 
 function StepIcon({ type }: { type: string }) {
   const Its = iconOf(type);
   return <Its size={13} strokeWidth={1.8} aria-hidden />;
-}
-
-/** The models a node uses: those that answered in the period, else those that would answer its roles now. */
-function modelsOf(n: MapNode, byRole: Record<string, string>): string[] {
-  if (n.models.length) return n.models;
-  return [...new Set(n.roles.flatMap((r) => (byRole[r] ? [byRole[r] as string] : [])))];
 }
 
 /** A node's line under its name: what it holds or what starts it, and its numbers of the period. */
@@ -1291,7 +1285,7 @@ function Canvas({
           height: FRAME_HEAD + l.height + FRAME_PAD,
         };
       }
-      return { id: n.id, width: W, height: heightOf(n, modelsOf(n, byRole).length) };
+      return { id: n.id, width: W, height: heightOf(n, nodeModels(n, byRole).length) };
     });
     const groups = new Map<string, string>();
     for (const n of view.nodes) {
@@ -1484,7 +1478,7 @@ function Canvas({
         for (const k of l.links) order(k, k.lane ?? "");
         continue;
       }
-      const models = modelsOf(n, byRole);
+      const models = nodeModels(n, byRole);
       out.push({
         id: n.id,
         type: "card",
@@ -1949,8 +1943,8 @@ function Canvas({
                 )}
                 {chosen.rejected > 0 && <dd>{t("map.rejected", { n: chosen.rejected })}</dd>}
                 {chosen.calls > 0 && <dd>{t("map.calls", { n: chosen.calls })}</dd>}
-                {modelsOf(chosen, byRole).length > 0 && (
-                  <dd>{modelsOf(chosen, byRole).map(modelName).join(" · ")}</dd>
+                {nodeModels(chosen, byRole).length > 0 && (
+                  <dd>{nodeModels(chosen, byRole).map(modelName).join(" · ")}</dd>
                 )}
               </dl>
             )}

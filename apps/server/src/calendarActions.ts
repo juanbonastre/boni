@@ -7,6 +7,7 @@ import {
   neutralize,
   plain,
   type ReadStore,
+  readWhole,
   ToolError,
   type ToolRegistry,
   typeByKey,
@@ -14,6 +15,8 @@ import {
   type Val,
 } from "@boni/agent";
 import { ownReminders, parseReminder, parseReminderDefaults } from "@boni/calendar";
+import type { Schema } from "@boni/entities";
+import type { UserStore } from "@boni/store";
 import { editCalendar, readCalendarEdit } from "./calendarEdit.ts";
 import {
   addCalendar,
@@ -24,6 +27,7 @@ import {
   setCalendarColor,
   setCalendarReminders,
   setSplit,
+  showsCalendar,
   splitChoices,
   storedCalendarDefs,
 } from "./calendarStore.ts";
@@ -55,8 +59,36 @@ const calendar = {
   describe: "the calendar's id (calendars.list)",
 } as const;
 
-/** The store as who asks has it: a split calendar has one for each record of a collection, by its title. */
-const told = (s: DataService) => s.seen ?? s.store;
+/**
+ * The store as who asks has it: a split calendar has one for each record of a collection, by its title. For a model, only
+ * the records it reads whole (D-100): the title of one closed to it is no calendar's name, nor is there a «Sin …» for
+ * one it may not read, or for a proposal waiting. His own hand, on a route, has them all.
+ */
+const told = (s: DataService): UserStore => {
+  if (s.meta.actor === "user") return s.store;
+  const whole = readWhole(s.seen ?? s.store);
+  const none: Partial<UserStore["journal"]> = { proposals: () => [], pendingKey: () => "" };
+  const journal = Object.assign(Object.create(whole.journal), none);
+  return Object.assign(Object.create(whole), { journal });
+};
+
+/**
+ * The collection of a calendar split by a field who asks knows of, by its definition's own id: it is there with none of
+ * the calendars it makes told, so he can still ask for it to be joined or taken away.
+ */
+export function splitRoot(store: UserStore, seen: Schema, id: unknown): string | undefined {
+  const d = storedCalendarDefs(store).find((x) => x.raw.id === id && x.split);
+  if (d && !showsCalendar(store, d.type)) return undefined;
+  return d && seen.types[d.type]?.fields.some((f) => f.id === d.split?.field) ? d.type : undefined;
+}
+/** The collection of the calendar an id names, of those who asks is told of. */
+const typeOfCalendar = (s: DataService, store: ReadStore, id: string): string | undefined => {
+  const schema = store.schema();
+  const p = calendarDefs(told(s)).find(
+    (x) => (x.def.id === id || x.path?.some((n) => n.id === id)) && !!schema.types[x.type],
+  );
+  return p?.type ?? splitRoot(s.store, schema, id);
+};
 
 /**
  * The calendars the models may see: each one's collection open to them, and not one made of a field that whoever asks
@@ -66,24 +98,36 @@ function seen(s: DataService, store: ReadStore) {
   const schema = store.schema();
   const known = (type: string, field: string) =>
     !!schema.types[type]?.fields.some((f) => f.id === field);
-  return calendarDefs(told(s))
-    .filter((p) => schema.types[p.type] && (!p.where || known(p.type, p.where.field)))
-    .map((p) => {
-      const t = schema.types[p.type];
-      const stored = storedCalendarDefs(s.store).find(
-        (x) => x.raw.id === (p.path?.[0]?.id ?? p.def.id),
-      );
-      const splitBy =
-        !p.where && stored?.split ? t?.fields.find((f) => f.id === stored.split?.field) : undefined;
-      return {
-        id: p.def.id,
-        name: p.def.name,
-        collection: t ? typeName(t) : p.type,
-        color: p.def.color,
-        ...(splitBy ? { split: fieldName(splitBy) } : {}),
-        ...(p.group ? { under: p.group.id } : {}),
-      };
-    });
+  const shown = calendarDefs(told(s)).filter(
+    (p) => schema.types[p.type] && (!p.where || known(p.type, p.where.field)),
+  );
+  const roots = new Set(shown.map((p) => p.path?.[0]?.id ?? p.def.id));
+  const list = shown.map((p) => {
+    const t = schema.types[p.type];
+    const stored = storedCalendarDefs(s.store).find(
+      (x) => x.raw.id === (p.path?.[0]?.id ?? p.def.id),
+    );
+    const splitBy =
+      !p.where && stored?.split ? t?.fields.find((f) => f.id === stored.split?.field) : undefined;
+    return {
+      id: p.def.id,
+      name: p.def.name,
+      collection: t ? typeName(t) : p.type,
+      color: p.def.color,
+      ...(splitBy ? { split: fieldName(splitBy) } : {}),
+      ...(p.group ? { under: p.group.id } : {}),
+    };
+  });
+  // A split one with none of its calendars told is there by itself.
+  for (const { type, raw, split } of storedCalendarDefs(s.store)) {
+    const t = schema.types[type];
+    const field = t?.fields.find((f) => f.id === split?.field);
+    const id = String(raw.id);
+    if (!t || !field || roots.has(id) || !splitRoot(s.store, schema, id)) continue;
+    const [name, color] = [String(raw.name), String(raw.color)];
+    list.push({ id, name, collection: typeName(t), color, split: fieldName(field) });
+  }
+  return list;
 }
 
 /** Every change of a calendar rewrites Boni Calendar's definitions: its run keeps them for Undo. */
@@ -144,7 +188,8 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
       const t = typeByKey(c.store, str(a.type));
       // By what it knows of: a day hidden from it does not make it one (it would tell of it).
       const made =
-        calendarCandidates(told(s)).some((x) => x.type === t.id) && addCalendar(s.store, t.id);
+        calendarCandidates(told(s)).some((x) => x.type === t.id) &&
+        addCalendar(s.store, t.id, told(s));
       if (!made) throw new ToolError("not-a-candidate");
       return leaf({ id: made.id, collection: typeName(t) }, code);
     },
@@ -168,11 +213,8 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
       const s = serviceOf(c.service);
       const id = str(a.calendar);
       // A split one by any calendar it makes or by the definition itself (Boni Calendar sends the definition's id).
-      const visible = calendarDefs(told(s)).some(
-        (p) =>
-          (p.def.id === id || p.path?.some((n) => n.id === id)) && !!c.store.schema().types[p.type],
-      );
-      if (!visible || !removeCalendar(s.store, id)) throw new ToolError("no-such-calendar");
+      if (!typeOfCalendar(s, c.store, id) || !removeCalendar(s.store, id))
+        throw new ToolError("no-such-calendar");
       return leaf({ removed: id }, code);
     },
   });
@@ -195,17 +237,14 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
     run(c, a) {
       const s = serviceOf(c.service);
       const id = str(a.calendar);
-      const placed = calendarDefs(told(s)).find(
-        (p) =>
-          (p.def.id === id || p.path?.some((n) => n.id === id)) && !!c.store.schema().types[p.type],
-      );
-      if (!placed) throw new ToolError("no-such-calendar");
+      const type = typeOfCalendar(s, c.store, id);
+      if (!type) throw new ToolError("no-such-calendar");
       const name = a.field ? plain(a.field) : null;
       let field: string | null = null;
       if (name !== null) {
-        const t = c.store.schema().types[placed.type];
+        const t = c.store.schema().types[type];
         const f = t && typeof name === "string" ? fieldByName(t, name) : undefined;
-        if (!f || !splitChoices(s.store.schema(), placed.type).some((x) => x.id === f.id))
+        if (!f || !splitChoices(s.store.schema(), type).some((x) => x.id === f.id))
           throw new ToolError("bad-field");
         field = f.id;
       }
@@ -258,11 +297,7 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
       const id = str(a.calendar);
       const edit = readCalendarEdit(a.changes ? plain(a.changes) : null);
       if (!edit || !a.changes) throw new ToolError("bad-edit");
-      const visible = calendarDefs(told(s)).some(
-        (p) =>
-          (p.def.id === id || p.path?.some((n) => n.id === id)) && !!c.store.schema().types[p.type],
-      );
-      if (!visible) throw new ToolError("no-such-calendar");
+      if (!typeOfCalendar(s, c.store, id)) throw new ToolError("no-such-calendar");
       const l = deepLabel(a.changes);
       // A name a model or someone outside wrote is painted as text, never as markup.
       if (l.integrity === "model" || l.integrity === "external") {

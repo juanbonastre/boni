@@ -390,6 +390,46 @@ describe("Boni's map, computed (F8; A-16)", () => {
     ]);
   });
 
+  it("AU-245 · «Revisar instrucciones» says the model that reviews: the account's, or the one the «Revisora» has in her step", () => {
+    published(REVIEW_FLOW, [["Revisora", "boni.guideReviewer", { model: "" }]], "preset");
+    let n = 1;
+    const review = (model: string) => {
+      n++;
+      store.journal.publishAutomation(
+        {
+          id: REVIEW_FLOW,
+          doc: JSON.stringify({
+            ...docOf([["Revisora", "boni.guideReviewer", { model }]], new Map()),
+            id: REVIEW_FLOW,
+            version: n,
+            name: "Revisar",
+          }),
+          hash: model,
+          at: NOW,
+          device: null,
+          by: "user",
+          names: "{}",
+        },
+        n,
+        null,
+      );
+      return flowMap(store, {
+        now: NOW,
+        days: 7,
+        tz: "Europe/Madrid",
+        mailType: null,
+        mailAccount: null,
+        answerOf: (r) => `cuenta:${r}`,
+        stepAnswer: (v) => (v === "tag:vacia" ? null : `de:${v}`),
+      }).nodes.find((n) => n.id === `auto:${REVIEW_FLOW}`);
+    };
+    expect(review("")?.answers).toEqual(["cuenta:reviewer"]);
+    // Never as a role: an app of before would name the server's reviewer for it.
+    expect(review("")).not.toHaveProperty("roles");
+    expect(review("tag:barato")?.answers).toEqual(["de:tag:barato"]);
+    expect(review("tag:vacia")).not.toHaveProperty("answers");
+  });
+
   it("A-16 · an automation brings its steps, for the app to unfold: type, name, whether it is off, its collection and the arrows in the order of each step's outputs (task 300)", () => {
     const w = world();
     const key = keyOf(w.correo);

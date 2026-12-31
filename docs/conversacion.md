@@ -442,6 +442,47 @@ MCP, y no podía añadir texto a una nota que ya existe.
   encajan y si propone columnas con sentido. Los casos están en `apps/server/eval/conversation.ts` (los que empiezan por
   «where:»), para la próxima evaluación.
 
+### 3.9 Cuando no encuentra nada (la 409 y la 411, 2026-12-31; D-161 y D-163)
+
+«Apunta lo que pide este correo y dime el título», y el correo no pide nada: no se hace ninguna tarea, y la respuesta
+del plan habla de la primera de una lista vacía. Antes el turno acababa en un error; y si el plan la ponía con una
+condición, decía «Hecho.» sin haber hecho nada.
+
+- **Lo dice el código, no el modelo**, con una de cuatro frases, que se pintan y se leen en voz alta como una respuesta:
+  - «No he encontrado nada de eso, así que no he hecho nada.», si lo que buscó volvió vacío y no hizo nada;
+  - «Algo de lo que pedías no lo he encontrado.», si además hizo o contestó otra cosa;
+  - «Algo de lo que pedías no lo he encontrado, y ahí he parado.», si ya había hecho algo cuando un paso habló de lo que
+    no está;
+  - «No había nada que hacer ni que contarte.», si ninguna condición de su plan se cumplió y lo que buscó sí estaba («si
+    hay más de treinta, dímelo»).
+- **Un cambio sobre lo que no está acaba el turno ahí** (D-163): «borra el pedido Tres», sin ninguno así, dice que no lo ha
+  encontrado, en vez del error general. Los pasos de detrás no corren, porque su respuesta se escribió dando el cambio
+  por hecho. Igual una pregunta entre ninguno, o una lectura o una búsqueda de lo que no está. Si antes había deshecho un
+  turno para corregirlo, ese turno vuelve.
+- **Lo que el plan se salta también se dice.** El modelo suele poner el cambio con la condición de que la fila exista, o
+  por cada fila de una lista. Si no había ninguna y su respuesta va sin condición («Lo he borrado»), el código añade que
+  no lo ha encontrado. No lo añade si el plan ya lo tuvo en cuenta: un paso que corrió porque no estaba («si no está,
+  créala»), o una respuesta que dice cuántas había. Tampoco si la condición falló por otra cosa, como su «No».
+- **Lo que es de algo que no está no se puede saber.** «Si el cliente Tres no tiene pedidos, dímelo», sin ningún cliente
+  Tres: sus pedidos no se llegaron a buscar, así que ni «no tiene» ni «tiene» se cumple, y el turno dice que no lo ha
+  encontrado.
+- **En un ensayo** (§3.4), un paso sobre lo que no está acaba la prueba ahí, sin error: la tarjeta enseña lo de antes, y
+  tras «Guardar» el turno acaba en ese mismo paso y lo dice. Lo que el ensayo probó no cuenta como hecho. Si se buscó
+  después de algo que el plan haría, puede ser que aún no esté: ahí el turno para, también si el plan solo se salta un
+  cambio por eso, porque si no haría más de lo que la tarjeta enseñó.
+- **En una respuesta, un campo vacío es nulo.** Una tarea recién apuntada sin fecha, o una fila que la tiene vacía, se
+  puede nombrar. En lo demás para el turno: escribir con él dejaría una fila sin título, y buscar por él encontraría
+  todas las que no lo tienen. Un campo que su colección no tiene, que está oculto a los modelos o que la fila sí tiene
+  (lo que hay en su pantalla llega solo con el título) también lo para.
+- **Cuando falla:**
+  - **Límites**: una línea por turno, por muchas respuestas que hablen de lo que no está.
+  - **Errores**: si lo que iba a cambiar se borró mientras tanto, «No he encontrado eso. Puede que ya no esté.»; si el
+    diario del turno ya se borró, al volver a abrirlo dice lo de antes.
+  - **Conflicto**: no aplica; sale de lo que el turno leyó y escribió.
+  - **Vacío**: es de lo que trata. Tras una pregunta sin nada dicho no se dice nada de esto: puede ser su «No».
+  - **Móvil**: la misma línea. Al volver a abrir la conversación sigue ahí si el turno no tuvo otra respuesta, o si paró
+    a medias; si no, no, como los demás avisos (§3.8).
+
 ## 4. La conciliación dentro de esta estructura
 
 > **Lo que se hizo (tarea 89, 2026-12-31, D-152).** El mes se cierra en la conversación general, con cinco acciones de

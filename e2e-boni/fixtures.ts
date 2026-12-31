@@ -337,6 +337,8 @@ export interface Options {
   beforeChanges?: boolean;
   /** A server from before «Consultar una web» (docs/internet.md, F20a). */
   beforeWebs?: boolean;
+  /** A server whose «Consultar una web» only brings data (before task 413). */
+  beforeWebPages?: boolean;
   /** A server from before F17's third part: rows, fed blocks, «Abrir página» and a table's name. */
   beforeFeeds?: boolean;
   /** A server of before the assistant could run an automation (AU-142): «La pueden iniciar» has no «El asistente». */
@@ -2247,7 +2249,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 ...(opts.beforeAssistant ? [] : ["assistant"]),
                 ...(opts.beforeCalls || opts.beforeChanges ? [] : ["changes"]),
                 ...(opts.calls === null || opts.beforeCalls ? [] : ["calls"]),
-                ...(opts.beforeWebs ? [] : ["web", ...(opts.sharedDevice ? [] : ["web-allow"])]),
+                ...(opts.beforeWebs
+                  ? []
+                  : [
+                      "web",
+                      ...(opts.beforeWebPages ? [] : ["web-page"]),
+                      ...(opts.sharedDevice ? [] : ["web-allow"]),
+                    ]),
                 // Only of who has a mailbox (IN-25).
                 ...(opts.mail ? ["mail"] : []),
               ],

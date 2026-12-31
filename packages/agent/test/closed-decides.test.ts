@@ -64,7 +64,12 @@ const WORLDS = [
 ] as const;
 
 /** A turn with `steps` in an account whose movements are only known to exist, and what the next turn is given. */
-async function world(holds: (typeof WORLDS)[number], steps: object[], level = true, l = OWN) {
+async function world(
+  holds: Record<string, string | number | null>,
+  steps: object[],
+  level = true,
+  l = OWN,
+) {
   let now = Date.UTC(2026, 9, 20, 9);
   const env = makeEnv([MAIL], { now: () => now });
   envs.push(env);
@@ -116,7 +121,7 @@ describe("what something closed to the models decides (D-133)", () => {
     ],
     ["an answer for each that a filter finds", [only, says("a", "Uno", { each: ref("$q") })]],
     [
-      "a row that is not found, which stops the turn",
+      "a row that is not found, so its answer is not said",
       [only, says("a", "Es {a}", {}, { a: ref("$q[0].concepto") }), says("b", "Eso es todo")],
     ],
     [
@@ -239,6 +244,14 @@ describe("what something closed to the models decides (D-133)", () => {
     expect(w.input.history[0]?.replies).toHaveLength(1);
     const kept = history(w.env.store, w.conversation)[0]?.replies ?? [];
     expect(kept.map((r) => !!r.data.template?.label.noModel)).toEqual([false, true]);
+  });
+
+  it("D-161 · a field that is empty, in a closed record with nothing else in it or with all of it: the next turn is given the same", async () => {
+    const steps = [query(), says("a", "Son {a}", {}, { a: ref("$q[0].importe") }), says("b", "Ya")];
+    const none = { f_concepto: null, f_importe: null };
+    const [a, b] = [await world(WORLDS[0], steps), await world(none, steps)];
+    expect([a.first.status, b.first.status]).toEqual(["done", "done"]);
+    expect(a.input).toEqual(b.input);
   });
 
   // From outside too, what is written with it is only proposed, and the turn goes on.

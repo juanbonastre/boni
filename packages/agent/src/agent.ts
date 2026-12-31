@@ -53,7 +53,15 @@ import {
   stillCurrent,
   trusted,
 } from "./confirm.ts";
-import { endWaitingTurn, recordTurn, type TurnChip, turnOfRun } from "./conversations.ts";
+import {
+  citedIn,
+  endWaitingTurn,
+  type Missing,
+  notFound,
+  recordTurn,
+  type TurnChip,
+  turnOfRun,
+} from "./conversations.ts";
 import { TURN_READER_INPUT, turnReaderAction } from "./convert.ts";
 import { checkAnswers, type DecisionQuestion } from "./decider.ts";
 import { calibrate, levelsOf, resolve, type Thresholds } from "./decisions.ts";
@@ -145,6 +153,7 @@ import {
   type Caps,
   columnsSaid,
   EndRun,
+  emptyField,
   entityVal,
   type FlowStarter,
   fieldByName,
@@ -202,6 +211,7 @@ import {
   paint,
   parseRef,
   plain,
+  reached,
   rec,
   sizeOf,
   taint,
@@ -518,7 +528,14 @@ export interface Notice {
     | "denied"
     | "undone"
     | "saved-in"
-    | "added-to";
+    | "added-to"
+    /** Its answer was about something that is not there (D-161): and nothing was done, or some of it was. */
+    | "nothing-found"
+    | "part-not-found"
+    /** Nothing was done nor said, because no condition of its plan held. */
+    | "nothing-to-do"
+    /** A step was about something that is not there, and the turn ended at it with something done before (D-163). */
+    | "stopped-there";
   rule?: string;
   n?: number;
   /** Where what he said was put, by the names he gave (`saysWhere`): collections, or records text was added to. */
@@ -784,6 +801,28 @@ class Stop extends Error {
     this.code = code;
   }
 }
+/**
+ * Something asked of an empty list, or of a step that did not run (`there`), with the label of what was empty and the
+ * reference to it.
+ */
+class NothingThere extends Stop {
+  label: Label;
+  why: Extract<Missing, "empty" | "skipped">;
+  ref: string;
+  constructor(l: Label, why: NothingThere["why"], ref: string, code = "bad-ref") {
+    super(code);
+    this.ref = ref;
+    this.label = l;
+    this.why = why;
+  }
+}
+/** The references of an expression, at any depth. */
+function refsIn(e: Expr): string[] {
+  if ("fn" in e) return e.args.flatMap(refsIn);
+  return "ref" in e ? [e.ref] : [];
+}
+/** What a path that does not exist gives: it stops the turn, null in a condition, what `there` says in an answer. */
+type Paths = "stop" | "null" | "said";
 /**
  * An automation is the last thing a turn does (AU-142), and one alone: it may wait for days, and what the plan had after
  * it would never be done, with nobody told. The planner mends such a plan as any other error of it.
@@ -2269,7 +2308,10 @@ export class Agent {
         st.pc = st.plan.steps.indexOf(next);
         return this.endedBy(st, new Stop("stopped-by-owner"));
       }
-      if (exec.state === "done") return this.finish(st, "done", null);
+      if (exec.state === "done") {
+        this.soughtOnNew(st, exec);
+        return this.finish(st, "done", null);
+      }
       // His «Sí» (`confirm`) sets what he saw as granted, and the step runs again: `execCall` lets it through, once.
       if (boniCard && st.pending?.kind === "confirm") {
         waitsAt(exec, {});
@@ -3066,15 +3108,52 @@ export class Agent {
     if (l.noModel && st.origin.kind === "turn") st.closed = true;
   }
 
-  /** In a condition (`lenient`), a path that does not exist is null instead of an error. */
-  private evalAtom(st: RunState, a: Expr, lenient = false): Val {
+  /**
+   * What an answer finds at a path: null in a field that its record has empty (D-161), and `NothingThere` where it asks
+   * for something of an empty list or of a step that did not run. Only an answer: anything that would write or look for
+   * something with it stops the turn, or it would leave a row half empty, or find every one that has none.
+   */
+  private there(st: RunState, head: Val, part: (string | number)[], ref: string): Val | null {
+    const v = this.found(st, head, part, ref);
+    if (v) return v;
+    const { in: from, left } = reached(head, part);
+    const [key] = left;
+    if (left.length === 1 && typeof key === "string") {
+      const store = readStore(this.storeOf(st), this.now, this.o.tz);
+      const none = emptyField(store, from, key);
+      if (none) return none;
+    }
+    if (from === head && from.t === "v" && !from.asked && from.value === null)
+      throw new NothingThere(from.label, "skipped", ref);
+    return null;
+  }
+
+  /** What is at a path; `NothingThere` when it asks for something that is not there, for the turn to say so (D-163). */
+  private found(st: RunState, head: Val, part: (string | number)[], ref: string): Val | null {
+    const v = at(head, part);
+    if (!v && this.isEmpty(st, ref))
+      throw new NothingThere(join(head.label, reached(head, part).in.label), "empty", ref);
+    return v;
+  }
+
+  /**
+   * In a condition (`null`), a path that does not exist is null instead of an error; in an answer (`said`), what `there`
+   * says.
+   */
+  private evalAtom(st: RunState, a: Expr, mode: Paths = "stop"): Val {
     if ("lit" in a) return leaf(a.lit, st.litLabel ?? modelLabel(st.id));
     if ("quote" in a) return leaf(a.quote, this.quoteLabel(st));
     if ("ref" in a) {
       const path = parseRef(a.ref);
       const head = path ? st.env.get(path[0] as string) : undefined;
       const part = path && head ? path.slice(1) : [];
-      const v = path && head ? (lenient ? atOrNull(head, part) : at(head, part)) : null;
+      const v = !head
+        ? null
+        : mode === "null"
+          ? atOrNull(head, part)
+          : mode === "said"
+            ? this.there(st, head, part, a.ref)
+            : this.found(st, head, part, a.ref);
       if (!v) throw new Stop("bad-ref");
       if (part.length) this.goesBy(st, join((head as Val).label, deepLabel(v)));
       return v;
@@ -3082,20 +3161,26 @@ export class Agent {
     throw new Stop("bad-expression");
   }
 
-  private evalExpr(st: RunState, e: Expr, lenient = false): Val {
+  private evalExpr(st: RunState, e: Expr, mode: Paths = "stop"): Val {
     if ("fn" in e) {
+      const args = e.args.map((a) =>
+        "fn" in a ? this.evalExpr(st, a, mode) : this.evalAtom(st, a, mode),
+      );
+      for (const a of args) this.goesBy(st, deepLabel(a));
       try {
-        const args = e.args.map((a) =>
-          "fn" in a ? this.evalExpr(st, a, lenient) : this.evalAtom(st, a, lenient),
-        );
-        for (const a of args) this.goesBy(st, deepLabel(a));
         return callFn(e.fn, args, this.today());
       } catch (err) {
-        if (err instanceof FnError) throw new Stop(`fn-${err.message}`);
-        throw err;
+        if (!(err instanceof FnError)) throw err;
+        const code = `fn-${err.message}`;
+        // It is of what is not there, or of what a step kept from running would have found (D-163).
+        for (const [i, a] of e.args.entries()) {
+          const of = refsIn(a).find((x) => this.isEmpty(st, x));
+          if (of) throw new NothingThere(deepLabel(args[i] as Val), "empty", of, code);
+        }
+        throw new Stop(code);
       }
     }
-    return this.evalAtom(st, e, lenient);
+    return this.evalAtom(st, e, mode);
   }
 
   private log(
@@ -3146,6 +3231,17 @@ export class Agent {
       if (e.ask) this.emit(st, { type: "waiting", pending: e.ask });
       return this.finish(st, "done", null, "waiting");
     }
+    // What this step is about is not there (D-163): the turn ends here, and the app says so (`notFound`). Never the
+    // steps after it, whose answers were written as if it had been.
+    if (e instanceof NothingThere && e.why === "empty" && step && st.origin.kind === "turn") {
+      this.goesBy(st, e.label);
+      this.log(st, step, "skip", "skip", null, { missing: "halted" });
+      // A turn it took back to do this instead is as it was: all or nothing, as with any stop (`bringBack`).
+      const took = st.tookBack;
+      st.tookBack = undefined;
+      if (took) this.bringBack(st, took);
+      return this.finish(st, "done", null);
+    }
     const code = e instanceof Stop ? e.code : e instanceof ToolError ? `tool-${e.code}` : null;
     if (code === null) throw e;
     // The log says at which step it stopped (the owner's Registro shows it).
@@ -3160,13 +3256,138 @@ export class Agent {
   private lets(st: RunState, step: Step): boolean {
     st.control = null;
     if (!step.when) return true;
-    const w = this.evalExpr(st, step.when, true);
-    this.goesBy(st, deepLabel(w));
-    st.control = decidedBy(deepLabel(w));
-    if (truthy(w)) return true;
+    const { yes, label } = this.holds(st, step.when);
+    this.goesBy(st, label);
+    st.control = decidedBy(label);
+    if (yes) return true;
     st.env.set(step.id, leaf(null, st.control, true));
-    this.log(st, step, "skip", "skip", null);
+    const of = this.notThere(st, step.when);
+    this.notYet(st, step, of);
+    this.log(st, step, "skip", "skip", null, this.sought(st, step, of));
     return false;
+  }
+
+  /**
+   * Whether a condition holds, or null when it cannot be told: it counts or compares what a step kept from running would
+   * have found. «If he has no orders», of a client who is not there, does not hold, nor does «if he has some» (D-163).
+   */
+  private holds(st: RunState, e: Expr): { yes: boolean | null; label: Label } {
+    try {
+      const v = this.evalExpr(st, e, "null");
+      return { yes: truthy(v), label: deepLabel(v) };
+    } catch (err) {
+      if (!(err instanceof NothingThere)) throw err;
+      if (!("fn" in e) || (e.fn !== "not" && e.fn !== "and" && e.fn !== "or"))
+        return { yes: null, label: err.label };
+    }
+    const of = e.args.map((a) => this.holds(st, a));
+    const label = of.map((x) => x.label).reduce((a, b) => join(a, b));
+    const all = of.map((x) => x.yes);
+    if (e.fn === "not") return { yes: all[0] === null ? null : !all[0], label };
+    // One part that can be told may be enough: a «no» in an `and`, a «yes» in an `or`.
+    const enough = e.fn === "or";
+    if (all.includes(enough)) return { yes: enough, label };
+    return { yes: all.includes(null) ? null : !enough, label };
+  }
+
+  /**
+   * In a rehearsal, a change that did not run for something looked for after what the rehearsal would do: it may only not
+   * be there yet, and the run would make a change that his card did not show. So the turn stops here (D-163).
+   */
+  private notYet(st: RunState, step: Step, of: readonly string[]): void {
+    if (!st.dry || !this.changes(step)) return;
+    if (of.some((x) => !this.lookedForBefore(st, `$${x.slice(0, -1)}`))) throw new Stop("bad-ref");
+  }
+
+  /**
+   * What the journal keeps of a step that did not run because something it goes by is not there (`of`: `notThere`): that
+   * it had nothing to change, or that it was an answer. Null for any other.
+   */
+  private sought(
+    st: RunState,
+    step: Step,
+    of: string[],
+  ): { missing: Missing; of: string[] } | null {
+    if (st.origin.kind !== "turn" || st.dry || !of.length) return null;
+    if (step.op === "reply") return { missing: "unsaid", of };
+    return this.changes(step) ? { missing: "undone", of } : null;
+  }
+
+  /**
+   * What a condition cites that came back empty, and for that it does not hold (`want`: true). «If it is there and he
+   * said yes» with his «No» and it there, or «if it is not there and he said yes», cite nothing that was missed.
+   */
+  private notThere(st: RunState, e: Expr, want = true): string[] {
+    if (this.holds(st, e).yes === want) return [];
+    if ("ref" in e) return want ? this.lacks(st, e.ref) : [];
+    if (!("fn" in e)) return [];
+    if (e.fn === "not") return e.args.flatMap((a) => this.notThere(st, a, !want));
+    if (e.fn === "and" || e.fn === "or") return e.args.flatMap((a) => this.notThere(st, a, want));
+    // A comparison, or a count: whatever empty it is of.
+    return refsIn(e).flatMap((x) => this.lacks(st, x));
+  }
+
+  /** What a reference lacks (`isEmpty`), as `citedIn` gives it: it, and what kept its step from running; else nothing. */
+  private lacks(st: RunState, ref: string): string[] {
+    if (!this.isEmpty(st, ref)) return [];
+    const by = st.plan.steps.find((x) => x.id === parseRef(ref)?.[0]);
+    return [...citedIn({ ref }), ...(by?.when ? this.notThere(st, by.when) : [])];
+  }
+
+  /** Whether a reference is to an empty list, to something of one, or to a step that one kept from running. */
+  private isEmpty(st: RunState, ref: string): boolean {
+    const [name, ...part] = parseRef(ref) ?? [];
+    const head = typeof name === "string" ? st.env.get(name) : undefined;
+    if (!head) return false;
+    const { in: from } = reached(head, part);
+    return from.t === "list" ? !from.items.length : from === head && this.keptOut(st, String(name));
+  }
+
+  /** Whether step `id` left nothing because its condition was about something that is not there. */
+  private keptOut(st: RunState, id: string): boolean {
+    const step = st.plan.steps.find((x) => x.id === id);
+    const gave = st.env.get(id);
+    if (!step?.when || gave?.t !== "v" || gave.value !== null || gave.asked) return false;
+    return this.notThere(st, step.when).length > 0;
+  }
+
+  /**
+   * The same (`sought`) on a turn that the translator's document ran, whose conditions and lists the engine goes through
+   * by itself: as it ends, each step's condition is looked at again over what the steps before it gave. It only decides
+   * what is said, so a condition that cannot be worked out again says nothing.
+   */
+  private soughtOnNew(st: RunState, exec: Execution): void {
+    const by = codeLabel("condition");
+    for (const step of st.plan.steps) {
+      const out = (part: string) => exec.steps[`p-${step.id}${part}`]?.out ?? {};
+      if (step.when && !out("-if").yes?.length) {
+        let of: string[] = [];
+        try {
+          of = this.notThere(st, step.when);
+        } catch (e) {
+          if (!(e instanceof Stop)) throw e;
+        }
+        this.log(st, step, "skip", "skip", null, this.sought(st, step, of));
+        st.env.set(step.id, leaf(null, by));
+        continue;
+      }
+      const none = step.each ? this.lacks(st, step.each.ref) : [];
+      const walked = this.sought(st, step, none);
+      if (walked) this.log(st, step, "skip", "skip", null, walked);
+      const rows = (out("").main ?? []).map((x) => x.json as Json);
+      // A query gives its rows; any other step, one row that is what it gave, or holds it as its value.
+      const [one] = rows as { value?: Json }[];
+      const query = step.op === "call" && step.tool === "entities.query";
+      const wrapped = one && "value" in one && Object.keys(one).length === 1;
+      const gave = query ? rows : wrapped ? one.value : one;
+      const val = withOrigins(this.o.store, new Map(), (gave ?? null) as Json, by, true);
+      st.env.set(step.id, st.answers.get(step.id) ?? val);
+    }
+  }
+
+  /** Whether a step is a call that does something, not one that only reads. */
+  private changes(s: Step): boolean {
+    return s.op === "call" && this.o.registry.get(s.tool)?.effect !== "read";
   }
 
   /**
@@ -3190,7 +3411,7 @@ export class Agent {
     }
     // Which items there are decided it, and each answer has what its own item says now.
     if (items) control.push(decidedBy(items.label));
-    const zip = step.zip ? this.evalAtom(st, step.zip, true) : null;
+    const zip = step.zip ? this.evalAtom(st, step.zip, "null") : null;
     const answers = was.gave.items.map((v, i) => {
       st.env.set("item", items?.items[i] ?? leaf(null, codeLabel("rehearsal"), true));
       if (zip)
@@ -3217,9 +3438,9 @@ export class Agent {
     step: Extract<Step, { op: "read" }>,
   ): (Extract<Val, { t: "list" }> & { which: string[] }) | null {
     const of = step.each ?? (BATCH_READERS.has(step.reader) ? step.input : null);
-    const v = of ? this.evalExpr(st, of, true) : null;
+    const v = of ? this.evalExpr(st, of, "null") : null;
     if (v?.t !== "list") return null;
-    const zip = step.zip ? this.evalExpr(st, step.zip, true) : null;
+    const zip = step.zip ? this.evalExpr(st, step.zip, "null") : null;
     const beside = zip?.t === "list" ? zip.items : [];
     return { ...v, which: v.items.map((x, i) => whichOf(x, beside[i])) };
   }
@@ -3231,13 +3452,16 @@ export class Agent {
    */
   private wordsRead(st: RunState, step: Extract<Step, { op: "read" }>): Label[] {
     return [step.input, ...Object.values(step.params ?? {})].map((e) =>
-      deepLabel(this.evalExpr(st, e, true)),
+      deepLabel(this.evalExpr(st, e, "null")),
     );
   }
 
   /** The list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
   private walkOf(st: RunState, step: Step, each: NonNullable<Step["each"]>): Walk {
-    const items = this.evalAtom(st, each);
+    const gave = this.evalAtom(st, each);
+    // What a step kept from running would have found is none (D-163).
+    const items =
+      gave.t !== "list" && this.isEmpty(st, each.ref) ? list([], gave.label, true) : gave;
     // A write for each open row is done whatever the closed ones say, as long as those come after it: only what comes
     // from there on goes by them (D-133).
     const openFirst =
@@ -3253,6 +3477,10 @@ export class Agent {
     if (zip) this.goesBy(st, zip.label);
     if (zip && (zip.t !== "list" || zip.items.length !== items.items.length))
       throw new Stop("zip-length");
+    const of = items.items.length ? [] : this.lacks(st, each.ref);
+    this.notYet(st, step, of);
+    const none = this.sought(st, step, of);
+    if (none) this.log(st, step, "skip", "skip", null, none);
     // Which items there are decides that each iteration runs: that is control (P15).
     const control = st.control ? join(st.control, decidedBy(items.label)) : decidedBy(items.label);
     if (!openFirst)
@@ -3396,11 +3624,31 @@ export class Agent {
         return this.execAsk(st, step, control);
       case "reply": {
         const data: Record<string, Val> = {};
-        for (const [k, e] of Object.entries(step.data)) data[k] = this.evalExpr(st, e);
+        try {
+          for (const [k, e] of Object.entries(step.data)) data[k] = this.evalExpr(st, e, "said");
+        } catch (e) {
+          // An answer about what is not there is not said, and the app says so (`notFound`), as long as nothing is left
+          // to do after it. In a rehearsal nothing is there yet.
+          const after = st.plan.steps.slice(st.plan.steps.indexOf(step) + 1);
+          if (!(e instanceof NothingThere) || st.dry || !after.every((s) => this.idle(st, s)))
+            throw e;
+          this.goesBy(st, e.label);
+          this.log(st, step, "skip", "skip", null, { missing: e.why });
+          return leaf(null, codeLabel("reply"));
+        }
         this.reply(st, step.component, data, this.rowsOfReply(st, step.data));
         return leaf(null, codeLabel("reply"));
       }
     }
+  }
+
+  /** Whether a step still to run does nothing: it answers or reads, or walks a list that is empty. */
+  private idle(st: RunState, s: Step): boolean {
+    if (s.op === "reply" || s.op === "read" || (s.op === "call" && !this.changes(s))) return true;
+    const [name, ...part] = s.each ? (parseRef(s.each.ref) ?? []) : [];
+    const head = typeof name === "string" ? st.env.get(name) : undefined;
+    const walked = head ? at(head, part) : null;
+    return walked?.t === "list" && !walked.items.length;
   }
 
   /**
@@ -3532,6 +3780,10 @@ export class Agent {
     const raw: Record<string, Val> =
       preset ??
       Object.fromEntries(Object.entries(step.args).map(([k, e]) => [k, this.evalExpr(st, e)]));
+    // The ids of an empty list are those of no record: there is nothing to do it to (D-163).
+    const id = step.args.id;
+    if (!preset && raw.id?.t === "list" && !raw.id.items.length && id && "ref" in id)
+      throw new NothingThere(raw.id.label, "empty", id.ref);
     let args = this.named(
       st,
       tool,
@@ -5117,6 +5369,10 @@ export class Agent {
     const options = step.options ? this.evalExpr(st, step.options) : null;
     for (const v of [prompt, options]) if (v) this.goesBy(st, deepLabel(v));
     if (step.options && options?.t !== "list") throw new Stop("ask-bad-options");
+    // Which one, of none: it is not there (D-163).
+    if (step.options && "ref" in step.options && !step.field)
+      if (options?.t === "list" && !options.items.length)
+        throw new NothingThere(options.label, "empty", step.options.ref, "ask-bad-options");
     const field = step.field ? this.askField(st, step.field) : null;
     let items = options?.t === "list" ? options.items : [];
     if (field) {
@@ -5281,8 +5537,13 @@ export class Agent {
         await this.runSteps(st);
       }
     } catch (e) {
-      // A later question ends the pass there; a piece that ends the run ends it. Anything else stops the run.
-      if (!(e instanceof EndRun) && !(e instanceof Stop && e.code === "dry-ask")) failed = e;
+      // A later question ends the pass there; a piece that ends the run ends it. So does what is about something that is
+      // not there, since the run ends at it too (`endedBy`). Anything else stops the run.
+      const ends =
+        e instanceof NothingThere
+          ? e.why === "empty" && this.lookedForBefore(st, e.ref)
+          : e instanceof Stop && e.code === "dry-ask";
+      if (!(e instanceof EndRun) && !ends) failed = e;
     }
     // A reader's answer is a record or a list: the null of one skipped is no answer. Its condition may cite a row the
     // plan makes, so after «Guardar» it is asked again whether it runs.
@@ -5316,8 +5577,21 @@ export class Agent {
     st.pending = was.pending;
     st.walk = was.walk;
     st.reused = reused;
+    // Not there yet: the run stops here, before it does anything (`lookedForBefore`).
+    if (failed instanceof NothingThere) throw new Stop(failed.code);
     if (failed) throw failed;
     return would.slice(0, 200);
+  }
+
+  /**
+   * Whether what `ref` cites was looked for before anything this rehearsal would do: then it is not there in the run
+   * either. After that it may only not be there yet, and the run would find it and go on past what the card showed.
+   */
+  private lookedForBefore(st: RunState, ref: string): boolean {
+    const { steps } = st.plan;
+    const by = steps.findIndex((s) => s.id === parseRef(ref)?.[0]);
+    const first = steps.findIndex((s) => st.would?.has(s.id));
+    return by >= 0 && (first < 0 || by < first);
   }
 
   /**
@@ -5493,6 +5767,10 @@ export class Agent {
     // Said too when he answers «No» to a card: what was saved before it stays, and he is told where.
     if (status === "done" || error === "declined")
       st.notices = [...st.notices, ...this.saysWhere(st)];
+    if (status === "done" && st.origin.kind === "turn") {
+      const none = notFound(this.o.store, st.id, st.replies.length > 0);
+      if (none) st.notices = [...st.notices, { code: none }];
+    }
     this.o.store.journal.finishRun(
       st.id,
       error ? `${status}:${error}` : status,

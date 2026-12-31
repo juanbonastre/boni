@@ -6,7 +6,7 @@ de su §10, AU-128). Los puntos van numerados (IN-nn), cada uno con su fase; lo 
 **Estado (2026-12-31): construidas la F20a, «Consultar una web»** (tarea 369, IN-01 a IN-13, D-120), **la F20e, buscar en
 internet desde el chat** (tarea 370, IN-32, D-121), **la F20b, contestar un correo hasta Borradores** (tarea 393, IN-20 a
 IN-26, D-146; y la que prepara una automatización, tarea 404, IN-25, D-157), **y la F20f, leer una página entera, desde el
-chat** (tarea 401, IN-33, D-154). De la F20f falta que una automatización lea una página. Lo demás no.
+chat y desde una automatización** (tareas 401 y 413, IN-33, D-154 y D-165). Lo demás no.
 
 ## Índice
 
@@ -212,7 +212,7 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
     a este paso. `fetchText` de hoy acepta `http`, cualquier puerto y redirecciones a otro sitio, no dice de qué tipo es lo
     que llega y lo lee todo como UTF-8: este paso necesita su propia entrada en el paquete, más estrecha, sin tocar la de
     los calendarios;
-  - una redirección se sigue solo al mismo sitio, tres como mucho. A otro, el paso falla y dice a cuál, para que la
+  - una redirección se sigue solo al mismo sitio, tres como mucho (de una página, IN-33). A otro, el paso falla y dice a cuál, para que la
     cambie él;
   - si lleva algo que parece una clave (`token=`, `api_key=`…), se rechaza y dice por qué: la dirección la ven los
     asistentes que leen la automatización y va en las copias. Es una ayuda y no una garantía: la clave con otro nombre no
@@ -248,8 +248,9 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
   «salvo P34». P2, P3, P14 y P18 no cambian. «Publicar» lo dice en «Lo que podrá hacer»: «Consulta api.esios.ree.es,
   cada día a las 07:00. Ese sitio verá la dirección de internet de tu casa, y nada de tus datos».
 - **IN-09** (F20a) · Lo que vuelve es de fuera:
-  - se entiende como JSON, CSV o texto por lo que dice ser y por lo que es; otra cosa (una imagen, una página) falla por su
-    nombre. «Una fila por cada…» señala una lista dentro del JSON; sin ella, sale una sola fila;
+  - se entiende como JSON, CSV o texto por lo que dice ser y por lo que es; otra cosa (una imagen) falla por su nombre, y
+    una página también, salvo que «Qué trae» diga que es lo que se quiere (IN-33). «Una fila por cada…» señala una lista
+    dentro del JSON; sin ella, sale una sola fila;
   - cada valor lleva la etiqueta `external` y el sitio de donde vino (`web:api.esios.ree.es`), y se sigue en lo que se
     guarda (AU-170);
   - el dueño marca en el paso los campos necesarios. Si la lista elegida no está, o está vacía, o a una fila le falta uno de
@@ -261,7 +262,7 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
   | Tope | Valor | Al pasarlo |
   |---|---|---|
   | Largo de la dirección | 500 letras | No se puede guardar |
-  | Una respuesta | 1 MB y 2.000 filas; un CSV, 200 columnas | El paso falla y lo dice; no se corta a medias |
+  | Una respuesta | 1 MB y 2.000 filas; un CSV, 200 columnas; una página, 3 MB | El paso falla y lo dice; no se corta a medias |
   | Esperar a la web | 20 s en total | Falla como «no contestó» |
   | Reintentos | 2, tras 1 y 5 minutos, y solo si no contestó o dijo 429, 502, 503 o 504 | Falla |
   | Pasos así en una automatización | 5 | No se puede publicar |
@@ -459,11 +460,27 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
   Lo que queda: el sitio ve la dirección de internet de casa y que quien pide es «Boni», y alguno no le deja
   («contestó 403»); y una página puede mentir en lo que dice.
 
-  Sin construir: que la lea una automatización («Consultar una web» sobre una página, con su dirección fija y su permiso
-  como en la F20a, para un «Extraer»). Los pasos de IA leen 4.000 letras de cada texto, así que antes hay que decidir
-  ese tope. Y si una página llega vacía porque se monta con JavaScript, se dice; para leer esas haría falta
-  Lightpanda, en su propio contenedor, sin la red de casa, sin sesiones y nuevo cada vez. Hasta que haya un caso así, no se
-  instala.
+  **Que la lea una automatización** (tarea 413, D-165): el dueño elige en «Consultar una web» qué trae, con
+  dos opciones: «Datos (JSON, CSV o texto)», como hasta ahora, o «El texto de una página». La dirección fija, su permiso, quién la inicia, el orden y
+  los topes del día son los de la F20a (IN-02 a IN-13). Lo que cambia:
+  - **cómo se pide y qué se saca**: con el cliente, los topes de tamaño y la pieza de la página del chat. Da una sola fila, con
+    `title` y `text`, marcada como de fuera. De una página de más de 60.000 letras trae el principio, y el paso lo dice;
+  - **ninguno pasa por el otro**: un paso que espera datos falla si le contestan con una página («en mantenimiento»), diga lo
+    que diga que es, y dice cómo leerla. Si la tomara, guardaría una fila sin sus campos. Uno que espera una página solo toma
+    HTML o un texto (`text/plain`, Markdown), y falla si llegan datos, aunque digan ser texto, o una página sin texto porque
+    se monta con JavaScript;
+  - **las redirecciones** son las de la página del chat: cinco, y `www.` y sin `www.` cuentan como el mismo sitio, que es lo
+    que hacen casi todas. A cualquier otro, falla y dice a cuál;
+  - **cambiar de una a otra** quita «Una fila por cada…» y «Campos necesarios», que son de los datos, y lo dice con su
+    «Deshacer». El permiso no cambia: la dirección es la misma;
+  - **«Extraer» lee de ella 20.000 letras** (`PAGE_TEXT_CHARS`, unas tres mil palabras) en vez de 4.000, y si era más larga dice
+    «leyó solo las primeras 20.000 letras de la página». Si el modelo no contesta bien, la segunda vez lee lo mismo y no la
+    mitad. Se sabe que es de la página porque el texto está en lo que un paso así trajo en esa ejecución, entero o un trozo:
+    otros datos del mismo sitio, o una nota larga puesta a su lado, no cuentan. Los demás pasos de IA, el texto de cualquier
+    otra cosa y el de una página que se pasa a otra automatización siguen en 4.000.
+
+  Para leer las que se montan con JavaScript haría falta Lightpanda, en su propio contenedor, sin la red de casa, sin
+  sesiones y nuevo cada vez. Hasta que haya un caso así, no se instala.
 
 ## 7. Lo que siempre pide un «Sí»
 
@@ -493,7 +510,7 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 | **F20d** Enviar | IN-31 | — | Mediana: 2 PR, solo si los borradores se quedan cortos |
 | **F20f** Leer páginas | IN-33 | Desde el teléfono, pega una dirección con su pregunta y Boni contesta con lo que dice la página; y, en una automatización, el texto de una página que él elija llega a un «Extraer» | Mediana: 1 PR en el chat, otro en las automatizaciones; con navegador, otro |
 
-**Orden**: F20a, F20e, F20b (hechas) y F20f (hecha en el chat), y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
+**Orden**: F20a, F20e, F20b y F20f (hechas), y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
 prueba y en el PR de su fase: «ningún dato decide qué pide a internet una automatización, si lo pide ni cuántas veces» y
 «Boni no envía un correo; lo que deja en Borradores lo tocó él».
 

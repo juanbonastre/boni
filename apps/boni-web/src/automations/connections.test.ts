@@ -574,6 +574,14 @@ describe("an «Agente»'s connections", () => {
     expect(readerDid(t, { ai: other, ms: 900 }, "es-ES")).toBe(
       "2 llamadas al modelo · lector-a · Barato, lector-b (en lugar de lector-a · Barato: la cuenta del proveedor no tiene saldo) · 0,8 s",
     );
+    // A page's text that was longer is said apart, with how much of it was read (D-165).
+    const paged = { calls: 1, models: [], ms: 800, cut: 1, pages: 1 };
+    expect(readerDid(t, { ai: paged, ms: 900 }, "es-ES")).toBe(
+      "1 llamada al modelo · 0,8 s · leyó solo las primeras 20.000 letras de la página",
+    );
+    expect(readerDid(en, { ai: { ...paged, cut: 3, pages: 2 }, ms: 900 }, "en")).toBe(
+      "1 call to the model · 0.8 s · read only the first 20,000 letters of 2 pages · cut 1 text",
+    );
     expect(readerDid(t, { ms: 10 }, "es-ES")).toBeNull();
     expect(readerDid(en, { ai: { calls: 1, models: [], ms: 800, cut: 1 }, ms: 900 }, "en")).toBe(
       "1 call to the model · 0.8 s · cut 1 text",
