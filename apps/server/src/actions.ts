@@ -42,6 +42,7 @@ import { withInvitations } from "./invitationEvents.ts";
 import { withMoneyActions } from "./money/monthActions.ts";
 import { handLabel } from "./ownerLabels.ts";
 import { withPageActions } from "./pageActions.ts";
+import { withPageEditActions } from "./pageEditActions.ts";
 import { withPieces } from "./pieces.ts";
 import { withKept } from "./runUndo.ts";
 import { withTurnActions } from "./turnActions.ts";
@@ -77,8 +78,10 @@ export function serverRegistry(): ToolRegistry {
                                     withTurnActions(
                                       withDataActions(
                                         withAccountActions(
-                                          withPageActions(
-                                            withFunctionSteps(withPieces(coreTools())),
+                                          withPageEditActions(
+                                            withPageActions(
+                                              withFunctionSteps(withPieces(coreTools())),
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -117,7 +120,15 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/pages": ["pages.create"],
   "POST /api/pages/:id/copy": ["pages.create"],
   // The editor saves the whole page: what «/» adds, a table's view, its name, icon and place.
-  "PUT /api/pages/:id": ["pages.update", "pages.add_block", "pages.set_view", "pages.set_value"],
+  "PUT /api/pages/:id": [
+    "pages.update",
+    "pages.add_block",
+    "pages.change_block",
+    "pages.move_block",
+    "pages.remove_block",
+    "pages.set_view",
+    "pages.set_value",
+  ],
   "DELETE /api/pages/:id": ["pages.delete"],
   // The owner's corrections (title, collection, «Enlazar», «Es el mismo») go with it; the acceptance is the agent's.
   // An automation a model proposed is opened as a draft by his hand here too (AU-140): automations/assistant.ts.
@@ -764,6 +775,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   notify: { why: "Boni tells the owner; an assistant answers in its own chat" },
   "pages.create": "pages_create",
   "pages.add_block": "pages_add_block",
+  "pages.change_block": "pages_change_block",
+  "pages.move_block": "pages_move_block",
+  "pages.remove_block": "pages_remove_block",
   "pages.set_view": "pages_set_view",
   "pages.set_value": "pages_set_value",
   "pages.figures": {

@@ -1,3 +1,4 @@
+import { indentOf } from "@boni/views";
 // The bar over the phone's keyboard while the owner writes a page or a note (docs/design-guide.md, «El móvil»).
 import {
   CheckSquare,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useReducer, useState } from "react";
 import { isText } from "../core/docModel.ts";
-import { indentOf, kindOf, tabIn } from "../core/textKeys.ts";
+import { kindOf, tabIn } from "../core/textKeys.ts";
 import { canUndoPage, editingDoc, undoPage, useStore } from "../store.ts";
 import { type TextKind, turnBlock } from "./PageView.tsx";
 import {

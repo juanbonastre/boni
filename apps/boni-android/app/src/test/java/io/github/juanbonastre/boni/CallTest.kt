@@ -5,9 +5,13 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Random
+import java.util.concurrent.CompletableFuture
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.sin
 
 /** Boni's calls (D-127), without a phone: what counts as one, what is heard, and the whole talk with its answers. */
@@ -93,6 +97,106 @@ class CallTest {
         assertNull(cutter.end())
     }
 
+    /** A street or a bar: noise that goes up and down all the time. */
+    private fun street(ms: Int, seed: Long = 7) = Random(seed).let { r ->
+        var level = 1.0
+        ShortArray(Cutter.RATE * ms / 1000) {
+            if (it % (Cutter.RATE / 10) == 0) level = exp(r.nextGaussian() * 0.7)
+            (r.nextGaussian() * 0.02 * level * 32767).toInt().coerceIn(-32000, 32000).toShort()
+        }
+    }
+
+    /** What is heard of `sound`, `said` from `at` on, and how long it was listened to. */
+    private fun hear(sound: ShortArray, said: String = "", at: Int = 0, longest: Long = CallTalk.SHORT_MS): Pair<Listening, Long> {
+        var given = 0L
+        val l = Listening(CallTalk.WAIT_MS, longest) { CompletableFuture.completedFuture(if (given >= at) said else "") }
+        for (i in sound.indices step 1600) {
+            given = l.ms + 100
+            if (l.push(sound.copyOfRange(i, minOf(i + 1600, sound.size)), minOf(1600, sound.size - i))) return l to l.ms
+        }
+        return l to -1L
+    }
+
+    @Test
+    fun `D-127 in noise it does not go on listening, and what he says there is heard`() {
+        for (seed in 1L..8L) {
+            val (nobody, ms) = hear(street(90_000, seed))
+            assertTrue("$seed: $ms", ms in 8_000..14_000)
+            assertEquals("", nobody.text { it.get() })
+            assertTrue(nobody.noisy && !nobody.flat)
+            val (yes, took) = hear(street(90_000, seed), "Sí.", at = 2_000)
+            assertEquals("Sí.", yes.text { it.get() }.split(" ").last())
+            assertTrue("$seed: $took", took in 2_000..9_000)
+        }
+        // Nobody rests from talking nearby: it ends all the same.
+        var n = 0
+        val l = Listening(CallTalk.WAIT_MS, CallTalk.SHORT_MS) { CompletableFuture.completedFuture("otra cosa ${n++}") }
+        val all = street(30_000)
+        var i = 0
+        while (!l.push(all.copyOfRange(i, i + 1600), 1600)) i += 1600
+        assertEquals(CallTalk.SHORT_MS, l.ms)
+    }
+
+    @Test
+    fun `D-127 a word drawn out is not taken for noise, nor is a knock`() {
+        // «tengo», 2.2 s of thinking aloud, a rest, and the end of it.
+        val quiet = 0.001
+        val sound = tone(600, 0.2) + tone(2_200, 0.15) + tone(1_100, quiet) + tone(700, 0.2) + tone(4_000, quiet)
+        var given = 0L
+        val l = Listening(CallTalk.WAIT_MS, CallTalk.LONG_MS) { piece ->
+            CompletableFuture.completedFuture(if (given > 4_000 && piece.size < Cutter.RATE * 2) "cita médico" else "tengo")
+        }
+        for (i in sound.indices step 1600) {
+            given = l.ms + 100
+            if (l.push(sound.copyOfRange(i, minOf(i + 1600, sound.size)), minOf(1600, sound.size - i))) break
+        }
+        assertEquals("tengo cita médico", l.text { it.get() })
+        assertFalse(hear(tone(2_000, quiet) + tone(300, 0.3) + tone(15_000, quiet)).first.noisy)
+    }
+
+    @Test
+    fun `D-127 where it is quiet it ends when he rests, and with nobody when it has waited`() {
+        val (l, ms) = hear(tone(1_000, 0.001) + tone(900, 0.2) + tone(9_000, 0.001), "Sí.")
+        assertEquals("Sí.", l.text { it.get() })
+        assertTrue("$ms", ms in 3_100..3_400 && !l.noisy)
+        val (none, waited) = hear(tone(20_000, 0.001))
+        assertEquals(CallTalk.WAIT_MS, waited)
+        assertFalse(none.noisy || none.flat)
+        assertTrue(hear(ShortArray(Cutter.RATE * 20)).first.flat)
+    }
+
+    @Test
+    fun `D-127 it is heard aloud, at the ear when it is there, and where he or his headset put it`() {
+        val phone = CallSound.EAR or CallSound.LOUD
+        assertEquals(CallSound.LOUD, CallSound().wants(CallSound.EAR, phone, near = false, waited = true))
+        val s = CallSound()
+        assertNull(s.wants(CallSound.LOUD, phone, near = false, waited = true))
+        assertTrue(s.settled)
+        assertEquals(CallSound.EAR, s.wants(CallSound.LOUD, phone, near = true, waited = true))
+        assertEquals(CallSound.LOUD, s.wants(CallSound.EAR, phone, near = false, waited = true))
+        s.chosen = true
+        assertNull(s.wants(CallSound.EAR, phone, near = false, waited = true))
+        // The car or a headset, also once it is gone: it does not go out loud by itself.
+        val car = CallSound()
+        assertNull(car.wants(2, phone or 2, near = false, waited = true))
+        assertNull(car.wants(CallSound.EAR, phone, near = false, waited = true))
+        // One that is there may be about to get it: it is given a moment before it goes out loud.
+        assertNull(CallSound().wants(CallSound.EAR, phone or 2, near = false, waited = false))
+        assertEquals(CallSound.LOUD, CallSound().wants(CallSound.EAR, phone or 2, near = false, waited = true))
+        // A tablet has no speaker for the ear.
+        assertNull(CallSound().wants(CallSound.LOUD, CallSound.LOUD, near = true, waited = true))
+    }
+
+    @Test
+    fun `D-127 a voice that the phone does not let be heard is noticed`() {
+        val p = CallPlayed(0)
+        assertFalse(p.stuck(2_900, 0))
+        assertTrue(p.stuck(3_000, 0))
+        assertFalse(p.stuck(3_100, 800))
+        assertFalse(p.stuck(6_000, 800))
+        assertTrue(p.stuck(6_100, 800))
+    }
+
     @Test
     fun `a yes, a no, an option and an unfinished phrase, as the conversation tells them`() {
         for (s in listOf("Sí.", "sí, claro", "Vale", "OK")) assertEquals(true, Heard.yesOrNo(s))
@@ -109,6 +213,8 @@ class CallTest {
         assertEquals(-1, Heard.option("pagar o esperar un día", options))
         assertEquals(1_300, Heard.rest("Corregir los ejercicios"))
         assertEquals(3_000, Heard.rest("Corregir los ejercicios y"))
+        assertEquals(1_300, Heard.rest("Sí."))
+        assertEquals(3_000, Heard.rest("No,"))
     }
 
     // ---------- the talk ----------
@@ -121,10 +227,22 @@ class CallTest {
         val next = ArrayDeque<List<CallQuestion>>()
         var clock = 0L
         var each = 1_000L
-        override fun say(text: String) { said.add(text) }
-        override fun listen(waitMs: Long): CallTalk.Words {
+        /** What a locked phone does not show. */
+        val hidden = ArrayList<String>()
+        var noisy = false
+        var flat = false
+        val longest = ArrayList<Long>()
+        /** Its voice fails as it says something with this in it. */
+        var fails = "\u0000"
+        override fun say(text: String, his: Boolean) {
+            if (fails in text) throw CallTalk.Cannot(CallWhy.NO_VOICE)
+            said.add(text)
+            if (his) hidden.add(text)
+        }
+        override fun listen(waitMs: Long, longestMs: Long): CallTalk.Words {
             clock += each
-            return CallTalk.Words(his.removeFirstOrNull().orEmpty(), locked)
+            longest.add(longestMs)
+            return CallTalk.Words(his.removeFirstOrNull().orEmpty(), locked, noisy, flat)
         }
         override fun send(q: CallQuestion, answer: JSONObject, locked: Boolean): CallTalk.Sent {
             // Nothing is said to be saved before the server has it.
@@ -132,13 +250,17 @@ class CallTest {
             sent.add("${q.step} $answer $locked")
             return CallTalk.Sent(how, next.removeFirstOrNull().orEmpty())
         }
+        var reached = true
         override fun later(at: String): Boolean {
             put = at
-            return true
+            return reached
         }
         override fun now() = clock
-        fun talk(vararg q: JSONObject, language: String = "es", trial: Boolean = false, test: CallTest) =
-            CallTalk(CallRules.asked(test.given(*q).put("language", language))!!.copy(trial = trial), this).run()
+        var why: CallWhy? = null
+        fun talk(vararg q: JSONObject, language: String = "es", trial: Boolean = false, test: CallTest): CallTalk.End {
+            val talk = CallTalk(CallRules.asked(test.given(*q).put("language", language))!!.copy(trial = trial), this)
+            return talk.run().also { why = talk.why }
+        }
     }
 
     @Test
@@ -254,6 +376,62 @@ class CallTest {
         assertEquals(CallTalk.End.LATER, off.talk(question(), trial = true, test = this))
         assertNull(off.put)
         assertFalse(off.said.any { "te llamo" in it })
+    }
+
+    @Test
+    fun `D-127 it never ends for nothing heard without saying why`() {
+        val noise = Line().apply { noisy = true }
+        assertEquals(CallTalk.End.LEFT, noise.talk(question(), test = this))
+        assertEquals(CallWhy.NOISE, noise.why)
+        assertTrue("Hay ruido y no te oigo bien." in noise.said)
+        val flat = Line().apply { flat = true }
+        flat.talk(question(), test = this)
+        assertEquals(CallWhy.NO_MICROPHONE, flat.why)
+        assertTrue(flat.said.last().startsWith("No me llega sonido del micrófono."))
+        val odd = Line("sí", "puede", "quizá")
+        odd.talk(question("yesNo"), test = this)
+        assertEquals(CallWhy.NOT_UNDERSTOOD, odd.why)
+        val twice = Line("sí", "El lunes", "no", "El lunes", "que no es eso")
+        twice.talk(question(), test = this)
+        assertEquals(CallWhy.NOT_UNDERSTOOD, twice.why)
+        val refused = Line("sí", "uno", "").apply { how = CallTalk.Sent.How.REFUSED }
+        refused.talk(question(), test = this)
+        assertEquals(CallWhy.NOT_SAVED, refused.why)
+        val unreached = Line("no", "esta tarde").apply { reached = false }
+        assertEquals(CallTalk.End.LEFT, unreached.talk(question(), test = this))
+        assertEquals(CallWhy.NOT_SAVED, unreached.why)
+        assertTrue(unreached.said.last().startsWith("No he podido guardarlo."))
+        val long = Line("sí", "", "tarde").apply { each = 6 * 60_000L }
+        assertEquals(CallTalk.End.LEFT, long.talk(question(), test = this))
+        assertEquals(CallWhy.TOO_LONG, long.why)
+        // Its voice fails as it reads back what he said: that is sent, not lost.
+        val cut = Line("sí", "El lunes").apply { fails = "He entendido" }
+        assertThrows(CallTalk.Cannot::class.java) { cut.talk(question(), test = this) }
+        assertEquals(1, cut.sent.size)
+        // Understood the second time, there is nothing to explain.
+        val late = Line("", "sí", "uno", "")
+        assertEquals(CallTalk.End.DONE, late.talk(question(), test = this))
+        assertNull(late.why)
+    }
+
+    @Test
+    fun `D-127 what a locked phone does not show is all that is asked and all that he said`() {
+        val l = Line("sí", "la segunda", "no", "Nada", "")
+        l.next.add(CallRules.questions(JSONArray(listOf(question("yesNo", step = "s_2"), question(step = "s_3"))))!!)
+        l.next.add(CallRules.questions(JSONArray(listOf(question(step = "s_3"))))!!)
+        l.talk(question("one", "Pagar", "Esperar"), test = this)
+        val open = l.said - l.hidden.toSet()
+        assertEquals(setOf("Hola, soy Boni. Tengo una pregunta para ti. ¿Te viene bien ahora?", "Guardado.", "Eso es todo. Hasta luego."), open.toSet())
+        // Only an answer in his own words may be long.
+        assertEquals(listOf(CallTalk.SHORT_MS, CallTalk.SHORT_MS, CallTalk.SHORT_MS, CallTalk.LONG_MS, CallTalk.SHORT_MS), l.longest)
+    }
+
+    @Test
+    fun `D-127 what it says is made by pieces, none too long to wait for, and marks alone are none`() {
+        assertEquals(listOf("Hola, soy Boni.", "¿Te viene bien ahora?"), CallWords.pieces("Hola, soy Boni. ¿Te viene bien ahora? »"))
+        val long = List(300) { "palabra" }.joinToString(" ")
+        assertTrue(CallWords.pieces(long).all { it.length <= 200 })
+        assertEquals(long, CallWords.pieces(long).joinToString(" "))
     }
 
     @Test
