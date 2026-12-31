@@ -460,7 +460,7 @@ export function blockFigures(
 
 /**
  * A page that need not be open (`pages.read`), as the screen would give it: its name and its blocks from one on, at most
- * MAX_VISIBLE of them, `more` how many are left and `next` where they go on. What a block closed to the models is, is
+ * `max` of them, `more` how many are left and `next` where they go on. What a block closed to the models is, is
  * not said. Null when the page is closed to them or is not there.
  */
 export function pageRead(
@@ -468,6 +468,8 @@ export function pageRead(
   page: string,
   from: number,
   o: Omit<Parameters<typeof screenOf>[2] & object, "mailAccount">,
+  /** How many of its blocks. */
+  max = MAX_VISIBLE,
 ): Val | null {
   const whole = getPage(store, page);
   if (!whole) return null;
@@ -487,7 +489,7 @@ export function pageRead(
   if (s?.t !== "rec" || record?.t !== "rec") return null;
   // Counted among those it may read: a gap in the count would say that there is a closed one, and where.
   const all = s.fields.visible?.t === "list" ? s.fields.visible.items : [];
-  const blocks = all.slice(from, from + MAX_VISIBLE);
+  const blocks = all.slice(from, from + max);
   const next = from + blocks.length;
   const more = all.length - next;
   return rec(

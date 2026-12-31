@@ -13774,6 +13774,74 @@ tr[data-boni-pointed] > td {
   gap: 6px;
   font-weight: 600;
 }
+.pchat-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pchat-change {
+  margin-left: auto;
+}
+/* What it is for, when it has no welcome: his own words, their first lines. */
+.pchat-for {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.pchat-purpose,
+.pchat-group,
+.pchat-button-words {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.pchat-purpose .field-help,
+.pchat-group .field-help {
+  margin: 0;
+}
+.pchat-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pchat-group > legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+/* As many lines as it says (`rows`), and more as they are written. */
+.pchat textarea.input,
+.pchat-settings textarea.input {
+  height: auto;
+  max-height: 40vh;
+  padding-block: 7px;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
+.pchat-purpose textarea.input {
+  min-height: calc(3lh + 16px);
+}
+.pchat-settings textarea.input {
+  min-height: calc(2lh + 16px);
+}
+.pchat-group .toggle-row {
+  white-space: normal;
+}
+.pchat-group > .btn {
+  align-self: flex-start;
+}
+.pchat-button {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.pchat-button-words {
+  flex: 1;
+}
 .pchat-welcome {
   margin: 0;
   color: var(--text-2);

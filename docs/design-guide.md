@@ -1186,15 +1186,25 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   nothing to press; its name stays above. The same on the phone.
 - **A page's chat** (task 87, F11, D-61; `components/PageChatBlock.tsx`, `components/Chat.tsx` `ChatMode`;
   `docs/sistema.md` §4.6 point 6): «Chat de la página» in «/» and «+» puts a «Chat» block on the page, a quiet card as
-  wide as its column: a speech-bubble icon and «Chat», its welcome (while empty, one saying it answers with the figures it
-  computes), its buttons in a row (each writes its text as the owner's message; the text is its tooltip) and a bar with
-  «Escribe a este chat…» and a send arrow. Writing there opens a new conversation in Boni's floating window (on the
+  wide as its column: a speech-bubble icon and the chat's name, with «Cambiar este chat» (sliders) at the right, its
+  welcome (with none, what it is for in its owner's words, three lines at most), its buttons in a row (each writes its
+  text as the owner's message; the text is its tooltip) and a bar with «Escribe a este chat…» and a send arrow.
+  **It is for one thing** (D-113, task 361): just put, the card has in place of the welcome and the bar the question
+  «¿Para qué es este chat?», a box of three lines with the caret in it and an example as its placeholder, one line of
+  help, «Nombre», «Guardar» and «Ahora no». Without an answer it says «Este chat aún no tiene instrucciones: contesta sobre
+  lo que muestra la página.» with the link «Decir para qué es», and the bar works. Writing there opens a new conversation in Boni's floating window (on the
   phone, which has no window, in «Boni»: Back returns to the page; task 297; one that could not be sent stays written
-  in the block), in the chat's mode: over the composer a chip «Chat de «Gastos»» with «×» («Salir del modo de este chat»), and the
-  conversation goes on there. Its panel («Modificar…» in the block's handle, as any
-  block's) has «Bienvenida», «Botones» (a name and what it writes, up to six, «Añadir
-  botón»), «Instrucciones del agente» («Restablecer las de Boni» once changed) and «Lo que puede hacer» (the fixed
-  list, one checkbox each), and «Guardar» («Guardado»; a save made elsewhere first says so). Switched off in «Automatizaciones», it says
+  in the block), in the chat's mode: over the composer a chip with the chat's name (its page is the tooltip) and «×»
+  («Salir del modo de este chat»), and the conversation goes on there. Its panel (the sliders, or «Modificar…» in the
+  block's handle, as any block's) has «Nombre», «Para qué es», «Bienvenida», «Botones» (each in a frame, what it says and
+  what it writes, up to six, «Añadir botón»), «Lo que puede ver» (a list per collection of the page: «No la lee», «La lee»,
+  «La lee y propone añadir o cambiar»; «Lo que dice su automatización» when its editor set something finer; one
+  closed to the AI has no list, only «Cerrada a la IA: no la lee»; under them, one line says that the page's figures go with
+  «Leer sus cifras») and «Lo que
+  puede hacer en la página» (three switches, and «Nada cambia sin un «Sí» en su tarjeta.»); then «Guardar», disabled
+  until something changed and fits (and saying what is still to be written, on a line over it), with «Descartar cambios» beside it meanwhile, and «Abrir la automatización» for the
+  rest. Why it could not be saved goes over the buttons, in red; a text over its limit says how long it is under its box.
+  Closed with Esc, what was typed is there when it opens again. Switched off in «Automatizaciones», it says
   «apagado» and its bar and buttons are disabled; its automation gone, the block says «Este chat ya no existe.». In
   «Automatizaciones» it shows as any other, its trigger «Mensaje de chat» fixed and its step named «Agente». Every word of it, and of what
   it answers, is plain text. A figure in its answer that is a block's total or count (D-62; «Gastaste 312,40 € en 14
@@ -1202,14 +1212,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   and the rows panel with the values the figure was read with, whatever the page holds now. A block the chat would add
   comes first as a confirmation card, «¿Añadir bloque?», its settings by their names, one row each («Bloque: Cifra»,
   «Colección: Movimiento», «Qué cuenta: La suma», «De: Importe», «Periodo: Desde siempre»), never a text of code; «Sí,
-  añadir bloque» adds it, and the run's Undo takes it away. «Añadir bloques a la página» is one more checkbox in
-  «Lo que puede hacer» (a chat made before keeps its list until the owner ticks it).
-  **Once it is an automation** (F16 S2c, AU-137): its panel says «Este chat es una automatización: lo que dice, lo que
-  puede hacer y sus ejecuciones se cambian en Automatizaciones.» and has only «Abrir la automatización», which opens it on the canvas; the block's
-  welcome, buttons and on/off are what its published version says. A message looks as before; what its run would
+  añadir bloque» adds it, and the run's Undo takes it away.
+  **It is an automation** (F16 S2c, AU-137): the block's words, buttons and on/off are what its published version says. A
+  message looks as before; what its run would
   change comes as the same confirmation card in the conversation (a value of the page included, titled «Cambiar valor»),
   which «Sí» accepts only from a personal device and «No» declines; the chat is in the list of automations, and each
-  message is a row of its «Ejecuciones». A chat whose «Agente» reads its figures stays as above until part 2.
+  message is a row of its «Ejecuciones».
 - **Boni's template pages** (design audit, 2026-10-25; `packages/views/src/templates.ts`,
   `components/TemplatePill.tsx`): «Uso de la IA» (spending, calls, what the AIs read and changed, spending by day, by
   model, calls by use), «Actividad» (reads and changes, by day, who, in which collection, the table of Boni's activity,

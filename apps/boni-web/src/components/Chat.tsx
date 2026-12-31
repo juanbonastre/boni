@@ -944,7 +944,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
 }
 
 /**
- * The mode of a conversation opened in a page's chat (D-61): its label over the bar, «Chat de «Gastos»», while what
+ * The mode of a conversation opened in a page's chat (D-61): its name over the bar, its page in the hint, while what
  * is written here is answered as that chat answers; its «×» leaves the mode, and the conversation goes on as any.
  */
 function ChatMode() {
@@ -955,6 +955,7 @@ function ChatMode() {
   const page = useStore((s) =>
     chat ? (s.pages ?? []).find((p) => p.id === chat.page)?.title : undefined,
   );
+  const name = chat?.name || t("pagechat.modeAny");
   const busy = useStore((s) => s.chatBusy);
   useEffect(() => {
     if (flow && chat === undefined) void loadPageChat(flow);
@@ -963,8 +964,8 @@ function ChatMode() {
   return (
     <div className="chat-mode">
       <span className="chat-chip chat-mode-chip">
-        <span className="chat-chip-text">
-          {page ? t("pagechat.mode", { page }) : t("pagechat.modeAny")}
+        <span className="chat-chip-text" title={page ? t("pagechat.modeOf", { page }) : undefined}>
+          {name}
         </span>
         <button
           type="button"
