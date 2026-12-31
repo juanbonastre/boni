@@ -8,14 +8,21 @@ import {
   catalogueErrors,
   catalogueForAI,
   fitAfter,
+  NOT_CHOSEN,
   newBlock,
+  notChosen,
   optionsOf,
+  overFirst,
   PLACE_SETTINGS,
   type Setting,
 } from "./catalogue.ts";
 import { REST } from "./chart.ts";
 import { type DataBlock, pageErrors } from "./page.ts";
 import { randomBlock, randomPage, randomUser, rng } from "./randomPage.test-util.ts";
+
+/** A block just made, with its first collection chosen in its panel. */
+const over = (b: object, collection: string, data: CatalogueData) =>
+  overFirst({ ...b, collection }, data);
 
 const DATA: CatalogueData = {
   collections: [
@@ -140,7 +147,8 @@ describe("the block catalogue (one list for the panel, the checks and the AI)", 
     const b = graph({ filterField: "f_cat", filterValue: "o_cafe" });
     const moved = fitAfter({ ...b, collection: "t_ideas" }, "collection", DATA);
     expect(moved).toMatchObject({ collection: "t_ideas", measure: "count", period: "all" });
-    expect(moved).not.toHaveProperty("groupBy");
+    // Nothing there to group by: said as not chosen, which a page may keep (task 384).
+    expect(moved).toMatchObject({ groupBy: NOT_CHOSEN });
     expect(moved).not.toHaveProperty("field");
     expect(moved).not.toHaveProperty("filterField");
     expect(catalogueErrors(moved, DATA).map((p) => p.key)).toEqual(["groupBy"]);
@@ -153,9 +161,41 @@ describe("the block catalogue (one list for the panel, the checks and the AI)", 
 
   it("adds a new block that is already valid", () => {
     for (const k of CATALOGUE) {
-      const b = newBlock(k.type, "n", DATA);
-      expect(catalogueErrors(b, DATA), k.type).toEqual([]);
+      const b = newBlock(k.type, "n", DATA) as object;
+      expect(catalogueErrors(notChosen(b) ? over(b, "t_mov", DATA) : b, DATA), k.type).toEqual([]);
     }
+  });
+
+  it("D-138 · a new number, bar list or chart has no collection chosen, and its page can be saved, also over one with no date nor list", () => {
+    // First by the alphabet, and with nothing to group by nor place in time.
+    const files = {
+      id: "t_archivos",
+      name: "Archivos",
+      fields: [{ id: "f_nombre", name: "Nombre", type: "text" as const }],
+    };
+    const data: CatalogueData = { ...DATA, collections: [files, ...DATA.collections] };
+    const kept = (b: unknown) => pageErrors({ version: 1, blocks: [b] });
+    for (const type of ["number", "bars", "graph"]) {
+      const b = newBlock(type, "n", data) as object;
+      expect(notChosen(b), type).toBe("collection");
+      expect(kept(b), type).toEqual([]);
+      // Naming it, or any other setting, chooses none.
+      for (const key of ["title", "bg"]) expect(fitAfter({ ...b }, key, data), type).toEqual(b);
+      const none = over(b, "t_archivos", data);
+      expect(kept(none), type).toEqual([]);
+      expect(notChosen(none), type).toBe(type === "number" ? null : "groupBy");
+      // From there to one that has them, it is as if it had been the first.
+      const then = fitAfter({ ...none, collection: "t_mov" }, "collection", data);
+      expect(catalogueErrors(then, data), type).toEqual([]);
+    }
+    expect(over(newBlock("graph", "n", data) as object, "t_mov", data)).toMatchObject({
+      groupBy: "@month",
+      period: "12m",
+    });
+    // A control goes over the first that has a list; with none anywhere, its page is saved all the same.
+    expect(newBlock("control", "n", data)).toMatchObject({ collection: "t_mov", field: "f_cat" });
+    for (const collections of [[files], []])
+      expect(kept(newBlock("control", "n", { collections }))).toEqual([]);
   });
 
   it("a collection's roles come first (D-20): its day places the rows, a new block sums its amount, the bars go by its category", () => {
@@ -193,19 +233,21 @@ describe("the block catalogue (one list for the panel, the checks and the AI)", 
     expect(values(withRoles, "graph", "groupBy").slice(-2)).toEqual(["f_cat", "f_tipo"]);
     expect(String(values(withRoles, "graph", "groupBy")[0]).startsWith("@")).toBe(true);
     // A new block: without roles it counts rows; with them it sums the amount, and a bar list goes by the category.
-    expect(newBlock("number", "n", plain)).toMatchObject({ measure: "count" });
-    expect(newBlock("number", "n", plain)?.field).toBeUndefined();
-    expect(newBlock("number", "n", withRoles)).toMatchObject({
+    const first = (type: string, data: CatalogueData) =>
+      over(newBlock(type, "n", data) as object, "t_gasto", data);
+    expect(first("number", plain)).toMatchObject({ measure: "count" });
+    expect(first("number", plain).field).toBeUndefined();
+    expect(first("number", withRoles)).toMatchObject({
       measure: "sum",
       field: "f_importe",
     });
-    expect(newBlock("bars", "n", withRoles)).toMatchObject({ groupBy: "f_cat", measure: "sum" });
-    expect(newBlock("graph", "n", withRoles)).toMatchObject({
+    expect(first("bars", withRoles)).toMatchObject({ groupBy: "f_cat", measure: "sum" });
+    expect(first("graph", withRoles)).toMatchObject({
       groupBy: "@month",
       field: "f_importe",
     });
     for (const k of ["number", "bars", "graph"])
-      expect(catalogueErrors(newBlock(k, "n", withRoles), withRoles), k).toEqual([]);
+      expect(catalogueErrors(first(k, withRoles), withRoles), k).toEqual([]);
     // The day that places the rows: the block's own, else the role's (her mother's when inherited), else the first.
     const l = label("user", "personal", []);
     const def: TypeDef = {

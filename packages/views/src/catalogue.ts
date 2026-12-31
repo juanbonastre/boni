@@ -594,6 +594,21 @@ export const CATALOGUE: readonly BlockKind[] = [
   },
 ];
 
+/**
+ * What a setting taken from the user's data holds while nothing is chosen for it, or while its collection has nothing
+ * for it (task 384). A value of the shape a page may keep, so a block half made never stops its page from being saved,
+ * by an older server neither. No collection nor field has this id: theirs start with `t_` and `f_`.
+ */
+export const NOT_CHOSEN = "none";
+/** The kinds that count a collection's rows: made with none chosen. */
+const COUNTS: readonly string[] = ["number", "bars", "graph"];
+/** The first setting of a number, a bar list or a chart that has nothing chosen; null when it can be computed. */
+export function notChosen(block: object): "collection" | "groupBy" | null {
+  const b = block as Block;
+  if (!COUNTS.includes(String(b.type))) return null;
+  return b.collection === NOT_CHOSEN ? "collection" : b.groupBy === NOT_CHOSEN ? "groupBy" : null;
+}
+
 const NO_DATA: CatalogueData = { collections: [] };
 /** A form's values: a few fields by id, each a short text, a number, a yes/no or a short list of texts. */
 const formValuesOk = (v: unknown): boolean =>
@@ -870,6 +885,10 @@ export function fitAfter(
   const kind = kindOf(String(block.type));
   if (!kind) return { ...block };
   const b: Record<string, unknown> = { ...block };
+  // With no collection chosen, no other setting (its name, its colour) chooses one: the rest waits for it.
+  const over = kind.settings.find((s) => s.key === "collection");
+  if (changed !== "collection" && notChosen(b) === "collection" && over && applies(over, b))
+    return b;
   const from = kind.settings.findIndex((s) => s.key === changed);
   for (const s of kind.settings.slice(from + 1)) {
     if (!applies(s, b)) {
@@ -901,15 +920,38 @@ export function fitAfter(
       delete b.field;
       continue;
     }
-    if (s.optional || !opts[0]) delete b[s.key];
-    else b[s.key] = opts[0].value;
+    const born = kind.defaults[s.key];
+    if (s.optional) delete b[s.key];
+    else if (opts[0])
+      b[s.key] =
+        b[s.key] === NOT_CHOSEN && opts.some((o) => o.value === born) ? born : opts[0].value;
+    // Its collection has nothing for it: kept as not chosen, and the page is saved.
+    else if (kind.type === "control" || COUNTS.includes(kind.type)) b[s.key] = NOT_CHOSEN;
+    else delete b[s.key];
   }
   return b;
 }
 
 /**
- * A catalogue block as it is added: the kind's defaults, the first collection's fields where it needs them, and
- * that collection's roles first (D-20): with an amount, the block sums it; a bar list goes by its category.
+ * A number, a bar list or a chart that had no collection takes its first one, already in it: that collection's roles
+ * come first (D-20), so one with an amount is summed and a bar list goes by its category.
+ */
+export function overFirst(
+  block: Readonly<Record<string, unknown>>,
+  data: CatalogueData,
+): Record<string, unknown> {
+  const amount = rolesOf(data, block).amount;
+  return fitAfter(
+    { ...block, ...(amount ? { measure: "sum", field: amount } : {}) },
+    "collection",
+    data,
+  );
+}
+
+/**
+ * A catalogue block as it is added: the kind's defaults. What counts a collection's rows starts with none chosen (task
+ * 384): the first by the alphabet may have no date nor list, and the block was born broken. A control goes over the
+ * first collection that has a list, by its category (D-20).
  */
 export function newBlock(
   type: string,
@@ -919,23 +961,19 @@ export function newBlock(
   const kind = kindOf(type);
   if (!kind) return null;
   const b: Record<string, unknown> = { id, type, ...kind.defaults };
-  const coll = kind.settings.find((s) => s.key === "collection");
-  if (coll && applies(coll, b)) {
-    const c = data.collections[0];
-    if (c) {
-      b.collection = c.id;
-      const group = kind.settings.find((s) => s.key === "groupBy");
-      if (group && typeof group.options === "string") {
-        const opts = optionsOf(group, b, data);
-        if (!opts.some((o) => o.value === b.groupBy)) b.groupBy = opts[0]?.value;
-      }
-      if (c.roles?.amount && kind.settings.some((s) => s.key === "measure")) {
-        b.measure = "sum";
-        b.field = c.roles.amount;
-      }
-      // A control goes over the collection's category (D-20), or its first list.
-      if (type === "control") return fitAfter(b, "collection", data);
-    }
+  if (COUNTS.includes(type)) {
+    b.collection = NOT_CHOSEN;
+    if (type === "bars") b.groupBy = NOT_CHOSEN;
+  }
+  if (type === "control") {
+    const field = kind.settings.find((s) => s.key === "field");
+    const over = (c: CatalogueCollection) => ({ ...b, collection: c.id });
+    const c =
+      data.collections.find((x) => field && optionsOf(field, over(x), data).length) ??
+      data.collections[0];
+    return c
+      ? fitAfter(over(c), "collection", data)
+      : { ...b, collection: NOT_CHOSEN, field: NOT_CHOSEN };
   }
   if (type === "link") b.to = data.pages?.[0]?.value;
   return b;

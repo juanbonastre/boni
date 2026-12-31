@@ -418,6 +418,9 @@ test("a note is a page: the full editor, and what Markdown cannot say saved as a
   await doc.locator(".doc-tail").click();
   await page.keyboard.type("/Cifra", { delay: 20 });
   await page.locator(".slash-menu").getByRole("menuitem", { name: "Cifra", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Cifra" });
+  await panel.getByRole("combobox", { name: "Colección", exact: true }).selectOption("t_libro");
+  await panel.getByRole("textbox", { name: "Nombre", exact: true }).focus();
   await expect(doc.locator(".blk-number .kpi-value")).toBeVisible();
   // Leaving by its crumb (the new block's title keeps the focus, as when the owner types) saves the note's text;
   // the block travels as a fenced «boni» block and comes back the same.

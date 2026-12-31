@@ -106,6 +106,7 @@ import {
   proposeFromMail,
   removeConversation,
   renameConversation,
+  restoreRejected,
   retryTurn,
   saveTurnAsAutomation,
   screenView,
@@ -995,8 +996,9 @@ function ChatMode() {
 
 /**
  * The model this conversation plans with (AU-242): «El de la cuenta» and the models that answer as «Agente», no tags
- * (in the chat a model is chosen). It ends in «Añadir modelo», which opens Ajustes → Modelos, only where «Modelos» can
- * be changed: a personal device that is not the phone (AU-243).
+ * (in the chat a model is chosen), then those of the owner's own Claude plan, where it is on (D-126). It ends in
+ * «Añadir modelo», which opens Ajustes → Modelos, only where «Modelos» can be changed: a personal device that is not
+ * the phone (AU-243).
  */
 function ModelChip() {
   const t = useStore((s) => s.t);
@@ -1044,7 +1046,13 @@ function ModelChip() {
         title={t("chat.model")}
         onClick={() => setOpen(!open)}
       >
-        <span>{current ? current.name : (own ?? t("chat.model"))}</span>
+        <span>
+          {current
+            ? current.plan
+              ? t("chat.modelPlanChip", { model: current.name })
+              : current.name
+            : (own ?? t("chat.model"))}
+        </span>
         <ChevronDown size={12} strokeWidth={1.8} />
       </button>
       {open && (
@@ -1074,6 +1082,7 @@ function ModelChip() {
               }}
             >
               <span>{m.name}</span>
+              {m.plan && <span className="muted small">{t("chat.modelPlan")}</span>}
               {m === current && <Check size={13} strokeWidth={2} />}
             </button>
           ))}
@@ -3284,14 +3293,36 @@ export function LogView() {
           if ("rejected" in e)
             return (
               <li key={`no-${e.rejected.id}`} className="log-run">
-                <div className="log-head small">
-                  <span className="log-title">
-                    {t("log.what.rejected")} · «{e.rejected.title || t("page.untitled")}»
-                  </span>
-                  <span className="log-result muted">
-                    {when(e.rejected.at)}
-                    {e.rejected.collection ? ` · ${e.rejected.collection}` : ""}
-                  </span>
+                <div className="list-row">
+                  <div className="log-head list-main small">
+                    <span className="log-title">
+                      {t("log.what.rejected")} · «{e.rejected.title || t("page.untitled")}»
+                    </span>
+                    <span className="log-result muted">
+                      {when(e.rejected.at)}
+                      {e.rejected.collection ? ` · ${e.rejected.collection}` : ""}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    aria-label={`${t("page.restore")}: ${e.rejected.title || t("page.untitled")}`}
+                    onClick={(press) => {
+                      // Its line goes: the keyboard stays in the list, on the next one.
+                      const all = press.currentTarget.closest("ul");
+                      const at = press.currentTarget.closest("li")?.previousElementSibling;
+                      void restoreRejected(e.rejected.id).then(() => {
+                        if (document.activeElement !== document.body) return;
+                        const next = at?.isConnected
+                          ? at.nextElementSibling
+                          : all?.firstElementChild;
+                        (next ?? at)?.querySelector<HTMLElement>("button, a[href]")?.focus();
+                      });
+                    }}
+                  >
+                    <Undo2 size={13} strokeWidth={1.8} />
+                    {t("page.restore")}
+                  </button>
                 </div>
               </li>
             );

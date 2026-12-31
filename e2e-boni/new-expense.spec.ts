@@ -142,6 +142,21 @@ test("D-144 · refused by the server or over its limit, the form says why and ke
   await expect(panel(page)).toHaveCount(0);
 });
 
+test("D-144 · Tab after the last value of a movement goes out of the table: it makes no row and opens no form", async ({
+  page,
+}) => {
+  const type = { ...MONEY.type, fields: MONEY.type.fields.filter((f) => f.id !== "f_account") };
+  await open(page, { collections: [{ ...MONEY, type }] });
+  const cell = page.locator(".db-table tbody").getByRole("button", { name: /^Importe: / });
+  await cell.focus();
+  await page.keyboard.type("7", { delay: 20 });
+  await page.keyboard.press("Tab");
+  await expect(cell).toHaveText("7");
+  await expect(page.locator(".db-add-row")).toBeFocused();
+  await expect(panel(page)).toHaveCount(0);
+  expect(await sent(page, "POST api/data/types/t_cuentas/rows")).toEqual([]);
+});
+
 test("D-144 · a reload with an expense typed is asked about first; Tab goes to the account and Esc closes with nothing sent", async ({
   page,
 }) => {

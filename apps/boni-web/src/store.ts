@@ -3809,6 +3809,10 @@ export function agentErrorText(t: T, code: string): string {
     return t("agent.error.cardGone");
   // His «Sí» was to rows that changed, went or were closed to the models while the card waited (task 276).
   if (code === "card-stale" || code === "engine-row.changed") return t("agent.error.cardStale");
+  // The owner's own Claude plan did not answer, and no other model did in its place (D-126): why, as it can be mended.
+  // «Reintentar» asks again with the model the conversation has by then.
+  if (/^model-plan-[a-z-]{1,24}$/.test(code))
+    return t("agent.error.plan", { why: t(`run.why.${code.replace("-", ".")}`) });
   if (code === "plan-invalid") return t("agent.error.planInvalid");
   // A card accepted from the conversation whose state changed since it was seen (task 73).
   if (code === "changed") return t("inbox.changed");
@@ -5983,6 +5987,36 @@ async function restoreProposal(id: string, run?: string, his: Correction | null 
     // It did not get there: Ctrl+Z tries again. One the server refuses would only be refused again.
     if (!(e instanceof ApiError) || e.status >= 500)
       addStep(INBOX, { undo: () => restoreProposal(id, run, his) });
+  }
+}
+
+/** Those on their way back to the Bandeja: a second press asks nothing more. */
+const comingBack = new Set<string>();
+/** «Restaurar» of a refused proposal in the Registro, long after its notice went: it waits in the Bandeja again (task 384). */
+export async function restoreRejected(id: string) {
+  if (comingBack.has(id)) return;
+  comingBack.add(id);
+  const t = get().t;
+  try {
+    await agent.restore(id).catch(async (e) => {
+      // Brought back already on another device, it waits there: it is where it was asked to be.
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      await loadInbox();
+      if (!get().inbox.some((p) => p.id === id)) throw e;
+    });
+    set((s) => ({ refusals: s.refusals.filter((r) => r.id !== id) }));
+    await loadInbox();
+    toast(t("inbox.restored"), {
+      label: t("inbox.see"),
+      run: () => (phoneLayout() ? showTab("inbox") : toggleInbox(true)),
+    });
+  } catch (e) {
+    // Decided again elsewhere, or gone: the Registro as it is now.
+    const closed = e instanceof ApiError && (e.status === 404 || e.status === 409);
+    toast(closed ? t("inbox.gone") : errorText(t, e));
+    if (closed) void loadRuns();
+  } finally {
+    comingBack.delete(id);
   }
 }
 

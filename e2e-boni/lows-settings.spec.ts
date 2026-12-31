@@ -83,7 +83,7 @@ test("problem 442 · each failed «Entrar» is said again, empties the password 
   }
   await page.keyboard.type("una-contrasena-larga");
   await page.keyboard.press("Enter");
-  await expect(modal(page)).toContainText("Conectado como ejemplo");
+  await expect(modal(page)).toHaveCount(0);
 });
 
 const area = (over: object) => ({ ...ACCURACY.areas[2], ...over });
