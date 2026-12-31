@@ -12,6 +12,10 @@ function segmentsOf(e: CalEvent): DaySegment[] {
   return s;
 }
 
+/** A task of one whole day already done: it goes after what is still to come (task 375). */
+export const isDoneDay = (e: CalEvent): boolean =>
+  e.isTask && e.done && e.when.kind === "allday" && e.when.startDay === e.when.endDay;
+
 export interface DayIndex {
   /** Timed segments per local day. */
   timed: Map<CivilDay, DaySegment[]>;
