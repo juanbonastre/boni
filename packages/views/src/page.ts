@@ -3,6 +3,7 @@ import { catalogueErrors, type Place } from "./catalogue.ts";
 import { DAY_GROUPS, type DayGroup } from "./dates.ts";
 import { filterErrors } from "./filter.ts";
 import type { FilterItem } from "./filterShape.ts";
+import { type OwnUse, ownUseOk } from "./ownView.ts";
 import { type PageEvent, pageEventOk } from "./pageEvents.ts";
 import { type PageFeed, pageFeedOk } from "./pageFeeds.ts";
 import { type ControlBlock, valueRefErrors } from "./pageValues.ts";
@@ -219,7 +220,9 @@ export const sortFrom = (
 };
 
 export interface DatabaseView {
-  layout: "table" | "board" | "list" | "gallery" | "calendar" | "diagram";
+  layout: "table" | "board" | "list" | "gallery" | "calendar" | "diagram" | "own";
+  /** «own»: which of his own views draws the rows (ownView.ts, D-170), and the column each of its slots takes here. */
+  own?: OwnUse;
   /** The select field whose options are a board's columns; in a table, the field its rows are grouped by (task 76). */
   group?: string;
   /** In a table grouped by a date: each day (without it), each week or each month (task 220). */
@@ -324,7 +327,9 @@ export function databaseViewOk(view: unknown, refs = false): view is DatabaseVie
       "calc",
       "pin",
       "wrap",
+      "own",
     ]) ||
+    (v.own !== undefined ? !ownUseOk(v.own) : v.layout === "own") ||
     (v.span !== undefined && v.span !== "month" && v.span !== "week") ||
     (v.groupSpan !== undefined && !(DAY_GROUPS as readonly unknown[]).includes(v.groupSpan)) ||
     (v.filter !== undefined && filterErrors(v.filter, refs).length > 0) ||
@@ -433,6 +438,7 @@ export const DATABASE_LAYOUTS = [
   "gallery",
   "calendar",
   "diagram",
+  "own",
 ] as const;
 
 export interface PageSpec {

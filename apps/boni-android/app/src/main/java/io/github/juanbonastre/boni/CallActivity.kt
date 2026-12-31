@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.media.AudioManager
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.util.TypedValue
@@ -23,8 +24,9 @@ import android.widget.Toast
 
 /**
  * What is seen of a call of Boni's (D-127), also over the lock: who calls and the name he gave it, never what is asked.
- * Before it is taken, «Contestar» and «Ahora no», which asks when to call again; then who speaks, the loudspeaker and
- * «Colgar»; and at the end the way into Boni. Nothing of it has to be looked at while he talks.
+ * Before it is taken, «Contestar» and «Ahora no», which asks when to call again; then who speaks and what it says (with the
+ * phone locked, only what tells nothing of his), the loudspeaker and «Colgar»; and at the end the way into Boni and, when
+ * it could not go on, why. Nothing of it has to be looked at while he talks.
  */
 class CallActivity : Activity() {
     private lateinit var page: LinearLayout
@@ -40,6 +42,7 @@ class CallActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(24), dp(48), dp(24), dp(32))
         }
+        volumeControlStream = AudioManager.STREAM_VOICE_CALL
         setContentView(ScrollView(this).apply {
             setBackgroundColor(BG)
             isFillViewport = true
@@ -82,7 +85,7 @@ class CallActivity : Activity() {
     }
 
     private fun follow() {
-        Calls.live?.let {
+        (Calls.live ?: Calls.left)?.let {
             call = it
             leaving = false
         }
@@ -108,15 +111,23 @@ class CallActivity : Activity() {
             when (c.at) {
                 LiveCall.At.RINGING -> getString(R.string.call_rings)
                 LiveCall.At.NOT_NOW -> getString(R.string.call_when)
-                LiveCall.At.TALKING -> getString(if (c.listens) R.string.call_listens else R.string.call_speaks)
+                LiveCall.At.TALKING -> getString(
+                    when (c.does) {
+                        LiveCall.Does.WAITS -> R.string.call_waits
+                        LiveCall.Does.SPEAKS -> R.string.call_speaks
+                        LiveCall.Does.LISTENS -> R.string.call_listens
+                    },
+                )
                 LiveCall.At.OVER -> getString(R.string.call_over)
             },
             16f, MUTED,
         ).apply {
-            setPadding(0, dp(24), 0, dp(24))
+            setPadding(0, dp(24), 0, dp(12))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         page.addView(state)
+        val words = said(c)
+        if (words.isNotEmpty()) page.addView(text(words, 20f, TEXT).apply { setPadding(0, 0, 0, dp(24)) })
         page.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         val app = applicationContext
         when (c.at) {
@@ -147,10 +158,18 @@ class CallActivity : Activity() {
                 if (!leaving) {
                     leaving = true
                     // Put off or not taken, there is nothing to go on with.
-                    page.postDelayed({ if (call === c && c.at == LiveCall.At.OVER) finish() }, if (c.talked) STAYS_MS else 0)
+                    page.postDelayed({ if (call === c && c.at == LiveCall.At.OVER) finish() }, if (c.why != null) Calls.EXPLAINS_MS else if (c.talked) STAYS_MS else 0)
                 }
             }
         }
+    }
+
+    /** What Boni is saying, to be read where it cannot be heard; and at the end, why it could not go on. */
+    private fun said(c: LiveCall): String = when (c.at) {
+        LiveCall.At.TALKING ->
+            if (c.words.his && getSystemService(KeyguardManager::class.java).isKeyguardLocked) "" else c.words.text
+        LiveCall.At.OVER -> c.why?.let { Calls.said(this, it) }.orEmpty()
+        else -> ""
     }
 
     /** Whoever turns it off is its owner: with the phone locked, it is unlocked first. */

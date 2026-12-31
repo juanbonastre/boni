@@ -965,6 +965,10 @@ las reglas de los modelos.
   tarjeta en la Bandeja: puede haber una por cada registro.
 - En la respuesta por días del MCP (`timeline`), a quien no ve algún campo de una colección del calendario sus registros se
   le dicen por el día y la hora que sí ve, sin sus repeticiones: dónde los pone el calendario del dueño diría lo oculto.
+  El día y la hora son los de aquí, como en el calendario: los de la zona del evento, si puede leerla, o la de su calendario
+  (tarea 414). Lo que ningún calendario tiene, porque su condición lo deja fuera o porque está en una colección dentro de otra
+  cuyo calendario no se reparte, se dice por sus propios campos, a quien sea. La condición se mira con lo que puede leer
+  quien pregunta: un enlace a un registro oculto es, para él, uno vacío.
 - Un calendario separado por una relación tiene uno por cada registro de la otra colección, con su título. A un asistente, y a
   los modelos del chat, solo se le nombran los de registros que lee enteros: ni los ocultos, ni los de una colección
   o una regla cerradas a la IA, tampoco si la conversación los nombró antes de cerrarla (tarea 414). Si no queda ninguno que
