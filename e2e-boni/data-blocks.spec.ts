@@ -128,7 +128,10 @@ test("task 228 · a number says its name and its value, and opens the rows it co
     await page.keyboard.press("Escape");
     // The server failing, and no connection: the panel says it, and Esc still goes back to the number.
     for (const [way, says] of [
-      [{ status: 500, error: "disk" }, "disk"],
+      [
+        { status: 500, error: "disk" },
+        language === "es" ? "el servidor de Boni ha fallado" : "the Boni server failed",
+      ],
       [{ cutAfter: 100 }, language === "es" ? "Sin conexión" : "Offline"],
     ] as const) {
       await fault(page, { on: "POST api/data/blocks/rows", ...way });

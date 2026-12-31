@@ -33,6 +33,13 @@ it("a server that fails leaves the last numbers with its reason, never as if the
   expect(files.size).toBe(1);
 });
 
+it("D-159 · a server that fails with only a code never shows it as the reason", async () => {
+  const { charts } = repository(async () => {
+    throw new ApiError(500, "http_500", "http_500");
+  });
+  expect(await charts.load("c1")).toMatchObject({ data: DATA, error: "failed" });
+});
+
 it("a chart that was deleted shows no numbers, and leaves none on the device", async () => {
   const { charts, files } = repository(refused(404));
   expect(await charts.load("c1")).toMatchObject({ data: null, error: "gone" });

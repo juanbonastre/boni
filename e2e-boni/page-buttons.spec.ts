@@ -285,7 +285,7 @@ test.describe("on the phone", () => {
   });
 
   for (const [what, way, why] of [
-    ["the server refuses it", { status: 500, error: "disk" }, "disk"],
+    ["the server refuses it", { status: 500, error: "disk" }, "the Boni server failed"],
     ["no connection", {}, "Offline"],
   ] as const)
     test(`${what}: a button that fails says why in «Boni», in English (task 301)`, async ({
