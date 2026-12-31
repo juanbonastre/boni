@@ -285,6 +285,25 @@ describe("D-143 · a series in one row", () => {
     await until(() => expect(there(ONE)).toMatchObject([{ f_date: DAYS[0], f_sin: [DAYS[2]] }]));
   });
 
+  it("a day opened while a change or its «Deshacer» is on its way is the one asked about, and the one that goes", async () => {
+    const id = await yoga();
+    const { d, app } = await open();
+    const before = all();
+    void app.deleteRow(ONE, id);
+    // Opened before the server answers: what was done to the series says nothing of this one.
+    await answered(d, "this");
+    await app.openRowById(id, ONE, DAYS[2]);
+    await until(() => expect(shown(d, ONE)).toEqual([DAYS[1]]));
+    expect(d.state.view).toMatchObject({ id, day: DAYS[2] });
+    undo(app);
+    await app.openRowById(id, ONE, DAYS[3]);
+    await until(() => expect(shown(d, ONE)).toEqual([DAYS[0]]));
+    expect(all()).toBe(before);
+    void app.deleteRow(ONE, id);
+    expect(await answered(d, "this")).toMatchObject({ day: DAYS[3] });
+    await until(() => expect(there(ONE)).toMatchObject([{ f_date: DAYS[0], f_sin: [DAYS[3]] }]));
+  });
+
   it("a day changed is a row of its own, and Undo leaves only the series", async () => {
     const id = await yoga();
     const { d, app } = await open();

@@ -19,7 +19,7 @@ import type { UserStore } from "@boni/store";
 import { declared } from "./accessList.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { installed } from "./extensions.ts";
-import { actorOf, automationIn, recentActivity } from "./systemCollections.ts";
+import { actorOf, automationIn, nameOfActor, recentActivity } from "./systemCollections.ts";
 
 export interface Who {
   /**
@@ -172,7 +172,7 @@ export function usageOf(
       if (a.writes) add(a.type, "writes", known);
       continue;
     }
-    const who = actorOf(a.by);
+    const who = actorOf(a.by, nameOfActor(store, a.by));
     if (a.reads) add(a.type, "reads", { ...who, n: a.reads });
     if (a.writes) add(a.type, "writes", { ...who, n: a.writes });
   }

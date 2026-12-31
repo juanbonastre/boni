@@ -13,6 +13,7 @@ import {
   MODEL_ADDED,
   PAGE,
   SAME_LABEL,
+  SHARED,
 } from "./limit-cases.ts";
 
 const AUTOMATION = `a_${"0".repeat(22)}aut1`;
@@ -32,6 +33,24 @@ test("T-28 · the stand-in server takes and refuses what the real one does", asy
     ] as never,
     automations: [{ id: AUTOMATION, name: AUTOMATION_NAME }],
     recorded: { series: [], known: ["location"] },
+    shares: { people: [{ id: 2, name: "berta" }] },
+    shared: [
+      {
+        collection: {
+          owner: { id: 2, name: "berta" },
+          id: SHARED,
+          name: "Compras",
+          level: "write",
+          title: "f_que",
+          text: false,
+          fields: [
+            { id: "f_que", name: "Qué", type: "text" },
+            { id: "f_cuantos", name: "Cuántos", type: "number" },
+          ],
+        },
+        rows: [{ id: "s1", values: { f_que: "Pan", f_cuantos: 7 } }],
+      },
+    ],
     memories: [
       { id: MEMORY, version: 1, text: "Los martes no puede", part: "fact", state: "used" },
     ],

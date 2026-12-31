@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { civilFromDays, pad2, toLocal } from "@boni/calendar";
 import type { Entity, FieldDef, FieldType, SelectOption, TypeDef } from "@boni/entities";
 import { label } from "@boni/entities";
-import type { ModelCallUse, RunMark, RunRow, UserStore } from "@boni/store";
+import { kindOf, type ModelCallUse, type RunMark, type RunRow, type UserStore } from "@boni/store";
 import { SYS } from "@boni/views";
 import { aloneRuns } from "./autoAccept.ts";
 import { proposalNamed } from "./inboxCard.ts";
@@ -94,10 +94,17 @@ const dayIn = (tz: string) => (ms: number) => {
 };
 const shortModel = (id: string) => id.split("/").pop() || id;
 
-/** Who did something (`automation`: an automation's name), in words, as the app's audit says it (apps/boni-web Dash.tsx `whoName`). */
-export function whoName(by: string, automation?: string | null): string {
-  if (automationIn(by) !== null)
-    return automation ? `Automatización · ${automation}` : "Una automatización";
+/** The name of who did something, when it has one that is not in how it is written: an automation, another account's person. */
+export function nameOfActor(store: UserStore, by: string): string | null {
+  const id = automationIn(by);
+  if (id !== null) return store.journal.automationName(id);
+  return kindOf(by) === "guest" ? store.access.nameOf(by) : null;
+}
+
+/** Who did something (`name`: `nameOfActor`), in words, as the app's audit says it (apps/boni-web Dash.tsx `whoName`). */
+export function whoName(by: string, name?: string | null): string {
+  if (automationIn(by) !== null) return name ? `Automatización · ${name}` : "Una automatización";
+  if (kindOf(by) === "guest") return name ?? "Otra persona";
   // A device nobody kept is «Tú» and no more.
   if (by.startsWith("user:")) return by === PERSON ? "Tú" : `Tú · ${by.slice(5)}`;
   if (by.startsWith("mcp:")) return `MCP · ${by.slice(4)}`;
@@ -117,7 +124,12 @@ export function whoName(by: string, automation?: string | null): string {
  * automation's is judged by the actor its operations keep (`DayCount.ai`).
  */
 const byAi = (by: string) =>
-  !(by.startsWith("user:") || by.startsWith("connector") || by === "import" || by === "system");
+  !(
+    /^(user|account):/.test(by) ||
+    by.startsWith("connector") ||
+    by === "import" ||
+    by === "system"
+  );
 
 /**
  * What a run was, in the owner's words (as the app's Registro says it, Chat.tsx `runTitle`), and what it opens when
@@ -437,12 +449,16 @@ export const automationIn = (by: string): string | null =>
   by.startsWith(AUTOMATION) ? by.slice(AUTOMATION.length) : null;
 
 /** An actor of the audit as «Mis datos» names it (F6): the user, an assistant, a model's use, or Boni's own work. */
-export function actorOf(by: string): {
+export function actorOf(
+  by: string,
+  name: string | null = null,
+): {
   id: string;
   name: string;
   kind: "user" | "assistant" | "model" | "boni";
 } {
   if (by.startsWith("user:")) return { id: "user", name: "Tú", kind: "user" };
+  if (kindOf(by) === "guest") return { id: by, name: name ?? "Otra persona", kind: "user" };
   if (by.startsWith("mcp:"))
     return { id: by, name: `Asistente · ${by.slice(4, 44)}`, kind: "assistant" };
   if (by.startsWith("model:")) {
@@ -513,8 +529,7 @@ function makeSystemCollections(
   const whoNames = new Map<string, string>();
   for (const { by } of activity) {
     if (whoNames.has(by)) continue;
-    const id = automationIn(by);
-    whoNames.set(by, whoName(by, id === null ? null : store.journal.automationName(id)));
+    whoNames.set(by, whoName(by, nameOfActor(store, by)));
   }
   const nameOf = (by: string) => whoNames.get(by) ?? by;
   const who = optionsFrom(whoNames.keys(), (b) => hashId("q", b), nameOf);

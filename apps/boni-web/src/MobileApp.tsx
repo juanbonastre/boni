@@ -18,6 +18,7 @@ import {
   PinOff,
   Smartphone,
   Trash2,
+  UserPlus,
   X,
   Zap,
 } from "lucide-react";
@@ -67,6 +68,7 @@ import { formOf, shortcutValues, suggestedLabel } from "./core/shortcuts.ts";
 import { host } from "./host.ts";
 import {
   askMovePage,
+  askShare,
   changeChart,
   closePanel,
   deleteChart,
@@ -323,7 +325,7 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
       </button>
       {rowType ? <h1 className="m-title small center">{rowType}</h1> : <span className="spacer" />}
       {status}
-      {(view.kind === "row" || view.kind === "page") && <MoreButton openMenu={openMenu} />}
+      {["row", "page", "collection"].includes(view.kind) && <MoreButton openMenu={openMenu} />}
     </header>
   );
 }
@@ -335,10 +337,19 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
   const page = useStore((s) => s.page);
   const row = useStore((s) => s.row);
   const def = useStore((s) =>
-    s.view.kind === "row"
+    s.view.kind === "row" || s.view.kind === "collection"
       ? s.dataTypes?.find((x) => x.id === (s.view as { type: string }).type)
       : undefined,
   );
+  if (view.kind === "collection") {
+    if (!def || def.system) return null;
+    const share = {
+      label: t("shared.menu"),
+      icon: <UserPlus size={20} strokeWidth={1.8} />,
+      run: () => askShare(def.id),
+    };
+    return <More onClick={() => openMenu({ title: def.name, items: [share] })} />;
+  }
   if (view.kind !== "row" && view.kind !== "page") return null;
   const title =
     view.kind === "row"
@@ -401,11 +412,15 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
             },
           ],
         };
+  return <More onClick={() => openMenu(menu)} />;
+}
+function More({ onClick }: { onClick: () => void }) {
+  const t = useStore((s) => s.t);
   return (
     <button
       type="button"
       className="m-icon"
-      onClick={() => openMenu(menu)}
+      onClick={onClick}
       title={t("more.title")}
       aria-label={t("more.title")}
     >

@@ -14,7 +14,7 @@ import {
   type UserStore,
 } from "@boni/store";
 import { type AuditNames, names, seenAs } from "./audit.ts";
-import { automationIn } from "./systemCollections.ts";
+import { nameOfActor } from "./systemCollections.ts";
 
 /** The runs of these undos: only one of them is taken back by `back`. */
 const RUN = "undo-by-";
@@ -36,10 +36,9 @@ export interface UndoByAnswer {
   run: string | null;
 }
 
-/** An automation's name, by how who did something is written; nothing for anyone else. */
+/** An automation's name, or that of a person he shares with, by how who did something is written; else nothing. */
 function named(store: UserStore, by: string | null): { name?: string } {
-  const id = by === null ? null : automationIn(by);
-  const name = id === null ? null : store.journal.automationName(id);
+  const name = by === null ? null : nameOfActor(store, by);
   return name ? { name } : {};
 }
 

@@ -4,6 +4,7 @@ import { FlowsView } from "./Later.tsx";
 import { MobileLibrary, MobileList } from "./MobileLists.tsx";
 import { PageView } from "./PageView.tsx";
 import { RowView } from "./RowView.tsx";
+import { SharedView } from "./SharedView.tsx";
 
 /**
  * The phone's «Páginas» (decided 2026-10-30: the phone had no place to see one's data): the search, his pages
@@ -17,6 +18,12 @@ export function MobilePages() {
     return (
       <div className="m-scroll m-row">
         <RowView mobile />
+      </div>
+    );
+  if (view.kind === "shared")
+    return (
+      <div className="m-scroll">
+        <SharedView key={`${view.owner}:${view.type}`} owner={view.owner} type={view.type} mobile />
       </div>
     );
   if (view.kind === "page")

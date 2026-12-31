@@ -5,6 +5,7 @@ import type { AuditSummary, Storage } from "../core/audit.ts";
 import {
   agentApi,
   loadDataTypes,
+  loadShares,
   openCollection,
   showAudit,
   useStore,
@@ -16,6 +17,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { Part } from "./Part.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
 import { RolesTags } from "./Roles.tsx";
+import { SharedWithPill } from "./ShareDialog.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
 import { LargeHeading } from "./titleInView.tsx";
 
@@ -29,6 +31,7 @@ export function CollectionView() {
   const views = useViews(id, DEFAULT_VIEW);
   useEffect(() => {
     void loadDataTypes();
+    void loadShares();
   }, [id]);
   const failed = useStore((s) => (s.dataTypes ? null : s.notLoaded.types));
   if (!type && failed)
@@ -61,6 +64,7 @@ export function CollectionView() {
           <span className="muted small">{t("col.ai")}</span>
           {type.system ? <SystemPill /> : <ProtectionMenu type={type} canUnlock />}
           {type.zone && <span className="muted small">· {t(`db.zone.${type.zone}`)}</span>}
+          {!type.system && <SharedWithPill type={type.id} />}
           {!type.system && <RolesTags type={type} mother={mother} />}
         </div>
         {/* Of its own for each collection: what was searched or chosen in one is not of the next (task 245). */}

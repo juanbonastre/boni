@@ -17648,6 +17648,261 @@ button.auto-log-line {
   overflow-wrap: anywhere;
 }
 
+/* A collection someone shared with this account (SharedView.tsx, SharedRowForm.tsx) and «Compartir» (ShareDialog.tsx). */
+.shared-page .doc {
+  padding-bottom: 64px;
+}
+.m-app .content.shared-page {
+  padding: 0;
+  overflow: visible;
+}
+.m-app .shared-page .doc {
+  width: 100%;
+  padding-top: 0;
+}
+.shared-by,
+.shared-none {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+.shared-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.shared-add form {
+  display: flex;
+  flex: 1 1 280px;
+  gap: 8px;
+  min-width: 0;
+}
+.shared-add .btn {
+  flex: none;
+}
+.shared-add .field-error {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.shared-page .btn[aria-disabled="true"],
+.modal:is(.shared, .share) .modal-actions .btn[aria-disabled="true"],
+.share-people .btn[aria-disabled="true"] {
+  opacity: 0.55;
+}
+.m-app .shared-page :is(.input, .btn) {
+  height: 44px;
+  font-size: 16px;
+}
+.shared-left .field {
+  align-items: flex-start;
+  margin-top: 8px;
+}
+.shared-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 320px;
+  height: 32px;
+  margin-bottom: 12px;
+  padding: 0 10px;
+  border: 1px solid var(--control);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.shared-find:focus-within {
+  border-color: var(--accent);
+}
+.shared-find input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+}
+.m-app .shared-find {
+  max-width: none;
+  height: 44px;
+  font-size: 16px;
+}
+.shared-table-box {
+  margin-bottom: 12px;
+  overflow-x: auto;
+}
+.shared-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.shared-table th {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+}
+.shared-table :is(th, td) {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.shared-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.shared-table .blk-check {
+  margin: 2px 0 0;
+}
+.shared-name {
+  min-width: 140px;
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.shared-name:hover {
+  text-decoration: underline;
+}
+.shared-value {
+  display: -webkit-box;
+  max-width: 320px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.shared-list {
+  margin-bottom: 12px;
+}
+.shared-tick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 56px;
+  margin-right: -12px;
+}
+.shared-tick .blk-check {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+.shared-half {
+  margin-left: 8px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 400;
+}
+.shared-owner {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modal .shared-choices,
+.modal .shared-choices .choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.shared-choices legend {
+  padding: 0;
+}
+.modal.shared .modal-body,
+.share-body,
+.share-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+:is(.modal.shared .modal-body, .share-body) {
+  padding-top: 16px;
+}
+:is(.modal.shared .modal-body, .share-body, .share-form) > * {
+  flex: none;
+  margin: 0;
+}
+.modal:is(.shared, .share) .modal-actions {
+  padding: 12px 20px calc(16px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.shared-delete {
+  margin-right: auto;
+}
+.shared-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.shared-check .blk-check {
+  margin: 0;
+}
+.shared-check span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.m-app .shared-check {
+  min-height: 44px;
+}
+.shared-read {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.shared-now {
+  color: var(--text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.input.area.shared-text {
+  height: auto;
+  min-height: 120px;
+  max-height: 45vh;
+  field-sizing: content;
+}
+.share-people {
+  padding: 0;
+  list-style: none;
+}
+.share-people li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.share-who {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.share-more {
+  align-self: flex-start;
+}
+.share-form .segmented {
+  align-self: flex-start;
+}
+.share-notes {
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.shared-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--accent);
+  font-size: 13px;
+}
+.shared-pill:hover {
+  text-decoration: underline;
+}
 /* «Cuándo estás libre» (FreeTime.tsx) and the buttons of a text he sends himself (SendText.tsx). */
 .modal.free .modal-body {
   display: flex;

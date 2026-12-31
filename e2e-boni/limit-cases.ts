@@ -34,6 +34,8 @@ export const FUTURE = `e_${"0".repeat(22)}pag3`;
 export const FUTURE_SPEC = { version: 1, blocks: [{ id: "a", type: "de-otra-version" }] };
 /** An account of a bank he let Boni read. */
 export const BANK_ACCOUNT = "cuenta-de-ejemplo";
+/** What another account, the second one, shares with this one, with its row «s1». */
+export const SHARED = "t_compras";
 /** Something remembered, just made. */
 export const MEMORY = `e_${"0".repeat(22)}mem1`;
 export const AUTOMATION_NAME = "Aviso de ejemplo";
@@ -221,6 +223,61 @@ export function limitCases(automation: string): LimitCase[] {
     "a note's text written on one the server no longer has",
     { body: "Otra nota.", bodyWas: ["0-0-0"] },
     no("text-changed", 409),
+  );
+  // ------------------------------------------------------------------ shared with another account (D-139)
+  const asShown = (fields: unknown, level: unknown = "read") => ({ level, fields });
+  add("PUT", "shares/t_libro/2")("a collection shared", asShown(["f_titulo", "f_paginas"]))(
+    "a level there is not",
+    asShown(["f_titulo"], "admin"),
+    no("bad-level"),
+  )("columns that are no list", asShown("f_titulo"), no("bad-field"))(
+    "a column there is not, shown",
+    asShown(["f_nada"]),
+    no("bad-field"),
+  )("a link to other records, shown", asShown(["f_relacionado"]), no("bad-field"))(
+    "what is shared chosen over an old look at it",
+    { ...asShown(["f_titulo"]), was: "otra" },
+    no("changed", 409),
+  );
+  add("PUT", "shares/t_libro/9")(
+    "shared with nobody there is",
+    asShown(["f_titulo"]),
+    no("not-found", 404),
+  );
+  add("DELETE", "shares/t_libro/2")("a collection no longer shared", undefined)(
+    "one that was not shared",
+    undefined,
+    no("not-found", 404),
+  );
+  const theirs = `shared/2/${SHARED}/rows`;
+  add("POST", theirs)("a row in what is shared", value("f_que", "Leche"))(
+    "one with a number written as text",
+    value("f_cuantos", "2"),
+    wrong("number"),
+  )("one with a column that is not shown", value("f_precio", 3), no("bad-field"))(
+    "one with a name over its limit",
+    value("f_que", x(MAX_TEXT + 1)),
+    no("too-long", 400, { max: MAX_TEXT }),
+  )("a text where it is not shown", { ...value("f_que", "Pan"), body: "Hola" }, no("bad-field"));
+  add("PUT", `${theirs}/s1`)(
+    "a shared row changed since it was read",
+    { ...value("f_cuantos", 1), was: { f_cuantos: [2] } },
+    no("changed", 409),
+  )("a shared row as it was read", { ...value("f_cuantos", 1), was: { f_cuantos: [7] } });
+  add("DELETE", `${theirs}/s1`)(
+    "a shared row deleted, changed since it was read",
+    { was: { f_cuantos: [2] } },
+    no("changed", 409),
+  );
+  add("PUT", `${theirs}/e_nada`)(
+    "a shared row there is not",
+    value("f_cuantos", 1),
+    no("not-found", 404),
+  );
+  add("POST", "shared/3/t_compras/rows")(
+    "a collection nobody shared",
+    value("f_que", "Leche"),
+    no("not-found", 404),
   );
   add("PUT", "data/rows/e_nada")("a row there is not", value("f_paginas", 1), no("not-found", 404));
   add("POST", "data/types/t_libro/rows")("a new row", value("f_titulo", "Nuevo"))(

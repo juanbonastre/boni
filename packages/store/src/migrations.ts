@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { accessMigration } from "./access.ts";
+import { accessMigration, shareMigration } from "./access.ts";
 import { chainExisting } from "./audit.ts";
 import { AUTOMATION_PACKAGES_MIGRATION } from "./automationPackages.ts";
 import {
@@ -629,6 +629,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   SETTLED_WRITES_MIGRATION,
   // When an automation was deleted, for «Papelera» (D-145, task 392).
   automationsDeletedAtMigration,
+  // The fields a guest sees of a collection shared with them (docs/datos.md §12.3, D-139, task 385).
+  shareMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>
