@@ -292,6 +292,7 @@ async function openAndroid(
           // Boni's calls (D-127): what the phone lets it do, and one to try.
           case "calls":
           case "readyCalls":
+            if (w.__callsLost) throw new Error("lost");
             w.__phoneCalls ??= { allowed: true, seen: true, screen: true, voices: true };
             return w.__phoneCalls;
           case "tryCall":
@@ -1289,9 +1290,28 @@ test("D-127 · Boni's calls are off until they are turned on in Avisos, and say 
   await expect(on).toBeChecked();
   await expect(settings).not.toContainText("ya no recibe los avisos");
   expect(await asked("readyCalls")).toBe(2);
-  // One thing at a time, and none to try before it can be heard.
+  // One thing at a time. The one to try is there all the while, and pressed too soon it says what is missing.
   await expect(settings).toContainText("El móvil no deja a Boni usar el micrófono");
-  await expect(settings.getByRole("button", { name: "Probar" })).toHaveCount(0);
+  const missing = (why: string) =>
+    page.evaluate((w) => {
+      (window as unknown as Record<string, unknown>).__noCall = w;
+    }, why);
+  await missing("no-voices");
+  await settings.getByRole("button", { name: "Probar" }).tap();
+  await expect(page.locator(".toast").last()).toContainText("Falta descargar");
+  await missing("");
+  // The phone does not say how it is: it is told, and asked again.
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__callsLost = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(settings).toContainText("No se ha podido saber si este móvil está listo");
+  await expect(settings.getByRole("button", { name: "Probar" })).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__callsLost = false;
+  });
+  await settings.getByRole("button", { name: "Reintentar" }).last().tap();
+  await expect(settings).not.toContainText("No se ha podido saber si este móvil está listo");
   await phone({ screen: false, voices: false });
   await expect(settings).toContainText("tu voz no sale de él");
   await settings.getByRole("button", { name: "Descargar" }).tap();
