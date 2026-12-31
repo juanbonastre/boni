@@ -5,6 +5,7 @@
  * plain text (senders and subjects are someone else's); «Aceptar» puts it in the draft, where his own hand publishes it, and
  * «No» turns it down for a week. Boni never sets a «Sí» nor publishes. On a device that may not decide, read-only.
  */
+import { AGENT_TYPE } from "@boni/automations";
 import { Lightbulb } from "lucide-react";
 import { useState } from "react";
 import { automationsClient, isRefused } from "../automations/client.ts";
@@ -15,6 +16,7 @@ import type {
   InstructionsExample,
   InstructionsRule,
 } from "../core/agent.ts";
+import { day } from "../core/format.ts";
 import type { T } from "../i18n.ts";
 import {
   agentApi,
@@ -151,8 +153,54 @@ function Side({ t, title, c, added }: { t: T; title: string; c: Card; added: boo
           )}
         </>
       )}
+      {c.cases && <CasesSide t={t} cases={c.cases} added={added} />}
       {c.mail && <MailSide t={t} c={c} rules={rules} examples={examples} isNew={isNew} />}
     </section>
+  );
+}
+
+/** An «Agente»'s examples on one side (D-118): what came in and what to save of it, as its panel will hold them. */
+function CasesSide({
+  t,
+  cases,
+  added,
+}: {
+  t: T;
+  cases: NonNullable<Card["cases"]>;
+  added: boolean;
+}) {
+  const list = added ? [...cases.added, ...cases.before] : cases.before;
+  return (
+    <>
+      <h4>{t("inbox.instructions.cases", { step: cases.step })}</h4>
+      {list.length ? (
+        <ul>
+          {list.map((x, i) => {
+            const isNew = added && i < cases.added.length;
+            return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: an example is its place in the list.
+              <li key={i} className="instructions-case" data-new={isNew || undefined}>
+                {isNew && <span className="instructions-new">{t("inbox.instructions.added")}</span>}
+                <dl>
+                  {x.day && (
+                    <>
+                      <dt>{t(KEY.param(AGENT_TYPE, "day"))}</dt>
+                      <dd>{day(x.day)}</dd>
+                    </>
+                  )}
+                  <dt>{t(KEY.param(AGENT_TYPE, "read"))}</dt>
+                  <dd>{x.read}</dd>
+                  <dt>{t(KEY.param(AGENT_TYPE, "want"))}</dt>
+                  <dd>{x.want || t("auto.agent.example.none")}</dd>
+                </dl>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="muted">{t("inbox.instructions.none")}</p>
+      )}
+    </>
   );
 }
 

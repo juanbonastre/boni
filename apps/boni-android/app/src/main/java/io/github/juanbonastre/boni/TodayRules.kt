@@ -32,19 +32,24 @@ object TodayRules {
 
     /**
      * One line of the lists; `tick` null: an event, or a task that cannot be ticked alone. `over`: done, or an event that
-     * has begun, the first to go when not all fit.
+     * has begun, the first to go when not all fit. `external`: of an external calendar, it opens in Boni Calendar (task 386);
+     * `calendar`, that calendar's name.
      */
     data class Line(
         val id: String, val title: String, val whenIs: String, val done: Boolean, val tick: Tick?, val over: Boolean = false,
+        val external: Boolean = false, val calendar: String = "",
     )
 
-    /** What is put one under another. `More`: how many did not fit, of today and of those left undone. */
+    /**
+     * What is put one under another. `More`: how many did not fit, of today and of those left undone, and the external
+     * calendars whose events have not come.
+     */
     sealed class Row(val dp: Int) {
         data class Task(val line: Line) : Row(LINE_DP)
         /** «Sin hacer de días anteriores». */
         data object Left : Row(LEFT_DP)
         data object Nothing : Row(LINE_DP)
-        data class More(val today: Int, val left: Int) : Row(MORE_DP)
+        data class More(val today: Int, val left: Int, val missing: List<String> = emptyList()) : Row(MORE_DP)
     }
 
     const val LINE_DP = 44
@@ -53,6 +58,7 @@ object TodayRules {
 
     private val HOUR = Regex("^\\d\\d:\\d\\d$")
     private val DAY = Regex("^\\d{4}-\\d\\d-\\d\\d$")
+    private const val MAX_EVENT_ID = 1000
     private val ID = Regex("^[A-Za-z0-9_-]{1,100}$")
 
     private fun parsed(text: String?): JSONObject? = try {
@@ -64,8 +70,13 @@ object TodayRules {
     private fun JSONObject.str(key: String): String? = (opt(key) as? String)?.ifEmpty { null }
     private fun list(from: JSONObject?, key: String): List<JSONObject> {
         val a = from?.optJSONArray(key) ?: return emptyList()
-        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.str("id")?.let(ID::matches) == true }
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { x ->
+            x.str("id")?.let { if (isExternal(x)) it.startsWith("ext:") && it.length <= MAX_EVENT_ID else ID.matches(it) } == true
+        }
     }
+
+    /** An event of an external calendar: its id is Boni Calendar's, with what its calendar calls it in it. */
+    private fun isExternal(x: JSONObject) = x.optBoolean("external")
 
     /**
      * The server's `answer`, asked for on `day` by `account`, as it is kept; null when it says nothing of that day (it
@@ -222,7 +233,9 @@ object TodayRules {
         }.toMap()
 
     /** The day's lines and those left undone, with how many there are of each, also those the server leaves out. */
-    data class Lists(val today: List<Line>, val total: Int, val left: List<Line>, val leftTotal: Int)
+    data class Lists(
+        val today: List<Line>, val total: Int, val left: List<Line>, val leftTotal: Int, val missing: List<String> = emptyList(),
+    )
 
     /**
      * What is kept as lines, for `account` on `day`; null when there is nothing of it. `mine`: the widget's own ticks that
@@ -238,7 +251,7 @@ object TodayRules {
         fun line(x: JSONObject, whenIs: String, done: Boolean): Line {
             val time = x.str("time")?.takeIf(DAY::matches)
             // A server from before says nothing of `time`, nor whether this is one time of many: a tick would mark them all.
-            val field = x.str("doneField")?.takeIf { x.has("time") }
+            val field = x.str("doneField")?.takeIf { x.has("time") && !isExternal(x) }
             val tick = field?.let { Tick(x.str("id")!!, it, false, time, x.str("day")) }
             val asked = tick?.let { mine[it.key] }
             val theirs = tick?.let { app[it.key] }
@@ -247,7 +260,7 @@ object TodayRules {
             val free = asked != null || (theirs == null && (time == null || !on))
             // What was just pressed is not over: it may be unticked.
             val over = if (on) asked == null && !recent(x, now) else x.opt("task") == false && whenIs.matches(HOUR) && whenIs <= hour
-            return Line(x.str("id")!!, x.str("title") ?: "", whenIs, on, tick?.copy(done = !on)?.takeIf { free }, over)
+            return Line(x.str("id")!!, x.str("title") ?: "", whenIs, on, tick?.copy(done = !on)?.takeIf { free }, over, isExternal(x), if (isExternal(x)) x.str("collection") ?: "" else "")
         }
         val items = list(today, "items").map { line(it, it.str("start")?.takeIf(HOUR::matches) ?: "", it.optBoolean("done")) }
         val left = today.optJSONObject("left")
@@ -255,9 +268,11 @@ object TodayRules {
         val undone = (list(left, "items") - gone.toSet()).map { line(it, dayText(it.str("day"), day, locale), recent(it, now)) }
         return Lists(
             items, maxOf(today.optInt("total"), items.size),
-            undone, maxOf((left?.optInt("total") ?: 0) - gone.size, undone.size),
+            undone, maxOf((left?.optInt("total") ?: 0) - gone.size, undone.size), names(today.optJSONArray("missing")),
         )
     }
+
+    private fun names(a: JSONArray?): List<String> = (0 until (a?.length() ?: 0)).mapNotNull { a?.opt(it) as? String }.filter { it.isNotEmpty() }
 
     /** «23 dic», with its year when it is not this one. */
     fun dayText(day: String?, today: LocalDate, locale: Locale): String {
@@ -285,15 +300,17 @@ object TodayRules {
     fun midnight(day: LocalDate, zone: ZoneId): Long = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
 
     /**
-     * The rows that fit in `dp`. When not all do, the last says how many more there are, and what was left undone keeps
+     * The rows that fit in `dp`. When not all do, or a calendar has not come, the last says it: how many more there are, and what was left undone keeps
      * room for its heading and its latest one: a long day must not hide it. Of the day, what is over gives its line first.
      */
     fun rows(l: Lists, dp: Int): List<Row> {
         val today = l.today.map { Row.Task(it) }.ifEmpty { listOf(Row.Nothing) }
         val left = l.left.map { Row.Task(it) }
         val whole = today + (if (left.isEmpty()) emptyList() else listOf(Row.Left) + left)
-        if (l.total == l.today.size && l.leftTotal == left.size && whole.sumOf { it.dp } <= dp) return whole
+        val all = l.total == l.today.size && l.leftTotal == left.size
+        if (all && l.missing.isEmpty() && whole.sumOf { it.dp } <= dp) return whole
         val room = dp - MORE_DP
+        if (all && whole.sumOf { it.dp } <= room) return whole + Row.More(0, 0, l.missing)
         val kept = if (left.isEmpty()) 0 else LEFT_DP + LINE_DP
         // Too small for both: the day's.
         val fit = maxOf((room - kept) / LINE_DP, 1)
@@ -301,8 +318,8 @@ object TodayRules {
             .ifEmpty { today }
         val rest = room - ofToday.size * LINE_DP - LEFT_DP
         val ofLeft = left.take(maxOf(rest / LINE_DP, 0))
-        val more = Row.More(l.total - l.today.size + today.size - ofToday.size, l.leftTotal - ofLeft.size)
+        val more = Row.More(l.total - l.today.size + today.size - ofToday.size, l.leftTotal - ofLeft.size, l.missing)
         val shown = ofToday + (if (ofLeft.isEmpty()) emptyList() else listOf(Row.Left) + ofLeft)
-        return if (more.today + more.left == 0) shown else shown + more
+        return if (more.today + more.left == 0 && more.missing.isEmpty()) shown else shown + more
     }
 }

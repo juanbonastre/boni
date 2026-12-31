@@ -5,7 +5,7 @@
  */
 import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import { calendarDefs, taskDoneField } from "./calendarStore.ts";
+import { calendarDefs, onlyTasks, taskDoneField } from "./calendarStore.ts";
 import { type DataType, listTypes } from "./data.ts";
 import { bankState } from "./money/bankState.ts";
 import type { SystemCollections } from "./systemCollections.ts";
@@ -28,6 +28,8 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       roles,
       ...(given.length ? { givenRoles: given } : {}),
       ...(done ? { done: done.id } : {}),
+      // It keeps events too: a record is one of its tasks only once its box holds a value (D-140).
+      ...(done && !onlyTasks(store, t.id) ? { events: true } : {}),
       ...(shown.has(t.id) ? { calendar: true } : {}),
       // Its amounts have a sign, which its form gives (D-144): only of the one collection that form writes in.
       ...(roles.amount && t.id === MOVEMENTS ? { form: SCREEN_ID } : {}),

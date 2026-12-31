@@ -45,6 +45,7 @@
     <!-- What did not fit, of today and of earlier days; both go one after the other. -->
     <string name="today_more">%1$d more today</string>
     <string name="today_more_left">%1$d more undone</string>
+    <string name="today_missing">without the events of %1$s</string>
     <string name="today_signed_out">Sign in to Boni to see your day</string>
     <string name="today_offline">Offline</string>
     <string name="today_failed">Could not be updated</string>

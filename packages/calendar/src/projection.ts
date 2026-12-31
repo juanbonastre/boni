@@ -94,7 +94,8 @@ function readTask(
   v: PropValue | undefined,
 ): { isTask: boolean; done: boolean } {
   const no = { isTask: false, done: false };
-  if (!t || !col || !filled(v)) return no;
+  if (!t || !col) return no;
+  if (!filled(v)) return t.all && col.type === "checkbox" ? { isTask: true, done: false } : no;
   if (col.type === "checkbox") {
     return typeof v === "boolean" ? { isTask: true, done: v } : no;
   }

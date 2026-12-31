@@ -114,7 +114,8 @@ gráficas (`moneyProfile`, que nombra las colecciones del dinero en el código, 
 - Boni Calendar enseña cada colección fechable como calendarios, **separados por el campo que el dueño elija** (tarea 5):
   Agenda por «área» da los calendarios de hoy (Docencia, Gestiones, Planes…); por «proyecto» daría uno por proyecto.
 - La casilla de las listas del móvil, «Hoy» en Inicio y lo que la conversación marca hecho salen de *Completable*;
-  hoy salen de la columna de tareas de un calendario (`taskDoneField`).
+  hoy salen de la columna de tareas de un calendario (`taskDoneField`). Cuál de sus registros es una tarea lo dice una
+  sola regla (`onlyTasks`, D-140): el que tiene un valor en la casilla y, donde no hay eventos, todos.
 - Las gráficas y la conciliación trabajan sobre *Importe*: otra colección con importe, fecha y categoría (los gastos de
   un viaje, por ejemplo) entra en ellas sin código nuevo.
 
@@ -177,6 +178,8 @@ maqueta antes (I-09).
 - **Quién los usa ya:**
   - la casilla de las tareas (`taskDoneField`: Inicio, las listas del móvil y «Ya lo hice») mira primero el papel
     `done`;
+  - si una colección guarda eventos además de tareas (`allTasks`, D-140, tarea 386): los guarda si tiene un papel de fin
+    (`end`, `endTime` o `endDate`), salvo la hija cuya casilla es suya y cuyo fin es heredado de su madre;
   - `GET /api/data/types` da los papeles de cada colección;
   - la herramienta `collections` del MCP dice qué sabe hacer cada colección («Calendario», «Tareas», «Dinero») y qué
     papel tiene cada propiedad que el modelo puede ver.

@@ -62,6 +62,7 @@ import {
   type DataUsage,
   type DataValue,
   type DecisionsView,
+  type FoundOutside,
   type Found as FoundRecord,
   fieldEditable,
   type InboxRequest,
@@ -730,6 +731,11 @@ export interface State {
   /** What was left undone before that day (task 323), the latest first, and how many there are, the ones not sent too. */
   todayLeft: LeftTask[];
   todayLeftTotal: number;
+  /**
+   * The external calendars whose events that list lacks, by name (task 386): their copy is on its way to the server. Null
+   * when he has none.
+   */
+  todayMissing: readonly string[] | null;
   /** When the server said that list (epoch ms), and why it has not said it again since it was asked to. */
   todayAt: number | null;
   todayMissed: NotLoaded | null;
@@ -1250,6 +1256,9 @@ export async function findRecords(
   q: string,
   told: (r: {
     rows: FoundRecord[];
+    /** Of his external calendars, and those not looked in (task 386). */
+    external?: readonly FoundOutside[];
+    missing?: readonly string[];
     kept?: { at: number; missing: readonly string[]; more: boolean };
   }) => void,
   still: () => boolean,
@@ -1271,8 +1280,8 @@ export async function findRecords(
   )
     return;
   try {
-    const rows = await agent.dataSearch(q);
-    if (on()) told({ rows });
+    const found = await agent.dataSearch(q, deviceZone());
+    if (on()) told(found);
   } catch (e) {
     if (!unanswered(e) || !on()) throw e;
     await here().catch(() => {
@@ -1402,6 +1411,7 @@ export const useStore = create<State>(() => ({
   todayKept: false,
   todayLeft: [],
   todayLeftTotal: 0,
+  todayMissing: null,
   memories: null,
   rowHistory: false,
   longNotes: {},
@@ -13250,7 +13260,13 @@ async function showDay(day: string, at: number, got: Today | null, late: () => b
     todayAt: at,
     todayLeft: now?.left ?? [],
     todayLeftTotal: now?.leftTotal ?? 0,
+    todayMissing: now?.missing ?? null,
   });
+}
+/** An event of an external calendar, opened where it lives: Boni Calendar (task 386). */
+export async function openOutside(event: string) {
+  const got = await (hostRef.openCalendar?.(event).catch(() => "error" as const) ?? "none");
+  if (got !== "opened") toast(get().t(got === "none" ? "outside.noCalendar" : "outside.failed"));
 }
 /** The last list the server said, on the device for a widget to open on it (task 325): whose, of which day and when. */
 interface KeptToday {

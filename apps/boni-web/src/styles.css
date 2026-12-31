@@ -2517,6 +2517,22 @@ html.widget-page body {
   color: var(--muted);
   text-decoration: line-through;
 }
+/* Whose an event of an external calendar is; its name first, when both do not fit. */
+.day-of-calendar {
+  flex: 0 1 auto;
+  max-width: 40%;
+  margin-left: 10px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* It opens in another app. */
+.outside-mark {
+  margin-left: 5px;
+  vertical-align: -1px;
+}
 .day-when {
   flex: none;
   margin-left: 10px;
@@ -15930,6 +15946,9 @@ button.auto-log-line {
   font-size: 12px;
   color: var(--muted);
 }
+.auto-example-day {
+  align-self: flex-start;
+}
 /* A mail's words keep their mark (AU-255): the pill of «de fuera» of the Bandeja. */
 .auto-outside {
   padding: 0 6px;
@@ -16119,6 +16138,19 @@ button.auto-log-line {
 }
 .instructions-text .run-asked-outside {
   margin-right: 6px;
+}
+/* An «Agente»'s examples (D-118): what came in and what to save of it, as they go in its panel. */
+.instructions-case dl {
+  margin: 0;
+}
+.instructions-case dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.instructions-case dd {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .instructions-new {
   margin-right: 6px;

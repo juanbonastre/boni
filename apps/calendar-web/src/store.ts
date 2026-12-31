@@ -69,6 +69,7 @@ import {
   startOfMonth,
   startOfWeek,
   supportsDescription,
+  supportsEvents,
   supportsLocation,
   supportsTasks,
   systemTimeZone,
@@ -443,6 +444,8 @@ export interface AppState {
   setMapping: (id: string, mapping: CalendarMapping) => Promise<void>;
   /** Whether events of this calendar can be tasks (it maps a task column). */
   supportsTasks: (calendarId: string) => boolean;
+  /** Whether something in this calendar can be an event: not where all is something to do. */
+  supportsEvents: (calendarId: string) => boolean;
   /** Whether events of this calendar can keep a description (it maps a column, or the note's body, to it). */
   supportsDescription: (calendarId: string) => boolean;
   /** Whether events of this calendar can keep a place (it maps a column to it). */
@@ -2001,6 +2004,7 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     supportsTasks: (calendarId) => supportsTasks(get().projector.model, calendarId),
+    supportsEvents: (calendarId) => supportsEvents(get().projector.model, calendarId),
 
     supportsLocation: (calendarId) => supportsLocation(get().projector.model, calendarId),
     supportsDescription: (calendarId) => supportsDescription(get().projector.model, calendarId),

@@ -1526,6 +1526,12 @@ export interface InstructionsExample {
   subject: string;
   want: string[];
 }
+/** An «Agente»'s example as «Ver el cambio» lists it (D-118): its day, what came in, and what to save of it (empty: nothing). */
+export interface InstructionsCase {
+  day?: string;
+  read: string;
+  want: string;
+}
 /**
  * What «Revisar instrucciones» suggests, waiting in the Bandeja (AU-211): a change of an automation's draft, with its
  * rules and examples before and what it adds, measured on his decisions. Every text is his or someone else's, painted
@@ -1545,6 +1551,8 @@ export interface InstructionsCard {
    * a model from outside text. Both painted as plain text.
    */
   text: { step: string; before: string; after: string } | null;
+  /** An «Agente»'s examples before and those it adds (D-118), as they go in its panel. */
+  cases: { step: string; before: InstructionsCase[]; added: InstructionsCase[] } | null;
   before: number;
   after: number;
   total: number;
@@ -1559,6 +1567,23 @@ const textOfWire = (x: unknown): InstructionsCard["text"] =>
         after: x.after.slice(0, 4000),
       }
     : null;
+const caseOfWire = (x: unknown): InstructionsCase[] =>
+  isObj(x) && typeof x.read === "string"
+    ? [
+        {
+          ...(typeof x.day === "string" && /^\d{4}-\d\d-\d\d$/.test(x.day) ? { day: x.day } : {}),
+          read: x.read.slice(0, 1500),
+          want: typeof x.want === "string" ? x.want.slice(0, 1500) : "",
+        },
+      ]
+    : [];
+const casesOfWire = (x: unknown): InstructionsCard["cases"] => {
+  if (!isObj(x)) return null;
+  const added = listOf(x.added, caseOfWire, 5);
+  return added.length
+    ? { step: plainName(x.step), before: listOf(x.before, caseOfWire, 5), added }
+    : null;
+};
 const ruleOfWire = (x: unknown): InstructionsRule[] =>
   isObj(x) && typeof x.sender === "string"
     ? [
@@ -1609,6 +1634,7 @@ export function instructionsCardOf(x: unknown): InstructionsCard[] {
         added: listOf(examples.added, exampleOfWire, 20),
       },
       text: textOfWire(x.text),
+      cases: casesOfWire(x.cases),
       before: counted(x.before),
       after: counted(x.after),
       total: counted(x.total),
@@ -2794,7 +2820,14 @@ export interface TodayItem {
   /** Of a series kept in one record, which of its times and that time's day (task 325): it is ticked alone. */
   time: string | null;
   day: string | null;
+  /**
+   * An event of an external calendar (task 386): `id` is its own in Boni Calendar, `collection` its calendar's name and
+   * `type` empty. It has no box and opens there.
+   */
+  external?: true;
 }
+/** An event's id in Boni Calendar may carry the whole of what its calendar calls it. */
+const MAX_EVENT_ID = 1000;
 
 /** A task whose day passed with its box unticked, under «Hoy» (task 323). */
 export interface LeftTask {
@@ -2878,6 +2911,8 @@ export interface Today {
   total: number;
   left: LeftTask[];
   leftTotal: number;
+  /** The external calendars whose events are not there yet, by name; null when he has none, or the server says nothing. */
+  missing: string[] | null;
 }
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const hourIn = (v: unknown): string | null =>
@@ -2906,21 +2941,27 @@ function parseLeft(v: unknown): Pick<Today, "left" | "leftTotal"> {
 }
 /** «Hoy»'s answer, from the server or as a widget kept it: checked, and with nothing in it what it does not say. */
 export function parseToday(b: unknown): Today {
-  if (!isObj(b) || !Array.isArray(b.items)) return { items: [], total: 0, left: [], leftTotal: 0 };
+  if (!isObj(b) || !Array.isArray(b.items))
+    return { items: [], total: 0, left: [], leftTotal: 0, missing: null };
   const items = b.items.slice(0, 50).flatMap((x): TodayItem[] => {
     if (!isObj(x)) return [];
-    const id = str(x.id, 80);
-    const type = str(x.type, 80);
-    if (!id || !type) return [];
+    const external = x.external === true;
+    const id = str(x.id, external ? MAX_EVENT_ID : 80);
+    const type = external ? "" : str(x.type, 80);
+    if (!id || (!type && !external)) return [];
+    const said = { title: cut(x.title, 300), start: hourIn(x.start) };
+    if (external) {
+      const none = { task: false, done: false, doneField: null, time: null, day: null };
+      return [{ id, type: "", collection: cut(x.collection, 200), ...said, ...none, external }];
+    }
     const time = dayIn(x.time);
     const day = dayIn(x.day);
     return [
       {
         id,
-        type,
+        type: type ?? "",
         collection: str(x.collection, 80) ?? "",
-        title: cut(x.title, 300),
-        start: hourIn(x.start),
+        ...said,
         task: x.task === true,
         done: x.done === true,
         doneField: str(x.doneField, 80),
@@ -2930,13 +2971,15 @@ export function parseToday(b: unknown): Today {
     ];
   });
   const total = typeof b.total === "number" ? b.total : items.length;
-  return { items, total, ...parseLeft(b.left) };
+  const missing = Array.isArray(b.missing) ? strs(b.missing) : null;
+  return { items, total, ...parseLeft(b.left), missing };
 }
 /** The same, as `parseToday` reads it: what a widget keeps on the device. */
 export const saidToday = (x: Today) => ({
   items: x.items,
   total: x.total,
   left: { items: x.left, total: x.leftTotal },
+  ...(x.missing ? { missing: x.missing } : {}),
 });
 
 /** A line of a widget with a view he saved (task 336): a row's name and what tells it from another. */
@@ -3696,6 +3739,8 @@ export interface DataType {
    * earned, the form asks which. None: a new one is an empty row (a server from before says none either).
    */
   form?: string;
+  /** It keeps events too (D-140): a record is one of its tasks only once that box holds a value. */
+  events?: true;
 }
 export interface ProtectionRule {
   id: string;
@@ -3779,6 +3824,7 @@ function parseDataType(v: unknown): DataType | null {
       : {}),
     ...(typeof v.done === "string" ? { done: v.done } : {}),
     ...(typeof v.form === "string" ? { form: v.form } : {}),
+    ...(v.events === true ? { events: true as const } : {}),
     ...(Array.isArray(v.hiddenKeys)
       ? { hiddenKeys: v.hiddenKeys.filter((x): x is string => typeof x === "string") }
       : {}),
@@ -4001,6 +4047,30 @@ export function parseFound(v: unknown): Found[] {
     const got = rows.find((x) => isObj(x) && x.id === r.id);
     return { ...r, inTitle: isObj(got) && got.inTitle === true };
   });
+}
+
+/** An event «Buscar» found in one of his external calendars (task 386): it opens in Boni Calendar. */
+export interface FoundOutside {
+  id: string;
+  title: string;
+  /** Its calendar's name. */
+  calendar: string;
+  day: string;
+  start: string | null;
+  inTitle: boolean;
+}
+/** Those, and the calendars that are not looked in, by their names; none from a server before it. */
+export function parseOutside(v: unknown): { external: FoundOutside[]; missing: string[] } {
+  const b = isObj(v) ? v : {};
+  const external = (Array.isArray(b.external) ? b.external.slice(0, 30) : []).flatMap((x) => {
+    if (!isObj(x)) return [];
+    const [id, day] = [str(x.id, MAX_EVENT_ID), dayIn(x.day)];
+    if (!id || !day) return [];
+    const title = cut(x.title, 300);
+    const calendar = cut(x.calendar, 200);
+    return [{ id, title, calendar, day, start: hourIn(x.start), inTitle: x.inTitle === true }];
+  });
+  return { external, missing: strs(b.missing) };
 }
 
 /** The collections an answer of this device's copy says are not in it, by their names (DT-46). */
@@ -5348,7 +5418,9 @@ export class AgentApi {
   today = async (tz: string): Promise<Today | null> => {
     let b: unknown;
     try {
-      b = await this.call("GET", `?tz=${encodeURIComponent(tz)}`, undefined, "api/data/today");
+      // `can`: this app knows an event of an external calendar when it comes.
+      const q = `?tz=${encodeURIComponent(tz)}&can=external`;
+      b = await this.call("GET", q, undefined, "api/data/today");
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
@@ -5675,9 +5747,15 @@ export class AgentApi {
   /** Of the titles a note mentions, what the records that had them are called now (task 341). */
   dataNamed = async (titles: readonly string[]) =>
     parseNamed(await this.call("POST", "", { titles }, "api/data/named"));
-  /** What «Buscar» (Ctrl+K) finds among the records and pages by the words typed (task 169). */
-  dataSearch = async (q: string) =>
-    parseFound(await this.call("GET", `?q=${queryValue(q)}`, undefined, "api/data/search"));
+  /**
+   * What «Buscar» (Ctrl+K) finds by the words typed among the records and pages (task 169), and in his external
+   * calendars, whose days are those of this device's timezone.
+   */
+  dataSearch = async (q: string, tz: string) => {
+    const path = `?q=${queryValue(q)}&tz=${encodeURIComponent(tz)}`;
+    const b = await this.call("GET", path, undefined, "api/data/search");
+    return { rows: parseFound(b), ...parseOutside(b) };
+  };
   /** `entry`: the name of this deletion, for the server to know it if it comes late (D-119). */
   deleteRow = async (id: string, entry?: string) => {
     const q = entry ? `?entry=${encodeURIComponent(entry)}` : "";

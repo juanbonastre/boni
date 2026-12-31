@@ -59,6 +59,15 @@ export const titleOf = (d: DataType, r: DataRow) => {
 export const doneOf = (def: DataType) =>
   def.done ? def.fields.find((f) => f.id === def.done) : undefined;
 
+/**
+ * A row's box, with the rule of Boni Calendar and of «Hoy» (D-140): in a collection that keeps events too, one whose box
+ * holds nothing is an event, which has none to tick and is neither to do nor done.
+ */
+export const boxOf = (def: DataType, row: DataRow) => {
+  const box = doneOf(def);
+  return box && def.events && (row.values[box.id] ?? null) === null ? undefined : box;
+};
+
 /** The box that marks something done, in its row: a tap ticks it and never opens the row. */
 export function Tick({ on, toggle, label }: { on: boolean; toggle: () => void; label: string }) {
   return (

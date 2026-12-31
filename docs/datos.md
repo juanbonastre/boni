@@ -1300,7 +1300,9 @@ con un móvil perdido lo que protege es su bloqueo.
   borradas y las que vuelven de la papelera. Al volver la red, el aviso se queda hasta que lo del servidor lo sustituye.
 - **DT-46** (D7, hecho) · Lo que no está guardado se dice, y nunca se confunde con «no hay». Una colección que no
   está en el equipo dice «No está en este equipo»; «Buscar» añade «Sin Correos: no está en este equipo»; una tabla a
-  medio bajar no sale vacía ni con una cuenta falsa, y de una que nunca se bajó no se dice cuántas filas tiene.
+  medio bajar no sale vacía ni con una cuenta falsa, y de una que nunca se bajó no se dice cuántas filas tiene. Los
+  eventos de los calendarios externos solo los tiene el servidor: la copia lleva los nombres de esos calendarios, y
+  «Buscar» los dice igual (tarea 386).
 - **Buscar** encuentra lo mismo que con red, con la misma regla y el mismo código (D-93: `searchText` y `matching`, en
   `packages/entities`; la copia no guarda índice, así que una hecha antes de una regla nueva ya se busca con ella): todas las palabras, cada una por su principio, sin acentos ni mayúsculas, en el título o en el
   texto. El orden puede variar (el servidor puntúa; aquí van primero los títulos y luego lo más

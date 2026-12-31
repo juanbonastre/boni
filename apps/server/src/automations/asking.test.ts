@@ -136,6 +136,32 @@ describe("AU-141: «Pedir a Boni» on the server", () => {
     ]);
   });
 
+  it("AU-141 · D-112 · D-118 · «Ejemplos» of an «Agente» hold values of his rows: the model is not told of them nor of the option, and what it changes in the step leaves them", async () => {
+    const examples = [{ day: "2026-10-01", read: "nota: Un secreto de ejemplo", want: "" }];
+    const params = { instructions: "Ordena los pedidos", examples };
+    const a = draft([
+      ["Inicio", "manual"],
+      ["Ordenar", "agent", params, { connections: [] }],
+    ]);
+    const step = a.step("Ordenar");
+    const changed = {
+      id: step,
+      name: "Ordenar",
+      type: "agent",
+      connections: [],
+      params: { instructions: "Ordena por día", examples: [] },
+    };
+    answers = [{ steps: [changed] }];
+    const r = await a.ask();
+    const input = JSON.stringify(inputOf());
+    expect(input).toContain("Ordena los pedidos");
+    expect(input).not.toContain("Un secreto de ejemplo");
+    expect(input).not.toContain('"examples"');
+    if (!("automation" in r)) throw new Error(JSON.stringify(r));
+    const now = r.automation.steps.find((s) => s.id === step);
+    expect(now?.params).toMatchObject({ instructions: "Ordena por día", examples });
+  });
+
   it("AU-141 · A-04 · the model is given his words, the draft and the shape of his data, and no value of a row nor a collection he keeps from it", async () => {
     const a = draft();
     store.setAiAccess("t_cliente", "restricted", "d_portatil");

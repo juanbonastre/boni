@@ -5,7 +5,7 @@ import type { DataRow, DataType } from "../core/agent.ts";
 import type { PhoneSection } from "../core/phoneList.ts";
 import { rowLine } from "../core/recordLine.ts";
 import { deleteRow, duplicateRow, editCell, openRow, toast, useStore } from "../store.ts";
-import { BottomSheet, doneOf, SwipeRow, Tick, titleOf } from "./MobileParts.tsx";
+import { BottomSheet, boxOf, SwipeRow, Tick, titleOf } from "./MobileParts.tsx";
 import { RowStartList, useRowStarts } from "./RowStart.tsx";
 
 /**
@@ -34,12 +34,15 @@ export function PhoneRows({
   // The automations its menu starts with it (AU-138), in the menu's place.
   const [starting, setStarting] = useState(false);
   const starts = useRowStarts(menu?.type ?? def.id, menu !== null);
-  const done = doneOf(def);
-  const isDone = (r: DataRow) => !!done && r.values[done.id] === true;
+  const isDone = (r: DataRow) => {
+    const box = boxOf(def, r);
+    return !!box && r.values[box.id] === true;
+  };
   const nameOf = (r: DataRow) => rowLine(def, r, titles, lang, hide).title || t("page.untitled");
   const open = (r: DataRow) => void openRow(r.type ?? def.id, r.id, undefined, inside);
   // Done or not, at once, with Undo in the notice (a swipe is easy to make by mistake).
   const toggle = (r: DataRow) => {
+    const done = boxOf(def, r);
     if (!done) return;
     const was = isDone(r);
     void editCell(def.id, r.id, done.id, !was);
@@ -51,6 +54,7 @@ export function PhoneRows({
   const item = (r: DataRow) => {
     const { sub } = rowLine(def, r, titles, lang, hide);
     const tick = isDone(r) ? t("list.undone") : t("list.done");
+    const done = boxOf(def, r);
     return (
       <SwipeRow
         key={r.id}
@@ -104,7 +108,7 @@ export function PhoneRows({
                 <span className="m-item-title">{t("list.open")}</span>
               </button>
             </li>
-            {done && (
+            {boxOf(def, menu) && (
               <li className="m-item">
                 <button
                   type="button"

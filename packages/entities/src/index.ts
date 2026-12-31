@@ -58,6 +58,7 @@ export {
 } from "./ops.ts";
 export { optionAs, placeOf, valueAs } from "./places.ts";
 export {
+  allTasks,
   type Interface,
   interfacesOf,
   ROLE_TYPES,

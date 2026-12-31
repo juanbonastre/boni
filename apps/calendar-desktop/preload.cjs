@@ -17,7 +17,16 @@ contextBridge.exposeInMainWorld("boniNet", {
 contextBridge.exposeInMainWorld("boniNotify", {
   schedule: (list) => ipcRenderer.send("notify:schedule", list),
   clear: () => ipcRenderer.send("notify:clear"),
-  onOpen: (cb) => ipcRenderer.on("notify:open", (_e, eventId) => cb(String(eventId))),
+  onOpen: (cb) => {
+    ipcRenderer.on("notify:open", (_e, eventId) => cb(String(eventId)));
+    // The one Boni asked for (`--event=`): the main process holds it until the page takes it, which may still be starting.
+    const take = async () => {
+      const eventId = await ipcRenderer.invoke("events:take");
+      if (eventId) cb(eventId);
+    };
+    ipcRenderer.on("events:asked", take);
+    void take();
+  },
 });
 
 // Running in the background (Settings → Desktop): keep running in the tray, start with the session.
