@@ -662,7 +662,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "whether his devices are told each day of what was left undone, and when, chosen in «Ajustes» (A-17)",
   "POST /api/data/situations":
     "a situation of his («En el coche»), made in «Ajustes» on the very device that tells of it (D-127)",
-  "PUT /api/data/situations/:id": "that situation's name, or the device that tells of it",
+  "PUT /api/data/situations/:id":
+    "that situation's name, the device that tells of it, or that it goes on or not by his hand",
   "DELETE /api/data/situations/:id": "a situation of his taken away in «Ajustes»",
   "POST /api/data/situations/signs":
     "one of his devices tells that what it noticed began or ended: what he set for then starts",

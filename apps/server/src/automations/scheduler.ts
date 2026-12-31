@@ -29,6 +29,7 @@ import { graceOf, lastSlot, type Schedule } from "../schedule.ts";
 import { lookAtChanges } from "./changes.ts";
 import { judgeCells, judgeDue } from "./learning.ts";
 import { asksWeb, expireWaits, missRun, readyFor, startScheduledRun, tellLearned } from "./runs.ts";
+import { situationsTick } from "./situation.ts";
 
 /** One schedule trigger of a version and its rules, as the column keeps them. */
 export interface ScheduleEntry {
@@ -152,11 +153,8 @@ export class AutomationScheduler {
       const store = this.o.store(account);
       const tz = this.o.zone(account);
       readyFor(store, { zone: tz, ...(this.o.box ? { box: this.o.box } : {}) });
-      for (const going of expireWaits(store, {
-        now,
-        zone: tz,
-        ...(this.o.box ? { box: this.o.box } : {}),
-      })) {
+      const at = { now, zone: tz, ...(this.o.box ? { box: this.o.box } : {}) };
+      for (const going of [...expireWaits(store, at), ...situationsTick(store, at)]) {
         const job = going.finally(() => this.started.delete(job));
         this.started.add(job);
         out.push(job);

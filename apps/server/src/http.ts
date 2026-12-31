@@ -67,7 +67,7 @@ import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
-import { startedByIt, toldSign } from "./automations/situation.ts";
+import { byHand, forgetBegun, startedByIt, toldSign } from "./automations/situation.ts";
 import { BANK_ROUTES, bankRoutes } from "./bankRoutes.ts";
 import type { Banks } from "./banks.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
@@ -272,8 +272,9 @@ const COPY_IDLE_MS = 120_000;
  *        app, which keeps them on another computer (copiesOut.ts, D-115; a personal device, on the tailnet only)
  *   GET  /api/data/devices -> { devices }: who has a session on the account · DELETE /api/data/devices/:id -> { closed,
  *        devices }: that device's ended, never the one that asks (D-137; a personal device, on the tailnet only)
- *   GET · POST /api/data/situations · PUT · DELETE /api/data/situations/:id: his situations · POST
- *        /api/data/situations/signs { sign, state, ago }: one of his devices tells of what it noticed (situations.ts, D-127)
+ *   GET · POST /api/data/situations · PUT · DELETE /api/data/situations/:id: his situations; PUT { now: { on, until } },
+ *        by his hand · POST /api/data/situations/signs { sign, state, ago, still }: one of his devices tells of what it
+ *        noticed, or repeats how it is (situations.ts, D-127)
  *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
@@ -1439,6 +1440,8 @@ export function makeApp(opts: ServerOptions): App {
             return r === "bad" ? send(res, 400, { error: "bad-request" }) : send(res, 200, r);
           }
           const id = params.id;
+          const body = req.method === "POST" || req.method === "PUT" ? await bodyOf(req) : null;
+          const said = (body as { now?: unknown } | null)?.now;
           const did =
             req.method === "GET"
               ? "ok"
@@ -1446,9 +1449,12 @@ export function makeApp(opts: ServerOptions): App {
                 ? removeSituation(store, id ?? "")
                   ? "ok"
                   : "gone"
-                : id
-                  ? changeSituation(store, device, id, await bodyOf(req))
-                  : addSituation(store, device, await bodyOf(req));
+                : !id
+                  ? addSituation(store, device, body)
+                  : said !== undefined && Object.keys(body as object).length === 1
+                    ? await byHand(store, id, said, { now: now(), zone: opts.agent.tz })
+                    : changeSituation(store, device, id, body);
+          if (req.method === "DELETE" && did === "ok") forgetBegun(store, now());
           if (did === "bad") return send(res, 400, { error: "bad-request" });
           if (did === "gone") return send(res, 404, { error: "not-found" });
           if (did === "taken" || did === "full") return send(res, 409, { error: did });

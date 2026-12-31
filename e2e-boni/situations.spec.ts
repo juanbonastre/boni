@@ -15,8 +15,8 @@ import {
 import { elsewhere, fault, grown, openApp } from "./fixtures.ts";
 
 /**
- * «Situaciones» from a computer (docs/llamadas.md §12, D-127): seen, renamed and deleted, but made only on the phone that
- * notices them; and the trigger that waits for one. On the phone, android.spec.ts; what starts, apps/server/src/calls.test.ts.
+ * «Situaciones» from a computer (docs/llamadas.md §12, D-127): seen, renamed, begun and ended by hand, corrected and
+ * deleted; one that a phone notices is made on it; and the trigger that waits for one. On the phone, android.spec.ts; what starts, apps/server/src/calls.test.ts.
  */
 const AGENT = {
   "GET api/agent/models": [MODELS],
@@ -31,6 +31,9 @@ const situation = (n: number, name: string, more: object = {}) => ({
   name,
   on: null,
   since: null,
+  by: null,
+  until: null,
+  waits: false,
   starts: [],
   signs: [{ id: `g_${n}`, device: "pixel", here: false, reached: true }],
   ...more,
@@ -44,11 +47,11 @@ async function openSituations(page: Page, name = "Situaciones") {
   await modal(page).getByRole("tab", { name, exact: true }).click();
 }
 
-test("D-127 · a situation is seen from a computer, renamed and deleted, and made only on the phone", async ({
+test("D-127 · a situation is seen from a computer, renamed and deleted, and one begun by hand is made there too", async ({
   page,
 }) => {
   const situations = [
-    situation(1, "En el coche", { on: true, since: Date.now() - 60_000 }),
+    situation(1, "En el coche", { on: true, by: "sign", since: Date.now() - 60_000 }),
     situation(2, "En el gimnasio", {
       signs: [{ id: "g_2", device: "otro móvil", here: false, reached: false }],
       starts: ["Repasar"],
@@ -59,8 +62,13 @@ test("D-127 · a situation is seen from a computer, renamed and deleted, and mad
   await expect(its(page, "En el coche")).toContainText("Lo nota «pixel»");
   await expect(its(page, "En el coche")).toContainText("Ahora sí. Desde: Hoy");
   await expect(its(page, "En el gimnasio")).toContainText("ya no tiene la sesión abierta");
-  await expect(modal(page).getByRole("button", { name: "Nueva situación" })).toHaveCount(0);
-  await expect(modal(page)).toContainText("se crea en la aplicación del móvil");
+  await modal(page).getByRole("button", { name: "Nueva situación" }).click();
+  await expect(modal(page)).toContainText("elígelo en la aplicación del móvil");
+  await modal(page).getByRole("textbox", { name: "Nombre" }).fill("Estudiando");
+  await page.keyboard.press("Enter");
+  await expect(its(page, "Estudiando")).toContainText("La empiezas y la acabas tú");
+  await expect(its(page, "Estudiando")).toContainText("Ahora no");
+  await expect(modal(page).getByRole("button", { name: "Nueva situación" })).toBeFocused();
   await grown(modal(page));
   await page.screenshot({ path: "e2e-boni/screenshots/situations.png" });
   await its(page, "En el coche").getByRole("button", { name: "Cambiar" }).click();
@@ -90,6 +98,69 @@ test("D-127 · a situation is seen from a computer, renamed and deleted, and mad
   await gym.getByRole("button", { name: "¿Eliminarla?" }).press("Enter");
   await expect(page.locator(".toast").last()).toBeVisible();
   await expect(gym).toBeVisible();
+});
+
+test("D-127 · he begins one until an hour or until he ends it, and says «No es así» to one that its sign began; what does not get there is said, and stays", async ({
+  page,
+}) => {
+  const situations = [
+    situation(1, "En el coche", { on: true, by: "sign", since: Date.now() - 60_000 }),
+    situation(2, "Estudiando", { on: false, signs: [] }),
+  ];
+  await openApp(page, "/?still", { agent: AGENT, situations });
+  await openSituations(page);
+  const car = its(page, "En el coche");
+  const study = its(page, "Estudiando");
+  const press = (row: typeof car, name: string) => row.getByRole("button", { name });
+  await fault(page, { on: "PUT api/data/situations/s_1", status: 500 });
+  await press(car, "No es así").click();
+  await expect(page.locator(".toast")).toBeVisible();
+  await expect(car).toContainText("Ahora sí");
+  await fault(page, null);
+  await press(car, "No es así").click();
+  await expect(car).toContainText("Ahora no, como dijiste. Empezará otra vez cuando el Bluetooth");
+  await expect(press(car, "Empezar")).toBeFocused();
+  // By the keyboard alone; Esc leaves it and goes back to its button, and nothing began.
+  await press(study, "Empezar").press("Enter");
+  const until = study.getByRole("combobox", { name: "Hasta cuándo" });
+  await expect(until).toBeFocused();
+  await until.press("Escape");
+  await expect(press(study, "Empezar")).toBeFocused();
+  await expect(study).toContainText("Ahora no");
+  await press(study, "Empezar").click();
+  // Reloaded half chosen, nothing began.
+  await until.selectOption({ label: "Durante una hora" });
+  await page.reload();
+  await openSituations(page);
+  await expect(study).toContainText("Ahora no");
+  await press(study, "Empezar").click();
+  await page.keyboard.press("Tab");
+  await expect(press(study, "Cancelar")).toBeFocused();
+  await until.selectOption({ label: "Hasta una hora concreta" });
+  await expect(press(study, "Empezar")).toBeDisabled();
+  await study.getByLabel("Hora a la que acaba").fill("21:30");
+  await grown(modal(page));
+  await page.screenshot({ path: "e2e-boni/screenshots/situations-start.png" });
+  await fault(page, { on: "PUT api/data/situations/s_2" });
+  await press(study, "Empezar").click();
+  await expect(page.locator(".toast").last()).toContainText(/conexión|conectar/i);
+  await expect(study.getByLabel("Hora a la que acaba")).toHaveValue("21:30");
+  await fault(page, null);
+  await press(study, "Empezar").click();
+  await expect(study).toContainText(/Ahora sí. La empezaste: Hoy.*Acaba: .*21:30/);
+  // As the server has it, opened again; ended from another device meanwhile, it is seen on coming back.
+  await press(study, "Acabar").press("Escape");
+  await expect(modal(page)).toHaveCount(0);
+  await openSituations(page);
+  await expect(study).toContainText("Acaba:");
+  await elsewhere(page, "PUT", "api/data/situations/s_2", { now: { on: false } });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(study).toContainText("Ahora no. Acabó: Hoy");
+  await press(study, "Empezar").click();
+  await press(study, "Empezar").click();
+  await expect(study).toContainText("Sigue hasta que la acabes");
+  await press(study, "Acabar").click();
+  await expect(study).toContainText("Ahora no. Acabó: Hoy");
 });
 
 test("D-127 · with no connection what he wrote stays; Esc leaves the form and then Ajustes; one deleted elsewhere is said, and a reload loses only what was not saved", async ({
@@ -137,7 +208,12 @@ test.describe("on a phone", () => {
     page,
   }) => {
     const situations = [
-      situation(1, "In the car", { on: true, since: Date.now(), starts: ["Going over the day"] }),
+      situation(1, "In the car", {
+        on: true,
+        by: "sign",
+        since: Date.now(),
+        starts: ["Going over the day"],
+      }),
     ];
     await openApp(page, "/?still", { agent: AGENT, language: "en", situations });
     await openSituations(page, "Situations");
@@ -147,6 +223,13 @@ test.describe("on a phone", () => {
     const car = its(page, "In the car");
     await expect(car).toContainText("“pixel” notices it");
     await expect(car).toContainText("It starts: «Going over the day»");
+    await car.getByRole("button", { name: "That's not so" }).click();
+    await expect(car).toContainText("Not now, as you said");
+    await car.getByRole("button", { name: "Begin" }).click();
+    await car.getByRole("combobox").selectOption({ label: "Until a set time" });
+    expect(await modal(page).evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: "e2e-boni/screenshots/situations-start-phone.png" });
+    await car.getByRole("button", { name: "Cancel" }).click();
     await car.getByRole("button", { name: "Delete" }).click();
     await expect(car).toContainText("Once deleted, this no longer starts");
     await car.getByRole("button", { name: "Change" }).click();
@@ -155,6 +238,17 @@ test.describe("on a phone", () => {
     expect(wide).toBeLessThanOrEqual(0);
     await page.screenshot({ path: "e2e-boni/screenshots/situations-phone.png" });
   });
+});
+
+test("D-127 · one more than thirty is said, and its name stays", async ({ page }) => {
+  const situations = Array.from({ length: 30 }, (_, i) => situation(i + 1, `Situación ${i + 1}`));
+  await openApp(page, "/?still", { agent: AGENT, situations });
+  await openSituations(page);
+  await modal(page).getByRole("button", { name: "Nueva situación" }).click();
+  await modal(page).getByRole("textbox", { name: "Nombre" }).fill("Una más");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".toast")).toContainText("Ya tienes 30 situaciones");
+  await expect(modal(page).getByRole("textbox", { name: "Nombre" })).toHaveValue("Una más");
 });
 
 test("D-127 · with a server that has no situations, or has them turned off, nothing shows them", async ({

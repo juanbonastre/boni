@@ -158,8 +158,8 @@
             android:name=".AnswerReceiver"
             android:exported="false" />
 
-        <!-- The phone joined a device (Signs.kt, D-127): off until he chooses one. Exported, for Bluetooth is not the system's
-             own process; only the system may send these two. -->
+        <!-- The phone joined a device, or started (Signs.kt, D-127): off until he chooses one. Exported, for Bluetooth is not the system's
+             own process; only the system may send these three. -->
         <receiver
             android:name=".SignReceiver"
             android:enabled="false"
@@ -167,6 +167,7 @@
             <intent-filter>
                 <action android:name="android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" />
                 <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
 

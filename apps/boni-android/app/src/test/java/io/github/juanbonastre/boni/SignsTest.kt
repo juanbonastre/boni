@@ -62,6 +62,47 @@ class SignsTest {
     }
 
     @Test
+    fun `D-127 it repeats how each sign is, since it began, and says nothing of one it cannot know`() {
+        val signs = mapOf("g_1" to listOf(car), "g_2" to listOf(watch))
+        val h = 3_600_000L
+        val music = BluetoothProfile.A2DP
+        val calls = BluetoothProfile.HEADSET
+        val inCar = listOf(SignRules.Joined(car.address, music, 5 * h), SignRules.Joined(car.address, calls, 6 * h))
+        // The watch may have been joined before he chose it.
+        val first = SignRules.still(inCar, setOf("g_1"), signs, 9 * h) { true }
+        assertEquals(listOf(SignRules.Still("g_1", true, 5 * h)), first.signs)
+        assertEquals(setOf("g_1"), first.known)
+        val known = SignRules.still(inCar, setOf("g_1", "g_2"), signs, 9 * h) { true }
+        assertEquals(listOf(SignRules.Still("g_1", true, 5 * h), SignRules.Still("g_2", false, 9 * h)), known.signs)
+        // Nothing at all is joined, and the car was: its end may be about to be told. The next time, it was lost.
+        val gone = SignRules.still(inCar, emptySet(), signs, 9 * h) { false }
+        assertEquals(listOf(SignRules.Still("g_2", false, 9 * h)), gone.signs)
+        val end = SignRules.after(gone.joined, car.address, headset, off, 9 * h, signs) { false }
+        assertEquals(listOf("g_1" to "ended"), end?.told)
+        val none = SignRules.still(gone.joined, gone.known, signs, 12 * h) { true }
+        assertEquals(listOf(SignRules.Still("g_1", false, 12 * h), SignRules.Still("g_2", false, 12 * h)), none.signs)
+        assertEquals(emptyList<SignRules.Joined>(), none.joined)
+        assertEquals(signs.keys, none.known)
+        // Repeated, one joined for days still counts: the car that lets go of its calls is there yet by its music.
+        var joined = inCar
+        for (at in 9 * h..30 * h step 3 * h) joined = SignRules.readJoined(SignRules.writeJoined(SignRules.still(joined, setOf("g_1"), signs, at) { true }.joined))
+        val left = SignRules.after(joined, car.address, headset, off, 31 * h, signs) { true }
+        assertEquals(emptyList<Pair<String, String>>(), left?.told)
+        assertEquals(5 * h, joined.first().at)
+        // Only what repeats says so.
+        assertTrue(SignRules.body("g_1", "began", 5, true).getBoolean("still"))
+        assertEquals(9 * h, SignWorker.request("g_1", "began", 5 * h, null, 9 * h).workSpec.input.getLong(SignWorker.STILL, 0))
+    }
+
+    @Test
+    fun `D-127 a restart ends the signs of what was joined, once each`() {
+        val signs = mapOf("g_1" to listOf(car), "g_2" to listOf(watch), "g_3" to listOf(car, watch))
+        val before = listOf(SignRules.Joined(car.address, BluetoothProfile.A2DP, 1), SignRules.Joined(car.address, BluetoothProfile.HEADSET, 2))
+        assertEquals(listOf("g_1", "g_3"), SignRules.ended(before, signs))
+        assertEquals(emptyList<String>(), SignRules.ended(emptyList(), signs))
+    }
+
+    @Test
     fun `D-127 only what joins for calls or music is offered, for nothing else would be heard of`() {
         assertTrue(SignRules.canTell(listOf("0000111E-0000-1000-8000-00805F9B34FB")))
         assertTrue(SignRules.canTell(listOf("00001800-0000-1000-8000-00805f9b34fb", "0000110b-0000-1000-8000-00805f9b34fb")))
@@ -87,13 +128,13 @@ class SignsTest {
         assertEquals(90_000L, SignRules.ago(at, at + 90_000))
         assertEquals(0L, SignRules.ago(at, at - 90_000))
         assertNull(SignRules.ago(at, at + 25 * 3_600_000))
-        val said = SignRules.body("g_1", "began", 5)
+        val said = SignRules.body("g_1", "began", 5, false)
         assertEquals(setOf("sign", "state", "ago"), said.keys().asSequence().toSet())
         val r = SignWorker.request("g_1", "began", at, "https://boni.example.ts.net ejemplo").workSpec
         assertTrue(r.expedited)
         assertEquals(at, r.input.getLong(SignWorker.AT, 0))
         assertEquals(
-            setOf(SignWorker.SIGN, SignWorker.STATE, SignWorker.AT, SignWorker.ACCOUNT),
+            setOf(SignWorker.SIGN, SignWorker.STATE, SignWorker.AT, SignWorker.ACCOUNT, SignWorker.STILL),
             r.input.keyValueMap.keys,
         )
     }
@@ -113,7 +154,8 @@ class SignsTest {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         val receiver = Regex("<receiver[^>]*\\.SignReceiver\"[\\s\\S]*?</receiver>").find(manifest)!!.value
         assertTrue("android:enabled=\"false\"" in receiver)
-        assertEquals(SignRules.HEARD.keys, Regex("<action android:name=\"([^\"]+)\"").findAll(receiver).map { it.groupValues[1] }.toSet())
+        val boot = "android.intent.action.BOOT_COMPLETED"
+        assertEquals(SignRules.HEARD.keys + boot, Regex("<action android:name=\"([^\"]+)\"").findAll(receiver).map { it.groupValues[1] }.toSet())
         for (more in listOf("BLUETOOTH_SCAN", "BLUETOOTH_ADVERTISE", "BLUETOOTH_ADMIN")) assertFalse(manifest.contains(more))
     }
 }

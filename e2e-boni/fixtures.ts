@@ -3671,27 +3671,59 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           }
           return [200, JSON.stringify(leftNotice)];
         }
-        // His situations (the server's situations.ts): a new one is told of by this device.
+        // His situations (the server's situations.ts): a new one is told of by this device, or by his hand alone.
         const situation = /^api\/data\/situations(?:\/([^/]+))?$/.exec(p);
         if (situation) {
           if (!opts.situations) return [404, '{"error":"not-found"}'];
           situations ??= opts.situations;
           const id = situation[1] && decodeURIComponent(situation[1]);
           if (id && !situations.some((s) => s.id === id)) return [404, '{"error":"not-found"}'];
-          const b = (body ?? {}) as { name?: string; here?: true };
+          const b = (body ?? {}) as {
+            name?: string;
+            here?: true;
+            hand?: true;
+            now?: { on: boolean; until?: number };
+          };
           const name = b.name?.trim();
+          const { now } = b;
           if (name && situations.some((s) => s.id !== id && s.name === name))
             return [409, '{"error":"taken"}'];
+          if (method === "POST" && situations.length >= 30) return [409, '{"error":"full"}'];
           const n = situations.length + 1;
           const signs = [{ id: `g_${n}`, device: settings.device, here: true, reached: true }];
           if (method === "POST")
             situations = [
               ...situations,
-              { id: `s_${n}`, name: name ?? "", on: null, since: null, starts: [], signs },
+              {
+                id: `s_${n}`,
+                name: name ?? "",
+                on: b.hand ? false : null,
+                since: null,
+                by: null,
+                until: null,
+                waits: false,
+                starts: [],
+                signs: b.hand ? [] : signs,
+              },
             ];
           else if (method === "PUT")
             situations = situations.map((s) =>
-              s.id === id ? { ...s, ...(name ? { name } : {}), ...(b.here ? { signs } : {}) } : s,
+              s.id === id
+                ? {
+                    ...s,
+                    ...(name ? { name } : {}),
+                    ...(b.here ? { signs } : {}),
+                    ...(now
+                      ? {
+                          on: now.on,
+                          since: now.on && s.on ? s.since : Date.now(),
+                          by: "hand",
+                          until: now.until ?? null,
+                          waits: !now.on && s.by === "sign",
+                        }
+                      : {}),
+                  }
+                : s,
             );
           else if (method === "DELETE") situations = situations.filter((s) => s.id !== id);
           return [

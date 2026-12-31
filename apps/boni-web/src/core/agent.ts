@@ -2964,9 +2964,15 @@ export interface SituationView {
   name: string;
   on: boolean | null;
   since: number | null;
+  /** Who says so: his hand, which counts first, or its sign. */
+  by: "hand" | "sign" | null;
+  /** Begun by hand, when it ends by itself. */
+  until: number | null;
+  /** He ended it while its sign goes on: it begins again once that has gone and come back. */
+  waits: boolean;
   /** The names of the automations that it starts. */
   starts: string[];
-  /** What tells of it, and on which device: `here`, this one; `reached`, it still has a session. */
+  /** What tells of it, none when only his hand does, and on which device: `here`, this one; `reached`, it still has a session. */
   signs: { id: string; device: string; here: boolean; reached: boolean }[];
 }
 /** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
@@ -5602,9 +5608,13 @@ export class AgentApi {
   };
   /** His situations (D-127); each change gives them as they are after it. */
   situations = async () => (await this.situationsAt("GET", "")).situations;
-  addSituation = (name: string) => this.situationsAt("POST", "", { name });
-  changeSituation = (id: string, what: { name?: string; here?: true }) =>
-    this.situationsAt("PUT", `/${encodeURIComponent(id)}`, what);
+  addSituation = (name: string, hand: boolean) =>
+    this.situationsAt("POST", "", { name, ...(hand ? { hand: true } : {}) });
+  /** `now`: he says that it goes on, until an instant or until he ends it, or that it does not. */
+  changeSituation = (
+    id: string,
+    what: { name?: string; here?: true } | { now: { on: boolean; until?: number } },
+  ) => this.situationsAt("PUT", `/${encodeURIComponent(id)}`, what);
   removeSituation = (id: string) => this.situationsAt("DELETE", `/${encodeURIComponent(id)}`);
   private situationsAt = async (
     method: "GET" | "POST" | "PUT" | "DELETE",
@@ -5621,6 +5631,9 @@ export class AgentApi {
             name: str(s.name, 80) ?? "",
             on: typeof s.on === "boolean" ? s.on : null,
             since: typeof s.since === "number" ? s.since : null,
+            by: (["hand", "sign"] as const).find((x) => x === s.by) ?? null,
+            until: typeof s.until === "number" ? s.until : null,
+            waits: s.waits === true,
             starts: (Array.isArray(s.starts) ? s.starts : []).flatMap((x) => str(x, 200) ?? []),
             signs: (Array.isArray(s.signs) ? s.signs : []).filter(isObj).flatMap((x) =>
               typeof x.id === "string"

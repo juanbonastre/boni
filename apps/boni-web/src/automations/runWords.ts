@@ -7,6 +7,7 @@ import {
   type Automation,
   BONI_TRIGGER_OWNER,
   FAILURE_TYPE,
+  FORGOTTEN,
   isChangeType,
   isTrigger,
   SITUATION_TYPE,
@@ -101,7 +102,8 @@ export function howWords(
         const n = Number((r.error as { left?: number }).left ?? 0);
         return t(n === 1 ? "auto.run.how.left.one" : "auto.run.how.left", { n });
       }
-      return t(r.startedBy === SITUATION_TYPE ? "auto.run.how.noPhone" : "auto.run.how.missed");
+      if (r.startedBy === FORGOTTEN) return t("auto.run.how.left.out");
+      return t(r.startedBy === SITUATION_TYPE ? "auto.run.how.late" : "auto.run.how.missed");
     case "waiting":
       // It waits for the one it called (AU-112), or for an hour (AU-119): for no answer of his.
       if (r.line?.waits === "automation") return t("auto.run.how.waitingOther");
@@ -141,7 +143,7 @@ function byWords(t: T, r: Pick<RunSummary, "startedBy" | "from" | "assistant" | 
   if (r.assistant) return t("auto.run.by.assistant");
   if (r.change && HOW_CHANGED.includes(r.change.what))
     return t(`auto.run.by.change.${r.change.what}`, { collection: r.change.name });
-  if (isChangeType(r.startedBy) || r.startedBy === SITUATION_TYPE)
+  if (isChangeType(r.startedBy) || r.startedBy === SITUATION_TYPE || r.startedBy === FORGOTTEN)
     return t(`auto.run.by.${r.startedBy}`);
   if (r.from && (r.startedBy === "automation" || r.startedBy === "failure"))
     return t(`auto.run.by.${r.startedBy}`, { name: r.from.name || t("auto.call.gone") });

@@ -52,6 +52,7 @@ import {
   executionOrder,
   FAILURE_ROW,
   FAILURE_TYPE,
+  FORGOTTEN,
   type GivenAnswer,
   isChangeType,
   isPageAsked,
@@ -81,6 +82,7 @@ import { handLabel } from "../actions.ts";
 import { MAIL_FLOW } from "../boniIds.ts";
 import { isFileRow } from "../fileActions.ts";
 import { getPage } from "../pages.ts";
+import { beganRun, repeatedRun } from "../situations.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { asksInTurn, keepRan, turnRunEnded } from "./assistantRuns.ts";
 import { boniTestRow } from "./boni.ts";
@@ -817,6 +819,8 @@ interface Asked {
   retryOf?: string;
   startedBy: StartedBy;
   slot?: number;
+  /** Which situation of his starts it: kept apart from the run, to be forgotten (situations.ts). */
+  situation?: string;
   /** Boni's code starts it (`runBoni`), and is told when it has ended. */
   boni?: BoniStart;
   /** A page's chat's message starts it (`runChat`), which is told what the run did. */
@@ -912,6 +916,8 @@ function keepRun(
     ...(from ? { page: JSON.stringify(from) } : {}),
   });
   if (o.turn?.run) keepRan(store, o.turn.run, run);
+  if (o.situation) beganRun(store, { run, situation: o.situation, at: Date.now() });
+  else if (o.retryOf && o.startedBy === SITUATION_TYPE) repeatedRun(store, run, o.retryOf);
   return run;
 }
 
@@ -1044,11 +1050,16 @@ export function startBySituation(
   id: string,
   trigger: string,
   at: number,
-  o: { zone: string; now: number; late: boolean; box?: Box },
+  o: { situation: string; zone: string; now: number; late: boolean; box?: Box },
 ): Promise<unknown> | null {
   const request = { trigger, fields: { date: at } };
   const { box } = o;
-  const asked: Asked = { startedBy: SITUATION_TYPE, alone: true, ...(box ? { box } : {}) };
+  const asked: Asked = {
+    startedBy: SITUATION_TYPE,
+    situation: o.situation,
+    alone: true,
+    ...(box ? { box } : {}),
+  };
   const hand = scheduledHand(o.zone);
   if (!o.late) return enqueue(store, id, request, hand, asked);
   const run = keepRun(store, id, request, hand, asked, "missed");
@@ -2129,6 +2140,8 @@ async function repeat(
   const r = runOf(store, id, run);
   if (!r) return NOT_FOUND;
   if (r.test) return { refused: "test" };
+  // With what started it forgotten (D-127), there is nothing to repeat it with.
+  if (r.startedBy === FORGOTTEN) return { refused: "pruned" };
   const going = goingIn(store, wholeOf(store, r.id));
   if (going) return { refused: "running", run: going };
   // One that waits is run by the one that called it, which goes on with what it gives: run apart it would fail that one.
@@ -2472,7 +2485,7 @@ export function pinFromRun(
   if (hand.trust !== "personal") return { refused: "not-personal" };
   const r = runOf(store, id, run);
   if (!r) return NOT_FOUND;
-  if (r.pruned !== null) return { refused: "pruned" };
+  if (r.pruned !== null || r.startedBy === FORGOTTEN) return { refused: "pruned" };
   const o = open(store, id);
   if (!o) return NOT_FOUND;
   const output = triggerOutput(o.automation, r.trigger);

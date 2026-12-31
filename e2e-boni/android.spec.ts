@@ -139,8 +139,8 @@ async function openAndroid(
         if (situation) {
           const all = (w.__situations ?? []) as { id: string }[];
           const id = situation[1];
-          const b = JSON.parse(body ?? "{}") as { name?: string };
-          const signs = [{ id: "g_1", device: "pixel", here: true, reached: true }];
+          const b = JSON.parse(body ?? "{}") as { name?: string; hand?: true };
+          const signs = b.hand ? [] : [{ id: "g_1", device: "pixel", here: true, reached: true }];
           if (method === "POST" && w.__situationsFull) return [409, '{"error":"full"}'];
           w.__situations =
             method === "POST"
@@ -1382,7 +1382,9 @@ test("D-127 · a situation is made with its name and the devices that begin it; 
   const create = settings.getByRole("button", { name: "Crear" });
   await settings.getByRole("textbox", { name: "Nombre" }).fill("En el coche");
   await expect(settings).toContainText("Cuáles eliges no sale de este móvil");
-  await expect(create).toBeDisabled();
+  // With no device chosen it is one that he begins and ends himself.
+  await expect(settings).toContainText("Si no eliges ninguno, la empiezas y la acabas tú");
+  await expect(create).toBeEnabled();
   expect(await asked("pairedDevices")).toBe(0);
   await page.screenshot({ path: "e2e-boni/screenshots/android-situation-new.png" });
   // He said no to Android's question: what is missing, and where it is given.
@@ -1403,7 +1405,6 @@ test("D-127 · a situation is made with its name and the devices that begin it; 
   await expect(settings).toContainText("Empareja el tuyo en los ajustes de Bluetooth");
   await unpaired(false);
   await settings.getByRole("button", { name: "Volver a mirar" }).tap();
-  await expect(create).toBeDisabled();
   await settings.getByRole("checkbox", { name: "Coche de ejemplo" }).tap();
   await page.screenshot({ path: "e2e-boni/screenshots/android-situation-devices.png" });
   // One too many, by another device's: it is said, and what he wrote and chose stays.
@@ -1419,7 +1420,7 @@ test("D-127 · a situation is made with its name and the devices that begin it; 
   await create.tap();
   const its = settings.getByRole("region", { name: "En el coche" });
   await expect(its).toContainText("Al conectarse este móvil a: Coche de ejemplo");
-  await expect(its).toContainText("Aún no se sabe");
+  await expect(its).toContainText("No se sabe si está pasando");
   // What the server was told: the name, and nothing of the device.
   const told = (await calls(page)).filter((c) => c.includes("api/data/situations"));
   expect(told.join()).toContain("En el coche");
@@ -1434,7 +1435,7 @@ test("D-127 · a situation is made with its name and the devices that begin it; 
   await expect(settings.getByRole("button", { name: "Guardar" })).toBeEnabled();
   await settings.getByRole("button", { name: "Cancelar" }).tap();
   await phone({ allowed: true });
-  await expect(its).toContainText("Aún no se sabe");
+  await expect(its).toContainText("No se sabe si está pasando");
   await page.screenshot({ path: "e2e-boni/screenshots/android-situations.png" });
   await its.getByRole("button", { name: "Cambiar" }).tap();
   await settings.getByRole("textbox", { name: "Nombre" }).fill("Conduciendo");

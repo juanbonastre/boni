@@ -205,7 +205,7 @@ export function failureOf(
       reason: left
         ? `no corrió con ${rows(left)}: cambiaron demasiadas a la vez`
         : r.startedBy === SITUATION_TYPE
-          ? "no corrió: el móvil estuvo demasiado tiempo sin conexión"
+          ? "no corrió: Boni lo supo demasiado tarde"
           : "no corrió a su hora: Boni estaba apagado",
     };
   }

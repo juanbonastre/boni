@@ -621,12 +621,20 @@ export function limitCases(automation: string): LimitCase[] {
     "a name too long",
     { name: "a".repeat(61) },
     no("bad-request"),
-  )("what a new one does not take", { name: "En casa", here: true }, no("bad-request"));
+  )("what a new one does not take", { name: "En casa", here: true }, no("bad-request"))(
+    "one that is not said to be by hand",
+    { name: "En casa", hand: false },
+    no("bad-request"),
+  );
   add("PUT", "data/situations/s_nada")("nothing to change", {}, no("bad-request"))(
     "a device that would not tell of it",
     { here: false },
     no("bad-request"),
-  );
+  )("neither begun nor ended", { now: {} }, no("bad-request"))(
+    "an end that has passed",
+    { now: { on: true, until: 1 } },
+    no("bad-request"),
+  )("ended until an hour", { now: { on: false, until: 4e12 } }, no("bad-request"));
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»

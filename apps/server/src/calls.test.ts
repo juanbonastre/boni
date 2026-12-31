@@ -2,17 +2,19 @@
 // phone, and what becomes of what he says. The rules are tried over a real store and a real «Programada», with a phone
 // and a calendar made up by the test and its own clock; at the end, once through the server's routes and a real sealed
 // message, as his phone would.
-import { mkdtempSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fromLocal, todayIn } from "@boni/calendar";
 import { timeouts } from "@boni/pace";
-import type { UserStore } from "@boni/store";
+import { restoreBackup, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { runsForMcp } from "./automations/mcpTools.ts";
 import { pagesAndAutomations } from "./automations/pages.ts";
 import {
   CREATE,
@@ -37,11 +39,13 @@ import {
   answerRun,
   cancelWaits,
   onRunEvent,
+  retryRun,
   runAsks,
+  runView,
   settled,
   startRun,
 } from "./automations/runs.ts";
-import { toldSign } from "./automations/situation.ts";
+import { byHand, forgetBegun, toldSign } from "./automations/situation.ts";
 import { onPeople } from "./automations/waits.ts";
 import { type CallDevice, type CallQuestion, Calls, LATE_MS, MISSED_IN_A_ROW } from "./calls.ts";
 import { openDb } from "./db.ts";
@@ -1051,6 +1055,234 @@ describe("when a situation of his begins: he gets in his car (D-127)", () => {
     expect(pagesAndAutomations(w.store).situations).toBeNull();
   });
 
+  const says = async (w: World, id: string, t: number, now: unknown) => {
+    w.now = t;
+    const r = await byHand(w.store, id, now, { now: t, zone: ZONE });
+    await settled(w.store);
+    await w.calls.settled();
+    return r;
+  };
+  /** One of his, and what waits for its beginning and for its end. */
+  const both = (w: World, s: { id: string; sign: string }) => {
+    const [a, b] = ["began", "ended"].map((when) =>
+      made(w.store, [WHILE(s.id, { when }), ASK()], { at: TEN - 3 * HOUR }),
+    ) as [ReturnType<typeof made>, ReturnType<typeof made>];
+    ok(a.publish());
+    ok(b.publish());
+    return { ...s, ran: () => [runs(w, a.id).length, runs(w, b.id).length] };
+  };
+
+  it("D-127 · he begins and ends it by hand, with an end or without; until its hour it goes on, and then it ends by itself", async () => {
+    const w = await world();
+    const made = addSituation(w.store, LAPTOP, { name: "Estudiando", hand: true });
+    if (typeof made === "string") throw new Error(made);
+    const s = both(w, { id: made.id, sign: "" });
+    expect(viewed(w)).toMatchObject([{ on: false, since: null, by: null, signs: [] }]);
+    for (const no of [
+      null,
+      {},
+      { on: "yes" },
+      { on: true, until: TEN },
+      { on: true, until: "13:00" },
+      { on: true, until: TEN + 32 * 24 * HOUR },
+      { on: false, until: TEN + HOUR },
+      { on: true, from: 1 },
+    ])
+      expect(await says(w, s.id, TEN, no), JSON.stringify(no)).toBe("bad");
+    expect(await says(w, "s_otra", TEN, { on: true })).toBe("gone");
+    // Not begun, there is nothing to end.
+    expect(await says(w, s.id, TEN, { on: false })).toBe("ok");
+    expect(s.ran()).toEqual([0, 0]);
+    expect(await says(w, s.id, TEN, { on: true, until: TEN + 2 * HOUR })).toBe("ok");
+    expect(s.ran()).toEqual([1, 0]);
+    // Another end for the same one: it does not begin again.
+    await says(w, s.id, TEN + HOUR, { on: true, until: TEN + 3 * HOUR });
+    expect(viewed(w)[0]).toMatchObject({ on: true, by: "hand", since: TEN, until: TEN + 3 * HOUR });
+    await w.at(TEN + 3 * HOUR - MINUTE);
+    expect([viewed(w)[0]?.on, s.ran()]).toEqual([true, [1, 0]]);
+    await w.at(TEN + 3 * HOUR);
+    expect(s.ran()).toEqual([1, 1]);
+    expect(viewed(w)[0]).toMatchObject({
+      on: false,
+      by: "hand",
+      since: TEN + 3 * HOUR,
+      until: null,
+    });
+    await w.at(TEN + 3 * HOUR + MINUTE);
+    expect(s.ran()).toEqual([1, 1]);
+    // With no end, until he ends it, a day later too.
+    await says(w, s.id, TEN + 24 * HOUR, { on: true });
+    w.now = TEN + 52 * HOUR;
+    expect(viewed(w)[0]).toMatchObject({ on: true, until: null });
+    await says(w, s.id, TEN + 52 * HOUR, { on: false });
+    expect(s.ran()).toEqual([2, 2]);
+  });
+
+  it("D-127 · «No es así»: it ends, nothing that waits for its end starts, and it begins again only once its sign has gone and come back", async () => {
+    const w = await world();
+    const s = both(w, made1(w));
+    const off = { on: false, by: "hand" };
+    await joins(w, s.sign, TEN);
+    expect(viewed(w)[0]).toMatchObject({ on: true, by: "sign", waits: false });
+    await says(w, s.id, TEN + MINUTE, { on: false });
+    expect(viewed(w)[0]).toMatchObject({ ...off, waits: true });
+    expect(s.ran()).toEqual([1, 0]);
+    // The phone repeats that it is joined: it is as he said all the same.
+    await still(w, s.sign, TEN + 5 * HOUR, "began", TEN);
+    expect(viewed(w)[0]).toMatchObject({ ...off, waits: true });
+    // What it had told before he said so, and arrives after.
+    await joins(w, s.sign, TEN + 5 * HOUR, 5 * HOUR);
+    expect(viewed(w)[0]).toMatchObject(off);
+    // Nor that it went and came back, all of it before his word.
+    await joins(w, s.sign, TEN + 5 * HOUR, 5 * HOUR - 10_000, "ended");
+    await joins(w, s.sign, TEN + 5 * HOUR, 5 * HOUR - 20_000);
+    expect(viewed(w)[0]).toMatchObject({ ...off, waits: true });
+    expect(s.ran()).toEqual([1, 0]);
+    // Gone, that is no end; and back, it begins.
+    await joins(w, s.sign, TEN + 24 * HOUR, 0, "ended");
+    expect([viewed(w)[0]?.waits, s.ran()]).toEqual([false, [1, 0]]);
+    await joins(w, s.sign, TEN + 25 * HOUR);
+    expect(viewed(w)[0]).toMatchObject({ on: true, by: "sign" });
+    expect(s.ran()).toEqual([2, 0]);
+    // Back, with the news that it went lost on the way: the same.
+    await says(w, s.id, TEN + 48 * HOUR, { on: false });
+    await joins(w, s.sign, TEN + 49 * HOUR);
+    expect([viewed(w)[0]?.on, s.ran()]).toEqual([true, [3, 0]]);
+  });
+
+  it("D-127 · what he does by hand wins over its sign, which takes over at its hour if it goes on", async () => {
+    const w = await world();
+    const s = both(w, made1(w));
+    await says(w, s.id, TEN, { on: true, until: TEN + 2 * HOUR });
+    await joins(w, s.sign, TEN + MINUTE);
+    await joins(w, s.sign, TEN + HOUR, 0, "ended");
+    expect(viewed(w)[0]).toMatchObject({ on: true, by: "hand", since: TEN });
+    expect(s.ran()).toEqual([1, 0]);
+    await joins(w, s.sign, TEN + 90 * MINUTE);
+    await w.at(TEN + 2 * HOUR);
+    expect(viewed(w)[0]).toMatchObject({ on: true, by: "sign", since: TEN + 90 * MINUTE });
+    expect(s.ran()).toEqual([1, 0]);
+    // Joined before its hour, and told after: it goes on by its sign, and did not begin again.
+    const v = await world();
+    const u = both(v, made1(v));
+    await says(v, u.id, TEN, { on: true, until: TEN + HOUR });
+    await v.at(TEN + HOUR);
+    await joins(v, u.sign, TEN + 70 * MINUTE, 40 * MINUTE);
+    expect(viewed(v)[0]).toMatchObject({ on: true, by: "sign", since: TEN + 30 * MINUTE });
+    expect(u.ran()).toEqual([1, 1]);
+    // Past its hour and not looked at yet, what comes first is its end.
+    await says(w, s.id, TEN + 24 * HOUR, { on: true, until: TEN + 25 * HOUR });
+    await joins(w, s.sign, TEN + 24.5 * HOUR, 0, "ended");
+    await joins(w, s.sign, TEN + 25 * HOUR + 1000);
+    expect(viewed(w)[0]).toMatchObject({ on: true, by: "sign" });
+    expect(s.ran()[1]).toBe(1);
+  });
+
+  const still = (w: World, sign: string, t: number, state: string, since: number) => {
+    w.now = t;
+    return told(w, { sign, state, ago: t - since, still: true });
+  };
+
+  it("D-127 · twelve hours are counted from the phone's last word, on or off; its repeating says how it is and begins or ends nothing", async () => {
+    const w = await world();
+    const s = both(w, made1(w));
+    // Of one that nobody had told of, it says how it is.
+    await still(w, s.sign, TEN, "began", TEN - 40 * HOUR);
+    expect(viewed(w)[0]).toMatchObject({ on: true, since: TEN - 40 * HOUR });
+    await still(w, s.sign, TEN + 11 * HOUR, "began", TEN - 40 * HOUR);
+    w.now = TEN + 23 * HOUR;
+    expect(viewed(w)[0]).toMatchObject({ on: true, since: TEN - 40 * HOUR });
+    w.now = TEN + 23 * HOUR + 1;
+    expect(viewed(w)[0]).toMatchObject({ on: null, since: null, by: null });
+    // The end was lost: it is over, and nothing starts by it.
+    await still(w, s.sign, TEN + 24 * HOUR, "ended", TEN + 20 * HOUR);
+    expect(viewed(w)[0]).toMatchObject({ on: false, since: TEN + 20 * HOUR });
+    await joins(w, s.sign, TEN + 25 * HOUR, 0, "ended");
+    expect(s.ran()).toEqual([0, 0]);
+    w.now = TEN + 37 * HOUR + 1;
+    expect(viewed(w)[0]?.on).toBeNull();
+    // What he ended stays ended for as long, and no more, with nothing heard of the phone.
+    await joins(w, s.sign, TEN + 48 * HOUR);
+    await says(w, s.id, TEN + 50 * HOUR, { on: false });
+    w.now = TEN + 61 * HOUR;
+    expect(viewed(w)[0]).toMatchObject({ on: false, by: "hand" });
+    w.now = TEN + 63 * HOUR;
+    expect(viewed(w)[0]).toMatchObject({ on: null, by: null });
+    // An end told late is one if it was known to go on as it happened, though nothing was heard for long after.
+    const v = await world();
+    const u = both(v, made1(v));
+    await joins(v, u.sign, TEN - 30 * MINUTE);
+    await joins(v, u.sign, TEN + 12 * HOUR, 2 * HOUR, "ended");
+    expect(u.ran()).toEqual([1, 1]);
+    for (const wrong of [{ still: false }, { still: 1 }, { ago: -1 }, { ago: 1e300 }])
+      expect(await told(w, { sign: s.sign, state: "began", ago: 0, still: true, ...wrong })).toBe(
+        "bad",
+      );
+  });
+
+  it("D-127 · a run no longer says that a situation began it a month later, nor once that one is deleted; one still open, when it ends", async () => {
+    const w = await world();
+    const c = inCar(w, {}, [CREATE("En marcha")]);
+    await joins(w, c.sign, TEN);
+    const [first] = runs(w, c.auto);
+    const again = await retryRun(
+      w.store,
+      c.auto,
+      first?.id ?? "",
+      { undo: false },
+      { ...PERSONAL, now: w.now },
+    );
+    if ("refused" in again || "error" in again) throw new Error(JSON.stringify(again));
+    await settled(w.store);
+    // To a connected assistant, that it was a situation: neither which one nor when it was.
+    const heard = JSON.stringify(runsForMcp({ store: w.store, as: [] } as never, {}));
+    expect(heard).toContain('"startedBy":"situation"');
+    for (const no of [c.id, c.sign, "En el coche"]) expect(heard).not.toContain(no);
+    const DAYS = 24 * HOUR;
+    await w.at(TEN + 30 * DAYS - MINUTE);
+    expect(runs(w, c.auto).map((r) => r.startedBy)).toEqual(["situation", "situation"]);
+    await w.at(TEN + 30 * DAYS + MINUTE);
+    for (const r of runs(w, c.auto)) {
+      expect(r).toMatchObject({ startedBy: "forgotten", trigger: "", fields: "{}", state: "done" });
+      expect(runView(w.store, c.auto, r.id)).toMatchObject({ trigger: "", fields: {} });
+      expect(Object.keys((runView(w.store, c.auto, r.id) as { steps: object }).steps)).toHaveLength(
+        1,
+      );
+      expect(
+        await retryRun(w.store, c.auto, r.id, { undo: false }, { ...PERSONAL, now: w.now }),
+      ).toEqual({
+        refused: "pruned",
+      });
+    }
+    // One that waits for his answer is left until it ends.
+    const v = await world();
+    const d = inCar(v);
+    await joins(v, d.sign, TEN);
+    expect(lastRun(v, d.auto)).toMatchObject({ state: "waiting", startedBy: "situation" });
+    removeSituation(v.store, d.id);
+    forgetBegun(v.store, v.now);
+    expect(lastRun(v, d.auto)).toMatchObject({ state: "waiting", startedBy: "situation" });
+    cancelWaits(v.store, d.auto, v.now);
+    await v.at(TEN + HOUR);
+    expect(lastRun(v, d.auto)).toMatchObject({ state: "cancelled", startedBy: "forgotten" });
+  });
+
+  it("D-127 · a daily copy has his situations, and not which of them goes on", async () => {
+    const w = await world();
+    const c = made1(w);
+    await joins(w, c.sign, TEN);
+    const key = randomBytes(32);
+    const [sealed, plain] = ["copia.sealed", "copia.db"].map((n) => join(files.dir, n)) as [
+      string,
+      string,
+    ];
+    w.store.backupTo(sealed, key);
+    restoreBackup(sealed, key, plain);
+    expect(readFileSync(plain).includes(c.sign)).toBe(true);
+    expect(readFileSync(plain).includes("live:situations")).toBe(false);
+    expect(viewed(w)[0]?.on).toBe(true);
+  });
+
   it("D-127 · one that waits for a situation he no longer has is not published", async () => {
     const w = await world();
     const a = made(w.store, [WHILE("s_ninguna"), ASK()], { at: TEN - 3 * HOUR });
@@ -1168,6 +1400,17 @@ it("D-127 · by the server's routes: his phone turns it on, hears it sealed for 
     expect(renamed.body.situations).toMatchObject([
       { name: "Conduciendo", on: true, starts: [expect.any(String)] },
     ]);
+    // By hand, from any personal device; «No es así» there is so everywhere.
+    const say = (id: string, now: unknown) => call(laptop, "PUT", `${at}/${id}`, { now });
+    expect((await say(car.id, { on: false })).body.situations).toMatchObject([
+      { on: false, by: "hand", waits: true },
+    ]);
+    const until = TEN + HOUR;
+    expect((await say(car.id, { on: true, until })).body.situations).toMatchObject([
+      { on: true, by: "hand", until, waits: false },
+    ]);
+    expect((await say(car.id, null)).status).toBe(400);
+    expect((await say("otra", { on: true })).status).toBe(404);
     expect((await call(laptop, "DELETE", `${at}/otra`)).status).toBe(404);
     // Its session closed, there is no phone to ring.
     await call(phone, "POST", "/api/logout");

@@ -15,11 +15,13 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.work.BackoffPolicy
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
@@ -48,8 +50,8 @@ object SignRules {
     fun canTell(uuids: List<String>?): Boolean =
         uuids.isNullOrEmpty() || uuids.any { it.lowercase().substringBefore('-') in SOUNDS }
 
-    /** A device joined for its calls or its music, and when. */
-    data class Joined(val address: String, val by: Int, val at: Long)
+    /** A device joined for its calls or its music, when, and until when that was known to hold (`still`). */
+    data class Joined(val address: String, val by: Int, val at: Long, val seen: Long = at)
 
     /** What is joined after one of the two is told, and what that says of each sign: `sign to "began"` or `"ended"`. */
     data class After(val joined: List<Joined>, val told: List<Pair<String, String>>)
@@ -71,26 +73,56 @@ object SignRules {
         }
         val of = of(address, signs)
         if (address == null || of.isEmpty()) return null
-        val others = before.filter { !(it.address == address && it.by == by) && now - it.at in 0..SURE_MS && live(it.by) }
+        val others = before.filter { !(it.address == address && it.by == by) && now - it.seen in 0..SURE_MS && live(it.by) }
         val left = of.filter { sign -> others.none { o -> signs[sign].orEmpty().any { it.address == o.address } } }
         val next = if (joins) others + Joined(address, by, now) else others
         return After(next, left.map { it to if (joins) "began" else "ended" })
     }
 
+    /** How a sign is, with nothing new: going on since `at`, or not at all. */
+    data class Still(val sign: String, val on: Boolean, val at: Long)
+
+    /** What is joined yet, how each sign is, and of which ones that is known from now on. */
+    data class Now(val joined: List<Joined>, val signs: List<Still>, val known: Set<String>)
+
+    /**
+     * What the phone repeats every few hours, for the server to know that it is there. Of a sign whose devices never were
+     * told of, nothing: one may have been joined before he chose it, unless nothing at all is joined to the phone. Nor of
+     * one that has just been found gone: the system may be about to tell of it, which counts as its end. The next time, it does not.
+     */
+    fun still(
+        before: List<Joined>, known: Set<String>, signs: Map<String, List<PairedDevice>>, now: Long, live: (Int) -> Boolean,
+    ): Now {
+        val joined = before.filter { live(it.by) }.map { it.copy(seen = now) }
+        val alone = HEARD.values.none(live)
+        fun of(all: List<Joined>, sign: String) = all.filter { j -> signs[sign].orEmpty().any { it.address == j.address } }
+        val gone = signs.keys.filter { of(before, it).isNotEmpty() && of(joined, it).isEmpty() }.toSet()
+        val all = (signs.keys - gone).mapNotNull { sign ->
+            val since = of(joined, sign).minOfOrNull { it.at }
+            if (since != null) Still(sign, true, since) else if (alone || sign in known) Still(sign, false, now) else null
+        }
+        return Now(joined, all, all.mapTo(gone.toMutableSet()) { it.sign })
+    }
+
+    /** The signs that a restart ended: nothing joined outlives one, and what comes back joins again. */
+    fun ended(before: List<Joined>, signs: Map<String, List<PairedDevice>>): List<String> =
+        before.flatMap { of(it.address, signs) }.distinct()
+
     fun writeJoined(all: List<Joined>): String =
-        JSONArray(all.map { JSONObject().put("address", it.address).put("by", it.by).put("at", it.at) }).toString()
+        JSONArray(all.map { JSONObject().put("address", it.address).put("by", it.by).put("at", it.at).put("seen", it.seen) }).toString()
 
     fun readJoined(text: String?): List<Joined> = runCatching {
         val a = JSONArray(text ?: "[]")
-        List(a.length()) { a.getJSONObject(it).run { Joined(getString("address"), getInt("by"), getLong("at")) } }
+        List(a.length()) { a.getJSONObject(it).run { Joined(getString("address"), getInt("by"), getLong("at"), getLong("seen")) } }
     }.getOrDefault(emptyList())
 
     /** The signs that device is of. */
     fun of(address: String?, signs: Map<String, List<PairedDevice>>): List<String> =
         signs.filterValues { all -> address != null && all.any { it.address == address } }.keys.toList()
 
-    fun body(sign: String, state: String, ago: Long): JSONObject =
-        JSONObject().put("sign", sign).put("state", state).put("ago", ago)
+    /** `still`: nothing happened, it only goes on as it was. */
+    fun body(sign: String, state: String, ago: Long, still: Boolean): JSONObject =
+        JSONObject().put("sign", sign).put("state", state).put("ago", ago).apply { if (still) put("still", true) }
 
     /** One line for each sign: told in the order in which it happened, also after hours with no network. */
     fun work(sign: String): String = "boni-sign-$sign"
@@ -116,7 +148,7 @@ object SignRules {
         return listed.filterIndexed { i, _ -> i.toString() in wanted }
     }
 
-    /** As long as the server takes a situation for going on with no news of it. */
+    /** As long as the server takes a sign for what it last heard of it. */
     private const val SURE_MS = 12 * 60 * 60_000L
     private const val KEPT_MS = 24 * 60 * 60_000L
 }
@@ -131,6 +163,7 @@ object Signs {
     private const val ACCOUNT = "account"
     private const val JOINED = "joined"
     private const val BOOT = "boot"
+    private const val KNOWN = "known"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("signs", Context.MODE_PRIVATE)
     fun all(ctx: Context): Map<String, List<PairedDevice>> = SignRules.read(prefs(ctx).getString(SIGNS, null))
@@ -198,19 +231,58 @@ object Signs {
     private fun keep(ctx: Context, sign: String, devices: List<PairedDevice>, account: String?) {
         if (account == null || Shell.get(ctx).inAccount() != account) return
         val next = all(ctx) - sign + if (devices.isEmpty()) emptyMap() else mapOf(sign to devices)
-        prefs(ctx).edit().putString(SIGNS, SignRules.write(next)).putString(ACCOUNT, account).commit()
+        // Whether the ones chosen now are joined already, nobody has said.
+        val known = known(ctx) - sign
+        prefs(ctx).edit().putString(SIGNS, SignRules.write(next)).putString(ACCOUNT, account).putStringSet(KNOWN, known).commit()
         hear(ctx, next.isNotEmpty())
+        SignsRepeater.on(ctx, next.isNotEmpty())
+        repeat(ctx, System.currentTimeMillis())
     }
 
-    /** One of the two that the system tells: what it says of his signs. Nothing is joined when a phone starts. */
-    @Synchronized
-    fun heard(ctx: Context, address: String?, action: String?, state: Int, now: Long): List<Pair<String, String>> {
+    private fun known(ctx: Context): Set<String> = prefs(ctx).getStringSet(KNOWN, null).orEmpty().toSet()
+
+    /** What was joined, in this very start of the phone; one before it ended all of it, and that is told first. */
+    private fun joined(ctx: Context, now: Long): List<SignRules.Joined> {
         val boot = Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0)
         val kept = prefs(ctx)
-        val before = if (kept.getInt(BOOT, -1) == boot) SignRules.readJoined(kept.getString(JOINED, null)) else emptyList()
-        val after = SignRules.after(before, address, action, state, now, all(ctx)) { by -> joinedBy(ctx, by) } ?: return emptyList()
-        kept.edit().putString(JOINED, SignRules.writeJoined(after.joined)).putInt(BOOT, boot).commit()
-        return after.told
+        val before = SignRules.readJoined(kept.getString(JOINED, null))
+        if (kept.getInt(BOOT, -1) == boot) return before
+        // What joined before he first unlocked the phone was told to nobody: of none it is known how it is.
+        kept.edit().remove(JOINED).putInt(BOOT, boot).remove(KNOWN).commit()
+        for (sign in SignRules.ended(before, all(ctx))) SignWorker.tell(ctx, sign, "ended", now)
+        return emptyList()
+    }
+
+    /** The phone has started. */
+    @Synchronized
+    fun started(ctx: Context, now: Long) {
+        joined(ctx, now)
+    }
+
+    /** Every few hours: how each sign is (`SignRules.still`). Without the permission nothing is known of any. */
+    @Synchronized
+    fun repeat(ctx: Context, now: Long) {
+        val before = joined(ctx, now)
+        if (!allowed(ctx)) {
+            prefs(ctx).edit().remove(JOINED).remove(KNOWN).commit()
+            return
+        }
+        val still = SignRules.still(before, known(ctx), all(ctx), now) { by -> joinedBy(ctx, by) }
+        prefs(ctx).edit().putString(JOINED, SignRules.writeJoined(still.joined)).putStringSet(KNOWN, still.known).commit()
+        for (s in still.signs) SignWorker.tell(ctx, s.sign, if (s.on) "began" else "ended", s.at, now)
+    }
+
+    /**
+     * One of the two that the system tells, and with it the server, of each sign that begins or ends by it. All that is
+     * told is asked for in here, one at a time: what is repeated never goes behind what happened after it.
+     */
+    @Synchronized
+    fun heard(ctx: Context, address: String?, action: String?, state: Int, now: Long) {
+        val signs = all(ctx)
+        val after = SignRules.after(joined(ctx, now), address, action, state, now, signs) { by -> joinedBy(ctx, by) } ?: return
+        val known = known(ctx) + after.told.map { it.first }
+        prefs(ctx).edit().putString(JOINED, SignRules.writeJoined(after.joined)).putStringSet(KNOWN, known).commit()
+        for ((sign, said) in after.told) SignWorker.tell(ctx, sign, said, now)
     }
 
     /** Whether any device is joined to the phone that way. Not known, what it was told stands. */
@@ -237,10 +309,11 @@ object Signs {
     }
 }
 
-/** The phone joined a device or left it. Off (AndroidManifest.xml) until he chooses one. */
+/** The phone joined a device or left it, or has just started. Off (AndroidManifest.xml) until he chooses one. */
 class SignReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        // Anyone may send it an intent of another kind; these two, only the system.
+        // Anyone may send it an intent of another kind; these, only the system.
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) Signs.started(context.applicationContext, System.currentTimeMillis())
         if (intent.action !in SignRules.HEARD) return
         val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
         val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -248,9 +321,34 @@ class SignReceiver : BroadcastReceiver() {
         } else {
             @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
         }
-        val now = System.currentTimeMillis()
-        for ((sign, said) in Signs.heard(context, device?.address, intent.action, state, now))
-            SignWorker.tell(context.applicationContext, sign, said, now)
+        Signs.heard(context.applicationContext, device?.address, intent.action, state, System.currentTimeMillis())
+    }
+}
+
+/**
+ * Every few hours, and as the network is back after longer: the server is told how each sign is, or in half a day it
+ * would no longer know (docs/situaciones.md §4). Only while there is one.
+ */
+class SignsRepeater(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        Signs.repeat(applicationContext, System.currentTimeMillis())
+        return Result.success()
+    }
+
+    companion object {
+        private const val NAME = "boni-signs"
+        internal const val HOURS = 3L
+
+        fun on(ctx: Context, on: Boolean) {
+            val works = WorkManager.getInstance(ctx)
+            if (!on) {
+                works.cancelUniqueWork(NAME)
+                return
+            }
+            val request = PeriodicWorkRequestBuilder<SignsRepeater>(HOURS, TimeUnit.HOURS)
+                .setConstraints(CallWorker.NETWORK).addTag(SignWorker.TAG).build()
+            works.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        }
     }
 }
 
@@ -258,14 +356,19 @@ class SignReceiver : BroadcastReceiver() {
 class SignWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val ctx = applicationContext
-        val ago = SignRules.ago(inputData.getLong(AT, 0), System.currentTimeMillis()) ?: return Result.success()
+        val at = inputData.getLong(AT, 0)
+        val still = inputData.getLong(STILL, 0)
+        val clock = System.currentTimeMillis()
+        // One that only repeats may be of a sign that began days ago; what grows old is the repeating.
+        if (SignRules.ago(if (still > 0) still else at, clock) == null) return Result.success()
+        val ago = (clock - at).coerceAtLeast(0)
         val sign = inputData.getString(SIGN) ?: return Result.success()
         val state = inputData.getString(STATE) ?: return Result.success()
         val shell = Shell.get(ctx)
         // Signing out, or the server ending the session, takes away what waits here (`Signs.forget`).
         val now = shell.inAccount()
         if (now != inputData.getString(ACCOUNT)) return if (now == null) Result.retry() else Result.success()
-        val said = CallRules.said(shell.request("POST", SignRules.PATH, SignRules.body(sign, state, ago).toString()))
+        val said = CallRules.said(shell.request("POST", SignRules.PATH, SignRules.body(sign, state, ago, still > 0).toString()))
         if (!said.reached) return Result.retry()
         if (said.body?.optBoolean("gone") == true) Signs.drop(ctx, sign)
         Log.i(MainActivity.TAG, "sign: told, ${said.body != null}")
@@ -278,21 +381,23 @@ class SignWorker(context: Context, params: WorkerParameters) : Worker(context, p
         internal const val SIGN = "sign"
         internal const val STATE = "state"
         internal const val AT = "at"
+        internal const val STILL = "still"
         internal const val ACCOUNT = "account"
         internal const val TAG = "boni-sign"
         private const val FOREGROUND_ID = 376
 
-        internal fun request(sign: String, state: String, at: Long, account: String?): OneTimeWorkRequest =
+        internal fun request(sign: String, state: String, at: Long, account: String?, still: Long = 0): OneTimeWorkRequest =
             OneTimeWorkRequestBuilder<SignWorker>()
                 .setConstraints(CallWorker.NETWORK)
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
-                .setInputData(workDataOf(SIGN to sign, STATE to state, AT to at, ACCOUNT to account))
+                .setInputData(workDataOf(SIGN to sign, STATE to state, AT to at, ACCOUNT to account, STILL to still))
                 .addTag(TAG)
                 .build()
 
-        fun tell(app: Context, sign: String, state: String, at: Long) {
-            val job = request(sign, state, at, Signs.account(app))
+        /** `still`: when it was seen to go on so, with nothing new. */
+        fun tell(app: Context, sign: String, state: String, at: Long, still: Long = 0) {
+            val job = request(sign, state, at, Signs.account(app), still)
             WorkManager.getInstance(app).enqueueUniqueWork(SignRules.work(sign), ExistingWorkPolicy.APPEND_OR_REPLACE, job)
         }
     }

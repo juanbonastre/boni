@@ -937,16 +937,28 @@ const changedCalls = (b: Rec) =>
           : key === "gapMin" && [30, 60, 120, 180].includes(v as number),
   );
 
-/** One of his situations (situations.ts): a name of 60 letters at most and, changed, the device that tells of it. */
+/**
+ * One of his situations (situations.ts): a name of 60 letters at most and, changed, the device that tells of it; or, by
+ * itself, that it goes on or not (`now`).
+ */
 const askedSituation = (b: Rec, made: boolean) => {
+  if (!made && b.now !== undefined && Object.keys(b).length === 1) return saidByHand(b.now);
   const name = typeof b.name === "string" ? b.name.trim() : null;
   const keys = Object.keys(b);
   return (
     keys.length > 0 &&
-    keys.every((k) => k === "name" || (!made && k === "here")) &&
+    keys.every((k) => k === "name" || (made ? k === "hand" : k === "here")) &&
     (b.name === undefined ? !made : !!name && name.length <= 60) &&
-    (b.here === undefined || b.here === true)
+    (b.here === undefined || b.here === true) &&
+    (b.hand === undefined || b.hand === true)
   );
+};
+const saidByHand = (x: unknown) => {
+  const { on, until, ...more } = (x ?? {}) as Rec;
+  if (typeof on !== "boolean" || Object.keys(more).length) return false;
+  if (until === undefined) return true;
+  const ahead = typeof until === "number" ? until - Date.now() : 0;
+  return on && ahead > 0 && ahead <= 31 * 24 * 60 * 60_000;
 };
 
 // ------------------------------------------------------------------ every request

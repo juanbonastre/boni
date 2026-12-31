@@ -378,6 +378,8 @@ export interface AutomationRunsJournal {
   setAutomationRunUndone(id: string, at: number): void;
   /** Removes a run that never started, with what it kept: the route refused it before its first step. */
   dropAutomationRun(id: string): void;
+  /** A run that ended no longer says what started it, nor keeps what its trigger gave. False: it goes on, and is left. */
+  forgetWhatStarted(id: string): boolean;
   /** What a run and the ones it called saved in the collections, from the operation log (operations not undone). */
   automationRunWrites(run: string): AutomationRunWrites;
   /** The pinned outputs of an automation's steps (AU-93). */
@@ -929,6 +931,20 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
       ),
     setAutomationRunUndone: (id, at) =>
       void db.prepare("UPDATE automation_runs SET undone = ? WHERE id = ?").run(at, id),
+    forgetWhatStarted: (id) =>
+      atomic(() => {
+        const r = db.prepare("SELECT state, trigger FROM automation_runs WHERE id = ?").get(id) as
+          | { state: string; trigger: string }
+          | undefined;
+        if (!r) return true;
+        if (["queued", "running", "waiting"].includes(r.state)) return false;
+        for (const t of ["automation_run_rows", "automation_run_steps"])
+          db.prepare(`DELETE FROM ${t} WHERE run = ? AND step = ?`).run(id, r.trigger);
+        db.prepare(
+          "UPDATE automation_runs SET started_by = 'forgotten', trigger = '', fields = '{}' WHERE id = ?",
+        ).run(id);
+        return true;
+      }),
     dropAutomationRun: (id) =>
       atomic(() => {
         db.prepare("DELETE FROM automation_run_waits WHERE run = ?").run(id);

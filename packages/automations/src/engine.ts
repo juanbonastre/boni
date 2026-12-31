@@ -477,6 +477,8 @@ export const STARTED_BY = [
   SITUATION_TYPE,
 ] as const;
 export type StartedBy = (typeof STARTED_BY)[number];
+/** How a run says that what started it is not kept any more: a situation of his, a month later or deleted (D-127). */
+export const FORGOTTEN = "forgotten";
 
 /** What a test of a trigger says it was started by: what would start it, not the hand that tests it (AU-195). */
 export const startedInTest = (trigger: string | undefined): StartedBy =>
