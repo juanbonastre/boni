@@ -36,9 +36,11 @@ import type {
   StoredRow,
 } from "./effects.ts";
 import type { Automation, Step } from "./format.ts";
+import { byCodeUnit } from "./graph.ts";
 import { type CodeContext, type CodeReading, readCode, type Span } from "./javascript.ts";
 import { type Cell, fitted } from "./rows.ts";
 import type { Problem } from "./validate.ts";
+import { loweredWeb, WEB_TYPE } from "./web.ts";
 
 // ---------------------------------------------------------------- what code may ask
 
@@ -396,8 +398,18 @@ const into = (a: Automation, step: string): string[] =>
     .map((r) => `${r.from.step}:${r.from.output}>${r.to.input}`)
     .sort();
 
-/** A step with every «Sí» of saving lowered to «Preguntar»: its connections' cells, and its «Permiso» written as «Preguntar» (also where it was missing). */
-function lowered(step: Step): Step {
+/** The steps an arrow brings to this one, as they are, by id: what starts a web step (IN-05). */
+const above = (a: Automation, step: string): Step[] => {
+  const ids = new Set(a.arrows.filter((r) => r.to.step === step).map((r) => r.from.step));
+  return a.steps.filter((s) => ids.has(s.id)).sort((x, y) => byCodeUnit(x.id, y.id));
+};
+
+/**
+ * A step with every «Sí» of saving lowered to «Preguntar»: its connections' cells, and its «Permiso» written as «Preguntar»
+ * (also where it was missing). A web's permission goes, and its address too unless it is `shown` (IN-07, `loweredWeb`).
+ */
+function lowered(step: Step, shown: boolean): Step {
+  if (step.type === WEB_TYPE) return loweredWeb(step, shown);
   let out = step;
   if (step.connections?.some((c) => WRITE_ACTIONS.some((a) => c[a] && c[a].mode === "yes")))
     out = {
@@ -431,16 +443,42 @@ function lowered(step: Step): Step {
  * arrives exactly as it was there, with the same arrows into it; a new step, or one whose code, parameters,
  * connections or incoming rows changed, is lowered whole (decision 13 of §10: a «Sí» given to one code is not
  * given to another). Nothing else changes, and a document with no «Sí» comes back equal.
+ *
+ * A «Consultar una web» (IN-07) also loses its address, but for the ones who say it is `shown` to the owner as it came (a
+ * package, a template); and it keeps its permission only if the triggers that start it are the same too: the hours it is
+ * asked at could say something as well.
  */
-export function lowerYes(proposed: Automation, current?: Automation): Automation {
+export function lowerYes(
+  proposed: Automation,
+  current?: Automation,
+  { shown = false }: { shown?: boolean } = {},
+): Automation {
+  return withLowered(proposed, current, (step) => lowered(step, shown));
+}
+
+/**
+ * The document as a hand with no right to allow an address leaves it (IN-07): a device that is not personal may write one,
+ * and its permission is only given on one that is. What was allowed stays while nothing of it changed, as `lowerYes`.
+ */
+export const lowerWebs = (proposed: Automation, current?: Automation): Automation =>
+  withLowered(proposed, current, (step) =>
+    step.type === WEB_TYPE ? loweredWeb(step, true) : step,
+  );
+
+function withLowered(
+  proposed: Automation,
+  current: Automation | undefined,
+  low: (step: Step) => Step,
+): Automation {
   const steps = proposed.steps.map((step) => {
     const was = current?.steps.find((s) => s.id === step.id);
     const kept =
       current !== undefined &&
       was !== undefined &&
       same(was, step) &&
-      same(into(current, step.id), into(proposed, step.id));
-    return kept ? step : lowered(step);
+      same(into(current, step.id), into(proposed, step.id)) &&
+      (step.type !== WEB_TYPE || same(above(current, step.id), above(proposed, step.id)));
+    return kept ? step : low(step);
   });
   return steps.every((s, i) => s === proposed.steps[i]) ? proposed : { ...proposed, steps };
 }

@@ -50,4 +50,5 @@ export { canonical, compare, measure } from "./steps.ts";
 export * from "./templates.ts";
 export * from "./validate.ts";
 export * from "./versions.ts";
+export * from "./web.ts";
 export * from "./writes.ts";

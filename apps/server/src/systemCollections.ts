@@ -50,6 +50,7 @@ const USES: Record<string, string> = {
   reader: "Lector",
   decider: "Decisor",
   reviewer: "Revisor",
+  searcher: "Buscador",
   eval: "Evaluación",
 };
 const useOf = (role: string) => (role.startsWith("eval-") ? "eval" : USES[role] ? role : "planner");

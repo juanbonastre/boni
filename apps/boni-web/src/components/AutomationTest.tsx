@@ -35,6 +35,7 @@ import {
 import { stoppedByLimit } from "../automations/publishing.ts";
 import { type TreeLine, treeLines } from "../automations/runs.ts";
 import { type EditorState, failedAt, logLine, stepWas } from "../automations/state.ts";
+import { reallyAsks } from "../automations/web.ts";
 import {
   agoWords,
   choiceNames,
@@ -277,10 +278,12 @@ export function TestBar({
   const only = triggers.length === 1 ? triggers[0] : undefined;
   /** «Llega un correo»: «Probar con…» beside «Probar» tries it with a mail chosen from a list (AU-220). */
   const mail = triggers.find((s) => s.type === BONI_TRIGGERS.mail);
+  // A test really asks its webs, and its button says so (IN-01).
+  const doTest = triggers.some((s) => reallyAsks(state, null, s.id)) ? DO.testWeb : DO.test;
   const label = (
     <>
       <Play size={14} strokeWidth={1.9} aria-hidden />
-      <span>{t(testing && state.testing?.step === null ? "auto.view.testing" : DO.test)}</span>
+      <span>{t(testing && state.testing?.step === null ? "auto.view.testing" : doTest)}</span>
     </>
   );
   /** Where a click on the «Registro» goes: the first step with a problem, or the one the test failed in. */
@@ -310,7 +313,7 @@ export function TestBar({
           go(trigger);
         }}
       >
-        {t(DO.test)}
+        {t(reallyAsks(state, null, trigger) ? DO.testWeb : DO.test)}
       </button>
     </div>
   );
@@ -341,7 +344,7 @@ export function TestBar({
       ) : (
         <PopButton
           label={label}
-          title={t(DO.test)}
+          title={t(doTest)}
           className="btn primary auto-test-go"
           align="start"
           sheet="fit"
@@ -577,7 +580,13 @@ export function TestStepButton({
       disabled={why !== null || blocked || !tester}
       onClick={() => tester?.run(step.id)}
     >
-      {t(!besideSays && state.testing?.step === step.id ? "auto.view.testing" : DO.testStep)}
+      {t(
+        !besideSays && state.testing?.step === step.id
+          ? "auto.view.testing"
+          : reallyAsks(state, step.id)
+            ? DO.testStepWeb
+            : DO.testStep,
+      )}
     </button>
   );
 }

@@ -31,6 +31,7 @@ import {
   watchOf,
   writesByMode,
 } from "@boni/automations";
+import { branch } from "@boni/entities";
 import type { RunRow, UserStore } from "@boni/store";
 import { controlsOf, controlsOfBlock, feedOf, type PageBlock, pageUsesOf } from "@boni/views";
 import { AUTO_AREA } from "./autoAccept.ts";
@@ -297,6 +298,7 @@ function makeMap(
   const packed = packageOf(store);
   // The collections: every one of the user's, each with its rows and where it is.
   const mine = userTypes(store);
+  const schema = store.schema();
   const byKey = new Map(mine.map((t) => [t.key, t.id]));
   const colId = (typeId: string) => `col:${typeId}`;
   for (const t of mine)
@@ -307,7 +309,8 @@ function makeMap(
       code: null,
       icon: t.icon ?? "",
       key: t.key,
-      rows: store.count(t.id),
+      // Hers and her daughters', as everywhere (D-134).
+      rows: branch(schema, t.id).reduce((n, id) => n + store.count(id), 0),
       parent: t.parent && mine.some((x) => x.id === t.parent) ? colId(t.parent) : null,
       pack: t.id === o.mailType ? "correo" : (packed.get(t.id) ?? null),
     });

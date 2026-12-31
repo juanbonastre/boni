@@ -1,8 +1,10 @@
 # Boni e internet: consultar una web, buscar y contestar un correo
 
 Propuesta (2026-12-30, tarea 367). Es el diseño de la F20, la fase que `docs/automatizaciones.md` dejó aparte (decisión 9
-de su §10, AU-128). **Nada de esto está construido.** Los puntos van numerados (IN-nn), cada uno con su fase; lo decidido
-está en el §9.
+de su §10, AU-128). Los puntos van numerados (IN-nn), cada uno con su fase; lo decidido está en el §9.
+
+**Estado (2026-12-30): construidas la F20a, «Consultar una web»** (tarea 369, IN-01 a IN-13, D-120), **y la F20e, buscar en
+internet desde el chat** (tarea 370, IN-32, D-121). Lo demás no.
 
 ## Índice
 
@@ -42,9 +44,9 @@ está en el §9.
 | Pieza | Dónde | Qué da |
 |---|---|---|
 | El destino nunca sale de un modelo, de un dato de fuera ni de un valor montado a trozos | P2, P14 (`docs/nucleo.md` §7.5) | Se queda tal cual |
-| En segundo plano no se sale; una automatización no descarga ni envía | P7, P28 (`byAutomation`, `automation-egress`) | Gana una sola excepción, P31 (IN-08) |
+| En segundo plano no se sale; una automatización no descarga ni envía | P7, P28 (`byAutomation`, `automation-egress`) | Gana una sola excepción, P34 (IN-08) |
 | Descargar solo de direcciones públicas, mirado al conectar y en cada redirección, con tope de tamaño y tiempo | `packages/net` (`fetchText`), ya usado por los calendarios de fuera y el catálogo de modelos | Se usa, más estrecho (IN-04) |
-| Clases de efecto `egress` y `send`, y la red como capacidad que solo ellas reciben | `packages/agent/src/tools.ts` (`Caps`) | Existen; ninguna herramienta real las usa todavía |
+| Clases de efecto `egress` y `send`, y la red como capacidad que solo ellas reciben | `packages/agent/src/tools.ts` (`Caps`) | `egress` la usa solo buscar desde el chat (IN-32); `send`, nadie |
 | El «Sí» lo pone la mano del dueño y lo que llega escrito por otro llega sin él | AU-188 (`lowerYes`) | El permiso de salir sigue la misma regla (IN-07) |
 | Lo que viene de fuera se guarda con su etiqueta, y con «Sí» se guarda solo | AU-186, AU-170, decisión 11 de `docs/automatizaciones.md` | Vale igual para lo que trae una web |
 | El JavaScript de un «Código» no tiene red | A-08, AU-34 | No cambia: el código no pide nada a internet |
@@ -167,8 +169,7 @@ engañan**. Es la regla de dos de arriba, y la que ya siguen los lectores de Bon
 
 **Lo que queda, aceptado y dicho:** la web ve la dirección de internet de su casa, la hora y que quien pide es «Boni»;
 el servicio de nombres ve el sitio. Boni no lo esconde y «Publicar» lo dice (IN-08). La hora puede variar unos minutos,
-y una vez puede faltar, si la ejecución anterior de la misma automatización seguía en marcha: eso sí depende de lo que
-hizo la anterior, y no se evita. Y si el dueño escribe el nombre de un aparato suyo que está abierto a internet con su
+y nada de lo que hace una ejecución se nota en la siguiente: a su hora se pide aunque la anterior siga en marcha. Y si el dueño escribe el nombre de un aparato suyo que está abierto a internet con su
 propio certificado, Boni llega a él, como llegaría cualquiera desde fuera.
 
 ## 4. F20a · Consultar una web
@@ -178,9 +179,10 @@ propio certificado, Boni llega a él, como llegaría cualquiera desde fuera.
 Un paso nuevo, «Consultar una web», en el grupo «Datos». Con el ejemplo de la luz:
 
 1. **Programada**, cada día a las 07:00.
-2. **Consultar una web.** *Dirección*: se pega, y el día se pone con el botón «Poner el día» (hoy, ayer o mañana). Debajo,
-   cómo queda con la fecha de hoy. *Permiso*: «Puede pedir esta dirección», apagado hasta que el dueño lo enciende. Al
-   pulsar «Probar paso» la pide y enseña lo que llegó; en *Una fila por cada…* elige la lista, y ya hay 24 filas.
+2. **Consultar una web.** *Dirección*: se pega, y el día se pone con el botón «Poner el día» (hoy, ayer o mañana). Si la
+   dirección pegada ya trae un día, el botón lo cambia por el de cada vez. Debajo, cómo queda con la fecha de hoy.
+   *Permiso*: «Puede consultar esta dirección», apagado hasta que el dueño lo enciende. Al
+   pulsar «Consultar y probar paso» la pide y enseña lo que llegó; en *Una fila por cada…* elige la lista, y ya hay 24 filas.
 3. **Código** o **Editar campos**, para que «123,45» sea un número, y **Colección** «Crear o modificar»: las 24 horas.
 4. Por otra flecha desde el paso 3, **Ordenar filas**, **Limitar** a tres, **Juntar en una** y **Avisar**: «Las horas
    más baratas de hoy: 14:00, 15:00 y 13:00».
@@ -190,7 +192,9 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
 ### 4.2 Reglas
 
 - **IN-01** (F20a) · Una petición solo lee: `GET`, sin cuerpo, sin galletas y sin clave. Quien contesta puede hacer algo al
-  recibirla (hay direcciones que encienden una luz), así que «Probar paso» también la hace de verdad y el botón lo dice.
+  recibirla (hay direcciones que encienden una luz), así que probar también la hace de verdad y el botón lo dice: «Consultar y
+  probar», «Consultar y probar paso». Probar un
+  paso de después usa lo que la web ya dio, mientras sirva. Una prueba no reintenta: él está mirando y puede pulsar otra vez.
 - **IN-02** (F20a) · «Dirección» es de lo que da forma al paso (AU-26): nunca una expresión. No hay `{{ }}` en ella.
 - **IN-03** (F20a) · Lo único que cambia en la dirección es el día: hoy, ayer o mañana, en una de tres formas (`2026-12-30`,
   `30/12/2026`, `20261230`), en la zona de la cuenta y tomado de la hora que le tocaba a la ejecución (AU-114). Se guarda
@@ -219,7 +223,8 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
     falle no impide pedir las demás. Sin esto, una rama vecina que falla según un saldo pararía la ejecución antes de
     pedir, y el sitio lo notaría. Hoy el motor ordena las ramas por su identificador (`executionOrder`), así que esto es
     nuevo.
-  Mientras pide, la ejecución no ocupa el turno de la cuenta: otra que tarde no la retrasa, ni ella a las otras.
+  Mientras pide, la ejecución no ocupa el turno de la cuenta: otra que tarde no la retrasa, ni ella a las otras. Tampoco
+  espera a la anterior de la misma automatización, la inicie su hora o su mano: pide, y sus pasos van después.
 - **IN-06** (F20a) · Pide una vez por ejecución, sean cuantas sean las filas que le llegan. Una automatización con este
   paso la inician su horario, el botón de una página suya y la mano del dueño («Ejecutar» y «Reintentar»), nunca otra
   automatización, el asistente, un control que cambia, el menú de una fila ni una página que se abre: que se pida
@@ -234,12 +239,12 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
     escribirlo un asistente que ha visto sus datos, así que mirar la dirección es parte de instalarlo;
   - si el paso ya estaba en el borrador y llega igual, conserva el suyo, salvo que el modelo haya cambiado el
     disparador: las horas a las que se pide también podrían decir algo. Un paso copiado cuenta como nuevo.
-- **IN-08** (F20a) · Lo decide la política, con una fila nueva. **P31**: `egress` desde una automatización se permite
+- **IN-08** (F20a) · Lo decide la política, con una fila nueva. **P34**: `egress` desde una automatización se permite
   solo si la dirección y el permiso son los que el servidor lee de la versión publicada (nunca de la llamada, como el
   «Sí» de P28), el paso cumple IN-05 y no lleva otro argumento que el día. En una prueba que inicia su mano desde un
   dispositivo personal («Probar», «Probar paso»), son los del borrador guardado. Todo lo demás se niega. P7 y P28 ganan
-  «salvo P31». P2, P3, P14 y P18 no cambian. «Publicar» lo dice en «Lo que podrá hacer»: «Pedir a api.esios.ree.es, cada
-  día a las 07:00. Ese sitio verá la dirección de internet de tu casa, y nada de tus datos».
+  «salvo P34». P2, P3, P14 y P18 no cambian. «Publicar» lo dice en «Lo que podrá hacer»: «Consulta api.esios.ree.es,
+  cada día a las 07:00. Ese sitio verá la dirección de internet de tu casa, y nada de tus datos».
 - **IN-09** (F20a) · Lo que vuelve es de fuera:
   - se entiende como JSON, CSV o texto por lo que dice ser y por lo que es; otra cosa (una imagen, una página) falla por su
     nombre. «Una fila por cada…» señala una lista dentro del JSON; sin ella, sale una sola fila;
@@ -254,7 +259,7 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
   | Tope | Valor | Al pasarlo |
   |---|---|---|
   | Largo de la dirección | 500 letras | No se puede guardar |
-  | Una respuesta | 1 MB y 2.000 filas | El paso falla y lo dice; no se corta a medias |
+  | Una respuesta | 1 MB y 2.000 filas; un CSV, 200 columnas | El paso falla y lo dice; no se corta a medias |
   | Esperar a la web | 20 s en total | Falla como «no contestó» |
   | Reintentos | 2, tras 1 y 5 minutos, y solo si no contestó o dijo 429, 502, 503 o 504 | Falla |
   | Pasos así en una automatización | 5 | No se puede publicar |
@@ -289,6 +294,13 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
 ### 4.4 Las pruebas que la sostienen
 
 Contra un servidor falso en la propia prueba, nunca contra internet:
+
+- `packages/net/src/web.test.ts` y `packages/entities/src/site.test.ts`: la forma de la dirección y la petición;
+- `packages/automations/src/web.test.ts`: la dirección, el permiso, dónde puede ir el paso, el orden y las filas;
+- `apps/server/src/automations/web.test.ts`: quién puede pedir, cuándo, cuántas veces y cada manera de llegar un borrador;
+- `apps/boni-web/src/automations/web.test.ts` y `e2e-boni/automations-web.spec.ts`: lo que se ve.
+
+Lo que cubren:
 
 - la petición entera, byte a byte, es la misma con dos almacenes que solo se distinguen en los datos;
 - con automatizaciones montadas al azar, y con ramas vecinas que fallan, esperan o preguntan según un dato, ninguna que pase
@@ -380,12 +392,23 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
     del chat solo decide que hay que buscar. Es una fila nueva de la política: hoy P3 preguntaría siempre;
   - **qué vuelve**: la respuesta y sus fuentes, con etiqueta `external`. Las fuentes son la lista que da el buscador, no lo
     que escriba el modelo, y se ve el sitio de cada una. No se carga ninguna imagen;
-  - **con qué**: el buscador de OpenRouter, porque la clave ya está en «Modelos»: ni cuenta ni programa nuevos. Entre uno y
-    dos céntimos de dólar por pregunta (calculado, no medido), dentro del presupuesto de «Modelos» y con un tope al día. Al
+  - **con qué**: el buscador de OpenRouter, porque la clave ya está en «Modelos»: ni cuenta ni programa nuevos. Alrededor de un
+    céntimo de dólar por pregunta (medido el 2026-12-30: entre 0,8 y 1,5), dentro del presupuesto de «Modelos» y con un tope al día. Al
     lado del interruptor se dice que el buscador recibe la pregunta y puede guardarla;
   - lo que queda: el buscador sabe qué se pregunta y cuándo.
-  Pide una evaluación corta con un modelo de verdad: que acierta con la fuente, y que páginas con trampa no cambian nada
-  fuera de su respuesta.
+
+  Construida así (tarea 370, D-121, P33): la acción `web.search` del chat, que cualquier modelo que planifique puede pedir y
+  que hace siempre el código (`packages/agent/src/search.ts`), con la herramienta de buscar de OpenRouter sobre Exa y un
+  modelo fijo y barato (Haiku), el mismo para todos, para que cada pregunta cueste lo mismo. Como mucho 2 búsquedas de 5
+  páginas por pregunta, 3 preguntas por mensaje y 30 al día, contadas al salir: también la que falla. La que OpenRouter
+  rechaza sin buscar (la clave, el saldo) se repite una vez para estar seguros, como cualquier llamada a un modelo, y
+  cuenta una: no se cobra. Una respuesta sin ninguna página no se da. El interruptor, lo de hoy y su coste están en Ajustes → Privacidad; el mes, en «Modelos».
+  La frase se deja en una línea y sin signos invisibles antes de enseñarla, para que la tarjeta y lo que sale sean lo
+  mismo. Corregirla la convierte en palabras suyas; si la tarjeta había caducado, la nueva trae lo que él escribió. Lo que se quiere guardar después sale como propuesta,
+  porque es de fuera (P4).
+  Probada con modelos de verdad el 2026-12-30 (`packages/agent/eval/search.ts`, 0,04 dólares): 6 de 6 casos del
+  planificador (busca solo lo que no está en sus datos, con sus palabras, y una página con órdenes no cambia nada) y 3 de 3
+  búsquedas con la respuesta y sus páginas oficiales.
 - **IN-33** (F20f) · **Leer páginas y no solo datos**: el texto principal de una página, con su dirección fija y su permiso
   como en la F20a, en un «Extraer», que ya es un lector en cuarentena. Una llamada a un modelo por consulta. Si la página sale
   vacía porque se monta con JavaScript, entonces Lightpanda, en su propio contenedor, sin la red de casa, sin
@@ -395,7 +418,7 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 
 | Qué | Cuándo lo pide | ¿Se puede quitar? |
 |---|---|---|
-| Consultar una web en una automatización | Una vez por dirección, al darle permiso y publicar. Después corre sola | Es la decisión 1 (§9) |
+| Consultar una web en una automatización | Una vez por dirección, al darle permiso y publicar. Después corre sola | Decisión 1 (§9) |
 | Cambiar la dirección, o recibirla de un modelo, un paquete o una plantilla | Otra vez | No |
 | Buscar en internet lo que acaba de escribir en el chat (F20e) | No: lo pide él. Se ve qué se buscó | Decisión 3 (§9) |
 | Buscar algo que Boni completó con lo suyo (F20e) | Cada vez, viendo la frase | No |
@@ -416,13 +439,13 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 | **F20d** Enviar | IN-31 | — | Mediana: 2 PR, solo si los borradores se quedan cortos |
 | **F20f** Leer páginas | IN-33 | El texto de una página que él elija llega a un «Extraer» | Mediana: 1 PR; con navegador, otro |
 
-**Orden**: F20a, F20e, F20b, F20f, y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
+**Orden**: F20a y F20e (hechas), F20b, F20f, y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
 prueba y en el PR de su fase: «ningún dato decide qué pide a internet una automatización, si lo pide ni cuántas veces» y
 «Boni no envía un correo; lo que deja en Borradores lo tocó él».
 
 ## 9. Decisiones
 
-Las tres cambian una regla que hoy dice lo contrario. **En las dos primeras, elegidas las recomendadas el 2026-12-30 por la coordinación del
+Las tres cambian una regla que decía lo contrario. **En las dos primeras, elegidas las recomendadas el 2026-12-30 por la coordinación del
 proyecto**, porque son el lado prudente y se cambian con facilidad. El dueño no las ha contestado: puede cambiarlas.
 **La tercera la tomó el dueño** ese día: la recomendada, con lo que cuesta cada búsqueda a la vista, dentro del
 presupuesto de «Modelos» y con un tope de búsquedas al día.
@@ -469,3 +492,33 @@ cambiaron el texto. Los tres graves:
 
 Aguantó: el nombre que cambia de dirección al conectar, las redirecciones a direcciones internas, que un asistente inicie o
 encienda una automatización así, y que un valor de fuera o de un modelo acabe siendo la dirección.
+
+### 11.1 La F20a, ya construida
+
+Otro revisor intentó romperla contra el código, con sus propias pruebas. No consiguió que una dirección o un permiso
+entraran sin la mano del dueño, ni llegar a una red privada. Encontró seis fallos, arreglados con su prueba:
+
+| Qué encontró | Qué cambió |
+|---|---|
+| Un CSV de 60 KB con miles de columnas paraba el servidor varios segundos | IN-10: 200 columnas como mucho, y se mira antes de montar las filas |
+| «Ejecutar» se negaba si la ejecución anterior seguía, y lo que dura depende de sus datos | IN-05: pide igual, y espera su turno después |
+| Con una «Programada», probar un paso de después volvía a pedir la web sin que el botón lo dijera | IN-01: usa lo que ya dio |
+| Dos columnas del mismo nombre podían taparse sin avisar | Cada una sale con un nombre propio |
+| De una página, se decía que una automatización así escribe y usa IA | Ya no; y un bloque no se alimenta de ella |
+| En un dispositivo compartido, al deshacer, el permiso se veía encendido sin estarlo | El servidor dice cuál no se quedó, y se apaga |
+
+### 11.2 La F20e, ya construida
+
+Otro revisor intentó romperla. No consiguió que saliera una frase sin la tarjeta que le tocaba, que una segunda tarjeta
+dejara salir la primera, ni que un «Sí» repetido buscara dos veces. Encontró ocho fallos, arreglados con su prueba:
+
+| Qué encontró | Qué cambió |
+|---|---|
+| Si la búsqueda no era el primer paso del plan, salía la frase original y no la que él había corregido | La corrección va con el paso de su tarjeta; si no coincide, no sale nada |
+| La frase podía llevar letras que no se ven, y la tarjeta no lo decía, ni enseñaba entera una larga | Se quitan antes de enseñarla; se ve entera, con quién la escribió y sus avisos |
+| Algo cerrado a los modelos podía llegar, con su «Sí», al modelo que busca | P33 lo niega (`kept-from-models`) |
+| La frase buscada volvía del buscador como si fuera de confianza | Sigue siendo de quien era |
+| Corregir una tarjeta caducada devolvía la frase sin corregir | La tarjeta nueva trae lo que él escribió |
+| Una llamada rechazada por la clave o el saldo se repite y cuenta una | Se dice así: no se cobra |
+| Entre las páginas cabía una dirección de la red de casa, y en la respuesta una escrita por el modelo | Solo sitios públicos por su nombre; la escrita se quita |
+| Una frase demasiado larga enseñaba su tarjeta y fallaba después | Se dice antes de la tarjeta |

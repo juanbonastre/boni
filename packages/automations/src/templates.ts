@@ -153,16 +153,21 @@ export function templateDoc(
     steps.push({ ...made, name: o.nameOf(made, steps) });
   }
   const at = (name: string) => ids.get(name) as string;
-  return lowerYes({
-    format: FORMAT,
-    id: "",
-    version: 0,
-    name: o.name,
-    steps,
-    arrows: t.arrows.map(([from, to]) => ({
-      from: { step: at(from), output: MAIN },
-      to: { step: at(to), input: MAIN },
-    })),
-    settings: {},
-  });
+  // Its web address is Boni's own text, which he sees whole as he allows it (IN-07).
+  return lowerYes(
+    {
+      format: FORMAT,
+      id: "",
+      version: 0,
+      name: o.name,
+      steps,
+      arrows: t.arrows.map(([from, to]) => ({
+        from: { step: at(from), output: MAIN },
+        to: { step: at(to), input: MAIN },
+      })),
+      settings: {},
+    },
+    undefined,
+    { shown: true },
+  );
 }

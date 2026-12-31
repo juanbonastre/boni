@@ -11,6 +11,7 @@
  *   run made comes through, by what each start of the chain kept. Changes.ts starts them.
  */
 import {
+  type Arrow,
   type Automation,
   askedFields,
   CALL_LIMITS,
@@ -187,7 +188,7 @@ export interface Version {
   open: boolean;
   fields: { key: string; name: string; type: string }[];
   calls: string[];
-  doc: Pick<Automation, "steps">;
+  doc: Pick<Automation, "steps" | "arrows">;
   /** Its «Falla una automatización»: the trigger, and the ones it hears; null for any. */
   hears: { step: string; of: ReadonlySet<string> | null }[];
   /** What it hears of the collections (AU-113, AU-117). */
@@ -248,7 +249,7 @@ export function published(store: UserStore): ReadonlyMap<string, Version> {
       open: !!trigger,
       fields: namedFields(trigger),
       calls: callsOf(doc),
-      doc: { steps: doc.steps },
+      doc: { steps: doc.steps, arrows: doc.arrows },
       hears: doc.steps.flatMap((s) =>
         s.type === FAILURE_TYPE ? [{ step: s.id, of: hearsOf(s) }] : [],
       ),
@@ -264,14 +265,18 @@ export function published(store: UserStore): ReadonlyMap<string, Version> {
 /** Each published automation as the others see it: its steps, what it calls and hears, and whether it is on. */
 export function runningOnes(
   store: UserStore,
-): Map<string, { name: string; on: boolean; steps: Step[]; calls: string[]; watches: Watch[] }> {
+): Map<
+  string,
+  { name: string; on: boolean; steps: Step[]; arrows: Arrow[]; calls: string[]; watches: Watch[] }
+> {
   const all = published(store);
   return new Map(
     store.journal.automations().flatMap((a) => {
       const v = all.get(a.id);
       if (!v) return [];
       const { name, calls, watches } = v;
-      return [[a.id, { name, on: a.enabled, steps: v.doc.steps, calls, watches }] as const];
+      const { steps, arrows } = v.doc;
+      return [[a.id, { name, on: a.enabled, steps, arrows, calls, watches }] as const];
     }),
   );
 }

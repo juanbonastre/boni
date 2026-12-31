@@ -19,11 +19,14 @@ export const whyNotLoaded = (t: T, f: NotLoaded): string =>
 export function LoadFailed({
   failed,
   again,
+  said = false,
   className = "",
 }: {
   failed: NotLoaded;
   /** Asks for it again; its end is waited for, so two presses ask once. */
   again: () => unknown;
+  /** Another part of the same screen says it when there is no connection: then this one only waits for it to be back. */
+  said?: boolean;
   className?: string;
 }) {
   const t = useStore((s) => s.t);
@@ -44,6 +47,7 @@ export function LoadFailed({
     seen.current = back;
     void ask();
   }, [back]);
+  if (said && failed.why === "offline") return null;
   return (
     <div className={`load-failed ${className}`.trim()} role="status" aria-busy={busy}>
       <span>{whyNotLoaded(t, failed)}</span>

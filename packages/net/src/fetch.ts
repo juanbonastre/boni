@@ -2,6 +2,7 @@ import { promises as dns, type LookupAddress } from "node:dns";
 import http from "node:http";
 import https from "node:https";
 import { isIP, type LookupFunction } from "node:net";
+import { credentialParam } from "@boni/entities";
 import { isBlockedAddress } from "./address.ts";
 
 /**
@@ -50,44 +51,6 @@ export class NetSafetyError extends Error {
 
 const notPublic = () => new NetSafetyError("not-public", "That address is not public");
 
-// Credential-bearing query names (the narrow list of Hermes' url_safety.py: words such as "key" or
-// "code" are left out on purpose, ordinary pages use them).
-const CREDENTIAL_PARAMS = new Set([
-  "access_token",
-  "api_key",
-  "apikey",
-  "auth_token",
-  "authorization",
-  "awsaccesskeyid",
-  "client_secret",
-  "credential",
-  "credentials",
-  "jwt",
-  "password",
-  "passwd",
-  "secret",
-  "session_id",
-  "signature",
-  "token",
-  "x-amz-security-token",
-  "x-amz-signature",
-  "x_amz_security_token",
-  "x_amz_signature",
-]);
-
-/** The first query parameter of `address` that carries a credential (with a value), if any. */
-export function credentialParam(address: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(address);
-  } catch {
-    return null;
-  }
-  for (const [name, value] of url.searchParams)
-    if (value && CREDENTIAL_PARAMS.has(name.toLowerCase())) return name;
-  return null;
-}
-
 /** A `lookup` for `net.connect` that only ever hands back addresses that passed `blocked`. */
 export function safeLookup(
   resolve: (host: string) => Promise<LookupAddress[]>,
@@ -108,7 +71,7 @@ export function safeLookup(
   };
 }
 
-const systemResolve = (host: string) => dns.lookup(host, { all: true, verbatim: true });
+export const systemResolve = (host: string) => dns.lookup(host, { all: true, verbatim: true });
 
 function getOnce(
   url: URL,

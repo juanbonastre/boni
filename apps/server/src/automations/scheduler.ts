@@ -28,7 +28,7 @@ import type { UserStore } from "@boni/store";
 import { graceOf, lastSlot, type Schedule } from "../schedule.ts";
 import { lookAtChanges } from "./changes.ts";
 import { judgeCells, judgeDue } from "./learning.ts";
-import { expireWaits, missRun, readyFor, startScheduledRun, tellLearned } from "./runs.ts";
+import { asksWeb, expireWaits, missRun, readyFor, startScheduledRun, tellLearned } from "./runs.ts";
 
 /** One schedule trigger of a version and its rules, as the column keeps them. */
 export interface ScheduleEntry {
@@ -169,9 +169,10 @@ export class AutomationScheduler {
           this.o.log?.(`automations ${account}: learning not judged: ${String(e).slice(0, 80)}`);
         }
       for (const a of store.journal.scheduledAutomations()) {
-        if (a.busy) continue;
         const due = dueHour(parse(a.schedule), a.since, a.last, now, tz);
         if (!due) continue;
+        // One that asks a web does not wait for the run before it (startScheduledRun).
+        if (a.busy && !asksWeb(store, a.id, due.step)) continue;
         if (due.missed) {
           if (missRun(store, a.id, due.step, due.slot, now))
             this.o.log?.(

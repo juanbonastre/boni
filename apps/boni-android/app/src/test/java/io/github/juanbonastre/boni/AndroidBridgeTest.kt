@@ -30,6 +30,8 @@ class AndroidBridgeTest {
     @Test
     fun whatWaitsForTheOwnerOrIsLongHasItsOwn() {
         assertEquals(Lane.UPLOAD, lane("uploadFile"))
+        assertEquals(Lane.FETCH, lane("voiceGet"))
+        assertEquals(Lane.HEAR, lane("voiceRecognise"))
         assertEquals(Lane.OWNER, lane("chooseFiles"))
         assertEquals(Lane.OWNER, lane("setRecorder", "[true]"))
     }

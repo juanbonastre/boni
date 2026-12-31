@@ -1362,6 +1362,13 @@ cambio.
   no ha visto el cambio: el servidor contesta `columns-changed` (409) y la app lo manda a juntar, como lo escrito sin
   red. Sin `seen` (una app de antes) se lee con las de hoy. Conocido y dejado así: una fila *creada* no lo lleva, y si
   entretanto su colección entró en otra donde ese id de opción se llama distinto, queda la de allí.
+- **Lo rechazado porque su columna ya no está sigue en el equipo hasta que el aviso lo tiene guardado** (D-131, tarea
+  377). Antes salía de `unsent.json` al llegar el rechazo, y solo después se volvían a leer las colecciones y se escribía
+  `held-cells.json`: cerrar la app en ese momento lo perdía sin decirlo. Si se cierra entretanto, la siguiente lo envía
+  otra vez, y o se rechaza igual y queda en el aviso, o se escribe si la columna ha vuelto. Con lo que se escribe
+  entretanto en la misma fila va en una sola entrada, porque Android no junta dos. Si la cuenta se va en ese momento, no
+  se le enseña a la que entra: espera a la suya. El límite es el de D-65: si un cierre de golpe pilla el rechazo antes de
+  que la página lo lea, está lo guardado hasta entonces.
 - **Un número de `own` vale solo si ese cambio es del dispositivo**: al volver el servidor a una copia de seguridad los
   números se repiten, y el mismo puede ser de otro.
 - **Un id cogido se cambia también en lo que espera en `unsent.json`**: una fila del servidor cambiada aquí puede
@@ -1719,8 +1726,10 @@ Está a medias: hay tres niveles de confianza y el servidor ya no deja confirmar
 sea personal, pero ninguna app dice qué clase de aparato es al entrar y nada llama a `setTrust`. Todos quedan como
 personales, también un navegador por la entrada pública (decidido: se queda así).
 
-- **DT-58** (D6d, pendiente) · En Ajustes se ven los dispositivos con la sesión abierta; se cierra la de uno, y se marca
+- **DT-58** (D6d, en parte) · En Ajustes se ven los dispositivos con la sesión abierta; se cierra la de uno, y se marca
   como compartido. Bajarlo es inmediato y vacía su copia; volver a hacerlo personal se hace desde otro que lo sea.
+  Hecho: verlos y cerrar la de uno, solo desde un dispositivo personal (tarea 383, D-137). Falta marcarlo, sobre esa
+  misma lista («Dispositivos», en Ajustes › Cuenta).
 - **DT-59** (D6d, pendiente) · Un dispositivo compartido enseña solo las páginas elegidas para él, empieza sin ninguna, no
   confirma nada y su chat no lee lo demás.
 

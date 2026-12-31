@@ -1998,6 +1998,22 @@ button.refused {
 .access > .setting {
   min-height: 40px;
 }
+/* The name and its level in one line, on a phone too: what the longest choice says does not decide the row. */
+.access[data-collection] .setting-label {
+  flex-basis: 5.5rem;
+}
+.access[data-collection] .setting-control > .input {
+  max-width: 190px;
+}
+.access-apart {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.access-add {
+  margin: 10px 0;
+}
 .access > .disclosure > .disclosure-head {
   min-height: 32px;
   padding: 0 0 6px;
@@ -2097,8 +2113,44 @@ button.refused {
   border: 1px solid var(--line-strong);
   border-radius: 10px;
 }
+/* The automations that ask a web (IN-13), each with its sites. */
+.webs-setting {
+  margin-bottom: 16px;
+}
+.webs-askers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.webs-askers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+  overflow-wrap: anywhere;
+}
 .setting-note {
   margin: 0 0 8px;
+}
+/* «Dispositivos» (D-137): who has a session on the account; a name may be as long as whoever wrote it wanted. */
+.devices {
+  margin-top: 20px;
+}
+.devices h4 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  outline: none; /* only where the focus goes when the row that had it is gone */
+}
+.devices ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.devices .setting-label {
+  overflow-wrap: anywhere;
 }
 /* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
 .bank-steps {
@@ -3413,6 +3465,28 @@ html.widget-page body {
 .reply-ext {
   padding-left: 0;
 }
+/* What the internet answered: its words, then its pages with the site each one is. */
+.reply-web .reply-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.reply-web ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.reply-web li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.reply-web .link-btn {
+  text-align: left;
+}
 /* A list's sections (its `group` field): a small upper-case label with the count, then its lines. */
 .reply-section + .reply-section {
   margin-top: 10px;
@@ -3559,6 +3633,14 @@ html.widget-page body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+/* The whole phrase is in sight: what goes out is never under a scroll. */
+.confirm-card .input.confirm-query {
+  height: auto;
+  min-height: 54px;
+  padding: 6px 8px;
+  resize: vertical;
+  field-sizing: content;
 }
 .confirm-row {
   display: grid;
@@ -13606,6 +13688,32 @@ tr[data-boni-pointed] > td {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
 }
+/* Dictating (D-124): the button is lit, and its ring grows with the voice it hears. */
+.chat-mic.on {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  box-shadow: 0 0 0 calc(var(--heard, 0) * 6px) color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.chat-mic-time {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The recogniser's download, or what is missing: one line over the box, as what the message is about. */
+.chat-voice {
+  gap: 8px;
+}
+.chat-voice .chat-chip-x,
+.m-app .chat-voice .chat-chip-x {
+  margin-left: auto;
+}
+.m-app .chat-voice .link-btn {
+  min-height: 36px;
+  margin: -6px 0;
+  padding: 0 6px;
+}
 /* The circle while the pointer points, with the window closed: the mode's own sign, ringed. */
 .boni-circle.pointing {
   box-shadow:
@@ -15156,6 +15264,7 @@ button.auto-log-line {
 }
 .auto-out-stale {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   color: var(--warn, #d9a441);
@@ -15655,6 +15764,47 @@ button.auto-log-line {
 }
 .auto-param-cost.over {
   color: var(--bad);
+}
+/* The address of a web (IN-02): its pieces under each other, a day on a line of its own between them. */
+.auto-web-address {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.auto-web-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--accent);
+}
+/* A day cut in half says another: each takes its own line before it is cut. */
+.auto-web-form {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+.auto-web-day .input {
+  flex: 1 0 auto;
+  width: auto;
+}
+.auto-web-put {
+  align-self: flex-start;
+}
+.auto-web-address > .auto-param-cost,
+.auto-web-asked {
+  overflow-wrap: anywhere;
+}
+.auto-web-asked {
+  margin: 2px 0 0;
+}
+.auto-web-allow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
 }
 /* «Lo que hizo» of an «Agente» (AU-54): its cost, then what each unit read, asked and saved, as plain text. */
 .auto-did {

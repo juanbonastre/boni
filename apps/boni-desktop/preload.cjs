@@ -67,4 +67,10 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   appsUpdate: (wanted) => ipcRenderer.invoke("apps:update", wanted),
   appsState: () => ipcRenderer.invoke("apps:state"),
   appsRestart: () => ipcRenderer.invoke("apps:restart"),
+  // Dictation (D-124): how much of its download has come arrives as "voice" events; `pcm` is an ArrayBuffer.
+  voiceState: () => ipcRenderer.invoke("voice:state"),
+  voiceGet: () => ipcRenderer.invoke("voice:get"),
+  voiceCancel: () => ipcRenderer.send("voice:cancel"),
+  voiceWarm: () => ipcRenderer.send("voice:warm"),
+  voiceRecognise: (pcm) => ipcRenderer.invoke("voice:recognise", pcm),
 });
