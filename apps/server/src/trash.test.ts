@@ -5,7 +5,9 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createConversation, recordTurn } from "@boni/agent";
+import { FORMAT } from "@boni/automations";
 import { label } from "@boni/entities";
+import { SYS } from "@boni/views";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ACTIONS, OWNER_ONLY, ROUTE_ACTIONS } from "./actions.ts";
 import { AgentHost } from "./agent.ts";
@@ -50,7 +52,7 @@ let base = "";
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "boni-trash-"));
   db = openDb(join(dir, "system.db"));
-  for (const u of ["elena", "ana", "eva", "ines", "olga", "pilar", "rosa", "vera"])
+  for (const u of ["elena", "ana", "eva", "ines", "olga", "pilar", "rosa", "vera", "nora", "sara"])
     addUser(db, u, PASSWORD);
   host = new AgentHost({ dataDir: dir, providers: null });
   app = makeApp({
@@ -284,6 +286,97 @@ describe("«Papelera»: what is deleted waits there and comes back as it was", (
   });
 });
 
+describe("D-145 · «Papelera» has all that was deleted: the automations and the collections too", () => {
+  it("D-145 · a deleted automation and an empty deleted collection are listed among the rest, the latest first, and each comes back by its own route; neither goes for good", async () => {
+    const call = await device("nora");
+    const store = host.store(9);
+    const make = async (name: string, parent?: string) =>
+      (
+        (await call("POST", "data/types", { name, ...(parent ? { parent } : {}) })).body as {
+          id: string;
+        }
+      ).id;
+    const mother = await make("Cocina");
+    const empty = await make("Recetas", mother);
+    const doc = { format: FORMAT, id: "", version: 0, name: "Avisar", steps: [], arrows: [] };
+    const made = await call("POST", "agent/automations", { automation: { ...doc, settings: {} } });
+    expect(made.status).toBe(200);
+    const flow = store.journal.automations()[0]?.id as string;
+    const page = ((await call("POST", "pages", { title: "Viaje" })).body.page as { id: string }).id;
+    const later = async (path: string) => {
+      const last = Date.now();
+      while (Date.now() <= last) await new Promise((r) => setTimeout(r, 2));
+      expect((await call("DELETE", path)).status).toBe(200);
+    };
+    await later(`agent/automations/${flow}`);
+    await later(`pages/${page}`);
+    await later(`data/types/${empty}`);
+    await later(`data/types/${mother}`);
+    const { items } = await trash(call);
+    expect(items.map((x) => [x.kind, x.id, x.title])).toEqual([
+      ["collection", mother, "Cocina"],
+      ["collection", empty, "Recetas"],
+      ["page", page, "Viaje"],
+      ["automation", flow, "Avisar"],
+    ]);
+    // Neither is a record: it is not deleted for good one by one, and «Vaciar» leaves them.
+    for (const id of [flow, empty])
+      expect((await call("DELETE", `pages-trash/${id}`)).status).toBe(404);
+    expect((await call("DELETE", `pages-trash?until=${items[0]?.deleted}`)).body).toEqual({
+      purged: 1,
+    });
+    // A shared device has no data of the account: it is told of neither.
+    const tele = await device("nora", "tele-de-nora");
+    db.prepare("UPDATE devices SET trust = 'shared' WHERE name = 'tele-de-nora'").run();
+    expect((await trash(tele)).items).toEqual([]);
+
+    expect((await call("POST", `agent/automations/${flow}/restore`)).status).toBe(200);
+    // Its name was given to another meanwhile, and the one it was in is deleted: it comes back, with it.
+    await make("Recetas");
+    expect((await call("POST", `data/rows/${SYS.data.row}${empty}/restore`)).status).toBe(200);
+    expect((await trash(call)).items).toEqual([]);
+    const types = store.schema().types;
+    expect(types[empty]).toMatchObject({ name: "Recetas 2" });
+    for (const id of [empty, mother]) expect(types[id]?.archived).toBeFalsy();
+    expect(store.journal.automations().map((x) => x.id)).toEqual([flow]);
+  });
+
+  it("D-145 · they come a page at a time with the rest, each once, also one deleted before its instant was kept", async () => {
+    const call = await device("sara");
+    const store = host.store(10);
+    const l = label("user", "personal", [{ kind: "user-edit", id: "x" }]);
+    seed(store, TYPES, NOTES);
+    for (let i = 0; i < 120; i++) {
+      if (i % 2)
+        store.remove(
+          store.create("t_nota", { f_title: { value: `N ${i}`, label: l } }, { actor: "user" })
+            .entity.id,
+          { actor: "user" },
+        );
+      else {
+        const { id } = (await call("POST", "data/types", { name: `C ${i}` })).body as {
+          id: string;
+        };
+        await call("DELETE", `data/types/${id}`);
+      }
+    }
+    const doc = { format: FORMAT, id: "", version: 0, name: "De antes", steps: [], arrows: [] };
+    await call("POST", "agent/automations", { automation: { ...doc, settings: {} } });
+    const flow = store.journal.automations()[0]?.id as string;
+    store.journal.setAutomationDeleted(flow, true, 0);
+    const seen: TrashItem[] = [];
+    let next: string | null = null;
+    do {
+      const p: Awaited<ReturnType<typeof trash>> = await trash(call, next ?? undefined);
+      seen.push(...p.items);
+      next = p.next;
+    } while (next);
+    expect(seen).toHaveLength(121);
+    expect(new Set(seen.map((x) => x.id)).size).toBe(121);
+    expect(seen.at(-1)).toMatchObject({ kind: "automation", id: flow, deleted: 0 });
+  });
+});
+
 describe("D-73 · «Borrar para siempre» and «Vaciar» leave nothing of it, only by hand and on a personal device", () => {
   it("a row, a page and a conversation with its turns go with their history, one by one; the rest stays, and Undo is refused", async () => {
     const call = await device("olga");
@@ -406,7 +499,8 @@ describe("D-73 · «Borrar para siempre» and «Vaciar» leave nothing of it, on
     for (const id of ids) await call("DELETE", `data/rows/${id}`);
     for (const t of [type, mother])
       expect((await call("DELETE", `data/types/${t}`)).status).toBe(200);
-    expect((await trash(call)).items).toMatchObject(
+    const listed = (await trash(call)).items.filter((x) => x.kind === "row");
+    expect(listed).toMatchObject(
       ["Pisto", "Gazpacho", "Lentejas"].map((x) => ({ title: x, collection: "Recetas" })),
     );
     expect((await call("DELETE", `pages-trash/${ids[1]}`)).status).toBe(200);

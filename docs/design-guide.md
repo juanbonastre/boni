@@ -974,9 +974,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Recientes» (the last five pages, collections and notes opened here, newest first, a page just made too, each by its name of now, hidden while there are none) and
   «Páginas», only to open, add and delete: the user's pages as a tree (each row's "…": «Cambiar nombre», add a
   subpage, duplicate, delete with Undo; "+" by the name of the section makes a page), then the collections, each
-  inside its mother and folded by default, with its records that have a note under it when its eye says so (on hover:
-  the eye, "…" with «Nueva nota», «Nueva colección dentro» typed in place, «Cambiar nombre», «Ver en el mapa» and
-  «Borrar colección», each with its icon, the verb «Mis datos» uses (task 223), only an empty one; "+" makes a note; notes by name, «Artículo 2» before «Artículo 10»; a note's "…": «Cambiar nombre», «Copiar enlace», «Mover a la papelera»), then
+  inside its mother and folded by default, with its records that have a note under it when it is told to (on hover:
+  two chevrons beside a list, apart to show its notes and together to hide them, since an eye crossed out read as «hidden»: task 392; "…" with «Nueva nota», «Nueva colección dentro» typed in place, «Cambiar nombre», «Ver en el mapa» and
+  «Borrar colección», each with its icon, the verb «Mis datos» uses (task 223), off while it has something inside, which is said under it («45 elementos», «3 colecciones dentro»; D-145); "+" makes a note; notes by name, «Artículo 2» before «Artículo 10»; a note's "…": «Cambiar nombre», «Copiar enlace», «Mover a la papelera»), then
   «Boni», folded: Boni's template pages and its own collections, read only. **The right button** on a row (task 42,
   as Notion's) opens the same menu as its "…", where the pointer is, the row lit while it is open; «Cambiar nombre»
   writes the name in place, all of it chosen (Enter or leaving it keeps it, Esc does not; a collection's name is used
@@ -997,12 +997,13 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   something is opened in it, a click outside or Esc. A window of 860 px or less folds the sidebar by itself, and unfolds
   it when there is room again; its button opens it meanwhile (task 219). What is deleted leaves «Recientes». The trash,
   settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages,
-  rows, notes, files and conversations, each with its title, in `--muted` where it was and when it went («Tareas · hoy,
+  rows, notes, files, conversations, automations and collections (D-145), each with its title, in `--muted` where it was and when it went («Tareas · hoy,
   09:12»; a file whose contents are no longer kept adds «sin contenido») and «Restaurar», which puts it back where it
   was (its collection with it, when that was deleted too, and the notice says so; task 244); fifty at a time, with
   «Cargar más». **«Borrar para siempre»** (a bin at each row's end) and **«Vaciar»** (by the
   cross) have no «Deshacer» (task 238, D-73), so each is pressed twice: the first press turns the button, in its place,
-  into the question in `--bad` («¿Para siempre? Pulsa otra vez»), with nothing else to press in that row; a double click
+  into the question in `--bad` («¿Para siempre? Pulsa otra vez»), with nothing else to press in that row (an automation
+  and a collection have no bin and «Vaciar» leaves them, so its notice is then «Borrado para siempre»); a double click
   and Enter held down are one press; leaving it (Tab, a press elsewhere) takes the question back. They are not there on
   a shared device nor with a server of before. Deleting never asks (the notice has «Deshacer», and `Ctrl+Z` does the same,
   also once the notice is gone, on the screen that the deletion left, while no text is being written: task 220), except
@@ -2303,7 +2304,8 @@ AU-222). Who answers it or puts it away is what the server
   has «Restaurar» for as long as it is listed: «De vuelta en la Bandeja», with «Ver» (task 384); a failed one says why under its buttons in `--bad`
   ("Caducada…" for a stale one, "Decidida") with "Quitar", and stays until taken out. The buttons are one row in the
   panel and on a phone. **"Hecha"** («Marcar como hecha» for its tooltip and a screen reader; decided 2026-10-23), between Aceptar and Rechazar, only on a proposal to create something in a collection whose
-  calendar has a task column: it is saved already done (struck through in the calendar), with the same spinner;
+  calendar has a task column, and not for an appointment that has not started, by its hour or its day (in a collection
+  of things to do only, D-140, it is always there; task 392): it is saved already done (struck through in the calendar), with the same spinner;
   the toast says "Marcada como hecha". **"Aceptación prevista"**: a quiet muted mark with a small sparkle,
   beside the actions (and on the proposal's page next to its headline), when the code's rule says Boni would have
   accepted it alone; the Registro says on top, in one muted line, how often it would have been right («Aceptación
@@ -2498,7 +2500,10 @@ AU-222). Who answers it or puts it away is what the server
   action («Crea filas en Tareas · las guarda · con datos de fuera»; «Nada» with no step that reads or writes). Opening
   it marks the empty required parameters on the cards, as a test that could not start. The button says «Publicar
   versión 5», or «Sin cambios» disabled when the draft is the version that runs; something that stops it
-  disables it too. Published, the notice says «Publicada la versión 5» with «Ejecutar». **«Ejecutar»** runs the
+  disables it too. The header's «Publicar» rests then too (half its strength, «Sin cambios» in its tooltip; it keeps the
+  focus). Leaving the editor with changes over a version that runs says «nombre»: cambios sin publicar» with
+  «Publicar», which opens this screen; the same changes are said once (task 392), and the list has «Con cambios» in small
+  `--muted` letters beside the state, on the phone too. Published, the notice says «Publicada la versión 5» with «Ejecutar». **«Ejecutar»** runs the
   published version: with «Campos que pide», a modal with the same fields as «Probar» and «Ejecutar»; with changes
   not published, the modal says «Versión publicada: 4» first; off, the notice says «Apagada» with
   «Encender»; one in progress, «En ejecución». With several triggers the modal asks «Ejecutar desde» first (the
@@ -3392,17 +3397,18 @@ AU-222). Who answers it or puts it away is what the server
   collection (each mother before her daughters, by name), then Boni's own (its template pages and its records). Its
   columns: Nombre, Tipo (Página, Colección, De Boni), Padre («Madre» until task 77, as it read
   oddly; it offers only what the row can go inside: never itself, what is inside it, or another kind of thing), Nivel
-  (the level's pill), Elementos, En la barra (the eye: its notes in the sidebar), Leída por, Escrita por and Origen
+  (the level's pill), Elementos, En la barra (its notes in the sidebar), Leída por, Escrita por and Origen
   (hidden at first). Nombre, Padre, Nivel and En la
   barra change in place and are done to what the row is, with their usual rules and toasts: a name used once, a
   private collection lowered only from its own page («Una colección privada solo se abre a la IA desde su página.»),
   only an empty collection deleted (one with others inside says them by name, since it may count none: «Tiene dentro
   «Dentro»: mueve o borra antes lo que tiene dentro.»), a new Padre said in a toast with «Deshacer», as the diagram
   says it (task 223); a name left empty stays as it was, saying «Hace falta un nombre: se queda
-  el que tenía.»; what does not apply to a row is plain text (a page has no level nor eye; Boni's
+  el que tenía.»; what does not apply to a row is plain text (a page has no level nor «En la barra»; Boni's
   rows have no box and no bin, and choosing them all leaves them out); a level or an origin is the same pill where it
   is only read. «Nuevo» makes «Nueva colección» (then «… 2»); a row's bin deletes it, with
-  «Deshacer». A click on a row's name opens what it is: the collection's page, or the page. Its views (each its
+  «Deshacer», and is off, its tooltip saying what is inside, in a collection that has something, as in the right
+  button's menu (D-145). A click on a row's name opens what it is: the collection's page, or the page. Its views (each its
   layout, filters, order, columns) are kept in the account as any collection's (task 69; until then, one view on the
   device, which became its first). Below the block, what the collections take (the last item of this list).
 - **«Mis datos» as a diagram** (task 59a; decided 2026-11-04: the collections as a database diagram, how they relate

@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { blocksFor } from "./blockSearch.ts";
 
 const item = (group: string, label: string) => ({ group, label });
+const TABLE = "Colección";
 const ITEMS = [
   item("Para escribir", "Título 1"),
   item("Para escribir", "Lista"),
@@ -10,7 +11,8 @@ const ITEMS = [
   item("Cifras y gráficas", "Cifra"),
   item("Cifras y gráficas", "Lista de barras"),
   item("Cifras y gráficas", "Gráfica"),
-  item("Bases de datos", "Archivos"),
+  { ...item("Bases de datos", "Tabla nueva"), also: TABLE },
+  { ...item("Bases de datos", "Archivos"), also: TABLE },
   item("Gráficas", "Gráfica de gastos…"),
 ];
 const labels = (q: string) => blocksFor(ITEMS, q).map((i) => i.label);
@@ -25,4 +27,10 @@ it("problem 95 · the block named by what is typed goes first, before the rest o
   expect(labels("cifras")).toEqual(["Cifra", "Lista de barras", "Gráfica"]);
   expect(labels("nada así")).toEqual([]);
   expect(labels("")).toEqual(ITEMS.map((i) => i.label));
+});
+
+it("D-145 · a table is found by «colección» too, whole or begun, and keeps its name", () => {
+  for (const q of ["colección", "coleccion", "colecciones", "Col", "tabla", "bases"])
+    expect(labels(q), q).toContain("Tabla nueva");
+  expect(labels("colección")).toEqual(["Tabla nueva", "Archivos"]);
 });

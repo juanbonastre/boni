@@ -128,7 +128,7 @@ describe("the user's pages (docs/extensiones.md 6)", () => {
 
   it("adds Registro to an existing account once and migrates only the retired template links", async () => {
     const store = host.store(3);
-    // «Cambios de las IAs» as it was stored: it summed everybody's changes (problem 450).
+    // «Cambios de las IAs» and «Lecturas de las IAs» as they were stored: everybody's (problem 450, task 392).
     const A = SYS.activity;
     const old = templatePage("uso-ia").spec;
     const uso = createPage(store, {
@@ -138,7 +138,9 @@ describe("the user's pages (docs/extensiones.md 6)", () => {
         blocks: old.blocks.map((b) =>
           b.id === "u4"
             ? ({ ...b, field: A.rows, filterField: A.what, filterValue: A.wrote } as typeof b)
-            : b,
+            : b.id === "u3"
+              ? ({ ...b, field: A.rows, filterField: A.what, filterValue: A.read } as typeof b)
+              : b,
         ),
       },
     });
@@ -163,9 +165,9 @@ describe("the user's pages (docs/extensiones.md 6)", () => {
     ]);
     const ai = (await call(t, "GET", `/api/pages/${uso.id}`)).body.page as { spec: PageSpec };
     expect(ai.spec.blocks.some((b) => b.id === "u8")).toBe(false);
-    expect(ai.spec.blocks.find((b) => b.id === "u4")).toEqual(
-      old.blocks.find((b) => b.id === "u4"),
-    );
+    for (const id of ["u3", "u4"])
+      expect(ai.spec.blocks.find((b) => b.id === id)).toEqual(old.blocks.find((b) => b.id === id));
+    expect(ai.spec.blocks.find((b) => b.id === "u3")).toMatchObject({ field: A.readByAi });
     await call(t, "DELETE", `/api/pages/${registro}`);
     const again = (await call(t, "GET", "/api/pages")).body.pages as { title: string }[];
     expect(again.some((p) => p.title === "Registro")).toBe(false);

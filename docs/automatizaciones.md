@@ -1646,6 +1646,9 @@ que un paso espere al dueño.
   ninguna automatización, la página dice lo que cualquier colección vacía, con su «Nueva». El «Mapa» enseña lo
   mismo que hoy, los flujos de antes: una automatización sin publicar no corre, y entra en él al publicarse (F14d).
   Desde la tarea 130 la lista y el «Mapa» son solo de automatizaciones (AU-152).
+  Desde la tarea 392, junto a «Encendida» o «Apagada» dice «Con cambios» si su borrador no es la versión que corre: lo
+  dice el servidor (`unpublishedChanges`, `publish.ts`), que solo lee los documentos de las que cambiaron desde la
+  última vez.
 
 **El editor** (pantalla 2)
 
@@ -1988,6 +1991,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   versión. La cabecera dice «Versión 4» cuando el borrador es el documento que corre y «Con
   cambios» cuando no (AU-62), comparando huellas. Las tablas están en el almacén del usuario (D-02) y ninguna pasa
   por el registro de operaciones: una versión no se deshace, se publica otra.
+  Un cambio sin publicar no se pierde de vista (tarea 392): al salir del editor con cambios sobre una versión que corre,
+  un aviso lo dice, con «Publicar», una vez por cada borrador; y la lista dice «Con cambios» (AU-61). En el teléfono, que
+  no publica, solo lo dice la lista.
   Lo sostiene `publish.test.ts`: con un borrador que escribiría una cosa y una versión publicada que escribe otra,
   cada ruta de `automations/routes.ts` que ejecuta escribe solo lo de la publicada; sin publicar, ninguna ejecuta; el
   borrador que cambió no se publica.
@@ -2251,6 +2257,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   de la lista, y guarda su borrador, sus versiones y sus ejecuciones. Además del «Deshacer» de su aviso, que se va,
   la lista tiene «Eliminadas» (en su «⋯»): cada una con «Restaurar», como en la «Papelera», que la devuelve apagada, con todo lo suyo. Una
   eliminada no corre nunca, la inicie quien la inicie, ni entra en el mapa. Borrarla del todo no está en la F14d.
+  Está también en la «Papelera», con cuándo se eliminó (D-145; `deleted_at`, sin fecha en las eliminadas antes).
   Extiende `setAutomationDeleted` y la ruta `restore`, que ya existen.
   Lo sostienen `publish.test.ts` (eliminada no corre a su hora ni a mano; recuperada vuelve apagada, con sus
   versiones y sus ejecuciones) y `automations-publish.spec.ts` («Eliminadas» y «Restaurar»).

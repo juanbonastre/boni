@@ -2033,6 +2033,8 @@ interface SlashItem {
   emoji?: string;
   hint?: string;
   color?: string;
+  /** Another word it is found by. */
+  also?: string;
   choice: Choice;
 }
 
@@ -2097,6 +2099,7 @@ function useBlockItems(query: string, note: boolean): SlashItem[] {
       {
         group: t("block.databases"),
         icon: "new-database",
+        also: t("point.kind.collection"),
         label: t("block.newDatabase"),
         choice: { kind: "new-database" },
       },
@@ -2104,6 +2107,7 @@ function useBlockItems(query: string, note: boolean): SlashItem[] {
         (d): SlashItem => ({
           group: t("block.databases"),
           icon: "database",
+          also: t("point.kind.collection"),
           emoji: d.icon || undefined,
           label: d.name,
           choice: { kind: "database", source: d.id },

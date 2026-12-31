@@ -3353,6 +3353,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           )
             ? { byBoni: true }
             : {}),
+          // Its draft is not the version that runs (AU-95), as `unpublishedChanges` says it.
+          ...(a.versions.length && !sameDoc(a.versions.at(-1)!.doc, a.doc)
+            ? { changes: true }
+            : {}),
         }));
       const deletedAutoRows = () =>
         autos
@@ -4392,6 +4396,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         body: unknown,
         path: string,
       ): [number, string] | null => {
+        // An automation or a collection is deleted by its own route or as a row of Boni's: only when is kept here.
+        const shape =
+          /^api\/(?:agent\/automations\/|data\/types\/|data\/rows\/(?:sys_auto_|sys_data_))([^/]+)$/.exec(
+            p,
+          );
+        if (shape && method === "DELETE")
+          deletedAt[shape[1]!] = Date.now() + Object.keys(deletedAt).length;
         const target = /^api\/(data\/rows|pages|agent\/conversations)\/([^/]+)(\/restore)?$/.exec(
           p,
         );
@@ -4505,6 +4516,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           collection,
           icon,
         });
+        // The deleted automations and collections (D-145): they are not deleted for good.
+        const shapes = () => [
+          ...autos
+            .filter((a) => a.deleted)
+            .map((a) => ({ kind: "automation", id: a.id, title: a.doc.name })),
+          ...goneMine.map((c) => ({ kind: "collection", id: c.id, title: c.name })),
+        ];
         const items = [
           ...trash.map((x) => ({ kind: "page", id: String(x.id), title: x.title, icon: x.icon })),
           ...gone.map((r) => row(r.id, r.values.f_titulo, "t_libro", "Libros", "📚")),
@@ -4515,12 +4533,18 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ...chats()
             .filter((c) => goneChats.has(c.id))
             .map((c) => ({ kind: "conversation", id: c.id, title: c.title })),
+          ...shapes(),
         ]
           .map((x) => ({ ...x, deleted: deletedAt[x.id] ?? 1 }))
           .sort((a, b) => b.deleted - a.deleted);
         if (purging) {
           const until = Number(new URLSearchParams(path.split("?")[1] ?? "").get("until"));
-          const going = items.filter((x) => (one ? x.id === one : x.deleted <= until));
+          const going = items.filter(
+            (x) =>
+              x.kind !== "automation" &&
+              x.kind !== "collection" &&
+              (one ? x.id === one : x.deleted <= until),
+          );
           if (one && !going.length)
             return purged.has(one) ? [404, '{"error":"not-found"}'] : [409, '{"error":"conflict"}'];
           for (const { id } of going) {

@@ -50,6 +50,7 @@ import {
   type GivenAnswer,
   isChangeType,
   isReaderType,
+  isSame,
   type KeptNames,
   keptNames,
   type Look,
@@ -92,6 +93,7 @@ import { changedRow, typeOfKey } from "./changedRow.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
 import { failureNames } from "./failures.ts";
 import { pausedDoc } from "./learning.ts";
+import { mayCall } from "./library.ts";
 import { pageStartOf, pageTargets, passedNow } from "./pages.ts";
 import { cancelWaits } from "./runs.ts";
 import { scheduleColumn } from "./scheduler.ts";
@@ -386,6 +388,56 @@ function subjectOf(
   const v = store.journal.automationVersion(id, version);
   if (!v) return NOT_FOUND;
   return { automation: parseAutomation(JSON.parse(v.doc)), rev: o.draft.rev, draft: false };
+}
+
+/** Whether a draft is the version that runs, as last compared: by its `rev`, that version and, if it calls any, the functions. */
+const compared = new WeakMap<
+  UserStore,
+  Map<string, { of: string; calls: boolean; changes: boolean }>
+>();
+/**
+ * Of these automations, those whose draft is not the version that runs («Con cambios», AU-95), as the editor's header
+ * compares them: a list says it of each. Two documents are read only when one of them is another since the last time.
+ */
+export function unpublishedChanges(
+  store: UserStore,
+  automations: readonly { id: string; rev: number; published: number | null }[],
+): ReadonlySet<string> {
+  const was = compared.get(store) ?? new Map();
+  const now: typeof was = new Map();
+  compared.set(store, now);
+  let functions: string | null = null;
+  const library = () => {
+    functions ??= store.journal
+      .savedFunctions()
+      .map((f) => `${f.id}.${f.rev}`)
+      .join();
+    return functions;
+  };
+  const out = new Set<string>();
+  for (const { id, rev, published } of automations) {
+    if (published === null) continue;
+    const at = `${rev}.${published}`;
+    let c = was.get(id);
+    if (!c || c.of !== (c.calls ? `${at}.${library()}` : at)) {
+      try {
+        const o = open(store, id);
+        const v = store.journal.automationVersion(id, published);
+        if (!o || !v) continue;
+        const calls = mayCall(o.draft.doc);
+        const changes =
+          v.hash !== docHash(o.automation) &&
+          !isSame(diffAutomations(parseAutomation(JSON.parse(v.doc)), o.automation));
+        c = { of: calls ? `${at}.${library()}` : at, calls, changes };
+      } catch {
+        // One this server cannot read (a later one's) says nothing here: the list has the rest all the same.
+        continue;
+      }
+    }
+    now.set(id, c);
+    if (c.changes) out.add(id);
+  }
+  return out;
 }
 
 /** What the screen «Publicar» reads (AU-96, AU-98: `version` for «Volver a esta»). A read: it keeps nothing. */

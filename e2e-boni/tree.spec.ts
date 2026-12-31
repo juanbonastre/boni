@@ -122,12 +122,20 @@ test("the tree: a folder shows its notes, the eye another's; a collection made i
     await pages.getByRole("button", { name: `Más opciones: ${name}` }).click();
     await page.getByRole("menuitem", { name: "Borrar colección" }).click();
   };
-  await remove("Libros");
+  // D-145: while it has something it is off, and says what; the key still asks the server, which says it whole.
+  const off = async (name: string, why: string) => {
+    await pages.getByRole("button", { name: `Más opciones: ${name}` }).click();
+    const row = page.getByRole("menuitem", { name: "Borrar colección" });
+    await expect(row).toBeDisabled();
+    await expect(row.locator(".menu-sub")).toHaveText(why);
+    await page.keyboard.press("Escape");
+  };
+  await off("Libros", "1 colección dentro");
+  await pages.getByRole("button", { name: "Libros", exact: true }).press("Delete");
   await expect(page.locator(".toast")).toContainText("Tiene dentro «Clásicos»");
   await remove("Clásicos");
   await expect(pages.getByRole("button", { name: "Clásicos", exact: true })).toHaveCount(0);
-  await remove("Libros");
-  await expect(page.locator(".toast")).toContainText("Solo se borra una colección vacía");
+  await off("Libros", "3 elementos");
   // A new note: a record of the collection, open as its page.
   await pages.locator(".tree-row", { hasText: "Documentos" }).first().hover();
   await pages.getByRole("button", { name: "Nueva nota: Documentos" }).click();
@@ -209,7 +217,7 @@ test("the right button in the sidebar (task 42): a page's, a collection's and a 
     "Nueva colección dentro",
     "Cambiar nombre",
     "Ver en el mapa",
-    "Borrar colección",
+    /^Borrar colección/,
   ]);
   await rename("Libros", "Lecturas");
   await page.screenshot({ path: `${SHOTS}/sidebar-rename.png` });
@@ -340,11 +348,16 @@ test("«Mis datos» is a collection (F6b): a row per page and collection, then B
   await expect(line("Nueva colección")).toHaveCount(0);
   await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
   await expect(line("Nueva colección")).toHaveCount(1);
-  // One with notes is not deleted: it says why.
-  await line("Lecturas")
-    .getByRole("button", { name: /^Borrar/ })
-    .click();
-  await expect(page.locator(".toast")).toContainText("Solo se borra una colección vacía");
+  // One with notes is not deleted: its bin is off, and says what is inside (D-145).
+  const lecturas = line("Lecturas").getByRole("button", { name: /^Borrar/ });
+  await expect(lecturas).toBeDisabled();
+  await expect(lecturas).toHaveAttribute("title", "3 elementos");
+  // The right button's menu says the same.
+  await line("Lecturas").click({ button: "right", position: { x: 60, y: 10 } });
+  const inMenu = page.getByRole("menuitem", { name: /^Borrar/ });
+  await expect(inMenu).toBeDisabled();
+  await expect(inMenu).toContainText("3 elementos");
+  await page.keyboard.press("Escape");
   await expect(line("Lecturas")).toHaveCount(1);
   // A row opens what it is: the collection's page, the page.
   await line("Lecturas").getByRole("button", { name: "Nombre: Lecturas", exact: true }).click();
@@ -1000,12 +1013,12 @@ test("the diagram gives control (task 77): an arrow left anywhere on a collectio
   await expect(page.locator(".my-data")).toBeVisible();
   const db = page.locator(".my-data .db");
   await setLayout(page, db, "Diagrama");
-  // A collection with notes is not deleted from here either: «Borrar» says why, as in the sidebar (task 238).
+  // A collection with notes is not deleted from here either: «Borrar» is off and says why, as in the sidebar (D-145).
   await card("Libros").locator(".dg-name").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Borrar" }).click();
-  await expect(page.locator(".toast")).toHaveText(
-    /Solo se borra una colección vacía: mueve o borra antes lo que tiene\./,
-  );
+  const remove = page.getByRole("menuitem", { name: /^Borrar/ });
+  await expect(remove).toBeDisabled();
+  await expect(remove).toContainText(/\d+ elementos/);
+  await page.keyboard.press("Escape");
   await expect(card("Libros")).toHaveCount(1);
   await card("Libros").locator(".dg-name").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Nueva colección dentro" }).click();

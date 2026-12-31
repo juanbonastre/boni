@@ -3479,15 +3479,17 @@ function parsePageInfo(v: unknown): PageInfo | null {
   };
 }
 
-/** Something in «Papelera»: a row of a collection (a note, a file), a page or a conversation. */
+/** What «Papelera» lists: a row of a collection (a note, a file), a page, a conversation, an automation, a collection. */
+const TRASH_KINDS = ["row", "page", "conversation", "automation", "collection"] as const;
 export interface TrashItem {
-  kind: "row" | "page" | "conversation";
+  kind: (typeof TRASH_KINDS)[number];
   id: string;
   title: string;
   icon: string;
   /** A row's collection: its id and its name. */
   type: string;
   collection: string;
+  /** When it was deleted (epoch ms); 0 when that is not known. */
   deleted: number;
   /** A file whose contents are no longer kept. */
   lost: boolean;
@@ -3495,9 +3497,10 @@ export interface TrashItem {
 function parseTrashItem(v: unknown): TrashItem | null {
   if (!isObj(v)) return null;
   const id = str(v.id, 80);
-  if (!id || (v.kind !== "row" && v.kind !== "page" && v.kind !== "conversation")) return null;
+  const kind = TRASH_KINDS.find((k) => k === v.kind);
+  if (!id || !kind) return null;
   return {
-    kind: v.kind,
+    kind,
     id,
     title: typeof v.title === "string" ? v.title.slice(0, 300) : "",
     icon: str(v.icon, 16) ?? "",
@@ -3835,6 +3838,8 @@ export interface DataRow {
   fixed?: string[];
   /** An automation only Boni's code starts: it has no «Ejecutar» (AU-220). */
   byBoni?: boolean;
+  /** An automation whose draft is not the version that runs (AU-95): it says «Con cambios». */
+  changes?: boolean;
 }
 
 /**
@@ -4194,6 +4199,7 @@ function parseRow(v: unknown): DataRow | null {
       ? { fixed: v.fixed.filter((x): x is string => typeof x === "string").slice(0, 20) }
       : {}),
     ...(v.byBoni === true ? { byBoni: true } : {}),
+    ...(v.changes === true ? { changes: true } : {}),
   };
 }
 
