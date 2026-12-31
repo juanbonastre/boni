@@ -27,7 +27,7 @@ execFileSync(
     "ec_paramgen_curve:prime256v1",
     "-nodes",
     ...["-days", "2", "-subj", "/CN=sitio.example.org", "-keyout", key, "-out", cert],
-    ...["-addext", "subjectAltName=DNS:sitio.example.org"],
+    ...["-addext", "subjectAltName=DNS:sitio.example.org,DNS:www.sitio.example.org"],
   ],
   { stdio: "ignore" },
 );
@@ -67,7 +67,12 @@ const at =
   (...ips: string[]) =>
   async (): Promise<LookupAddress[]> => [{ address: ips.shift() ?? "127.0.0.1", family: 4 }];
 const LIMITS = { maxBytes: 1_000_000, timeoutMs: 5_000, redirects: 3 };
-const ask = (address: string, port: number, more: WebTestOptions = {}, limits = LIMITS) =>
+const ask = (
+  address: string,
+  port: number,
+  more: WebTestOptions = {},
+  limits: typeof LIMITS & { page?: boolean } = LIMITS,
+) =>
   askWeb(address, limits, {
     port,
     ca,
@@ -178,6 +183,44 @@ describe("IN-04 · D-120 · where it goes", () => {
       expect([path, await codeOf(go(path))]).toEqual([path, code]);
     await expect(go("/otro")).rejects.toMatchObject({ host: "otro.example.org" });
     expect(s.asked.filter((a) => a.startsWith("GET /vuelta"))).toHaveLength(4);
+  });
+});
+
+describe("IN-33 · D-154 · a page someone reads", () => {
+  const read = (address: string, port: number) => ask(address, port, {}, { ...LIMITS, page: true });
+  it("the same bare request, that asks for the page first, and says where it ended", async () => {
+    const s = await site("127.0.0.1", (_, res) => {
+      res.setHeader("set-cookie", "a=1");
+      res.end("hola");
+    });
+    const url = "https://sitio.example.org/articulo";
+    expect(await read(url, s.port)).toMatchObject({ status: 200, address: url });
+    expect(s.asked).toEqual([
+      `GET /articulo\naccept|text/html, application/xhtml+xml;q=0.9, text/plain;q=0.8, */*;q=0.1|accept-encoding|identity|user-agent|Boni|Host|sitio.example.org:${s.port}|Connection|close\n`,
+    ]);
+  });
+
+  it("«www.» or without it is the same site for a page, and for nothing else; any other site is not followed", async () => {
+    const s = await site("127.0.0.1", (req, res) => {
+      const www = req.headers.host?.startsWith("www.");
+      const to =
+        req.url === "/robo"
+          ? "https://wwwsitio.example.org/"
+          : req.url === "/abajo"
+            ? "https://otro.sitio.example.org/"
+            : www
+              ? null
+              : `https://www.sitio.example.org${req.url}`;
+      if (!to) return res.end("hola");
+      res.writeHead(301, { location: to });
+      res.end();
+    });
+    expect(await read("https://sitio.example.org/a", s.port)).toMatchObject({
+      address: "https://www.sitio.example.org/a",
+    });
+    for (const path of ["robo", "abajo"])
+      expect(await codeOf(read(`https://sitio.example.org/${path}`, s.port))).toBe("other-site");
+    expect(await codeOf(ask("https://sitio.example.org/a", s.port))).toBe("other-site");
   });
 });
 

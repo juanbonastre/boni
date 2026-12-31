@@ -3,6 +3,7 @@ import {
   type Decision,
   decide,
   leaf,
+  PAGE_TOOL,
   plain,
   REPLY_TOOL,
   type ReadStore,
@@ -104,6 +105,8 @@ export function serverRegistry(): ToolRegistry {
   for (const t of all.all()) out.register(withKept(t));
   // Asking the internet from the chat (D-121): in the owner's own turn only, whoever plans it.
   out.register(SEARCH_TOOL);
+  // Reading a web page whole at an address he writes (D-154): the same.
+  out.register(PAGE_TOOL);
   // Answering a mail, to his drafts (D-146): prepared in his turn or by his hand, left by his touch on its card.
   out.register(REPLY_TOOL);
   return out;
@@ -716,6 +719,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   },
   "web.search": {
     why: "only the owner's own turn asks the internet, with his key and his day's limit (D-121); an assistant has its own search",
+  },
+  "web.read": {
+    why: "only the owner's own turn has a page read, at an address he wrote (D-154); an assistant opens its own",
   },
   "entities.aggregate": "query",
   "entities.search": "search",

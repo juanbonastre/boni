@@ -52,6 +52,7 @@ import { TURN } from "./conversations.ts";
 import { type MemoryPart, memoryPart } from "./memories.ts";
 import { namedAddresses } from "./namedAddresses.ts";
 import { type OwnRecords, ownRecords } from "./ownRecords.ts";
+import type { PageRead } from "./page.ts";
 import { withScreenActions } from "./screen.ts";
 import {
   asKey,
@@ -339,6 +340,8 @@ export interface Caps {
       found: { answer: string; sources: readonly { url: string; title: string }[] };
       label: Label;
     }>;
+    /** Only for the tool that reads a page (`ToolDef.page`): that one page's text, from outside. */
+    page?: (address: string) => Promise<{ found: PageRead; label: Label }>;
   };
   send: { store: ReadStore; net: Pick<Net, "send"> };
   /** `leave`: only once he said yes to the card, that text to that mail's sender (reply.ts). */
@@ -455,6 +458,10 @@ export interface ToolDef<E extends Effect = Effect> {
    */
   search?: boolean;
   /**
+   * It reads one page of the internet at the address he wrote (`web.read`, docs/internet.md IN-33): P35 alone decides it.
+   */
+  page?: boolean;
+  /**
    * It reads across the whole account without naming a collection (what falls on some days, the last changes, a page):
    * only in the owner's own turn on a personal device, or for one of his assistants (P30). Whatever runs by itself
    * says which collections it reads, so its page can say what it reaches (`accessList.ts`).
@@ -539,8 +546,8 @@ export class ToolRegistry {
       if (DESTINATION_ROLES.includes(a.role) && def.effect !== "egress" && def.effect !== "send")
         throw new Error(`tool ${def.name}: a destination in a ${def.effect} tool`);
     }
-    if (def.search && def.effect !== "egress")
-      throw new Error(`tool ${def.name}: a search in a ${def.effect} tool`);
+    if ((def.search || def.page) && def.effect !== "egress")
+      throw new Error(`tool ${def.name}: a search or a page in a ${def.effect} tool`);
     if (
       (def.effect === "egress" || def.effect === "send") &&
       !def.search &&
@@ -1802,6 +1809,7 @@ export function neutralize(text: string, had = ""): string {
 export interface CapsContext {
   leave?: NonNullable<Caps["draft"]["leave"]>;
   search?: NonNullable<Caps["egress"]["search"]>;
+  page?: NonNullable<Caps["egress"]["page"]>;
   store: UserStore;
   run: string;
   device?: string;
@@ -2447,6 +2455,7 @@ export function makeCaps(c: CapsContext): Caps {
     egress: {
       store: ro,
       ...(c.search ? { search: c.search } : {}),
+      ...(c.page ? { page: c.page } : {}),
       net: {
         fetchText: (u) => {
           // Every page fetched for a run is in the audit (where, never what came back).
