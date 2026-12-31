@@ -33,11 +33,11 @@ interface Stage {
   [k: string]: unknown;
 }
 const said: string[] = [];
-function stage(cmd: string, arg = "", killed = false): Stage {
+function stage(cmd: string, arg = "", { killed = false, heapMB = LIMIT_MB / 2 } = {}): Stage {
   const r = spawnSync(
     process.execPath,
     [
-      `--max-old-space-size=${LIMIT_MB / 2}`,
+      `--max-old-space-size=${heapMB}`,
       "--disable-warning=ExperimentalWarning",
       runner,
       cmd,
@@ -121,7 +121,7 @@ describe("the move of a real-size history (docs/datos.md §6.2)", () => {
       const changes = seeded.changes as number;
       expect(changes).toBeGreaterThan(22_000);
       expect(seeded.size.ops).toBeGreaterThan(200);
-      const cut = stage("move", "60", true).cutAt as { converted: number };
+      const cut = stage("move", "60", { killed: true }).cutAt as { converted: number };
       expect(cut.converted).toBeGreaterThan(0);
       expect(cut.converted).toBeLessThan(changes);
       const both = stage("move");
@@ -133,7 +133,10 @@ describe("the move of a real-size history (docs/datos.md §6.2)", () => {
       under(both.longestMs as number, 200, "clock", "the longest step");
       under(both.longestCpuMs as number, 200, "cpu", "the longest step, of all");
       quick(stage("read").reads, "from the facts, with both forms");
-      quick(stage("read", "ops").reads, "from the form of before (the way back)");
+      // In less than Node's heap, as the server holds more than this: the log of the longest text takes some 110 MB, and
+      // took over 200 while each change was held twice, as `ops` has it and as it is given (task 382).
+      const before = stage("read", "ops", { heapMB: 160 });
+      quick(before.reads, "from the form of before (the way back)");
       const emptied = stage("move");
       expect(emptied.to).toMatchObject({ phase: "compact", emptied: changes, bad: [] });
       under(

@@ -4,7 +4,14 @@ import { invitationLines, repeatsText, seriesText, spanText } from "./invitation
 
 const es = translator("es");
 const day = (d: string) => d.slice(5);
-const rule = { freq: "weekly" as const, interval: 1, byWeekday: [], nth: null, until: null };
+const rule = {
+  freq: "weekly" as const,
+  interval: 1,
+  byWeekday: [],
+  nth: null,
+  on: null,
+  until: null,
+};
 
 describe("what a card says of an invitation (task 288, D-101, D-102)", () => {
   it("from when to when, also past midnight and for whole days", () => {
@@ -37,6 +44,26 @@ describe("what a card says of an invitation (task 288, D-101, D-102)", () => {
     );
     expect(repeatsText(translator("en"), day, "en", { ...second, byWeekday: [5] })).toBe(
       "Repeats every month, on the second Friday",
+    );
+  });
+
+  it("D-116 · which days of the month, by their weekday or their number, in both languages", () => {
+    const said = (lang: "es" | "en", ...on: [n: number, wd: number | null][]) =>
+      repeatsText(translator(lang), day, lang, {
+        ...rule,
+        freq: "monthly",
+        on: on.map(([n, wd]) => ({ n, wd })),
+      });
+    expect(said("es", [2, 2], [4, 2])).toBe("Se repite cada mes, el segundo y el cuarto martes");
+    expect(said("en", [2, 2], [4, 2])).toBe(
+      "Repeats every month, on the second and on the fourth Tuesday",
+    );
+    expect(said("es", [1, 1], [3, 0])).toBe(
+      "Se repite cada mes, el primer lunes y el tercer domingo",
+    );
+    expect(said("es", [1, null], [15, null])).toBe("Se repite cada mes, el día 1 y el día 15");
+    expect(said("en", [15, null], [-1, null])).toBe(
+      "Repeats every month, on day 15 and on the last day",
     );
   });
 

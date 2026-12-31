@@ -1148,6 +1148,8 @@ function wordsText(t: T, w: StepWords): string | null {
         : null;
     case "entities.update":
       return a.id ? t("chat.w.update", { title: a.id }) : null;
+    case "entities.append":
+      return a.id ? t("chat.w.append", { title: a.id }) : null;
     case "entities.delete":
       return a.id ? t("chat.w.delete", { title: a.id }) : null;
     case "schema.describe":
@@ -1577,12 +1579,27 @@ function Notices({ t, result }: { t: T; result: NonNullable<ChatEntry["result"]>
             <button type="button" className="link-btn" onClick={showInbox}>
               {t("notice.proposals", { n: n.n ?? 1 })}
             </button>
+          ) : n.in?.length ? (
+            <Where code={n.code} names={n.in} left={(n.n ?? 0) - n.in.length} />
           ) : (
             t(`notice.${n.code}`)
           )}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Where the turn put what he said, when its answer does not say it (D-128): by the names he gave, as plain text. */
+function Where({ code, names, left }: { code: string; names: string[]; left: number }) {
+  const t = useStore((s) => s.t);
+  const said = names.map((n) => t("notice.where.name", { name: n })).join(", ");
+  return (
+    <>
+      {t(`notice.${code}`, {
+        where: left > 0 ? t("notice.where.more", { where: said, n: left }) : said,
+      })}
+    </>
   );
 }
 
@@ -2744,6 +2761,25 @@ function AskedOf({ asks }: { asks: RunAsks }) {
   );
 }
 
+/** A new collection's columns, one per line: its name, its kind as a table's menu says it and, a list, its options. */
+function NewColumns({ columns }: { columns: NonNullable<ConfirmRow["columns"]> }) {
+  const t = useStore((s) => s.t);
+  return (
+    <ul className="confirm-columns">
+      {columns.map((c) => (
+        <li key={c.name}>
+          {reveal(c.name)}
+          <span className="muted small">
+            {" · "}
+            {t(`db.col.kinds.${c.type}`)}
+            {c.options?.length ? `: ${reveal(c.options.join(", "))}` : ""}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The rows of a call painted from its real arguments: shared by confirmations and the inbox. */
 export function CallRows({ view }: { view: ConfirmView }) {
   const t = useStore((s) => s.t);
@@ -2778,6 +2814,8 @@ export function CallRows({ view }: { view: ConfirmView }) {
                 </>
               ) : r.asks ? (
                 <AskedOf asks={r.asks} />
+              ) : r.columns ? (
+                <NewColumns columns={r.columns} />
               ) : r.box ? (
                 t(r.value === "true" ? "inbox.yes" : "inbox.no")
               ) : r.when && dated(r) ? (
