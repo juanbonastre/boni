@@ -10946,12 +10946,52 @@ async function sendLeftTexts(): Promise<Set<string>> {
   return not;
 }
 
+/**
+ * What was refused as its column is gone, on its way to the notice: out of this window's list, and in the device's until
+ * the notice's cells are on it, as a window gone in between has one of the two (D-131). Sent again by the next one, it
+ * is refused again, or written if the column is back.
+ */
+type Leaving = { w: RowWrite; sent: number; taken: boolean };
+let toNotice: Leaving[] = [];
+/** Once the refusal is thrown, what nobody takes to the notice was said, and that is all. */
+function unlessTaken(its: readonly Leaving[]) {
+  if (its.length) setTimeout(() => inNotice(its.filter((x) => !x.taken)), 0);
+}
+/** Of the row at `path`, what of `values` is on its way to the notice, for the caller to end (`inNotice`). */
+function takeToNotice(path: string, values: Record<string, DataValue>) {
+  const its = toNotice.filter(
+    (x) => x.w.path === path && !x.taken && Object.keys(x.w.values).some((f) => f in values),
+  );
+  for (const x of its) x.taken = true;
+  return its;
+}
+/** On the device's notice, or said: out of its list. */
+function inNotice(its: readonly Leaving[]) {
+  const mine = its.filter((x) => toNotice.includes(x));
+  if (!mine.length) return;
+  toNotice = toNotice.filter((x) => !mine.includes(x));
+  for (const { w, sent } of mine) letGo([w], sent);
+  if (unsentKept) keepUnsent();
+}
+/** Their account went meanwhile: they wait for it, as anything else. With another in, they are apart already. */
+function waitAgain(its: readonly Leaving[]) {
+  const mine = its.filter((x) => toNotice.includes(x));
+  toNotice = toNotice.filter((x) => !mine.includes(x));
+  // What was typed since goes over it.
+  unsent = [...mine.map((x) => lateWrite(x.w)), ...unsent].reduce<UnsentWrite[]>(merged, []);
+  if (mine.length) unsentKept = true;
+}
+
 /** The whole list, each write with its account. */
 const forDevice = (): KeptWrite[] => [
   // The desktop's main process has what other windows left already, and joins what it is given by its path.
-  ...[...unsent, ...(hostRef.desktop ? [] : leftNotes)].map((w) =>
-    account ? { ...w, by: account } : w,
-  ),
+  ...[
+    // One entry for each row, as the page reads it at its start: what was typed since over what was refused.
+    ...(hostRef.desktop || !toNotice.length
+      ? unsent
+      : [...toNotice.map((x) => x.w), ...unsent].reduce<UnsentWrite[]>(merged, [])),
+    ...(hostRef.desktop ? [] : leftNotes),
+  ].map((w) => (account ? { ...w, by: account } : w)),
   ...others,
 ];
 
@@ -10967,7 +11007,9 @@ function accountIs(user: string) {
   unsent = [];
   leftNotes = [];
   leftTexts = [];
-  takeUnsent(list.mine);
+  toNotice = [];
+  // Sent as what waited, as the ones of the start: what has no place says what its column was.
+  takeUnsent(list.mine.map(lateWrite));
   others = list.others;
   failing.clear();
   readVersions.clear();
@@ -10992,7 +11034,7 @@ function keepUnsent() {
     noRoom = hostRef.keepUnsent(text) === false;
   } else if (list.length) void store.write(UNSENT_FILE, text).catch(() => undefined);
   else void store.remove(UNSENT_FILE).catch(() => undefined);
-  unsentKept = unsent.length + leftNotes.length > 0;
+  unsentKept = unsent.length + leftNotes.length + toNotice.length > 0;
   hostRef.embed?.waits?.(unsentKept);
   sayWaiting();
   keptAt = Date.now();
@@ -11499,7 +11541,7 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
     }
     const parts = partsOf(all);
     if (parts.length > 1) return sendParts(parts, w, sent, fresh);
-    letGo([all], sent);
+    unlessTaken(goesRefused(all, sent, e));
     settleUnsent(w.path, sent);
     throw e;
   }
@@ -11794,6 +11836,7 @@ async function sendParts(
   let own: unknown = null;
   let older: { part: UnsentWrite; e: unknown } | null = null;
   let stopped: unknown = null;
+  const leaves: Leaving[] = [];
   for (const part of parts) {
     // Changed here again meanwhile: that write holds what is left of this one.
     if (unsent.some((x) => x.path === part.path && x.at > sent)) break;
@@ -11822,7 +11865,7 @@ async function sendParts(
         stopped = e;
         break;
       } else {
-        letGo([part], sent);
+        leaves.push(...goesRefused(part, sent, e));
         settleUnsent(part.path, sent, part);
         if (carries(w, part)) own ??= e;
         else older ??= { part, e };
@@ -11830,10 +11873,22 @@ async function sendParts(
     }
   }
   if (!stopped) failing.delete(w.path);
-  if (own) throw own;
+  unlessTaken(leaves);
   if (older) sayRefused(older.part, older.e);
+  if (own) throw own;
   if (stopped) throw stopped;
   return last;
+}
+
+/** The server took nothing of `w`, and it is not sent again: out of the device's list, now or once the notice has it. */
+function goesRefused(w: UnsentWrite, sent: number, e: unknown): Leaving[] {
+  if (w.kind !== "row" || !(e instanceof ApiError) || e.code !== "bad-field") {
+    letGo([w], sent);
+    return [];
+  }
+  const it = { w, sent, taken: false };
+  toNotice.push(it);
+  return [it];
 }
 
 /**
@@ -12032,9 +12087,27 @@ async function holdColumns(
   e: unknown,
   before = get().dataTypes ?? [],
 ): Promise<boolean> {
-  const read = await loadDataTypes();
-  const now = read && !isKept("types") ? read : null;
   const path = rowWrite(id, {}, undefined, 0).path;
+  const leaves = takeToNotice(path, values);
+  const here = sessionHere();
+  const held = await columnsHeld(path, id, values, e, before, here);
+  if (held) await heldSaved;
+  // The account went as this was being asked: nothing of it is said to another, and it waits for its own.
+  if (!here()) waitAgain(leaves);
+  else inNotice(leaves);
+  return held || !here();
+}
+async function columnsHeld(
+  path: string,
+  id: string,
+  values: Record<string, DataValue>,
+  e: unknown,
+  before: readonly DataType[],
+  here: () => boolean,
+): Promise<boolean> {
+  const read = await loadDataTypes();
+  if (!here()) return false;
+  const now = read && !isKept("types") ? read : null;
   const noField =
     e instanceof ApiError && e.code === "bad-field" && Object.keys(values).length === 1;
   const gone = (field: string) =>
