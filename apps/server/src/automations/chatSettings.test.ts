@@ -1,6 +1,7 @@
 // A page's chat changed in its own block (AU-137, task 361; docs/automatizaciones.md): what the block is told, what
 // «Guardar» publishes and puts in the draft, what it leaves for the editor, and what it refuses. On a real store with
 // two collections shaped like his; no model here (what the model is told of the page: page.test.ts).
+
 import { CHAT_INSTRUCTIONS_BEFORE, ensureSystemTypes, readStore } from "@boni/agent";
 import type { Automation, Step } from "@boni/automations";
 import type { UserStore } from "@boni/store";
@@ -14,8 +15,9 @@ import { chatSettings, saveChat } from "./chatSettings.ts";
 import { chatView } from "./chatTurn.ts";
 import { newChat } from "./newChat.ts";
 import { publish, versionsOf } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import { folder, NOW, OWNER, ok, SHARED } from "./run.test-util.ts";
-import { automationView, keepDraft, publishedOf } from "./service.ts";
+import { automationView, keepDraft } from "./service.ts";
 
 const files = folder("chat-ajustes");
 // The server's wiring that lets an «Agente» and «Mensaje de chat» be published; nothing here runs, so no model is asked.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ParamValue, Step } from "./format.ts";
+import type { Step } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import { situationHoursWrong, situationOf, situationStarts } from "./situation.ts";
 
 const trigger = (params: Record<string, ParamValue>, type = "situation"): Step => ({

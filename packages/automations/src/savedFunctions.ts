@@ -8,20 +8,15 @@
  * step that calls it, never by others. It does not save (who calls it does, with its own permission, so a «Sí» never
  * covers code the step does not show) nor call another saved one, so what a step runs is what it names.
  */
+
 import { AGENT_PARAMS, AGENT_TOOLS, agentSources, SAVED_TOOL } from "./agent.ts";
 import { AGENT_TYPE, CODE_LIMITS, CODE_PARAMS, CODE_TYPE, type CodeProblem } from "./code.ts";
 import { agentFixed } from "./connections.ts";
 import { codeParts } from "./expression.ts";
-import {
-  type Automation,
-  isExpr,
-  type ParamValue,
-  parseSavedFunction,
-  type SavedFunction,
-  type Step,
-} from "./format.ts";
+import { type Automation, parseSavedFunction, type SavedFunction, type Step } from "./format.ts";
 import { byCodeUnit } from "./graph.ts";
 import { type CodeReading, placeIn, readCode } from "./javascript.ts";
+import { isExpr, type ParamValue } from "./paramValue.ts";
 import type { Cell } from "./rows.ts";
 
 /** One test of a function: what it is given and what it must give back, each as JSON. */

@@ -852,6 +852,13 @@ interface ModelProvider {
   código rechaza la salida de un lector, el paso dice la regla que rompe (`count`, `kind`, `line-too-long`…) y su
   forma (sus claves, cuántos elementos para cuántos textos, el texto más largo), nunca lo que decía. La evaluación lo
   enseña.
+- **El planificador razona poco, y lo que no cambia va primero en lo que lee** (2026-12-31, tarea 420, D-172): por
+  OpenRouter se le pide `reasoning.effort: "low"`, porque cada modelo tiene ahí su propio valor y uno gastaba el 88 %
+  de lo que escribía en razonar un plan que el código comprueba igual (Kimi K3.1 Pro, los tres primeros mensajes de una misma conversación: de 19, 26 y 32 s a 3, 7 y 5). Y su entrada empieza por las herramientas y el esquema y acaba por la petición, así que el
+  proveedor que guarda el comienzo ya leído lo aprovecha: del segundo mensaje en adelante, unos 16.000 tokens de 17.000,
+  y el mensaje cuesta la cuarta parte. Por la API de Anthropic se razona como antes (`medium`). Las conversaciones con las que se mide
+  el chat (cuánto tarda, si hace lo que se le pide y qué enseña) están en `apps/server/eval/chat.ts`: siete, de varios
+  mensajes, sobre una vida inventada; se corren a mano y con tope.
 - **Las opciones entre las que un lector elige van en su esquema** como valores enumerados (`classify`, `label_each`
   y el tipo de `summarize_each`), no solo en el prompt, de modo que la salida estructurada ya no deja escribir una
   variante (2026-11-03, tarea 29: nueve de once fallos de la evaluación eran líneas correctas con un tipo que no era

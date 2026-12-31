@@ -70,6 +70,7 @@ import {
   websFrom,
 } from "@boni/automations";
 import { label } from "@boni/entities";
+import type { AskedAction } from "@boni/entities/shared";
 import {
   type AutomationRunFilter,
   type AutomationRunRow,
@@ -78,10 +79,11 @@ import {
   type UserStore,
 } from "@boni/store";
 import { controlsOf } from "@boni/views";
-import { handLabel } from "../actions.ts";
 import { MAIL_FLOW } from "../boniIds.ts";
 import { isFileRow } from "../fileActions.ts";
+import { automationLabel, handLabel } from "../ownerLabels.ts";
 import { getPage } from "../pages.ts";
+import { sha256 } from "../sha256.ts";
 import { beganRun, repeatedRun } from "../situations.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { asksInTurn, keepRan, turnRunEnded } from "./assistantRuns.ts";
@@ -133,6 +135,7 @@ import {
   runPublished,
   wasOverheard,
 } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import {
   ASKED_STEP,
   type KeptReply,
@@ -148,18 +151,15 @@ import {
   triggerPrint,
 } from "./record.ts";
 import {
-  automationLabel,
   BAD,
   type Hand,
   isError,
   keptTests,
   NOT_FOUND,
   open,
-  publishedOf,
   ROWS_PAGE,
   type RowView,
   type ServiceError,
-  sha256,
   testedFields,
 } from "./service.ts";
 import {
@@ -206,7 +206,7 @@ export const REPLY_LINE = 200;
 export interface RunCount {
   collection: string;
   name: string | null;
-  action: "create" | "update" | "trash";
+  action: AskedAction;
   n: number;
 }
 

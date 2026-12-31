@@ -20,6 +20,7 @@ import { keepBoni } from "./convert.ts";
 import { copiesOutside } from "./copies.ts";
 import { drawReadMail, type ReadMailConfig } from "./mailAutomation.ts";
 import { publish, setEnabled } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import {
   drawReview,
   dropInstructions,
@@ -35,7 +36,7 @@ import {
   withSuggestion,
 } from "./review.ts";
 import { folder, HAND, NOW, OWNER, SHARED } from "./run.test-util.ts";
-import { isError, keepDraft, open, publishedOf } from "./service.ts";
+import { isError, keepDraft, open } from "./service.ts";
 
 const f = folder("revisar");
 afterEach(() => wireBoni(null));

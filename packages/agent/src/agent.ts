@@ -29,6 +29,7 @@ import {
   type TypeDef,
   theCalled,
 } from "@boni/entities";
+import type { ReplyComponent } from "@boni/entities/shared";
 import {
   BODY,
   type Clash,
@@ -453,7 +454,7 @@ export const RUN_LIMITS: RunLimits = {
 export { type Painted, paint } from "./values.ts";
 
 export interface Reply {
-  component: string;
+  component: ReplyComponent;
   data: Record<string, Painted>;
   /** Of a figure in it that a block's numbers gave (`pages.figures`' `rows_of`, by its data key): the rows it is, as
    * the page, the block and the page's values when it was read, so a click lists them (D-08, docs/sistema.md §4.6
@@ -633,7 +634,11 @@ export interface AutomationRan {
   state: "done" | "waiting" | "failed" | "refused";
   run: string | null;
   /** What it answered, for this turn. */
-  replies: { component: string; data: Record<string, Val>; rows?: Record<string, RowsOf> }[];
+  replies: {
+    component: ReplyComponent;
+    data: Record<string, Val>;
+    rows?: Record<string, RowsOf>;
+  }[];
   /** What it proposed, which waits in the Bandeja. */
   proposals: string[];
   /** The question it waits on, as a card of this turn: the server takes its answer, by its id. */
@@ -967,7 +972,7 @@ interface RunState {
   };
   replies: Reply[];
   /** For the conversation history: replies as labelled values. */
-  replyVals: { component: string; data: Record<string, Val>; closed?: true }[];
+  replyVals: { component: ReplyComponent; data: Record<string, Val>; closed?: true }[];
   /**
    * While a turn runs on the new engine (`runOnNew`): its journal's lines, held so that each proposal, made once the
    * run ends, takes its place among them (a number: the index of what the policy proposed). Absent otherwise.
@@ -2829,15 +2834,17 @@ export class Agent {
       this.o.automations?.list([st.turn.text, ...past.map((h) => h.request)]) ?? [];
     // What is on screen (F9): as the models' view lets it through, by `$screen` refs.
     const screen = st.env.get("screen");
+    // What does not change from one turn to the next goes first, and the request last (D-172): a provider that keeps the
+    // start of what it has read charges less for it, and starts sooner. With the request first, only the prompt was kept.
     return {
-      request: st.turn.text,
-      today: this.today(),
       tools,
       schema: schemaView(readStore(this.o.store).schema()),
-      history: past,
       memories: this.memories().map((m) => m.text),
+      today: this.today(),
       ...(automations.length ? { automations } : {}),
+      history: past,
       ...(screen ? { screen: toPlannerView(screen, "$screen") } : {}),
+      request: st.turn.text,
     };
   }
 
@@ -3053,6 +3060,7 @@ export class Agent {
           input: { ...input, ...extra },
           schema: planSchema(this.plannerTools(st).flatMap((t) => Object.keys(t.args))),
           structured: false,
+          effort: "low",
           // Opus thinks before it answers, and thinking counts towards this.
           maxTokens: 16000,
         },
@@ -3745,7 +3753,7 @@ export class Agent {
   /** A reply of the run: kept with its values, painted for the app and told as it comes. */
   private reply(
     st: RunState,
-    component: string,
+    component: ReplyComponent,
     data: Record<string, Val>,
     rows: Record<string, RowsOf> = {},
   ) {
@@ -4517,7 +4525,7 @@ export class Agent {
     // What Boni does on the screen (F9) reaches the app as a reply of its own («open», «scroll», «highlight»,
     // «filter»): the app does it once, when the turn comes, and the conversation says it.
     if (tool.effect === "screen" && result.t === "rec")
-      this.reply(st, tool.name.slice(7), result.fields);
+      this.reply(st, tool.name.slice(7) as ReplyComponent, result.fields);
     if (tool.search && result.t === "rec") this.reply(st, "web", result.fields);
     // Which page was read is said by the code, whatever the plan does with it; its text is for a reader.
     if (tool.page && result.t === "rec") {

@@ -11,8 +11,10 @@
  * - **A chain** counts the automations a change comes through, the first included: three at most, none of them twice
  *   (D-04). It is kept with the run each change starts, so it holds after a restart, a wait or «Reintentar».
  */
+
 import type { CollectionShape, FieldShape } from "./effects.ts";
-import { isExpr, type ParamValue, type Step } from "./format.ts";
+import type { Step } from "./format.ts";
+import { isExpr, type ParamValue } from "./paramValue.ts";
 
 export const CHANGE_TYPE = "change";
 export const UPLOAD_TYPE = "upload";

@@ -17,10 +17,10 @@ import { changedRows, treeNotes } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
-import { TIME_AREA } from "./inboxCard.ts";
 import { LoginGuard } from "./limits.ts";
 import { pendingFacts } from "./origin.ts";
 import { getPage } from "./pages.ts";
+import { TIME_AREA } from "./proposalReading.ts";
 import { seed } from "./seed.test-util.ts";
 
 /** Invented notes (never real ones): the instructions, two projects, a journal entry kept from the AI. */
@@ -137,6 +137,7 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
       "set_properties",
       "recent_changes",
       "timeline",
+      "free_time",
       "trash",
       "set_description",
       "create_collection",

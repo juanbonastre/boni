@@ -399,7 +399,8 @@ test("problems 175, 177 and 275 · in a list each value is whole and has its col
   const values = page.locator(".db-list-row", { hasText: / 202\d/ });
   await expect(values).toHaveCount(2);
   const dates = page.locator('.db-list-row [title="Terminado"]').filter({ hasText: "202" });
-  await expect(dates).toHaveText(["31 dic 2026", "11 ene 2027"]);
+  // By its box a list goes by title: «Ficciones», «Rayuela» (D-168).
+  await expect(dates).toHaveText(["11 ene 2027", "31 dic 2026"]);
   const x = (await dates.evaluateAll((all) =>
     all.map((e) => e.getBoundingClientRect().x),
   )) as number[];

@@ -5,6 +5,7 @@
  * makes each reference a value from what the store holds (apps/server/src/screen.ts): the app only says which.
  */
 
+import { MAP_NODE } from "@boni/entities/shared";
 import type { T } from "../i18n.ts";
 
 /**
@@ -68,8 +69,6 @@ export const pointAttrs = (ref: PointedRef, title: string) => ({
 });
 
 const id = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 80;
-/** A node of the map that is none of the account's records (the server takes these only). */
-export const MAP_NODE = /^(conn|boni|actor|dev)(:[A-Za-z0-9_.-]{1,60}){0,2}$/;
 
 /** A reference as a component wrote it; null when it is not one. */
 export function readRef(raw: string | null | undefined): PointedRef | null {

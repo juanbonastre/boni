@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { calibrate, historyConfidence, type Json, levelsOf, resolve } from "@boni/agent";
-import { EXAMPLE_SOURCE } from "@boni/automations";
 import {
   type CalEvent,
   clockIn,
@@ -20,7 +19,9 @@ import {
   toLocal,
 } from "@boni/calendar";
 import { branch, isDay, rolesOf, type Schema, type TypeDef } from "@boni/entities";
+import type { CardAction, CardKind, CardState } from "@boni/entities/shared";
 import type { ProposalRow, UserStore } from "@boni/store";
+import { nameOfActor } from "./actorNames.ts";
 import { decisionHistory, wouldAccept } from "./autoAccept.ts";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import {
@@ -41,11 +42,15 @@ import {
 } from "./invitationEvents.ts";
 import { clockRows } from "./invitationWhen.ts";
 import { mailOfRun } from "./mailReview.ts";
+import {
+  likeKey,
+  rowsOf,
+  TIME_AREA,
+  type TimeDetail,
+  textOf,
+  timeDecisionOf,
+} from "./proposalReading.ts";
 import { sitesOf } from "./sites.ts";
-import { nameOfActor } from "./systemCollections.ts";
-
-/** The source of the «Ejemplos» of a «Lectora» (packages/automations ai.ts), as a proposal keeps it. */
-export const EXAMPLE = `${EXAMPLE_SOURCE.kind}:${EXAMPLE_SOURCE.id}`;
 
 /**
  * What the inbox shows of a proposal, made by code from its real arguments (decided 2026-10-22): what it does in
@@ -55,11 +60,11 @@ export const EXAMPLE = `${EXAMPLE_SOURCE.kind}:${EXAMPLE_SOURCE.id}`;
  * detailed otherwise; the code decides, never a model. Nothing here is followed or opened: text only.
  */
 export interface InboxCard {
-  action: "create" | "update" | "delete" | "other";
+  action: CardAction;
   collection: string | null;
   /** The collection's id (the owner may move the proposal to another one before accepting). */
   collectionId: string | null;
-  kind: "event" | "task" | "item";
+  kind: CardKind;
   title: string | null;
   day: string | null;
   start: string | null;
@@ -157,7 +162,7 @@ export interface InboxCard {
    */
   now: { fromToday: number | null; state: CardState | null };
 }
-export type CardState = "done" | "calendar" | "past";
+export type { CardState };
 /** An entry of the calendar as a card names it: a record's (`id`) or an external calendar's event (`external`). */
 export interface CalendarEntry {
   id: string | null;
@@ -178,7 +183,6 @@ export interface SuggestedTime {
   outcome: "ask" | "do";
 }
 
-export const TIME_AREA = "time";
 /** Asked from the first; set alone from 0.9 of his answers (calibrated), as a decision inside the proposal. */
 export const TIME_THRESHOLDS = { ask: 0, do: 0.9 } as const;
 /** What the earlier proposal of its thread said, by the clock its own card had; as it was kept, when it is gone. */
@@ -258,20 +262,6 @@ function timeKeysOf(
   return { startKey: key(roles.time), endKey: key(roles.endTime) };
 }
 
-interface TimeDetail {
-  proposal: string;
-  start: string;
-  end: string;
-  startKey: string;
-  endKey: string | null;
-}
-/** The decision of a suggested time on a proposal, or null. */
-const timeDecisionOf = (store: UserStore, p: ProposalRow) =>
-  store.journal
-    .decisionsOf(p.run)
-    .find((d) => d.area === TIME_AREA && (d.detail as TimeDetail | null)?.proposal === p.id) ??
-  null;
-
 /**
  * The decision for a task's time, recorded once per proposal: `p` from how often the owner took the times suggested
  * before (cautious, calibrated by level); below 0.9 the card asks, from it the time is set alone (A-13: class A,
@@ -329,13 +319,6 @@ export function timeOnAccept<E extends { values?: Record<string, Json | null> }>
   };
 }
 
-/** The values by field key a time suggested on a proposal would set: taking it corrects nothing of it. */
-export function timeSuggested(store: UserStore, p: ProposalRow): Record<string, string> {
-  const det = timeDecisionOf(store, p)?.detail as TimeDetail | null | undefined;
-  if (!det) return {};
-  return { [det.startKey]: det.start, ...(det.endKey ? { [det.endKey]: det.end } : {}) };
-}
-
 /** What the owner made of the suggested time, once he accepted the proposal: kept or taken is right; else wrong. */
 export function judgeTime(
   store: UserStore,
@@ -353,13 +336,9 @@ export function judgeTime(
   );
 }
 
-type Row = { arg: string; value?: unknown; detail?: unknown; role?: string };
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const EXCERPT = 1200;
 
-export const rowsOf = (p: ProposalRow): Row[] =>
-  ((p.view as { rows?: Row[] } | null)?.rows ?? []) as Row[];
-const textOf = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
 /** Text compared for a quote: lower case, one space, no quote marks or ellipses around. */
 const plain = (s: string) =>
   s
@@ -828,29 +807,6 @@ function assistantOf(store: UserStore, p: ProposalRow): string | null {
   if (run.origin === GUEST_RUN) return nameOfActor(store, run.device) ?? run.device;
   return run.origin === ASSISTANT_RUN ? run.device : null;
 }
-
-/**
- * The proposal's source as a key ("mail:<sender>"): what "like it" compares. A mail's proposal carries other sources
- * before its sender's (the reading's extension, the code: 2026-11-05, F7, its first source was the extension's, so
- * every mail's proposals of a collection were "like" each other and «Solo» never found the owner's decisions). The
- * «Ejemplos» of the «Lectora»'s panel are a source from outside too, and name no sender: passed over.
- */
-const sourceKey = (p: ProposalRow) =>
-  (p.sources.find((s) => s.startsWith("mail:") && s !== EXAMPLE) ?? p.sources[0] ?? "").replace(
-    /@[0-9a-f]{12}$/,
-    "",
-  );
-/**
- * Proposals "like" each other: the same tool, source and collection. One row of a run's proposal (AU-251) is a
- * proposal to create, under the same key as one of the engine of before: his decisions on either count together.
- */
-export const likeKey = (p: ProposalRow) => {
-  const src = sourceKey(p);
-  const tool = runRowOf(p) !== null ? "entities.create" : p.tool;
-  return src
-    ? `${tool}\u0000${src}\u0000${textOf(rowsOf(p).find((r) => r.arg === "type")?.value)}`
-    : "";
-};
 
 /**
  * The card checked again at `now` (task 73; docs/correo.md §6, decision 4, option (a)): where its day stands from

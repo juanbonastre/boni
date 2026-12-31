@@ -18,9 +18,9 @@ import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { REPLY_LIMITS } from "../packages/agent/src/replyLimits.ts";
 import {
   DRAFT_MAX,
-  FormatError,
   parseAutomation as readAutomation,
 } from "../packages/automations/src/format.ts";
+import { FormatError } from "../packages/automations/src/formatError.ts";
 import { parsePackage } from "../packages/automations/src/packages.ts";
 import {
   type FunctionDoc,

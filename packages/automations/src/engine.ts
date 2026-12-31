@@ -27,6 +27,7 @@
  * fails: «Parar» ends the run as `failed`, and every step not yet decided is `stopped`; «Seguir» drops the rows
  * that failed and goes on; «Salir por error» sends them out by `OUT.error`, each with the field `ERROR_FIELD`.
  */
+
 import { isDay, join, type Label, type Labeled } from "@boni/entities";
 import {
   AGENT_PARAMS,
@@ -174,11 +175,9 @@ import {
   type Arrow,
   AUTOMATION_LIMITS,
   type Automation,
-  isExpr,
   limitsOf,
   MAIN,
   OUT,
-  type ParamValue,
   type RunLimit,
   type RunLimits,
   SETTINGS_DEFAULTS,
@@ -217,6 +216,7 @@ import {
   shownOf,
   targetOf,
 } from "./pageShow.ts";
+import { isExpr, type ParamValue } from "./paramValue.ts";
 import {
   ANSWER_FIELD,
   ASK_LIMITS,

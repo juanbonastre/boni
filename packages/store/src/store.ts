@@ -37,6 +37,7 @@ import {
   type ValueResult,
   valueAs,
 } from "@boni/entities";
+import { AI_LEVELS, type AiLevel } from "@boni/entities/shared";
 import { type Access, openAccess } from "./access.ts";
 import {
   type Audit,
@@ -114,14 +115,8 @@ export interface Write {
 export type Writes = Record<string, Write>;
 export const BODY = "$body";
 
-/**
- * How much of a collection the models may see (the owner's choice; docs/nucleo.md 7.3): `visible`; `opaque` (the
- * planner knows it, code computes with it, no model reads its values); `restricted` (closed to them as if it did
- * not exist; one conversation may open it when the owner says so); `private` (closed, and locked: only an explicit
- * unlock lowers it, so it is not undone by a slip).
- */
-export type AiLevel = "visible" | "opaque" | "restricted" | "private";
-export const AI_LEVELS: readonly AiLevel[] = ["visible", "opaque", "restricted", "private"];
+export { AI_LEVELS, type AiLevel };
+
 const LEVEL_RANK: Record<AiLevel, number> = { visible: 0, opaque: 1, restricted: 2, private: 3 };
 /** Whether no model may see a collection at this level. */
 export const closedToAi = (level: AiLevel | undefined) =>

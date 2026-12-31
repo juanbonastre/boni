@@ -1,11 +1,13 @@
 // A test of a draft and what it keeps (docs/automatizaciones.md §5.8; partial.ts). Real tests use the fakes of
 // run.test-util.ts and a digest that is the text itself: never a store. What a test keeps travels through the
 // server as JSON, so every kept record here is a copy made the way the server reads it back.
+
 import { describe, expect, it } from "vitest";
 import { cite, collection, ids, sketch, T0 } from "./automation.test-util.ts";
 import { CATALOGUE } from "./catalogue.ts";
 import type { RunDeps } from "./engine.ts";
-import { type Automation, MAIN, OUT, type ParamValue, renameStep } from "./format.ts";
+import { type Automation, MAIN, OUT, renameStep } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import {
   type Kept,
   type Print,

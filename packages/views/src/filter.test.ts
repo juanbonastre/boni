@@ -1,7 +1,7 @@
 import { cpu, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
 import { boxSaid, filterErrors, matchesFilters, ruleFits } from "./filter.ts";
-import type { DatabaseFilter } from "./page.ts";
+import type { DatabaseFilter } from "./filterShape.ts";
 
 const TYPES: Record<string, string> = {
   f_titulo: "text",

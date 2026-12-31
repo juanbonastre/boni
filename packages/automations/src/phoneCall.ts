@@ -6,9 +6,10 @@
  */
 
 import { isTrigger } from "./catalogue.ts";
-import type { Automation, ParamValue, Step } from "./format.ts";
-import { isExpr } from "./format.ts";
+import type { Automation, Step } from "./format.ts";
 import { START_FROM } from "./pageShow.ts";
+import type { ParamValue } from "./paramValue.ts";
+import { isExpr } from "./paramValue.ts";
 import { ASK_PARAMS, ASK_TYPE, type AskAnswer, viaOf } from "./people.ts";
 import { SITUATION_TYPE } from "./situation.ts";
 

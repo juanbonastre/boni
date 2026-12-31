@@ -11,9 +11,9 @@
  * `BONI_STORED`'s ids, made by `BONI_AUTHOR`), never from the document: a person's automation is never one of Boni's,
  * whatever its id or its steps say.
  */
+
 import {
   type Agent,
-  BAD_ANSWER,
   codeLabel,
   deepLabel,
   type Json,
@@ -51,6 +51,7 @@ import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { BUDGET_FLOW, FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "../boniIds.ts";
 import { modelsOf } from "./ai.ts";
+import { BoniFault } from "./boniFault.ts";
 import { knownSender, type MailHooks, runMailPiece } from "./mailPieces.ts";
 
 export interface BoniWiring {
@@ -140,18 +141,6 @@ export function boniTestRow(
   const w = wired;
   if (!w?.reaches(store)) return null;
   return w.triggerRow?.(store, automation) ?? null;
-}
-
-/** The fixed codes a Boni unit fails with: what the agent stopped on, never a text of outside. */
-export class BoniFault extends StepFault {
-  readonly code: string;
-  /** `why`: what of a model's answer could not be used, its codes joined by commas (packages/agent `LEFT_WHY`). */
-  constructor(code: string, why?: string) {
-    // A bad answer always says why, if only that it was none: without it, a check of before judged it (mailAgain.ts).
-    const said = why ?? (code === BAD_ANSWER ? "answer" : undefined);
-    super(`boni: ${code}`, { code: "other", ...(said ? { detail: { why: said } } : {}) });
-    this.code = code;
-  }
 }
 
 /**

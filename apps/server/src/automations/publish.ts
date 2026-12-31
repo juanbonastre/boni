@@ -75,8 +75,9 @@ import {
 import { type Label, label } from "@boni/entities";
 import type { AutomationVersionInfo, UserStore } from "@boni/store";
 import { controlsOf } from "@boni/views";
-import { handLabel } from "../actions.ts";
+import { automationLabel, handLabel } from "../ownerLabels.ts";
 import { getPage } from "../pages.ts";
+import { sha256 } from "../sha256.ts";
 import { situationNames } from "../situations.ts";
 import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
@@ -97,20 +98,18 @@ import { failureNames } from "./failures.ts";
 import { pausedDoc } from "./learning.ts";
 import { mayCall } from "./library.ts";
 import { pageStartOf, pageTargets, passedNow } from "./pages.ts";
+import { publishedOf } from "./published.ts";
 import { cancelWaits } from "./runs.ts";
-import { scheduleColumn } from "./scheduler.ts";
+import { scheduleColumn } from "./scheduleColumn.ts";
 import {
-  automationLabel,
   BAD,
   type Hand,
   isError,
   keptTests,
   NOT_FOUND,
   open,
-  publishedOf,
   runDeps,
   type ServiceError,
-  sha256,
   testedFields,
 } from "./service.ts";
 import { entering, rowLabelled } from "./words.ts";

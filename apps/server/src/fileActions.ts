@@ -4,6 +4,7 @@
  * dropped, or one he points at), in his own turn, of his files when they are open to the AI whole (P23); what it reads
  * is outside text (data for the reader, never instructions) and never reaches the planner.
  */
+
 import {
   codeLabel,
   leaf,
@@ -26,7 +27,7 @@ import {
   READ_MAX,
   readFile,
 } from "./fileReading.ts";
-import { filesType } from "./mail.ts";
+import { filesType } from "./filesCollection.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "./paths.ts";
 
 /** What the server gives `files.read` for its run (`ToolDef.service` "files"). */
