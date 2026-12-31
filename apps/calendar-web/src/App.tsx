@@ -32,11 +32,12 @@ import {
   getHost,
   onKeys,
   releaseFocus,
+  SERVER_TOKEN_KEY,
 } from "./host.ts";
 import { t } from "./i18n.ts";
 import { newEventNow } from "./newEvent.ts";
 import { noticesFor } from "./notifications.ts";
-import { daysShown, remoteNow, SERVER_TOKEN_KEY, useApp, useVisible, weekIsList } from "./store.ts";
+import { daysShown, remoteNow, useApp, useVisible, weekIsList } from "./store.ts";
 import { useWhere, WHERE_EVERY_MS } from "./where.ts";
 
 function useTheme() {

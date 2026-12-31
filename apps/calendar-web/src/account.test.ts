@@ -708,6 +708,32 @@ describe("external calendars and the account", () => {
       expect(seen(again).calendars).toEqual(["Docencia", ANA.name, BEA.name]);
     });
 
+    it("D-147 · a phone that cannot open its session loses nothing that was not sent, and the session is there again when it can", async () => {
+      const server = fakeServer({ ana: [ANA] }, DOCENCIA);
+      const { app, storage } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() => expect(feeds().has(ANA.id)).toBe(true));
+      server.net.offline = true;
+      app.getState().addExternal({ name: BEA.name, url: BEA.url, color: BEA.color });
+      await vi.waitFor(() =>
+        expect(storage.get("boni-calendar:account-pending")).toContain('"externals":true'),
+      );
+      const token = storage.get("boni-calendar:server-token") ?? "";
+      storage.set("boni-calendar:server-token", "");
+      const shut = await openTab(storage);
+      await shut.getState().loadServer();
+      expect(seen(shut)).toMatchObject({ status: "login", events: 0, calendars: [], held: 0 });
+      expect((await import("./store.ts")).externalsShown(shut.getState())).toEqual([]);
+      server.net.offline = false;
+      storage.set("boni-calendar:server-token", token);
+      const again = await openTab(storage);
+      await again.getState().loadServer();
+      await vi.waitFor(() =>
+        expect(server.put.at(-1)?.externals.map((c) => c.name)).toEqual([ANA.name, BEA.name]),
+      );
+      expect(seen(again).calendars).toEqual(["Docencia", ANA.name, BEA.name]);
+    });
+
     it("an external calendar added while it is out joins the account's, and never takes their place", async () => {
       const server = fakeServer({ ana: [ANA], bea: [BEA] }, DOCENCIA);
       const { app, storage } = await start({}, [], server);

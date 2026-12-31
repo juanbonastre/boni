@@ -77,7 +77,8 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 ## Clientes (fase 2)
 - Ajustes, Datos: con carpeta del vault (escritorio, Android) se elige "Origen: Carpeta local | Servidor"; en un navegador
   solo hay servidor; el plugin de Obsidian usa siempre su vault. Con servidor: direccion, usuario y contrasena; el
-  dispositivo guarda solo su token de sesion (nunca la contrasena), en su propio almacenamiento.
+  dispositivo guarda solo su token de sesion (nunca la contrasena), en su propio almacenamiento; en Android, cifrado con una
+  clave del telefono (D-147).
 - La app muestra la ultima copia al abrirse (IndexedDB del dispositivo) y luego la del servidor; sigue los cambios en vivo y,
   si se corta la conexion, se reconecta sola (esperando cada vez mas, hasta un minuto) y pide lo que se perdio.
 - Si la sesion se revoca (`cli.ts revoke`), la app lo dice y pide volver a iniciarla. "Cerrar sesion" deja solo la

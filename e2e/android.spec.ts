@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { withPhoneVault } from "./phone-vault.ts";
 
 /**
  * The page inside the Android app (a stand-in for `window.boniAndroid`, apps/calendar-android/AndroidBridge.kt):
@@ -26,6 +27,7 @@ test("without network permission, the way in says so and opens the app's permiss
       },
     };
   });
+  await withPhoneVault(page);
   await page.goto("/?now=2025-09-17T14:29&tz=Europe/Madrid");
   // On the way in: without the network nobody could sign in.
   const hint = page.locator(".sign-in .network-hint");
@@ -59,6 +61,7 @@ async function fakeAndroid(
       take: (id: string) => box.get(id) ?? "",
     };
   }, answers);
+  await withPhoneVault(page);
 }
 const calls = (page: import("@playwright/test").Page) =>
   // biome-ignore lint/suspicious/noExplicitAny: test hooks
@@ -99,6 +102,38 @@ test("on Android with a server, the app is told how to fetch its reminders itsel
       }),
     );
   expect((await calls(page)).map(([m]) => m)).not.toContain("scheduleNotices");
+});
+
+test("D-147 · on Android an update keeps the session, which leaves the page's storage for the phone's sealed one", async ({
+  page,
+}) => {
+  await fakeAndroid(page, { getRoot: null, networkAllowed: true });
+  await page.route("http://127.0.0.1:9/**", (r) => r.abort());
+  await page.goto("/?now=2025-09-17T14:29&tz=Europe/Madrid");
+  await expect(page.locator(".sign-in")).toBeVisible();
+  // What the version from before left on the phone.
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "boni-calendar:settings",
+      JSON.stringify({ server: { url: "http://127.0.0.1:9", user: "elena" }, h24: true }),
+    );
+    localStorage.setItem("boni-calendar:server-token", "token-inventado");
+  });
+  const session = async () => {
+    await expect
+      .poll(async () => (await calls(page)).find(([m]) => m === "serverSync")?.[1]?.[0])
+      .toContain("token-inventado");
+    await expect(page.locator(".sign-in")).toHaveCount(0);
+    return page.evaluate(() => ({
+      page: JSON.stringify({ ...localStorage }).includes("token-inventado"),
+      phone: (sessionStorage.getItem("phone-vault") ?? "").includes("token-inventado"),
+    }));
+  };
+  // The first time the new one opens, and the next.
+  for (let i = 0; i < 2; i++) {
+    await page.reload();
+    expect(await session()).toEqual({ page: false, phone: true });
+  }
 });
 
 test("A-61 · on Android, a session closed from elsewhere takes its reminders off the phone (task 319)", async ({
