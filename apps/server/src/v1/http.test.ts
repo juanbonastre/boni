@@ -12,7 +12,7 @@ import { type Db, openDb } from "../db.ts";
 import { Feeds } from "../feeds.ts";
 import { type App, makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
-import { seed } from "../seed.test-util.ts";
+import { MOVEMENT_COLUMNS, seed } from "../seed.test-util.ts";
 
 /** The Boni API v1 over HTTP, as the Boni apps call it, on invented money in the account's store. */
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -71,6 +71,8 @@ beforeAll(async () => {
           date: "date",
           category: { type: "relation", to: "categoria" },
           people: { type: "relation", to: "persona", many: true },
+          invited: { type: "relation", to: "persona", many: true },
+          ...MOVEMENT_COLUMNS,
         },
       },
       { key: "nota", name: "Nota", folder: "" },

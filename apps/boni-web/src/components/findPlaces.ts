@@ -68,8 +68,8 @@ const HOLDS: Partial<Record<Section, () => string | undefined>> = {
 };
 
 /** The sections of «Ajustes», each a place (task 384); the mail's is an action of the list, «Ajustes del correo». */
-export const settingsPlaces = (settings: ClientSettings): FindPlace[] =>
-  settingsSections(settings)
+export const settingsPlaces = (settings: ClientSettings, knows?: readonly string[]): FindPlace[] =>
+  settingsSections(settings, knows)
     .filter((s) => s !== "mail")
     .map((s) => ({
       name: `settings.section.${s}`,

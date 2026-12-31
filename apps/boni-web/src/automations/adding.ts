@@ -18,6 +18,7 @@ import {
   PAGE_SHOW_TYPE,
   PEOPLE_CATEGORY,
   RETURN_TYPE,
+  SITUATION_TYPE,
   type StepTypeSpec,
   templateTypes,
   UPLOAD_TYPE,
@@ -114,8 +115,8 @@ const entriesOfType = (spec: StepTypeSpec): PanelEntry[] =>
 /** The types of calls.ts (F18): a server has all of them or none. */
 const CALLS: readonly string[] = [WAIT_TYPE, BATCH_TYPE, CALL_TYPE, RETURN_TYPE, FAILURE_TYPE];
 /**
- * The steps that work with a page (F17), with other automations (F18) or with a web (F20) that the server does not have: each came with a
- * version of it. And those of a mailbox, when none is connected (IN-25).
+ * The steps that work with a page (F17), with other automations (F18), with a web (F20) or with his situations (D-127)
+ * that the server does not have: each came with a version of it. And those of a mailbox, when none is connected (IN-25).
  */
 export const missingTypes = (links: PageLinks | null): readonly string[] => [
   ...Object.keys(PAGE_ACTS).filter((type) =>
@@ -129,7 +130,11 @@ export const missingTypes = (links: PageLinks | null): readonly string[] => [
   ...(links?.knows.includes("changes") ? [] : [CHANGE_TYPE, UPLOAD_TYPE]),
   ...(links?.knows.includes("web") ? [] : [WEB_TYPE]),
   ...(links?.knows.includes("mail") ? [] : MAIL_TYPES),
+  ...(links?.knows.includes("situations") ? [] : [SITUATION_TYPE]),
 ];
+
+/** What no server has yet, for its switch is off (docs/situaciones.md §9): whoever turns it on empties this. */
+export const TURNED_OFF: readonly string[] = [SITUATION_TYPE];
 
 /** Everything the panel lists, in its order: what the arrows go through and the search looks in. */
 export const entriesIn = (list: PanelList): PanelEntry[] =>

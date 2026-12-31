@@ -3,7 +3,7 @@
  * names. The phone's lists go by it too, and where the view does not say, by its collection's, as they always have.
  */
 import { boxOfView, type DatabaseView } from "@boni/views";
-import type { DataField, DataRow, DataType } from "./agent.ts";
+import type { DataField, DataRow, DataType, DoneLook } from "./agent.ts";
 import { fieldEditable } from "./agent.ts";
 
 /** The box a collection marks its records done with, by its roles (`DataType.done`). */
@@ -34,6 +34,10 @@ export function asList<V extends DatabaseView>(def: DataType | undefined, view: 
   const box = boxes.find((f) => f.id === def.done) ?? boxes[0];
   return box ? { ...view, box: keptBox(def, box) } : view;
 }
+
+/** How a row ticked by `box` looks: as its collection says of the box that means done (D-173); by another, struck through. */
+export const lookBy = (def: DataType, box: DataField | undefined): DoneLook | undefined =>
+  box && box.id === def.done ? def.doneLook : undefined;
 
 /** Whether the collection keeps events too and `box` is the one that tells its tasks from them (D-140). */
 export const eventsBy = (def: DataType, box: DataField | undefined): boolean =>

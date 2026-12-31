@@ -21,7 +21,7 @@ import {
   sortsOf,
 } from "@boni/views";
 import { recordUserRead } from "./audit.ts";
-import { onlyTasks, taskDoneField } from "./calendarStore.ts";
+import { doneLookOf, onlyTasks, taskDoneField } from "./calendarStore.ts";
 import { rowUiOf, userTypes } from "./data.ts";
 
 /** At most this many lines: what a widget on the desktop has room for at its tallest. */
@@ -33,7 +33,7 @@ export interface ViewLine {
   id: string;
   title: string;
   says: RecordSays;
-  /** Its box ticked, where the collection keeps tasks and the view shows it. */
+  /** Its box ticked, where the collection keeps tasks and the view shows it; `look` (the view's) says how it is painted. */
   done?: true;
   /** The group it is in, in a view that has them: `key` as `groupRows` makes it, `name` an option's or a record's. */
   group?: { key: string; name?: string };
@@ -45,6 +45,8 @@ export interface ViewFirst {
   collection: string;
   /** Its titles are names of files. */
   files?: true;
+  /** How a done one looks, when it is not struck through (D-173). */
+  look?: "dim" | "plain";
   /** The column its rows are grouped by: a table's groups, or a board's columns. */
   by?: { name: string; type: string };
   rows: ViewLine[];
@@ -80,6 +82,8 @@ export function viewFirst(
   const box = said === undefined ? (done && view.hide?.includes(done) ? undefined : done) : own;
   const events = !!own && own === done && !onlyTasks(store, type);
   const opens = own && !filtersBox(view.filter, own) ? boxRules(own, opensOn(events), events) : [];
+  // The look is of the box that means done (D-173): a list by another box of its own strikes through.
+  const look = box && box === done && doneLookOf(schema, type);
 
   const version = store.version();
   const reads = new Set(
@@ -88,7 +92,10 @@ export function viewFirst(
     ),
   );
   // What is not a record: the day, the view itself, and how the collections it reads are made.
-  const made = [o.today, o.zone, view, roles, box, events, [...reads].map((t) => schema.types[t])];
+  const made = [
+    ...[o.today, o.zone, view, roles, box, look, events],
+    [...reads].map((t) => schema.types[t]),
+  ];
   const shape = createHash("sha256").update(JSON.stringify(made)).digest("base64url").slice(0, 16);
   // A record that a row names and that was moved out of the collection its relation is to (task 334): its title is said.
   const named = (from: number) =>
@@ -174,6 +181,7 @@ export function viewFirst(
     name: view.name,
     collection: def.name,
     ...(fields.some((f) => f.type === "file") ? { files: true } : {}),
+    ...(look ? { look } : {}),
     ...(by ? { by: { name: by.name, type: by.type } } : {}),
     rows: first,
     total: picked.length,

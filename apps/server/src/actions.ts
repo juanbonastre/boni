@@ -218,6 +218,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/collections/add": ["calendars.add"],
   "POST /api/collections/remove": ["calendars.remove"],
   "POST /api/collections/split": ["calendars.split"],
+  "POST /api/collections/done": ["schema.set_roles"],
   "POST /api/collections/color": ["calendars.color"],
   "POST /api/collections/definition": ["calendars.edit"],
   "PUT /api/collections/reminders": ["calendars.reminders"],
@@ -311,6 +312,7 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "POST /api/collections/add": "calendars.add",
   "POST /api/collections/remove": "calendars.remove",
   "POST /api/collections/split": "calendars.split",
+  "POST /api/collections/done": "schema.set_roles",
   "POST /api/collections/color": "calendars.color",
   "POST /api/collections/definition": "calendars.edit",
   "PUT /api/data/types/:type/tree": "schema.set_tree",
@@ -423,13 +425,20 @@ export function argNames(store: UserStore): {
   field: (type: string | undefined, id: string) => string;
   /** The collection a calendar shows (any calendar it makes, or its definition). */
   calendarType: (id: string) => string | undefined;
+  /** The one its tasks are kept in: another when it makes them in a daughter (`make.task`). */
+  taskType: (id: string) => string | undefined;
 } {
   const none = (id: string) => `\u0000${id}`;
   const { types } = store.schema();
   const typeOf = (id: string) => (Object.hasOwn(types, id) ? types[id] : undefined);
+  const placed = (id: string) =>
+    calendarDefs(store).find((p) => p.def.id === id || p.path?.some((x) => x.id === id));
   return {
-    calendarType: (id) =>
-      calendarDefs(store).find((p) => p.def.id === id || p.path?.some((x) => x.id === id))?.type,
+    calendarType: (id) => placed(id)?.type,
+    taskType: (id) => {
+      const p = placed(id);
+      return p?.make?.task ?? p?.type;
+    },
     type: (id) => {
       const t = typeOf(id);
       return t && !t.system && !t.archived ? id : none(id);
@@ -618,6 +627,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "DELETE /api/agent/banks/:id": "el permiso para leer un banco lo quita él",
   "POST /api/agent/banks/sync": "lee sus bancos ahora: hay pocas lecturas al día",
   "PUT /api/agent/banks/alone": "lo que Boni hace solo (docs/fiabilidad.md)",
+  "PUT /api/agent/banks/money": "en cuál de sus colecciones va su dinero lo elige él (D-169)",
   "PUT /api/agent/banks/accounts/:key": "qué cuentas del banco lee Boni y desde cuándo",
   "POST /api/agent/banks/enter": "lo que dio el banco pasa a ser dinero suyo cuando él lo dice",
   "POST /api/agent/banks/lines/:id": "qué movimiento es cada línea del banco lo dice él",
@@ -677,6 +687,13 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "the hours, days and calendars «Cuándo estás libre» works with, chosen in its own window (DT-55)",
   "PUT /api/data/left-notice":
     "whether his devices are told each day of what was left undone, and when, chosen in «Ajustes» (A-17)",
+  "POST /api/data/situations":
+    "a situation of his («En el coche»), made in «Ajustes» on the very device that tells of it (D-127)",
+  "PUT /api/data/situations/:id":
+    "that situation's name, the device that tells of it, or that it goes on or not by his hand",
+  "DELETE /api/data/situations/:id": "a situation of his taken away in «Ajustes»",
+  "POST /api/data/situations/signs":
+    "one of his devices tells that what it noticed began or ended: what he set for then starts",
   "PUT /api/data/calls":
     "which of his phones Boni may ring to ask him something, and within what limits, chosen in «Ajustes» (D-127)",
   "POST /api/data/calls/:id": "his phone says how a call goes: it rings, he takes it, it is over",

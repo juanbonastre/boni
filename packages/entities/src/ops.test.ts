@@ -372,6 +372,25 @@ describe("collections as classes (docs/clases.md; D-10)", () => {
     expect(rolesOf(archived, "t_tarea")).toEqual({ date: "f_fecha" });
   });
 
+  it("D-173 · keeps what is chosen of a box, one thing at a time, and its undo leaves what there was", () => {
+    const ticks = (r: { schema: Schema }) => r.schema.types.t_tarea?.ticks;
+    const all = ok(tree(), { op: "set_ticks", type: "t_tarea", ticks: { all: false } });
+    const look = ok(all.schema, { op: "set_ticks", type: "t_tarea", ticks: { look: "dim" } });
+    expect(ticks(look)).toEqual({ all: false, look: "dim" });
+    expect(ticks(ok(look.schema, look.inverse))).toEqual({ all: false });
+    const none = ok(all.schema, { op: "set_ticks", type: "t_tarea", ticks: { all: null } });
+    expect(none.schema.types.t_tarea).not.toHaveProperty("ticks");
+    expect(ticks(ok(none.schema, none.inverse))).toEqual({ all: false });
+    for (const bad of [{ look: "red" }, { all: "yes" }, { colour: true }])
+      expect(
+        applySchemaOp(tree(), {
+          op: "set_ticks",
+          type: "t_tarea",
+          ticks: bad,
+        } as unknown as SchemaOp).ok,
+      ).toBe(false);
+  });
+
   it("a daughter has her mother's fields, with the same ids, then her own; a change to the mother reaches the branch", () => {
     let s = tree();
     expect(ids(s, "t_tarea")).toEqual(["f_titulo<t_agenda", "f_fecha<t_agenda", "f_hecha"]);

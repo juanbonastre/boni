@@ -115,6 +115,7 @@ import {
   type Related,
   type Reply,
   type RequestAnswer,
+  type RolesEdit,
   type RowChanges,
   type RunDetail,
   type RunSummary,
@@ -8438,21 +8439,37 @@ export async function setNotesInTree(type: string, notes: boolean) {
  * A collection's roles given or taken away (docs/clases.md §6): `roles` names only what changes; the toast's
  * «Deshacer» puts back what it had of its own.
  */
-export async function setRoles(type: DataType, roles: Record<string, string | null>) {
+export async function setRoles(type: DataType, edit: RolesEdit) {
   const t = get().t;
   const given = new Set(type.givenRoles ?? []);
-  const before = Object.fromEntries(
-    Object.keys(roles).map((r) => [r, given.has(r) ? null : (type.roles?.[r] ?? null)]),
-  );
+  const { roles, ticks } = edit;
+  const before: RolesEdit = {
+    ...(roles && {
+      roles: Object.fromEntries(
+        Object.keys(roles).map((r) => [r, given.has(r) ? null : (type.roles?.[r] ?? null)]),
+      ),
+    }),
+    ...(ticks && {
+      ticks: {
+        ...("all" in ticks ? { all: type.ticks?.all ?? null } : {}),
+        ...("look" in ticks ? { look: type.ticks?.look ?? null } : {}),
+      },
+    }),
+  };
+  const made = typeof roles?.done === "object" && roles.done !== null;
   try {
-    await agent.setRoles(type.id, roles);
+    const now = await agent.setRoles(type.id, edit);
     await loadDataTypes();
-    toastUndo(t("roles.changed"), () =>
-      agent
-        .setRoles(type.id, before)
-        .then(() => loadDataTypes())
-        .catch((e) => toast(errorText(t, e))),
-    );
+    toastUndo(t("roles.changed"), async () => {
+      try {
+        await agent.setRoles(type.id, before);
+        // The column made for it goes too, to the trash: a tick given meanwhile is not lost.
+        if (made && now.done) await agent.removeColumn(type.id, now.done);
+        await loadDataTypes();
+      } catch (e) {
+        toast(errorText(t, e));
+      }
+    });
   } catch (e) {
     toast(errorText(t, e));
   }

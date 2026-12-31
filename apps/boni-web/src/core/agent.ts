@@ -2912,6 +2912,12 @@ function parsePageChat(v: unknown): PageChat | null {
 }
 
 /** Something of today in the owner's calendars (Inicio's «Hoy» on the phone). */
+/** How a done one looks when it is not struck through (D-173): faded alone, or as any other, with only its box. */
+export type DoneLook = "dim" | "plain";
+/** The class of a line, said whole (« done look-dim»), when it is done. */
+export const doneClass = (done: boolean, look?: DoneLook) =>
+  done ? (look ? ` done look-${look}` : " done") : "";
+
 export interface TodayItem {
   id: string;
   type: string;
@@ -2930,6 +2936,8 @@ export interface TodayItem {
    * `type` empty. It has no box and opens there.
    */
   external?: true;
+  /** How it looks once done (D-173); none, struck through. */
+  look?: DoneLook;
 }
 /** An event's id in Boni Calendar may carry the whole of what its calendar calls it. */
 const MAX_EVENT_ID = 1000;
@@ -2949,6 +2957,8 @@ export interface LeftTask {
   moves: boolean;
   /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
   doneField: string | null;
+  /** How it looks as it is ticked (D-173); none, struck through. */
+  look?: DoneLook;
 }
 /** «Salir a internet desde el chat» (D-121, D-154): the switch, whether there is a key to search with, and today's. */
 export interface SearchState {
@@ -3005,6 +3015,23 @@ export interface CallSettings {
   could: boolean;
 }
 export type CallsChange = Partial<Pick<CallSettings, "on" | "from" | "to" | "perDay" | "gapMin">>;
+/** One of his situations (docs/llamadas.md §12, D-127): `on`, whether it goes on now; null, nobody knows. */
+export interface SituationView {
+  id: string;
+  name: string;
+  on: boolean | null;
+  since: number | null;
+  /** Who says so: his hand, which counts first, or its sign. */
+  by: "hand" | "sign" | null;
+  /** Begun by hand, when it ends by itself. */
+  until: number | null;
+  /** He ended it while its sign goes on: it begins again once that has gone and come back. */
+  waits: boolean;
+  /** The names of the automations that it starts. */
+  starts: string[];
+  /** What tells of it, none when only his hand does, and on which device: `here`, this one; `reached`, it still has a session. */
+  signs: { id: string; device: string; here: boolean; reached: boolean }[];
+}
 /** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
 export interface SignedInDevice {
   id: string;
@@ -3063,6 +3090,7 @@ function parseLeft(v: unknown): Pick<Today, "left" | "leftTotal"> {
         time: dayIn(x.time),
         moves: x.moves === true,
         doneField: str(x.doneField, 80),
+        ...lookIn("look", x.look),
       },
     ];
   });
@@ -3096,6 +3124,7 @@ export function parseToday(b: unknown): Today {
         doneField: str(x.doneField, 80),
         time: day && time,
         day: time && day,
+        ...lookIn("look", x.look),
       },
     ];
   });
@@ -3128,6 +3157,8 @@ export interface ViewFirst {
   collection: string;
   /** Its titles are names of files. */
   files: boolean;
+  /** How a done one looks (D-173); none, struck through. */
+  look?: DoneLook;
   by?: { name: string; type: string };
   rows: ViewLine[];
   total: number;
@@ -3163,6 +3194,7 @@ export function parseViewFirst(b: unknown): ViewFirst | null {
     name: cut(b.name, 60),
     collection: cut(b.collection, 80),
     files: b.files === true,
+    ...lookIn("look", b.look),
     ...(by?.name && by.type ? { by: { name: by.name, type: by.type } } : {}),
     rows,
     total: typeof b.total === "number" ? b.total : rows.length,
@@ -3880,6 +3912,10 @@ export interface DataType {
   form?: string;
   /** It keeps events too (D-140): a record is one of its tasks only once that box holds a value. */
   events?: true;
+  /** How a done one looks, when it is not struck through (D-173), its mother's choice too. */
+  doneLook?: DoneLook;
+  /** What was chosen of that box here, none of it when Boni decides (D-173). */
+  ticks?: { all?: boolean; look?: "strike" | DoneLook };
   /** How its events repeat, where its calendar keeps it (core/series.ts). */
   repeats?: Repeats;
 }
@@ -3957,6 +3993,15 @@ export function columnHome(
   return at;
 }
 
+/**
+ * What a collection's page changes of what it can do (docs/clases.md §6): {role: field id | null}, its box also one made
+ * now by its name; and what is chosen of that box (D-173), null for what Boni decides by itself.
+ */
+export interface RolesEdit {
+  roles?: Record<string, string | null | { new: string }>;
+  ticks?: { all?: boolean | null; look?: "strike" | DoneLook | null };
+}
+
 /** A deleted column, in the trash of the collection it is of. */
 export interface TrashedColumn {
   type: string;
@@ -3966,6 +4011,10 @@ export interface TrashedColumn {
   /** When it was deleted; 0 when the server does not know. */
   deleted: number;
 }
+
+/** A look as the server says it, under the name of its field; nothing when it is struck through, or not known here. */
+const lookIn = <K extends string>(name: K, v: unknown): { [P in K]?: DoneLook } =>
+  (v === "dim" || v === "plain" ? { [name]: v } : {}) as { [P in K]?: DoneLook };
 
 function parseDataType(v: unknown): DataType | null {
   if (!isObj(v) || typeof v.id !== "string" || !Array.isArray(v.fields)) return null;
@@ -3987,6 +4036,15 @@ function parseDataType(v: unknown): DataType | null {
     ...(typeof v.done === "string" ? { done: v.done } : {}),
     ...(typeof v.form === "string" ? { form: v.form } : {}),
     ...(v.events === true ? { events: true as const } : {}),
+    ...lookIn("doneLook", v.doneLook),
+    ...(isObj(v.ticks)
+      ? {
+          ticks: {
+            ...(typeof v.ticks.all === "boolean" ? { all: v.ticks.all } : {}),
+            ...(v.ticks.look === "strike" ? { look: v.ticks.look } : lookIn("look", v.ticks.look)),
+          },
+        }
+      : {}),
     ...(Array.isArray(v.hiddenKeys)
       ? { hiddenKeys: v.hiddenKeys.filter((x): x is string => typeof x === "string") }
       : {}),
@@ -5443,14 +5501,11 @@ export class AgentApi {
       ),
     };
   };
-  /** Gives a collection's fields roles, or takes them away (null): {role: field id | null} (docs/clases.md §6). */
-  setRoles = async (type: string, roles: Record<string, string | null>) =>
-    void (await this.call(
-      "PUT",
-      `/${encodeURIComponent(type)}/roles`,
-      { roles },
-      "api/data/types",
-    ));
+  /** Gives a collection's fields roles, or takes them away; and what is chosen of its box. Answers the roles it plays. */
+  setRoles = async (type: string, edit: RolesEdit): Promise<Record<string, string>> => {
+    const b = await this.call("PUT", `/${encodeURIComponent(type)}/roles`, edit, "api/data/types");
+    return isObj(b) && isObj(b.roles) ? (b.roles as Record<string, string>) : {};
+  };
   /** Whether a collection's records with a note show in the tree. */
   setNotesInTree = async (type: string, notes: boolean) =>
     void (await this.call("PUT", `/${encodeURIComponent(type)}/tree`, { notes }, "api/data/types"));
@@ -5634,6 +5689,50 @@ export class AgentApi {
       reached: b.reached === true,
       could: b.could === true,
     };
+  };
+  /** His situations (D-127); each change gives them as they are after it. */
+  situations = async () => (await this.situationsAt("GET", "")).situations;
+  addSituation = (name: string, hand: boolean) =>
+    this.situationsAt("POST", "", { name, ...(hand ? { hand: true } : {}) });
+  /** `now`: he says that it goes on, until an instant or until he ends it, or that it does not. */
+  changeSituation = (
+    id: string,
+    what: { name?: string; here?: true } | { now: { on: boolean; until?: number } },
+  ) => this.situationsAt("PUT", `/${encodeURIComponent(id)}`, what);
+  removeSituation = (id: string) => this.situationsAt("DELETE", `/${encodeURIComponent(id)}`);
+  private situationsAt = async (
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    body?: object,
+  ): Promise<{ situations: SituationView[]; made: string | null }> => {
+    const b = await this.call(method, path, body, "api/data/situations");
+    if (!isObj(b) || !Array.isArray(b.situations))
+      throw new ApiError(502, "bad-answer", "bad-answer");
+    const situations = b.situations.filter(isObj).flatMap((s) =>
+      typeof s.id === "string"
+        ? {
+            id: s.id,
+            name: str(s.name, 80) ?? "",
+            on: typeof s.on === "boolean" ? s.on : null,
+            since: typeof s.since === "number" ? s.since : null,
+            by: (["hand", "sign"] as const).find((x) => x === s.by) ?? null,
+            until: typeof s.until === "number" ? s.until : null,
+            waits: s.waits === true,
+            starts: (Array.isArray(s.starts) ? s.starts : []).flatMap((x) => str(x, 200) ?? []),
+            signs: (Array.isArray(s.signs) ? s.signs : []).filter(isObj).flatMap((x) =>
+              typeof x.id === "string"
+                ? {
+                    id: x.id,
+                    device: str(x.device, 200) ?? "",
+                    here: x.here === true,
+                    reached: x.reached === true,
+                  }
+                : [],
+            ),
+          }
+        : [],
+    );
+    return { situations, made: str(b.made, 80) ?? null };
   };
   /** Who has a session on the account (D-137), and who still has once that device's is ended. */
   devices = async () => parseDevices(await this.call("GET", "", undefined, "api/data/devices"));

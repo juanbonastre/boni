@@ -42,6 +42,7 @@ import {
   takesResult,
 } from "@boni/views";
 import { getPage, listPages } from "../pages.ts";
+import { SITUATIONS, situationNames } from "../situations.ts";
 import { mailHooksOf } from "./boni.ts";
 import { type Callable, callables } from "./calls.ts";
 import { closedLabel } from "./closed.ts";
@@ -398,7 +399,8 @@ export const fedBlocks = (store: UserStore): ReadonlyMap<string, FedBlock[]> =>
 /**
  * What this server knows of pages and automations beside the first of it: an app offers each only when it is here, so it
  * goes on working with the server of before (F17's third part). `assistant`: «El asistente» of «La pueden iniciar» (AU-142);
- * `web`: «Consultar una web» (IN-01); `web-page`: that it can read a page's text (D-165). `calls`: «Llamada» in the «Por dónde» of a «Preguntar» (D-127).
+ * `web`: «Consultar una web» (IN-01); `web-page`: that it can read a page's text (D-165). `calls`: «Llamada» in the «Por
+ * dónde» of a «Preguntar»; `situations`: «Cuando empieza o acaba una situación» (D-127).
  */
 export const KNOWS = [
   "rows",
@@ -426,6 +428,8 @@ export function pagesAndAutomations(
   buttons: Record<string, PageButton[]>;
   /** Every automation that runs, as the others may call it: with it, this server knows F18's steps (AU-112). */
   callable: Callable[];
+  /** His situations, that a trigger may wait for (D-127). */
+  situations: { id: string; name: string }[] | null;
   /** This server starts automations as a control changes and as a page opens: an app offers it only then. */
   events: true;
   knows: readonly string[];
@@ -435,7 +439,14 @@ export function pagesAndAutomations(
   return {
     events: true,
     callable: callables(store),
-    knows: [...KNOWS, ...(personal ? [ALLOWS_WEB] : []), ...(mailHooksOf(store) ? [HAS_MAIL] : [])],
+    // Their names say what he does: only on a device of his own.
+    situations: personal && SITUATIONS.on ? situationNames(store) : null,
+    knows: [
+      ...KNOWS,
+      ...(SITUATIONS.on ? ["situations"] : []),
+      ...(personal ? [ALLOWS_WEB] : []),
+      ...(mailHooksOf(store) ? [HAS_MAIL] : []),
+    ],
     feeds: Object.fromEntries(fedBlocks(store)),
     startable: store.journal
       .automations()

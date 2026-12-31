@@ -131,6 +131,26 @@ async function openAndroid(
           w.__calls = { ...now, ...b, ...(b.on ? mine : {}) };
           return [200, JSON.stringify(w.__calls)];
         }
+        // What this server has: his situations only where they are turned on (D-127).
+        if (p === "api/agent/automations/pages" && w.__hasSituations)
+          return [200, '{"knows":["rows","situations"],"situations":[]}'];
+        // His situations, each told of by this phone.
+        const situation = /^api\/data\/situations(?:\/([^/]+))?$/.exec(p);
+        if (situation) {
+          const all = (w.__situations ?? []) as { id: string }[];
+          const id = situation[1];
+          const b = JSON.parse(body ?? "{}") as { name?: string; hand?: true };
+          const signs = b.hand ? [] : [{ id: "g_1", device: "pixel", here: true, reached: true }];
+          if (method === "POST" && w.__situationsFull) return [409, '{"error":"full"}'];
+          w.__situations =
+            method === "POST"
+              ? [...all, { id: "s_1", ...b, on: null, since: null, signs }]
+              : method === "DELETE"
+                ? all.filter((s) => s.id !== id)
+                : all.map((s) => (s.id === id && b.name ? { ...s, name: b.name } : s));
+          const made = method === "POST" ? { made: "s_1" } : {};
+          return [200, JSON.stringify({ ...made, situations: w.__situations })];
+        }
         if (p === "api/agent/visibility") return [200, '{"types":[]}'];
         if (p === "api/agent/access") return [200, '{"types":[]}'];
         if (p === "api/observations" || p === "api/observations/location") {
@@ -295,6 +315,25 @@ async function openAndroid(
             if (w.__callsLost) throw new Error("lost");
             w.__phoneCalls ??= { allowed: true, seen: true, screen: true, voices: true };
             return w.__phoneCalls;
+          // What begins his situations on this phone (D-127): its paired devices, by their names alone.
+          case "signs":
+          case "pairedDevices":
+          case "setSign": {
+            w.__bluetooth ??= { allowed: true, on: true, names: {} };
+            const bt = w.__bluetooth as {
+              allowed: boolean;
+              on: boolean;
+              names: Record<string, string[]>;
+            };
+            const paired = w.__unpaired ? [] : ["Coche de ejemplo", "Reloj de ejemplo"];
+            const [sign, ids] = a as [string, string];
+            if (method === "setSign")
+              bt.names[sign] = (JSON.parse(ids) as string[]).map((i) => paired[Number(i)] ?? "");
+            if (method !== "pairedDevices") return bt;
+            const mine = bt.names[sign] ?? [];
+            const list = paired.map((name, i) => ({ id: `${i}`, name, mine: mine.includes(name) }));
+            return { ...bt, paired: bt.allowed && bt.on ? list : [] };
+          }
           case "tryCall":
             return w.__noCall ?? "";
           case "callsScreen":
@@ -335,6 +374,7 @@ async function openAndroid(
         hasSpeech: () => true,
         hasWake: () => true,
         hasCalls: () => true,
+        hasSigns: () => true,
         call(id: string, method: string, args: string) {
           const a = JSON.parse(args) as unknown[];
           // A file's id, another each time, apart from what is recorded of it (task 315).
@@ -1337,6 +1377,96 @@ test("D-127 · Boni's calls are off until they are turned on in Avisos, and say 
   await on.tap();
   await expect(on).not.toBeChecked();
   await expect(settings.getByRole("combobox", { name: "Desde" })).toHaveCount(0);
+});
+
+test("D-127 · a situation is made with its name and the devices that begin it; nothing is asked of the phone before he goes to choose them", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  const phone = (state: object) =>
+    page.evaluate((s) => {
+      const w = window as unknown as Record<string, object>;
+      w.__bluetooth = { allowed: true, on: true, names: {}, ...w.__bluetooth, ...s };
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  const asked = async (what: string) =>
+    (await calls(page)).filter((c) => c.startsWith(what)).length;
+  await page.evaluate(() => {
+    (window as unknown as Record<string, boolean>).__hasSituations = true;
+  });
+  await phone({ allowed: false });
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await settings.getByRole("tab", { name: "Situaciones" }).tap();
+  await settings.getByRole("button", { name: "Nueva situación" }).tap();
+  const create = settings.getByRole("button", { name: "Crear" });
+  await settings.getByRole("textbox", { name: "Nombre" }).fill("En el coche");
+  await expect(settings).toContainText("Cuáles eliges no sale de este móvil");
+  // With no device chosen it is one that he begins and ends himself.
+  await expect(settings).toContainText("Si no eliges ninguno, la empiezas y la acabas tú");
+  await expect(create).toBeEnabled();
+  expect(await asked("pairedDevices")).toBe(0);
+  await page.screenshot({ path: "e2e-boni/screenshots/android-situation-new.png" });
+  // He said no to Android's question: what is missing, and where it is given.
+  await settings.getByRole("button", { name: "Elegir aparatos" }).tap();
+  await expect(settings).toContainText("no deja a Boni ver los aparatos emparejados");
+  await expect(settings.getByRole("button", { name: "Permitir" })).toBeVisible();
+  await phone({ allowed: true, on: false });
+  await settings.getByRole("button", { name: "Volver a mirar" }).tap();
+  await expect(settings).toContainText("Enciende el Bluetooth");
+  // On, but with no car nor earphones paired; then with them.
+  const unpaired = (is: boolean) =>
+    page.evaluate((x) => {
+      (window as unknown as Record<string, boolean>).__unpaired = x;
+    }, is);
+  await phone({ on: true });
+  await unpaired(true);
+  await settings.getByRole("button", { name: "Volver a mirar" }).tap();
+  await expect(settings).toContainText("Empareja el tuyo en los ajustes de Bluetooth");
+  await unpaired(false);
+  await settings.getByRole("button", { name: "Volver a mirar" }).tap();
+  await settings.getByRole("checkbox", { name: "Coche de ejemplo" }).tap();
+  await page.screenshot({ path: "e2e-boni/screenshots/android-situation-devices.png" });
+  // One too many, by another device's: it is said, and what he wrote and chose stays.
+  const full = (is: boolean) =>
+    page.evaluate((x) => {
+      (window as unknown as Record<string, boolean>).__situationsFull = x;
+    }, is);
+  await full(true);
+  await create.tap();
+  await expect(page.locator(".toast")).toContainText("Ya tienes 30 situaciones");
+  await expect(settings.getByRole("checkbox", { name: "Coche de ejemplo" })).toBeChecked();
+  await full(false);
+  await create.tap();
+  const its = settings.getByRole("region", { name: "En el coche" });
+  await expect(its).toContainText("Al conectarse este móvil a: Coche de ejemplo");
+  await expect(its).toContainText("No se sabe si está pasando");
+  // What the server was told: the name, and nothing of the device.
+  const told = (await calls(page)).filter((c) => c.includes("api/data/situations"));
+  expect(told.join()).toContain("En el coche");
+  expect(told.join()).not.toContain("Coche de ejemplo");
+  await phone({ allowed: false });
+  await expect(its).toContainText("no deja a Boni ver los aparatos emparejados");
+  await expect(its.getByRole("button", { name: "Permitir" })).toBeVisible();
+  // Its name can still be changed, looked at the devices or not.
+  await its.getByRole("button", { name: "Cambiar" }).tap();
+  await settings.getByRole("button", { name: "Elegir aparatos" }).tap();
+  await expect(settings.getByRole("button", { name: "Volver a mirar" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Guardar" })).toBeEnabled();
+  await settings.getByRole("button", { name: "Cancelar" }).tap();
+  await phone({ allowed: true });
+  await expect(its).toContainText("No se sabe si está pasando");
+  await page.screenshot({ path: "e2e-boni/screenshots/android-situations.png" });
+  await its.getByRole("button", { name: "Cambiar" }).tap();
+  await settings.getByRole("textbox", { name: "Nombre" }).fill("Conduciendo");
+  await settings.getByRole("button", { name: "Guardar" }).tap();
+  const renamed = settings.getByRole("region", { name: "Conduciendo" });
+  await expect(renamed).toContainText("Coche de ejemplo");
+  await renamed.getByRole("button", { name: "Eliminar" }).tap();
+  // Two taps in a row are one press (Sure.tsx).
+  await renamed.getByRole("button", { name: "¿Eliminarla?" }).press("Enter");
+  await expect(renamed).toHaveCount(0);
+  await expect.poll(() => asked('setSign ["g_1","[]"]')).toBe(1);
 });
 
 test("D-124 · opened by «Oye Boni», what was said right after it is heard, and the phone lets the microphone go", async ({

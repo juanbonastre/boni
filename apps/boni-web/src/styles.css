@@ -2143,6 +2143,48 @@ h3 + .access-title {
 .setting-note {
   margin: 0 0 8px;
 }
+/* «Situaciones» (Ajustes): one being written, and the phone's paired devices, each a whole line to touch. */
+.situation-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 8px 0 16px;
+}
+.situation-form > label,
+.situation-form fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.situation-form fieldset > .btn {
+  align-self: flex-start;
+}
+.situation-form .situation-device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.situation-device input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.situation-new {
+  margin-top: 12px;
+}
+.situation-form-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 /* «Dispositivos» (D-137): who has a session on the account; a name may be as long as whoever wrote it wanted. */
 .devices {
   margin-top: 20px;
@@ -2532,8 +2574,11 @@ html.widget-page body {
 .day-title:focus-visible {
   outline-offset: -2px;
 }
-.day-line.done .day-title {
+/* What is done looks as its collection says (D-173): struck through, or `look-dim` (faded alone) or `look-plain`. */
+.day-line.done:not(.look-plain) .day-title {
   color: var(--muted);
+}
+.day-line.done:not(.look-dim, .look-plain) .day-title {
   text-decoration: line-through;
 }
 /* Whose an event of an external calendar is; its name first, when both do not fit. */
@@ -8187,8 +8232,10 @@ button.own-title {
 .db-list-row > .db-tick {
   margin: 0 8px;
 }
-.db-list-row.done .db-card-title :is(.db-cell, .db-ro) {
+.db-list-row.done:not(.look-plain) .db-card-title :is(.db-cell, .db-ro) {
   color: var(--muted);
+}
+.db-list-row.done:not(.look-dim, .look-plain) .db-card-title :is(.db-cell, .db-ro) {
   text-decoration: line-through;
 }
 .db-calendar {
@@ -8629,8 +8676,10 @@ button.own-title {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.today-title.done {
+.today-title.done:not(.look-plain) {
   color: var(--muted);
+}
+.today-title.done:not(.look-dim, .look-plain) {
   text-decoration: line-through;
 }
 .today-of {
@@ -11893,8 +11942,10 @@ body.dragging-image * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.m-item-title.done {
+.m-item-title.done:not(.look-plain) {
   color: var(--muted);
+}
+.m-item-title.done:not(.look-dim, .look-plain) {
   text-decoration: line-through;
 }
 .m-item-sub {

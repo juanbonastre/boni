@@ -7,7 +7,8 @@
  *   GET    /api/agent/banks/callback              a page; no session: `state` says whose it is, once
  *   POST   /api/agent/banks/sync                  reads now
  *   PUT    /api/agent/banks/alone { on }          whether what waits is entered by itself
- *   POST   /api/agent/banks/enter                 what waits, into Movimientos
+ *   PUT    /api/agent/banks/money { type }        which of his collections keeps his movements
+ *   POST   /api/agent/banks/enter                 what waits, into it
  *   POST   /api/agent/banks/lines/:id { movement } | { new } | { skip }
  *   POST   /api/agent/banks/undo { run }          what either of the two did, taken back
  *   PUT    /api/agent/banks/accounts/:key { label?, on?, from? }
@@ -81,6 +82,9 @@ export async function bankRoutes(
         return seen();
       case "PUT /api/agent/banks/alone":
         banks.setAlone(account, (await bodyOf(req)).on === true);
+        return seen();
+      case "PUT /api/agent/banks/money":
+        banks.setMoney(account, (await bodyOf(req)).type);
         return seen();
       case "POST /api/agent/banks/enter": {
         const done = banks.enter(account);

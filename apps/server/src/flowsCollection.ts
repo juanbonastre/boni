@@ -62,6 +62,8 @@ const AUTOMATION_TRIGGERS: Readonly<Record<string, string>> = {
   // F18 (AU-113, AU-117).
   change: "Cuando cambia una colección",
   upload: "Al subir un archivo",
+  // D-127.
+  situation: "Cuando empieza o acaba una situación",
 };
 export const NO_TRIGGER = "—";
 /**

@@ -13,6 +13,7 @@ import type { CollectionShape, FieldShape } from "./effects.ts";
 import { type Automation, MAIN, OUT, type Step } from "./format.ts";
 import { CONTROL_PARAMS, PAGE_READ_TYPE } from "./pageControls.ts";
 import { isExpr, type ParamValue } from "./paramValue.ts";
+import { SITUATION_TYPE } from "./situation.ts";
 
 /** The fields by key; null for one whose type the draft does not say (a value a step writes). */
 export type ArrivingFields = ReadonlyMap<string, FieldShape | null>;
@@ -79,6 +80,7 @@ function walk(
       case "manual":
         return written(column(raw("fields") ?? [], "key"));
       case "schedule":
+      case SITUATION_TYPE:
         return written(["date"]);
       case PAGE_READ_TYPE: {
         const page = raw(CONTROL_PARAMS.page);

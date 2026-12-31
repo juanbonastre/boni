@@ -20,18 +20,11 @@ import {
 import type { ListedRows } from "../blocks.ts";
 import type { ByName } from "../byName.ts";
 import { timed } from "../perf.ts";
-import {
-  ACCOUNTS,
-  ACTION,
-  captureScreen,
-  LINK_SOURCE,
-  SCREEN_ID,
-  validateCapture,
-} from "./capture.ts";
+import { ACTION, captureScreen, LINK_SOURCE, SCREEN_ID, validateCapture } from "./capture.ts";
 import { CATALOG, Invalid, PALETTE, type V1ChartSpec } from "./contract.ts";
 import { asciiText, movementRecord, saidMovement, slug } from "./movement.ts";
 import type { DeletedChart, Shortcut, V1Store, Widget } from "./store.ts";
-import { inGroup, type MoneyLink, type MoneySource } from "./storeMoney.ts";
+import { inGroup, type MoneyAsks, type MoneyLink, type MoneySource } from "./storeMoney.ts";
 
 /**
  * The Boni API v1's logic between HTTP and the account's money in Boni, ported from the first Boni's service.py:
@@ -41,7 +34,8 @@ import { inGroup, type MoneyLink, type MoneySource } from "./storeMoney.ts";
 /** Each category's kind as the account keeps it (Categorías), else by its name. */
 const kindsOf = (f: MoneySource): KindOf => {
   const kinds = f.categoryKinds?.();
-  return kinds?.size ? kindFrom(kinds) : kindByName;
+  const said = f.kindsSaid?.() ?? true;
+  return kinds?.size || !said ? kindFrom(kinds ?? new Map(), said) : kindByName;
 };
 
 /** The categories a chart's filter names (one that looks for some words names none). */
@@ -155,7 +149,7 @@ export class V1Service {
   private nowMs: () => number;
   private listeners = new Map<number, Set<(what: Heard) => void>>();
   /** Each account's money as it was last seen, and the store's last change then. */
-  private prints = new Map<number, { print: string; version: number | undefined }>();
+  private prints = new Map<number, { print: string; version: string | undefined }>();
   /** Each account's store as its listeners were last told of it: its last change's number. */
   private told = new Map<number, string | undefined>();
   private intoBoni: V1Options["intoBoni"];
@@ -288,6 +282,7 @@ export class V1Service {
       return captureScreen(
         this.store.pref(c.account, c.device, "last_account"),
         this.moneyOf?.(c.account)?.links?.() ?? [],
+        this.moneyOf?.(c.account)?.asks?.(),
       );
     throw new NotFound(id);
   }
@@ -318,7 +313,8 @@ export class V1Service {
       opts = [
         ...new Set(this.read(c, (f) => f.categories()).map((cat) => cat.split("/", 1)[0] ?? "")),
       ].map((g) => opt(g, nice(g)));
-    else if (source === "accounts") opts = ACCOUNTS.map((a) => opt(a.value, a.label));
+    else if (source === "accounts")
+      opts = (this.read(c, (f) => f.asks?.())?.accounts ?? []).map((a) => opt(a.value, a.label));
     else if (
       source === "merchants" ||
       source === "related" ||
@@ -855,12 +851,14 @@ export class V1Service {
     let cats: string[] | null = null;
     let people: Map<string, string> | null = null;
     let links: (MoneyLink & { ids: Set<string> })[] | null = null;
+    let asks: MoneyAsks | null = null;
     let values = req.values;
     try {
       const fin = this.fin(c);
       // Renamed while it waited, on a device or here: it is the same one (task 332).
       values = { ...values, category: this.categoryNow(fin, values.category) };
       cats = fin.categories();
+      asks = fin.asks?.() ?? null;
       people = new Map(
         fin.people().flatMap((p): [string, string][] => [
           [slug(p.label), p.id],
@@ -872,7 +870,7 @@ export class V1Service {
         .filter((l) => l.id in req.values)
         .map((l) => ({ ...l, ids: new Set(fin.linked?.(l.id).map((x) => x.id)) }));
     } catch {
-      cats = people = links = null;
+      cats = people = links = asks = null;
     }
     // Sent before and told it was kept: the app has let go of its copy, so while the money cannot be read (or this server
     // does not write) it goes on waiting, never dropped nor judged without its categories (task 287).
@@ -882,6 +880,7 @@ export class V1Service {
       categories: cats,
       people,
       links,
+      asks,
       createdAt,
       today,
     });

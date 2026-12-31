@@ -3,7 +3,7 @@ import { parseNote } from "@boni/calendar";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDb } from "../db.ts";
-import { seed } from "../seed.test-util.ts";
+import { DEBT_COLUMNS, MOVEMENT_COLUMNS, seed } from "../seed.test-util.ts";
 import { captureScreen, validateCapture } from "./capture.ts";
 import { CATALOG, DEFAULT_CHARTS, normalizeSpec } from "./contract.ts";
 import { money, parseDec, share } from "./decimal.ts";
@@ -11,7 +11,7 @@ import { parseDebt, parseMovement } from "./finanzas.ts";
 import { movementRecord, slug } from "./movement.ts";
 import { V1Service } from "./service.ts";
 import { V1Store } from "./store.ts";
-import { StoreMoney } from "./storeMoney.ts";
+import { type MoneyAsks, StoreMoney } from "./storeMoney.ts";
 
 /**
  * The port against the ORIGINAL Python server: golden/v1.json is what the first Boni's server (archived repo boni-pruebas) answered for
@@ -26,6 +26,20 @@ const CATS = [
   "transferencia/ahorro",
   "ocio/cine",
 ];
+/** The accounts that server had written in its code: here they are the ones his movements name (D-169). */
+const ACCOUNTS: MoneyAsks = {
+  accounts: [
+    { value: "efectivo", label: "Efectivo" },
+    { value: "revolut", label: "Revolut" },
+    { value: "ing", label: "ING" },
+  ],
+  anyAccount: false,
+  category: true,
+  merchant: true,
+  people: true,
+  share: true,
+  invited: true,
+};
 const PEOPLE = new Map(["lucia-ferri", "tomas", "pablo-soler-gil"].map((p) => [p, p]));
 /** "[[name|alias]]" → "name": how the Python server named a linked note. */
 const unlink = (v: unknown): unknown =>
@@ -44,8 +58,8 @@ const noteName = (path: string) => (path.split("/").pop() ?? "").replace(/\.md$/
 
 describe("the Boni API v1 gives the Python server's answers", () => {
   it("the capture form, the chart catalogue and the default charts", () => {
-    expect(captureScreen(null)).toEqual(golden.screen);
-    expect(captureScreen("revolut")).toEqual(golden.screen_revolut);
+    expect(captureScreen(null, [], ACCOUNTS)).toEqual(golden.screen);
+    expect(captureScreen("revolut", [], ACCOUNTS)).toEqual(golden.screen_revolut);
     expect(CATALOG).toEqual(golden.catalog);
     expect(DEFAULT_CHARTS()).toEqual(golden.default_charts);
   });
@@ -62,6 +76,7 @@ describe("the Boni API v1 gives the Python server's answers", () => {
       const { draft, errors } = validateCapture(c.values, {
         categories: c.lists ? CATS : null,
         people: c.lists ? PEOPLE : null,
+        asks: ACCOUNTS,
         createdAt: created,
         today: c.today,
       });
@@ -137,6 +152,7 @@ describe("the Boni API v1 gives the Python server's answers", () => {
             folder: "registros/finanzas/movimientos/",
             // Links to notes that are not here stay what they say (as the import kept them).
             fields: {
+              ...MOVEMENT_COLUMNS,
               date: "date",
               category: { type: "relation", to: "categoria" },
               related: { type: "multiselect" },
@@ -146,7 +162,11 @@ describe("the Boni API v1 gives the Python server's answers", () => {
             key: "deuda",
             name: "Deuda",
             folder: "registros/finanzas/deudas/",
-            fields: { date: "date", movement: { type: "relation", to: "movimiento" } },
+            fields: {
+              ...DEBT_COLUMNS,
+              date: "date",
+              movement: { type: "relation", to: "movimiento" },
+            },
           },
           { key: "nota", name: "Nota", folder: "" },
         ],
@@ -159,7 +179,7 @@ describe("the Boni API v1 gives the Python server's answers", () => {
         tz: "Europe/Madrid",
         writable: false,
         now: () => Date.UTC(2026, 9, 19, 10, 0),
-        moneyOf: () => own,
+        moneyOf: () => Object.assign(own, { asks: () => ACCOUNTS }),
       });
     });
     afterAll(() => store.close());

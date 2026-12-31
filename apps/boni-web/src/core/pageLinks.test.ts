@@ -99,6 +99,7 @@ describe("the pages and the automations", () => {
       buttons: {},
       events: false,
       callable: null,
+      situations: null,
       knows: [],
       feeds: {},
     });
