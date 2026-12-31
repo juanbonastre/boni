@@ -142,8 +142,16 @@ object TodayRules {
             val was = if (t.done) JSONArray().put(false).put(JSONObject.NULL) else JSONArray().put(true)
             w.put("kind", "row").put("path", "api/data/rows/${t.id}")
                 .put("values", JSONObject().put(t.field, t.done)).put("was", JSONObject().put(t.field, was))
+                // Its name, and those of the presses it takes the place of, which may be on their way (D-119).
+                .put("ids", JSONObject().put(t.field, namesOf(there, t.field, "tick:${t.id}@$now")))
         }
         return rest + w
+    }
+
+    /** `name`, and then those `w` had for `field`, a hundred at most. */
+    private fun namesOf(w: JSONObject?, field: String, name: String): JSONArray {
+        val had = w?.optJSONObject("ids")?.optJSONArray(field) ?: JSONArray()
+        return JSONArray((listOf(name) + (0 until had.length()).map { had.getString(it) }).take(100))
     }
 
     /** The list without `w`, unless what is asked of that task changed since it left. */

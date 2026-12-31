@@ -7,6 +7,7 @@
 import { accountLabel, backAddress } from "../apps/server/src/bankLimits.ts";
 import { screenRefs } from "../apps/server/src/screenRefs.ts";
 import { Invalid, normalizeSpec } from "../apps/server/src/v1/contract.ts";
+import { chatChange } from "../packages/agent/src/chatChange.ts";
 import {
   DEFAULT_MODELS,
   modelsErrors,
@@ -653,6 +654,7 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
     (b.pinned === undefined || typeof b.pinned === "boolean") &&
     (b.flow === undefined || b.flow === ""),
   "POST chats": (b) => str(b.page, 80),
+  "PUT chats/:id": (b) => chatChange(b) !== null,
   // A button, or with `event` a control he changed or the page he opened, which has no block (AU-116).
   "POST press": (b) =>
     BUTTON.test(String(b.page ?? "")) &&

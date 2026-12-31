@@ -266,6 +266,14 @@ export class AccountModels {
     return k;
   }
 
+  /** What the server brings for an account: nothing for somebody else's, whose calls its owner would pay (D-125). */
+  private serverKeys(account: number): Partial<Record<Connection, string>> {
+    return this.o.host.serverKeysFor(account) ? this.o.serverKeys : {};
+  }
+  private defaults(account: number): Partial<Record<Role, RoleChoice>> {
+    return this.o.host.serverKeysFor(account) ? this.o.defaults : {};
+  }
+
   config(account: number): ModelsConfig {
     const v = this.o.host.store(account).setting(CONFIG);
     if (!v) return structuredClone(DEFAULT_MODELS);
@@ -346,19 +354,19 @@ export class AccountModels {
   }
 
   private keyFor(account: number, c: Connection): string | null {
-    return this.keys(account)[c] ?? this.o.serverKeys[c] ?? null;
+    return this.keys(account)[c] ?? this.serverKeys(account)[c] ?? null;
   }
 
   /** The server's own model of a role and its connection (its environment); null when it brings none. */
-  serverChoice(role: Role): RoleChoice | null {
-    return this.o.defaults[role] ?? null;
+  serverChoice(account: number, role: Role): RoleChoice | null {
+    return this.defaults(account)[role] ?? null;
   }
 
   /** Whose key `keyFor` gives for a connection: the account's own, the server's, or none. */
   private keySource(account: number, c: Connection): KeySource | null {
     const own = this.keys(account)[c];
     if (own !== undefined) return own ? "account" : null;
-    return this.o.serverKeys[c] ? "server" : null;
+    return this.serverKeys(account)[c] ? "server" : null;
   }
 
   /** Each role as it runs now: the owner's choice when its key is there, else the server's default. */
@@ -367,7 +375,7 @@ export class AccountModels {
     return ROLES.flatMap((role): RoleView[] => {
       const mine = c.roles[role];
       const missingKey = !!mine && !this.keyFor(account, mine.connection);
-      const use = mine && !missingKey ? mine : this.o.defaults[role];
+      const use = mine && !missingKey ? mine : this.defaults(account)[role];
       if (!use) return [];
       return [
         {
@@ -687,7 +695,14 @@ export class AccountModels {
     const reader = this.roles(account).find((r) => r.role === "reader");
     const make = (v: Pick<RoleView, "role" | "connection" | "model" | "zdr">) => {
       const k = this.keyFor(account, v.connection);
-      return k ? (this.o.makeProvider ?? provider)(v, k) : null;
+      if (!k) return null;
+      const p = (this.o.makeProvider ?? provider)(v, k);
+      // As in `make`: a key changed, removed or no longer for this account meanwhile is not used again.
+      const complete: ModelProvider["complete"] = (req, call) =>
+        this.keyFor(account, v.connection) === k
+          ? p.complete(req, call)
+          : Promise.reject(new ProviderError("no-api-key"));
+      return { id: p.id, privacy: p.privacy, ...(p.model ? { model: p.model } : {}), complete };
     };
     const readerP = reader ? make(reader) : null;
     this.running.set(account, candidate);
@@ -897,16 +912,16 @@ export class AccountModels {
   }
 
   /** The kinds of call the server brings this model for (its environment): valid there with no evaluation (AU-235). */
-  private serverKinds(id: string): Kind[] {
+  private serverKinds(account: number, id: string): Kind[] {
     return KINDS.filter((k) => {
-      const d = this.o.defaults[ROLE_OF_KIND[k]];
+      const d = this.defaults(account)[ROLE_OF_KIND[k]];
       return !!d && choiceId({ ...d, zdr: !!d.zdr }) === id;
     });
   }
 
   /** The server's model of a kind, by its id; null when it brings none. */
-  private serverModel(kind: Kind): string | null {
-    const d = this.o.defaults[ROLE_OF_KIND[kind]];
+  private serverModel(account: number, kind: Kind): string | null {
+    const d = this.defaults(account)[ROLE_OF_KIND[kind]];
     return d ? choiceId({ ...d, zdr: !!d.zdr }) : null;
   }
 
@@ -914,7 +929,7 @@ export class AccountModels {
   private loaded(account: number, l = this.list(account)): { id: string; tags: string[] }[] {
     const out = [...l.models];
     for (const k of KINDS) {
-      const s = this.serverModel(k);
+      const s = this.serverModel(account, k);
       if (s && !out.some((m) => m.id === s)) out.push({ id: s, tags: [] });
     }
     return out;
@@ -927,7 +942,9 @@ export class AccountModels {
   private usable(account: number, id: string, kind: Kind): boolean {
     const r = parseChoice(id);
     if (!r || !kindsOf(r).includes(kind) || !this.keyFor(account, r.connection)) return false;
-    return this.serverKinds(id).includes(kind) || evaluatedFor(this.partsOf(account, id), kind);
+    return (
+      this.serverKinds(account, id).includes(kind) || evaluatedFor(this.partsOf(account, id), kind)
+    );
   }
 
   /**
@@ -940,7 +957,7 @@ export class AccountModels {
     if (!r || !kindsOf(r).includes(kind) || !this.keyFor(account, r.connection)) return false;
     // What is already chosen keeps its place when its evaluation expires (AU-235): the row of its kind.
     return (
-      this.serverKinds(id).includes(kind) ||
+      this.serverKinds(account, id).includes(kind) ||
       this.list(account).account[kind] === id ||
       gateOpen(this.partsOf(account, id), kind, this.now())
     );
@@ -974,7 +991,7 @@ export class AccountModels {
       if (!route || !this.loaded(account, l).some((m) => m.id === v)) return none;
       // «El de la cuenta» whose key is gone runs as the server's, as the use did (`roles`).
       if (fromRow && !this.keyFor(account, route.connection)) {
-        const s = this.serverModel(kind);
+        const s = this.serverModel(account, kind);
         const sr = s ? parseChoice(s) : null;
         return s && sr ? { id: s, route: sr } : none;
       }
@@ -983,7 +1000,7 @@ export class AccountModels {
     if (value) return byValue(value, false);
     const row = l.account[kind];
     if (row) return byValue(row, true);
-    const s = this.serverModel(kind);
+    const s = this.serverModel(account, kind);
     const route = s ? parseChoice(s) : null;
     return s && route ? { id: s, route } : none;
   }
@@ -1004,7 +1021,7 @@ export class AccountModels {
         model: r.model,
         zdr: r.zdr,
         privacy: privacyOf(r),
-        server: this.serverKinds(id).length > 0 && !l.models.some((m) => m.id === id),
+        server: this.serverKinds(account, id).length > 0 && !l.models.some((m) => m.id === id),
       };
     };
     return {
@@ -1240,7 +1257,7 @@ export class AccountModels {
     | { error: "in-use"; where: ReturnType<AccountModels["whereUsed"]> } {
     const l = this.list(account);
     if (!l.models.some((m) => m.id === id))
-      return { error: this.serverKinds(id).length ? "server" : "not-found" };
+      return { error: this.serverKinds(account, id).length ? "server" : "not-found" };
     const after: ModelsList = structuredClone(l);
     after.models = after.models.filter((m) => m.id !== id);
     for (const k of KINDS) if (after.account[k] === id) after.account[k] = null;
@@ -1352,7 +1369,7 @@ export class AccountModels {
   /** A row «Decisión» exists (AU-236): a decision model loaded with its evaluation, or the server's. */
   private hasDecision(account: number): boolean {
     return (
-      !!this.serverModel("decision") ||
+      !!this.serverModel(account, "decision") ||
       this.list(account).models.some((m) => this.offered(account, m.id, "decision"))
     );
   }
@@ -1609,7 +1626,7 @@ export class AccountModels {
         return {
           connection: x,
           mine: !!own[x],
-          server: !!this.o.serverKeys[x],
+          server: !!this.serverKeys(account)[x],
           // Its provider refused that key (or its account) the last time it was used: the code.
           ...(refused ? { refused } : {}),
         };

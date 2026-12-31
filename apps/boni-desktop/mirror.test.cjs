@@ -89,6 +89,7 @@ test("D-115 · a name of the server's that is not a copy's never becomes a path 
     ...list,
     files: [f(ok)],
     system: [f("boni-calendar-2026-12-30.db.sealed")],
+    keeps: true,
   });
   for (const bad of [null, {}, { ...list, id: "../x" }, { ...list, files: null }])
     assert.equal(M.readList(bad), null);
@@ -130,6 +131,7 @@ function server() {
           .map((n) => ({ ...out(n), state: states.get(n), list: out(`${n}.files`) })),
         system: names.filter((n) => n.startsWith("boni-")).map(out),
         files: names.filter((n) => n.includes("/")).map(out),
+        ...(s.keeps === undefined ? {} : { keeps: s.keeps }),
       });
     }
     const f = has.get(name);
@@ -384,6 +386,22 @@ test("D-115 · a copy made again the same day: with its list or not at all, and 
   for (const n of [name, `${name}.files`, s.file(1), s.file(3)])
     assert.ok(d.files()[n]?.equals(full[n]), n);
   assert.equal(d.state.held, 1);
+});
+
+test("DT-54 · an account that does not keep the server has its copies whole without system.db's; its keeper waits for it", async (t) => {
+  for (const [keeps, error] of [
+    [false, ""],
+    [true, "not-ready"],
+  ]) {
+    const s = server();
+    s.keeps = keeps;
+    const name = s.day(1, [1]);
+    s.has.delete(`boni-calendar-${dayOf(1)}.db.sealed`);
+    const d = desktop(t, s);
+    await d.mirror.run(false);
+    assert.equal(d.state.error, error);
+    assert.equal(name in d.files(), !keeps);
+  }
 });
 
 test("D-115 · a first time cut and a server started again: what came is not thrown away", async (t) => {

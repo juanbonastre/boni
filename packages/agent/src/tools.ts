@@ -46,6 +46,7 @@ import {
   wallClock,
 } from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
+import { TURN } from "./conversations.ts";
 import { type MemoryPart, memoryPart } from "./memories.ts";
 import { namedAddresses } from "./namedAddresses.ts";
 import { type OwnRecords, ownRecords } from "./ownRecords.ts";
@@ -441,6 +442,12 @@ export interface ToolDef<E extends Effect = Effect> {
    */
   wide?: boolean;
   /**
+   * What it gives is only for him to see (`calendar.free`, DT-55): a plan may put it whole in a text reply and nowhere
+   * else. With a condition, a function or a write on it, whether a step ran or what it left would tell a model what it
+   * is. The names are the parts that may go in a text he sends to somebody (`copy`).
+   */
+  onlyShown?: readonly string[];
+  /**
    * It saves what an automation's run proposed (AU-193): only the owner's acceptance of that proposal runs it (origin
    * `accepted`, P28), and its removals are the confirmation P5 asks for (`Call.ofRun`). Any other origin is refused.
    */
@@ -544,6 +551,7 @@ export class ToolRegistry {
       objects: Object.entries(t.args)
         .filter(([, a]) => a.role === "definition")
         .map(([n]) => n),
+      ...(t.onlyShown ? { onlyShown: t.onlyShown } : {}),
     };
   }
 }
@@ -1815,6 +1823,7 @@ export const UNNAMED_READS: ReadonlySet<string> = new Set([
   "pages.read",
   "entities.dated",
   "entities.changes",
+  "calendar.free",
 ]);
 
 /**
@@ -1872,6 +1881,19 @@ export function closedNow(store: UserStore): Closed {
 }
 
 /**
+ * A turn of the conversation keeps its replies whole, each value with its label inside: with one closed to the models
+ * among them, the turn is closed too. Read by its id, it would say what no model was given when it was made.
+ */
+function saidClosed(s: StoredEntity | null): StoredEntity | null {
+  if (s?.entity.type !== TURN) return s;
+  const labels = { ...s.labels };
+  for (const [k, x] of Object.entries(s.entity.values))
+    if (typeof x === "string" && x.includes('"noModel":true'))
+      labels[k] = { ...(labels[k] ?? codeLabel("store")), noModel: true };
+  return { ...s, labels };
+}
+
+/**
  * The read-only view, as the models may see it (the owner's choice, read on every call so a change applies at once).
  * Each entity has a level: its collection's (`store.aiAccess()`), or, when it matches one of the collection's
  * rules (`store.aiRules()`, Notion's filters), the most closed of the rules it matches. A `restricted` or
@@ -1896,7 +1918,7 @@ export function readStore(
     if (!s) return null;
     const level = levelOf(s, v);
     if (closedToAi(level)) return null;
-    if (level === "visible") return v.own.told(s);
+    if (level === "visible") return saidClosed(v.own.told(s));
     const labels: Record<string, Label> = {};
     for (const k of [...Object.keys(s.entity.values), ...Object.keys(s.labels), BODY])
       labels[k] = kept(s.labels[k]);

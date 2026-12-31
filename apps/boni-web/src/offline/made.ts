@@ -27,14 +27,14 @@ export interface MadeOver {
   /** What this server does with what waits (`offlineCan`), asked before sending: one gone back would do it blindly. */
   can(): Promise<readonly string[]>;
   make(e: NewRow): Promise<Offered>;
-  drop(e: DropRow): Promise<{ asked: boolean }>;
+  drop(e: DropRow): Promise<{ asked: boolean; back: boolean }>;
   /** It goes again later: `out`, the server was not reached; `failed`, it could not take this one. Null: refused. */
   later(e: unknown): "out" | "failed" | null;
   refused(e: unknown): Refused;
   /** The server has it as `e` says; `more`: it was changed here since, and goes again. */
   made(e: NewRow, a: Offered, more: boolean): Promise<void>;
-  /** `asked`: it was not deleted, somebody changed it, and the Bandeja asks. */
-  dropped(e: DropRow, asked: boolean): void;
+  /** `asked`: it was not deleted, somebody changed it, and the Bandeja asks; `back`: it was brought back before. */
+  dropped(e: DropRow, how: { asked: boolean; back: boolean }): void;
   /** A row of `type` made here has another id now (`was`, before): what was written elsewhere naming it names that one. */
   renamed(type: string, was: string, now: string): void;
   /** The list is another; it was `was`. */
@@ -115,16 +115,17 @@ export class MadeHere {
     return !!this.row(id);
   }
   /**
-   * A row deleted here. One made here and never sent goes with nothing to send. `point`: until where this device had
+   * A row deleted here. One made here and never sent goes with nothing to send. `entry`: the name of this deletion,
+   * which it may have been sent with already (D-119). `point`: until where this device had
    * everything, and which changes since are its own.
    */
   delete(
     id: string,
-    what: { type: string; title: string },
+    what: { type: string; title: string; entry: string },
     point: Pick<DropRow, "seen" | "mark" | "own">,
   ): boolean {
     const it = { ...this.of(id), ...what, ...point };
-    return this.change({ do: "drop", ...it, entry: `${id}@${Date.now()}`, at: Date.now() });
+    return this.change({ do: "drop", ...it, at: Date.now() });
   }
   /** That deletion was sent, and its answer lost: the server may have done it. */
   wasSent = (id: string) => void this.change({ do: "try", ...this.of(id) });
@@ -266,13 +267,13 @@ export class MadeHere {
           if (!now) return;
           // It never got there, and what has its id is something else.
           if (a === "taken") return void this.change({ do: "out", ...this.of(e.id) });
-          const { asked } = await this.o.drop(now);
+          const { asked, back } = await this.o.drop(now);
           if (its.by !== this.o.user()) return void this.change({ do: "out", ...its });
           // The row stays, and not all that was written in it went in: said as of any other.
           if (asked && row && a && typeof a === "object" && (a.text || a.not.length))
             await this.o.made(row, a, false);
           this.change({ do: "out", ...this.of(e.id) });
-          this.o.dropped(now, asked);
+          this.o.dropped(now, { asked, back });
         }),
     );
   /** Whether a value names a row that the server does not have yet: what is written with it waits for that one. */

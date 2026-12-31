@@ -36,6 +36,7 @@ import { withConnectorActions } from "./connectorActions.ts";
 import { withDataActions } from "./dataActions.ts";
 import { withFailureActions } from "./failureActions.ts";
 import { withFileActions } from "./fileActions.ts";
+import { withFreeActions } from "./free.ts";
 import { withFunctionSteps } from "./functionSteps.ts";
 import { withInboxActions } from "./inboxActions.ts";
 import { withInvitations } from "./invitationEvents.ts";
@@ -55,25 +56,27 @@ import { withTurnActions } from "./turnActions.ts";
 
 /** The server's registry: the planner's, «Acción de Boni»'s (D-41) and the MCP's. */
 export function serverRegistry(): ToolRegistry {
-  const all = withInvitations(
-    withClashes(
-      withRunProposal(
-        withRunActions(
-          withConversionActions(
-            withPackageActions(
-              withAskActions(
-                withFunctionActions(
-                  withPublishActions(
-                    withAutomationActions(
-                      withConnectorActions(
-                        withCalendarActions(
-                          withInboxActions(
-                            withFileActions(
-                              withFailureActions(
-                                withTurnActions(
-                                  withDataActions(
-                                    withAccountActions(
-                                      withPageActions(withFunctionSteps(withPieces(coreTools()))),
+  const all = withFreeActions(
+    withInvitations(
+      withClashes(
+        withRunProposal(
+          withRunActions(
+            withConversionActions(
+              withPackageActions(
+                withAskActions(
+                  withFunctionActions(
+                    withPublishActions(
+                      withAutomationActions(
+                        withConnectorActions(
+                          withCalendarActions(
+                            withInboxActions(
+                              withFileActions(
+                                withFailureActions(
+                                  withTurnActions(
+                                    withDataActions(
+                                      withAccountActions(
+                                        withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -173,6 +176,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/agent/automations/packages/:pack/restore": ["automations.package"],
   // A page's chat (automations/newChat.ts, D-61) is an automation, made for its page.
   "POST /api/agent/chats": ["automations.create"],
+  "PUT /api/agent/chats/:id": ["automations.publish"],
   // A page's button (buttons.ts, D-60): the action it names, as a turn of the owner's, or its automation.
   "POST /api/agent/press": [
     "entities.create",
@@ -354,6 +358,8 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
   "PUT /api/data/rows/:id": "a row's change is its area's own by the row's kind: three actions",
   "DELETE /api/data/rows/:id": "a row's deletion is its area's own by the row's kind: four actions",
   "POST /api/agent/chats": "a page's chat is made with Boni's own document, published and on",
+  "PUT /api/agent/chats/:id":
+    "a page's chat changed in its block: only what the block shows, published over the version that runs",
   "POST /api/agent/press":
     "a page's button runs what it is set to do: one of four actions, chosen by the button",
   "POST /api/observations/:series/promote":
@@ -613,6 +619,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/collections/link-column":
     "made with «Enlazar» when the owner accepts a card linked to an external event (inbox.accept, task 50)",
   "PUT /api/data/language": "the app's own language, chosen in its «Ajustes»",
+  "PUT /api/data/free":
+    "the hours, days and calendars «Cuándo estás libre» works with, chosen in its own window (DT-55)",
   "PUT /api/data/left-notice":
     "whether his devices are told each day of what was left undone, and when, chosen in «Ajustes» (A-17)",
   "PUT /api/account/prefs":
@@ -644,6 +652,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "entities.origin": "origin",
   "entities.dated": "timeline",
   "entities.changes": "recent_changes",
+  "calendar.free": {
+    why: "no model may read it (DT-55): beside timeline, his free hours would say that something is kept from it",
+  },
   "pages.read": {
     why: "no tool of the MCP reads a page: an assistant reads the rows it shows with query, and writes pages by their id",
   },

@@ -116,6 +116,8 @@ export interface CalEvent {
   location: string;
   description: string;
   props: Record<string, PropValue>;
+  /** Its calendar says it leaves its hours free (iCalendar's TRANSP), as Google's «Disponible»: only from an external one. */
+  transparent?: true;
   /** Tasks show a checkbox instead of looking like a plain event. */
   isTask: boolean;
   done: boolean;

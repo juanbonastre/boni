@@ -10,7 +10,9 @@ import {
   type Visibility,
 } from "../core/agent.ts";
 import { localeOf, moment } from "../core/format.ts";
-import { useMailDraft } from "../core/mailDraft.ts";
+import { useAskBeforeLeaving } from "../core/leaving.ts";
+import { EMPTY_FORM, mailDraft, useMailDraft } from "../core/mailDraft.ts";
+import { mailError } from "../core/mailWords.ts";
 import { toneOf } from "../core/palette.ts";
 import { viewOf, viewWidget } from "../core/viewWidget.ts";
 import { host, phoneLayout, type Theme } from "../host.ts";
@@ -64,6 +66,7 @@ import { RecordedSection } from "./Recorded.tsx";
 import { SearchSetting } from "./SearchSetting.tsx";
 import { CopyFolder, ServerCopies } from "./ServerCopies.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
+import { Sure } from "./Sure.tsx";
 import { beforeIsNull, offIsNull, useRead } from "./useRead.ts";
 import { WebsSetting } from "./WebsSetting.tsx";
 
@@ -873,24 +876,25 @@ function AiVisibility() {
  * «Autenticación» (AU-250): the server whose Authentication-Results he trusts, picked once from those seen on top of his
  * last 200 mails. The ids come from his mail, outside text: plain text, and only a choice of his sets one.
  */
-function MailAuthservSetting() {
+function MailAuthservSetting({ checked }: { checked: number }) {
   const t = useStore((s) => s.t);
   const [state, setState] = useState<MailAuthserv | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
-    void loadMailAuthserv().then((a) => live && setState(a));
+    void loadMailAuthserv().then((a) => live && setState((was) => a ?? was ?? null));
     return () => {
       live = false;
     };
-  }, []);
+    // Read again after each check: the mail it brought may name a server.
+  }, [checked]);
   if (!state) return null;
   const listed = state.trusted && !state.servers.some((x) => x.id === state.trusted);
   const pick = async (value: string) => {
     setBusy(true);
     const r = await saveMailAuthserv(value || null);
     setBusy(false);
-    if ("error" in r) return toast(t(`mail.error.${r.error}`));
+    if ("error" in r) return toast(mailError(t, r.error));
     setState(r);
     toast(t("mail.authserv.saved"));
   };
@@ -949,13 +953,41 @@ function MailSettings() {
   });
   const mail = read?.mail;
   const types = read?.types ?? null;
-  const setMail = (m: MailView | null) => setValue({ mail: m, types });
-  const [form, setForm, kept] = useMailDraft();
+  const setMail = (m: MailView | null) => setValue((v) => ({ types: v?.types ?? null, mail: m }));
+  const [draft, setForm] = useMailDraft("form");
+  const kept = draft !== null;
+  const form = draft ?? EMPTY_FORM;
+  const [marks, setMarks] = useMailDraft("marks");
+  const [guideText, setGuideText] = useMailDraft("guide");
+  useAskBeforeLeaving(marks !== null || guideText !== null);
+  /** Counts the guides sent with the collections: its group reads it again. */
+  const [guides, setGuides] = useState(0);
   const [editing, setEditing] = useState(kept);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState(7);
   const [rereading, setRereading] = useState(false);
+  const [asked, setAsked] = useState(false);
+  /** His collections were just sent: «Leer correo» becomes an automation in the check that follows. */
+  const [started, setStarted] = useState(false);
+  // A check goes on in the server after connecting or starting: what came of it is read for a minute, then left.
+  const coming = !!mail && !mail.automation && !busy && (!mail.state.lastCheck || started);
+  useEffect(() => {
+    if (!coming) return;
+    let live = true;
+    let left = 20;
+    const timer = setInterval(() => {
+      if (!left--) return clearInterval(timer);
+      void agentApi.mail().then(
+        (m) => live && setMail(m ?? null),
+        () => undefined,
+      );
+    }, 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [coming]);
   if (failed) return <LoadFailed failed={failed} again={again} />;
   if (mail === undefined) return <Loading />;
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -970,21 +1002,38 @@ function MailSettings() {
       ...(form.password ? { password: form.password } : {}),
     });
     setBusy(false);
-    if ("error" in r) return setError(t(`mail.error.${r.error}`));
+    if ("error" in r) return setError(mailError(t, r.error));
     setMail(r);
     setEditing(false);
     setForm(null);
     toast(t("mail.connected"));
   };
-  const toggle = async (id: string, on: boolean) => {
-    if (!mail) return;
-    const collections = on ? [...mail.collections, id] : mail.collections.filter((c) => c !== id);
-    setMail({ ...mail, collections });
-    const r = await saveMail({ collections });
+  /**
+   * Sends all the collections marked at once: the first of them makes «Leer correo» an automation, and from then on they
+   * are chosen in its steps. What is typed in the guide and not saved goes first, as its place goes too.
+   */
+  const start = async (collections: readonly string[]) => {
+    setBusy(true);
+    const words = mailDraft("guide");
+    const said = words === null ? null : await saveMailGuide({ instructions: words });
+    if (said && !("error" in said)) {
+      setGuideText(null);
+      setGuides((n) => n + 1);
+    }
+    const r = said && "error" in said ? said : await saveMail({ collections: [...collections] });
+    setBusy(false);
     if ("error" in r) {
-      setMail(mail);
-      toast(t(`mail.error.${r.error}`));
-    } else setMail(r);
+      toast(mailError(t, r.error));
+      // Disconnected, or started already from another device: as it is now.
+      if (r.error === "mail-automation" || r.error === "not-configured") {
+        setMarks(null);
+        void again();
+      }
+      return;
+    }
+    setMarks(null);
+    setStarted(collections.length > 0);
+    setMail(r);
   };
   const when = (ms: number) => moment(ms, localeOf(lang));
   return (
@@ -996,7 +1045,7 @@ function MailSettings() {
               <span>{t("mail.connectedAs", { user: mail.user })}</span>
               <span className="muted small">
                 {mail.state.lastError
-                  ? t(`mail.error.${mail.state.lastError}`)
+                  ? mailError(t, mail.state.lastError)
                   : mail.state.lastCheck
                     ? t("mail.state", { when: when(mail.state.lastCheck), n: mail.state.count })
                     : t("mail.never")}
@@ -1013,6 +1062,7 @@ function MailSettings() {
                   const m = await checkMail();
                   setBusy(false);
                   if (m) setMail(m);
+                  else void again();
                 }}
               >
                 {busy ? t("mail.checking") : t("mail.check")}
@@ -1043,17 +1093,30 @@ function MailSettings() {
               const offered = (types ?? []).filter(
                 (v) => (v.level === "visible" || v.level === "opaque") && v.id !== mail.state.type,
               );
-              const marked = offered.filter((v) => mail.collections.includes(v.id));
+              const chosen = marks ?? mail.collections;
+              const names = (ids: readonly string[]) =>
+                offered
+                  .filter((v) => ids.includes(v.id))
+                  .map((v) => v.name)
+                  .join(", ");
+              const sorted = (x: readonly string[]) => [...x].sort().join();
+              const saved = sorted(mail.collections);
+              const changed = sorted(chosen) !== saved;
+              // Back to what is saved, nothing waits: what another device chooses later is what counts.
+              const choose = (ids: string[]) => setMarks(sorted(ids) === saved ? null : ids);
               return (
                 <Disclosure
                   title={t("mail.collections.title")}
                   summary={
-                    marked.length
-                      ? marked.map((v) => v.name).join(", ")
-                      : t("mail.collections.none")
+                    changed
+                      ? t("mail.collections.unsent", {
+                          names: names(chosen) || t("mail.collections.nothing"),
+                        })
+                      : names(mail.collections) || t("mail.collections.none")
                   }
-                  defaultOpen={types !== null && !marked.length}
+                  defaultOpen={types !== null && (changed || !names(mail.collections))}
                 >
+                  <p className="muted small setting-note">{t("mail.collections.help")}</p>
                   {offered.map((v) => (
                     <div className="setting" key={v.id}>
                       <div className="setting-label">{v.name}</div>
@@ -1063,20 +1126,40 @@ function MailSettings() {
                           className="switch"
                           aria-label={v.name}
                           data-boni-action="connectors.mail"
-                          checked={mail.collections.includes(v.id)}
-                          onChange={(e) => void toggle(v.id, e.target.checked)}
+                          checked={chosen.includes(v.id)}
+                          disabled={busy}
+                          onChange={(e) =>
+                            choose(
+                              e.target.checked
+                                ? [...chosen, v.id]
+                                : chosen.filter((c) => c !== v.id),
+                            )
+                          }
                         />
                       </div>
                     </div>
                   ))}
+                  <div className="setting">
+                    <div className="setting-control">
+                      <button
+                        type="button"
+                        className="btn primary"
+                        disabled={busy || !changed}
+                        onClick={() => void start(chosen)}
+                      >
+                        {t(mail.collections.length ? "mail.collections.save" : "mail.start")}
+                      </button>
+                    </div>
+                  </div>
                 </Disclosure>
               );
             })()
           )}
-          <MailAuthservSetting />
+          <MailAuthservSetting checked={mail.state.lastCheck} />
           {!mail.automation && (
             <MailGuideSettings
-              collections={(types ?? []).filter((v) => mail.collections.includes(v.id))}
+              key={guides}
+              collections={(types ?? []).filter((v) => (marks ?? mail.collections).includes(v.id))}
               mail={mail}
               onMail={setMail}
             />
@@ -1107,8 +1190,9 @@ function MailSettings() {
                   disabled={rereading}
                   onClick={async () => {
                     setRereading(true);
-                    await rereadMail(days);
+                    const done = await rereadMail(days);
                     setRereading(false);
+                    if (!done) void again();
                   }}
                 >
                   {t("mail.reread.go")}
@@ -1138,15 +1222,17 @@ function MailSettings() {
                 >
                   {t("mail.change")}
                 </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={async () => {
-                    if (await forgetMail()) setMail(null);
+                <Sure
+                  asked={asked}
+                  setAsked={setAsked}
+                  label={t("mail.forget")}
+                  sure={t("mail.forget.sure")}
+                  onSure={async () => {
+                    if (!(await forgetMail())) return void (await again());
+                    setMarks(null);
+                    setMail(null);
                   }}
-                >
-                  {t("mail.forget")}
-                </button>
+                />
               </div>
             </div>
           </Disclosure>
@@ -1206,7 +1292,11 @@ function MailSettings() {
             </label>
           </div>
           <span className="field-help">{t("mail.passwordHelp")}</span>
-          {error && <p className="form-error">{error}</p>}
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
           <div className="modal-actions">
             {(mail || kept) && (
               <button
@@ -1257,10 +1347,9 @@ function MailGuideSettings({
     again,
   } = useRead(async () => {
     const g = await agentApi.mailGuide();
-    if (g) setText(g.instructions);
     return g ?? undefined;
   });
-  const [text, setText] = useState("");
+  const [draft, setText] = useMailDraft("guide");
   const [from, setFrom] = useState("");
   const [action, setAction] = useState("skip");
   const [error, setError] = useState<string | null>(null);
@@ -1268,12 +1357,18 @@ function MailGuideSettings({
   const suggestion = mail.state.suggestion;
   if (failed) return <LoadFailed failed={failed} again={again} />;
   if (!guide) return <Loading />;
+  const text = draft ?? guide.instructions;
+  /** Whether it was saved: what was typed stays where it is when it was not. */
   const save = async (input: Parameters<typeof saveMailGuide>[0], done?: string) => {
     setError(null);
     const r = await saveMailGuide(input);
-    if ("error" in r) return setError(t(`mail.guide.error.${r.error}`));
+    if ("error" in r) {
+      setError(mailError(t, r.error, "mail.guide.error"));
+      return false;
+    }
     setGuide(r);
     if (done) toast(t(done));
+    return true;
   };
   const nameOf = (id?: string) => collections.find((c) => c.id === id)?.name ?? id ?? "";
   const summary = [
@@ -1356,11 +1451,10 @@ function MailGuideSettings({
                         }),
                       ),
                     ].join("\n");
-                    setText((prev) => (prev.trim() ? `${prev.trimEnd()}\n${words}` : words));
+                    setText(text.trim() ? `${text.trimEnd()}\n${words}` : words);
                     setTimeout(() => document.getElementById("mail-guide-text")?.focus(), 0);
                   } else if (r.guide) {
                     setGuide(r.guide);
-                    setText(r.guide.instructions);
                   }
                   if (r.mail) onMail(r.mail);
                 }}
@@ -1381,7 +1475,7 @@ function MailGuideSettings({
           maxLength={2000}
           value={text}
           placeholder={t("mail.guide.placeholder")}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => setText(e.target.value === guide.instructions ? null : e.target.value)}
         />
         <div className="setting-control">
           <button
@@ -1389,7 +1483,9 @@ function MailGuideSettings({
             className="btn"
             data-boni-action="connectors.mail_guide"
             disabled={text.trim() === guide.instructions.trim()}
-            onClick={() => void save({ instructions: text }, "mail.guide.saved")}
+            onClick={async () => {
+              if (await save({ instructions: text }, "mail.guide.saved")) setText(null);
+            }}
           >
             {t("mail.guide.save")}
           </button>
@@ -1448,15 +1544,18 @@ function MailGuideSettings({
                 action === "skip"
                   ? { from: from.trim(), action: "skip" as const }
                   : { from: from.trim(), action: "collection" as const, collection: action };
-              await save({ rules: [...guide.rules, rule] });
-              setFrom("");
+              if (await save({ rules: [...guide.rules, rule] })) setFrom("");
             }}
           >
             {t("mail.guide.add")}
           </button>
         </div>
       </div>
-      {error && <p className="form-error">{error}</p>}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
       {guide.examples.length > 0 && (
         <>
           <p className="muted small setting-note">{t("mail.guide.examples")}</p>

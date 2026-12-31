@@ -193,6 +193,7 @@ import * as F from "./core/formLogic.ts";
 import { onlyHere } from "./core/leaving.ts";
 import type { DropRow, MadeEntry, MadeOp, NewRow, Refused } from "./core/made.ts";
 import { names, renamedIn, rowOfMade } from "./core/made.ts";
+import { mailError } from "./core/mailWords.ts";
 import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.ts";
 import { newest } from "./core/newest.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
@@ -200,6 +201,7 @@ import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { forgetStarts } from "./core/once.ts";
 import { placeIn } from "./core/otherLayout.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
+import { changesOf, type PageChatEdit } from "./core/pageChatEdit.ts";
 import type { PageLinks } from "./core/pageLinks.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
 import { pageSender } from "./core/pageSend.ts";
@@ -271,6 +273,7 @@ import {
   lateWrite,
   made,
   merged,
+  named,
   newPageWrite,
   ofAccount,
   overPage,
@@ -677,6 +680,10 @@ export interface State {
   conversations: ConversationSummary[] | null;
   /** The pages' chats read so far (D-61), by automation; null: it is no chat any more. */
   pageChats: Record<string, PageChat | null>;
+  /** What is being changed of them and not saved yet, by automation: it stays while its panel or its page is away. */
+  pageChatEdits: Record<string, PageChatEdit>;
+  /** The one whose block asks what it is for (task 361); null: none. */
+  pageChatAsked: string | null;
   /** The conversation open in the chat; null: a new one, made with its first message. */
   conversationId: string | null;
   /**
@@ -1369,6 +1376,8 @@ export const useStore = create<State>(() => ({
   shownTick: 0,
   conversations: null,
   pageChats: {},
+  pageChatEdits: {},
+  pageChatAsked: null,
   conversationId: null,
   chatsAway: {},
   chatQueue: [],
@@ -6072,16 +6081,18 @@ export async function saveMail(input: MailInput): Promise<MailView | { error: st
   }
 }
 
+/** Says why something asked of the mailbox was not done. */
+const mailFailed = (e: unknown) =>
+  toast(mailError(useStore.getState().t, e instanceof ApiError ? e.code : "offline"));
+
 /** The reviewer now; the mailbox's view with its suggestion (if any). */
 export async function reviewMail(): Promise<MailView | null> {
   try {
     return await agent.reviewMail();
   } catch (e) {
     // «Revisar la guía» is off, or there are no models: said as such (D-51).
-    const t = useStore.getState().t;
-    toast(
-      e instanceof ApiError && e.status === 409 ? t("mail.review.off") : t("mail.error.failed"),
-    );
+    if (e instanceof ApiError && e.status === 409) toast(useStore.getState().t("mail.review.off"));
+    else mailFailed(e);
     return null;
   }
 }
@@ -6090,8 +6101,8 @@ export async function reviewMail(): Promise<MailView | null> {
 export async function answerSuggestion(id: string, accept: boolean, changed = false) {
   try {
     return await agent.answerSuggestion(id, accept, changed);
-  } catch {
-    toast(useStore.getState().t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return null;
   }
 }
@@ -6138,8 +6149,8 @@ export async function saveMailGuide(
 export async function checkMail(): Promise<MailView | null> {
   try {
     return await agent.checkMail();
-  } catch {
-    toast(useStore.getState().t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return null;
   }
 }
@@ -6151,8 +6162,8 @@ export async function rereadMail(days: number): Promise<boolean> {
     const r = await agent.rereadMail(days);
     toast(t("mail.reread.done", { n: r.mails }));
     return true;
-  } catch {
-    toast(t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return false;
   }
 }
@@ -6161,8 +6172,8 @@ export async function forgetMail(): Promise<boolean> {
   try {
     await agent.forgetMail();
     return true;
-  } catch {
-    toast(useStore.getState().t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return false;
   }
 }
@@ -7374,8 +7385,8 @@ export async function newSubpageBlock(block: string) {
 }
 
 /**
- * «/Chat» (D-61): the page's chat, an automation made for this page, put where «/» was typed; its panel opens to say what
- * it says and may do. A row's note has none (its menu does not offer it, PageView.tsx).
+ * «/Chat» (D-61): the page's chat, an automation made for this page, put where «/» was typed; the first thing it asks, in
+ * its block, is what it is for (task 361). A row's note has none (its menu does not offer it, PageView.tsx).
  */
 export async function newChatBlock(block: string) {
   const page = editing();
@@ -7395,10 +7406,89 @@ export async function newChatBlock(block: string) {
       return true;
     });
     if (!put) return;
+    set({ pageChatAsked: c.flow });
     await pageSaved(page.id);
-    openBlockPanel(block);
   } catch (e) {
     toast(errorText(get().t, e));
+  }
+}
+/**
+ * Whether something typed for a page's chat is still to save: a reload would lose it. Not of one whose block is no longer
+ * on the page that is open: there is nowhere to save it.
+ */
+export const unsavedPageChat = (s: Pick<State, "pageChats" | "pageChatEdits" | "page">): boolean =>
+  Object.entries(s.pageChatEdits).some(([flow, edit]) => {
+    const chat = s.pageChats[flow];
+    if (!chat || changesOf(chat, edit) === null) return false;
+    return (
+      s.page?.id !== chat.page ||
+      s.page.spec.blocks.some((b) => b.type === "chat" && b.flow === flow)
+    );
+  });
+/** A page's chat's block asks what it is for, or no longer does. */
+export const askPageChat = (flow: string | null) => set({ pageChatAsked: flow });
+/**
+ * Something of a page's chat as it is typed in its block or its panel, over the version it says then; null: what was not
+ * saved is let go.
+ */
+export const editPageChat = (flow: string, edit: PageChatEdit | null) =>
+  set((s) => {
+    const { [flow]: now, ...rest } = s.pageChatEdits;
+    const base = now?.base ?? s.pageChats[flow]?.version;
+    return { pageChatEdits: edit ? { ...rest, [flow]: { base, ...now, ...edit } } : rest };
+  });
+/**
+ * «Guardar» of a page's chat (task 361): a new version of its automation with what changed, or with only `keys` of it (its
+ * block's question). Null once saved; else why not, and what was typed stays. Changed elsewhere since it was started, that
+ * is said with what it says now, and the next «Guardar» goes over it.
+ */
+export async function savePageChat(
+  flow: string,
+  keys?: readonly ("name" | "instructions")[],
+): Promise<string | null> {
+  const chat = get().pageChats[flow];
+  const edit = get().pageChatEdits[flow];
+  const asked =
+    edit && keys
+      ? Object.fromEntries(keys.flatMap((k) => (k in edit ? [[k, edit[k]]] : [])))
+      : edit;
+  const change = chat && changesOf(chat, asked);
+  if (!chat || !change) return null;
+  // What is typed from now on, or was left out, goes on over `version`.
+  const rebase = (version: number, without: readonly string[] = []) =>
+    set((s) => {
+      const { [flow]: now, ...rest } = s.pageChatEdits;
+      if (!now) return s;
+      const left = Object.fromEntries(
+        Object.entries(now).filter(
+          ([k, v]) =>
+            k !== "base" && !(without.includes(k) && v === edit?.[k as keyof PageChatEdit]),
+        ),
+      );
+      return {
+        pageChatEdits: Object.keys(left).length
+          ? { ...rest, [flow]: { ...left, base: version } }
+          : rest,
+      };
+    });
+  try {
+    const c = await agent.savePageChat(flow, edit?.base ?? chat.version, change);
+    set((s) => ({
+      pageChats: { ...s.pageChats, [flow]: c },
+      // Said, in the block or in the panel, the block no longer asks.
+      pageChatAsked: s.pageChatAsked === flow && c.instructions ? null : s.pageChatAsked,
+    }));
+    rebase(c.version, Object.keys(asked ?? {}));
+    return null;
+  } catch (e) {
+    const code = e instanceof ApiError ? e.code : "";
+    if (code === "chat-stale" || code === "chat-in-the-editor" || code === "not-found") {
+      const now = await loadPageChat(flow);
+      if (now && code === "chat-stale") rebase(now.version);
+    }
+    const said = ["stale", "in-the-editor", "in-draft", "blocked"] as const;
+    const no = said.find((x) => code === `chat-${x}`);
+    return no ? get().t(`pagechat.no.${no}`) : whyNot(e, "own");
   }
 }
 /** A page's chat as the server has it now, kept by its automation (null: it is no chat any more). */
@@ -9339,15 +9429,19 @@ async function makeRow(type: string, values: Record<string, DataValue>): Promise
 
 /** The rows made and deleted here before the server said it had them, for «Deshacer»: they may be nowhere else. */
 const neverSent = new Map<string, NewRow>();
+/** The name of the last deletion of each row from here (D-119): what «Deshacer» takes back. */
+const dropNames = new Map<string, string>();
 /** A row to the trash; out of reach, it leaves the screens and goes when the server is there (DT-48). */
 async function removeRow(type: string, id: string): Promise<void> {
   await madeHere.settled(id);
   let no: unknown = null;
+  const entry = newId();
+  dropNames.set(id, entry);
   if (!madeHere.row(id)) {
     const keeps = keepsRows(type);
     if (!keeps || !get().lost)
       try {
-        return await agent.deleteRow(id);
+        return await agent.deleteRow(id, keeps ? entry : undefined);
       } catch (e) {
         if (!keeps || !unreached(e)) throw e;
         no = e;
@@ -9355,7 +9449,7 @@ async function removeRow(type: string, id: string): Promise<void> {
   }
   const made = madeHere.row(id);
   const at = (await offlineCopy.point(id)) ?? (made ? { seen: 0, mark: "", own: [] } : null);
-  const what = { type: made?.type ?? type, title: titleHere(type, id) };
+  const what = { type: made?.type ?? type, title: titleHere(type, id), entry };
   if (!at || !madeHere.delete(id, what, at)) throw no ?? new OfflineError("not kept");
   // The server may have it: «Deshacer» has to ask it for the row back.
   if (mayHaveArrived(no)) madeHere.wasSent(id);
@@ -9368,14 +9462,18 @@ async function removeRow(type: string, id: string): Promise<void> {
 /** Back from the trash, or from among what waits to be deleted. */
 async function bringRowBack(id: string): Promise<void> {
   if (!(await madeHere.undelete(id))) {
-    const made = madeHere.gone(id)?.row ?? neverSent.get(id);
-    // Sent, with no answer: whether or not the server had deleted it, it is there now.
-    if (!made || made.tried) await broughtBack(agent.restoreRow(id));
+    const drop = madeHere.gone(id);
+    const made = drop?.row ?? neverSent.get(id);
+    // Sent, with no answer: whether or not the server had deleted it, it is there now, and if that request is still on
+    // its way it does nothing when it comes (D-119).
+    if (!made || made.tried)
+      await broughtBack(agent.restoreRow(id, drop?.entry ?? dropNames.get(id)));
     // Made here, it goes again as it is: whole if it never got there, or what of it did not.
     const kept = made ? madeHere.again(made) : !madeHere.gone(id) || madeHere.forget(id);
     if (!kept) throw new OfflineError("not kept");
   }
   neverSent.delete(id);
+  dropNames.delete(id);
   isBack(id);
   if (!get().lost) void sendUnsent();
 }
@@ -10914,13 +11012,22 @@ function takeUnsent(list: readonly UnsentWrite[]) {
 }
 
 const saidLong = new Set<string>();
+/**
+ * The names of what went of each text another window left, joined or not, while it has no answer (D-119): read again
+ * from its file, or sent again, it takes the place of all of it.
+ */
+const leftNames = new Map<string, string[]>();
 /** A text another window left, sent as that window would: joined with what the server has if it changed since. */
 async function sendLeft(w: RowWrite, sending?: (body: string) => void): Promise<boolean> {
   let { body = "", bodyMade: made } = w;
   for (let i = 0; made && i < JOIN_TRIES && body.length <= MAX_LONGTEXT; i++)
     try {
       sending?.(body);
-      await agent.updateRow(w.id, {}, body, undefined, made.was);
+      const before = leftNames.get(w.path) ?? w.ids?.body ?? [];
+      const { ids } = named({ ...w, body, ids: { body: before } }, newId);
+      leftNames.set(w.path, ids?.body ?? []);
+      await agent.updateRow(w.id, {}, body, undefined, made.was, undefined, ids);
+      leftNames.delete(w.path);
       return true;
     } catch (e) {
       const theirs = textChangedIn(e);
@@ -11137,6 +11244,15 @@ function bodyTaken(w: UnsentWrite, turn: number) {
   madeOn(w.id, () => ({ base, was: [textMark(base)] }));
 }
 
+/** The server had taken the text of `w` before, and has another since: what is open of the note shows that one. */
+function otherText(w: UnsentWrite, now: unknown, turn: number) {
+  const { body } = (now ?? {}) as Partial<DataRow>;
+  if (w.kind !== "row" || w.body === undefined || body === undefined || body === w.body) return;
+  // Written in since, that goes joined with what the server has.
+  const type = typeOfRow(w.id);
+  if (type && openNote(w.id) && !olderText(w, turn)) void rowAgain(type, w.id, true);
+}
+
 /** The notes whose text, joined, does not fit: what is kept of them is not sent until the person makes it fit. */
 const longJoined = new Set<string>();
 /** How many times in a row each note's text was joined and refused again. */
@@ -11224,7 +11340,7 @@ function joinNote(id: string, theirs: string): UnsentWrite | "held" | null {
 /** A row's write to the server (a page's goes through its sender, `pageSends`). */
 const put = (w: UnsentWrite): Promise<unknown> =>
   w.kind === "row"
-    ? agent.updateRow(w.id, w.values, w.body, w.was, w.bodyMade?.was, w.seen)
+    ? agent.updateRow(w.id, w.values, w.body, w.was, w.bodyMade?.was, w.seen, w.ids)
     : Promise.resolve(null);
 
 /** With no answer after this long (ms), what was typed is on the device too, whatever becomes of the app. */
@@ -11259,6 +11375,13 @@ function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown
   }
   return sending;
 }
+/** `w`, about to go, with the names of what it writes (D-119), kept with it for when it goes again. */
+function namedHere<W extends UnsentWrite>(w: W): W | RowWrite {
+  if (w.kind !== "row") return w;
+  const now = named(w, newId);
+  if (now !== w) unsent = unsent.map((x) => (x === w ? now : x));
+  return now;
+}
 async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<unknown> {
   if (fresh) forgetStarts();
   if (w.kind === "row" && madeHere.row(w.id)) {
@@ -11271,9 +11394,11 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
         ...lateOf(w),
       };
   }
+  // Written now, it is another write than one of before that said the same and has no answer yet.
+  if (merge && w.kind === "row") w = named(w, newId);
   if (merge) pageSends.add(w);
   // A page the server has not made yet: what was typed in it waits, kept, and goes once it is (sendNewPage).
-  const kept = unsent.find((x) => x.path === w.path) ?? w;
+  const kept = namedHere(unsent.find((x) => x.path === w.path) ?? w);
   // Its text waits to be made to fit: only its values go.
   const held = kept.kind === "row" && kept.body !== undefined && longJoined.has(kept.id);
   const all = held
@@ -11319,6 +11444,7 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
     bodyTaken(all, turn);
     settleUnsent(w.path, sent, held ? all : undefined);
     notHeld(all);
+    otherText(all, r, turn);
     if (all.kind === "row" && Object.keys(all.values).length) rowsChanged(typeOfRow(all.id));
     return r;
   } catch (e) {
@@ -11421,6 +11547,7 @@ async function sendLate(w: RowWrite, sent: number, turn: number): Promise<unknow
   if (a.not.length) await holdNot(w.id, picked(w.values, a.not), a, sent);
   if (Object.keys(w.values).length) rowsChanged(typeOfRow(w.id));
   if (a.row) rowEverywhere(a.row, Object.keys(w.values));
+  otherText(went, a.row, turn);
   if (a.text && !olderText(w, turn)) {
     const joined = joinNote(w.id, a.text.now);
     if (joined && joined !== "held") return sendWrite(joined, false);
@@ -11525,8 +11652,11 @@ async function rowArrived(e: NewRow, a: Offered, more: boolean) {
   }
 }
 
-/** A row deleted here is in the trash of the server; or it is not, and the Bandeja asks (`asked`). */
-function dropArrived(e: DropRow, asked: boolean) {
+/**
+ * A row deleted here is in the trash of the server; or it is not, and the Bandeja asks (`asked`), or it was brought back
+ * before this came (`back`).
+ */
+function dropArrived(e: DropRow, { asked, back }: { asked: boolean; back: boolean }) {
   unreachable = false;
   neverSent.delete(e.id);
   arrived(1, asked ? 1 : 0);
@@ -11537,7 +11667,7 @@ function dropArrived(e: DropRow, asked: boolean) {
     keepUnsent();
   }
   rowsChanged(e.type);
-  if (asked && get().rows[e.type]) void loadRows(e.type);
+  if ((asked || back) && get().rows[e.type]) void loadRows(e.type);
   void loadTree();
 }
 

@@ -3,7 +3,10 @@
  * (`apps/server/src/standIn.test.ts`) and of the stand-in of these specs (`server-limits.spec.ts`): a limit changed
  * in only one of them fails there. The limits themselves come from the packages, so a case follows them.
  */
+
 import { LABEL_MAX } from "../apps/server/src/bankLimits.ts";
+import { CHAT_LIMITS } from "../packages/agent/src/chat.ts";
+import { CHAT_SETTINGS } from "../packages/agent/src/chatChange.ts";
 import { TAG_NAME_MAX } from "../packages/agent/src/models.ts";
 import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { DRAFT_MAX } from "../packages/automations/src/format.ts";
@@ -542,6 +545,11 @@ export function limitCases(automation: string): LimitCase[] {
   add("POST", "data/files/uses")("files that are no list", { ids: "uno" }, no("bad-request"));
   add("PUT", "data/language")("a language there is not", { language: "fr" }, no("bad-request"));
   add("PUT", "data/left-notice")("an hour there is not", { at: "24:00" }, no("bad-request"));
+  add("PUT", "data/free")("no hour left", { start: "20:00", end: "10:00" }, no("bad-request"))(
+    "nothing to change",
+    {},
+    no("bad-request"),
+  )("no day of the week", { days: [] }, no("bad-request"));
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»
@@ -765,6 +773,20 @@ export function limitCases(automation: string): LimitCase[] {
     );
   add("POST", "agent/decline")("a card declined with no run", {}, no("bad-request"));
   add("POST", "agent/chats")("a chat of no page", {}, no("bad-request"));
+  // Whether the chat is there is asked after what is asked of it.
+  add("PUT", "agent/chats/nadie")(
+    "a chat changed with no version",
+    { name: "Taller" },
+    no("bad-request"),
+  )("a chat with no name", { version: 1, name: " " }, no("bad-request"))(
+    "a chat's instructions over their limit",
+    { version: 1, instructions: x(CHAT_SETTINGS.instructions + 1) },
+    no("bad-request"),
+  )(
+    "a chat's button over its limit",
+    { version: 1, buttons: [{ label: x(CHAT_LIMITS.label + 1), text: "hoy" }] },
+    no("bad-request"),
+  )("a chat with a «Sí»", { version: 1, sees: { pedido: "yes" } }, no("bad-request"));
   add("PUT", "agent/models/tagged")("tags that are no list", { tags: "uno" }, no("bad-request"));
   add("PUT", "agent/models/account/agent")(
     "a model that is no text",
