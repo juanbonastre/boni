@@ -226,6 +226,12 @@ export interface DatabaseView {
   groupSpan?: DayGroup;
   /** The date field a calendar places rows by. */
   date?: string;
+  /**
+   * The box a list goes by: it leads each row, and ticking it marks the row done (listBox.ts, D-168). `true`, the one
+   * its collection says that means done (its role `done`), whichever it is by then; a field, another one, for this list
+   * alone; `false`, none. Without it, a view from before.
+   */
+  box?: string | boolean;
   sort?: DatabaseSort;
   /** Properties not shown in this view. */
   hide?: string[];
@@ -307,6 +313,7 @@ export function databaseViewOk(view: unknown, refs = false): view is DatabaseVie
       "group",
       "groupSpan",
       "date",
+      "box",
       "sort",
       "hide",
       "order",
@@ -326,6 +333,7 @@ export function databaseViewOk(view: unknown, refs = false): view is DatabaseVie
     !(DATABASE_LAYOUTS as readonly unknown[]).includes(v.layout) ||
     !okField(v.group) ||
     !okField(v.date) ||
+    (typeof v.box !== "boolean" && !okField(v.box)) ||
     !sortOk ||
     (v.hide !== undefined &&
       (!Array.isArray(v.hide) || v.hide.length > 100 || !v.hide.every((f) => okField(f)))) ||

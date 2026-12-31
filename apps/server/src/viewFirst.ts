@@ -3,10 +3,15 @@ import { createHash } from "node:crypto";
 import { branch, rolesOf, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
+  boxOfView,
+  boxRules,
+  filtersBox,
   groupable,
   groupRows,
+  listSections,
   liveRules,
   matchesFilters,
+  opensOn,
   type RecordSays,
   recordSays,
   type SavedView,
@@ -16,7 +21,7 @@ import {
   sortsOf,
 } from "@boni/views";
 import { recordUserRead } from "./audit.ts";
-import { taskDoneField } from "./calendarStore.ts";
+import { onlyTasks, taskDoneField } from "./calendarStore.ts";
 import { rowUiOf, userTypes } from "./data.ts";
 
 /** At most this many lines: what a widget on the desktop has room for at its tallest. */
@@ -67,7 +72,14 @@ export function viewFirst(
   const fields = found.def.fields.filter((f) => !f.archived && !f.hidden);
   const def: TypeDef = { ...found.def, fields };
   const roles = rolesOf(schema, type);
-  const box = taskDoneField(store, type)?.id;
+  const done = taskDoneField(store, type)?.id;
+  // A list goes by the box it says (D-168), or by none, and its first rows are the ones it opens on.
+  const said = boxOfView(view, done);
+  const own = fields.find((f) => f.id === said && f.type === "checkbox")?.id;
+  // One that does not say marks its collection's, unless it hides it.
+  const box = said === undefined ? (done && view.hide?.includes(done) ? undefined : done) : own;
+  const events = !!own && own === done && !onlyTasks(store, type);
+  const opens = own && !filtersBox(view.filter, own) ? boxRules(own, opensOn(events), events) : [];
 
   const version = store.version();
   const reads = new Set(
@@ -76,7 +88,7 @@ export function viewFirst(
     ),
   );
   // What is not a record: the day, the view itself, and how the collections it reads are made.
-  const made = [o.today, o.zone, view, roles, box, [...reads].map((t) => schema.types[t])];
+  const made = [o.today, o.zone, view, roles, box, events, [...reads].map((t) => schema.types[t])];
   const shape = createHash("sha256").update(JSON.stringify(made)).digest("base64url").slice(0, 16);
   // A record that a row names and that was moved out of the collection its relation is to (task 334): its title is said.
   const named = (from: number) =>
@@ -115,10 +127,18 @@ export function viewFirst(
     all,
     find,
   );
-  const rules = liveRules(view.filter ?? []);
+  const rules = liveRules([...(view.filter ?? []), ...opens]);
   const typeOf = (f: string) => fields.find((x) => x.id === f)?.type;
   const picked = shown.rows.filter((r) => matchesFilters(r.values, typeOf, rules, o));
-  const sorted = sortRows(picked, def, view, shown.titles);
+  // With no order of its own, a list that goes by a box has the one it has on the screen.
+  const sorted =
+    own && !view.sort
+      ? listSections({ titleField: def.titleField, roles }, picked, {
+          todo: opens.length > 0,
+          now: o.today,
+          zone: o.zone,
+        }).flatMap((s) => s.rows)
+      : sortRows(picked, def, view, shown.titles);
   const groups = by ? groupRows(sorted, by, shown.titles, o.zone, view.groupSpan) : [];
   // A board's columns: the rows with no value are its first one, where a table has them last.
   if (board) groups.sort((a, b) => Number(!!a.key) - Number(!!b.key));
@@ -142,12 +162,12 @@ export function viewFirst(
       id: row.id,
       title: typeof title === "string" ? title : "",
       says: recordSays(says, row.values, titleOf),
-      ...(box && !view.hide?.includes(box) && row.values[box] === true ? { done: true } : {}),
+      ...(box && row.values[box] === true ? { done: true } : {}),
       ...(key === undefined ? {} : { group: { key, ...(name === undefined ? {} : { name }) } }),
     };
   });
   const ids = [...new Set(first.map((r) => r.id))];
-  const read = fields.filter((f) => !view.hide?.includes(f.id)).map((f) => f.id);
+  const read = fields.filter((f) => f.id === own || !view.hide?.includes(f.id)).map((f) => f.id);
   recordUserRead(store, o.device, "data.rows", type, ids, false, o.now, read);
   return {
     mark,

@@ -1,10 +1,19 @@
 // The phone's «Páginas» as lists for a finger (docs/design-guide.md, «El móvil»): the library, and a collection's records.
-import { type DatabaseView, type FilterItem, filterRulesOf, sortRows } from "@boni/views";
+import {
+  boxRules,
+  type DatabaseView,
+  filtersBox,
+  type ListShow,
+  opensOn,
+  sortRows,
+} from "@boni/views";
 import { ChevronRight, Database, ListFilter, Search, Trash2, Workflow, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DataRow } from "../core/agent.ts";
+import { eventsBy, phoneBox } from "../core/listBox.ts";
 import { foundRows, type PhoneSection, phoneSections } from "../core/phoneList.ts";
 import {
+  chosenShow,
   listFilters,
   listSearches,
   loadDataTypes,
@@ -24,8 +33,9 @@ import {
 import { BoniFilterBar, useBoniFilter } from "./BoniFilterBar.tsx";
 import { filterRows, RowsLeftLine } from "./DatabaseBlock.tsx";
 import { ViewBar } from "./DatabaseHead.tsx";
+import { ListShown } from "./ListShown.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
-import { boxOf, doneOf, LargeTitle } from "./MobileParts.tsx";
+import { LargeTitle } from "./MobileParts.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { useSharedWithMe } from "./SharedView.tsx";
 import { useSteadyRows } from "./steadyRows.ts";
@@ -169,7 +179,6 @@ function Place({ icon, open, children }: { icon: ReactNode; open: () => void; ch
   );
 }
 
-type Filter = "todo" | "done" | "all";
 const TABLE: DatabaseView = { layout: "table" };
 const NO_ROWS: DataRow[] = [];
 const NO_TITLES = {};
@@ -189,9 +198,11 @@ export function MobileList({ type }: { type: string }) {
   const { view, onView, control: views } = useViews(type, TABLE);
   const [filtering, setFiltering] = useState(false);
   const chosen = !!view.sort || !!view.filter?.length;
-  const [picked, setFilter] = useState(() => listFilters.get(type) as Filter | undefined);
-  // What it keeps besides its tasks is not hidden from the first moment: his meetings are most of an agenda (D-140).
-  const filter = picked ?? (def?.events ? "all" : "todo");
+  const [, setFilter] = useState<ListShow>();
+  // The box its view says (D-168), the same list as on the computer; one that does not say, its collection's.
+  const done = def && phoneBox(def, view);
+  const events = !!def && eventsBy(def, done);
+  const filter = chosenShow(type, done?.id) ?? opensOn(events);
   const [query, setQuery] = useState(() => listSearches.get(type) ?? "");
   useEffect(() => {
     const stop = watchRows(type);
@@ -209,21 +220,15 @@ export function MobileList({ type }: { type: string }) {
   useEffect(() => {
     if (rest && !left?.loading) void loadRest(type);
   }, [rest, type]);
-  const done = def && doneOf(def);
-  const boxed =
-    !!done && !boni && !filterRulesOf(view.filter ?? []).some((r) => r.field === done.id);
+  const boxed = !!done && !boni && !filtersBox(view.filter, done.id);
   const show = boxed ? filter : "all";
   // What the list leaves out and its view does not say, for Boni (F9, task 351): what is looked for, «Pendientes», «Hechas».
   const listKey = useId();
   const looks = query.trim();
   const box = show === "all" ? undefined : done?.id;
-  const events = !!def?.events;
   useEffect(() => {
     if (!looks && !box) return;
-    const op = show === "done" ? ("checked" as const) : ("unchecked" as const);
-    const rules: FilterItem[] = box ? [{ field: box, op }] : [];
-    // Its events are left out too, and an empty box counts as unticked.
-    if (box && events && op === "unchecked") rules.push({ field: box, op: "not_empty" });
+    const rules = box ? boxRules(box, show, events) : [];
     setTableNow(listKey, { type, search: looks, rules });
     return () => setTableNow(listKey, null);
   }, [looks, box, show, events, type, listKey]);
@@ -231,18 +236,17 @@ export function MobileList({ type }: { type: string }) {
   const list = useRef<HTMLElement>(null);
   const [inOrder, own] = useMemo((): [DataRow[], PhoneSection[] | null] => {
     if (!def) return [NO_ROWS, []];
-    const rules = boni ? [...(view.filter ?? []), ...boni.rules] : view.filter;
-    const kept = filterRows(rows, def, rules).filter(
-      (r) =>
-        show === "all" ||
-        !done ||
-        (!!boxOf(def, r) && (r.values[done.id] === true) === (show === "done")),
-    );
+    const rules = [
+      ...(view.filter ?? []),
+      ...(boni?.rules ?? []),
+      ...(box ? boxRules(box, show, events) : []),
+    ];
+    const kept = filterRows(rows, def, rules);
     const found = foundRows(def, kept, titles, query, lang);
     return view.sort
       ? [sortRows(found, def, view, titles), null]
       : [NO_ROWS, phoneSections(def, found, { todo: show === "todo" })];
-  }, [def, rows, titles, view.filter, view.sort, boni, done, show, query, lang]);
+  }, [def, rows, titles, view.filter, view.sort, boni, box, events, show, query, lang]);
   const asks = JSON.stringify([type, view.filter, view.sort, boni?.n, show, query]);
   const steady = useSteadyRows(list, inOrder, asks);
   const sections = useMemo(() => own ?? [{ key: "all" as const, rows: steady }], [own, steady]);
@@ -274,8 +278,8 @@ export function MobileList({ type }: { type: string }) {
     listSearches.set(type, q);
     setQuery(q);
   };
-  const filterBy = (f: Filter) => {
-    listFilters.set(type, f);
+  const filterBy = (f: ListShow) => {
+    if (done) listFilters.set(type, { box: done.id, show: f });
     setFilter(f);
   };
   const none = sections.every((s) => !s.rows.length);
@@ -341,26 +345,17 @@ export function MobileList({ type }: { type: string }) {
           ))}
         </div>
       )}
-      {boxed && (
-        <div className="m-chips" role="tablist" aria-label={t("list.filter")}>
-          {(["todo", "done", "all"] as const).map((f) => (
-            <button
-              key={f}
-              type="button"
-              role="tab"
-              aria-selected={filter === f}
-              className={`m-chip${filter === f ? " on" : ""}`}
-              onClick={() => filterBy(f)}
-            >
-              {t(`list.filter.${f}`)}
-            </button>
-          ))}
-        </div>
-      )}
+      {boxed && <ListShown show={filter} onShow={filterBy} />}
       {none ? (
         <p className="m-hint">{t(looking || boni ? "find.none" : "mobile.rowsEmpty")}</p>
       ) : (
-        <PhoneRows def={def} sections={sections} titles={titles} hide={view.hide} />
+        <PhoneRows
+          def={def}
+          sections={sections}
+          titles={titles}
+          hide={view.hide}
+          box={done ?? null}
+        />
       )}
       {left && (
         <RowsLeftLine
