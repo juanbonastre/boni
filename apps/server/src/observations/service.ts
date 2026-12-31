@@ -3,12 +3,13 @@
  * Privacidad, the stays and trips the calendar draws, and what of it an assistant may be told. The rows and what is
  * worked out of them are `keeper.ts`'s; the series there can be are here, as data (DT-23).
  */
+import { randomUUID } from "node:crypto";
 import { MS_DAY } from "@boni/calendar";
 import { interfacesOf, label } from "@boni/entities";
 import {
   type Cut,
   type ObsInput,
-  type ObsPlace,
+  type Place,
   reaches,
   type Series,
   type SeriesDef,
@@ -18,8 +19,8 @@ import {
 } from "@boni/store";
 import type { CalendarSource } from "../calendarStore.ts";
 import { seriesSource } from "../origin.ts";
-import { type Accounts, type Keeper, TRASH_MS } from "./keeper.ts";
-import { metresBetween, NOT_YET, type Segment, STAY_METRES } from "./segments.ts";
+import { type Accounts, type Keeper, nearest, TRASH_MS } from "./keeper.ts";
+import { NOT_YET, type Segment } from "./segments.ts";
 
 /** The series Boni knows how to record. Its columns are read by the app that records it (apps/boni-android). */
 const KNOWN: Readonly<Record<string, Omit<SeriesDef, "source">>> = {
@@ -36,7 +37,6 @@ const KNOWN: Readonly<Record<string, Omit<SeriesDef, "source">>> = {
     sensitivity: "sensitive",
     thirdParty: false,
     keepMonths: null,
-    places: [],
   },
 };
 
@@ -50,6 +50,15 @@ export class ObsError extends Error {
   }
 }
 const bad = () => new ObsError(400, "bad-request");
+
+/** One that he names now. Its id says nothing of where it is: what names it may outlive it. */
+export const newPlace = (name: string, lat: number, lon: number): Place => ({
+  id: `p_${randomUUID()}`,
+  name,
+  lat,
+  lon,
+  own: true,
+});
 
 /** A stay or a trip as the apps and the assistants get it. */
 export interface Told {
@@ -73,7 +82,9 @@ export interface SeriesTold {
   late: boolean;
 }
 export interface SeriesView
-  extends Pick<Series, "id" | "name" | "kind" | "on" | "ai" | "keepMonths" | "places" | "created"> {
+  extends Pick<Series, "id" | "name" | "kind" | "on" | "ai" | "keepMonths" | "created"> {
+  /** The account's, which it is told by. */
+  places: Place[];
   /** The device that records it. */
   device: string;
   interfaces: string[];
@@ -140,7 +151,7 @@ export class Observations {
       on: s.on,
       ai: s.ai,
       keepMonths: s.keepMonths,
-      places: s.places,
+      places: obs.places(),
       created: s.created,
       device: s.source.replace(/^user:/, ""),
       interfaces: obs.interfaces(s),
@@ -202,20 +213,19 @@ export class Observations {
   }
 
   /** Names the place of a stay, changes its name, or (with none) forgets it. */
-  place(account: number, id: string, body: Record<string, unknown>): ObsPlace[] {
-    const s = this.one(account, id);
+  place(account: number, id: string, body: Record<string, unknown>): Place[] {
+    this.one(account, id);
+    const obs = this.store(account).observations;
     const { lat, lon } = body;
     const name = typeof body.name === "string" ? body.name.trim() : null;
     if (typeof lat !== "number" || typeof lon !== "number" || (name && name.length > 120))
       throw bad();
-    const at = nearest(s.places, { lat, lon });
-    const others = s.places.filter((p) => p !== at);
-    const places = !name
-      ? others
-      : at
-        ? s.places.map((p) => (p === at ? { ...p, name } : p))
-        : [...others, { id: `${lat.toFixed(5)},${lon.toFixed(5)}`, name, lat, lon }];
-    return this.guarded(() => this.store(account).observations.set(id, { places })).places;
+    const at = nearest(obs.places(), { lat, lon });
+    this.guarded(() => {
+      if (name) obs.putPlace(at ? { ...at, name } : { ...newPlace(name, lat, lon), own: false });
+      else if (at) obs.dropPlaces([at.id]);
+    });
+    return obs.places();
   }
 
   /** Only of the device that records it: two phones' places in one series would be trips nobody made. */
@@ -239,7 +249,7 @@ export class Observations {
     }
   }
 
-  private told(s: Series, x: Segment): Told {
+  private told(s: Series, x: Segment, places: readonly Place[]): Told {
     const at = x.lat === null || x.lon === null ? null : { lat: x.lat, lon: x.lon };
     return {
       id: `obs:${s.id}:${x.from}`,
@@ -249,7 +259,7 @@ export class Observations {
       lat: x.lat,
       lon: x.lon,
       metres: x.metres,
-      place: at ? (nearest(s.places, at)?.name ?? null) : null,
+      place: at ? (nearest(places, at)?.name ?? null) : null,
       open: x.seen === NOT_YET,
     };
   }
@@ -276,7 +286,7 @@ export class Observations {
         id: s.id,
         name: now.name,
         late,
-        segments: segments.map((x) => this.told(now, x)),
+        segments: segments.map((x) => this.told(now, x, observations.places())),
       });
     }
     return out;
@@ -292,7 +302,7 @@ export class Observations {
       segments.find((y) => y.from === from && y.to >= to) ??
       segments.toSorted((a, b) => part(b) - part(a))[0];
     if (!x) throw new ObsError(404, "not-found");
-    return this.told(s, x);
+    return this.told(s, x, this.store(account).observations.places());
   }
 
   /** An event made from a stay or a trip, with what it needs of it (DT-28): its record's id. */
@@ -331,12 +341,33 @@ export class Observations {
   async count(account: number, id: string, from: number, to: number): Promise<number> {
     return this.keeper.count(account, this.one(account, id), from, to);
   }
+  /** The places he may forget with a stretch, for him to say which (D-99). */
+  async placesIn(account: number, id: string, from: number, to: number) {
+    const all = await this.keeper.placesIn(account, this.one(account, id), from, to);
+    return all.map((p) => ({ id: p.id, name: p.name }));
+  }
 
-  cut(account: number, id: string, body: Record<string, unknown>, device: string): SeriesView {
+  async cut(
+    account: number,
+    id: string,
+    body: Record<string, unknown>,
+    device: string,
+  ): Promise<SeriesView> {
     const s = this.one(account, id);
     const { from, to } = spanOf(body.from, body.to);
+    const { places } = body;
+    if (
+      places !== undefined &&
+      !(Array.isArray(places) && places.every((p) => typeof p === "string"))
+    )
+      throw bad();
+    // Those he was shown and did not tick stay for good, whatever is deleted after this.
+    const said = places && {
+      forget: places as string[],
+      keep: (await this.placesIn(account, id, from, to)).map((p) => p.id),
+    };
     const c = this.guarded(() =>
-      this.store(account).observations.cut(s.id, from, to, `user:${device}`),
+      this.store(account).observations.cut(s.id, from, to, `user:${device}`, said),
     );
     this.said(account, device, "observations.cut", { series: id, from: c.from, to: c.to });
     return this.view(account, s);
@@ -359,15 +390,4 @@ export class Observations {
     await this.keeper.purge(account, c.id, `user:${device}`);
     return this.view(account, this.one(account, c.series));
   }
-}
-
-/** The named place a point is in, the nearest one. */
-function nearest(places: readonly ObsPlace[], at: { lat: number; lon: number }): ObsPlace | null {
-  let best: ObsPlace | null = null;
-  let far = STAY_METRES;
-  for (const p of places) {
-    const d = metresBetween(p, at);
-    if (d <= far) [best, far] = [p, d];
-  }
-  return best;
 }

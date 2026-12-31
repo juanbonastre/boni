@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { CallSettings, Intention, SituationView } from "../apps/boni-web/src/core/agent.ts";
+import type { CallSettings, Intention } from "../apps/boni-web/src/core/agent.ts";
+import type {
+  NamedPlace,
+  SignSent,
+  SituationSign,
+  SituationView,
+} from "../apps/boni-web/src/core/situations.ts";
 import type { TypeDef } from "../packages/entities/src/schema.ts";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
@@ -428,6 +434,8 @@ export interface Options {
   situations?: SituationView[];
   /** Whether Boni may interrupt him and what did not sound (`/api/data/intention`, D-171), with `situations`; null: a device that is not his alone. */
   intention?: Partial<Intention> | null;
+  /** The places he gave a name to (`/api/data/places`, D-179), there with the situations. Default: none. */
+  named?: NamedPlace[];
   /**
    * Who else has a session on the account (`/api/data/devices`, D-137), after this device, kept here as the server keeps
    * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
@@ -1174,6 +1182,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       let calls: CallSettings | null = null;
       let situations: SituationView[] | null = null;
       let intention: Intention | null = null;
+      let places: NamedPlace[] = structuredClone(opts.named ?? []);
+      /** Those that wait in the trash with each stretch. */
+      const cutPlaces = new Map<number, NamedPlace[]>();
       let leftNotice: { on: boolean; at: string; next: number; zone: string } | null = null;
       let movedToday: unknown[] = [];
       const leftUndos = new Map<number, () => void>();
@@ -3565,7 +3576,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           const cut = s?.trash.find((c) => String(c.id) === second);
           if (!s || !cut) return gone;
           s.trash = s.trash.filter((c) => c !== cut);
-          if (third === "restore") s.rows += 10;
+          if (third === "restore") {
+            s.rows += 10;
+            places = [...(cutPlaces.get(cut.id) ?? []), ...places];
+          }
           return [200, JSON.stringify(s)];
         }
         const s = all.find((x) => x.id === first);
@@ -3574,10 +3588,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const q = new URLSearchParams(path.split("?")[1] ?? "");
         // Ten rows in any stretch that ends after what there is began.
         const inIt = (to: number) => (to > (s as unknown as { first: number }).first ? 10 : 0);
-        if (second === "count") return [200, JSON.stringify({ rows: inIt(Number(q.get("to"))) })];
+        if (second === "count") {
+          const rows = inIt(Number(q.get("to")));
+          // Those that a server with the situations asks him of (D-99).
+          const at = opts.situations
+            ? { places: rows ? places.map(({ id, name }) => ({ id, name })) : [] }
+            : {};
+          return [200, JSON.stringify({ rows, ...at })];
+        }
         if (second === "cuts") {
-          const { from, to } = body as { from: number; to: number };
+          const {
+            from,
+            to,
+            places: gone,
+          } = body as { from: number; to: number; places?: string[] };
           const id = 1 + Math.max(0, ...all.flatMap((x) => x.trash.map((c) => c.id)));
+          cutPlaces.set(
+            id,
+            places.filter((x) => gone?.includes(x.id)),
+          );
+          places = places.filter((x) => !gone?.includes(x.id));
           s.trash = [{ id, from, to, at: Date.now(), left: 30 * 86_400_000 }, ...s.trash];
           s.rows -= inIt(to);
           return [200, JSON.stringify(s)];
@@ -3732,8 +3762,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (id && !situations.some((s) => s.id === id)) return [404, '{"error":"not-found"}'];
           const b = (body ?? {}) as {
             name?: string;
-            here?: true;
-            hand?: true;
+            signs?: SignSent[];
+            every?: boolean;
             now?: { on: boolean; until?: number };
           };
           const name = b.name?.trim();
@@ -3742,29 +3772,48 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             return [409, '{"error":"taken"}'];
           if (method === "POST" && situations.length >= 30) return [409, '{"error":"full"}'];
           const n = situations.length + 1;
-          const signs = [{ id: `g_${n}`, device: settings.device, here: true, reached: true }];
-          if (method === "POST")
+          const its = { device: settings.device, here: true, reached: true };
+          const signsOf = (was: SituationSign[]): SituationSign[] | null =>
+            b.signs?.map((x, i): SituationSign => {
+              if ("id" in x) return was.find((y) => y.id === x.id) as SituationSign;
+              const is = { id: `g_${n}_${i}_${Date.now()}`, on: null };
+              if (x.kind === "bluetooth") return { ...is, ...its, kind: x.kind };
+              if (x.kind === "place")
+                return {
+                  ...is,
+                  ...its,
+                  kind: x.kind,
+                  place: places.find((p) => p.id === x.place) ?? null,
+                };
+              if (x.kind === "event") return { ...is, ...x, title: x.title ?? "" };
+              return { ...is, ...x };
+            }) ?? null;
+          if (method === "POST") {
+            const signs = signsOf([]) ?? [];
             situations = [
               ...situations,
               {
                 id: `s_${n}`,
                 name: name ?? "",
-                on: b.hand ? false : null,
+                on: signs.length ? null : false,
                 since: null,
                 by: null,
                 until: null,
                 waits: false,
+                restless: false,
+                every: !!b.every,
                 starts: [],
-                signs: b.hand ? [] : signs,
+                signs,
               },
             ];
-          else if (method === "PUT")
+          } else if (method === "PUT")
             situations = situations.map((s) =>
               s.id === id
                 ? {
                     ...s,
                     ...(name ? { name } : {}),
-                    ...(b.here ? { signs } : {}),
+                    ...(b.every === undefined ? {} : { every: b.every }),
+                    signs: signsOf(s.signs) ?? s.signs,
                     ...(now
                       ? {
                           on: now.on,
@@ -3802,6 +3851,34 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           }
           if (intention.now && intention.now.until <= Date.now()) intention.now = null;
           return [200, JSON.stringify(intention)];
+        }
+        // The places he gave a name to (the server's places.ts).
+        const placed = /^api\/data\/places(?:\/([^/]+))?$/.exec(p);
+        if (placed) {
+          if (!opts.situations) return [404, '{"error":"not-found"}'];
+          const id = placed[1] && decodeURIComponent(placed[1]);
+          if (id && !places.some((x) => x.id === id)) return [404, '{"error":"not-found"}'];
+          const b = (body ?? {}) as { name: string; lat: number; lon: number };
+          const name = b.name?.trim();
+          if (name && places.some((x) => x.id !== id && x.name === name))
+            return [409, '{"error":"taken"}'];
+          const made = `p_${places.length + 1}`;
+          if (method === "POST") {
+            if (places.some((x) => x.lat === b.lat && x.lon === b.lon))
+              return [409, '{"error":"near"}'];
+            places = [...places, { id: made, name, lat: b.lat, lon: b.lon, used: false }];
+          } else if (method === "PUT")
+            places = places.map((x) => (x.id === id ? { ...x, name } : x));
+          else if (method === "DELETE") {
+            places = places.filter((x) => x.id !== id);
+            situations = (situations ?? opts.situations).map((s) => ({
+              ...s,
+              signs: s.signs.map((x) =>
+                x.kind === "place" && x.place?.id === id ? { ...x, place: null } : x,
+              ),
+            }));
+          }
+          return [200, JSON.stringify({ ...(method === "POST" ? { made } : {}), places })];
         }
         // Boni's calls (the server's calls.ts): turned on, it is this device that rings.
         if (p === "api/data/calls") {
@@ -3850,6 +3927,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             return [200, "{}"];
           }
           const asked = new URLSearchParams(path.split("?")[1] ?? "");
+          const calendars = opts.free?.calendars ?? [];
+          if (!asked.has("from"))
+            return [200, JSON.stringify({ text: null, aside: [], prefs: freePrefs, calendars })];
           const [from, to] = [asked.get("from") ?? "", asked.get("to") ?? ""];
           if (to < from || to < today || Date.parse(to) - Date.parse(from) > 30 * 86_400_000)
             return [400, '{"error":"bad-request"}'];
@@ -3859,7 +3939,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               text: `Puedo quedar:\n- ${from}: de ${freePrefs.start} a 12:00\n- ${to}: de 16:00 a ${freePrefs.end}`,
               aside: opts.free?.aside ?? [],
               prefs: freePrefs,
-              calendars: opts.free?.calendars ?? [],
+              calendars,
             }),
           ];
         }

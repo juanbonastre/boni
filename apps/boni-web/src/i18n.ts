@@ -458,6 +458,8 @@ const es = {
   "obs.cut.found": "Hay {n} apuntes en ese tramo.",
   "obs.cut.found.one": "Hay 1 apunte en ese tramo.",
   "obs.cut.nothing": "No hay nada en ese tramo.",
+  "obs.cut.places":
+    "En ese tramo estuviste en sitios con nombre. Marca los que quieres olvidar también:",
   "obs.cut.done": "Tramo borrado",
   "obs.trash": "Tramos borrados",
   "obs.trash.left": "Se borra para siempre en {n} días",
@@ -1495,6 +1497,8 @@ const es = {
   "auto.problem.situation.unknown": "Esa situación ya no existe: elige otra",
   "auto.problem.call.start":
     "Con «Llamada» no puede iniciarla «{name}»: solo lo que decides tú, como «Programada» o a mano",
+  "auto.problem.call.situation":
+    "Con «Llamada», esta situación no puede empezar por el calendario: ahí pueden escribir otros",
   "auto.problem.call.fixed": "En una llamada este texto es fijo: no puede llevar datos",
   "auto.problem.call.long": "Demasiado largo para una llamada",
   "auto.problem.mailReply.start":
@@ -1563,6 +1567,7 @@ const es = {
   "auto.step.situation": "Cuando empieza o acaba una situación",
   "auto.param.situation.situation": "Situación",
   "auto.param.situation.when": "Cuándo",
+  "auto.param.situation.only": "Solo si también está en curso",
   "auto.param.situation.days": "Días",
   "auto.param.situation.from": "Desde",
   "auto.param.situation.to": "Hasta",
@@ -5165,11 +5170,8 @@ const es = {
   "situations.new": "Nueva situación",
   "situations.name": "Nombre",
   "situations.name.example": "En el coche",
-  "situations.sign": "Empieza cuando este móvil se conecta por Bluetooth a",
   "situations.sign.help":
     "Android te preguntará si Boni puede ver los aparatos ya emparejados. Cuáles eliges no sale de este móvil: al servidor solo le dice que la situación empieza o acaba.",
-  "situations.instead":
-    "Ahora la nota «{device}». Si eliges aquí, la notará este móvil en su lugar.",
   "situations.choose": "Elegir aparatos",
   "situations.again": "Volver a mirar",
   "situations.denied":
@@ -5198,9 +5200,7 @@ const es = {
   "situations.off.waits":
     "Ahora no, como dijiste. Empezará otra vez cuando el Bluetooth se desconecte y vuelva a conectarse",
   "situations.byHand": "La empiezas y la acabas tú",
-  "situations.byHand.phone": "Si no eliges ninguno, la empiezas y la acabas tú.",
-  "situations.byHand.help":
-    "Sin nada que la note, la empiezas y la acabas tú. Para que la note el móvil al conectarse a un aparato Bluetooth, como el coche, elígelo en la aplicación del móvil.",
+  "situations.byHand.help": "Sin nada que lo diga, la empiezas y la acabas tú.",
   "situations.start": "Empezar",
   "situations.start.until": "Hasta cuándo",
   "situations.start.open": "Hasta que la acabe",
@@ -5278,6 +5278,84 @@ const es = {
   "missed.how.no": "Solo está aquí.",
   "missed.how.noticeWaits": "Su aviso espera a que acabe, como mucho hasta: {until}.",
   "missed.how.moot": "Cuando acabó, ya no hacía falta contestar.",
+  "situations.kind.bluetooth": "Este móvil se conecta por Bluetooth",
+  "situations.kind.place": "Este móvil está en un sitio",
+  "situations.kind.event": "Hay algo en tu calendario",
+  "situations.kind.hours": "Unos días, entre dos horas",
+  "situations.kind.other": "Algo que esta versión de la aplicación no conoce",
+  "situations.sign.add": "Qué dice que empieza y que acaba",
+  "situations.sign.more": "Añadir otra cosa que lo diga",
+  "situations.sign.choose": "Elegir…",
+  "situations.sign.remove": "Quitar: {sign}",
+  "situations.sign.on": "ahora sí",
+  "situations.sign.off": "ahora no",
+  "situations.sign.unknown": "no se sabe",
+  "situations.needs": "Cuándo cuenta",
+  "situations.needs.any": "Basta con una de estas",
+  "situations.needs.every": "Tienen que darse todas a la vez",
+  "situations.phone.help":
+    "Lo que nota el móvil, como el Bluetooth del coche o estar en un sitio, se añade desde la aplicación del móvil.",
+  "situations.on.signs": "Ahora sí. Desde: {when}",
+  "situations.on.plain": "Ahora sí",
+  "situations.off.waits.signs":
+    "Ahora no, como dijiste. Empezará otra vez cuando deje de darse y vuelva a darse",
+  "situations.restless":
+    "Ha empezado más de seis veces en una hora: hasta la hora siguiente no pone nada en marcha",
+  "situations.at": "Al estar este móvil en: {name}",
+  "situations.at.other": "Al estar en: {name}",
+  "situations.event.both": "Mientras hay algo en: {names}",
+  "situations.event.timed": "Mientras hay algo con hora en: {names}",
+  "situations.event.allDay": "Mientras hay algo de día entero en: {names}",
+  "situations.event.with": "con «{title}» en el título",
+  "situations.event.goneCalendar": "un calendario que ya no tienes",
+  "situations.event.none": "No tienes ningún calendario.",
+  "situations.event.unread": "No se han podido leer tus calendarios.",
+  "situations.event.title": "Solo si el título lleva",
+  "situations.event.title.any": "Cualquier título",
+  "situations.event.lasts": "Qué cuenta",
+  "situations.event.lasts.both": "Todo",
+  "situations.event.lasts.timed": "Solo lo que tiene hora",
+  "situations.event.lasts.allDay": "Solo lo de día entero",
+  "situations.event.noCall":
+    "Lo que empieza por el calendario no puede hacer que el móvil suene con una llamada: en un calendario pueden escribir otros.",
+  "situations.hours": "Los {days}, de {from} a {to}",
+  "situations.hours.from": "Desde",
+  "situations.hours.to": "Hasta",
+  "situations.hours.next": "Acaba al día siguiente.",
+  "situations.only.none": "Siempre",
+  "situations.only.help":
+    "O si acabó hace menos de media hora. Si no, no empieza, y la primera vez del día queda por llegar.",
+  "places.title": "Sitios",
+  "places.none": "Ninguno",
+  "places.help":
+    "Los sitios a los que has puesto nombre. Los usan tus situaciones y «Dónde has estado». La IA no ve esta lista: solo sus nombres allí, si se lo abres.",
+  "places.name": "Nombre del sitio",
+  "places.name.example": "Oficina",
+  "places.new.name": "Cómo se llama donde estás",
+  "places.which": "Elegir un sitio",
+  "places.rename": "Cambiar el nombre",
+  "places.forget": "Olvidar",
+  "places.forget.sure": "¿Olvidarlo?",
+  "places.forget.help": "Se borran el nombre y dónde está. No se puede deshacer.",
+  "places.forget.used":
+    "Una de tus situaciones lo usa: dejará de saberse si estás allí. No se puede deshacer.",
+  "places.forgotten": "un sitio que has olvidado",
+  "places.forgotten.help": "quita esta señal o elige otro sitio",
+  "places.here": "Poner nombre a donde estoy ahora",
+  "places.looking": "Mirando dónde estás…",
+  "places.phone": "Los sitios se añaden desde la aplicación del móvil, estando allí.",
+  "places.unsure":
+    "El móvil no sabe bien dónde está ahora. Sal a cielo abierto o espera un poco y prueba otra vez.",
+  "places.denied":
+    "El móvil no deja a Boni saber dónde está con exactitud. Lo demás de Boni sigue igual.",
+  "places.sign.help":
+    "El móvil compara dónde está con el sitio y solo dice al servidor si has llegado o te has ido. Android te preguntará si Boni puede ver dónde estás: hace falta «Permitir siempre».",
+  "places.phone.no": "el móvil no deja a Boni saber dónde está con exactitud",
+  "places.phone.in-use":
+    "el móvil solo lo dice con Boni abierto: en sus permisos, elige «Permitir siempre»",
+  "places.taken": "Ya tienes un sitio con ese nombre.",
+  "places.near": "Ya tienes un sitio aquí mismo.",
+  "places.full": "Ya tienes 500 sitios: olvida alguno antes.",
   "phoneNotices.title": "Recibir los avisos sin otra aplicación",
   "phoneNotices.help":
     "Boni mantiene su propia conexión en segundo plano, también para Boni Calendar. El móvil muestra una notificación fija y sin sonido.",
@@ -6432,6 +6510,8 @@ const en: Record<Key, string> = {
   "obs.cut.found": "There are {n} points in that stretch.",
   "obs.cut.found.one": "There is 1 point in that stretch.",
   "obs.cut.nothing": "There is nothing in that stretch.",
+  "obs.cut.places":
+    "In that stretch you were at places you have named. Tick the ones to forget too:",
   "obs.cut.done": "Stretch deleted",
   "obs.trash": "Deleted stretches",
   "obs.trash.left": "Deleted forever in {n} days",
@@ -7469,6 +7549,8 @@ const en: Record<Key, string> = {
   "auto.problem.situation.unknown": "That situation is gone: choose another",
   "auto.problem.call.start":
     "With “Phone call”, “{name}” cannot start it: only what you decide, such as “Scheduled” or by hand",
+  "auto.problem.call.situation":
+    "With “Call”, this situation cannot begin by the calendar: others may write there",
   "auto.problem.call.fixed": "In a call this text is fixed: it cannot hold data",
   "auto.problem.call.long": "Too long for a call",
   "auto.problem.mailReply.start":
@@ -7536,6 +7618,7 @@ const en: Record<Key, string> = {
   "auto.step.situation": "When a situation begins or ends",
   "auto.param.situation.situation": "Situation",
   "auto.param.situation.when": "When",
+  "auto.param.situation.only": "Only if this is going on too",
   "auto.param.situation.days": "Days",
   "auto.param.situation.from": "From",
   "auto.param.situation.to": "To",
@@ -11133,11 +11216,8 @@ const en: Record<Key, string> = {
   "situations.new": "New situation",
   "situations.name": "Name",
   "situations.name.example": "In the car",
-  "situations.sign": "It begins when this phone connects by Bluetooth to",
   "situations.sign.help":
     "Android will ask whether Boni may see the devices already paired. Which ones you choose never leaves this phone: it only tells the server that the situation begins or ends.",
-  "situations.instead":
-    "“{device}” notices it now. If you choose here, this phone will, in its place.",
   "situations.choose": "Choose devices",
   "situations.again": "Look again",
   "situations.denied":
@@ -11166,9 +11246,7 @@ const en: Record<Key, string> = {
   "situations.off.waits":
     "Not now, as you said. It will begin again when the Bluetooth disconnects and connects again",
   "situations.byHand": "You begin it and end it",
-  "situations.byHand.phone": "If you choose none, you begin it and end it yourself.",
-  "situations.byHand.help":
-    "With nothing to notice it, you begin it and end it yourself. For the phone to notice it when it connects to a Bluetooth device, such as the car, choose the device in the phone app.",
+  "situations.byHand.help": "With nothing to say so, you begin it and end it yourself.",
   "situations.start": "Begin",
   "situations.start.until": "Until when",
   "situations.start.open": "Until I end it",
@@ -11246,6 +11324,84 @@ const en: Record<Key, string> = {
   "missed.how.no": "It is only here.",
   "missed.how.noticeWaits": "Its notification waits for that to end. At the latest: {until}.",
   "missed.how.moot": "By the time that ended, there was nothing left to answer.",
+  "situations.kind.bluetooth": "This phone connects by Bluetooth",
+  "situations.kind.place": "This phone is at a place",
+  "situations.kind.event": "There is something in your calendar",
+  "situations.kind.hours": "Some days, between two times",
+  "situations.kind.other": "Something this version of the app does not know",
+  "situations.sign.add": "What says that it begins and ends",
+  "situations.sign.more": "Add something else that says so",
+  "situations.sign.choose": "Choose…",
+  "situations.sign.remove": "Remove: {sign}",
+  "situations.sign.on": "yes now",
+  "situations.sign.off": "not now",
+  "situations.sign.unknown": "not known",
+  "situations.needs": "When it counts",
+  "situations.needs.any": "One of these is enough",
+  "situations.needs.every": "All of these at once",
+  "situations.phone.help":
+    "What the phone notices, such as the car's Bluetooth or being at a place, is added in the phone app.",
+  "situations.on.signs": "Going on. Since: {when}",
+  "situations.on.plain": "Going on",
+  "situations.off.waits.signs":
+    "Not now, as you said. It will begin again once this stops and happens again",
+  "situations.restless":
+    "It has begun more than six times in an hour: until the next hour it starts nothing",
+  "situations.at": "When this phone is at: {name}",
+  "situations.at.other": "When at: {name}",
+  "situations.event.both": "While there is something in: {names}",
+  "situations.event.timed": "While there is something with a time in: {names}",
+  "situations.event.allDay": "While there is something all day in: {names}",
+  "situations.event.with": "with “{title}” in its title",
+  "situations.event.goneCalendar": "a calendar you no longer have",
+  "situations.event.none": "You have no calendars.",
+  "situations.event.unread": "Your calendars could not be read.",
+  "situations.event.title": "Only if the title has",
+  "situations.event.title.any": "Any title",
+  "situations.event.lasts": "What counts",
+  "situations.event.lasts.both": "Everything",
+  "situations.event.lasts.timed": "Only what has a time",
+  "situations.event.lasts.allDay": "Only what lasts all day",
+  "situations.event.noCall":
+    "What begins by the calendar cannot make the phone ring with a call: others may write in a calendar.",
+  "situations.hours": "On {days}, from {from} to {to}",
+  "situations.hours.from": "From",
+  "situations.hours.to": "To",
+  "situations.hours.next": "It ends the next day.",
+  "situations.only.none": "Always",
+  "situations.only.help":
+    "Or if it ended less than half an hour ago. Otherwise it does not start, and the first time of that day is still to come.",
+  "places.title": "Places",
+  "places.none": "None",
+  "places.help":
+    "The places you have named. Your situations and “Where you have been” use them. The AI does not see this list: only their names there, if you open that to it.",
+  "places.name": "Name of the place",
+  "places.name.example": "Office",
+  "places.new.name": "What the place you are at is called",
+  "places.which": "Choose a place",
+  "places.rename": "Rename",
+  "places.forget": "Forget",
+  "places.forget.sure": "Forget it?",
+  "places.forget.help": "Its name and where it is are deleted. This cannot be undone.",
+  "places.forget.used":
+    "One of your situations uses it: it will no longer be known whether you are there. This cannot be undone.",
+  "places.forgotten": "a place you have forgotten",
+  "places.forgotten.help": "remove this or choose another place",
+  "places.here": "Name where I am now",
+  "places.looking": "Looking where you are…",
+  "places.phone": "Places are added in the phone app, while you are there.",
+  "places.unsure":
+    "The phone does not know well where it is now. Step outdoors or wait a little and try again.",
+  "places.denied":
+    "The phone does not let Boni know exactly where it is. The rest of Boni goes on as before.",
+  "places.sign.help":
+    "The phone compares where it is with the place and only tells the server whether you have arrived or left. Android will ask whether Boni may see where you are: it takes “Allow all the time”.",
+  "places.phone.no": "the phone does not let Boni know exactly where it is",
+  "places.phone.in-use":
+    "the phone only tells while Boni is open: in its permissions, choose “Allow all the time”",
+  "places.taken": "You already have a place with that name.",
+  "places.near": "You already have a place right here.",
+  "places.full": "You already have 500 places: forget one first.",
   "phoneNotices.title": "Receive notices without another app",
   "phoneNotices.help":
     "Boni keeps its own connection in the background, for Boni Calendar too. The phone shows a fixed, silent notification.",

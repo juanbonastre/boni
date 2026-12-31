@@ -2024,6 +2024,13 @@ const FLOW_STEPS: Readonly<Record<string, StepTypeSpec>> = {
       shape: true as const,
       default: SITUATION_BORN[key],
     })),
+    {
+      key: SITUATION_PARAMS.only,
+      control: "picker",
+      of: "situation",
+      place: "shown",
+      shape: true,
+    },
   ]),
   // «Al subir un archivo» (AU-117): the row and its file, with the text Boni reads in it, from outside.
   [UPLOAD_TYPE]: startsBy(

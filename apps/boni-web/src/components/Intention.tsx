@@ -8,12 +8,12 @@ import {
   type Intention,
   type IntentionChange,
   type MissedNotice,
-  type SituationView,
   WHILE_CALLS,
   WHILE_NOTICES,
 } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
 import { localeOf, moment } from "../core/format.ts";
+import type { SituationView } from "../core/situations.ts";
 import type { T } from "../i18n.ts";
 import { agentApi, navigate, openSettings, useStore } from "../store.ts";
 import { Loading } from "./Disclosure.tsx";

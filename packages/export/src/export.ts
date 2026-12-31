@@ -181,6 +181,7 @@ const README = (
   pages: number,
   log: boolean,
   series: string[],
+  places: boolean,
 ) => `# Exportación de Boni
 
 Exportada el ${exported}. Son tus datos, en formatos abiertos: puedes abrirlos sin Boni.
@@ -202,7 +203,7 @@ ${
   \`abierto.ndjson\`, lo de los últimos días. Un tramo que borraste hace menos de 30 días puede seguir en el archivo de su
   mes: \`series.json\` dice cuál, y Boni lo vuelve a borrar al importarlo.\n`
     : ""
-}${log ? "- `log.ndjson`: el registro de operaciones (qué cambió, cuándo y quién).\n" : ""}
+}${places ? "- `observaciones/sitios.json`: los sitios a los que has puesto nombre, con dónde están.\n" : ""}${log ? "- `log.ndjson`: el registro de operaciones (qué cambió, cuándo y quién).\n" : ""}
 No van tus automatizaciones, los ajustes, ni lo que está en la papelera.
 
 Tipos:
@@ -366,6 +367,7 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
         pages.length,
         !!o.log,
         store.observations.series().map((s) => s.name),
+        store.observations.places().length > 0,
       ),
     ),
   });

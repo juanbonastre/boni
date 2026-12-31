@@ -91,7 +91,7 @@ afterEach(() => {
 /** One of his that is going on, begun by hand, with this rule. */
 const during = (name: string, rule?: Rule, until?: number): string => {
   SITUATIONS.on = true;
-  const s = addSituation(store, ME, { name, hand: true });
+  const s = addSituation(store, ME, { name });
   if (typeof s === "string") throw new Error(s);
   sayByHand(store, s.id, { on: true, ...(until ? { until } : {}) }, now);
   if (rule) expect(setIntention(store, { situation: s.id, rule }, now)).toBe("ok");
@@ -239,7 +239,10 @@ describe("while something says that he does not want it (D-171)", () => {
     ends(clase);
     expect(mayNotify(store, now)).toMatchObject({ say: "silent" });
     // A sign with no news in twelve hours: not known, so nothing of it counts.
-    const car = addSituation(store, ME, { name: "En el coche" }) as { id: string };
+    const car = addSituation(store, ME, {
+      name: "En el coche",
+      signs: [{ kind: "bluetooth" }],
+    }) as { id: string };
     setIntention(store, { situation: car.id, rule: { notices: "no" } }, now);
     const view = situations.situationsView(store, {
       me: ME,

@@ -2,6 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type ClosedMonth,
@@ -33,7 +34,6 @@ const WHERE: SeriesDef = {
   sensitivity: "sensitive",
   thirdParty: false,
   keepMonths: null,
-  places: [],
 };
 const row = (at: number, n = 0) => ({ at, n, values: { lat: 40, lon: -3 } });
 const all = { from: 0, to: Number.MAX_SAFE_INTEGER, limit: 100_000 };
@@ -95,7 +95,6 @@ describe("a series (DT-23)", () => {
       { roles: { lat: "lat" } },
       { roles: { lat: "note", lon: "lon" } },
       { keepMonths: 0 },
-      { places: [{ id: "x", name: "Casa", lat: 91, lon: 0 }] },
     ])
       expect(() => o().open("other", { ...WHERE, ...bad } as SeriesDef)).toThrow();
   });
@@ -357,10 +356,114 @@ describe("what is kept (DT-26)", () => {
     expect(o().open("ancha", { ...WHERE, roles: {}, columns: columns(40) }).columns).toHaveLength(
       40,
     );
-    const places = (n: number) =>
-      Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: "Sitio", lat: i / 10, lon: 0 }));
-    expect(() => o().set("location", { places: places(501) })).toThrow();
-    expect(o().set("location", { places: places(500) }).places).toHaveLength(500);
+    const place = (i: number) => ({ id: `p${i}`, name: "Sitio", lat: i / 10, lon: 0, own: true });
+    for (let i = 0; i < 500; i++) o().putPlace(place(i));
+    expect(() => o().putPlace(place(500))).toThrow();
+    expect(() => o().putPlace({ ...place(1), lat: 91 })).toThrow();
+    expect(o().putPlace({ ...place(1), name: "Otro" }).name).toBe("Otro");
+    expect(o().places()).toHaveLength(500);
+  });
+
+  /** What a server of before the list writes: the places are in the series' own definition. */
+  const serverOfBefore = (change: (places: Record<string, unknown>[]) => unknown[]) => {
+    const file = join(dir, "1.db");
+    store.close();
+    const db = new DatabaseSync(file);
+    for (const r of db.prepare("SELECT id, def FROM obs_series").all()) {
+      const def = JSON.parse(r.def as string);
+      const next = JSON.stringify({ ...def, places: change(def.places) });
+      db.prepare("UPDATE obs_series SET def = ? WHERE id = ?").run(next, r.id as string);
+    }
+    db.close();
+    store = openUserStore(file, { now: () => clock });
+  };
+  const names = () =>
+    o()
+      .places()
+      .map((p) => p.name);
+
+  it("D-179 · the places of a series become a list of the account, with ids that say nothing of where they are", () => {
+    o().open("location", WHERE);
+    serverOfBefore(() => [
+      { id: "40.40000,-3.70000", name: "Casa inventada", lat: 40.4, lon: -3.7 },
+      { id: "40.50000,-3.70000", name: "Consulta inventada", lat: 40.5, lon: -3.7 },
+    ]);
+    expect(o().places()).toMatchObject([
+      { name: "Casa inventada", lat: 40.4, lon: -3.7, own: false },
+      { name: "Consulta inventada" },
+    ]);
+    const ids = o()
+      .places()
+      .map((p) => p.id);
+    for (const id of ids) expect(id).toMatch(/^p_[0-9a-f-]{36}$/);
+    serverOfBefore((p) => p);
+    expect(
+      o()
+        .places()
+        .map((p) => p.id),
+    ).toEqual(ids);
+  });
+
+  it("D-179 · back on the server of before, it finds every place in its series; forward again, what it changed counts", () => {
+    o().open("location", WHERE);
+    for (const [i, name] of ["Uno", "Dos", "Tres"].entries())
+      o().putPlace({ id: `p_${i}`, name, lat: 40 + i, lon: 0, own: false });
+    o().putPlace({ id: "p_own", name: "Mío", lat: 50, lon: 0, own: true });
+    let seen: unknown[] = [];
+    serverOfBefore((places) => {
+      seen = places.map((p) => p.name);
+      // It names one again, forgets another and one he made by itself, and names a new one.
+      return [
+        { ...places[0], name: "Uno, otra vez" },
+        places[2],
+        { id: "44.00000,0.00000", name: "Cuatro", lat: 44, lon: 0 },
+      ];
+    });
+    expect(seen).toEqual(["Uno", "Dos", "Tres", "Mío"]);
+    expect(names()).toEqual(["Uno, otra vez", "Tres", "Cuatro"]);
+    // With a stretch gone for good, that server forgets by itself what has no stay: not what he said that stays.
+    const keep = [o().places()[0]?.id as string];
+    const c = o().cut("location", START - 2000, START, "user:pc", { forget: [], keep });
+    o().purge(c.id);
+    serverOfBefore(() => []);
+    expect(names()).toEqual(["Uno, otra vez"]);
+    store.close();
+    store = openUserStore(join(dir, "1.db"), { now: () => clock });
+    expect(names()).toEqual(["Uno, otra vez"]);
+  });
+
+  it("D-179 · one that waits in the trash with its stretch is in no server's list, and is gone for good with it", () => {
+    o().open("location", WHERE);
+    o().append("location", [row(START - 1000)]);
+    o().putPlace({ id: "p_1", name: "Uno", lat: 40, lon: 0, own: false });
+    o().putPlace({ id: "p_2", name: "Dos", lat: 41, lon: 0, own: true });
+    const cut = o().cut("location", START - 2000, START, "user:movil", {
+      forget: ["p_1", "nada"],
+      keep: [],
+    });
+    expect([names(), o().hasPlace("p_1")]).toEqual([["Dos"], true]);
+    serverOfBefore((places) => {
+      expect(places.map((p) => p.name)).toEqual(["Dos"]);
+      return places;
+    });
+    expect(o().hasPlace("p_1")).toBe(true);
+    // Taken back there, or deleted for good, its place goes the same way.
+    const there = (state: string) => {
+      const file = join(dir, "1.db");
+      store.close();
+      const db = new DatabaseSync(file);
+      db.prepare("UPDATE obs_cuts SET state = ? WHERE id = ?").run(state, cut.id);
+      db.close();
+      store = openUserStore(file, { now: () => clock });
+    };
+    there("undone");
+    expect(names()).toEqual(["Uno", "Dos"]);
+    const again = o().cut("location", START - 2000, START, "user:movil", {
+      forget: ["p_1"],
+      keep: [],
+    });
+    o().purge(again.id);
+    expect([names(), o().hasPlace("p_1")]).toEqual([["Dos"], false]);
   });
 
   it("past its months a series takes no row, and a month that is only a summary neither", () => {

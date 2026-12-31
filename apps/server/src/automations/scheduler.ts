@@ -30,7 +30,7 @@ import { lookAtChanges } from "./changes.ts";
 import { judgeCells, judgeDue } from "./learning.ts";
 import { asksWeb, expireWaits, missRun, readyFor, startScheduledRun, tellLearned } from "./runs.ts";
 import type { ScheduleEntry } from "./scheduleColumn.ts";
-import { situationsTick } from "./situation.ts";
+import { type ReadCalendar, situationsTick } from "./situation.ts";
 
 /** What a tick does with one automation now: start the hour that is due, keep it as «No corrió», or nothing. */
 export type DueHour = { step: string; slot: number; missed: boolean } | null;
@@ -66,6 +66,8 @@ export interface AutomationSchedulerOptions {
   /** The account's zone (IANA): its hours are its own. */
   zone(account: number): string;
   now?: () => number;
+  /** What of his calendars makes his situations go on (happening.ts); without it, no sign of the calendar is known. */
+  happening?: (account: number, ...of: Parameters<ReadCalendar>) => ReturnType<ReadCalendar>;
   log?: (line: string) => void;
   /** Where a «Código» runs; the sandbox when not given (tests give their own). */
   box?: Box;
@@ -117,7 +119,9 @@ export class AutomationScheduler {
       const tz = this.o.zone(account);
       readyFor(store, { zone: tz, ...(this.o.box ? { box: this.o.box } : {}) });
       const at = { now, zone: tz, ...(this.o.box ? { box: this.o.box } : {}) };
-      for (const going of [...expireWaits(store, at), ...situationsTick(store, at)]) {
+      const { happening } = this.o;
+      const read: ReadCalendar | undefined = happening && ((...of) => happening(account, ...of));
+      for (const going of [...expireWaits(store, at), ...situationsTick(store, at, read)]) {
         const job = going.finally(() => this.started.delete(job));
         this.started.add(job);
         out.push(job);

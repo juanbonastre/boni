@@ -16,7 +16,7 @@ import { MS_DAY as DAY, fromLocal, toLocal } from "@boni/calendar";
 import { type AppLanguage, LIVE, languageOf, type UserStore } from "@boni/store";
 import { momentOf, stillDue } from "./automations/moment.ts";
 import { answerRunGoing, askGivenOf, cancelWaits, runAsks } from "./automations/runs.ts";
-import { situationOfRun } from "./automations/situation.ts";
+import { runMayRing, situationOfRun } from "./automations/situation.ts";
 import type { PeopleEvent } from "./automations/waits.ts";
 import {
   type CallAnswer,
@@ -398,7 +398,7 @@ export class Calls {
     });
     if (!id) return;
     // Something from outside decided that it asks: a mail does not make his phone ring.
-    if (e.outside)
+    if (e.outside || !runMayRing(store, e.run))
       return this.instead(account, store, id, "from outside", { why: { by: "outside" } });
     // Its hour was missed (the server was off, or he took hours to answer what it asked before): its moment is gone,
     // though the run went on.
@@ -442,6 +442,7 @@ export class Calls {
     // Put off, it is for the moment he chose.
     if (!c.again && !c.held?.own && !stillDue(store, c.run, now))
       return { say: "notice", why: { by: "over" } };
+    if (!c.again && !runMayRing(store, c.run)) return { say: "notice", why: { by: "outside" } };
     const leaving = c.again || c.held ? 0 : (c.leaving ?? 0);
     const asked = mayCall(store, {
       now,

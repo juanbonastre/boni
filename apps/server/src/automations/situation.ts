@@ -6,16 +6,30 @@
  */
 import {
   type Box,
+  onlyOf,
   parseAutomation,
   SCHEDULE_DAYS,
   SITUATION_TYPE,
   type SituationWhen,
   situationOf,
   situationStarts,
+  situationsIn,
 } from "@boni/automations";
 import { fromLocal, MS_DAY, toLocal, weekday } from "@boni/calendar";
 import type { AutomationRunRow, UserStore } from "@boni/store";
-import { type Device, endedByHour, forgetRuns, noteSign, sayByHand } from "../situations.ts";
+import { type EventSign, keepEvents, type Stretch } from "../signTimes.ts";
+import {
+  type Device,
+  endedByHour,
+  eventSigns,
+  forgetRuns,
+  lookAtSigns,
+  noteSign,
+  onOrJust,
+  sayByHand,
+  situationRings,
+  type Turn,
+} from "../situations.ts";
 import { publishedOf } from "./published.ts";
 import { startBySituation } from "./runs.ts";
 
@@ -42,9 +56,9 @@ export async function toldSign(
   if (typeof ago !== "number" || !(ago >= 0 && ago <= (still ? STILL_AGO : MOST_AGO))) return "bad";
   const at = o.now - ago;
   await Promise.all(endDue(store, o));
-  const of = noteSign(store, me, sign, state, { at, now: o.now, still: still === true });
-  if (!of) return { gone: true };
-  if (of.counts) await Promise.all(situationChanged(store, { ...o, id: of.id, when: state, at }));
+  const turns = noteSign(store, me, sign, state, { at, now: o.now, still: still === true });
+  if (!turns) return { gone: true };
+  await Promise.all(turns.flatMap((t) => situationChanged(store, { ...o, ...t })));
   return { ok: true };
 }
 
@@ -62,18 +76,38 @@ export async function byHand(
   return "ok";
 }
 
-/** Each minute (scheduler.ts): those whose hour has passed end, and what is old is forgotten. */
+/** What his calendars have from a moment to another, for some signs (happening.ts). */
+export type ReadCalendar = (
+  signs: readonly EventSign[],
+  from: number,
+  to: number,
+) => Promise<ReadonlyMap<string, readonly Stretch[] | null>>;
+
+/**
+ * Each minute (scheduler.ts): those whose hour has passed end, what the clock and the calendar begin or end does, and
+ * what is old is forgotten. The calendar is read only for a sign that looks at it.
+ */
 export function situationsTick(
   store: UserStore,
   o: { now: number; zone: string; box?: Box },
+  read?: ReadCalendar,
 ): Promise<unknown>[] {
   forgetBegun(store, o.now);
-  return endDue(store, o);
+  const signs = read ? eventSigns(store) : [];
+  if (!read || !signs.length) return endDue(store, o);
+  const [from, to] = [o.now - MS_DAY, o.now + MS_DAY];
+  const known = read(signs, from, to).then(
+    (of) => keepEvents(store, { from, to, of }),
+    // Not read this time: what was known of the next day still holds.
+    () => undefined,
+  );
+  return [known.then(() => Promise.all(endDue(store, o)))];
 }
 const endDue = (store: UserStore, o: { now: number; zone: string; box?: Box }) =>
-  endedByHour(store, o.now).flatMap(({ id, at }) =>
-    situationChanged(store, { ...o, id, when: "ended", at }),
-  );
+  [
+    ...endedByHour(store, o.now).map((e): Turn => ({ ...e, when: "ended" })),
+    ...lookAtSigns(store, o.now),
+  ].flatMap((t) => situationChanged(store, { ...o, ...t }));
 
 /** Runs that began by a situation a month ago, or by one that is gone, no longer say so; one still open waits for its end. */
 export const forgetBegun = (store: UserStore, now: number): void =>
@@ -98,6 +132,9 @@ function situationChanged(
     if (a.deleted || !a.enabled || a.published === null || at < (a.since ?? 0)) return [];
     const doc = publishedOf(store, a.id)?.automation;
     return (doc ? situationStarts(doc, when) : []).flatMap((s) => {
+      // «Solo si también está en curso…»: by bus it does not start, and the first time of that day is still to come.
+      const only = onlyOf(s);
+      if (only && !onOrJust(store, only, at, o.now)) return [];
       if (store.journal.situationStarted(a.id, s.id, from, to)) return [];
       return (
         startBySituation(store, a.id, s.id, at, {
@@ -115,14 +152,24 @@ export function startedByIt(store: UserStore, id: string): string[] {
   return store.journal.automations().flatMap((a) => {
     if (a.deleted || !a.enabled || a.published === null) return [];
     const doc = publishedOf(store, a.id)?.automation;
-    return doc?.steps.some((s) => situationOf(s)?.id === id) ? [doc.name] : [];
+    return doc?.steps.some((s) => situationsIn(s).includes(id)) ? [doc.name] : [];
   });
 }
 
 /** What the run of a situation waited for, by the version that it runs; null when it cannot be told, or for any other run. */
 export function situationOfRun(store: UserStore, r: AutomationRunRow) {
+  const step = triggerOf(store, r);
+  return step ? situationOf(step) : null;
+}
+function triggerOf(store: UserStore, r: AutomationRunRow) {
   if (r.startedBy !== SITUATION_TYPE) return null;
   const v = r.version === null ? null : store.journal.automationVersion(r.automation, r.version);
-  const step = v && parseAutomation(JSON.parse(v.doc)).steps.find((s) => s.id === r.trigger);
-  return step ? situationOf(step) : null;
+  return (v && parseAutomation(JSON.parse(v.doc)).steps.find((s) => s.id === r.trigger)) || null;
+}
+/** Whether what started a run may still make his phone ring (D-127): his situations may have another sign since. */
+export function runMayRing(store: UserStore, run: string): boolean {
+  const r = store.journal.automationRun(run);
+  if (r?.startedBy !== SITUATION_TYPE) return true;
+  const step = triggerOf(store, r);
+  return !!step && situationsIn(step).every((id) => situationRings(store, id));
 }

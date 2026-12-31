@@ -124,8 +124,11 @@ object SignRules {
     fun body(sign: String, state: String, ago: Long, still: Boolean): JSONObject =
         JSONObject().put("sign", sign).put("state", state).put("ago", ago).apply { if (still) put("still", true) }
 
-    /** One line for each sign: told in the order in which it happened, also after hours with no network. */
-    fun work(sign: String): String = "boni-sign-$sign"
+    /**
+     * One line for all the signs: told in the order in which it happened, also after hours with no network. He gets in
+     * the car and then leaves the place, and what waits for both needs to be told so.
+     */
+    const val LINE = "boni-signs-told"
 
     /** Past a day the server takes no word of it; a clock put back says «just now». */
     fun ago(at: Long, now: Long): Long? = (now - at).coerceAtLeast(0).takeIf { it <= KEPT_MS }
@@ -370,7 +373,10 @@ class SignWorker(context: Context, params: WorkerParameters) : Worker(context, p
         if (now != inputData.getString(ACCOUNT)) return if (now == null) Result.retry() else Result.success()
         val said = CallRules.said(shell.request("POST", SignRules.PATH, SignRules.body(sign, state, ago, still > 0).toString()))
         if (!said.reached) return Result.retry()
-        if (said.body?.optBoolean("gone") == true) Signs.drop(ctx, sign)
+        if (said.body?.optBoolean("gone") == true) {
+            Signs.drop(ctx, sign)
+            Places.drop(ctx, sign)
+        }
         Log.i(MainActivity.TAG, "sign: told, ${said.body != null}")
         return Result.success()
     }
@@ -396,9 +402,9 @@ class SignWorker(context: Context, params: WorkerParameters) : Worker(context, p
                 .build()
 
         /** `still`: when it was seen to go on so, with nothing new. */
-        fun tell(app: Context, sign: String, state: String, at: Long, still: Long = 0) {
-            val job = request(sign, state, at, Signs.account(app), still)
-            WorkManager.getInstance(app).enqueueUniqueWork(SignRules.work(sign), ExistingWorkPolicy.APPEND_OR_REPLACE, job)
+        fun tell(app: Context, sign: String, state: String, at: Long, still: Long = 0, account: String? = Signs.account(app)) {
+            val job = request(sign, state, at, account, still)
+            WorkManager.getInstance(app).enqueueUniqueWork(SignRules.LINE, ExistingWorkPolicy.APPEND_OR_REPLACE, job)
         }
     }
 }

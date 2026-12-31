@@ -373,8 +373,8 @@ describe("a device's copy", () => {
       sensitivity: "sensitive",
       thirdParty: false,
       keepMonths: null,
-      places: [{ id: "p1", name: "Sitio reservado", lat: 40, lon: -3 }],
     });
+    s.observations.putPlace({ id: "p1", name: "Sitio reservado", lat: 40, lon: -3, own: true });
     s.observations.append("location", [{ at: 1_000, n: 0, values: { lat: 41.234567 } }]);
     const d = new Device((q) => copyRead(s, q, who), ["t_tarea", "page"]);
     const all: CopyAnswer[] = [];

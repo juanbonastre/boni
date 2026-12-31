@@ -356,7 +356,14 @@ function CutStretch({
   const [from, to] = [ends.from, ends.to].map((x) => Date.parse(fromLocalInput(x, zone) ?? ""));
   const span =
     from !== undefined && to !== undefined && from >= 0 && from < to ? { from, to } : null;
-  const [found, setFound] = useState<{ key: string; n: number | null } | null>(null);
+  const [found, setFound] = useState<{
+    key: string;
+    n: number | null;
+    /** The named places with a stay in it; null, a server that does not ask of them. */
+    places: { id: string; name: string }[] | null;
+  } | null>(null);
+  /** Those he ticked of them, to be forgotten with it. */
+  const [forget, setForget] = useState<string[]>([]);
   const key = span ? `${span.from}-${span.to}-${s.rows}` : "";
   useEffect(() => {
     if (!span) return;
@@ -364,8 +371,12 @@ function CutStretch({
     // A date is typed a digit at a time: only what it ends in is asked.
     const wait = setTimeout(() => {
       agentApi.recordedIn(s.id, span.from, span.to).then(
-        (n) => live && setFound({ key, n }),
-        () => live && setFound({ key, n: null }),
+        ({ rows, places }) => {
+          if (!live) return;
+          setFound({ key, n: rows, places });
+          setForget([]);
+        },
+        () => live && setFound({ key, n: null, places: null }),
       );
     }, 300);
     return () => {
@@ -374,9 +385,15 @@ function CutStretch({
     };
   }, [key]);
   const n = found?.key === key ? found.n : undefined;
+  const places = found?.key === key && n ? found.places : null;
   const cut = async () => {
     if (!span) return;
-    if (!(await change(() => agentApi.cutSeries(s.id, span.from, span.to)))) return;
+    if (
+      !(await change(() =>
+        agentApi.cutSeries(s.id, span.from, span.to, places ? forget : undefined),
+      ))
+    )
+      return;
     toast(t("obs.cut.done"), {
       label: t("toast.undo"),
       run: () =>
@@ -427,6 +444,23 @@ function CutStretch({
               ? t("obs.cut.uncounted")
               : t(n ? "obs.cut.found" : "obs.cut.nothing", { n })}
       </p>
+      {!!places?.length && (
+        <fieldset className="obs-cut-places" disabled={busy}>
+          <legend className="muted small">{t("obs.cut.places")}</legend>
+          {places.map((p) => (
+            <label key={p.id} className="situation-device">
+              <input
+                type="checkbox"
+                checked={forget.includes(p.id)}
+                onChange={(e) =>
+                  setForget(e.target.checked ? [...forget, p.id] : forget.filter((x) => x !== p.id))
+                }
+              />
+              <span>{p.name}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
     </Disclosure>
   );
 }
