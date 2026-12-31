@@ -426,7 +426,11 @@ export function limitCases(automation: string): LimitCase[] {
     "a collection inside one there is not",
     { name: "Dentro", parent: "t_nada" },
     no("not-found", 404),
-  );
+  )("a sample table there is not", { sample: "nada" }, no("bad-body"))(
+    "a sample table called as one he has",
+    { sample: "books" },
+    no("taken", 409),
+  )("a sample table", { sample: "expenses" });
   add("PUT", "data/types/t_libro/name")(
     "a collection renamed to one there is",
     { name: "documentos" },
@@ -864,7 +868,7 @@ export function limitCases(automation: string): LimitCase[] {
     no("bad-request"),
   )("a file that is no package", { text: "{}" }, unread({ why: "not" }))(
     "a package of a newer Boni",
-    pack({ format: 2 }),
+    pack({ format: 3 }),
     unread({ why: "newer" }),
   )(
     "a package whose name is over its limit",

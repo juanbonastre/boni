@@ -231,6 +231,7 @@ describe("a connected assistant, at each level", () => {
       ["read", { id }],
       ["origin", { id }],
       ["search", { query: "Ficha del huerto" }],
+      ["search", { query: "Ficha del huerto", type: "boni_view" }],
       ["recent_changes", {}],
       ["collection_view", { type: "libro", name: "F", view: { layout: "own", own: { view: id } } }],
     ];
@@ -241,7 +242,7 @@ describe("a connected assistant, at each level", () => {
         const { text } = await mcp(tool, args);
         expect(text, `${tool} at ${level}`).not.toMatch(/Ficha del huerto|Horas de riego/);
       }
-      expect((await mcp("collection_view", asked[5]?.[1] ?? {})).text).toContain("no-such-view");
+      expect((await mcp("collection_view", asked[6]?.[1] ?? {})).text).toContain("no-such-view");
     }
     // A page that uses it over another collection says neither which one nor what its slots are called.
     const own = { view: id, slots: { horas: "f_titulo" } };

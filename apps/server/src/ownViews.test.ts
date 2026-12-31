@@ -836,8 +836,38 @@ describe("D-170: a view of his own is drawn, saved by his hand and used", () => 
     expect(shown()).toEqual([]);
     const path = `/api/views/${from.id}`;
     await send("personal", `${path}?base=1`, {}, "DELETE");
+    // One in the trash is a source too, and one that is nowhere is none.
+    await send("personal", "/api/views", { ...closed, id: newId("e"), from: from.id, madeFor: "" });
+    expect(shown()).toEqual([]);
+    const lost = { ...closed, id: newId("e"), from: newId("e") };
+    expect((await send("personal", "/api/views", lost)).error).toBe("not-found");
     await send("personal", `/api/pages-trash/${from.id}`, {}, "DELETE");
     expect((await send("personal", `${path}/restore`)).error).toBe("purged");
+  });
+
+  it("a tab drawn with a view no model is told of is not named to one, nor found, changed or taken out by guessing its name", async () => {
+    const closed = { id: newId("e"), name: "Ánimo de cada día", spec: SPEC, madeFor: DIARIO };
+    await send("personal", "/api/views", closed);
+    await save({ name: "Mi diario", from: closed.id });
+    const before = tabs();
+    expect(before.at(-1)).toMatchObject({ name: "Mi diario", layout: "own" });
+    const set = (args: object) => turn(["schema.set_view", { type: "libros", ...args }]);
+    asked.length = 0;
+    const guessed = await set({ name: "Mi diario", remove: true });
+    expect(guessed.error).toBe("tool-no-such-view");
+    const beside = await set({ name: "mi diario", view: { layout: "table" } });
+    expect(beside.error).toBeNull();
+    expect(tabs().slice(0, before.length)).toEqual(before);
+    expect(tabs()).toHaveLength(before.length + 1);
+    const other = await set({ name: "Otra", view: { layout: "table" } });
+    expect(JSON.stringify([other, asked])).not.toMatch(/Mi diario|Ánimo/);
+    const { text } = await told("collection_view", {
+      type: "libros",
+      name: "Otra más",
+      view: { layout: "table" },
+    });
+    expect(text).toContain("Otra más");
+    expect(text).not.toContain("Mi diario");
   });
 
   it("of many places and versions it tells the first and how many more", async () => {

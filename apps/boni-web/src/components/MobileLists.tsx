@@ -38,6 +38,7 @@ import { ListShown } from "./ListShown.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { LargeTitle } from "./MobileParts.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
+import { PhoneSamples } from "./SampleTables.tsx";
 import { useSharedWithMe } from "./SharedView.tsx";
 import { useSteadyRows } from "./steadyRows.ts";
 import { TableFiles } from "./TableFiles.tsx";
@@ -118,6 +119,7 @@ export function MobileLibrary() {
           </ul>
         </section>
       )}
+      <PhoneSamples />
       {shared.length > 0 && (
         <section>
           <h2 className="m-label">{t("shared.section")}</h2>

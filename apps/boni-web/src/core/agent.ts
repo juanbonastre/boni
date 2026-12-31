@@ -618,6 +618,27 @@ export interface DataUsage {
   days: number;
   types: Record<string, { reads: Who[]; writes: Who[] }>;
 }
+/** A sample table to start from (D-181): its name and those of its columns. */
+export interface SampleTable {
+  id: string;
+  name: string;
+  columns: string[];
+}
+export const parseSamples = (b: unknown): SampleTable[] =>
+  (isObj(b) && Array.isArray(b.samples) ? b.samples : []).flatMap((s) =>
+    isObj(s) && typeof s.id === "string" && typeof s.name === "string"
+      ? [
+          {
+            id: s.id,
+            name: s.name,
+            columns: Array.isArray(s.columns)
+              ? s.columns.filter((c): c is string => typeof c === "string")
+              : [],
+          },
+        ]
+      : [],
+  );
+
 export function parseUsage(b: unknown): DataUsage {
   const out: DataUsage = { days: 30, types: {} };
   if (!isObj(b) || !isObj(b.types)) return out;
@@ -2823,6 +2844,8 @@ export interface OwnViewDetail {
   view: OwnView;
   /** The collection it was made for. */
   madeFor: string | null;
+  /** The package it came in, by its name, while it is installed. */
+  from: string | null;
   uses: OwnViewUse[];
   versions: { seq: number; at: number; name: string; spec: OwnViewSpec | null }[];
   /** How many versions there are before those. */
@@ -2835,6 +2858,7 @@ function parseOwnDetail(b: unknown): OwnViewDetail | null {
   return {
     view,
     madeFor: str(b.madeFor, 80) ?? null,
+    from: str(b.from, 80) ?? null,
     uses: all(b.uses).flatMap((u): OwnViewUse[] => {
       const type = str(u.type, 80);
       const slots = Object.fromEntries(
@@ -3227,6 +3251,28 @@ export interface ViewLine {
   done: boolean;
   /** The group it is in, by its key and, of an option or a record, its name. */
   group?: { key: string; name?: string };
+  /** In a view of his own, what its drawing shows of the row, by column. */
+  values?: DataRow["values"];
+}
+/** What draws the rows of one of his own (docs/vistas.md §6): the drawing, and the collection as far as it shows it. */
+export interface ViewDrawn {
+  spec: OwnViewSpec;
+  slots: Record<string, string>;
+  type: DataType;
+  titles: Record<string, string>;
+}
+const textsOf = (v: unknown): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(isObj(v) ? v : {}).filter(
+      (e): e is [string, string] => typeof e[1] === "string",
+    ),
+  );
+/** Null when there is none, or it is one that this app does not know how to read: its lines are shown then. */
+function parseDrawn(v: unknown): ViewDrawn | null {
+  if (!isObj(v)) return null;
+  const spec = ownViewErrors(v.spec).length ? null : (v.spec as OwnViewSpec);
+  const type = parseDataType(v.type);
+  return spec && type ? { spec, type, slots: textsOf(v.slots), titles: textsOf(v.titles) } : null;
 }
 /** The first rows of a view, as the server's viewFirst.ts says them. */
 export interface ViewFirst {
@@ -3239,6 +3285,7 @@ export interface ViewFirst {
   /** How a done one looks (D-173); none, struck through. */
   look?: DoneLook;
   by?: { name: string; type: string };
+  own?: ViewDrawn;
   rows: ViewLine[];
   total: number;
 }
@@ -3255,6 +3302,7 @@ export function parseViewFirst(b: unknown): ViewFirst | null {
         title: cut(x.title, 300),
         ...(says ? { says } : {}),
         done: x.done === true,
+        ...(isObj(x.values) ? { values: x.values as DataRow["values"] } : {}),
         ...(g
           ? {
               group: {
@@ -3267,6 +3315,7 @@ export function parseViewFirst(b: unknown): ViewFirst | null {
       },
     ];
   });
+  const own = parseDrawn(b.own);
   const by = isObj(b.by) ? { name: str(b.by.name, 200), type: str(b.by.type, 40) } : null;
   return {
     mark: b.mark.slice(0, 80),
@@ -3275,6 +3324,7 @@ export function parseViewFirst(b: unknown): ViewFirst | null {
     files: b.files === true,
     ...lookIn("look", b.look),
     ...(by?.name && by.type ? { by: { name: by.name, type: by.type } } : {}),
+    ...(own ? { own } : {}),
     rows,
     total: typeof b.total === "number" ? b.total : rows.length,
   };
@@ -5673,6 +5723,14 @@ export class AgentApi {
       { name, ...(parent ? { parent } : {}) },
       "api/data/types",
     );
+    return isObj(b) && typeof b.id === "string" ? b.id : "";
+  };
+  /** The sample tables there are to start from (D-181), in the person's language. */
+  samples = async (): Promise<SampleTable[]> =>
+    parseSamples(await this.call("GET", "", undefined, "api/data/samples"));
+  /** One of them made a collection; its id. */
+  addSample = async (sample: string): Promise<string> => {
+    const b = await this.call("POST", "", { sample }, "api/data/types");
     return isObj(b) && typeof b.id === "string" ? b.id : "";
   };
   /** Who reads and writes each collection (F6): the flows that name it, and who did in the last days. */

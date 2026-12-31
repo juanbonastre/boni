@@ -5,6 +5,7 @@
  * browser can load is written here again, in the server's order; `limit-cases.ts` is run against both.
  */
 import { accountLabel, backAddress } from "../apps/server/src/bankLimits.ts";
+import { offered, offers } from "../apps/server/src/sampleTables.ts";
 import { screenRefs } from "../apps/server/src/screenRefs.ts";
 import { Invalid, normalizeSpec } from "../apps/server/src/v1/contract.ts";
 import { chatChange } from "../packages/agent/src/chatChange.ts";
@@ -302,7 +303,15 @@ function badOptions(raw: unknown, was: readonly { id: string; name: string }[]):
   return null;
 }
 
+/** The sample tables the server offers (D-181), in Spanish. */
+export const samplesOffered = () => offers("es");
+
 function newCollection(b: Rec, held: Held): Answer | null {
+  if (b.sample !== undefined) {
+    const sample = typeof b.sample === "string" ? offered(b.sample, "es") : undefined;
+    if (!sample) return no(400, "bad-body");
+    return held.collections.some((c) => sameName(c.name, sample.name)) ? no(409, "taken") : null;
+  }
   const wrong = badName(b.name);
   if (wrong) return wrong;
   if (
@@ -825,9 +834,11 @@ function badPackage(method: string, rest: string, b: Rec, held: Held): Answer | 
   if (rest === "file") {
     const chosen = Array.isArray(b.automations) ? b.automations.map(rec) : [];
     const pages = Array.isArray(b.pages) ? b.pages : [];
-    return (chosen.length || pages.length) &&
+    const views = Array.isArray(b.views) ? b.views : [];
+    return (chosen.length || pages.length || views.length) &&
       chosen.every((a) => typeof a.id === "string" && held.automation(a.id)) &&
-      pages.every((id) => held.pages.some((p) => p.id === id))
+      pages.every((id) => held.pages.some((p) => p.id === id)) &&
+      views.every((id) => typeof id === "string")
       ? null
       : badRequest();
   }

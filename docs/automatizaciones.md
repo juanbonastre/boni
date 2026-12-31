@@ -4024,7 +4024,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   (AU-146), y el archivo se lleva lo que necesitan: las que llaman, las páginas donde muestran algo, las colecciones que
   nombran con sus columnas y opciones, y sus funciones. Se lleva el borrador, como «Duplicar». Nunca una fila, una
   ejecución, una prueba ni un dato fijado; el identificador de una fila escrito en un paso o en un bloque se quita. Lo
-  escrito en los pasos sí va, y la pantalla lo dice. Las pruebas de una función, y los remitentes y los correos de ejemplo
+  escrito en los pasos sí va, y la pantalla lo dice. También puede llevar vistas propias del dueño (`docs/vistas.md` §7). Las pruebas de una función, y los remitentes y los correos de ejemplo
   de una copia de «Leer correo», se quedan fuera y se nombran (tarea 268). Antes de guardar el archivo se ve su contenido, lo que no se incluye y
   lo que cambia.
   **Instalar** (`apps/server/src/automations/packages.ts`): primero se mira, y nada se hace. Se ve cada automatización con lo que podrá hacer,
@@ -4078,7 +4078,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   `e2e-boni-desktop`).
   Cuando falla (AU-145):
   - **Límites**: 1.000.000 de caracteres el archivo (su código se lee varias veces mientras espera), 50 automatizaciones, 50 colecciones de 200 columnas y 500 opciones,
-    50 funciones y 20 páginas (`PACKAGE_LIMITS`). Uno mayor se rechaza con el límite que pasa, y no se crea uno que no se
+    50 funciones, 20 páginas y 20 vistas propias (`PACKAGE_LIMITS`). Uno mayor se rechaza con el límite que pasa, y no se crea uno que no se
     podría instalar. Con «Funciones» llena (200) no se instala nada.
   - **Errores**: un archivo que no es un paquete, de una versión más nueva o dañado lo dice y ofrece elegir otro. Sin red o
     con el servidor caído, lo elegido sigue en la ventana y «Reintentar» vuelve a mirarlo. Con un servidor de antes,

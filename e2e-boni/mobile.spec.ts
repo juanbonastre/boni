@@ -696,6 +696,7 @@ test("the + button: «Crear» with capturing first (the server's buttons, the sh
   await expect(s.locator(".m-group .m-item-title")).toHaveText([
     "Página",
     "En una colección…",
+    "Una tabla de ejemplo…",
     "Subir un archivo",
   ]);
   for (const el of [s.locator(".m-capture"), shortcuts.first()])

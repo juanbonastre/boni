@@ -5,6 +5,7 @@
  * outside and are painted as plain text (A-01).
  */
 import type { Ability, Automation, PackageProblem } from "@boni/automations";
+import type { OwnViewSpec } from "@boni/views";
 import type { AgentApi } from "../core/agent.ts";
 import type { T } from "../i18n.ts";
 import { isRefused, type Refused } from "./client.ts";
@@ -26,6 +27,8 @@ export interface InstalledPackage {
   installed: number;
   automations: { id: string; name: string; state: "unpublished" | "on" | "off" }[];
   pages: { id: string; title: string; icon: string }[];
+  /** His own views; a server from before them does not say it, here or below. */
+  views?: { id: string; name: string }[];
   functions: string[];
   collections: { id: string; name: string }[];
   templates: KeptTemplate[];
@@ -34,6 +37,7 @@ export interface InstalledPackage {
 export interface PackageOffer {
   automations: { id: string; name: string }[];
   pages: { id: string; title: string; icon: string }[];
+  views?: { id: string; name: string }[];
 }
 export interface PackageList {
   packages: InstalledPackage[];
@@ -54,6 +58,7 @@ export interface PackagePlan {
     lacks?: string[];
   }[];
   functions: { name: string; as: string; same: boolean }[];
+  views?: { name: string; as: string; same: boolean; spec: OwnViewSpec }[];
   pages: {
     title: string;
     icon: string;
@@ -80,16 +85,21 @@ export interface PackagePlan {
 export type LeftBehind =
   | { what: "rows"; n: number }
   | { what: "blocks"; name: string; n: number }
-  | { what: "boni" | "template" | "tests" | "mail" | "say" | "examples"; name: string }
+  | {
+      what: "starts" | "view" | "boni" | "template" | "tests" | "mail" | "say" | "examples";
+      name: string;
+    }
   | { what: "column" | "inside"; name: string; of: string };
 export interface PackageMade {
   text: string;
-  holds: Record<"automations" | "templates" | "collections" | "functions" | "pages", string[]>;
+  holds: Record<"automations" | "templates" | "collections" | "functions" | "pages", string[]> & {
+    views?: string[];
+  };
   left: LeftBehind[];
 }
 /** What «Quitar» leaves, and why. */
 export interface Stays {
-  what: "automation" | "page" | "collection" | "function";
+  what: "automation" | "page" | "view" | "collection" | "function";
   name: string;
   why: "rows" | "used" | "changed";
 }
@@ -98,6 +108,7 @@ export interface PackageChosen {
   about: string;
   automations: { id: string; template?: boolean }[];
   pages: string[];
+  views?: string[];
 }
 /** The server's no, with what is wrong with the file when that is why (`package`). */
 export type PackageNo = Refused & { problem?: PackageProblem; max?: number };
@@ -143,6 +154,7 @@ export function problemWords(t: T, p: PackageProblem): string {
 
 export function packageRefused(t: T, r: PackageNo): string {
   if (r.refused === "package" && r.problem) return problemWords(t, r.problem);
+  if (r.refused === "views-full") return t("auto.pack.viewsFull", { max: r.max ?? 100 });
   if (r.refused === "full") return t("auto.fn.full", { max: r.max ?? 200 });
   return r.refused === "stale" ? t("auto.pack.stale") : refusedWords(t, r.refused);
 }
@@ -154,18 +166,30 @@ export const leftWords = (t: T, x: LeftBehind): string =>
 /** The notice of «Quitar»: where what he may have changed went, and what stays and why. */
 export function removedWords(
   t: T,
-  p: Pick<InstalledPackage, "name" | "automations" | "pages">,
+  p: Pick<InstalledPackage, "name" | "automations" | "pages" | "views">,
   stays: readonly Stays[],
 ): string {
   const went = (all: readonly unknown[], what: Stays["what"]) =>
     all.length > stays.filter((x) => x.what === what).length;
   const [automations, pages] = [went(p.automations, "automation"), went(p.pages, "page")];
+  const views = went(p.views ?? [], "view");
   const where =
-    automations && pages ? "both" : automations ? "automations" : pages ? "pages" : null;
+    automations && pages && !views
+      ? (["both"] as const)
+      : [
+          ...(automations ? (["automations"] as const) : []),
+          ...(pages && views
+            ? (["pagesViews"] as const)
+            : pages
+              ? (["pages"] as const)
+              : views
+                ? (["views"] as const)
+                : []),
+        ];
   const list = stays.map((x) => `«${x.name}» (${t(`auto.pack.stays.${x.why}`)})`).join(", ");
   return [
     t("auto.pack.removed", { name: p.name }),
-    where && t(`auto.pack.went.${where}`),
+    ...where.map((x) => t(`auto.pack.went.${x}`)),
     list && t(stays.length === 1 ? "auto.pack.stay" : "auto.pack.stays", { list }),
   ]
     .filter(Boolean)

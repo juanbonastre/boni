@@ -990,7 +990,10 @@ function screenReader(
 
   const viewOf = (def: TypeDef, v: DatabaseView, by: Label, name?: string): Val => {
     const out: Record<string, Val> = { layout: leaf(v.layout, code) };
-    if (name) out.name = leaf(name, by);
+    // A tab is called as the view it draws with, or did before its layout was another: one the models are not told of is
+    // not named either.
+    const own = v.own ? view.get(v.own.view) : null;
+    if (name && (own || !v.own)) out.name = leaf(name, by);
     const group = key(def, v.group);
     if (group) out.group = leaf(fieldName(group), code);
     // The box a list ticks to mark a row done (D-168).
@@ -1046,8 +1049,10 @@ function screenReader(
     });
     if (rules.length) out.filter = list(rules, code);
     // One of his views (docs/vistas.md): which, and the column of each slot, those he may read.
-    const own = v.layout === "own" && v.own ? view.get(v.own.view) : null;
-    const drawn = own && own.entity.deleted === undefined ? ownViewFrom(own.entity) : null;
+    const drawn =
+      v.layout === "own" && own && own.entity.deleted === undefined
+        ? ownViewFrom(own.entity)
+        : null;
     if (v.own && drawn)
       out.own = rec(
         {

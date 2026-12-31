@@ -8,6 +8,7 @@ import { loadDataTypes, useStore, useViews } from "../store.ts";
 import { CollectionsUsage } from "./Collections.tsx";
 import { DatabaseBlock } from "./DatabaseBlock.tsx";
 import { Part } from "./Part.tsx";
+import { MyDataSamples } from "./SampleTables.tsx";
 import { LargeHeading } from "./titleInView.tsx";
 
 const MY_DATA = SYS.data.id;
@@ -52,6 +53,7 @@ export function AllPagesView() {
             views={views.control}
           />
         </Part>
+        <MyDataSamples />
         <CollectionsUsage />
       </div>
     </div>

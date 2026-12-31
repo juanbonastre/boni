@@ -223,6 +223,7 @@ import {
   watchSession,
 } from "./reply.ts";
 import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts";
+import { addSample, samplesOf } from "./samples.ts";
 import type { SecretKey } from "./secret.ts";
 import { changeSeries, writtenIn } from "./seriesEdit.ts";
 import { ownShares, sharedMark, sharing } from "./shared.ts";
@@ -971,8 +972,8 @@ export function makeApp(opts: ServerOptions): App {
         case "GET /api/agent/automations/packages":
           return automation("automations.read", { id: "packages", part: "packages" });
         case "POST /api/agent/automations/packages/file": {
-          const { name, about, automations, pages } = await bodyOf(req);
-          const chosen = { name, about, automations, pages };
+          const { name, about, automations, pages, views } = await bodyOf(req);
+          const chosen = { name, about, automations, pages, ...(views ? { views } : {}) };
           return automation("automations.package", { do: "file", ...chosen });
         }
         case "POST /api/agent/automations/packages/preview": {
@@ -1685,8 +1686,15 @@ export function makeApp(opts: ServerOptions): App {
           const type = url.searchParams.get("type");
           return send(res, 200, type ? { notes: treeNotes(store, type) } : treeOf(store));
         }
-        if (route === "POST /api/data/types")
-          return send(res, 200, createCollection(store, await bodyOf(req), s.device));
+        if (route === "GET /api/data/samples") return send(res, 200, { samples: samplesOf(store) });
+        if (route === "POST /api/data/types") {
+          const b = await bodyOf(req);
+          const made =
+            b.sample === undefined
+              ? createCollection(store, b, s.device)
+              : addSample(store, b.sample, s.device);
+          return send(res, 200, made);
+        }
         // A route that runs its action as the owner's hand (`ROUTE_RUNS`): its answer, or null once refused by the policy.
         // What its area's code refuses is said whole, as that code says it (below); a code of the action's own, by `said`.
         const hand = async (

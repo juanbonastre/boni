@@ -1,7 +1,7 @@
 /**
  * A package of automations (docs/automatizaciones.md AU-145, docs/sistema.md §4.5, phase F19): one file with automations,
- * the collections they name (their columns, never a row), the saved functions they call, the pages that use them and the
- * automations it offers as templates. Everything here is pure: its closed shape and its limits (`parsePackage`), what one
+ * the collections they name (their columns, never a row), the saved functions they call, the pages that use them, the
+ * owner's own views those pages draw with (docs/vistas.md §7) and the automations it offers as templates. Everything here is pure: its closed shape and its limits (`parsePackage`), what one
  * of its parts names (`namedOf`, `collectionKeysIn`, `functionNamesIn`), and the package written for another account
  * (`rewritten`), whose collections, functions, automations and pages have other ids and maybe other names.
  *
@@ -25,6 +25,10 @@ import {
   type Sensitivity,
 } from "@boni/entities";
 import {
+  isAutomation,
+  OWN_LIMITS,
+  type OwnViewSpec,
+  ownViewErrors,
   type PageBlock,
   type PageSpec,
   pageErrors,
@@ -46,8 +50,14 @@ import {
 } from "./savedFunctions.ts";
 import { lowerYes } from "./writes.ts";
 
-/** The version of the file: one of a newer Boni is said to be so, never read halfway. */
-export const PACKAGE_FORMAT = 1;
+/**
+ * The version of the file: one of a newer Boni is said to be so, never read halfway. Only a file with views says 2, so a
+ * Boni that knows nothing of them goes on installing the rest.
+ */
+export const PACKAGE_FORMAT = 2;
+/** The format a file with these parts is written with. */
+export const formatOf = (pkg: { views: readonly unknown[] }): 1 | 2 =>
+  pkg.views.length ? PACKAGE_FORMAT : 1;
 /** What says that a file is one: its first key. */
 export const PACKAGE_MARK = "package";
 
@@ -63,6 +73,7 @@ export const PACKAGE_LIMITS = {
   options: 500,
   functions: 50,
   pages: 20,
+  views: 20,
   /** Lists and objects one inside another: whatever reads a deeper one could run out of stack. */
   depth: 100,
 } as const;
@@ -102,15 +113,23 @@ export interface PackagePage {
   icon: string;
   spec: PageSpec;
 }
+/** One of the owner's own views: how a row is drawn, by slots, so it names no collection. */
+export interface PackageOwnView {
+  id: string;
+  name: string;
+  spec: OwnViewSpec;
+}
 export interface AutomationPackage {
   boni: typeof PACKAGE_MARK;
-  format: typeof PACKAGE_FORMAT;
+  format: 1 | 2;
   name: string;
   about: string;
   automations: PackageAutomation[];
   collections: PackageCollection[];
   functions: FunctionDoc[];
   pages: PackagePage[];
+  /** Not in a file of format 1. */
+  views: PackageOwnView[];
 }
 
 /**
@@ -131,6 +150,12 @@ const isText = (v: unknown, max: number, empty = false): v is string =>
 /** What a name shown before he says yes cannot hold: controls, and what turns a text around so it reads as another. */
 const HIDDEN = /[^\P{Cc}\t\n\r]|[\u202a-\u202e\u2066-\u2069]/u;
 
+/** What is written and not seen: with one, a view would look as one of his. An emoji's joiner is none of them. */
+const UNSEEN = /\u200b|\u200e|\u200f|\u061c|\u2060|\ufeff/;
+/** A view as it goes in a file: without what this very file would be refused for. */
+export const withoutUnseen = (v: string): string =>
+  [...v].filter((c) => !HIDDEN.test(c) && !UNSEEN.test(c)).join("");
+
 /** As packages/entities' ids and keys of a collection and of a column. */
 const ID = /^[a-z][a-z0-9_]{1,63}$/;
 const KEY = /^[a-z][a-z0-9_-]{0,39}$/;
@@ -143,7 +168,8 @@ const BONI_OWN = /^t_sys_/;
 const OPTION = /^[\p{L}\p{N}_-]{1,80}$/u;
 const MADE = "[0-9a-hjkmnp-tv-z]{26}";
 const AUTOMATION_ID = new RegExp(`^a_${MADE}$`);
-const PAGE_ID = new RegExp(`^e_${MADE}$`);
+/** A page's or a view's: both are records. */
+const RECORD_ID = new RegExp(`^e_${MADE}$`);
 /** A row's, a page's or an automation's id, wherever it is written. */
 const MADE_IDS = new RegExp(`(?<![\\w-])[ae]_${MADE}(?![\\w-])`, "g");
 
@@ -271,11 +297,31 @@ function automationOf(v: unknown): PackageAutomation | null {
 function pageOf(v: unknown): PackagePage | null {
   if (!isObj(v) || !only(v, ["id", "title", "icon", "spec"])) return null;
   const { id, title, icon, spec } = v;
-  if (typeof id !== "string" || !PAGE_ID.test(id)) return null;
+  if (typeof id !== "string" || !RECORD_ID.test(id)) return null;
   if (!isText(title, 120, true) || !isText(icon, 40, true) || pageErrors(spec).length) return null;
   // Only Boni's template pages say they are one.
   if ((spec as PageSpec).template !== undefined) return null;
   return { id, title, icon, spec: spec as PageSpec };
+}
+
+/** Its code is read by the server, which has what reads it (`calcErrors`). */
+function viewOf(v: unknown): PackageOwnView | null {
+  if (!isObj(v) || !only(v, ["id", "name", "spec"])) return null;
+  const { id, name, spec } = v;
+  if (typeof id !== "string" || !RECORD_ID.test(id)) return null;
+  if (
+    !isText(name, OWN_LIMITS.name) ||
+    UNSEEN.test(name) ||
+    /[\r\n]/.test(name) ||
+    ownViewErrors(spec).length
+  )
+    return null;
+  // Its labels and its code are shown before he says yes, as a name is.
+  let hidden = false;
+  textsOf(spec, (s) => {
+    hidden ||= HIDDEN.test(s) || UNSEEN.test(s);
+  });
+  return hidden ? null : { id, name: name.trim(), spec: spec as OwnViewSpec };
 }
 
 /** Whether a value holds lists or objects deeper than `max`, looked at without going down into it. */
@@ -301,6 +347,16 @@ export function collectionIdsIn(b: PageBlock): string[] {
   };
   return [source, collection, ...(view?.also ?? [])].filter((x) => x !== undefined);
 }
+/** The view of the owner's a table of a page is drawn with, or was: it keeps it when its layout changes. */
+export const ownViewIn = (b: PageBlock): string | undefined =>
+  b.type === "database" ? b.view.own?.view : undefined;
+/** A block whose slots have no automation: which one a button starts is only the owner's to pick (D-170). */
+export function withoutStarts<B extends PageBlock>(b: B): B {
+  if (b.type !== "database" || !b.view.own) return b;
+  const { own } = b.view;
+  const slots = Object.fromEntries(Object.entries(own.slots).filter(([, x]) => !isAutomation(x)));
+  return { ...b, view: { ...b.view, own: { ...own, slots } } };
+}
 /** Whether a page may show it although it is not in the file: Boni's own records, which every account has. */
 export const isBoniOwn = (collection: string): boolean =>
   Object.values(SYS).some((x) => x.id === collection);
@@ -311,6 +367,16 @@ function strange(pkg: Omit<AutomationPackage, "boni" | "format">): string | unde
   const names = new Set(pkg.collections.map((c) => c.name));
   const types = new Set(pkg.collections.map((c) => c.id));
   const flows = new Set(pkg.automations.map((a) => a.doc.id));
+  const views = new Set(pkg.views.map((v) => v.id));
+  const columns = new Map(pkg.collections.map((c) => [c.id, new Set(c.fields.map((f) => f.id))]));
+  /** With its slots over columns the file says: another could be one of his, which he would not see before his yes. */
+  const drawn = (b: PageBlock) => {
+    const view = ownViewIn(b);
+    if (view === undefined || b.type !== "database") return true;
+    const of = columns.get(b.source);
+    const slots = Object.values(b.view.own?.slots ?? {});
+    return views.has(view) && slots.every((x) => isAutomation(x) || !of || of.has(x));
+  };
   const all = (list: Iterable<string>, has: (x: string) => boolean) => [...list].every(has);
   const a = pkg.automations.findIndex(
     ({ doc }) =>
@@ -323,7 +389,8 @@ function strange(pkg: Omit<AutomationPackage, "boni" | "format">): string | unde
   const p = pkg.pages.findIndex(
     ({ spec }) =>
       !pageUsesOf(spec).every((u) => flows.has(u.flow)) ||
-      !spec.blocks.every((b) => all(collectionIdsIn(b), (x) => types.has(x) || isBoniOwn(x))),
+      !spec.blocks.every((b) => all(collectionIdsIn(b), (x) => types.has(x) || isBoniOwn(x))) ||
+      !spec.blocks.every(drawn),
   );
   return p >= 0 ? `pages.${p}` : undefined;
 }
@@ -341,7 +408,11 @@ export function parsePackage(text: string): { pkg: AutomationPackage } | Package
   if (!isObj(v) || v.boni !== PACKAGE_MARK || typeof v.format !== "number") return { why: "not" };
   if (v.format > PACKAGE_FORMAT) return { why: "newer" };
   if (deeper(v, PACKAGE_LIMITS.depth)) return { why: "broken", where: "package" };
-  const lists = ["automations", "collections", "functions", "pages"] as const;
+  const lists = ["automations", "collections", "functions", "pages", "views"] as const;
+  if (v.format < 2) {
+    if ("views" in v) return { why: "broken", where: "package" };
+    v.views = [];
+  }
   const broken = (where: string): PackageProblem => ({ why: "broken", where });
   if (!only(v, ["boni", "format", "name", "about", ...lists])) return broken("package");
   if (!isText(v.name, PACKAGE_LIMITS.name)) return broken("name");
@@ -394,6 +465,10 @@ export function parsePackage(text: string): { pkg: AutomationPackage } | Package
     return broken("collections");
   if (!distinct(functions.map((f) => f.name))) return broken("functions");
   if (!distinct(pages.map((p) => p.id))) return broken("pages");
+  const views = read("views", viewOf);
+  if (typeof views === "number") return broken(`views.${views}`);
+  if (!distinct([...pages, ...views].map((x) => x.id)) || !distinctNames(views))
+    return broken("views");
   if (!distinct(automations.map((a) => a.doc.id))) return broken("automations");
   const parts = {
     name: v.name.trim(),
@@ -402,10 +477,11 @@ export function parsePackage(text: string): { pkg: AutomationPackage } | Package
     collections,
     functions,
     pages,
+    views,
   };
   const where = strange(parts);
   if (where) return broken(where);
-  return { pkg: { boni: PACKAGE_MARK, format: PACKAGE_FORMAT, ...parts } };
+  return { pkg: { boni: PACKAGE_MARK, format: v.format < 2 ? 1 : 2, ...parts } };
 }
 
 // ---------------------------------------------------------------- what a part names
@@ -512,7 +588,7 @@ export interface PackageThere {
   collections: ReadonlyMap<string, CollectionThere>;
   /** By the package's name. */
   functions: ReadonlyMap<string, string>;
-  /** Of its automations and its pages, by the package's id. */
+  /** Of its automations, its pages and its views, by the package's id. */
   ids: ReadonlyMap<string, string>;
 }
 
@@ -603,7 +679,7 @@ export function functionsThere(
 export function rewritten(
   pkg: AutomationPackage,
   there: PackageThere,
-): Pick<AutomationPackage, "automations" | "functions" | "pages"> {
+): Pick<AutomationPackage, "automations" | "functions" | "pages" | "views"> {
   const byKey = byKeyOf(pkg, there);
   const keys = new Map([...byKey].map(([key, { to }]) => [key, to.key]));
   const inCode = codeThere(byKey, there.functions);
@@ -652,7 +728,16 @@ export function rewritten(
       const c = there.collections.get(s);
       if (c) named.push(c);
     });
-    return swapped(swapped(swapped(b, idsOf(named)), types), there.ids);
+    const columns = idsOf(named);
+    const its = swapped(swapped(swapped(b, columns), types), there.ids);
+    if (b.type !== "database" || !b.view.own || its.type !== "database") return its;
+    // A slot may be called as a column is: only what it takes changes.
+    const slots = Object.entries(b.view.own.slots).map(([k, x]) => [k, columns.get(x) ?? x]);
+    const view = there.ids.get(b.view.own.view) ?? b.view.own.view;
+    return withoutStarts({
+      ...its,
+      view: { ...its.view, own: { view, slots: Object.fromEntries(slots) } },
+    });
   };
   const pages = pkg.pages.map((p) => {
     const { blocks, ...rest } = pageWithoutWord(p.spec);
@@ -662,7 +747,8 @@ export function rewritten(
       spec: { ...swapped(rest, there.ids), blocks: blocks.map(blockOf) },
     };
   });
-  return { automations, functions, pages };
+  const views = pkg.views.map((v) => ({ ...v, id: there.ids.get(v.id) ?? v.id }));
+  return { automations, functions, pages, views };
 }
 
 /** An expression's text with the JavaScript of each `{{ }}` passed through `inCode`; the text around them stays. */

@@ -144,7 +144,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/agent/proposals/:id/reject": ["inbox.reject"],
   // «Datos» (dataActions.ts and the core's): a collection, its fields, a record. A row of «Automatizaciones», «Mis datos» or
   // «Páginas» is that area's own (automation, collection, page), as the route runs it.
-  "POST /api/data/types": ["schema.create_type"],
+  // One of the sample tables (D-181) comes with its roles and its form.
+  "POST /api/data/types": ["schema.create_type", "schema.set_roles", "schema.set_quick"],
   "DELETE /api/data/types/:type": ["schema.delete_type"],
   "PUT /api/data/types/:type/parent": ["schema.move_type"],
   "PUT /api/data/types/:type/name": ["schema.rename_type"],
@@ -379,7 +380,7 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
   "POST /api/agent/proposals/:id/reject":
     "what code or an assistant proposed is refused here with Boni's models off too, and what Boni learns from the «No» is noted with it",
   "POST /api/data/types":
-    "the owner makes it with its name and where it goes, nothing else; the action is a model's whole proposal, with what goes in it and its columns, for his card",
+    "the owner makes it with its name and where it goes, or from one of the sample tables (D-181), nothing else; the action is a model's whole proposal, with what goes in it and its columns, for his card",
   "POST /api/data/types/:type/fields":
     "«Duplicar» a column copies its values: schema.add_field and entities.update in one",
   "PUT /api/data/types/:type/fields/:field":

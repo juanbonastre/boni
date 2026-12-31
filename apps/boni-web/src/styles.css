@@ -7973,6 +7973,20 @@ textarea.db-input {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+/* In a widget all of a card opens its row: what is under the pointer is its name's button. */
+.own-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.own-widget .own-item:hover {
+  background: var(--hover);
+}
+.own-widget .own-cards {
+  --own: 130px;
+  gap: 8px;
+}
 button.own-title {
   padding: 4px 0;
   text-align: left;
@@ -10243,6 +10257,63 @@ button.ghost-open:hover {
   margin: 0;
   font-size: 30px;
   font-weight: 700;
+}
+/* The sample tables to start from, in «Mis datos» (D-181). */
+.samples-place {
+  margin-top: 28px;
+}
+.samples-more {
+  margin-top: 20px;
+}
+.samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 10px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.sample-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+.sample-card:hover:not(:disabled) {
+  background: var(--hover);
+}
+.samples-place [aria-busy="true"],
+.m-item-main[aria-busy="true"] {
+  opacity: 0.55;
+}
+.sample-card:disabled,
+.m-item-main:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.sample-card .m-item-title {
+  font-size: 14px;
+}
+.sample-card .m-item-sub {
+  font-size: 12.5px;
+  white-space: normal;
+}
+.samples-hint {
+  margin: 8px 4px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.sample-icon {
+  display: grid;
+  color: var(--muted);
 }
 .dash-h2 {
   margin: 4px 0 0;
@@ -17779,6 +17850,10 @@ button.auto-log-line {
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
   font-size: 13px;
+}
+.auto-pack-plan li > .own-cards,
+.auto-pack-plan li > .own-rows {
+  margin: 6px 0;
 }
 .auto-pack-collection {
   display: flex;

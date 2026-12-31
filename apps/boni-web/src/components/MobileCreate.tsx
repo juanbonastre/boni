@@ -7,6 +7,7 @@ import {
   Pencil,
   Plus,
   Smartphone,
+  Table2,
   Trash2,
   Upload,
   Zap,
@@ -38,6 +39,7 @@ import {
   useVisibleShortcuts,
 } from "../store.ts";
 import { BottomSheet, type Menu } from "./MobileParts.tsx";
+import { SamplesStep } from "./SampleTables.tsx";
 
 /** Made while «Pendientes» is what its list shows, a new record is a task there, though it keeps events too (D-140). */
 const taskHere = (type: string): Record<string, DataValue> => {
@@ -105,9 +107,9 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
   const home = useStore((s) => s.home);
   const types = useStore((s) => s.dataTypes);
   const shortcuts = useVisibleShortcuts();
-  const [step, setStep] = useState<"what" | "where">("what");
+  const [step, setStep] = useState<"what" | "where" | "sample">("what");
   // The browser's Back has the second step to close too.
-  useBackLayer(step === "where");
+  useBackLayer(step !== "what");
   const file = useRef<HTMLInputElement | null>(null);
   const actions = quickButtons(home);
   if (step === "where")
@@ -139,6 +141,12 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
               </li>
             ))}
         </ul>
+      </BottomSheet>
+    );
+  if (step === "sample")
+    return (
+      <BottomSheet title={t("samples.titleMore")} close={close} back={() => setStep("what")}>
+        <SamplesStep close={close} />
       </BottomSheet>
     );
   return (
@@ -220,6 +228,13 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
           <button type="button" className="m-item-main row" onClick={() => setStep("where")}>
             <Database size={20} strokeWidth={1.8} />
             <span className="m-item-title">{t("create.record")}</span>
+            <ChevronRight size={18} strokeWidth={1.8} className="m-chev" />
+          </button>
+        </li>
+        <li className="m-item">
+          <button type="button" className="m-item-main row" onClick={() => setStep("sample")}>
+            <Table2 size={20} strokeWidth={1.8} />
+            <span className="m-item-title">{t("samples.create")}</span>
             <ChevronRight size={18} strokeWidth={1.8} className="m-chev" />
           </button>
         </li>

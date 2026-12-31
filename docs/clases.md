@@ -387,6 +387,37 @@ ponen en varias páginas y las de los widgets solo contaban movimientos, y una c
 - **Vacío:** «Todavía no tienes ninguna gráfica»; una sin filas en su periodo lo dice.
 - **Móvil:** el mismo editor en una hoja, con la gráfica encima.
 
+**Hecho, paso 3f (2026-12-31, tarea 427; D-181): tablas de ejemplo para empezar.** Una cuenta nueva solo traía las páginas de
+Boni, sin nada que dijera por dónde empezar. Ahora se le ofrecen tres:
+
+| Tabla | Columnas | Con qué viene |
+|---|---|---|
+| Tareas | Tarea, Hecha, Para el, Prioridad | los papeles «hecha» y «día»; una vista «Lista» con su casilla y otra «Tabla» |
+| Gastos | Concepto, Importe, Fecha, Categoría | los papeles del dinero; una tabla, lo último primero |
+| Libros | Título, Autor, Estado, Terminado el | ningún papel; una tabla y un tablero por estado |
+
+- **Ninguna se crea sola.** Se añaden con un toque, llegan vacías y con su formulario en el «+» (3d).
+- **Una vez añadida es una colección cualquiera:** se renombra, se le cambian las columnas o los papeles y se borra. No guarda de
+  dónde salió, y ningún otro código la conoce (D-14). Todo lo que trae se puede poner a mano en otra; la excepción es el tipo
+  de «Importe», una columna de dinero, que hoy a mano solo se hace como número.
+- **Dónde se ofrecen:** mientras no hay ninguna tabla suya, en Inicio y en «Páginas» del móvil, y en la barra lateral y «Mis
+  datos» del ordenador. Después, siempre, en «Crear» del móvil y tras el botón «Añadir una tabla de ejemplo» de «Mis datos».
+- **Qué trae cada una** está en un solo sitio, en los dos idiomas (`sampleTables.ts`), y lo da el servidor
+  (`GET /api/data/samples`). Se añade con la misma ruta que crea una colección, entera o nada.
+- **Gastos es la del dinero** solo si la cuenta no tenía otra: nunca quita el sitio a la que ya usa (D-169). Con otra, es una
+  tabla más: su formulario es el de cualquier colección y guarda el importe como se escribe, con su signo.
+- **Fuera:** filas de ejemplo dentro, una tabla de eventos y que cada persona guarde las suyas como plantilla.
+
+**Cuando falla (3f).**
+- **Límites:** no se escribe nada al añadirla, así que no hay ninguno propio; una cuenta puede tener las colecciones que quiera.
+- **Errores:** si ya hay una que se llama igual, lo pone y no se puede tocar; no se crea una segunda. Si el servidor la rechaza, se
+  dice y se puede volver a tocar. Si la respuesta se pierde, las listas se leen otra vez: si se creó, se ve. «Deshacer» la lleva a
+  la papelera, y si ya tiene algo dentro no la borra y lo dice.
+- **Sin conexión:** añadir una lo dice y no la crea.
+- **Conflicto:** dos aparatos que añaden la misma a la vez: el segundo recibe que ese nombre ya está.
+- **Vacío:** un servidor de antes no las tiene, y en su sitio lo dice y pide actualizarlo.
+- **Móvil:** la misma lista, en filas para el dedo.
+
 ## 7. Orden
 
 Cada paso es un PR con sus pruebas, y se despliega al cerrarse:

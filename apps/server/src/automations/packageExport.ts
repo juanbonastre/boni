@@ -1,6 +1,7 @@
 /**
  * «Crear paquete» (docs/automatizaciones.md AU-145, phase F19): the owner chooses automations and pages, and the file
- * is made with all they need to work somewhere else: the automations they call, the pages they show things in, the
+ * is made with all they need to work somewhere else: the automations they call, the pages they show things in, the views
+ * of his those are drawn with (docs/vistas.md §7), which he may also choose alone, the
  * collections they name (their columns and options), the saved functions their code calls. It writes nothing.
  *
  * What stays behind is never silent (`left`): a row fixed in a step or a block, a block that shows one of his files, a
@@ -22,6 +23,7 @@ import {
   collectionKeysIn,
   collectionNamesIn,
   type FunctionDoc,
+  formatOf,
   functionNamesIn,
   functionReads,
   heldUnder,
@@ -29,22 +31,34 @@ import {
   isBoniType,
   MAIL_REPLY_TYPE,
   namedOf,
-  PACKAGE_FORMAT,
+  ownViewIn,
   PACKAGE_MARK,
   type PackageAutomation,
   type PackageCollection,
   type PackageField,
+  type PackageOwnView,
   type PackagePage,
   type PackageProblem,
   parseAutomation,
   parsePackage,
   type Step,
   withoutIds,
+  withoutStarts,
+  withoutUnseen,
 } from "@boni/automations";
 import { rolesOf, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import { type PageBlock, type PageSpec, pageErrors } from "@boni/views";
+import {
+  isAutomation,
+  type OwnViewSpec,
+  ownViewErrors,
+  type PageBlock,
+  type PageSpec,
+  pageErrors,
+  pageUsesOf,
+} from "@boni/views";
 import { userTypes } from "../data.ts";
+import { listViews } from "../ownViews.ts";
 import { getPage, listPages } from "../pages.ts";
 import { boniOwn } from "./boni.ts";
 import { collectionNamed } from "./collections.ts";
@@ -58,6 +72,7 @@ export interface PackageChosen {
   /** `template`: it goes as a template, to start others from. */
   automations: { id: string; template?: boolean }[];
   pages: string[];
+  views: string[];
 }
 
 /** What does not go in the file as it is, by what it is; `n`, how many. */
@@ -66,6 +81,10 @@ export type LeftBehind =
   | { what: "rows"; n: number }
   /** Blocks of a page: a file, a chart of before, a link to a page that does not go. */
   | { what: "blocks"; name: string; n: number }
+  /** Which automations the buttons of a page's rows start: whoever installs it picks them (D-170). */
+  | { what: "starts"; name: string }
+  /** A view of his that says nothing without what does not go. */
+  | { what: "view"; name: string }
   /** An automation of Boni's own that one of his names. */
   | { what: "boni"; name: string }
   /** A relation column, whose other collection nothing in the package needs. */
@@ -93,6 +112,7 @@ export interface PackageMade {
     collections: string[];
     functions: string[];
     pages: string[];
+    views: string[];
   };
   left: LeftBehind[];
 }
@@ -101,6 +121,7 @@ export interface PackageMade {
 export function packable(store: UserStore): {
   automations: { id: string; name: string }[];
   pages: { id: string; title: string; icon: string }[];
+  views: { id: string; name: string }[];
 } {
   return {
     automations: store.journal
@@ -108,6 +129,8 @@ export function packable(store: UserStore): {
       .filter((a) => !boniOwn(a.by))
       .map((a) => ({ id: a.id, name: a.name })),
     pages: listPages(store).map(({ id, title, icon }) => ({ id, title, icon })),
+    // One a newer Boni drew is not read here, so it cannot go.
+    views: listViews(store).flatMap(({ id, name, spec }) => (spec ? [{ id, name }] : [])),
   };
 }
 
@@ -156,6 +179,19 @@ function withoutFlows(b: PageBlock, goes: (flow: string) => boolean): PageBlock 
   return own !== undefined && !goes(own) ? null : kept;
 }
 
+/**
+ * A table as it is seen: without the view of his it had before its layout was another, and its slots without the columns
+ * that do not go (archived or hidden), which show nothing.
+ */
+function asDrawn(b: PageBlock, columnsOf: (type: string) => ReadonlySet<string>): PageBlock {
+  if (b.type !== "database" || !b.view.own) return b;
+  const { own, ...view } = b.view;
+  if (view.layout !== "own") return { ...b, view };
+  const has = columnsOf(b.source);
+  const slots = Object.entries(own.slots).filter(([, x]) => isAutomation(x) || has.has(x));
+  return { ...b, view: { ...view, own: { ...own, slots: Object.fromEntries(slots) } } };
+}
+
 const fits = (b: PageBlock) => pageErrors({ version: 1, blocks: [b] }).length;
 
 /** A page as it goes: its blocks without what is not in the package, and how many of them stay behind. */
@@ -164,13 +200,17 @@ function pageGoing(
   flows: ReadonlyMap<string, string>,
   kept: ReadonlySet<string>,
   live: (type: string) => boolean,
-): { spec: PageSpec; rows: number; blocks: number } {
+  columnsOf: (type: string) => ReadonlySet<string>,
+): { spec: PageSpec; rows: number; blocks: number; starts: boolean } {
   const goes = (flow: string) => flows.has(flow);
   /** With the automations it names by the ids they have in the file. */
   const renamed = <V>(v: V) => changedUnder(v, "flow", (f) => flows.get(f) ?? f);
-  let [rows, gone] = [0, 0];
+  let [rows, gone, starts] = [0, 0, false];
   const blocks: PageBlock[] = [];
-  for (const b of spec.blocks) {
+  for (const x of spec.blocks) {
+    const had = asDrawn(x, columnsOf);
+    const b = withoutStarts(had);
+    starts ||= pageUsesOf({ blocks: [had] }).length > pageUsesOf({ blocks: [b] }).length;
     const own =
       b.type === "chart" ||
       (b.type === "action" && b.shortcut) ||
@@ -190,6 +230,7 @@ function pageGoing(
     spec: { ...rest, ...(onOpen && goes(onOpen.flow) ? { onOpen: renamed(onOpen) } : {}), blocks },
     rows,
     blocks: gone,
+    starts,
   };
 }
 
@@ -277,10 +318,14 @@ export function exportPackage(
   if (hand.trust !== "personal") return { refused: "not-personal" };
   const rows = new Map(store.journal.automations().map((a) => [a.id, a]));
   const pageIds = new Set(listPages(store).map((p) => p.id));
+  const mineViews = new Map(
+    listViews(store).flatMap(({ id, name, spec }) => (spec ? [[id, { id, name, spec }]] : [])),
+  );
   if (
-    (!chosen.automations.length && !chosen.pages.length) ||
+    (!chosen.automations.length && !chosen.pages.length && !chosen.views.length) ||
     chosen.automations.some((a) => !rows.has(a.id) || boniOwn(rows.get(a.id)?.by ?? "")) ||
-    chosen.pages.some((p) => !pageIds.has(p))
+    chosen.pages.some((p) => !pageIds.has(p)) ||
+    chosen.views.some((v) => !mineViews.has(v))
   )
     return BAD;
   const left: LeftBehind[] = [];
@@ -323,11 +368,32 @@ export function exportPackage(
 
   // Their ids are the file's own: an automation made from a flow of before has a word for one.
   const ids = new Map([...docs.keys()].map((id) => [id, automationId()]));
-  const kept = new Set([...ids.values(), ...pages.keys()]);
   const templates = new Set(chosen.automations.flatMap((a) => (a.template ? [a.id] : [])));
   const mine = userTypes(store);
   const [liveKeys, liveIds] = [new Set(mine.map((t) => t.key)), new Set(mine.map((t) => t.id))];
   let gone = 0;
+  const kept = new Set([...ids.values(), ...pages.keys()]);
+  const views = new Map<string, PackageOwnView>();
+  for (const id of new Set([
+    ...chosen.views,
+    ...[...pages.values()].flatMap((p) =>
+      p.spec.blocks.flatMap((b) => ownViewIn(asDrawn(b, () => new Set())) ?? []),
+    ),
+  ])) {
+    const v = mineViews.get(id);
+    if (!v) continue;
+    // What he wrote in it goes, as in a step; the id of a row or of an automation does not.
+    const bare = withoutIds(v.spec, new Set());
+    const spec = JSON.parse(JSON.stringify(bare.value), (_k, x) =>
+      typeof x === "string" ? withoutUnseen(x) : x,
+    ) as OwnViewSpec;
+    if (ownViewErrors(spec).length) left.push({ what: "view", name: v.name });
+    else {
+      gone += bare.gone;
+      views.set(id, { id, name: withoutUnseen(v.name), spec });
+      kept.add(id);
+    }
+  }
   const automations = [...docs].map(([id, doc]): PackageAutomation => {
     const steps = changedUnder(doc.steps, "automation", (x) => {
       if (ids.has(x)) return ids.get(x) as string;
@@ -354,9 +420,16 @@ export function exportPackage(
       ...(asTemplate ? { template: true as const } : {}),
     };
   });
+  const columnsOf = (type: string) =>
+    new Set(
+      Object.values(store.schema().types[type]?.fields ?? []).flatMap((f) =>
+        f.archived || f.hidden ? [] : [f.id],
+      ),
+    );
   const goingPages = [...pages.values()].map((p): PackagePage => {
-    const made = pageGoing(p.spec, ids, kept, (x) => liveIds.has(x));
+    const made = pageGoing(p.spec, ids, kept, (x) => liveIds.has(x), columnsOf);
     gone += made.rows;
+    if (made.starts) left.push({ what: "starts", name: p.title });
     if (made.blocks) left.push({ what: "blocks", name: p.title, n: made.blocks });
     return { id: p.id, title: p.title, icon: p.icon, spec: made.spec };
   });
@@ -399,15 +472,17 @@ export function exportPackage(
 
   const pkg: AutomationPackage = {
     boni: PACKAGE_MARK,
-    format: PACKAGE_FORMAT,
+    format: formatOf({ views: [...views] }),
     name: chosen.name.trim(),
     about: chosen.about.trim(),
     automations,
     collections,
     functions,
     pages: goingPages,
+    views: [...views.values()],
   };
-  const file = JSON.stringify(pkg, null, 1);
+  // A file with no views is written as it always was, for a Boni from before them.
+  const file = JSON.stringify({ ...pkg, ...(views.size ? {} : { views: undefined }) }, null, 1);
   // The file is read as whoever installs it will read it: one that would be refused there is not given.
   const read = parsePackage(file);
   if (!("pkg" in read)) return { refused: "package", problem: read };
@@ -419,6 +494,7 @@ export function exportPackage(
       collections: collections.map((c) => c.name),
       functions: functions.map((f) => f.name),
       pages: goingPages.map((p) => p.title),
+      views: pkg.views.map((v) => v.name),
     },
     left,
   };

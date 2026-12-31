@@ -411,16 +411,19 @@ export function DatabaseBlock({
     deviceToday(),
   ]);
   // What was just added stays in sight, first, until the view asks for something else (task 219): a rule that says no
-  // value («mayor que 10») would hide it, and an order could leave it below the rows loaded.
+  // value («mayor que 10») would hide it, and an order could leave it below the rows loaded. Ticked while «Pendientes»
+  // is what shows, it leaves as any other.
   const asks = JSON.stringify([source, filter, view.sort, view.layout, q, ask]);
   const [added, setAdded] = useState<{ asks: string; ids: string[] }>({ asks, ids: [] });
   const steady = useSteadyRows(section, kept, asks);
   const sorted = useMemo(() => {
     const news = (added.asks === asks ? added.ids : []).flatMap(
-      (id) => found.find((r) => r.id === id) ?? [],
+      (id) =>
+        found.find((r) => r.id === id && !(box && show === "todo" && r.values[box.id] === true)) ??
+        [],
     );
     return news.length ? [...news, ...steady.filter((r) => !news.includes(r))] : steady;
-  }, [added, asks, found, steady]);
+  }, [added, asks, found, steady, box?.id, show]);
   // Back from a row's page, that row is loaded, however far down it was, and has the focus (task 219).
   const left = useRef(rowJustLeft());
   const at = left.current ? sorted.findIndex((r) => r.id === left.current) : -1;
@@ -770,7 +773,12 @@ export function DatabaseBlock({
             fields={shown.filter((f) => f.id !== titleField?.id && f.id !== box?.id)}
             titles={data.titles}
             box={box}
-            looked={shownRules.length > 0 || !!q || liveRules(rules ?? []).length > 0}
+            // With no record at all nothing hides them: a new list says how to start. A page's comes from the server
+            // without the ones its rules leave out, so there none is not that.
+            looked={
+              (server || !!data?.rows.length) &&
+              (shownRules.length > 0 || !!q || liveRules(rules ?? []).length > 0)
+            }
             gallery={view.layout === "gallery" || view.layout === "own"}
             fresh={fresh}
           />
@@ -4083,6 +4091,7 @@ export function OwnCards({
   titles,
   fresh = null,
   inside = false,
+  onOpen,
 }: {
   type: DataType;
   rows: readonly DataRow[];
@@ -4092,6 +4101,8 @@ export function OwnCards({
   fresh?: string | null;
   /** Only shown, as the conversation shows a drawing: nothing in it is pressed nor changed. */
   inside?: boolean;
+  /** Only shown, and a press anywhere in a row opens it (a widget of the computer). */
+  onOpen?: (row: DataRow) => void;
 }) {
   const t = useStore((s) => s.t);
   const cards = useCardMenu(type, fresh);
@@ -4125,7 +4136,11 @@ export function OwnCards({
             calcs={calcs}
             still={inside}
             title={
-              inside || !title ? (
+              onOpen ? (
+                <button type="button" className="own-title own-open" onClick={() => onOpen(r)}>
+                  {nameOf(r)}
+                </button>
+              ) : inside || !title ? (
                 <strong className="own-title">{nameOf(r)}</strong>
               ) : thumb ? (
                 <button

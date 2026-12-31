@@ -8173,6 +8173,30 @@ export async function newCollection(
   }
 }
 
+/**
+ * One of the sample tables (D-181) added and opened, with its «Deshacer», which takes it to the trash as any other.
+ * Whether it was made: an answer that was lost may have made it, so the lists are read again.
+ */
+export async function addSampleTable(sample: { id: string; name: string }): Promise<boolean> {
+  try {
+    const id = await agent.addSample(sample.id);
+    await afterMyData();
+    if (onPhone()) showTab("pages");
+    openCollection(id);
+    toastUndo(get().t("samples.added", { name: sample.name }), async () => {
+      if (!(await deleteCollection(id))) return;
+      const { view } = get();
+      if (view.kind === "collection" && view.type === id)
+        onPhone() ? showTab("pages") : showAllPages();
+    });
+    return true;
+  } catch (e) {
+    toast(treeError(e));
+    void afterMyData();
+    return false;
+  }
+}
+
 /** A collection's new name from the sidebar's menu (task 42): at once in the tree; a taken name says so. */
 export async function renameCollection(type: string, name: string) {
   const tree = get().tree;
@@ -8192,7 +8216,7 @@ export async function renameCollection(type: string, name: string) {
 }
 
 /** A collection out of the tree: only an empty one (otherwise it says why). Its row of «Mis datos» brings it back. */
-export async function deleteCollection(type: string) {
+export async function deleteCollection(type: string): Promise<boolean> {
   const t = get().t;
   const name = get().dataTypes?.find((x) => x.id === type)?.name ?? "";
   try {
@@ -8204,8 +8228,10 @@ export async function deleteCollection(type: string) {
         .then(() => afterMyData())
         .catch((e) => toast(treeError(e))),
     );
+    return true;
   } catch (e) {
     toast(treeError(e));
+    return false;
   }
 }
 
