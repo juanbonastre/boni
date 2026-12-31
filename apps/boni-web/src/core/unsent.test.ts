@@ -1,7 +1,7 @@
 import { measure, TIMED, under } from "@boni/pace";
 import { emptyPage, PAGE_LIMITS, textMark } from "@boni/views";
 import { describe, expect, it } from "vitest";
-import type { DataRow, Page } from "./agent.ts";
+import type { DataRow, DataValue, Page } from "./agent.ts";
 import { blocksSent } from "./noteMerge.ts";
 import {
   alsoSent,
@@ -17,6 +17,7 @@ import {
   failedAgain,
   made,
   merged,
+  named,
   newPageWrite,
   ofAccount,
   overPage,
@@ -26,6 +27,7 @@ import {
   pageWrite,
   parseUnsent,
   partsOf,
+  type RowWrite,
   refused,
   refusedPage,
   renamed,
@@ -400,6 +402,44 @@ describe("a write the server refuses (task 211)", () => {
     const got = ofAccount(list, "ejemplo.uno");
     expect(got.mine).toEqual([mine, newPageWrite("e_01", null, 5)]);
     expect(got.others).toEqual([theirs]);
+  });
+});
+
+describe("the names of a row's writes (D-119, task 368)", () => {
+  let n = 0;
+  const name = () => `n${++n}`;
+  const mark = (v: unknown) => `.${textMark(typeof v === "string" ? v : JSON.stringify(v))}`;
+  const row = (values: Record<string, DataValue>, at: number) =>
+    rowWrite("e_1", values, undefined, at);
+
+  it("sent again it keeps its name; saying something else it gets another, in front of those it takes the place of", () => {
+    n = 0;
+    const one = named(row({ a: "x", b: 1 }, 1), name);
+    expect(one.ids).toEqual({ a: [`n1${mark('"x"')}`], b: [`n1${mark(1)}`] });
+    expect(named(one, name)).toBe(one);
+    const [both] = merged([one], row({ a: "y" }, 2)) as RowWrite[];
+    const two = named(both as RowWrite, name);
+    expect(two.ids).toEqual({ a: [`n2${mark('"y"')}`, `n1${mark('"x"')}`], b: one.ids?.b });
+  });
+
+  it("a field answered loses its names with its value: written again, though it says the same, it is another write", () => {
+    n = 0;
+    const one = named(row({ a: "x", b: 1 }, 1), name);
+    const [left] = answered([one], one.path, 1, row({ a: "x" }, 1)) as RowWrite[];
+    const [again] = merged([left as RowWrite], row({ a: "x" }, 2)) as RowWrite[];
+    expect(named(again as RowWrite, name).ids?.a).toEqual([`n2${mark('"x"')}`]);
+  });
+
+  it("names that are none, on the device, are left out, and the write is kept", () => {
+    const w = row({ a: "x" }, 1);
+    for (const ids of [3, { a: "x" }, { a: [1] }])
+      expect(parseUnsent(JSON.stringify([{ ...w, ids }]))).toEqual([w]);
+    const ok = { ...w, ids: { a: ["n"] } };
+    expect(parseUnsent(JSON.stringify([ok]))).toEqual([ok]);
+  });
+
+  it("what is Boni's own, which stands for something else, has none", () => {
+    expect(named(rowWrite("data:t_x", { a: "x" }, undefined, 1), name).ids).toBeUndefined();
   });
 });
 

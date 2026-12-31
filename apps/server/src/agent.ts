@@ -19,6 +19,7 @@ import {
   type ModelProvider,
   markCorrected,
   NOT_LET,
+  ProviderError,
   plain,
   ROLES,
   type Role,
@@ -63,6 +64,7 @@ import {
 } from "./automations/assistantRuns.ts";
 import { refusalCode } from "./automations/boni.ts";
 import { sandboxBox } from "./automations/box.ts";
+import { saveChat } from "./automations/chatSettings.ts";
 import { chatAskAnswered, chatCardAnswered, chatTurn, chatView } from "./automations/chatTurn.ts";
 import { convertFlows, copyBeforeRuns } from "./automations/convert.ts";
 import { openToButtons } from "./automations/convertedButtons.ts";
@@ -111,6 +113,7 @@ import { FAILURES, type FailuresService } from "./failureActions.ts";
 import { failureFacts } from "./failures.ts";
 import { filesService, imageOf } from "./fileActions.ts";
 import { flowMap, mapOwnerOf } from "./flowMap.ts";
+import type { FreeAnswer, FreeAsked, FreeService } from "./free.ts";
 import type { Runner } from "./functions.ts";
 import { Health, watched } from "./health.ts";
 import type { InboxService } from "./inboxActions.ts";
@@ -293,6 +296,8 @@ export class AgentHost {
   mailAccountOf: ((account: number) => string | null) | null = null;
   /** What an account's calendars hold between two days, the repeated events on each of theirs (http.ts gives it). */
   datedOf: ((account: number, from: number, to: number) => Promise<Dated[]>) | null = null;
+  /** The text of when he is free (free.ts); none without a calendar. Set by the server. */
+  freeOf: ((account: number, asked: FreeAsked) => Promise<FreeAnswer | null>) | null = null;
   /** The devices of the account that can still ask in its name, by name (accessList.ts); set by the server. */
   devicesOf: ((account: number) => ReadonlySet<string>) | null = null;
   /** The accounts' mailboxes (mail.ts), for the actions of «Conectores» (connectorActions.ts); set by the server. */
@@ -323,6 +328,8 @@ export class AgentHost {
   readingGuideOf: ((account: number) => Val | null) | null = null;
   /** The account's own models (models.ts, «Modelos»); null or a null answer: the server's. */
   providersFor: ((account: number) => Providers | null) | null = null;
+  /** Whether an account's calls may go with the server's own keys (D-125); set by the server (main.ts, http.ts): all, until then. */
+  serverKeysFor: (account: number) => boolean = () => true;
   /** The account spent its month's budget (models.ts): background work calls no model. `dry`: a «Probar» asks. */
   overBudget: ((account: number, asking?: { dry: boolean }) => boolean) | null = null;
   /** What Boni's pieces work with for an account (mail.ts `piecesFor`, set by the mail when it starts). */
@@ -340,6 +347,8 @@ export class AgentHost {
   plannerFor: ((account: number, id: string) => ModelProvider | null) | null = null;
   /** Turns going on, as their devices watch them, by the id the device gave (a quarter of an hour at most). */
   private lives = new Map<string, Live>();
+  /** By the account too: two accounts' devices may give the same id. */
+  private readonly liveKey = (account: number, id: string) => `${account}:${id}`;
   /** The messages being answered now, by the id their device gave them (`turnAsked`). */
   readonly sends = new Map<string, Promise<{ status: number; body: unknown }>>();
 
@@ -363,7 +372,10 @@ export class AgentHost {
     return !!this.o.dataDir && !!this.providersOf(account);
   }
   private providersOf(account: number): Providers | null {
-    return this.providersFor?.(account) ?? this.serverProviders(account);
+    return (
+      this.providersFor?.(account) ??
+      (this.serverKeysFor(account) ? this.serverProviders(account) : null)
+    );
   }
   /** The server's own, each call of this account watched (health.ts); the same objects every time. */
   private readonly ownProviders = new Map<number, Providers>();
@@ -373,12 +385,20 @@ export class AgentHost {
     let mine = this.ownProviders.get(account);
     if (!mine) {
       const on = (role: Role, x: ModelProvider) => {
-        const c = this.models?.serverChoice(role);
+        const c = this.models?.serverChoice(account, role);
         const of = { connection: c?.connection ?? x.id, model: c?.model ?? x.id, server: true };
         // «Modelos» gives who stands in when the server's account is refused (A-54); without it, nobody.
-        return this.models && c
-          ? this.models.standing(account, KIND_OF_ROLE[role], x, { ...of, ...c })
-          : watched(this.health, account, x, of);
+        const p =
+          this.models && c
+            ? this.models.standing(account, KIND_OF_ROLE[role], x, { ...of, ...c })
+            : watched(this.health, account, x, of);
+        // Asked at each call: a turn under way, or an agent made before, spends no more once the account stops
+        // keeping the server (DT-54).
+        const complete: ModelProvider["complete"] = (req, call) =>
+          this.serverKeysFor(account)
+            ? p.complete(req, call)
+            : Promise.reject(new ProviderError("no-api-key"));
+        return { ...p, complete };
       };
       mine = {
         planner: on("planner", p.planner),
@@ -705,6 +725,12 @@ export class AgentHost {
         : ({
             failures: (day, time) => this.failures(account, day, time),
           } satisfies FailuresService);
+    if (name === "free")
+      return {
+        free: (asked) => this.freeOf?.(account, asked) ?? Promise.resolve(null),
+        tz: this.tz,
+        now: () => this.now(),
+      } satisfies FreeService;
     // Accepting a run's proposal (AU-193): it saves with that run's id, in the account's zone.
     if (name === "automation-runs")
       return { store, zone: this.tz, device: run.device ?? null } satisfies RunsService;
@@ -907,6 +933,8 @@ export class AgentHost {
    */
   failures(account: number, day: string | null, time: string | null) {
     return failureFacts(this.health.past.view(account), {
+      // What the whole server took its time on is of the accounts that keep it (DT-54).
+      server: this.serverKeysFor(account),
       day,
       time,
       now: this.now(),
@@ -961,8 +989,8 @@ export class AgentHost {
    */
   liveStart(account: number, id: string, run: string | null = null): (e: LiveEvent) => void {
     this.liveSweep();
-    const live: Live = { account, events: [], run, done: false, at: Date.now() };
-    this.lives.set(id, live);
+    const live: Live = { events: [], run, done: false, at: Date.now() };
+    this.lives.set(this.liveKey(account, id), live);
     return (e) => {
       if (e.type === "start") live.run = e.run;
       if (e.type === "end" || e.type === "waiting") live.done = true;
@@ -976,14 +1004,14 @@ export class AgentHost {
     after: number,
   ): { events: LiveEvent[]; done: boolean } | null {
     this.liveSweep();
-    const live = this.lives.get(id);
-    if (!live || live.account !== account) return null;
+    const live = this.lives.get(this.liveKey(account, id));
+    if (!live) return null;
     return { events: live.events.slice(Math.max(0, after)), done: live.done };
   }
   /** The run of the turn `id` of this account, once it started. */
   liveRun(account: number, id: string): string | null {
-    const live = this.lives.get(id);
-    return live && live.account === account ? live.run : null;
+    const live = this.lives.get(this.liveKey(account, id));
+    return live?.run ?? null;
   }
   private liveSweep(): void {
     const old = Date.now() - LIVE_MS;
@@ -1075,7 +1103,6 @@ const str = (v: unknown, max: number) =>
   typeof v === "string" && v.length > 0 && v.length <= max ? v : null;
 
 interface Live {
-  account: number;
   events: LiveEvent[];
   run: string | null;
   done: boolean;
@@ -1302,8 +1329,7 @@ async function serveConversations(
       const made = first ? conversationFor(store, first, o) : createConversation(store, o);
       return send(res, 200, { conversation: conversation(store, made) });
     }
-    // A page's chat (D-61, AU-137): its automation made for a page («/Chat»), and read for its block. It is changed in
-    // «Automatizaciones».
+    // A page's chat (D-61, AU-137): its automation made for a page («/Chat»), read for its block and changed in it.
     case "POST /api/agent/chats": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       const b = ((await bodyOf(req)) ?? {}) as { page?: unknown };
@@ -1315,6 +1341,20 @@ async function serveConversations(
     case "GET /api/agent/chats/:id": {
       const c = chatView(store, id);
       return c ? send(res, 200, { chat: c }) : send(res, 404, { error: "not-found" });
+    }
+    case "PUT /api/agent/chats/:id": {
+      const made = saveChat(store, id, await bodyOf(req), {
+        device: who.device,
+        trust: who.trust,
+        now: Date.now(),
+      });
+      if ("error" in made)
+        return send(res, made.error === "not-found" ? 404 : 400, { error: made.error });
+      if ("refused" in made)
+        return made.refused === "not-personal"
+          ? send(res, 403, { error: "personal-device-only" })
+          : send(res, 409, { ...made, error: `chat-${made.refused}` });
+      return send(res, 200, { chat: chatView(store, id) });
     }
     case "GET /api/agent/conversations/:id": {
       const c = conversation(store, id);

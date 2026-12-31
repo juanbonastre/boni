@@ -177,6 +177,12 @@ class AndroidBridge(
             }
             null
         }
+        // A text he sends himself (docs/datos.md DT-55): the phone's own list of apps, and nothing sent here.
+        "shareText" -> {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.getString(0))
+            context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            null
+        }
         else -> throw IllegalArgumentException("Unknown call: $method")
     }
 

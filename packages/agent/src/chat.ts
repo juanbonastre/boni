@@ -84,10 +84,13 @@ export function chatTrigger(trigger: unknown): ChatTrigger | null {
 }
 
 /**
- * What a new chat is told (AI-facing, English): Boni's default, which the owner may change in the chat's panel. The rules
- * that matter are the code's (P26, AU-137); this only guides the plan.
+ * What a new chat is told until the owner says what it is for (task 361). How a page is read and changed is not here:
+ * it is the same for all of them (rounds.ts `PAGE_PROMPT`), and what matters is the code's (P26, AU-137).
  */
 export const CHAT_INSTRUCTIONS =
+  "Answer the user's questions about what this page shows, with the figures it computes.";
+/** What the chats made before task 361 were born with: they too have nobody's instructions. */
+export const CHAT_INSTRUCTIONS_BEFORE =
   "You answer in the chat of one of the owner's pages. To answer a question about what the page shows, first set the page's controls with pages.set_value (by the control's name, as the screen lists them) so the page shows what he asks, then read the figure with pages.figures (the block whose numbers answer it, by its id) and reply with that figure by ref, with how many rows it counts (count) by ref too. When he asks for something new on the page (a number, a chart, a table, a control), add it with pages.add_block over one of the collections the page shows; he confirms it on a card. Never write a number yourself.";
 
 /** A chat flow's plan, with its one «Agente» step. */

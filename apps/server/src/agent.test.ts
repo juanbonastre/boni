@@ -14,7 +14,7 @@ import {
 } from "@boni/agent";
 import { dayToIso, todayIn } from "@boni/calendar";
 import { label } from "@boni/entities";
-import { issueSession } from "@boni/identity";
+import { issueSession, setKeepsServer } from "@boni/identity";
 import { clock, TIMED, under } from "@boni/pace";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
@@ -72,6 +72,8 @@ beforeAll(async () => {
   db = openDb(join(dir, "system.db"));
   addUser(db, "elena", PASSWORD);
   addUser(db, "otra", PASSWORD);
+  // With models to call, as the first: what is asked here is whose the run is, not whose the keys (D-125).
+  setKeepsServer(db, "otra", true);
   const planner = fakePlanner([]);
   planner.complete = async (req) => {
     asked.push(req);

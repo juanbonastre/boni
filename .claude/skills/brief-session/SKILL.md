@@ -11,7 +11,8 @@ task's note.
 
 ## What the brief says
 
-1. **The task:** its id and its note, to be read first; the criterion of done, in the owner's terms, and what will be
+1. **The task:** its id, given by the coordinator with the id of any new rule (sessions that start together pick the
+   same one), and its note, to be read first; the criterion of done, in the owner's terms, and what will be
    looked at to judge it (a screen, a test, a number).
 2. **The scope:** what is its, and what is not (what waits for the owner's decision, what another session is changing).
    A later message says what changes; the rest stays as it was.

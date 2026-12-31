@@ -35,6 +35,7 @@ import {
   useVisibleCharts,
 } from "../store.ts";
 import { useChartData } from "./ChartCard.tsx";
+import { FreeButton } from "./FreeTime.tsx";
 import { MobileLeft } from "./LeftUndone.tsx";
 import { LargeTitle, Tick } from "./MobileParts.tsx";
 import { Part } from "./Part.tsx";
@@ -189,6 +190,7 @@ export function MobileHome() {
             <p className="m-hint">{t("home.todayNone")}</p>
           )}
           <TodayLeft className="m-hint" />
+          <FreeButton className="m-off-home" />
           <CalendarLink className="m-off-home" />
         </section>
       )}

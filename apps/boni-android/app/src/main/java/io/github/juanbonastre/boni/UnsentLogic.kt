@@ -162,6 +162,16 @@ object UnsentLogic {
         later.optJSONObject("values")?.let { v -> for (f in v.keys()) seen.remove(f) }
         later.optJSONObject("seen")?.let { s -> for (f in s.keys()) seen.put(f, s.get(f)) }
         if (seen.length() > 0) out.put("seen", seen) else out.remove("seen")
+        // The names of each field's writes (`lateOf` too): the later's first, and only of what each writes.
+        val ids = JSONObject()
+        for (w in listOf(earlier, later)) w.optJSONObject("ids")?.let { its ->
+            for (f in its.keys()) {
+                val names = its.optJSONArray(f) ?: continue
+                if (if (f == "body") !w.has("body") else w.optJSONObject("values")?.has(f) != true) continue
+                ids.put(f, JSONArray((items(names) + items(ids.optJSONArray(f) ?: JSONArray())).distinct().take(100)))
+            }
+        }
+        if (ids.length() > 0) out.put("ids", ids) else out.remove("ids")
         val made = madeOf(earlier, later)
         if (made != null) out.put("bodyMade", made) else out.remove("bodyMade")
         if (!later.optBoolean("gone")) out.remove("gone")
@@ -205,7 +215,8 @@ object UnsentLogic {
             "row" -> w.optJSONObject("values")?.takeIf { kept("PUT", path) && path.startsWith("api/data/rows/") }
                 ?.let { v -> Request("PUT", path, JSONObject().put("values", v).also { b ->
                     // `was`: what each field is known to have had, so the server never writes over a newer change (task 211).
-                    for (k in listOf("body", "was")) if (w.has(k)) b.put(k, w.get(k))
+                    // `ids`: the names of its writes, for one that comes late to do nothing (D-119).
+                    for (k in listOf("body", "was", "ids")) if (w.has(k)) b.put(k, w.get(k))
                     // The same of its text, by the marks of those it may be written over (task 245).
                     val made = w.optJSONObject("bodyMade")?.optJSONArray("was")
                     if (w.has("body") && made != null) b.put("bodyWas", made)

@@ -44,6 +44,7 @@ export {
   type AgentStep,
   CHAT_ACTIONS,
   CHAT_INSTRUCTIONS,
+  CHAT_INSTRUCTIONS_BEFORE,
   CHAT_LIMITS,
   type ChatAction,
   type ChatButton,
@@ -52,6 +53,13 @@ export {
   chatPlan,
   chatTrigger,
 } from "./chat.ts";
+export {
+  CHAT_LEVELS,
+  CHAT_SETTINGS,
+  type ChatChange,
+  type ChatLevel,
+  chatChange,
+} from "./chatChange.ts";
 export { historyNow } from "./closedSince.ts";
 export {
   type ConfirmRow,
@@ -279,7 +287,9 @@ export {
   type AgentReply,
   type AgentRequest,
   type AnswerField,
+  agentPrompt,
   type CodeTool,
+  PAGE_PROMPT,
   type Planner,
   roundArgNames,
   roundCatalog,

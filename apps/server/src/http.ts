@@ -12,7 +12,7 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
-import { assistantSession } from "@boni/identity";
+import { assistantSession, keepsServer } from "@boni/identity";
 import { languageOf, setLanguage, type UserStore } from "@boni/store";
 import { automationRowTarget, dataRowTarget, readShow } from "@boni/views";
 import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
@@ -87,14 +87,12 @@ import {
   removeRow,
   renameCollection,
   restoreColumn,
-  restoreRow,
   setProtection,
   setRowUi,
   setRule,
   trashedColumns,
   treeNotes,
   treeOf,
-  updateRow,
   viewsMoved,
 } from "./data.ts";
 import type { Db } from "./db.ts";
@@ -108,6 +106,7 @@ import {
   SYS_FLOWS,
   withFlows,
 } from "./flowsCollection.ts";
+import { type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
 import { changeLeft } from "./leftUndone.ts";
@@ -124,7 +123,15 @@ import { Analysis, AnalysisFailed, limitsFrom } from "./observations/analysis.ts
 import { Keeper } from "./observations/keeper.ts";
 import { ObsError, Observations, spanOf } from "./observations/service.ts";
 import { calendarDated } from "./observations/timeline.ts";
-import { columnsMoved, dropRow, makeRow, offerRow } from "./offlineWrites.ts";
+import {
+  columnsMoved,
+  dropRow,
+  makeRow,
+  offerRow,
+  putInTrash,
+  putRow,
+  takeDropBack,
+} from "./offlineWrites.ts";
 import {
   copyPage,
   createPage,
@@ -489,10 +496,27 @@ export function makeApp(opts: ServerOptions): App {
     return got;
   };
   const external = new ExternalItems(opts.feeds, tz);
+  /** What «Cuándo estás libre» is worked out from (free.ts), with the days as they are in `tz`; null without a store. */
+  const freeSource = (account: number, tz: string): FreeSource | null => {
+    const calendar = calendarOf({ id: account });
+    if (!calendar || !opts.agent) return null;
+    const { externals } = readAccount(db, key, account);
+    const without = new Set(freePrefs(opts.agent.store(account)).without);
+    const counted = externals.filter((c) => !without.has(c.id));
+    return {
+      store: opts.agent.store(account),
+      calendar,
+      external: externals,
+      merged: (own) => external.merged(account, counted, own),
+      tz,
+      now: (opts.now ?? Date.now)(),
+    };
+  };
   if (opts.agent) {
     // Task 51: the inbox crosses each proposal with the account's external calendars, and a card accepted with
     // «Enlazar» needs the field its record keeps the link in (the calendar's, made if missing).
     const agentHost = opts.agent;
+    agentHost.serverKeysFor = (account) => keepsServer(db, account);
     // F10: the actions of «Conectores» run on the accounts' mailboxes, as Ajustes does.
     agentHost.mails = opts.mails ?? null;
     agentHost.externalItems = (account, days) =>
@@ -513,6 +537,10 @@ export function makeApp(opts: ServerOptions): App {
     agentHost.datedOf = async (account, from, to) => {
       const calendar = calendarOf({ id: account });
       return calendar ? calendarDated(calendar, from, to, agentHost.tz) : [];
+    };
+    agentHost.freeOf = async (account, asked) => {
+      const source = freeSource(account, agentHost.tz);
+      return source && freeOf(source, asked);
     };
     agentHost.linkField = async (account, typeId, device) =>
       (await calendarOf({ id: account })?.ensureLinkField(typeId, device)) ?? null;
@@ -1122,10 +1150,10 @@ export function makeApp(opts: ServerOptions): App {
           }),
         (opts.agent as AgentHost).tz,
         opts.actions,
-        opts.update,
+        keepsServer(db, s.user.id) ? opts.update : undefined,
         measures && {
           store: () => measured(measures, s.user.id, res),
-          slow: () => measures.slow(),
+          slow: () => (keepsServer(db, s.user.id) ? measures.slow() : null),
           copies: () => measures.copies(s.user.id),
         },
         (tool, args, at) =>
@@ -1162,7 +1190,10 @@ export function makeApp(opts: ServerOptions): App {
       const s = sessionUser(db, tokenOf(req));
       if (!s) return send(res, 401, { error: "unauthorized" });
       if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
-      const update = opts.update ?? new ServerUpdate(null);
+      // Of the machine an account that does not keep the server gets nothing (D-125): neither its update nor what was slow,
+      // which is of everybody's work. What its own data takes, it does.
+      const keeps = keepsServer(db, s.user.id);
+      const update = (keeps && opts.update) || new ServerUpdate(null);
       try {
         // `measures`: this server knows how to measure itself (an app newer than its server asks nothing it cannot say).
         if (route === "GET /api/data/server")
@@ -1176,7 +1207,7 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, {
             ...measuresView(
               m,
-              measures.slow(),
+              keeps ? measures.slow() : null,
               measures.copies(s.user.id),
               (t) => types[t]?.name ?? t,
             ),
@@ -1253,6 +1284,17 @@ export function makeApp(opts: ServerOptions): App {
           const r = await changeLeft(store, calendar, body, at);
           return send(res, "error" in r ? (LEFT_STATUS[r.error] ?? 409) : 200, r);
         }
+        // «Cuándo estás libre» (free.ts, DT-55): its text for some days, and what he chooses for it.
+        if (route === "GET /api/data/free") {
+          const tz = url.searchParams.get("tz") ?? "";
+          const source = isZone(tz) ? freeSource(s.user.id, tz) : null;
+          const view = source && (await freeView(source, url.searchParams));
+          return view ? send(res, 200, view) : send(res, 400, { error: "bad-request" });
+        }
+        if (route === "PUT /api/data/free")
+          return setFreePrefs(store, await bodyOf(req))
+            ? send(res, 200, {})
+            : send(res, 400, { error: "bad-request" });
         // The app's language: what Boni writes on its own is in it (packages/store language.ts).
         if (route === "PUT /api/data/language")
           return setLanguage(store, (await bodyOf(req)).language)
@@ -1634,16 +1676,7 @@ export function makeApp(opts: ServerOptions): App {
           // network.
           if (columnsMoved(store, id, b, s.device)) throw new DataError("columns-changed");
           const from = store.version();
-          const row = updateRow(
-            store,
-            id,
-            b.values,
-            s.device,
-            b.body,
-            b.was,
-            b.bodyPart,
-            b.bodyWas,
-          );
+          const row = putRow(store, id, b, s.device, now());
           return send(res, 200, { row, seq: store.version(), own: madeSince(store, from) });
         }
         if (route === "DELETE /api/data/rows/:id") {
@@ -1663,14 +1696,15 @@ export function makeApp(opts: ServerOptions): App {
             return send(res, 200, { ...done, seq: store.version() });
           }
           const from = store.version();
-          removeRow(store, params.id ?? "", s.device);
+          putInTrash(store, params.id ?? "", s.device, q.get("entry"), now());
           return send(res, 200, { seq: store.version(), own: madeSince(store, from) });
         }
         if (route === "POST /api/data/rows/:id/restore") {
+          const { over } = await bodyOf(req);
           if (purged(store, params.id ?? "")) return send(res, 404, { error: "purged" });
           const id = params.id ?? "";
           const from = store.version();
-          const back = restoreRow(store, id, s.device);
+          const back = takeDropBack(store, id, over, s.device);
           // Whole, for the device's copy, that may have seen it go (DT-45).
           const now = store.get(id)?.entity;
           const row = now && {
@@ -1930,9 +1964,13 @@ export function makeApp(opts: ServerOptions): App {
           throw e;
         }
       }
+      // Once «Leer correo» is an automation, where it creates and its guide are its steps' (AU-249): what a screen from
+      // before sends would be kept where nothing reads it, so it is refused, never taken in silence (task 366).
+      const inSteps = () => mails.readingCollections(id) !== null;
       if (route === "PUT /api/mail/guide") {
         try {
           const b = await bodyOf(req);
+          if (inSteps()) return send(res, 409, { error: "mail-automation" });
           return send(res, 200, { guide: mails.saveGuide(id, b) });
         } catch (e) {
           if (e instanceof MailError) return send(res, 400, { error: e.code });
@@ -1948,6 +1986,7 @@ export function makeApp(opts: ServerOptions): App {
       }
       if (route === "POST /api/mail/suggestion") {
         const b = await bodyOf(req);
+        if (b.accept === true && inSteps()) return send(res, 409, { error: "mail-automation" });
         try {
           const guide = mails.answerSuggestion(
             id,
@@ -1986,6 +2025,8 @@ export function makeApp(opts: ServerOptions): App {
       }
       try {
         const b = await bodyOf(req);
+        if (Array.isArray(b.collections) && inSteps())
+          return send(res, 409, { error: "mail-automation" });
         const mail = await mails.save(id, {
           ...(typeof b.host === "string" ? { host: b.host } : {}),
           ...(typeof b.port === "number" ? { port: b.port } : {}),

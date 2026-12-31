@@ -5,21 +5,30 @@
  * message or a model. A change is made with the code the page's own actions run (pageActions.ts `withValue`,
  * `withBlock`), saved by `updatePage` with the run's id, so «Deshacer lo que hizo» takes it back with the run's rows.
  */
-import { deepLabel, plain, readStore, ToolError, typeByKey } from "@boni/agent";
+import {
+  codeLabel,
+  deepLabel,
+  plain,
+  readStore,
+  ToolError,
+  typeByKey,
+  type Val,
+} from "@boni/agent";
 import {
   type Automation,
   type Cell,
   chatPageOf,
   type PageChange,
   type PagePort,
+  type Shown,
 } from "@boni/automations";
 import { join, type Label } from "@boni/entities";
 import type { OpMeta, UserStore } from "@boni/store";
-import { controlsOf, heldValue } from "@boni/views";
+import { controlsOf, heldValue, PAGE_LIMITS } from "@boni/views";
 import { blockFrom, namedRefs, withBlock, withValue } from "../pageActions.ts";
 import { pageTypes } from "../pageChat.ts";
 import { getPage, type Page, PageError, updatePage } from "../pages.ts";
-import { blockFigures } from "../screen.ts";
+import { blockFigures, pageRead } from "../screen.ts";
 import type { PageScope } from "./policy.ts";
 
 /** The page a change goes to, as it is now; null: gone, or one of Boni's templates (a model never changes those). */
@@ -76,6 +85,51 @@ export function checkPageChange(store: UserStore, id: string, change: PageChange
 }
 
 /**
+ * What a block says on the screen (screen.ts) that a chat is not told beside its page: its numbers, each read apart so
+ * that code gives it (`figures`), and where it is, which is the same page for all.
+ */
+const NOT_SAID = new Set([
+  ...["at", "page"],
+  ...["unit", "span", "total", "previous_total", "labels", "values", "series", "more"],
+  ...["count", "partial"],
+]);
+
+/** The blocks a chat is told of at most. */
+const SHOWN_MAX = 100;
+
+/**
+ * What the page `id` shows, block by block, as the models may see the screen (`pageRead`: a block closed to them is not
+ * there), without its numbers, each part with its label: a title that came from outside does not hide the block.
+ */
+export function pageShown(store: UserStore, id: string, zone: string): Shown[] {
+  const read = pageRead(store, id, 0, { zone }, PAGE_LIMITS.blocks);
+  const list = read?.t === "rec" ? read.fields.blocks : undefined;
+  const all = list?.t === "list" ? list.items : [];
+  // On a very long page what counts or changes something goes before its words, so that none of it is left out.
+  const kind = (b: Val) => (b.t === "rec" && b.fields.kind?.t === "v" ? b.fields.kind.value : "");
+  const words = (b: Val) => kind(b) === "text" || kind(b) === "heading" || kind(b) === "block";
+  const said =
+    all.length <= SHOWN_MAX
+      ? all
+      : [...all.filter((b) => !words(b)), ...all.filter(words)].slice(0, SHOWN_MAX);
+  const more = all.length - said.length;
+  const shown = said.flatMap((b): Shown[] => {
+    if (b.t !== "rec") return [];
+    const parts = Object.entries(b.fields).filter(([k]) => !NOT_SAID.has(k));
+    return [
+      {
+        json: Object.fromEntries(parts.map(([k, v]) => [k, plain(v) as Cell])),
+        label: b.label,
+        fields: Object.fromEntries(
+          parts.map(([k, v]: [string, Val]) => [k, { label: deepLabel(v), derived: true }]),
+        ),
+      },
+    ];
+  });
+  return more ? [...shown, { json: { more }, label: codeLabel("store") }] : shown;
+}
+
+/**
  * The page of a run of `doc` (AU-137): its port and its scope, bound to the page the stored «Mensaje de chat» names;
  * null when `doc` has no chat or that page is gone. `meta`: who makes its changes, with the run's id when it is one
  * for real; `zone`: the owner's, whose day its figures count to. A change through it is made only when the policy
@@ -112,6 +166,7 @@ export function pageOfRun(
   };
   const port: PagePort = {
     page,
+    shows: () => pageShown(store, page, zone),
     async figures(block) {
       const v = blockFigures(store, page, block, { zone });
       if (!v) return null;

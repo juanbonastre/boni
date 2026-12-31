@@ -7999,6 +7999,12 @@ textarea.db-input {
   justify-content: space-between;
   gap: 12px;
 }
+.today-ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .today-head a.btn {
   flex: none;
   color: var(--text);
@@ -8215,9 +8221,14 @@ textarea.db-input {
 .memory-actions .btn[aria-disabled="true"] {
   opacity: 0.55;
 }
-.memory-words {
+.input.area.memory-words {
+  height: auto;
+  min-height: 72px;
   max-height: 40vh;
   field-sizing: content;
+}
+.m-app .input.area.memory-words {
+  min-height: 96px;
 }
 /* On «¿Lo recuerdo?»: the part of «Memoria» it goes to, said before the two. */
 .memory-where {
@@ -13787,6 +13798,74 @@ tr[data-boni-pointed] > td {
   gap: 6px;
   font-weight: 600;
 }
+.pchat-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pchat-change {
+  margin-left: auto;
+}
+/* What it is for, when it has no welcome: his own words, their first lines. */
+.pchat-for {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.pchat-purpose,
+.pchat-group,
+.pchat-button-words {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.pchat-purpose .field-help,
+.pchat-group .field-help {
+  margin: 0;
+}
+.pchat-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pchat-group > legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+/* As many lines as it says (`rows`), and more as they are written. */
+.pchat textarea.input,
+.pchat-settings textarea.input {
+  height: auto;
+  max-height: 40vh;
+  padding-block: 7px;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
+.pchat-purpose textarea.input {
+  min-height: calc(3lh + 16px);
+}
+.pchat-settings textarea.input {
+  min-height: calc(2lh + 16px);
+}
+.pchat-group .toggle-row {
+  white-space: normal;
+}
+.pchat-group > .btn {
+  align-self: flex-start;
+}
+.pchat-button {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.pchat-button-words {
+  flex: 1;
+}
 .pchat-welcome {
   margin: 0;
   color: var(--text-2);
@@ -17289,4 +17368,96 @@ button.auto-log-line {
 .m-app :is(.models-account-value, .models-name) {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* «Cuándo estás libre» (FreeTime.tsx) and the buttons of a text he sends himself (SendText.tsx). */
+.modal.free .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 16px;
+}
+.modal.free .modal-body > * {
+  flex: none;
+}
+.modal.free .modal-actions {
+  padding: 12px 20px calc(16px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.m-app .modal.free .modal-body {
+  padding-bottom: 18px;
+}
+.m-app .modal.free .segmented {
+  align-self: stretch;
+}
+.m-app .modal.free .segmented button {
+  flex: 1 1 auto;
+  padding-inline: 6px;
+  font-size: 15px;
+}
+.modal.free fieldset {
+  align-self: flex-start;
+  margin: 0;
+}
+.free-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.input.free-text,
+.m-app .modal.free .free-text {
+  width: 100%;
+  height: auto;
+  max-height: 50vh;
+  field-sizing: content;
+  padding: 10px 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.free-text[aria-busy="true"] {
+  opacity: 0.6;
+}
+.free-aside {
+  color: var(--muted);
+  font-size: 13px;
+}
+.free-aside ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.modal.free .disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.modal.free .disclosure {
+  border-bottom: 0;
+}
+.free-calendar .blk-check {
+  margin: 0;
+}
+.modal.free .choices,
+.free-calendars {
+  padding: 0;
+  border: 0;
+}
+.free-calendar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.m-app .free-calendar {
+  min-height: 44px;
+}
+.reply-send {
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+.reply-send-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
 }
