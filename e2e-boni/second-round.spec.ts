@@ -5,8 +5,10 @@ import {
   type FakePage,
   fault,
   inBrowser,
+  inFull,
   type Options,
   openApp,
+  openInTree,
   openLog,
   recorded,
 } from "./fixtures.ts";
@@ -266,6 +268,75 @@ test("task 384 · with rows still to load, Tab in the last one shown makes none"
   await expect(page.locator("tr[data-row] :focus")).toHaveCount(0);
   await expect(end).toHaveText("7");
   expect(await requests(page, "POST api/data/types/t_libro/rows")).toEqual([]);
+});
+
+// ---------- Esc on a collection ----------
+test("task 384 · Esc on a collection only closes what is open: a menu, the ticked rows, a row; with nothing open it stays", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still");
+  const name = page.locator(".cols-title");
+  const esc = async (focus: "kept" | "nowhere" = "kept") => {
+    if (focus === "nowhere")
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Escape");
+    // What a key changes is painted by the second frame.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+  };
+  await openInTree(page, "Libros");
+  await expect(name).toContainText("Libros");
+  await expect(rows(page)).toHaveCount(3);
+  await esc();
+  await esc("nowhere");
+  await expect(name).toContainText("Libros");
+  // A menu, then the ticked rows, one Esc each.
+  await page.getByRole("checkbox", { name: "Seleccionar: Rayuela" }).click();
+  await line(page, "Rayuela").locator("td.is-title").click({ button: "right" });
+  const menu = page.locator(".pop-box");
+  await expect(menu).toBeVisible();
+  await esc();
+  await expect(menu).toHaveCount(0);
+  await esc("nowhere");
+  await expect(page.getByRole("checkbox", { name: "Seleccionar: Rayuela" })).not.toBeChecked();
+  await esc("nowhere");
+  await expect(name).toContainText("Libros");
+  // From a row it goes back to its table, and no further.
+  await titleOf(page, "Rayuela").click();
+  await inFull(page);
+  await esc("nowhere");
+  await expect(page.locator(".row-doc")).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(3);
+  await esc("nowhere");
+  await expect(name).toContainText("Libros");
+});
+
+test("task 384 · Esc on a collection inside another stays in it; its crumb goes up", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still");
+  const pages = page.locator(".sidebar").getByRole("list", { name: "Páginas" });
+  await pages.locator(".tree-row", { hasText: "Libros" }).hover();
+  await pages.getByRole("button", { name: "Más opciones: Libros" }).click();
+  await page.getByRole("menuitem", { name: "Nueva colección dentro" }).click();
+  await page.getByRole("textbox", { name: "Nombre de la colección" }).fill("Clásicos");
+  await page.keyboard.press("Enter");
+  const name = page.locator(".cols-title");
+  await expect(name).toHaveText("Clásicos");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Escape");
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await expect(name).toHaveText("Clásicos");
+  await page
+    .locator(".topbar .crumbs")
+    .getByRole("button", { name: /Libros/ })
+    .click();
+  await expect(name).toContainText("Libros");
 });
 
 // ---------- a new chart ----------

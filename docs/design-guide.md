@@ -1501,7 +1501,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   where to unlock it; a level chosen says so, ««Libros» ahora es Opaca», with
   «Deshacer», and Privada how to go back («desbloquéala en su página») instead of it; on the collection's own page
   (its name in the tree) "Desbloquear…" opens a dialog that asks for the new level and its name typed. A collection's
-  page shows its mother above its name and in the crumbs; Esc goes up to the mother (from the top, to «Mis datos»).
+  page shows its mother above its name and in the crumbs, which go up to it. Esc on a collection's page only closes what
+  is open (a menu, a panel, the ticked rows): it never leaves for its mother nor «Mis datos» (task 384). From a row,
+  Esc goes back to its table.
   "Una parte con otro nivel…" (in the pill's menu) opens the collection's rules: each is Notion's filter editor and a
   level, listed in words ("Título contiene Tutoría · Restringida"); the pill shows "+N" when there are rules. One whose
   column was deleted, made another kind or lost the option it asks for says under its words, small and muted, never cut,
@@ -1704,7 +1706,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   1000 × 760 px the first time, then the size of the last one closed; each opens 32 px off the one before. Inside, the same page with its top bar: the
   place on the left and, on the right, «Abrir en Boni» (`.btn.ghost.small`, as the peek's) where the main window has
   «Bandeja» and the icon. No sidebar and no button for it, no circle, no Bandeja; `Ctrl+E`, `Ctrl+,` and whatever opens the
-  conversation bring the main window up with it. Esc on its collection does nothing: nothing is behind it. A
+  conversation bring the main window up with it. Esc on its collection does nothing, as in the main window. A
   page's chat whose answer failed stays in it, with «Reintentar»: Esc or the page's name in the bar go back, and «Abrir en
   Boni» says that something is saved nowhere else instead of closing.
 - **Speed** (2026-10-22): formatters (dates, money) are made once, never per cell; the server counts and finds by

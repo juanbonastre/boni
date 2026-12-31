@@ -7,3 +7,5 @@
 - A rejected proposal can be brought back to the Bandeja from Registro, with «Restaurar», also once its notice is gone.
 - «Buscar» finds the sections of Ajustes by their names («Privacidad», «Avisos»), and «Exportar» in the browser.
 - After «Entrar», the Ajustes window closes and the app is there.
+- On a collection, Esc only closes what is open (a menu, a panel, the ticked rows). Before, it left for «Mis datos» or for
+  the collection it is inside. From a row it still goes back to its table.
