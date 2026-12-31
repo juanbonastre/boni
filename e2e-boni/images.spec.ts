@@ -1,6 +1,7 @@
 import { CLOCK_CAP, clock, under } from "@boni/pace";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { emit, fault, inFull, type Options, openApp, recorded } from "./fixtures.ts";
+import { keysShown, watchKeys } from "./typing.ts";
 
 /**
  * The images of a note's text (task 2h): grown or shrunk by a corner, shown large with a click and passed with the
@@ -444,30 +445,17 @@ test("a note of three thousand paragraphs and sixty large images opens and is ty
   const before = await asked();
   await at.click();
   await page.keyboard.press("End");
-  await page.evaluate(() => {
-    const w = window as unknown as { __keys: number[] };
-    w.__keys = [];
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) if (e.name === "keydown") w.__keys.push(e.duration);
-    }).observe({ type: "event", durationThreshold: 16 } as PerformanceObserverInit);
-  });
-  const word = "ahora escribo aquí x";
+  await watchKeys(page);
+  const word = "ahora escribo algo x";
   let shown = "";
   for (const ch of word) {
     shown += ch;
     await page.keyboard.type(ch);
     await expect(at).toHaveText(new RegExp(`${shown}$`));
   }
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))));
-  const keys = await page.evaluate(() => (window as unknown as { __keys: number[] }).__keys);
-  const all = [
-    ...keys,
-    ...Array.from({ length: Math.max(0, word.length - keys.length) }, () => 16),
-  ].sort((a, b) => a - b);
-  const usual = all[Math.floor(all.length / 2)] ?? 0;
-  const worst = all.at(-1) ?? 0;
+  const { usual, worst, each } = await keysShown(page, word.length);
   console.info(
-    `3000 paragraphs, 120 images: opened in ${Math.round(opened)} ms; a letter shown ${usual} ms after its key (at worst ${worst})`,
+    `3000 paragraphs, 120 images: opened in ${Math.round(opened)} ms; a letter shown ${usual} ms after its key (at worst ${worst}; each: ${each.join(" ")})`,
   );
   under(opened, OPENING, "clock", "opening 3000 paragraphs and 120 images");
   under(usual, 100, "clock", "the usual letter");

@@ -201,6 +201,13 @@ export {
 } from "./models.ts";
 export { type OpenAIOptions, OpenAIProvider } from "./openai.ts";
 export {
+  checkPageAddress,
+  PAGE_LIMITS,
+  PAGE_TOOL,
+  type PageRead,
+  type Pages,
+} from "./page.ts";
+export {
   ASK_CONTROLS,
   type AskControl,
   CODE_READERS,

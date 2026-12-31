@@ -149,6 +149,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
       test: "D-146 · in the conversation, «contéstale que…» leaves the same card and sends nothing",
     },
   ],
+  "web.read": [
+    {
+      file: "apps/server/src/webPage.test.ts",
+      test: "D-154 · he pastes an address with his question: the page is read by the reader alone, and the answer comes with which page it was",
+    },
+  ],
   "web.search": [
     {
       file: "apps/server/src/webSearch.test.ts",
@@ -458,6 +464,7 @@ describe("every tool a model can call has its scenario (A-18)", () => {
 /** What he only asks for in a turn, never a step: the mail's own work sooner, starting an automation (AU-142), what failed, when he is free, the answer to a mail, a month closed by his answers. */
 const TURN_ONLY = new Set([
   "mail.reply",
+  "web.read",
   "web.search",
   "connectors.mail_check",
   "connectors.mail_propose",

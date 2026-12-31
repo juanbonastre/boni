@@ -58,8 +58,8 @@ export interface Call {
    */
   web?: boolean;
   /**
-   * A search on the internet (P33): nothing of the owner's was read, asked or written before it in this turn, so that
-   * it goes out, and when, says nothing of his. Read by the code from the plan, never said by it.
+   * A search on the internet (P33) or a page read (P35): nothing of the owner's was read, asked or written before it in
+   * this turn, so that it goes out, and when, says nothing of his. Read by the code from the plan, never said by it.
    */
   first?: boolean;
   /** Accepting the proposal of an automation's run (AU-193): its removals are the confirmation P5 asks for. */
@@ -262,6 +262,27 @@ function bySearch(call: Call, tool: ToolDef, origin: Origin): Decision {
   return call.first === true && !call.control && values.every(saidNow)
     ? allow("P33")
     : confirm("P33");
+}
+/**
+ * Reading a web page from the chat (P35, docs/internet.md IN-33, D-154): only from the owner's own turn on a personal device,
+ * and only an address of his, whole and as he wrote it. A model's is refused with no card to ask for it, since one that has
+ * seen his data could hide them in it where nobody would look; so is one from outside, or whose step something from
+ * outside decided. The one he has just written goes at once when nothing of his came before; any other he sees first.
+ */
+function byPage(call: Call, tool: ToolDef, origin: Origin): Decision {
+  if (origin.kind !== "turn" || call.flow || call.scope) return deny("P35", "page-outside-turn");
+  if (origin.trust !== "personal") return deny("P35", "page-device");
+  if (tool.effect !== "egress") return deny("P0", "unforeseen");
+  const values = Object.values(call.args);
+  const control = call.control ? [call.control] : [];
+  if (control.some((l) => isExternal(l) || ambientTurn(l))) return deny("P35", "external-page");
+  if (!values.length || values.some((v) => v.t !== "v" || v.derived || leaves(v).some(low)))
+    return deny("P35", "not-his-address");
+  if ([...values.flatMap(leaves), ...control].some((l) => !modelMaySee(l)))
+    return deny("P35", "kept-from-models");
+  return call.first === true && !call.control && values.every(saidNow)
+    ? allow("P35")
+    : confirm("P35");
 }
 /**
  * The answer to a mail (P32, docs/internet.md IN-21, D-146): it goes to that mail's sender, whom the code takes and no
@@ -471,6 +492,8 @@ function ruled(call: Call, origin: Origin, counters: RunCounters, limits: Limits
       }
     }
   }
+  // Before the destinations' own rules, which it holds to and says in its own words (P2, P14).
+  if (tool.page) return byPage(call, tool, origin);
   const labels = entries.map(([, v]) => deepLabel(v));
   const all = labels.length ? join(labels[0] as Label, ...labels.slice(1)) : null;
   const externalArgs = !!all && isExternal(all);

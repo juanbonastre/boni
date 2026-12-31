@@ -2722,6 +2722,12 @@ AU-222). Who answers it or puts it away is what the server
   control with the part of «Memoria» it goes to, «Sobre ti» or «Hechos», on «Hechos» unless he picks the other (task 241); «Deshacer» brings back
   what he picked. What comes from a collection he closed to the models says under it that it will be kept and not used.
   A server from before the parts shows neither.
+- **A web page Boni read** (task 401, `PageReply` in `Chat.tsx`; docs/internet.md IN-33, D-154). A reply of its own before the
+  one with what it says: «Página leída» as a caption, the page's title as a link that opens outside, and its site beside it,
+  muted, said by the code from the address. Of one longer than is read, «Es muy larga: Boni solo ha leído el principio.» in a
+  muted line. It is asked by writing its address; there is no button nor box for it. The card of one he wrote before is
+  the usual confirmation, its address whole over the card's width, never under a scroll, and not to be edited. Why one was not read says what to do next (paste the
+  address it leads to, copy the text here, upload the PDF).
 - **The answer to a mail** (task 393, `ReplyCard.tsx`; docs/internet.md §5, D-146). On a mail, beside «En Gmail», the
   button «Preparar respuesta», only with a mailbox connected; it opens a box in its place, «¿Qué quieres decirle?», with
   «Preparar» (`Ctrl+Enter` too) and «Cancelar» (`Esc`, which closes the box and never the mail; his words are there when

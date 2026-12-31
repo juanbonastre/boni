@@ -2,8 +2,8 @@ import {
   coreTools,
   type Decision,
   decide,
-  fieldName,
   leaf,
+  PAGE_TOOL,
   plain,
   REPLY_TOOL,
   type ReadStore,
@@ -12,7 +12,6 @@ import {
   ToolError,
   ToolRegistry,
   type Trust,
-  typeName,
   type UndoWay,
   type Val,
 } from "@boni/agent";
@@ -106,6 +105,8 @@ export function serverRegistry(): ToolRegistry {
   for (const t of all.all()) out.register(withKept(t));
   // Asking the internet from the chat (D-121): in the owner's own turn only, whoever plans it.
   out.register(SEARCH_TOOL);
+  // Reading a web page whole at an address he writes (D-154): the same.
+  out.register(PAGE_TOOL);
   // Answering a mail, to his drafts (D-146): prepared in his turn or by his hand, left by his touch on its card.
   out.register(REPLY_TOOL);
   return out;
@@ -300,6 +301,16 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "POST /api/collections/definition": "calendars.edit",
   "PUT /api/data/types/:type/tree": "schema.set_tree",
   "PUT /api/data/types/:type/roles": "schema.set_roles",
+  "PUT /api/data/types/:type/name": "schema.rename_type",
+  "PUT /api/data/types/:type/parent": "schema.move_type",
+  "DELETE /api/data/types/:type": "schema.delete_type",
+  "DELETE /api/data/types/:type/fields/:field": "schema.remove_field",
+  "PUT /api/data/rows/:id/type": "entities.move",
+  "DELETE /api/pages/:id": "pages.delete",
+  "POST /api/mail/check": "connectors.mail_check",
+  "POST /api/mail/review": "connectors.mail_review",
+  "POST /api/mail/reread": "connectors.mail_reread",
+  "POST /api/mail/propose": "connectors.mail_propose",
   "POST /api/agent/automations": "automations.create",
   "PUT /api/agent/automations/:id/draft": "automations.edit",
   "PUT /api/agent/automations/:id/layout": "automations.arrange",
@@ -332,41 +343,34 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
 };
 
 /**
- * The routes that change something and still run their area's module after the policy decides their actions: why
- * each is not its action's `def.run` yet. What is left of task 95's first point (docs/sistema.md §4.1, «Parcial»).
+ * The routes that change something and run their area's module after the policy decides their actions: why each is not
+ * its action's `def.run` (docs/sistema.md §4.1, «La tercera parte»).
  */
 export const ROUTE_MODULES: Readonly<Record<string, string>> = {
   "POST /api/pages":
-    "it answers with the whole page the editor opens, not the action's id and name",
+    "the app shows the page before it is made: with the id it gave it (D-70) and its first blocks, which the action does not take",
   "POST /api/pages/:id/copy":
     "it makes the copy of a page and of all the pages under it in one step, which no action does",
   "PUT /api/pages/:id":
     "the editor saves the whole page at once: four actions (name, blocks, a view, a value) in one write",
-  "DELETE /api/pages/:id":
-    "it answers with the page in the trash, which the editor's «Deshacer» restores",
   "POST /api/agent/proposals/:id/accept":
     "The owner's corrections (title, collection, «Enlazar», «Es el mismo») go with the acceptance: inbox.accept and inbox.correct in one; an automation's proposal is opened as a draft from what is stored (AU-140)",
   "POST /api/agent/runs/:id/automation":
     "it makes the draft from a turn's plan through the translator (AU-143), not from a document the app sends",
-  "POST /api/agent/proposals/:id/reject": "it answers with the Bandeja's state the app repaints",
+  "POST /api/agent/proposals/:id/reject":
+    "what code or an assistant proposed is refused here with Boni's models off too, and what Boni learns from the «No» is noted with it",
   "POST /api/data/types":
-    "data.ts makes the collection by the owner's name and id (the action takes a model's key), with its first fields",
-  "DELETE /api/data/types/:type": "data.ts takes the collection by id and answers its HTTP code",
-  "PUT /api/data/types/:type/parent":
-    "data.ts takes both collections by id and answers its HTTP code",
-  "PUT /api/data/types/:type/name":
-    "data.ts renames by id with the owner's icon and description too",
+    "the owner makes it with its name and where it goes, nothing else; the action is a model's whole proposal, with what goes in it and its columns, for his card",
   "POST /api/data/types/:type/fields":
     "«Duplicar» a column copies its values: schema.add_field and entities.update in one",
   "PUT /api/data/types/:type/fields/:field":
-    "data.ts changes a column by id with what only the table has (width, format, its options' colours)",
-  "DELETE /api/data/types/:type/fields/:field":
-    "data.ts takes the column by id and answers its HTTP code",
-  "PUT /api/data/rows/:id/type": "data.ts moves the row by ids and answers its HTTP code",
+    "the table sends its options by their ids, with their colours, and takes it back by the operation it answers (the action: their names)",
   "POST /api/data/types/:type/rows":
-    "a row of «Mis datos» or «Páginas» is that area's own: three actions by the collection's kind",
-  "PUT /api/data/rows/:id": "a row's change is its area's own by the row's kind: three actions",
-  "DELETE /api/data/rows/:id": "a row's deletion is its area's own by the row's kind: four actions",
+    "a row of «Mis datos» or «Páginas» is that area's own: three actions by the collection's kind; made on the device with its id, once (DT-47)",
+  "PUT /api/data/rows/:id":
+    "a row's change is its area's own by the row's kind: three actions; joined with what others wrote meanwhile (DT-48)",
+  "DELETE /api/data/rows/:id":
+    "a row's deletion is its area's own by the row's kind: four actions; not when somebody changed it meanwhile (DT-48)",
   "POST /api/agent/chats": "a page's chat is made with Boni's own document, published and on",
   "PUT /api/agent/chats/:id":
     "a page's chat changed in its block: only what the block shows, published over the version that runs",
@@ -381,17 +385,13 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
   "POST /api/apply":
     "Boni Calendar's batch of changes, with its version: many creates, updates and deletes",
   "PUT /api/collections/reminders":
-    "it also clears the reminders (null) and maps the event column, which the action does not",
+    "it also maps the event column, and takes what an app from before task 380 sends, which the action does not",
   "POST /api/v1/actions": "the money screen's movement (v1), with its own answer and Undo there",
   "PUT /api/mail":
     "it also sets the mailbox's server, user and password, which are only the owner's (A-05)",
-  "POST /api/mail/check": "it answers the mailbox's whole state the settings repaint",
-  "POST /api/mail/reread": "it answers what the rereading found, day by day",
   "PUT /api/mail/guide": "it takes the guide's every part (the action, only its instructions)",
-  "POST /api/mail/review": "it answers the mailbox's whole state the settings repaint",
-  "POST /api/mail/suggestion": "it says whether the owner changed the suggestion before taking it",
-  "POST /api/mail/propose":
-    "it answers what came of it (proposals, already, decided) and may read again",
+  "POST /api/mail/suggestion":
+    "it names the suggestion the owner saw, and says whether he changed it before taking it",
   "PUT /api/agent/extensions/:id":
     "by id, and switching to what it already is is fine here (the action refuses it)",
   "PUT /api/data/types/:type/row-ui":
@@ -399,8 +399,9 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
 };
 
 /**
- * A route names a collection and a field by id; an action, by the name it has in its arguments (what the models
- * write): the one for the other, or the id as it came (the action then answers that there is none).
+ * A route names a collection and a field by id, and an action looks for whatever it is told, name or id (`called`):
+ * the id of one that is there, else what no name is, so what a page still open says of one deleted meanwhile is never
+ * done to another with its name.
  */
 export function argNames(store: UserStore): {
   type: (id: string) => string;
@@ -409,30 +410,34 @@ export function argNames(store: UserStore): {
   /** The collection a calendar shows (any calendar it makes, or its definition). */
   calendarType: (id: string) => string | undefined;
 } {
+  const none = (id: string) => `\u0000${id}`;
+  const { types } = store.schema();
+  const typeOf = (id: string) => (Object.hasOwn(types, id) ? types[id] : undefined);
   return {
     calendarType: (id) =>
       calendarDefs(store).find((p) => p.def.id === id || p.path?.some((x) => x.id === id))?.type,
     type: (id) => {
-      const t = store.schema().types[id];
-      return t ? typeName(t) : id;
+      const t = typeOf(id);
+      return t && !t.system && !t.archived ? id : none(id);
     },
     field: (type, id) => {
-      const f = type ? store.schema().types[type]?.fields.find((x) => x.id === id) : undefined;
-      return f ? fieldName(f) : `\u0000${id}`;
+      const f = type ? typeOf(type)?.fields.find((x) => x.id === id) : undefined;
+      return f && !f.archived && !f.hidden ? id : none(id);
     },
   };
 }
 
 /**
  * The MCP's tools that are actions and still run the MCP's own code after the policy decides them (with the real
- * arguments, P24), not the action's `def.run`: why. The rest of task 95's first point (docs/sistema.md §4.1).
+ * arguments, P24), not the action's `def.run`: why (docs/sistema.md §4.1, «La tercera parte»).
  */
 export const MCP_MODULES: Readonly<Record<string, string>> = {
   guide:
     "it answers the owner's instructions, his collections and the tools in one, for an assistant",
   collections: "it answers each collection with what goes in it, in the MCP's own words",
   search: "it answers notes with their snippets, cut for an assistant",
-  query: "it answers rows in the MCP's own shape, and counts and sums (two actions in one)",
+  query:
+    "it answers whole notes in the MCP's own shape, with how many there are (what two actions read)",
   read: "it reads a note by id or by its collection and title, with its text whole",
   origin: "it says where a note came from in the MCP's own words",
   timeline:
@@ -494,8 +499,10 @@ export async function runAction(
     once?: string;
     stopWaiting?: true;
     functions?: Readonly<Record<string, string>>;
+    /** What else its area's actions run with (the mailbox's: `MailService`). */
+    service?: object;
   },
-): Promise<{ out: unknown } | { refused: string } | { error: string }> {
+): Promise<{ out: unknown } | { refused: string } | { error: string; cause?: unknown }> {
   const def = (hand.registry ?? ACTIONS).get(name);
   const typed = handLabel(hand.device);
   const vals: Record<string, Val> = {};
@@ -516,12 +523,14 @@ export async function runAction(
     ...(hand.once ? { once: hand.once } : {}),
     ...(hand.stopWaiting ? { stopWaiting: hand.stopWaiting } : {}),
     ...(hand.functions ? { functions: hand.functions } : {}),
+    ...hand.service,
   };
   try {
     const out = await def.run({ store: handStore(hand.store), service } as never, vals, typed);
     return { out: plain(out) };
   } catch (e) {
-    if (e instanceof ToolError) return { error: e.code };
+    // `cause`: what its area's code answered, whole (which columns do not fit), for the route to say it as it is.
+    if (e instanceof ToolError) return { error: e.code, ...(e.cause ? { cause: e.cause } : {}) };
     throw e;
   }
 }
@@ -710,6 +719,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   },
   "web.search": {
     why: "only the owner's own turn asks the internet, with his key and his day's limit (D-121); an assistant has its own search",
+  },
+  "web.read": {
+    why: "only the owner's own turn has a page read, at an address he wrote (D-154); an assistant opens its own",
   },
   "entities.aggregate": "query",
   "entities.search": "search",
