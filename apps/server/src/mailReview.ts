@@ -5,6 +5,7 @@ import { runRowOf } from "./automations/acceptRunName.ts";
 import { closedRecords } from "./automations/closed.ts";
 import { copiesOutside } from "./automations/copies.ts";
 import type { GuideExample, MailGuide, MailRule, Target } from "./mail.ts";
+import { proposalLevels } from "./wouldBe.ts";
 
 /**
  * The reviewer (docs/nucleo.md 7.4b, point 3): it learns from the owner's decisions on the proposals that came
@@ -93,6 +94,8 @@ export function decisions(
   const out: Decision[] = [];
   // A mail the owner has closed to the models since teaches nothing to one (AU-166).
   const closed = closedRecords(store);
+  // Nor what was proposed as a row his rules close to them (D-175).
+  const level = proposalLevels(store);
   const schema = store.schema().types;
   const nameOf = (k: string) => Object.values(schema).find((t) => t.key === k)?.name ?? k;
   const titleKeyOf = (k: string) => {
@@ -106,6 +109,7 @@ export function decisions(
       const mail = mailOfRun(store, p.run);
       const m = mail ? store.get(mail) : null;
       if (!m || m.entity.type !== type || closed(m)) continue;
+      if (level(p) !== "visible") continue;
       const rows = (p.view as { rows?: { arg: string; value: unknown }[] }).rows ?? [];
       const row = (a: string) => rows.find((r) => r.arg === a)?.value;
       const key = String(row("type") ?? "");

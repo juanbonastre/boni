@@ -2,10 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   type Decision,
   decide,
-  fieldByName,
   fieldSaid,
   leaf,
-  namedValue,
   plain,
   readStore,
   readWhole,
@@ -96,7 +94,13 @@ import { createCollection, DataError } from "./data.ts";
 import { CATALOGUE, installed } from "./extensions.ts";
 import type { FailuresOf } from "./failureActions.ts";
 import { applyChangeSet, callFunction, decideApply, dryRun, runTests } from "./functions.ts";
-import { type InboxCard, type InboxContext, inboxCard, inboxContext } from "./inboxCard.ts";
+import {
+  ASSISTANT_RUN,
+  type InboxCard,
+  type InboxContext,
+  inboxCard,
+  inboxContext,
+} from "./inboxCard.ts";
 import { fitArgs, unknownIn } from "./mcpArgs.ts";
 import { modelMeasures, type StoreMeasures } from "./measures.ts";
 import { bankFeed } from "./money/bankState.ts";
@@ -117,6 +121,7 @@ import { keptTypes, undoable, undoKept } from "./runUndo.ts";
 import { codeHash } from "./sandbox.ts";
 import type { Slow, SlowView } from "./slowDays.ts";
 import { type ServerUpdate, UpdateError, type UpdateRun, VERSION } from "./update.ts";
+import { proposalRows } from "./wouldBe.ts";
 
 /**
  * Boni's MCP server (decided 2026-10-22: everything done through vault-mcp moves to Boni). The assistants that
@@ -863,7 +868,7 @@ function hiddenKeys(c: Ctx, collection: string): ReadonlySet<string> {
  * Whether a proposal says nothing of what is hidden by parts from this assistant (§6.6): the record it would make or
  * leave is not one of those hidden from it, and it writes no hidden field.
  */
-function partOpen(c: Ctx, proposal: string): boolean {
+function partOpen(c: Ctx, proposal: string, rowOf: ReturnType<typeof proposalRows>): boolean {
   const row = c.base.journal.proposal(proposal);
   // A run that asks for many, or for one of them: its count and its words are of whatever rows there are.
   const asked = row ? runOf(row) : null;
@@ -872,40 +877,27 @@ function partOpen(c: Ctx, proposal: string): boolean {
       asked.counts.every((x) => !hidesIn(c, x.collection)) &&
       !readsHidden(automationsCtx(c), asked.automation, asked.version)
     );
-  const kept = row?.args as
-    | { values?: Record<string, Partial<Val> & { value?: unknown }> }
-    | undefined;
-  const args: Record<string, unknown> = Object.fromEntries(
-    Object.entries(kept?.values ?? {}).map(([k, x]) => [k, x?.t ? plain(x as Val) : x?.value]),
-  );
-  const types = c.base.schema().types;
-  // The answer to a mail is of that mail.
-  const of = args.id ?? args.mail;
-  const about = typeof of === "string" ? c.base.get(of, { body: false }) : null;
-  const kinds = Object.values(types);
-  const byKey = kinds.find((x) => x.key === args.type || x.id === args.type);
-  const [t, ...more] = about
-    ? [types[about.entity.type]]
-    : byKey
-      ? [byKey]
-      : called(kinds, String(args.type), (x) => ({ name: x.name, key: x.key }));
+  const who = [whoOf(c)];
+  // With nothing kept from it there is nothing to look for.
+  if (!c.base.access.limited(who)) return true;
+  const w = row && rowOf(row);
+  if (!w) return true;
   // It may be one it is not told of.
-  if (more.length) return false;
-  const limits = t && c.base.access.limits([whoOf(c)], t.id);
-  if (!t || !limits?.hides) return true;
-  const said = args.values && typeof args.values === "object" ? Object.entries(args.values) : [];
-  const values: Record<string, unknown> = { ...about?.entity.values };
-  const ro = readStore(c.base, c.now, c.tz);
-  for (const [k, x] of said) {
-    const live = t.fields.filter((y) => !y.archived);
-    const f = live.find((y) => y.key === k || y.id === k || y.name === k) ?? fieldByName(t, k);
-    if (limits.field(f?.id ?? BODY) === "none") return false;
-    // A column renamed since, or gone: it may be the one that is hidden.
-    if (!f && k !== BODY && k !== "body") return false;
-    if (!f) continue;
-    values[f.id] = namedValue(ro, f, x);
+  if ("oneOf" in w) {
+    const any = w.oneOf.length ? w.oneOf : Object.values(c.base.schema().types);
+    return any.every(
+      (t) => c.base.access.granted(who, t.id) !== "none" && !c.base.access.limits(who, t.id)?.hides,
+    );
   }
-  return limits.record({ values: values as StoredEntity["entity"]["values"] }) !== "none";
+  // Where it takes its record is a collection it may not know of either.
+  if (w.to && (c.base.access.granted(who, w.to.id) === "none" || hidesIn(c, w.to.key)))
+    return false;
+  const limits = c.base.access.limits(who, w.type.id);
+  if (!limits?.hides) return true;
+  if (w.writes.some((f) => limits.field(f) === "none")) return false;
+  // A column renamed since, or gone: it may be the one that is hidden.
+  if (w.lost || w.unsure.length) return false;
+  return limits.record({ values: w.values }) !== "none";
 }
 
 /** What the owner keeps from the models: a closed or opaque Movimientos or Deudas is not reconciled here either. */
@@ -1790,6 +1782,12 @@ const TOOLS: Tool[] = [
         const e = id === null ? null : v.ro.get(id);
         return id === null || (!!e && !Object.values(e.labels).some((l) => l.noModel));
       };
+      const rowOf = proposalRows(c.base);
+      // What it proposed itself it goes on seeing, whatever the row would be closed by (D-175).
+      const mine = (id: string) => {
+        const by = c.base.journal.run(c.base.journal.proposal(id)?.run ?? "");
+        return by?.origin === ASSISTANT_RUN && by.device === c.device;
+      };
       // Each card checked again now, as the Bandeja shows it (task 73): its day and its state word.
       // Over the store as it has it: its day is compared with no record hidden from it.
       const ctx = c.inbox?.(c.store) ?? inboxContext(c.store, { now: c.now() });
@@ -1798,10 +1796,10 @@ const TOOLS: Tool[] = [
           // One that carries what the models may not have is not there, as one of an opaque collection.
           .filter(
             (p) =>
-              !p.closed &&
+              (!p.closed || (!!p.byRow && mine(p.id))) &&
               seen(p.type) &&
               open(aboutOf(p.id)) &&
-              partOpen(c, p.id) &&
+              partOpen(c, p.id, rowOf) &&
               words.every((w) => fold(p.title).includes(w)),
           )
           .slice(0, limit)

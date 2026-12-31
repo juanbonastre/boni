@@ -14,7 +14,7 @@ import {
 } from "@boni/agent";
 import type { TypeDef } from "@boni/entities";
 import {
-  kindOf,
+  closedToAi,
   languageOf,
   type ProposalRow,
   type RecentOp,
@@ -32,6 +32,7 @@ import { ASSISTANT_RUN, GUEST_RUN, proposedWhen } from "./inboxCard.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { whatOf } from "./runInfo.ts";
 import { nameOfActor } from "./systemCollections.ts";
+import { proposalLevels } from "./wouldBe.ts";
 
 export interface Origin {
   /** Who made it: a flow's run, the conversation, the user, an assistant by the MCP, another account's person (shared.ts), an
@@ -357,6 +358,7 @@ export function pendingFacts(
   const types = Object.values(store.schema().types);
   const seen = new Set(Object.values(readStore(store).schema().types).map((t) => t.key));
   const language = languageOf(store);
+  const levelOf = proposalLevels(store);
   return j
     .proposals("pending")
     .slice()
@@ -378,6 +380,8 @@ export function pendingFacts(
       // It names collections: with one the models may not see, no model reads it.
       // A turn that went by something closed to them made it (D-133): neither.
       const decided = (p.args as { closed?: unknown }).closed === true;
+      // The models may know of it what they may of the row it would be (D-175).
+      const level = levelOf(p);
       const hidden = !!asks?.counts.some((c) => c.collection !== "" && !seen.has(c.collection));
       return {
         id: p.id,
@@ -398,10 +402,12 @@ export function pendingFacts(
         run: asked ? null : (run?.id ?? null),
         // Of a memory, also what was closed since it was asked: its title is its words, whole. And of the answer to a
         // mail: that it waits tells of the mail.
-        ...(decided ? { decided: true as const } : {}),
+        ...(decided || closedToAi(level) ? { decided: true as const } : {}),
         ...(hidden || decided || closedToModels(p, WORDS_OF.has(p.tool) ? store : undefined)
           ? { closed: true as const }
-          : {}),
+          : level !== "visible"
+            ? { closed: true as const, byRow: true as const }
+            : {}),
       };
     });
 }

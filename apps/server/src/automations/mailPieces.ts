@@ -67,6 +67,7 @@ import { clockRows, instantsOf } from "../invitationWhen.ts";
 import { CELL_AREA } from "../learning.ts";
 import { sitesOf } from "../sites.ts";
 import { likeTitle, normalizeTitle, repeated, whenOf, whenParts } from "../thread.ts";
+import { proposalLevels } from "../wouldBe.ts";
 import { ACCEPT_RUN } from "./acceptRunName.ts";
 import { BoniFault } from "./boni.ts";
 import { cellOfArea } from "./cells.ts";
@@ -657,7 +658,10 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     const inv = textOr(v.f_evento_uid) ? textOr(v.f_evento_titulo) : null;
     // Nor what is waiting from a mail he has closed to the models since (AU-166).
     const closed = closedNow(store);
-    const open = (p: ProposalRow) => !closed.some || !closed.has(mailOfProposal(store, hooks, p));
+    // Nor one that would become a row he keeps from them (D-175).
+    const level = proposalLevels(store, true);
+    const open = (p: ProposalRow) =>
+      !closed.some || (!closed.has(mailOfProposal(store, hooks, p)) && level(p) === "visible");
     const pending = sender ? pendingTitles(store, sender, open) : [];
     const known = [...(inv ? [inv.slice(0, PENDING_TITLES.chars)] : []), ...pending].slice(
       0,

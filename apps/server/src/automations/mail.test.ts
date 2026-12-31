@@ -297,7 +297,10 @@ function proposal(
     id: o.id,
     run: `r_${o.id}`,
     tool: "entities.create",
-    args: { values: {}, origins: [] },
+    args: {
+      values: { type: { value: o.collection }, values: { value: { title: o.title } } },
+      origins: [],
+    },
     view: {
       tool: "entities.create",
       title: "Crear",
@@ -2241,6 +2244,25 @@ describe("mail as an automation (§5.17)", () => {
       expect(pending).not.toContain("De otro remitente");
       expect(pending).not.toContain("Mezclado");
       expect(pending).not.toContain("Corregido");
+      // Nor what waits to be a row his rules close to the models (D-175).
+      const named = [{ field: "f_title", op: "contains", value: "Pendiente 1" }];
+      const rule = s.setAiRule({ type: typeId("tarea"), filter: named, level: "opaque" }, "t");
+      await runMailPiece(
+        s,
+        hooks,
+        piece("boni.mailReader", rowOf(s, id), {
+          values: { modules: ["tasks", "events"] },
+          read: async (r) => {
+            seen.push(r);
+            return { answer: reading([]), label: MAIL };
+          },
+        }),
+        undefined,
+      );
+      s.removeAiRule(rule, "t");
+      const told = seen[1]?.texts.slice(1).map((t) => t.value) ?? [];
+      expect(told).toHaveLength(14);
+      expect(told.filter((t) => t.startsWith("Pendiente 1"))).toEqual([]);
 
       // The request the model gets: the mail between markers, the pending titles between their own.
       const req = pieceRequest(

@@ -1107,7 +1107,13 @@ describe("tasks a mail asks for", () => {
     // The mails closed to the models (AU-166): asked again, no reader gets this one, nor its decision to learn from.
     const mailType = m.state(1).type as string;
     const asRead = [...readers];
-    expect(decisions(store, mailType, () => "to").length).toBeGreaterThan(0);
+    const learnt = decisions(store, mailType, () => "to").length;
+    expect(learnt).toBeGreaterThan(0);
+    // Nor what he said of one that would be a row his rules close (D-175).
+    const named = [{ field: "t_gestiones_t", op: "contains", value: "sala" }];
+    const rule = store.setAiRule({ type: "t_gestiones", filter: named, level: "opaque" }, "t");
+    expect(decisions(store, mailType, () => "to")).toHaveLength(learnt - 1);
+    store.removeAiRule(rule, "t");
     store.setAiAccess(mailType, "opaque", "portatil");
     expect(decisions(store, mailType, () => "to")).toEqual([]);
     expect(await m.proposeFor(1, informe, true)).toMatchObject({ n: 0 });
@@ -4411,6 +4417,14 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       const cell = { ...on, action: "create" as const, print: cellPrint(now, on.step, sha256) };
       const areas = [{ area: cellArea(cell), collection: cell.collection, action: cell.action }];
       expect(casesOf(store, { areas })).toHaveLength(20);
+      // Nor one that proposed a row his rules close (D-175): half were of a newsletter.
+      const fair = [{ field: "t_docencia_t", op: "contains", value: "feria" }];
+      // Set before the runs: one set since closes every case of a step that writes there (AU-166).
+      const rule = store.setAiRule({ type: "t_docencia", filter: fair, level: "opaque" }, "t");
+      const since = vi.spyOn(store, "aiClosedAt").mockReturnValue(new Map([["t_docencia", 1]]));
+      expect(casesOf(store, { areas })).toHaveLength(10);
+      since.mockRestore();
+      store.removeAiRule(rule, "t");
       store.setAiAccess("t_docencia", "opaque", "d_portatil");
       expect(casesOf(store, { areas })).toEqual([]);
     } finally {
