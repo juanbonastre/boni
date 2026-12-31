@@ -10,6 +10,7 @@ import {
 import { useBackLayer } from "../core/back.ts";
 import { phoneLayout } from "../host.ts";
 import { useStore } from "../store.ts";
+import { menuOpeners } from "./dialogFocus.ts";
 import { isTyping } from "./gridKeys.ts";
 import { useMenuKeys } from "./menuKeys.ts";
 
@@ -335,6 +336,7 @@ export function PointMenu({
     // By its size as laid out, not as it grows in (from 95 %).
     const el = box.current;
     if (!el) return;
+    if (opener) menuOpeners.set(el, opener);
     toWindow(el);
     setPos({
       left: Math.round(Math.max(4, Math.min(x, window.innerWidth - el.offsetWidth - 4))),

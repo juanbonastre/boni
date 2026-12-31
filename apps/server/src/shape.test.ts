@@ -406,3 +406,65 @@ it("D-100 · a limit by a value holds as before once its collection is back wher
   move(libro, null);
   expect(sees()).toEqual([false, true]);
 });
+
+it("D-150 · a list's values changed from two windows at once keep what each did", () => {
+  const type = collection("Libros");
+  const estado = column(type, "Estado", "select", ["Pendiente", "Leído"]);
+  const now = () =>
+    (field(type, "Estado").options ?? []).map(({ id, name, color }) => ({ id, name, color }));
+  const names = () => now().map((o) => o.name);
+  const save = (
+    was: ReturnType<typeof now>,
+    options: { id?: string; name: string; color?: string }[],
+  ) => changeColumn(s, type, estado, { was, options }, "portatil");
+  // Both had read the same two; each adds its own, and the second does not take the first's out.
+  const read = now();
+  save(read, [...read, { name: "Prestado" }]);
+  save(read, [...read, { name: "A medias" }]);
+  expect(names()).toEqual(["Pendiente", "Leído", "Prestado", "A medias"]);
+  // The same one from both is one.
+  save(read, [...read, { name: "prestado" }]);
+  expect(names()).toEqual(["Pendiente", "Leído", "Prestado", "A medias"]);
+  // One renamed it and the other gave it a colour and took another out.
+  const again = now();
+  save(
+    again,
+    again.map((o) => (o.name === "Leído" ? { ...o, name: "Terminado" } : o)),
+  );
+  save(
+    again,
+    again
+      .filter((o) => o.name !== "A medias")
+      .map((o) => (o.name === "Leído" ? { ...o, color: "green" } : o)),
+  );
+  expect(now().map((o) => [o.name, o.color])).toEqual([
+    ["Pendiente", undefined],
+    ["Terminado", "green"],
+    ["Prestado", undefined],
+  ]);
+  // One taken out there does not come back with what is saved here.
+  save(again, [...again, { name: "Abandonado" }]);
+  expect(names()).toEqual(["Pendiente", "Terminado", "Prestado", "Abandonado"]);
+  // Moved there and added to here: both; moved here, his order.
+  const three = now();
+  save(three, three.toReversed());
+  save(three, [...three, { name: "Regalado" }]);
+  expect(names()).toEqual(["Abandonado", "Prestado", "Terminado", "Pendiente", "Regalado"]);
+  // What is no list of options is refused as without `was`, and with those of the other window it is over the limit.
+  const code = (options: unknown, was: unknown = []) => {
+    try {
+      changeColumn(s, type, estado, { was, options }, "portatil");
+    } catch (e) {
+      return (e as DataError).code;
+    }
+    return "saved";
+  };
+  expect(code([null])).toBe("bad-body");
+  expect(code([{ name: "Nuevo" }, { name: "nuevo" }])).toBe("option-taken");
+  expect(code([{ name: "Regalado" }, { name: "regalado" }])).toBe("option-taken");
+  const many = Array.from({ length: 196 }, (_, i) => ({ name: `Valor ${i}` }));
+  expect(code(many)).toBe("too-many");
+  // An app from before says nothing of what it read: its list is the list.
+  changeColumn(s, type, estado, { options: read }, "portatil");
+  expect(names()).toEqual(["Pendiente", "Leído"]);
+});

@@ -34,7 +34,7 @@ export function ListValues({ type, field }: { type: DataType; field: DataField }
       color: o.color ?? optionColorName(options, o.id),
     }));
   const save = (next: { id?: string; name: string; color?: string }[]) =>
-    changeColumn(type.id, field.id, { options: next });
+    changeColumn(type.id, field.id, { options: next, was: kept() });
   const rename = async (id: string, was: string, box: HTMLInputElement) => {
     const name = box.value.trim();
     if (name === was) return;
@@ -93,6 +93,7 @@ export function ListValues({ type, field }: { type: DataType; field: DataField }
                     field.id,
                     o.name,
                     kept().filter((x) => x.id !== o.id),
+                    kept(),
                   )
                 }
               >
