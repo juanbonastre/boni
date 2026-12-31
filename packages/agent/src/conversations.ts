@@ -36,9 +36,15 @@ export interface HistoryTurn {
   request: string;
   /**
    * `rows`: of a figure in it that a block's numbers gave (an automation's reply in its chat, AU-137), which rows it
-   * is, by its data key, kept so the turn read again still lists them on a click (D-08).
+   * is, by its data key, kept so the turn read again still lists them on a click (D-08). `closed`: something closed to
+   * the models decided that it was said (`RunState.closed`, D-133), so no model is told that it was.
    */
-  replies: { component: string; data: Record<string, Val>; rows?: Record<string, RowsOf> }[];
+  replies: {
+    component: string;
+    data: Record<string, Val>;
+    rows?: Record<string, RowsOf>;
+    closed?: true;
+  }[];
   /** The owner edited it (§3.1): what it did was undone, and the turn that corrects it redoes it with his new words. */
   corrected?: boolean;
   /** Its run: what `turns.undo` takes back, bound by code as `$history[i].turn` (never shown to a model). */

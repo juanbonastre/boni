@@ -196,11 +196,13 @@ export function chatMemory(
     const his = t.requestLabel && t.requestLabel.integrity === "user" ? t.requestLabel : null;
     if (his) labels.push(his);
     const parts: string[] = [];
+    // What something closed decided is as if it had not been said (D-133).
+    const said = t.replies.filter((r) => !r.closed);
     // An answer with something the owner has closed to the models since leaves its words out too (AU-166).
     const closed =
-      t.replies.some((r) => Object.values(r.data).some((v) => deepLabel(v).noModel)) ||
+      said.some((r) => Object.values(r.data).some((v) => deepLabel(v).noModel)) ||
       (!!t.run && runReadClosed(store, t.run));
-    for (const r of closed ? [] : t.replies) {
+    for (const r of closed ? [] : said) {
       const text = replyText(r.data);
       if (text) parts.push(text);
       for (const v of Object.values(r.data)) labels.push(deepLabel(v));
