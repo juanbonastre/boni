@@ -3298,13 +3298,15 @@ html.widget-page body {
   flex: none;
   min-height: 48px;
 }
-/* With two things to do, they go under what is said, which has the whole width. */
-.m-app .toast:has(button + button) {
+/* With two things to do, they go under what is said, which has the whole width. The app says so with a class: a
+   `:has(button + button)` here made Chrome work out the style of the whole page at each element that came or went in it
+   (a mention shown as written: 100 ms in a note of 3,000 paragraphs; task 408). */
+.m-app .toast.two {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0 20px;
 }
-.m-app .toast:has(button + button) span {
+.m-app .toast.two span {
   flex: 1 0 100%;
 }
 .m-sheet-body > .form {
@@ -5844,7 +5846,7 @@ select.input.invalid {
 .blk-hit {
   display: contents;
 }
-.blk-todo:has(.blk-check:checked) .blk-input {
+.blk-todo.done .blk-input {
   color: var(--muted);
   text-decoration: line-through;
 }
