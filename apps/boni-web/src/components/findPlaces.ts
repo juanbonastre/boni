@@ -10,7 +10,7 @@ import {
   Trash2,
   Workflow,
 } from "lucide-react";
-import { phoneLayout } from "../host.ts";
+import { type ClientSettings, host, phoneLayout } from "../host.ts";
 import {
   loadTrash,
   openSettings,
@@ -23,6 +23,7 @@ import {
   showToday,
   type Tab,
 } from "../store.ts";
+import { type Section, settingsSections } from "./settingsSections.ts";
 
 /** On the phone a screen is in one of its four places; the place's own screen is that place. */
 const on = (tab: Tab, open?: () => void, computer?: () => void) => () => {
@@ -31,14 +32,18 @@ const on = (tab: Tab, open?: () => void, computer?: () => void) => () => {
   open?.();
 };
 
-export const FIND_PLACES: readonly {
+export interface FindPlace {
   /** Its name in i18n.ts. */
   name: string;
+  /** The place it is inside, said beside it. */
+  inside?: string;
   /** Another name it is looked for by, said beside it. */
   also?: string;
   icon: LucideIcon;
   run: () => void;
-}[] = [
+}
+
+export const FIND_PLACES: readonly FindPlace[] = [
   { name: "home.today", icon: CalendarCheck, run: on("home", undefined, showToday) },
   { name: "nav.chat", icon: MessageSquare, run: on("boni", undefined, showChat) },
   {
@@ -53,3 +58,20 @@ export const FIND_PLACES: readonly {
   { name: "log.title", icon: ListChecks, run: on("boni", showLog) },
   { name: "audit.title", icon: ShieldCheck, run: on("boni", () => showAudit({})) },
 ];
+
+/** What a section of «Ajustes» holds that is looked for by its own name. */
+const HOLDS: Partial<Record<Section, () => string | undefined>> = {
+  data: () => (host.saveExport ? "export.label" : undefined),
+};
+
+/** The sections of «Ajustes», each a place (task 384); the mail's is an action of the list, «Ajustes del correo». */
+export const settingsPlaces = (settings: ClientSettings): FindPlace[] =>
+  settingsSections(settings)
+    .filter((s) => s !== "mail")
+    .map((s) => ({
+      name: `settings.section.${s}`,
+      inside: "settings.title",
+      also: HOLDS[s]?.(),
+      icon: Settings,
+      run: () => openSettings(true, s),
+    }));

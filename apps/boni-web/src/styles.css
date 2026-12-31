@@ -5276,6 +5276,10 @@ th.row-tools .add-col:hover {
   border-radius: 10px;
   color: var(--text);
 }
+/* Nothing is wrong with it: it waits for its data. */
+.data-blk-bad.unset {
+  border-color: var(--line-strong);
+}
 .data-blk-name {
   font-weight: 600;
   max-width: 100%;

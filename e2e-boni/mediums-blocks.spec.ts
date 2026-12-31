@@ -33,7 +33,7 @@ const topDown = (page: Page) =>
     els
       .map((e) => ({
         y: e.getBoundingClientRect().top,
-        says: (e.querySelector(".blk-input, .kpi-label")?.textContent ?? "").trim(),
+        says: (e.querySelector(".blk-input, .kpi-label, .data-blk-name")?.textContent ?? "").trim(),
       }))
       .sort((a, b) => a.y - b.y)
       .map((b) => b.says),
@@ -364,7 +364,7 @@ for (const language of ["es", "en"] as const)
     await expect(name).toBeFocused();
     await page.keyboard.press("Control+a");
     await page.keyboard.type("Total");
-    await expect(blk(page, "a").locator(".kpi-label")).toHaveText("Total");
+    await expect(blk(page, "a").locator(".data-blk-name")).toHaveText("Total");
     // The button before it closes it, and the block has the keys: what is typed goes in a line after it.
     await page.keyboard.press("Shift+Tab");
     await expect(panel.getByRole("button", { name: l.close })).toBeFocused();

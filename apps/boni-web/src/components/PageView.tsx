@@ -8,7 +8,9 @@ import {
   controlsOfBlock,
   feedOf,
   markdownSaid,
+  NOT_CHOSEN,
   newBlock,
+  notChosen,
   PAGE_LIMITS,
   pageUsesOf,
   partsOf,
@@ -1294,7 +1296,7 @@ function BlockRow({
     ? t(`block.kind.${kind}`)
     : kindName(t, catalogueKind(block.type), block.type);
   const target = drag && drag.over === block.id && drag.id !== block.id ? drag.where : null;
-  const clickRows = CLICK_ROWS.has(block.type) && !given;
+  const clickRows = CLICK_ROWS.has(block.type) && !given && !notChosen(block);
   // A block of a page can be pointed at for Boni (F9, `Ctrl+Shift+E`), by reference: its chip says its kind and
   // its name (a note's paragraphs are pointed at in its text, TextRun.tsx). A line says nothing.
   const onPage = useStore((s) => s.page?.id === page.id);
@@ -1527,7 +1529,7 @@ const blockCollection = (block: Block): string | null => {
         ? b.source
         : null;
   // Boni's own records (Uso de la IA's blocks) are on no map: they are not the user's data.
-  return id && !id.startsWith("t_sys_") ? id : null;
+  return id && id !== NOT_CHOSEN && !id.startsWith("t_sys_") ? id : null;
 };
 
 /**

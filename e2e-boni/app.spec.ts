@@ -706,6 +706,9 @@ test("account as Boni Calendar's: log in with user and device; an old token asks
   await expect(modal.locator(".form-error")).toHaveText("Usuario o contraseña incorrectos");
   await modal.getByLabel("Contraseña").fill("una-contrasena-larga");
   await modal.getByRole("button", { name: "Entrar" }).click();
+  // In, the window goes (task 384); opened again, it says who is in.
+  await expect(modal).toHaveCount(0);
+  await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
   await expect(modal).toContainText("Conectado como ejemplo · portatil");
   await page.screenshot({ path: `${SHOTS}/settings.png` });
   expect((await recorded(page)).calls).toContain(
