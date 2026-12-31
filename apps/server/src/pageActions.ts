@@ -68,10 +68,10 @@ const text = (v: Val | undefined): string => {
   if (typeof x !== "string") throw new ToolError("bad-argument");
   return x;
 };
-const pageOf = (store: UserStore, v: Val | undefined): Page => {
+const pageOf = (store: UserStore, v: Val | undefined, hand = false): Page => {
   const p = getPage(store, text(v));
-  // Boni's template pages are its own: a model reads them, never changes them.
-  if (!p || p.template) throw new ToolError("no-such-page");
+  // Boni's template pages are its own: a model reads them, never changes them. The owner's hand does.
+  if (!p || (p.template && !hand)) throw new ToolError("no-such-page");
   return p;
 };
 const wrap = <T>(f: () => T): T => {
@@ -79,7 +79,7 @@ const wrap = <T>(f: () => T): T => {
     return f();
   } catch (e) {
     if (e instanceof PageError)
-      throw new ToolError(e.code === "not-found" ? "no-such-page" : e.code);
+      throw new ToolError(e.code === "not-found" ? "no-such-page" : e.code, { cause: e });
     throw e;
   }
 };
@@ -452,11 +452,20 @@ export function withView(p: Page, ro: ReadStore, blockId: string, raw: unknown):
 }
 
 /** Who writes, for a run: its meta, and the label of what it was given (a model's, the owner's, from outside). */
-const writer = (s: PagesService, args: readonly (Val | undefined)[], extra: Label): PageWriter => ({
-  meta: s.meta,
-  // What a page holds is read by the models later: a package's words are saved as from outside (task 302).
-  label: leaving(s.store)(join(extra, ...args.filter((a): a is Val => !!a).map(deepLabel))),
-});
+/** Whether it is the owner's own hand on a route (`runAction`), not a run's. */
+const byHand = (s: PagesService) => s.meta.actor === "user";
+const writer = (
+  s: PagesService,
+  args: readonly (Val | undefined)[],
+  extra: Label,
+): string | PageWriter | undefined =>
+  byHand(s)
+    ? s.meta.device
+    : {
+        meta: s.meta,
+        // What a page holds is read by the models later: a package's words are saved as from outside (task 302).
+        label: leaving(s.store)(join(extra, ...args.filter((a): a is Val => !!a).map(deepLabel))),
+      };
 
 const page = {
   role: "page" as const,
@@ -653,7 +662,7 @@ export function withPageActions(r: ToolRegistry): ToolRegistry {
     args: { page },
     run(c, a, extra) {
       const s = serviceOf(c.service);
-      const p = pageOf(s.store, a.page);
+      const p = pageOf(s.store, a.page, byHand(s));
       wrap(() => removePage(s.store, p.id, writer(s, [], extra)));
       return leaf({ deleted: p.id }, code);
     },

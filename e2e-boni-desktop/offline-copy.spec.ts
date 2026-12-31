@@ -912,7 +912,7 @@ test("DT-46 · a window of its own opens what is here too, and what is typed in 
   await expect(own.locator(".topbar")).toContainText("1 cambio por enviar");
   await w.keyboard.press("Control+,");
   await w.getByRole("tab", { name: "Cuenta" }).click();
-  await w.getByRole("button", { name: "Cerrar sesión" }).click();
+  await w.getByRole("button", { name: "Cerrar sesión", exact: true }).click();
   await expect(w.getByRole("dialog", { name: "Queda 1 cambio por enviar" })).toBeVisible();
   await w.keyboard.press("Escape");
   await w.keyboard.press("Escape");
@@ -1009,7 +1009,7 @@ test("DT-44 · signing out leaves nothing of the account on this computer, in an
   await on.click();
   await expect.poll(() => wholeIn(w), { timeout: 30_000 }).toBeGreaterThan(2);
   await dialog.getByRole("tab", { name: "Cuenta" }).click();
-  await dialog.getByRole("button", { name: "Cerrar sesión" }).click();
+  await dialog.getByRole("button", { name: "Cerrar sesión", exact: true }).click();
   await expect.poll(() => copyOf(w)).toEqual(EMPTY);
   // Nor does a pass that was on its way put anything back.
   await w.waitForTimeout(3_000);

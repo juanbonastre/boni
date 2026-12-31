@@ -334,7 +334,7 @@ cada acción:
   `decide` también juzga.
 - **Hecho: las rutas pasan por la política.** Cada ruta de `ROUTE_ACTIONS` pasa por `decide` antes de correr, por
   cada una de sus acciones, con el origen «El dueño con su mano» (P25: todo lo suyo, salvo una pieza de flujo o un acto
-  de su pantalla). Una acción que no está en la lista es P0 y la ruta responde 403 (las cinco de `ROUTE_RUNS`, desde
+  de su pantalla). Una acción que no está en la lista es P0 y la ruta responde 403 (las de `ROUTE_RUNS`, desde
   la segunda parte, se deciden al correr su acción, abajo). Cuesta 0,08 ms por petición que
   cambia algo (leer la sesión y decidir; nada del almacén, así que no crece con sus datos), y 9 µs por llamada del
   MCP.
@@ -351,18 +351,18 @@ cada acción:
 **La segunda parte (la 95: 2026-11-12).** el dueño ve iconos nuevos y dos tarjetas que dicen más; lo demás cambia por
 dentro:
 
-- **Parcial: la ruta llama a la acción misma.** Cinco rutas corren su acción (`def.run`) por un solo camino,
+- **La ruta llama a la acción misma** (lo que quedó en su módulo, en la tercera parte, abajo). Cinco rutas corren su acción (`def.run`) por un solo camino,
   `runAction` (`apps/server/src/actions.ts`, `ROUTE_RUNS`): «Añadir calendario», «Separar por», el color y «Quitar»
   de Boni Calendar (`POST /api/collections/add|split|color|remove`) y las notas en el árbol
   (`PUT /api/data/types/:type/tree`). Antes de la política, la ruta contesta como siempre lo que no es una decisión
   (sin sesión 401, un cuerpo mal formado 400, un servidor que no escribe o una cuenta sin calendario 403). Después solo
   lee su cuerpo, pasa los ids a los nombres que lleva la acción
-  (`argNames`: un campo, solo de la colección del calendario) y dice la respuesta de siempre (los mismos códigos y formas; el calendario lee el almacén al momento,
+  (desde la tercera parte, los ids mismos: abajo) y dice la respuesta de siempre (los mismos códigos y formas; el calendario lee el almacén al momento,
   `changed()`). `decide` las juzga allí una vez, con los argumentos de verdad etiquetados como del dueño, y no antes de
   enrutar (P25). Las 16 herramientas del MCP que ya corrían su acción siguen así (P24, con sus argumentos).
   `actions.test.ts` compara cada ruta y cada herramienta con la acción que corre: o está en `ROUTE_RUNS` (y su código
-  nombra esa acción), o en `ROUTE_MODULES` / `MCP_MODULES` con su porqué; una nueva en ninguna no entra. Falta (cada
-  una dice en su tabla lo que pide): las rutas de varias acciones (las páginas, la Bandeja con sus correcciones, las
+  nombra esa acción), o en `ROUTE_MODULES` / `MCP_MODULES` con su porqué; una nueva en ninguna no entra. Entonces
+  quedaban las rutas de varias acciones (las páginas, la Bandeja con sus correcciones, las
   filas por su clase, el botón, `apply` de Boni Calendar, la v1); las rutas de colecciones y columnas de `data.ts`
   (por id, con lo que solo tiene la tabla: ancho, formato, colores de las opciones); el correo, las extensiones, los
   flujos y las pestañas de una colección (su ruta hace más que su acción, o la acción pide una ejecución que la ruta
@@ -385,6 +385,28 @@ dentro:
   sabe nombrarlo, `names`, desde los calendarios que ven los modelos); la de la Bandeja dice el día y la hora de lo
   que se acepta («jueves, 20 de noviembre, 21:30»), leídos por el código del registro propuesto.
 - **Hecho: iconos en «Añadir paso» y en los pasos de un turno,** los de cada definición.
+
+**La tercera parte (la 95: 2026-12-31).** Acotada otra vez, sin los flujos y con las automatizaciones ya en la lista. Una
+ruta que hace una sola cosa corre su acción; la que hace más, o contesta algo que la acción no da, sigue con su módulo y
+dice por qué. El dueño no ve nada distinto, salvo el fallo del último punto.
+
+- **Diez rutas más corren su acción** (`ROUTE_RUNS`): cambiar el nombre de una colección, moverla y borrarla, quitar una
+  columna, mover un registro, borrar una página, y traer el correo, revisar su guía, releer unos días y leer uno otra
+  vez. A lo que piden las apps contestan lo de siempre (releer admite hasta 30 días, los que ofrece Ajustes; antes la ruta
+  tomaba hasta 60): lo que rechaza el código de su área llega entero a la ruta (`cause` de `ToolError`), con
+  lo que dice además de su código (qué columnas no encajan, qué hay dentro). En el registro es un cambio del dueño desde
+  su dispositivo, como antes, y no de una ejecución. Lo prueba `handRoutes.test.ts`; que cada ruta corre su acción,
+  `actions.test.ts`.
+- **Lo que se queda con su módulo, y no es algo pendiente** (`ROUTE_MODULES`): las que hacen varias acciones a la vez (guardar
+  una página, las filas por su clase, el botón, `apply` y las series de Boni Calendar, aceptar en la Bandeja) y las que
+  llevan algo que la acción no toma (el id que puso el dispositivo, los colores de las opciones, la contraseña del buzón,
+  la extensión por su id). Las herramientas del MCP escritas a mano (`MCP_MODULES`) también: buscan por título, trabajan
+  sobre varias notas a la vez o contestan con las palabras del MCP, y ya pasan por la política. Se revisó cada motivo: los que
+  ya no eran ciertos se corrigieron o su ruta pasó a la acción.
+- **Un id nunca vale por un nombre (D-153).** La ruta decía a la acción el nombre de la colección o de la columna, y la
+  acción lo buscaba: una pantalla sin actualizar que cambiaba algo de una colección ya borrada («Notas en el árbol», lo que
+  puede hacer una colección) lo hacía en la que se creó después con el mismo nombre. Ahora le dice el id de una que
+  está, o ninguna.
 
 Medido con 3.000 registros: una ruta de calendario convertida tarda 2,3 ms (0,2 ms la acción), la del árbol 1,3 ms,
 `GET /api/agent/actions` 0,4 ms, y nombrar el calendario en la tarjeta 0,2 ms. Ninguna se pide cada segundo.
