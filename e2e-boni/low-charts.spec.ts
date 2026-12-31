@@ -463,6 +463,34 @@ test("problem 409 · without a connection an expense undone is never sent; one t
   expect((await takenBack(page)).at(-1)).toBe(`DELETE api/v1/actions/${idOf(late)}`);
 });
 
+test("D-159 · a shortcut's editor keeps what was written when the server refuses it or is not there; saved, it closes though the list could not be read again", async ({
+  browser,
+}) => {
+  const page = await phone(browser);
+  await page.locator(".m-fab").tap();
+  await page.getByRole("button", { name: "Opciones de Café" }).tap();
+  await page.getByRole("menuitem", { name: "Editar" }).tap();
+  const sheet = page.locator(".m-sheet");
+  const name = sheet.getByLabel("Nombre");
+  await name.fill("Café con leche");
+  const save = sheet.getByRole("button", { name: "Guardar atajo" });
+  for (const [way, says] of [
+    [{ status: 500, error: "server" }, "No se ha podido: el servidor de Boni ha fallado"],
+    [{}, "Sin conexión"],
+  ] as const) {
+    await fault(page, { on: "PUT api/v1/shortcuts/", ...way });
+    await save.tap();
+    await expect(sheet).toContainText(says);
+    await expect(name).toHaveValue("Café con leche");
+  }
+  await fault(page, { on: "GET api/v1/shortcuts", status: 500, error: "server" });
+  await save.tap();
+  await expect(sheet).toHaveCount(0);
+  await page.locator(".m-fab").tap();
+  await expect(page.locator(".m-shortcut", { hasText: "Café con leche" })).toHaveCount(1);
+  await page.context().close();
+});
+
 test("problem 409 · on the phone the notice is whole, with «Deshacer» beside «Guardar como atajo», and takes the expense back", async ({
   browser,
 }) => {

@@ -117,6 +117,7 @@ import {
   readCode,
   type Span,
 } from "./javascript.ts";
+import { mailReplyFaults } from "./mailReply.ts";
 import { CONTROL_PARAMS } from "./pageControls.ts";
 import { type PageTarget, SHOW_PARAMS } from "./pageShow.ts";
 import { isExpr, type ParamValue } from "./paramValue.ts";
@@ -200,6 +201,9 @@ export const PROBLEMS = [
   "call.options", // more options than are remembered. detail: max
   "call.once", // «Una vez por fila»: a call asks once. param
   "call.personal", // «Solo desde un dispositivo personal»: anyone may pick up a phone. param
+  // «Preparar respuesta» (mailReply.ts, IN-25)
+  "mailReply.start", // something besides «Llega un correo» may start it. param. detail: name
+  "mailReply.long", // what to answer is over its letters. param. detail: max
   // Warnings: it runs, and something is probably missing
   "step.unreachable", // no trigger reaches it
   "output.unconnected", // «sí» or «no» of a «Si», or a rule of «Elegir rama», goes nowhere. detail: output
@@ -377,6 +381,8 @@ export function validate(
     if (step.type === FAILURE_TYPE) failureParams(step, automation, add);
     if (isChangeType(step.type)) changeParams(step, context, add);
     if (isBoniType(step.type)) boniParams(step, add);
+    for (const { code, ...where } of mailReplyFaults(automation, step))
+      add(code, { ...at, ...where });
     if (step.type === BRANCH_END_TYPE) branchEndShape(step, automation, byId, down, add);
     // «Modelo» takes nothing, a model's id or a tag (AU-238); what is no text at all is the control's own problem.
     if (

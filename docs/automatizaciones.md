@@ -2696,8 +2696,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   - **Vacío**: sin ninguna que se pueda llamar, la lista dice cómo abrir una. Un campo vacío llega sin valor.
   - **Móvil**: se ve y se ejecuta; no se edita (AU-74). Con un servidor de antes, nada de esto se ofrece.
 - **AU-220** (F16, hecho) · Los disparadores de Boni son pasos del catálogo, y los inicia el mismo camino que a
-  los demás. «Llega un correo» se puede poner en cualquier automatización: da una fila, el correo como lo guarda la
-  colección de correos, marcada entera como de fuera, y corre una vez por correo nuevo, en el orden en que llegan.
+  los demás. «Llega un correo» se puede poner en cualquier automatización (el panel lo ofrece con un buzón conectado, tarea
+  404): da una fila, el correo como lo guarda la colección de correos, marcada entera como de fuera, y corre una vez por
+  correo nuevo, en el orden en que llegan.
   Esa fila es la misma en «Leer correo» que en cualquier otra: nada preparado aparte (AU-249, §5.17; el diseño
   de la fase la cargaba con la guía, lo ya sabido del remitente y las opciones, que nadie veía). Toda
   automatización que empieza con él tiene el tope del día de AU-253.

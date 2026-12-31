@@ -16,9 +16,11 @@ import {
 import { useMemo, useState } from "react";
 import type { RunAsk, StepTest, TestGiven } from "../automations/client.ts";
 import { fullWhen } from "../automations/runWords.ts";
+import { reveal } from "../core/agent.ts";
 import { parseNumber } from "../core/answers.ts";
 import { deviceZone } from "../core/clock.ts";
 import type { T } from "../i18n.ts";
+import { useStore } from "../store.ts";
 import { AskFile } from "./AskFile.tsx";
 
 type Lang = "es" | "en";
@@ -456,6 +458,28 @@ export function PeopleOut({
       </section>
     );
   return null;
+}
+
+/** What a «Preparar respuesta» left in the Bandeja, or would leave, and for whom; or why it prepared none (IN-25). */
+export function PreparedOut({ test }: { test: StepTest | undefined }) {
+  const t = useStore((s) => s.t);
+  const did = test?.prepared;
+  if (!did) return null;
+  const why = "why" in did ? did.why : null;
+  const { to, left, text } = "why" in did ? { to: "", left: false, text: "" } : did;
+  const head = why
+    ? t("auto.prepared.none")
+    : t(left ? "auto.prepared.left" : "auto.prepared.would");
+  const said = why
+    ? t(`auto.prepared.why.${why}`)
+    : to && t("auto.prepared.to", { address: reveal(to) });
+  return (
+    <section className="auto-did auto-people" aria-label={head}>
+      <h4 className="auto-did-title">{head}</h4>
+      {said && <p className="auto-did-head">{said}</p>}
+      {text && <p className="auto-people-reply">{reveal(text)}</p>}
+    </section>
+  );
 }
 
 /**

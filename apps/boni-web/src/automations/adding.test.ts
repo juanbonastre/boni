@@ -42,6 +42,7 @@ describe("the panel «Añadir un paso»", () => {
       { type: "change" },
       { type: "upload" },
       { type: "failure" },
+      { type: "boni.mail" },
     ];
     expect(panelList("empty")).toMatchObject({ kind: "triggers", entries: triggers });
     expect(panelList("triggers")).toEqual({ kind: "triggers", entries: triggers, templates: [] });
@@ -96,6 +97,18 @@ describe("the panel «Añadir un paso»", () => {
     expect(found(["open", "changes"])).toEqual([]);
     expect(found(["open", "changes", "web"])).toEqual([{ type: "web" }]);
     expect(searchPanel("web", "steps", say, missingTypes(null))).toEqual([]);
+  });
+  it("D-157 · AU-220 · «Llega un correo» and «Preparar respuesta» are listed and found only with a mailbox", () => {
+    const links = { startable: [], buttons: {}, events: true, feeds: {}, callable: [] };
+    const without = (knows: string[]) => missingTypes({ ...links, knows });
+    expect(searchPanel("correo", "triggers", say, without([]))).toEqual([]);
+    expect(searchPanel("correo", "triggers", say, without(["mail"]))).toEqual([
+      { type: "boni.mail" },
+    ]);
+    expect(searchPanel("preparar", "steps", say, without([]))).toEqual([]);
+    expect(searchPanel("preparar", "steps", say, without(["mail"]))).toEqual([
+      { type: "boni.mailReply" },
+    ]);
   });
   it("AU-112 AU-113 AU-117 AU-118 AU-119 · with a server that has none of the steps of calls.ts they are neither listed nor found, the trigger too; with one that has them, they are «Decidir el camino»'s last", () => {
     const before = missingTypes({
@@ -169,13 +182,13 @@ describe("the panel «Añadir un paso»", () => {
     const cats = new Set(searchPanel("a", "steps", say).map((e) => specOf(e.type)?.category));
     expect(cats.size).toBe(PANEL_CATEGORIES.length);
     expect(searchPanel("zzzz", "steps", say)).toEqual([]);
-    // Empty, it is the whole list, with «Consultar una web», «Código», the five of «Usar IA», the three of «Preguntar o avisar», the four of
+    // Empty, it is the whole list, with «Consultar una web», «Código», the five of «Usar IA», the three of «Preguntar o avisar» and «Preparar respuesta», the four of
     // «Actuar en una página» and the four of calls.ts beside the catalogue (AU-30); over the triggers when the panel
     // lists them.
     expect(searchPanel("", "steps", say)).toHaveLength(
       CATALOGUE.filter((s) => s.category !== "trigger").reduce(
         (n, s) => n + (s.type === "collection" ? s.actions.length : 1),
-        18,
+        19,
       ),
     );
     expect(searchPanel("código", "steps", say)).toEqual([{ type: "code" }]);
@@ -195,6 +208,7 @@ describe("the panel «Añadir un paso»", () => {
       { type: "ask" },
       { type: "notify" },
       { type: "reply" },
+      { type: "boni.mailReply" },
     ]);
     expect(searchPanel("avisar", "steps", say)).toEqual([{ type: "notify" }]);
     expect(searchPanel("usuario", "empty", say)).toEqual([{ type: "manual" }]);

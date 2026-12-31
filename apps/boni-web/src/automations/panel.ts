@@ -15,6 +15,7 @@ import {
   addressOf,
   BATCH_TYPE,
   BONI_PARAMS,
+  BONI_TRIGGERS,
   beforeOf,
   boniPiece,
   CHANGE_ON,
@@ -27,6 +28,8 @@ import {
   type FieldsOf,
   isExpr,
   isTrigger,
+  MAIL_REPLY_FIELD,
+  MAIL_REPLY_TYPE,
   MAIN,
   NOTIFY_TYPE,
   PAGE_READ_TYPE,
@@ -603,6 +606,11 @@ function fieldWalk(
       case "summarize":
       case "write":
         return unique([...into(s.id, MAIN), answerField(READER_TYPES[s.type].out)]);
+      // The rest of the mail is in its collection, by its id (AU-220).
+      case BONI_TRIGGERS.mail:
+        return ["id", "subject"].map(answerField);
+      case MAIL_REPLY_TYPE:
+        return unique([...into(s.id, MAIN), answerField(MAIL_REPLY_FIELD)]);
       case AGENT_TYPE: {
         // Its answer (AU-53): the only row it gives, or beside each row's own fields with «Una vez por fila».
         const answer =

@@ -25,6 +25,7 @@ import {
   type BoniPort,
   CHOSEN,
   CREATE_CHOSEN,
+  MAIL_REPLY_TYPE,
   type PieceRead,
 } from "./boni.ts";
 import { CATALOGUE, CATEGORIES, isTrigger, paramsOf, specOf } from "./catalogue.ts";
@@ -508,7 +509,10 @@ describe("the steps of the category «Boni» (F16)", () => {
       expect(stepChanges(step, { collectionNamed: () => undefined })).toEqual([]);
       const owner = BONI_PIECES.find((p) => p.type === type)?.owner;
       expect(errors(one(type, step.params).build(), inBoni(owner))).toEqual([
+        // Without its words and by hand, «Preparar respuesta» lacks more (IN-25).
+        ...(type === MAIL_REPLY_TYPE ? ["param.required@say"] : []),
         "param.unknown@permission",
+        ...(type === MAIL_REPLY_TYPE ? ["mailReply.start@say"] : []),
       ]);
     }
     // «Crear en la elegida» with a «Sí» the owner gave: an automation that arrives not his comes with it at «Preguntar».

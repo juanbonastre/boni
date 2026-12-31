@@ -190,6 +190,8 @@ export interface RunLine {
   noAnswer?: boolean;
   /** Its «Avisar» had no text and the run told nothing (AU-201): its line says so. */
   noText?: boolean;
+  /** A «Preparar respuesta» left an answer in the Bandeja (IN-25). */
+  prepared?: true;
   /** What a piece's code left out of a model's answer because it could not use it, by why (`AiRecord.left`, task 345). */
   left?: Record<string, number>;
   /** While it waits for nobody's answer: for an hour (AU-119), or for the automation it called (AU-112). */
@@ -500,6 +502,7 @@ export function marksOf(e: Pick<Execution, "steps" | "reply"> | undefined): Part
   const noAnswer = steps.some((s) => s.ask?.ended === "noAnswer");
   const noText =
     steps.some((s) => s.notices?.empty) && !steps.some((s) => s.notices?.notices.length);
+  const prepared = steps.some((s) => s.prepared && "left" in s.prepared && s.prepared.left);
   const left: Record<string, number> = {};
   for (const s of steps)
     for (const [why, n] of Object.entries(s.ai?.left ?? {})) left[why] = (left[why] ?? 0) + n;
@@ -516,6 +519,7 @@ export function marksOf(e: Pick<Execution, "steps" | "reply"> | undefined): Part
     ...(e.reply ? { reply: [...e.reply.text].slice(0, REPLY_LINE).join("") } : {}),
     ...(noAnswer ? { noAnswer } : {}),
     ...(noText ? { noText } : {}),
+    ...(prepared ? { prepared } : {}),
     ...(Object.keys(left).length ? { left } : {}),
     ...(waits ? { waits } : {}),
   };

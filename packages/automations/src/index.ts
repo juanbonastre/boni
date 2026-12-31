@@ -31,6 +31,7 @@ export * from "./format.ts";
 export * from "./formatError.ts";
 export * from "./graph.ts";
 export * from "./javascript.ts";
+export * from "./mailReply.ts";
 export * from "./offered.ts";
 export * from "./packages.ts";
 export * from "./page.ts";

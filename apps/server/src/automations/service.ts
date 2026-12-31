@@ -200,6 +200,8 @@ export interface StepTestView {
   batch?: KeptRecord["batch"];
   /** Which page an «Abrir página» would open, or opens. */
   pageOpen?: KeptRecord["pageOpen"];
+  /** What a «Preparar respuesta» would leave in the Bandeja, or why nothing (IN-25). */
+  prepared?: KeptRecord["prepared"];
   /** What a «Consultar una web» asked and the lists it found (IN-09, IN-12). */
   web?: KeptRecord["web"];
 }
@@ -499,6 +501,7 @@ function views(
       ...(k.wait ? { wait: k.wait } : {}),
       ...(k.batch ? { batch: k.batch } : {}),
       ...(k.pageOpen ? { pageOpen: k.pageOpen } : {}),
+      ...(k.prepared ? { prepared: k.prepared } : {}),
       ...(k.web ? { web: k.web } : {}),
       stale: prints[step] !== undefined && prints[step] !== t.print,
     };
@@ -915,7 +918,7 @@ export function runDeps(
   };
   // «Esta página» (AU-137): the page the version's «Mensaje de chat» names, for its port and for the policy's P26.
   // Boni's steps (AU-127, AU-223): today's code through the account's agent, when the host wired it.
-  const boni = boniPortFor(store, id, doc, hand.whole, actors);
+  const boni = boniPortFor(store, id, doc, hand.whole, actors, cap ?? undefined);
   const paged = pageOfRun(
     seen,
     doc,

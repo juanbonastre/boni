@@ -42,6 +42,7 @@ import {
   BONI_TRIGGERS,
   type BoniPieceDef,
   isBoniType,
+  MAIL_REPLY_TYPE,
   RULE_DOES,
 } from "./boni.ts";
 import {
@@ -2197,6 +2198,15 @@ const boniTrigger = (type: string, params: readonly ParamSpec[]): StepTypeSpec =
     },
   ],
 });
+const MAIL_REPLY_ACTION: ActionSpec = {
+  key: RUN,
+  effect: "none",
+  destroys: false,
+  mode: "all",
+  pairs: false,
+  outputs: [MAIN],
+  params: [fixedText(BONI_PARAMS.say, true)],
+};
 const BONI_STEPS: readonly StepTypeSpec[] = [
   boniTrigger(BONI_TRIGGERS.mail, []),
   boniTrigger(BONI_TRIGGERS.mailbox, []),
@@ -2228,6 +2238,8 @@ const BONI_STEPS: readonly StepTypeSpec[] = [
     { key: BONI_PARAMS.input, control: "value", of: "any", place: "shown", required: true },
     BONI_ARGS,
   ]),
+  // «Preparar respuesta» (IN-25): his words, fixed; whom it goes to and which mail it answers are the code's.
+  { ...boniStep(MAIL_REPLY_TYPE, []), category: PEOPLE_CATEGORY, actions: [MAIL_REPLY_ACTION] },
   // A piece also takes what its call of before passed (data for its code, never a destination: AU-230) and its why.
   ...BONI_PIECES.map((p) =>
     boniStep(

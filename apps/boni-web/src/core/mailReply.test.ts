@@ -26,6 +26,7 @@ describe("the answer to a mail, as its card shows it (D-146)", () => {
       mail: "m1",
       to: { name: "Ana Ejemplo", address: "ana@example.com" },
       subject: "Re: Reunión",
+      by: null,
       text: "Sí.",
       written: "Sí.",
       replyTo: "",
@@ -45,6 +46,9 @@ describe("the answer to a mail, as its card shows it (D-146)", () => {
       written: "Sí.",
       unsure: true,
     });
+    // One an automation prepared says which (D-157).
+    const by = { id: "a_1", name: "Contestar" };
+    expect(parseMailReply({ reply: { ...CARD.reply, by } }, null)?.by).toBe("Contestar");
     for (const bad of [null, {}, { reply: { ...CARD.reply, to: {} } }, { reply: "x" }])
       expect(parseMailReply(bad, null)).toBeNull();
   });

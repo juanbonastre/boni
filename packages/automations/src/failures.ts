@@ -52,6 +52,10 @@ export const STEP_FAILURES = [
   "wait.long", // it would wait more than `WAIT_LIMITS.days`. `detail.max`
   "batch.size", // the size it was given is no whole number of rows
   "batch.waits", // something inside a «Por tandas» would wait
+  // «Preparar respuesta» (boni.ts, IN-25)
+  "mailReply.off", // no mailbox is connected
+  "mailReply.day", // the day's answers prepared by automations are done. `detail.max`
+  "mailReply.closed", // the mail, or what decided to answer it, is kept from the models
   /**
    * One of the run's limits stopped it (AU-17), whatever «Si falla» says. `detail.limit`: its key in
    * `AUTOMATION_LIMITS`; `detail.max`, the limit; `detail.got`, what the run reached or was about to reach.

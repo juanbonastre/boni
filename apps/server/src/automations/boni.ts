@@ -22,6 +22,7 @@ import {
   NOT_LET,
   plain,
   READERS,
+  REPLY_LIMITS,
   type Val,
 } from "@boni/agent";
 import type {
@@ -30,7 +31,10 @@ import type {
   BoniAutomation,
   BoniCall,
   BoniPort,
+  NOT_PREPARED,
+  PreparedReply,
   StepError,
+  StepFailureCode,
 } from "@boni/automations";
 import {
   BONI_PARAMS,
@@ -38,7 +42,10 @@ import {
   BONI_TRIGGERS,
   boniPiece,
   Denied,
+  MAIL_REPLY_FIELD,
+  MAIL_REPLY_TYPE,
   NOT_PERMITTED,
+  StepFault,
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
@@ -176,6 +183,79 @@ export function mailHooksOf(store: UserStore): MailHooks | null {
   return w?.reaches(store) ? (w.mail?.(store) ?? null) : null;
 }
 
+/** What «Preparar respuesta» is stopped by that is no failure: there is nobody to answer, or an answer already waits. */
+const UNPREPARED: Readonly<Record<string, (typeof NOT_PREPARED)[number]>> = {
+  "tool-reply-no-sender": "no-sender",
+  "tool-reply-no-reply": "no-reply",
+  "tool-reply-waits": "waits",
+};
+/** What it fails by, in the words the screen has for it; any other code is a model's, said as every model's is. */
+const REPLY_FAULTS: Readonly<Record<string, StepFailureCode>> = {
+  "tool-reply-off": "mailReply.off",
+  "tool-reply-day": "mailReply.day",
+  "tool-reply-closed": "mailReply.closed",
+  "R3-kept-from-models": "mailReply.closed",
+  "P36-kept-from-models": "mailReply.closed",
+};
+
+/**
+ * One «Preparar respuesta» (docs/internet.md IN-25, D-157): the mail is the one that started the run, which the server
+ * gave its trigger, never the row that reached the step; the words are the ones fixed in the step of the
+ * document that runs. The row passes on with the answer's text.
+ */
+async function prepareReply(
+  store: UserStore,
+  agent: Agent,
+  call: BoniCall,
+  o: { doc: Automation | undefined; as: readonly string[]; whole: boolean; may(): boolean },
+): Promise<BoniAnswer> {
+  const step = o.doc?.steps.find((s) => s.id === call.step && s.type === MAIL_REPLY_TYPE);
+  const words = step?.params[BONI_PARAMS.say];
+  const say = call.values[BONI_PARAMS.say];
+  const row = call.row;
+  const mail = call.begun?.id;
+  // The words that run are the document's, letter by letter: what the engine resolved says only whose they are.
+  if (!step || !say || !row || typeof words !== "string" || say.value !== words)
+    throw new BoniFault("reply-step");
+  if (typeof mail !== "string" || !store.get(mail))
+    throw new StepFault("the mail is gone", { code: "row.missing" });
+  const passed = (text: string | null, label: Label, prepared: PreparedReply): BoniAnswer => ({
+    rows: [{ json: { ...row.json, [MAIL_REPLY_FIELD]: text } }],
+    label,
+    prepared,
+  });
+  const own = codeLabel("mail");
+  // A test a model asked for is told that it would, and writes nothing: no model's words go to another.
+  if (o.whole) return passed(null, own, { to: "", left: false });
+  const r = await agent.prepareFromRun({
+    mail: leaf(mail, own),
+    say: leaf(words, say.label),
+    control: call.control ?? null,
+    by: { id: call.automation, name: o.doc?.name ?? "" },
+    as: o.as,
+    test: call.test,
+    may: o.may,
+  });
+  if ("card" in r) {
+    const { text, to } = r.card;
+    return passed(text, r.label, {
+      to: to.address,
+      left: !call.test,
+      ...(call.test ? { text } : {}),
+    });
+  }
+  const why = UNPREPARED[r.error];
+  if (why) return passed(null, own, { why });
+  if (r.error === `tool-${NOT_LET}`) throw new Denied(NOT_PERMITTED, "the owner does not let it");
+  const code = REPLY_FAULTS[r.error];
+  if (code)
+    throw new StepFault(`no answer was prepared: ${r.error}`, {
+      code,
+      ...(code === "mailReply.day" ? { detail: { max: REPLY_LIMITS.preparedPerDay } } : {}),
+    });
+  throw new BoniFault(r.error === "P13-month-budget" ? "budget" : r.error);
+}
+
 /**
  * The port of one run of automation `id` in `store`, or null when no agent is wired (Boni steps then do not validate).
  * `doc`: the version that runs, as stored (or the draft of a «Probar»). In «Leer correo», its pieces run the mail's
@@ -188,6 +268,8 @@ export function boniPortFor(
   doc?: Automation,
   whole = false,
   as: readonly string[] = [],
+  /** Whether one more model call may be made for the mail that started the run (AU-253); a test has no such cap. */
+  may: () => boolean = () => true,
 ): BoniPort | null {
   const w = wired;
   if (!w?.reaches(store)) return null;
@@ -196,8 +278,10 @@ export function boniPortFor(
   return {
     ...(automation ? { automation } : {}),
     run: async (call) =>
-      (mail ? await runMailPiece(store, mailHooksOf(store), call, doc) : null) ??
-      runUnit(w.agentOf(store), withReviewed(store, call), whole, as, reviewerOf(store, call)),
+      call.type === MAIL_REPLY_TYPE
+        ? prepareReply(store, w.agentOf(store), call, { doc, as, whole, may })
+        : ((mail ? await runMailPiece(store, mailHooksOf(store), call, doc) : null) ??
+          runUnit(w.agentOf(store), withReviewed(store, call), whole, as, reviewerOf(store, call))),
     ...(mail
       ? {
           known: async (row, collection) => knownSender(store, mailHooksOf(store), row, collection),

@@ -50,6 +50,7 @@ export interface ReplyDeps {
 }
 
 const WRITTEN = "reply-written";
+const PREPARED = "reply-prepared";
 const LEFT = "reply-left";
 /**
  * What the cards he said yes to have been through on their way to the mailbox, by their proposals: from just before a card
@@ -281,6 +282,8 @@ export function repliesOf(d: ReplyDeps): Replies {
     },
     left: () => Math.max(0, REPLY_LIMITS.writtenPerDay - spent(WRITTEN)),
     wrote: () => spend(WRITTEN),
+    preparedLeft: () => Math.max(0, REPLY_LIMITS.preparedPerDay - spent(PREPARED)),
+    prepared: () => spend(PREPARED),
     began: (proposal, said) =>
       setTried(store, proposal, {
         ids: [],

@@ -4,6 +4,7 @@
  * not be added by hand.
  */
 import { READER_TYPES } from "./ai.ts";
+import { BONI_TRIGGERS, MAIL_REPLY_TYPE } from "./boni.ts";
 import { BATCH_TYPE, CALL_TYPE, FAILURE_TYPE, RETURN_TYPE, WAIT_TYPE } from "./calls.ts";
 import { CATALOGUE, type StepTypeSpec, specOf } from "./catalogue.ts";
 import { CHANGE_TYPE, UPLOAD_TYPE } from "./changes.ts";
@@ -18,13 +19,15 @@ import { WEB_TYPE } from "./web.ts";
  * «Consultar una web» under «Datos» (web.ts), the three that talk to the owner under
  * «Preguntar o avisar» (AU-69), the ones that work with a page (AU-134, AU-139), the four of calls.ts under «Decidir el
  * camino» (AU-112, AU-119) and the triggers «Falla una automatización» (AU-118), «Cuando cambia una colección» (AU-113)
- * and «Al subir un archivo» (AU-117).
+ * and «Al subir un archivo» (AU-117). Of Boni's (boni.ts), the two that any automation of his may have: «Llega un correo»
+ * (AU-220) and «Preparar respuesta» (IN-25).
  */
 export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
   CODE_TYPE,
   AGENT_TYPE,
   ...Object.keys(READER_TYPES),
   ...PEOPLE_TYPES,
+  MAIL_REPLY_TYPE,
   ...Object.keys(PAGE_ACTS),
   WAIT_TYPE,
   BATCH_TYPE,
@@ -33,8 +36,12 @@ export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
   CHANGE_TYPE,
   UPLOAD_TYPE,
   FAILURE_TYPE,
+  BONI_TRIGGERS.mail,
   WEB_TYPE,
 ].map((type) => specOf(type) as StepTypeSpec);
 
 /** Every type that can be added, in the panel's order inside each category. */
 export const OFFERED: readonly StepTypeSpec[] = [...CATALOGUE, ...BESIDE_CATALOGUE];
+
+/** The ones of a mailbox: offered only to who has one connected. */
+export const MAIL_TYPES: readonly string[] = [BONI_TRIGGERS.mail, MAIL_REPLY_TYPE];

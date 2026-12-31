@@ -214,7 +214,7 @@ test("AU-222 · a file asked for in a conversation deleted for good is given on 
   await expect(card.getByRole("button", { name: "Descartar" })).toBeFocused();
   await fault(page, { on: "POST api/agent/requests/", status: 500, error: "disk" });
   await give(page, card, "Extracto.pdf");
-  await expect(card.getByRole("alert")).toContainText("disk");
+  await expect(card.getByRole("alert")).toContainText("el servidor de Boni ha fallado");
   await fault(page, null);
   await give(page, card, "Extracto.pdf");
   await expect(card).toHaveCount(0);

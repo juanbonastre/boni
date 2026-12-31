@@ -42,6 +42,7 @@ import {
   takesResult,
 } from "@boni/views";
 import { getPage, listPages } from "../pages.ts";
+import { mailHooksOf } from "./boni.ts";
 import { type Callable, callables } from "./calls.ts";
 import { closedLabel } from "./closed.ts";
 import { collectionNamed } from "./collections.ts";
@@ -412,6 +413,9 @@ export const KNOWS = [
 /** On a personal device, also this: only there he allows a web's address (IN-07). */
 export const ALLOWS_WEB = "web-allow";
 
+/** With a mailbox, also this: «Llega un correo» and «Preparar respuesta» are of nobody who receives no mail (IN-25). */
+export const HAS_MAIL = "mail";
+
 /** What the app needs to connect a page and the automations: those a button may start, and the buttons of each. */
 export function pagesAndAutomations(
   store: UserStore,
@@ -430,7 +434,7 @@ export function pagesAndAutomations(
   return {
     events: true,
     callable: callables(store),
-    knows: personal ? [...KNOWS, ALLOWS_WEB] : KNOWS,
+    knows: [...KNOWS, ...(personal ? [ALLOWS_WEB] : []), ...(mailHooksOf(store) ? [HAS_MAIL] : [])],
     feeds: Object.fromEntries(fedBlocks(store)),
     startable: store.journal
       .automations()
