@@ -687,6 +687,8 @@ export interface RuleSaid {
   byWeekday: number[];
   /** Monthly: which of the month's `byWeekday` it is (1 to 5), -1 the last. */
   nth: number | null;
+  /** Monthly, on several days: each the `n`th of its weekday `wd`, or the day `n` itself; -1, the last. */
+  on: { n: number; wd: number | null }[] | null;
   until: string | null;
 }
 export interface FollowSaid {
@@ -711,6 +713,19 @@ const optMatch = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v
 const timesOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
 /** The longest place and link of an event that a card paints. */
 const PLACE = 2600;
+/** Several days of a month, whole or not at all: some of them would be another repetition. */
+function monthDays(v: unknown): RuleSaid["on"] {
+  if (!Array.isArray(v) || !v.length || v.length > 40) return null;
+  const whole = (n: unknown, from: number, to: number): n is number =>
+    typeof n === "number" && Number.isInteger(n) && n >= from && n <= to;
+  const days = v.flatMap((x): NonNullable<RuleSaid["on"]> => {
+    const { n, wd } = isObj(x) ? x : {};
+    const last = n === -1;
+    if (wd === null) return last || whole(n, 1, 31) ? [{ n: n as number, wd }] : [];
+    return whole(wd, 0, 6) && (last || whole(n, 1, 5)) ? [{ n: n as number, wd }] : [];
+  });
+  return days.length === v.length ? days : null;
+}
 function parseInvitation(v: unknown): InvitationSaid | null {
   if (!isObj(v)) return null;
   const [day, time] = (optStr(v.until, 16) ?? "").split(" ");
@@ -732,6 +747,7 @@ function parseInvitation(v: unknown): InvitationSaid | null {
                 (d): d is number => Number.isInteger(d) && d >= 0 && d < 7,
               ),
               nth: [1, 2, 3, 4, 5, -1].find((n) => n === rule.nth) ?? null,
+              on: monthDays(rule.on),
               until: optMatch(rule.until, DAY_RE),
             }
           : null,
