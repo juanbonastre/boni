@@ -1950,6 +1950,8 @@ export const UNNAMED_READS: ReadonlySet<string> = new Set([
   "pages.read",
   "entities.dated",
   "entities.changes",
+  // A calendar of a split one is named by a record's title.
+  "calendars.list",
   "calendar.free",
   "money.month",
   "money.close",

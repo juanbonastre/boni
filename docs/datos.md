@@ -965,6 +965,11 @@ las reglas de los modelos.
   tarjeta en la Bandeja: puede haber una por cada registro.
 - En la respuesta por días del MCP (`timeline`), a quien no ve algún campo de una colección del calendario sus registros se
   le dicen por el día y la hora que sí ve, sin sus repeticiones: dónde los pone el calendario del dueño diría lo oculto.
+- Un calendario separado por una relación tiene uno por cada registro de la otra colección, con su título. A un asistente, y a
+  los modelos del chat, solo se le nombran los de registros que lee enteros: ni los ocultos, ni los de una colección
+  o una regla cerradas a la IA, tampoco si la conversación los nombró antes de cerrarla (tarea 414). Si no queda ninguno que
+  nombrar, sale el calendario sin separar, para que el dueño pueda pedir que se junte o se quite. El color de uno nuevo se
+  elige entre los libres de los que se le nombran: saltarse uno diría que hay más. El dueño los tiene todos en Boni Calendar.
 - De un registro que estuvo oculto y ya no lo está, su historial no enseña lo que tenía entonces.
 - Una propuesta de un asistente sobre lo que ya no puede ver deja de salir en su Bandeja; en la del dueño sigue.
 
