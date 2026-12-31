@@ -4512,7 +4512,7 @@ describe("mail as an extension (docs/extensiones.md 3)", () => {
     rmSync(d, { recursive: true, force: true });
   });
 
-  it("AU-249 · «Buscar relaciones» fills the person who writes and the project the mail names, by code", async () => {
+  it("AU-249 · «Buscar relaciones» fills the person who writes and the project the mail names, by code; its card says the mail's words it comes from and the reading's note, which is saved as its text (task 357)", async () => {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-fill-"));
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);
@@ -4531,7 +4531,7 @@ describe("mail as an extension (docs/extensiones.md 3)", () => {
         };
       return {
         values: { f0: "Pendiente", f1: true },
-        note: null,
+        note: "Las tiene Pedro.",
       };
     });
     const h = new AgentHost({
@@ -4648,6 +4648,12 @@ describe("mail as an extension (docs/extensiones.md 3)", () => {
     const shown = (arg: string) => (rows.find((r) => r.arg === arg) as { detail?: string })?.detail;
     expect([shown("values.estado"), shown("values.proyecto")]).toEqual(["Pendiente", "FUP 1"]);
     expect(shown("values.persona")).toBe("Lucía Ejemplo");
+    // Why it is asked, in the mail's own words, and the note, both as text (task 357).
+    expect(v("values.body")).toBe("Las tiene Pedro.");
+    expect(inboxCard(store, p as NonNullable<typeof p>).why).toEqual({
+      text: "revisad las actas de FUP 1",
+      verbatim: true,
+    });
     // Accepted, it is a row with them.
     expect((await h.agent(1).acceptProposal(p?.id as string, "personal")).error).toBeNull();
     const made = store.list("t_docencia")[0]?.entity;
@@ -4657,6 +4663,25 @@ describe("mail as an extension (docs/extensiones.md 3)", () => {
       t_docencia_pe: lucia.entity.id,
       t_docencia_u: true,
     });
+    const saved = store.get(made?.id as string);
+    expect(saved?.entity.body).toBe("Las tiene Pedro.");
+    expect(saved?.labels.$body?.integrity).toBe("external");
+    // With his «Sí» it is saved alone, with the same note.
+    const doc = publishedOf(store, MAIL_FLOW)?.automation as Automation;
+    const steps = doc.steps.map((x) => ({
+      ...x,
+      params: { ...x.params, ...("onlyKnown" in x.params ? { onlyKnown: false } : {}) },
+      connections: x.connections?.map((c) => ({ ...c, create: { mode: "yes" as const } })),
+    }));
+    const { rev } = ok(keepDraft(store, MAIL_FLOW, { ...doc, steps } as Automation, OWNER));
+    ok(publish(store, MAIL_FLOW, { rev }, OWNER));
+    box.mails.set(2, mail(32, "Más actas", "Hola otra vez, revisad las actas de FUP 1."));
+    await m.check(1);
+    expect(store.journal.proposals("pending")).toEqual([]);
+    expect(store.list("t_docencia").map((e) => e.entity.body)).toEqual([
+      "Las tiene Pedro.",
+      "Las tiene Pedro.",
+    ]);
     h.close();
     sdb.close();
     rmSync(d, { recursive: true, force: true });

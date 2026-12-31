@@ -133,7 +133,7 @@ slate `#94a3b8`.
   it. A date opens the app's own month (`DayPicker`, over the same `MonthGrid` as the sidebar's), on a phone the phone's own.
   An address without «https://» is completed; a text that is no address stays, and is said.
 - Context menus (right click or long press) on events, empty time slots, month cells and calendars; the same actions as
-  the detail where they exist. Several selected events: actions apply to all and show how many each line changes, "(n)": of an
+  the detail where they exist; a calendar's has «Mostrar todos los calendarios» while another one is hidden (task 375). Several selected events: actions apply to all and show how many each line changes, "(n)": of an
   event and a task, one turns into a task and one into an event. A proposal's menu only opens it (task 224). With an event selected or with
   the focus, `Shift+F10` or the menu key opens its menu.
 - Calendar properties dialog (sidebar gear, context menu): name, colour, **Calendar view** (which column of each row plays
@@ -152,6 +152,11 @@ slate `#94a3b8`.
   the month a day shows what fits in its week and «+N más», whole-day events too (task 218). It shows six weeks, or in a
   low window (a phone on its side) the three or four that leave each day up to three lines, with the day gone to among them;
   the rest is a swipe away, and the arrows still go by months (`monthRowsIn`, task 291).
+  A done task of one whole day comes after the day's hours there, and after the other bars in the week's whole-day row: what
+  is over takes no line from what is to come (in the month, with no room under the hours, it uses a line its day's bars leave
+  free). In the week's row what lasts several days goes first, for one full day not to hide it on the others, and what is
+  dragged, just made or selected is always seen. That row has five lines at most, and a day with more gives its last one to
+  «+N más», whose menu lists the rest (`fitSpans`, task 375).
 - **Many events at once** (task 224): none is under 26 px wide; the ones that do not fit go in a «+N» box in the last
   column, whose menu lists them in time order; what is dragged, just made or selected keeps a column. **An event over midnight** has its real hours on both days, and on the second a
   bent arrow says that it goes on.
@@ -164,8 +169,10 @@ slate `#94a3b8`.
   ("clase FUP manana 10-12 #docencia"). "12/31" is read in the order of the app's language (month first in English); a
   date that does not exist stays in the title; the preview gives the year of a day that is not in this one. It reads an
   hour, a day, a length and a repetition as they are said («21h», «a las 5 de la tarde», «en 3 días», «todos los lunes»,
-  «22:30-01:00» over midnight), makes exactly what the preview says, and names a «#calendario» that does not exist
-  (task 218; every form in `quick.test.ts`).
+  «22:30-01:00» over midnight), makes exactly what the preview says (there is none while `Enter` would open an event found), and names a «#calendario» that does not exist
+  (task 218; every form in `quick.test.ts`). Opened to look for something (the lens, `Ctrl+K`, `/`), the events found come
+  before «Crear evento», so `Enter` opens one instead of making another; opened with `N`, to make one, «Crear evento» is
+  first. The sidebar's pencil makes the event at once, as the phone's «+» does (task 375).
 - Toasts at the bottom centre with an Undo action; one stays 6 s, as in Boni, and while the pointer or the focus is on it (task 218). In Boni Calendar the one whose step is already taken back
   (`Ctrl+Z`, or something undone after it) goes with it: its «Deshacer» never takes back anything else (task 216). A floating selection bar appears with two or more selected events.
 - **Text never wraps inside a control** (buttons, segmented options, chips, menu items, selects) and never sticks out of
@@ -267,7 +274,8 @@ slate `#94a3b8`.
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
-  calendar, also external ones), reached too from a calendar's menu ("Reminders…"). An event's detail has a Reminders row:
+  calendar, also external ones), reached too from a calendar's menu ("Reminders…"), which goes to that calendar's block with
+  the focus in it, as «Propiedades…» of an external one opens its own form (task 375). An event's detail has a Reminders row:
   "Same as the calendar" with which ones under it, "No reminders", or its own list. The desktop app shows them as system notifications while it runs
   (a click brings the window up on that event; with Settings → Desktop → "Keep running in the background", on by
   default, closing the window leaves it in the system tray, and "Open at login" starts it there); the Android app as notifications even when closed (exact alarms; a tap
@@ -3163,8 +3171,10 @@ AU-222). Who answers it or puts it away is what the server
   · Lectura».», «Barato se queda sin modelo. La usan 2 automatizaciones.», the count left out when none uses it) and «Quitar» / «Cancelar». Removed, «Modelo quitado» offers «Deshacer», which brings it back with its tags, its place
   and the rows «De la cuenta» it had. A field opened in place («Poner tu clave», the budget) takes the cursor, and
   «Cancelar» gives it back to its button (task 225). «Añadir modelo» opens the finder as before
-  (search, OpenRouter's models some provider serves keeping nothing, cheapest first, a box each with its name, price
-  per million tokens and providers; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
+  (search; first «Claude, con tu clave de Anthropic», the newest Claude of each size with its price and «Anthropic
+  (directa) · Borra lo que recibe en 30 días», there also when OpenRouter's list cannot be read, D-122; then «Por
+  OpenRouter», its models some provider serves keeping nothing, a box each with its name, price
+  per million tokens and providers; each group cheapest first; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
   enters at the end «Sin evaluar», asking for its connection's key in «Claves» when missing. On the phone and on a
   shared device the page only reads: no grip, no «Mover», «Cambiar», «Quitar», «Evaluar», «Añadir modelo» nor tag
   field, and a muted «Solo lectura en este dispositivo» (AU-243). Then the month's spending against the budget (a

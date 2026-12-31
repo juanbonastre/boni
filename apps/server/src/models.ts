@@ -3,12 +3,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   ACCOUNT_REFUSED,
   AnthropicProvider,
+  anthropicOptions,
   CONNECTIONS,
   type Connection,
   choiceId,
   codeLabel,
   countOf,
   DEFAULT_MODELS,
+  DIRECT_MODELS,
   EMPTY_LIST,
   EVAL_DAYS,
   type EvalParts,
@@ -1605,6 +1607,8 @@ export class AccountModels {
           ...(refused ? { refused } : {}),
         };
       }),
+      // Offered with his own Anthropic key, whether or not OpenRouter's list can be read (D-122).
+      direct: DIRECT_MODELS,
       budget: c.budget,
       // «Aviso del presupuesto» is on: passing the warning tells (off, Ajustes says the notice is off; D-53).
       notice: this.noticeOn(this.o.host.store(account)),
@@ -1662,7 +1666,7 @@ function stepModels(store: UserStore): { automation: string; kind: Kind; model: 
 }
 
 /** One role's provider from its choice and key. */
-function provider(
+export function provider(
   v: Pick<RoleView, "role" | "connection" | "model" | "zdr">,
   key: string,
 ): ModelProvider {
@@ -1678,7 +1682,7 @@ function provider(
     return new AnthropicProvider({
       apiKey: key,
       model: v.model,
-      ...(v.role === "planner" ? { effort: "medium" as const, fallbacks: true } : {}),
+      ...anthropicOptions(v.model, v.role),
     });
   if (v.connection === "openrouter")
     return new OpenAIProvider({

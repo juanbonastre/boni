@@ -327,9 +327,12 @@ it("D-115 · what the desktop app brought and secret.key give the whole server b
   });
   const back = openUserStore(at);
   expect(back.list("t_libro").map((s) => s.entity.values.f_titulo)).toEqual(["Ejemplo"]);
-  expect(shas.map((s) => Buffer.from(back.getFile(s)?.data ?? []))).toEqual(
-    bytes.map((b) => Buffer.from(b)),
-  );
+  // Compared as bytes: `toEqual` walks these 10 MB one by one and took 23 s.
+  expect(
+    shas.map((s, i) =>
+      Buffer.from(bytes[i] ?? []).equals(back.getFile(s)?.data ?? new Uint8Array()),
+    ),
+  ).toEqual([true, true]);
   back.close();
   const system2 = openDb(join(now, "system.db"));
   // His devices keep their session.
