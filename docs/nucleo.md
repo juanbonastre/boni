@@ -1107,6 +1107,22 @@ bloqueada y solo se desbloquea desde la página de la colección. Una parte de u
 nivel: una regla es un filtro de Notion (el mismo código que filtra las vistas, `matchesFilters` de `@boni/views`) y un
 nivel; un elemento que cumple varias tiene la más cerrada, y una regla que no se puede leer cierra si cerraba y no abre
 nada si abría (`readStore`). Pendiente: qué modelos ven qué, y aplicar los niveles a lo que la IA vea de la interfaz.
+**Un nivel para todas (2026-12-30, tarea 380, D-134):** `settings` guarda en `ai/all` el de las colecciones sin uno propio
+(sin elegir, Visible; nunca Privada, que se desbloquea una a una; uno que no se entiende cuenta como Restringida). Se
+escribe además como una fila de `ai_access` en cada colección suelta sin nivel propio, con una marca en `by` que ningún
+dispositivo puede tener (`AI_ALL`): así un servidor anterior, que no sabe del nivel para todas, las tiene igual de
+cerradas. `followAiDefault` pone al día esas filas al cambiarlo, al hacer o mover una colección y al abrir el almacén; una
+que al moverse se abriría se queda como propio el nivel que tenía. No tener nivel propio (`own: null`) y «Visible» elegida
+son dos cosas: la segunda sigue visible aunque todas se cierren. Una de dentro de otra va por ella. Desde cuándo está cerrada
+cada una no se pierde al moverla a otra que se cerró mucho antes (`ai/since`): lo leído entretanto no vuelve a un modelo.
+Cuando falla:
+- **Límites**: ninguno propio; con 52 colecciones Ajustes enseña las distintas y busca las demás por su nombre.
+- **Errores**: rechazado o sin conexión, el nivel vuelve al que había y se dice; en el almacén es una transacción.
+- **Conflicto**: abrir pide una palabra que solo vale para las colecciones cuyo número se leyó; si entretanto son otras, se
+  pregunta otra vez, también en «Deshacer». Lo de otro dispositivo se ve al abrir Ajustes o al cambiar algo.
+- **Vacío**: sin nivel elegido para todas, todo es como antes. Lo que está en la papelera, o vino de una zona cerrada, no se
+  abre con las demás: se queda su nivel como propio. Al importar una cuenta, el nivel para todas solo se toma si cierra más.
+- **Móvil**: lo mismo, con la búsqueda en una hoja.
 **Hecho (2026-10-28, PR «Fuera el vault», servidor y paquetes):** la cuenta del dueño iba sin vault desde el 2026-10-23
 (`--vault-off`); ahora el código tampoco lo tiene: fuera `@boni/mirror`, `@boni/vault-import`, el espejo del servidor,
 el modo `core` y la lectura del vault de la API v1 (principio A-07). La exportación escribe su propio Markdown. Lo que

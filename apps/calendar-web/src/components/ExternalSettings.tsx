@@ -3,7 +3,7 @@ import { EXTERNAL_LIMITS } from "@boni/calendar";
 import { Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { COLORS, colorName } from "../colors.ts";
-import type { ExternalCal, ExternalStatus } from "../external.ts";
+import type { ExternalStatus } from "../external.ts";
 import { formatNumber, t } from "../i18n.ts";
 import { feedProblem } from "../problems.ts";
 import { externalsAway, externalsShown, useApp } from "../store.ts";
@@ -11,7 +11,12 @@ import { NetworkHint } from "./NetworkHint.tsx";
 import { Setting, SettingInput } from "./Setting.tsx";
 
 /** A field that says under it what is wrong: its limit, once what is typed passes it, or that it is `missing`. */
-function Limited(p: { over: boolean; max: number; missing: string | false; children: ReactNode }) {
+export function Limited(p: {
+  over: boolean;
+  max: number;
+  missing: string | false;
+  children: ReactNode;
+}) {
   const wrong = p.over ? t("field.maxLength", { n: formatNumber(p.max) }) : p.missing;
   return (
     <span className="field-limited">
@@ -49,34 +54,38 @@ export function statusText(st: ExternalStatus | undefined, locale: string, tz: s
   return parts.join(" · ");
 }
 
-/** Adding or editing one external calendar: name, iCal address, colour. */
-function ExternalForm({ initial, onDone }: { initial?: ExternalCal; onDone: () => void }) {
+/** What is kept of an address as typed; null when it is none. */
+export const feedAddress = (typed: string): string | null => {
+  const address = typed.trim().replace(/^webcal:\/\//i, "https://");
+  return /^https?:\/\/\S+$/i.test(address) ? address : null;
+};
+
+/** Adding one external calendar: name, iCal address, colour. What it has is changed in its properties. */
+function ExternalForm({ onDone }: { onDone: () => void }) {
   const externals = useApp((s) => s.settings.externals);
   const used = externals.map((c) => c.color);
-  const [name, setName] = useState(initial?.name ?? "");
-  const [url, setUrl] = useState(initial?.url ?? "");
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
   const [color, setColor] = useState(
-    initial?.color ?? COLORS.find((c) => !used.includes(c)) ?? COLORS[0] ?? "#60a5fa",
+    COLORS.find((c) => !used.includes(c)) ?? COLORS[0] ?? "#60a5fa",
   );
   const source = useApp((s) => s.source);
   const [missing, setMissing] = useState<"name" | "url" | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   useEffect(() => nameRef.current?.focus(), []);
-  const address = url.trim().replace(/^webcal:\/\//i, "https://");
+  const address = feedAddress(url);
   // What the account takes (the server refuses the whole list over it), also without one: it may join one later.
   const longName = name.trim().length > EXTERNAL_LIMITS.name;
-  const longUrl = address.length > EXTERNAL_LIMITS.url;
-  const full = !initial && externals.length >= EXTERNAL_LIMITS.calendars;
+  const longUrl = url.trim().length > EXTERNAL_LIMITS.url;
+  const full = externals.length >= EXTERNAL_LIMITS.calendars;
   const save = () => {
     if (longName || longUrl || full) return;
     // What is missing is said, and its field takes the focus.
-    const lacks = !name.trim() ? "name" : /^https?:\/\/\S+$/i.test(address) ? null : "url";
+    const lacks = !name.trim() ? "name" : address ? null : "url";
     setMissing(lacks);
-    if (lacks) return (lacks === "name" ? nameRef : urlRef).current?.focus();
-    const app = useApp.getState();
-    if (initial) app.updateExternal(initial.id, { name: name.trim(), url: address, color });
-    else app.addExternal({ name: name.trim(), url: address, color });
+    if (lacks || !address) return (lacks === "name" ? nameRef : urlRef).current?.focus();
+    useApp.getState().addExternal({ name: name.trim(), url: address, color });
     onDone();
   };
   return (
@@ -160,7 +169,7 @@ function ExternalForm({ initial, onDone }: { initial?: ExternalCal; onDone: () =
           disabled={longName || longUrl || full}
           onClick={save}
         >
-          {initial ? t("external.save") : t("external.add")}
+          {t("external.add")}
         </button>
       </div>
     </div>
@@ -178,18 +187,13 @@ export function ExternalSettings() {
   const locale = useApp((s) => s.settings.locale);
   const tz = useApp((s) => s.settings.tz);
   const focus = useApp((s) => s.settingsFocus);
-  const asked = useApp((s) => s.settingsFor);
-  const [editing, setEditing] = useState<string | null>(
-    focus === "external" ? (asked ?? "new") : null,
-  );
+  const [adding, setAdding] = useState(focus === "external");
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus !== "external" && focus !== "feeds") return;
-    const form = asked && ref.current?.querySelector(".ext-form");
-    if (form) form.scrollIntoView({ block: "center" });
-    else ref.current?.scrollIntoView({ block: "start" });
-    useApp.getState().set({ settingsFocus: null, settingsFor: null });
-  }, [focus, asked]);
+    ref.current?.scrollIntoView({ block: "start" });
+    useApp.getState().set({ settingsFocus: null });
+  }, [focus]);
   const app = useApp.getState();
   // Of an account whose session is over (A-61): changed blind, what is not seen would go with it.
   if (away)
@@ -202,51 +206,47 @@ export function ExternalSettings() {
     <div ref={ref} className="ext-settings">
       <p className="muted small section-hint">{t("external.hint")}</p>
       {externals.length > 0 && <NetworkHint />}
-      {externals.map((c) =>
-        editing === c.id ? (
-          <ExternalForm key={c.id} initial={c} onDone={() => setEditing(null)} />
-        ) : (
-          <Setting
-            key={c.id}
-            label={
-              <span className="ext-name">
-                <span className="swatch" style={{ "--c": c.color } as CSSProperties} />
-                <span>{c.name}</span>
-              </span>
-            }
-            hint={statusText(status[c.id], locale, tz)}
+      {externals.map((c) => (
+        <Setting
+          key={c.id}
+          label={
+            <span className="ext-name">
+              <span className="swatch" style={{ "--c": c.color } as CSSProperties} />
+              <span>{c.name}</span>
+            </span>
+          }
+          hint={statusText(status[c.id], locale, tz)}
+        >
+          <button
+            type="button"
+            className="icon-btn"
+            title={t("external.refresh")}
+            onClick={() => void app.loadExternal(c.id)}
           >
-            <button
-              type="button"
-              className="icon-btn"
-              title={t("external.refresh")}
-              onClick={() => void app.loadExternal(c.id)}
-            >
-              <RefreshCw size={14} />
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title={t("external.edit")}
-              onClick={() => setEditing(c.id)}
-            >
-              <Pencil size={14} />
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title={t("external.remove")}
-              onClick={() => app.removeExternal(c.id)}
-            >
-              <Trash2 size={14} />
-            </button>
-          </Setting>
-        ),
-      )}
-      {editing === "new" ? (
-        <ExternalForm onDone={() => setEditing(null)} />
+            <RefreshCw size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title={t("ctx.properties")}
+            onClick={() => app.set({ schemaCalendarId: c.id })}
+          >
+            <Pencil size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title={t("external.remove")}
+            onClick={() => app.removeExternal(c.id)}
+          >
+            <Trash2 size={14} />
+          </button>
+        </Setting>
+      ))}
+      {adding ? (
+        <ExternalForm onDone={() => setAdding(false)} />
       ) : (
-        <button type="button" className="btn add" onClick={() => setEditing("new")}>
+        <button type="button" className="btn add" onClick={() => setAdding(true)}>
           {t("external.addCalendar")}
         </button>
       )}

@@ -4,6 +4,7 @@ import { type ReactNode, useState } from "react";
 import { AI_LEVELS, type AiLevel, type DataType } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { changeProtection, saveRule, toast, useStore } from "../store.ts";
+import { asRest } from "./AiLevels.tsx";
 import { FilterEditor, filterText, opsFor } from "./DatabaseBlock.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
 import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
@@ -23,7 +24,7 @@ export const LEVEL_ICONS: Record<AiLevel, ReactNode> = {
 
 export function ProtectionMenu({
   type,
-  canUnlock = false,
+  canUnlock: onItsPage = false,
 }: {
   type: DataType;
   canUnlock?: boolean;
@@ -32,6 +33,12 @@ export function ProtectionMenu({
   const [unlocking, setUnlocking] = useState(false);
   const [editingRules, setEditingRules] = useState(false);
   const locked = type.level === "private";
+  /** Locked by the one it is in: it is unlocked on that one's page, not here. */
+  const lockedAbove = locked && type.own !== undefined && type.own !== "private";
+  const canUnlock = onItsPage && !lockedAbove;
+  const mother = useStore((s) => s.dataTypes?.find((x) => x.id === type.under)?.name);
+  /** With no level of its own, or one that what it is in closes more. */
+  const follows = !!type.rest && type.own !== type.level;
   const name = t(`ai.level.${type.level}`);
   return (
     <>
@@ -50,15 +57,34 @@ export function ProtectionMenu({
       >
         {(close) => (
           <div className="protect-menu" role="menu">
+            {type.rest && (!locked || lockedAbove) && (
+              <div className="protect-option">
+                <MenuRow
+                  label={asRest(t, type.rest, mother)}
+                  icon={LEVEL_ICONS[type.rest]}
+                  on={follows}
+                  onClick={() => {
+                    close();
+                    if (!follows) void changeProtection(type.id, null);
+                  }}
+                />
+              </div>
+            )}
             {AI_LEVELS.map((l) => (
               <div key={l} className={`protect-option${locked && l !== "private" ? " off" : ""}`}>
                 <MenuRow
                   label={t(`ai.level.${l}`)}
                   icon={LEVEL_ICONS[l]}
-                  on={type.level === l}
+                  on={!follows && type.level === l}
+                  // One inside another is never more open than that one.
+                  disabled={
+                    !!type.under &&
+                    !!type.rest &&
+                    AI_LEVELS.indexOf(l) < AI_LEVELS.indexOf(type.rest)
+                  }
                   onClick={() => {
                     close();
-                    if (l === type.level) return;
+                    if (l === type.level && !follows) return;
                     if (locked) {
                       if (canUnlock) setUnlocking(true);
                       return;

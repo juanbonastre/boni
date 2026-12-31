@@ -2216,11 +2216,13 @@ textarea.field-input {
   width: 220px;
   height: 30px;
 }
-.setting-control > .field-input {
+.setting-control > .field-input,
+.setting-control > .field-limited > .field-input {
   border-color: var(--line-strong);
   background: var(--surface-2);
 }
-.setting-control > .field-input:focus {
+.setting-control > .field-input:focus,
+.setting-control > .field-limited > .field-input:focus {
   border-color: var(--accent);
 }
 .setting-label {
@@ -3281,7 +3283,8 @@ textarea.field-input {
 .app.compact .setting-control:has(> .field-input, > .field-limited) {
   flex: 1 1 100%;
 }
-.app.compact .setting-control > .field-input:not(.num) {
+.app.compact .setting-control > .field-input:not(.num),
+.app.compact .setting-control > .field-limited > .field-input {
   width: 100%;
 }
 /* What is chosen from: always as wide, so every line ends and starts alike. */
@@ -3444,7 +3447,31 @@ textarea.field-input {
   min-width: 0;
 }
 
-/* Settings → Reminders: one block per calendar. */
+/* Settings → Reminders: those of all the calendars and, under them, one block per calendar that is different. */
+.reminder-apart {
+  margin: 14px 0 0;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.reminder-add {
+  margin: 4px 0 10px;
+}
+.reminder-add .choice-menu {
+  left: 0;
+  right: auto;
+  max-width: min(320px, 100%);
+  max-height: 260px;
+}
+.reminder-add .menu-item > span:not(.swatch) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reminder-cal-name > .icon-btn {
+  margin-left: auto;
+}
 .reminder-cal {
   margin: 4px 0 10px;
 }
@@ -3457,7 +3484,7 @@ textarea.field-input {
   font-size: 12.5px;
   font-weight: 550;
 }
-.reminder-cal-name > span:last-child {
+.reminder-cal-name > span:not(.swatch) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

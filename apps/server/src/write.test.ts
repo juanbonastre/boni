@@ -541,7 +541,7 @@ describe("a calendar's reminders", () => {
       (await put({ collectionId: "docencia", reminders: { timed: "10m, nada", allDay: "" } }))
         .status,
     ).toBe(200);
-    expect(raw().reminders).toEqual({ timed: "10m", allDay: "none" });
+    expect(raw().reminders).toEqual({ timed: "10m" });
     const snap = await snapshot(token);
     expect(snap.views.find((v) => v.id === "docencia")?.reminders?.timed).toEqual([
       { kind: "before", minutes: 10 },
@@ -550,6 +550,13 @@ describe("a calendar's reminders", () => {
     expect((await put({ collectionId: "docencia", eventColumn: true })).status).toBe(200);
     expect((raw().mapping as { reminders?: string }).reminders).toBe("avisos");
     expect((await put({ collectionId: "docencia", reminders: null })).status).toBe(200);
+    // What an app from before task 380 sends for «Sin avisos»: the list it had is «none», not «as all the calendars»;
+    // the one that followed them, and was given so, still does.
+    expect(raw().reminders).toEqual({ timed: "none" });
+    // One list its own, and the other as in all the calendars; then both.
+    await put({ collectionId: "docencia", reminders: { timed: "1h" } });
+    expect(raw().reminders).toEqual({ timed: "1h" });
+    await put({ collectionId: "docencia", reminders: {} });
     expect(raw().reminders).toBeUndefined();
     expect((await put({ collectionId: "nada", reminders: null })).status).toBe(409);
   });

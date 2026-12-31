@@ -271,18 +271,22 @@ slate `#94a3b8`.
   the sidebar scrolls whole. If Android ends the process that draws the page, the app makes its window again when it is
   looked at instead of closing (`Renderer.kt`, in Boni too); after three times in two minutes it stops, and says what
   happens and what helps, over «Volver a abrir» (`Stopped.kt`, task 291).
-- **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
-  5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
-  "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
-  calendar, also external ones), reached too from a calendar's menu ("Reminders…"), which goes to that calendar's block with
-  the focus in it, as «Propiedades…» of an external one opens its own form (task 375). An event's detail has a Reminders row:
+- **Reminders** (like Notion Calendar): one list for timed events ("When it starts", 5/10/15/30 min, 1/2 h, 1 day before)
+  and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00", "2 days before at 09:00"), chosen
+  once for all the calendars in Settings → Reminders; by default none reminds. Under them only the calendars that are
+  different («Distintos»), each with an ✕ that takes it back to the rest, and «Otro calendario» to add one: a calendar that
+  follows the rest has no line there (task 380, D-134). A calendar's own are in its properties, each list with «Como
+  todos» and what that is today; its menu's "Reminders…" opens them with the focus on the first. An external calendar has
+  the same properties: name, address, colour, its copy and its reminders, saved as each is left; the form in Settings only
+  adds one. **A setting that repeats thing by thing is done so: one value for all, the ones that differ, and what is of one
+  thing in that thing's own properties.** An event's detail has a Reminders row:
   "Same as the calendar" with which ones under it, "No reminders", or its own list. The desktop app shows them as system notifications while it runs
   (a click brings the window up on that event; with Settings → Desktop → "Keep running in the background", on by
   default, closing the window leaves it in the system tray, and "Open at login" starts it there); the Android app as notifications even when closed (exact alarms; a tap
   opens the calendar on that event; it asks for the notification permission the first time there is something to remind).
   One that came due while the computer or the phone was off or asleep, or with the app closed, shows on coming back while its
   event has not ended, and never twice (task 278). A record linked to an external event, in a calendar with no reminders,
-  keeps the external calendar's: its «Same as the calendar» says them.
+  keeps the external calendar's own (one it only has as all the calendars does not count over a «Sin avisos»): its «Same as the calendar» says them.
 - **A new event is a draft until it has a title** (like Notion Calendar): however it is made (drag, double click, menu,
   the phone's button), the grid shows only its range, lightly tinted in its calendar's colour with no text, and its detail
   opens on the title (it looks like that from the first moment of the drag). It can be moved or resized with the detail
@@ -1470,7 +1474,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   properties) is the page block's; on a collection's page and «Mis datos», the collection's saved views; the rows are
   the collection's (`/api/data/*`, a personal device only).
   Every collection's head has a quiet pill with what the AI sees of it (Visible, Opaca, Restringida, Privada, each
-  with its icon); it opens the four levels with a line of help each. Privada is locked: elsewhere its menu only says
+  with its icon); it opens «Como todas (Visible)», or «Como «Diario» (Restringida)» in one inside another, and the four
+  levels with a line of help each (D-134). Privada is locked: elsewhere its menu only says
   where to unlock it; a level chosen says so, ««Libros» ahora es Opaca», with
   «Deshacer», and Privada how to go back («desbloquéala en su página») instead of it; on the collection's own page
   (its name in the tree) "Desbloquear…" opens a dialog that asks for the new level and its name typed. A collection's
@@ -2263,7 +2268,14 @@ AU-222). Who answers it or puts it away is what the server
   focus, which goes to «Abrir» when nothing is left to undo; none on a shared device) and «Abrir», which closes Settings on that cell. **Modelos**: below.
 
   An extension with a version before the active one has «Volver a la versión N» under it: one click, both ways.
-  **Privacidad**: one row per collection with a select for what the AI sees, whose tooltip says what its level means. Under it,
+  **Privacidad**: «Todas las colecciones» with one select (no «Privada»: that is one by one) and, under «Distintas», only the
+  collections with something of their own: another level, or less for one of those who reach them. «Otra colección» finds
+  any other by its name. Each select starts with «Como todas (…)» or «Como «Diario» (…)», and one inside another does not
+  offer a level more open than its mother's; what is put back to follow the rest stays in sight until that tab is left. A
+  level for all that opens some asks under it, «Se abren 50 colecciones a la IA», «Cancelar» and «Abrir»; one that only
+  closes is done at once, with «Deshacer», which asks only if it would open others than the ones it closed. A private
+  one has «Desbloquear…», which goes to its page, or to that of the one it is in that locks it. With a server from
+  before, one row per collection as then (task 380, D-134). A select's tooltip says what its level means. Under it,
   with no line between, a closed disclosure «Quién llega» (docs/datos.md §6.4, D-92) whose summary names who else reaches
   it, with «1 con menos ·» before the names when the owner lowered someone; none when nobody does. Inside, one row for each: its
   name, what it is («Asistente conectado», «Automatización», «Extensión», «Conexión») and a select from the most it does
