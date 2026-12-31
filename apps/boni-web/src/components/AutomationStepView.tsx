@@ -1300,6 +1300,7 @@ export function AutomationStepView({
   const library = useLibrary();
   const whole = useMemo(() => wholeDraft(state.draft, library), [state.draft, library]);
   const linked = useStore((s) => s.pageLinks !== null);
+  const pages = useStore((s) => s.pageLinks?.knows.includes("web-page") === true);
   const callable = useCallable();
   // «El asistente» of «La pueden iniciar» (AU-142), with a server that lets it run one.
   const assisted = useStore((s) => s.pageLinks?.knows.includes(FROM_ASSISTANT) === true);
@@ -1370,6 +1371,23 @@ export function AutomationStepView({
       const next = change(s, { draft });
       return next !== s && dropped.length
         ? { ...next, dropped: { step: step.id, params: dropped } }
+        : next;
+    });
+  /** «Qué trae» (D-165). What was chosen for data goes with a page, and it is said: «Campos necesarios» was a guard. */
+  const setBrings = (value: string) =>
+    apply((s) => {
+      // Data is what a step says with nothing: the same as one of before.
+      const draft =
+        value === "data"
+          ? removeOption(s.draft, step.id, WEB_PARAMS.read)
+          : setParam(s.draft, step.id, WEB_PARAMS.read, value, names);
+      const now = draft.steps.find((x) => x.id === step.id)?.params ?? {};
+      const gone = [WEB_PARAMS.list, WEB_PARAMS.required].filter(
+        (k) => k in step.params && !(k in now),
+      );
+      const next = change(s, { draft });
+      return next !== s && gone.length
+        ? { ...next, dropped: { step: step.id, params: gone } }
         : next;
     });
   /** Left a required parameter (AU-83): from now on it is marked while it is empty. */
@@ -1748,6 +1766,9 @@ export function AutomationStepView({
             return [];
           // «La pueden iniciar» (AU-111) only with a server that has it: another would not publish it.
           if (param.key === START_FROM && !linked && !(START_FROM in step.params)) return [];
+          // «Qué trae» (D-165) only with a server that reads pages: another would not publish it.
+          if (isWeb && param.key === WEB_PARAMS.read && !pages && !(WEB_PARAMS.read in step.params))
+            return [];
           // «Una fila por cada…» (IN-09) once a test found a list to choose.
           if (isWeb && param.key === WEB_PARAMS.list && !lastTest?.web?.lists?.length && !row.value)
             return [];
@@ -1789,9 +1810,11 @@ export function AutomationStepView({
                   )
                 : typeof value === "string" && placeOf(param)
                   ? edit((d) => showIn(d, step.id, placeChosen(step, param.key, value)))
-                  : param.key === START_FROM && Array.isArray(value) && !value.length
-                    ? edit((d) => removeOption(d, step.id, START_FROM))
-                    : edit((d) => setParam(d, step.id, param.key, value, names), typing);
+                  : isWeb && param.key === WEB_PARAMS.read && typeof value === "string"
+                    ? setBrings(value)
+                    : param.key === START_FROM && Array.isArray(value) && !value.length
+                      ? edit((d) => removeOption(d, step.id, START_FROM))
+                      : edit((d) => setParam(d, step.id, param.key, value, names), typing);
           // «Leer correo»'s own panels (AU-249) and an «Agente»'s «Ejemplos» (D-118): called, not drawn as a component, so each keeps its own type.
           const own =
             piece ||
