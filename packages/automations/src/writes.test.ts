@@ -1,8 +1,6 @@
-// A «Código» that saves (docs/automatizaciones.md AU-172 to AU-185; writes.ts). The lists run already: they hold what
-// the builders and the screen count on while they are apart from `CODE_*`. The rest is pending: the builder turns each
-// into a real one, keeping the rule's id in its name (`make check` reads them). Every rule holds against code written
-// to get around it (A-01): the rules such code could get around have their attack here. Real tests use the fakes of
-// run.test-util.ts; collection and field names in them are invented («Gastos», «Categorías», «Notas»).
+// A «Código» that saves (docs/automatizaciones.md AU-172 to AU-185; writes.ts). Every rule
+// holds against code written to get around it (A-01): the rules such code could get around have their attack here. They
+// use the fakes of run.test-util.ts; collection and field names in them are invented («Gastos», «Categorías», «Notas»).
 import type { Label } from "@boni/entities";
 import { clock as now, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
@@ -651,9 +649,6 @@ describe("all or nothing", () => {
       expect(st.applied, onError).toEqual([]);
     }
   });
-  it.todo(
-    "AU-174 · every operation of the step carries the run, so undoing the run undoes all of them and nothing else",
-  );
   it(
     "A-15 · 5,000 requests, as many as a step may make, are checked, read, judged and proposed over 5,000 rows in a moment",
     TIMED,
@@ -1067,9 +1062,6 @@ describe("what the person sees", () => {
     expect(failed.rec.writes).toBeUndefined();
     expect(failed.rec.asked).toBe(0);
   });
-  it.todo(
-    "AU-182 · «Lo que podrá hacer» in Publicar, and every proposal of an automation the owner did not write, list what each «Código» can change before he accepts it; a code that saves never runs before it is published",
-  );
 });
 
 describe("the analysis binds", () => {
@@ -1143,9 +1135,6 @@ describe("the analysis binds", () => {
     );
     expect(ofStep(validate(a, ctx), step)).toEqual([]);
   });
-  it.todo(
-    "AU-183 · `$col` reached any other way (`globalThis['$c' + 'ol']`, `this`, `eval`, `Function`, a getter, a `Proxy`) gives no method the grants do not have: in the box, `$col` of a collection has only the write methods granted",
-  );
   it("AU-183 · a request the analysis did not see fails the step with `code.write.unseen` and saves nothing, even when the box's answer is forged to carry it; the server reads the grants from the code as saved at every run, never from the box or a browser", async () => {
     const st = db(2);
     const first = at(idsOf(st), 0);
@@ -1273,34 +1262,4 @@ describe("the analysis binds", () => {
     // What waits keeps where its values came from (AU-170): accepting it writes them as from outside.
     expect(e.asked[0]?.values[amount]?.label.integrity).toBe(OUTSIDE.integrity);
   });
-});
-
-describe("removing without asking (decided 2026-11-16)", () => {
-  it.todo(
-    "AU-186 · a removal from a published version's «Código» whose connection says «Sí», with nothing from outside in what the evaluation received, goes to the trash without a proposal, carries the run, and undoing the run brings the row back",
-  );
-  it.todo(
-    "AU-186 · the same removal with something from outside in what the evaluation received (a value from a mail, or the path, AU-164) goes to the trash too, keeping its label (decision 11 of §10); with a value a model wrote it is proposed, and with it everything the step asks to save (S3: proposal.test.ts)",
-  );
-  it.todo(
-    "AU-186 · an «Agente»'s removal with «Sí» and something from outside in what it received is proposed, as any write of it (F15)",
-  );
-  it.todo(
-    "AU-186 · nothing in an automation deletes for ever, whatever the cells say: every removal of a «Código», «Colección» or «Agente» step is the trash act, and the policy is told so",
-  );
-  it.todo(
-    "AU-186 · a removal without the person's «Sí» for that collection, or from a draft, still confirms (P5); the assistant's own removals outside automations keep P5 and P24 as they are",
-  );
-  it.todo(
-    "AU-187 · «Eliminar filas» of a «Colección» step with «Sí» in a published run sends the rows to the trash without asking, with something from outside too, and undoing the run brings them back (S1: published versions; the engine's two doors are consent.test.ts)",
-  );
-  it.todo(
-    "AU-188 · an automation proposed by the assistant, by «Pedir a Boni» or «Escribir con IA», or brought by a package or a template, arrives with every «Sí» of saving lowered to «Preguntar» (`lowerYes`), for create, modify and remove alike",
-  );
-  it.todo(
-    "AU-188 · a «Sí» the draft already had from the person's hand stays when a proposal is made over it; a «Sí» the proposal adds or changes is lowered, and the fix of a missing permission sets «Preguntar»",
-  );
-  it.todo(
-    "AU-189 · «Lo que podrá hacer» names each removal that will not ask, apart from those that ask (F14d)",
-  );
 });

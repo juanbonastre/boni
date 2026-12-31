@@ -82,6 +82,14 @@ import {
 import { callFn, FnError } from "./fns.ts";
 import { closedToModels, type MemoryPart, memoriesOf, refusedMemory } from "./memories.ts";
 import {
+  addressesIn,
+  checkPageAddress,
+  PAGE_LIMITS,
+  type PageRead,
+  type Pages,
+  pageAddress,
+} from "./page.ts";
+import {
   type AskControl,
   type Expr,
   MAX_EACH,
@@ -650,6 +658,8 @@ export interface AgentOptions {
    * `asked` counts one as it goes out, answered or not.
    */
   search?: { provider: () => ModelProvider | null; left: () => number; asked: () => void };
+  /** Who reads a web page for the account, at an address he wrote (page.ts, docs/internet.md IN-33). */
+  pages?: Pages;
   /** What the answer to a mail is made from and left with (reply.ts): null for an account with no mailbox. */
   replies?: () => Replies | null;
   /**
@@ -936,6 +946,8 @@ interface RunState {
     confirmations: number;
     /** Questions asked to the internet (search.ts). */
     searches?: number;
+    /** Web pages read (page.ts). */
+    pages?: number;
     /** Answers to a mail written (reply.ts). */
     replies?: number;
   };
@@ -1045,6 +1057,8 @@ interface RunState {
   pressed?: boolean;
   /** The run is one step of an automation (`boniCall`), tried or not: it starts no automation. */
   flowRun?: boolean;
+  /** The model that reviews in this run, when its step chose one («Modelo» of «Revisora»); without it, the account's. */
+  reviewer?: ModelProvider | undefined;
   abort?: AbortController | undefined;
   expiresAt: number;
 }
@@ -1121,6 +1135,11 @@ export interface Would {
   view?: ConfirmView;
 }
 
+/** What he types to a question, at most. */
+const ANSWER_MAX = 500;
+/** An answer without its last word when that one may be cut: half an address is another. */
+const uncut = (said: string): string =>
+  said.length < ANSWER_MAX ? said : said.split(/(\s+)/).slice(0, -1).join("");
 const neutral = label("user", "public", []);
 /**
  * The control label (docs/nucleo.md, 4.2): who decided that a step runs. It carries the integrity
@@ -1386,7 +1405,10 @@ export function toolsFor(registry: ToolRegistry, origin: Origin, inFlow = false)
   const turn = origin.kind === "turn" && origin.trust === "personal" && !inFlow;
   return registry
     .all()
-    .filter((t) => !blocked.has(t.effect) && !t.acceptedOnly && (turn || (!t.wide && !t.search)));
+    .filter(
+      (t) =>
+        !blocked.has(t.effect) && !t.acceptedOnly && (turn || (!t.wide && !t.search && !t.page)),
+    );
 }
 
 /**
@@ -1455,7 +1477,16 @@ const readingIn = (r: ReturnType<typeof readingOut>): Reading => ({
 });
 /** A waiting run as JSON for the journal (its maps as entries), and back. */
 function saveState(st: RunState): unknown {
-  const { live: _l, planner: _p, abort: _a, engine: _e, checking: _c, would: _w, ...rest } = st;
+  const {
+    live: _l,
+    planner: _p,
+    reviewer: _r,
+    abort: _a,
+    engine: _e,
+    checking: _c,
+    would: _w,
+    ...rest
+  } = st;
   return {
     ...rest,
     format: TURN_STATE,
@@ -2498,7 +2529,7 @@ export class Agent {
     plan: unknown,
     bind: Record<string, Val>,
     origin: Origin,
-    o: { whole?: boolean; as?: readonly string[] } = {},
+    o: { whole?: boolean; as?: readonly string[]; reviewer?: ModelProvider | undefined } = {},
   ): Promise<{ r: TurnResult; st: RunState }> {
     const run = randomUUID();
     this.o.store.journal.startRun({
@@ -2512,6 +2543,7 @@ export class Agent {
     st.dry = true;
     if (o.whole) st.whole = true;
     if (o.as) st.as = o.as;
+    st.reviewer = o.reviewer;
     st.would = new Map();
     st.flowRun = true;
     const v = validatePlan(plan, this.catalogView(origin, true), "", Object.keys(bind));
@@ -2560,6 +2592,10 @@ export class Agent {
         id: st.turnRecord ?? null,
         conversation: st.conversation,
         request: st.turn.text,
+        // Said from a device that is not his alone: whatever later goes by his own words knows it is not one (D-154).
+        ...(st.origin.trust === "personal"
+          ? {}
+          : { requestLabel: label("ambient", "personal", [{ kind: "turn", id: st.turn.id }]) }),
         run: st.id,
         status,
         replies: st.replyVals,
@@ -2606,6 +2642,7 @@ export class Agent {
     /** A step of an automation: Boni's pieces may be in it, and it starts no other. */
     inFlow: boolean,
     as?: readonly string[],
+    reviewer?: ModelProvider,
   ): Promise<{ r: TurnResult; st: RunState }> {
     const origin: Origin = { kind: "background", trust: "personal" };
     const run = randomUUID();
@@ -2619,6 +2656,7 @@ export class Agent {
     const st = this.newState(run, { id: run, text: "" }, origin, { version: 1, steps: [] }, null);
     if (inFlow) st.flowRun = true;
     if (as) st.as = as;
+    st.reviewer = reviewer;
     const v = validatePlan(plan, this.catalogView(origin, inFlow), "", Object.keys(bind));
     if (!v.ok) return { r: this.finish(st, "stopped", "plan-invalid"), st };
     for (const [k, val] of Object.entries(bind)) st.env.set(k, val);
@@ -2636,7 +2674,8 @@ export class Agent {
    * label the tool or the reader gave it, or null when it stopped (`error`, a fixed code). Kept in the journal as
    * a background run. `whole`: a test a model asked for, which reads
    * only the records the models read whole (`readWhole`). `as`: the actors it is for, the automation, those that called
-   * it and the assistant that tries it: it reaches no more than the owner lets every one of them (DT-21).
+   * it and the assistant that tries it: it reaches no more than the owner lets every one of them (DT-21). `reviewer`:
+   * the model the step chose, when it is the one that reviews (AU-245).
    */
   async boniCall(
     plan: unknown,
@@ -2644,6 +2683,7 @@ export class Agent {
     test: boolean,
     whole = false,
     as: readonly string[] = [],
+    reviewer?: ModelProvider,
   ): Promise<{
     status: TurnResult["status"];
     error: string | null;
@@ -2653,7 +2693,7 @@ export class Agent {
   }> {
     if (test) {
       const origin: Origin = { kind: "background", trust: "personal" };
-      const d = await this.runDry(plan, bind, origin, { whole, as });
+      const d = await this.runDry(plan, bind, origin, { whole, as, reviewer });
       return {
         status: d.r.status,
         error: d.r.error,
@@ -2662,7 +2702,7 @@ export class Agent {
         would: d.st.would?.get("a") ?? [],
       };
     }
-    const { r, st } = await this.runBackground(plan, bind, true, as);
+    const { r, st } = await this.runBackground(plan, bind, true, as, reviewer);
     return {
       status: r.status,
       error: r.error,
@@ -3572,6 +3612,8 @@ export class Agent {
       if (!query) throw new ToolError("search-phrase");
       args = { ...args, query };
     }
+    let now = true;
+    if (tool?.page && !st.dry) ({ args, now } = this.hisPage(st, args));
     const rows = tool?.rows?.(args);
     // What it says, closed whole or in part, is in the act, and in what stops it.
     for (const v of Object.values(raw)) this.goesBy(st, deepLabel(v));
@@ -3579,7 +3621,7 @@ export class Agent {
       tool,
       args,
       control,
-      ...(tool?.search ? { first: this.nothingBefore(st, step) } : {}),
+      ...(tool?.search || tool?.page ? { first: now && this.nothingBefore(st, step) } : {}),
       // On his screen, what is closed says only that something is open (screen.ts), and a function's changes made of it are
       // refused where a model could read them (A-09): there what decided the act counts, not what it is of.
       ...((tool?.effect === "screen" || tool?.functions ? before : st.closed)
@@ -3620,6 +3662,10 @@ export class Agent {
       // R3, as a reader's: nor what he closed to the models while the turn waited for him.
       if (closedSinceRead(this.o.store, st.id, Object.values(args)))
         throw new Stop("R3-kept-from-models");
+    }
+    if (tool.page && d.kind !== "deny" && !st.dry) {
+      checkPageAddress(plain(args.url as Val) as string);
+      this.pages(st);
     }
     // An automation is run only if it lets the assistant (AU-142): asked before
     // his card, and again as he says yes, since it may have changed. A rehearsal has no values yet to check.
@@ -3768,7 +3814,7 @@ export class Agent {
 
   /**
    * Whether nothing of the owner's came before this step of the plan: only what it says, and other questions to the
-   * internet, which know nothing of his either (P33).
+   * internet, which know nothing of his either (P33, P35).
    */
   private nothingBefore(st: RunState, step: Step): boolean {
     const at = st.plan.steps.findIndex((s) => s.id === step.id);
@@ -3776,11 +3822,93 @@ export class Agent {
       at >= 0 &&
       st.plan.steps
         .slice(0, at)
-        .every(
-          (s) =>
-            s.op === "reply" || (s.op === "call" && this.o.registry.get(s.tool)?.search === true),
-        )
+        .every((s) => s.op === "reply" || (s.op === "call" && this.asksOut(s.tool)))
     );
+  }
+  private asksOut(name: string): boolean {
+    const tool = this.o.registry.get(name);
+    return tool?.search === true || tool?.page === true;
+  }
+
+  /**
+   * The address of a page as he wrote it (D-154): the plan only says which, and the letters are taken from his own words,
+   * whole: those of this message, of what he typed to a question, or of an earlier message of the conversation, from a
+   * device of his. Any other is a model's for the policy, which refuses it: one a page or a mail says, though it is one of
+   * his, a piece of his (`bank.example.org/a` of `my-bank.example.org/a`), and one kept in a record, where nothing says
+   * any more whether he wrote it or a plan put it together with something of his. `now`: it is of this message and the
+   * plan says it outright, not by something it read (a condition, his screen); and the message says no more of them than a
+   * turn reads, or which few of many would be the model's to choose.
+   */
+  private hisPage(st: RunState, args: Record<string, Val>) {
+    const given = args.url;
+    const address = pageAddress(given);
+    if (!address || given?.t !== "v") throw new ToolError("page-address-shape");
+    const from = given.label;
+    const plans = from.integrity === "user" || from.integrity === "model";
+    const said = addressesIn(st.turn.text);
+    const now =
+      plans &&
+      !given.derived &&
+      from.sensitivity === "public" &&
+      said.includes(address) &&
+      said.length <= PAGE_LIMITS.perTurn;
+    const typed = (replies: readonly { component: string; data: Record<string, Val> }[]) =>
+      replies.flatMap(({ component, data: { control, answer } }) =>
+        component === "asked" &&
+        control &&
+        plain(control) === "text" &&
+        answer?.label.integrity === "user"
+          ? // One cut at its limit may end half way through an address, which would be another.
+            [uncut(String(plain(answer)))]
+          : [],
+      );
+    const wrote = [
+      st.turn.text,
+      ...typed(st.replyVals),
+      ...this.historyOf(st).flatMap((h) => [
+        ...((h.requestLabel?.integrity ?? "user") === "user" ? [h.request] : []),
+        ...typed(h.replies),
+      ]),
+    ];
+    const his =
+      plans && modelMaySee(from) && wrote.some((text) => addressesIn(text).includes(address));
+    const url: Val = his
+      ? leaf(address, this.quoteLabel(st))
+      : {
+          ...given,
+          value: address,
+          label: from.integrity === "external" ? from : { ...from, integrity: "model" },
+        };
+    return { args: { ...args, url }, now };
+  }
+
+  /** Who reads a web page now, or why nobody does, as a fixed code. */
+  private pages(st: RunState): Pages {
+    const p = this.o.pages;
+    if (!p?.on()) throw new ToolError("page-off");
+    if ((st.counters.pages ?? 0) >= PAGE_LIMITS.perTurn) throw new ToolError("page-turn");
+    if (p.left() <= 0) throw new ToolError("page-day");
+    return p;
+  }
+
+  /** One page, asked by the code. Its text is from outside, and is only a reader's to see. */
+  private async readPage(
+    st: RunState,
+    address: string,
+  ): Promise<{ found: PageRead; label: Label }> {
+    const pages = this.pages(st);
+    st.counters.pages = (st.counters.pages ?? 0) + 1;
+    pages.asked();
+    // Every page asked for a run is in the audit (where, never what came back).
+    this.audit(st, {
+      by: "agent",
+      tool: "net.fetch",
+      target: { url: address.slice(0, 300) },
+      decision: "allow",
+    });
+    const found = await pages.read(address);
+    const host = new URL(found.address).hostname.slice(0, 100);
+    return { found, label: label("external", "public", [{ kind: "web", id: host }]) };
   }
 
   /** Who asks the internet now, or why nobody does, as a fixed code. */
@@ -4101,6 +4229,7 @@ export class Agent {
         : {}),
       ...(this.o.net ? { net: this.o.net } : {}),
       ...(tool.search ? { search: (q: string) => this.search(st, q, args) } : {}),
+      ...(tool.page ? { page: (address: string) => this.readPage(st, address) } : {}),
       ...(tool.effect === "draft" && st.accepts
         ? { leave: (text: string) => this.leaveReply(st.accepts as string, text) }
         : {}),
@@ -4178,6 +4307,11 @@ export class Agent {
     if (tool.effect === "screen" && result.t === "rec")
       this.reply(st, tool.name.slice(7), result.fields);
     if (tool.search && result.t === "rec") this.reply(st, "web", result.fields);
+    // Which page was read is said by the code, whatever the plan does with it; its text is for a reader.
+    if (tool.page && result.t === "rec") {
+      const { text: _text, ...page } = result.fields;
+      this.reply(st, "page", page);
+    }
     st.counters.bytes += sizeOf(result);
     if (st.counters.bytes > this.limits.maxBytes) throw new Stop("P12-bytes");
     return control ? taint(result, control) : result;
@@ -4631,7 +4765,7 @@ export class Agent {
       const reviewing = step.reader === "review_reading";
       const out = await this.model(
         st,
-        (reviewing && this.o.reviewer) || this.o.reader,
+        (reviewing && (st.reviewer ?? this.o.reviewer)) || this.o.reader,
         {
           role: reviewing ? "reviewer" : "reader",
           kind: step.reader,
@@ -5665,7 +5799,7 @@ export class Agent {
     let v: Val | null = null;
     if ("text" in a) {
       if (control !== "text") return wrong();
-      v = leaf(a.text.slice(0, 500), his);
+      v = leaf(a.text.slice(0, ANSWER_MAX), his);
     } else if ("record" in a) {
       if (control !== "choice") return wrong();
       v = this.rowOfOptions(items, a.record);

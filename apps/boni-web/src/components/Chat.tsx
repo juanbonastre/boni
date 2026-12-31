@@ -1220,6 +1220,14 @@ function wordsText(t: T, w: StepWords): string | null {
       return t("chat.w.failures");
     case "web.search":
       return t("chat.w.web");
+    case "web.read":
+      return t("chat.w.webPage");
+    case "money.month":
+    case "money.bring":
+    case "money.line":
+    case "money.settle":
+    case "money.close":
+      return t(`chat.w.${w.tool}`);
     default:
       return null;
   }
@@ -1903,6 +1911,31 @@ function WebReply({ reply }: { reply: Reply }) {
   );
 }
 
+/**
+ * The web page Boni read (D-154): its title, as plain words from outside, and its site, said by the code from the address.
+ * What it says is the reply after it, written by who read it.
+ */
+function PageReply({ reply }: { reply: Reply }) {
+  const t = useStore((s) => s.t);
+  const { address, title, whole } = reply.data;
+  const url = address ? textOf(address) : "";
+  const site = siteOf(url);
+  if (!site) return null;
+  const name = (title && textOf(title)) || site;
+  return (
+    <div className="reply-web" data-boni-action="web.read">
+      <div className="reply-caption">{t("chat.page.read")}</div>
+      <button type="button" className="link-btn" title={url} onClick={() => void openUrl(url)}>
+        {name}
+      </button>
+      {name !== site && <span className="muted small"> {site}</span>}
+      {whole?.t === "v" && whole.value === false && (
+        <p className="muted small">{t("chat.page.start")}</p>
+      )}
+    </div>
+  );
+}
+
 function ReplyView({ reply }: { reply: Reply }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
@@ -2099,6 +2132,8 @@ function ReplyView({ reply }: { reply: Reply }) {
     }
     case "web":
       return <WebReply reply={reply} />;
+    case "page":
+      return <PageReply reply={reply} />;
     case "asked":
       // A question of the turn, answered (§3.4, rule 3): it stays as text, with what the owner chose; answered in his own
       // words, those are the turn after it.
@@ -2901,6 +2936,8 @@ export function CallRows({ view }: { view: ConfirmView }) {
   const fmt = useDayFormat();
   // «Ejecutar automatización» (AU-142): which one, by its name alone, never «Elemento» and its id.
   const whichOne = (r: { arg: string }) => view.tool === "automations.run" && r.arg === "id";
+  // A month closed by talking (D-152): what each is in words, never the number or the id it goes by.
+  const inWords = view.tool.startsWith("money.");
   // A date it is given is said as the day and the hour it is, never as the number the automation takes.
   const dated = (r: ConfirmRow) => view.tool === "automations.run" && !r.detail && r.when;
   return (
@@ -2913,7 +2950,7 @@ export function CallRows({ view }: { view: ConfirmView }) {
             {r.name ??
               (whichOne(r) ? t("argname.automation") : null) ??
               functionRowName(t, r.arg) ??
-              (r.role === "definition" ? knownArg(t, r.arg) : null) ??
+              (r.role === "definition" || inWords ? knownArg(t, r.arg) : null) ??
               rowName(t, r)}
           </dt>
           <dd>
@@ -2923,7 +2960,7 @@ export function CallRows({ view }: { view: ConfirmView }) {
               ) : r.detail ? (
                 <>
                   {reveal(r.detail)}
-                  {r.role !== "type" && !whichOne(r) && (
+                  {r.role !== "type" && !whichOne(r) && !inWords && (
                     <span className="muted small"> {reveal(r.value)}</span>
                   )}
                 </>
@@ -3016,7 +3053,10 @@ function ConfirmCard({
     </button>
   );
   return (
-    <section className="confirm-card" aria-label={t("confirm.label")}>
+    <section
+      className={`confirm-card${view.tool === "web.read" ? " whole" : ""}`}
+      aria-label={t("confirm.label")}
+    >
       <h3>
         {t("confirm.title", { action: view.title })}
         {state === "changed" && <span className="turn-state ask-state">{t("ask.changed")}</span>}

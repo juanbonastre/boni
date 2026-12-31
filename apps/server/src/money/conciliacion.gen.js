@@ -1358,10 +1358,13 @@ ${preview.join("\n")}`
         edits: [],
         creates: [],
         unclear: [],
+        unread: [],
+        covers: /* @__PURE__ */ new Map(),
         result: { created: [], joined: [], unclear: [], report: out.lines }
       };
     }
     const lines = [];
+    const unread = [];
     for (const f of files) {
       try {
         const st = parseStatement(readRows(f.bytes, f.name));
@@ -1372,8 +1375,17 @@ ${preview.join("\n")}`
         out(msg);
         lines.push(...st.lines.map((l) => ({ ...l, file: f.name })));
       } catch (e) {
+        unread.push(f.name);
         out(`ERROR ${f.name}: ${e.message}`);
       }
+    }
+    const covers = /* @__PURE__ */ new Map();
+    for (const ln of lines) {
+      const has = covers.get(ln.account);
+      covers.set(ln.account, {
+        from: has && has.from < ln.date ? has.from : ln.date,
+        upTo: has && has.upTo > ln.date ? has.upTo : ln.date
+      });
     }
     let fresh = [];
     const seen = /* @__PURE__ */ new Set();
@@ -1468,7 +1480,12 @@ ${preview.join("\n")}`
     return {
       edits: [...edits.entries()].map(([id, e]) => ({ id, props: e.props, file: e.file })),
       creates,
-      unclear: doubtful.map(([i, candidates]) => ({ line: fresh[i], candidates })),
+      unclear: doubtful.map(([i, candidates]) => {
+        const line = fresh[i];
+        return { line, candidates, file: line.file };
+      }),
+      unread,
+      covers,
       result: {
         created: creates.map((c) => c.movement.title),
         joined: [...edits.keys()].map(named),
@@ -1482,34 +1499,50 @@ ${preview.join("\n")}`
     ["revolut", ""],
     ["ing", ""]
   ]);
-  function movementProblems(fm, id, cats, debtsByMovement, targets, kindOf = byName, nameOf = (x) => x, banked = LINED) {
+  function movementNeeds(fm, id, cats, debtsByMovement, targets, kindOf = byName, nameOf = (x) => x, banked = LINED) {
     const isSpending = (c) => kindOf(c) === "gasto";
-    const probs = [];
+    const needs = [];
     const cat = String(fm.category ?? "");
     const amount = toFloat(fm.amount) ?? 0;
-    if (!cat || cat === UNKNOWN) probs.push("sin categoria");
+    if (!cat || cat === UNKNOWN) needs.push({ what: "category", text: "sin categoria" });
     else if (cats.length && !cats.includes(cat))
-      probs.push(`categoria '${cat}' no esta en las categorias`);
+      needs.push({ what: "category", text: `categoria '${cat}' no esta en las categorias` });
     const lined = banked.get(accountOf(fm.account));
     if (lined !== void 0 && String(fm.date ?? "") >= lined && !fm.bank_ref)
-      probs.push("sin linea del banco (no esta en los extractos importados)");
-    const invited = new Set(ids(fm.invited));
-    const owing = ids(fm.people).filter((x) => !invited.has(x));
+      needs.push({
+        what: "line",
+        text: "sin linea del banco (no esta en los extractos importados)"
+      });
+    const owing = owingOf(fm);
     if (amount < 0 && owing.length && isSpending(cat)) {
       if (toFloat(fm.my_share) === null)
-        probs.push(`compartido sin my_share (${owing.map(nameOf).join(", ")})`);
+        needs.push({
+          what: "share",
+          who: owing,
+          text: `compartido sin my_share (${owing.map(nameOf).join(", ")})`
+        });
       const have = new Set((debtsByMovement.get(id) ?? []).flatMap((d) => ids(d.person)));
       const missing = owing.filter((x) => !have.has(x));
-      if (missing.length) probs.push(`faltan deudas de: ${missing.map(nameOf).join(", ")}`);
+      if (missing.length)
+        needs.push({
+          what: "debts",
+          who: missing,
+          text: `faltan deudas de: ${missing.map(nameOf).join(", ")}`
+        });
     }
     const settles = ids(fm.settles)[0];
     if (amount > 0 && isSpending(cat) && !settles)
-      probs.push(
-        "ingreso de una categoria de gasto sin settles (de que deuda o gasto es el reembolso?)"
-      );
+      needs.push({
+        what: "repays",
+        text: "ingreso de una categoria de gasto sin settles (de que deuda o gasto es el reembolso?)"
+      });
     if (settles && !targets.has(settles))
-      probs.push(`settles apunta a un registro que no existe: ${settles}`);
-    return probs;
+      needs.push({ what: "gone", text: `settles apunta a un registro que no existe: ${settles}` });
+    return needs;
+  }
+  function owingOf(fm) {
+    const invited = new Set(ids(fm.invited));
+    return ids(fm.people).filter((x) => !invited.has(x));
   }
   function planClose(book, month, o) {
     const out = logger();
@@ -1533,7 +1566,7 @@ ${preview.join("\n")}`
     const blocked = [];
     const noRule = /* @__PURE__ */ new Set();
     for (const n of pending) {
-      const probs = movementProblems(
+      const needs = movementNeeds(
         n.fm,
         n.id,
         o.cats,
@@ -1543,9 +1576,9 @@ ${preview.join("\n")}`
         nameOf,
         banked
       );
-      if (probs.length) blocked.push([n, probs]);
+      if (needs.length) blocked.push([n, needs]);
       else ready.push(n);
-      if (n.fm.bank_text && !probs.length && !matchRule(o.rules, n.fm.bank_text))
+      if (n.fm.bank_text && !needs.length && !matchRule(o.rules, n.fm.bank_text))
         noRule.add(
           `${String(n.fm.bank_text)}  ->  ${String(n.fm.merchant ?? "")}, ${String(n.fm.category ?? "")}`
         );
@@ -1553,9 +1586,10 @@ ${preview.join("\n")}`
     out(
       `Movimientos pendientes${month ? ` de ${month}` : ""}: ${pending.length}; listos para conciliar: ${ready.length}; siguen pendientes: ${blocked.length}`
     );
-    for (const [n, probs] of blocked)
+    const said = (needs) => needs.map((x) => x.text);
+    for (const [n, needs] of blocked)
       out(
-        `  PENDIENTE ${String(n.fm.date)} ${fmt(toFloat(n.fm.amount) ?? 0)} ${n.title}: ${probs.join("; ")}`
+        `  PENDIENTE ${String(n.fm.date)} ${fmt(toFloat(n.fm.amount) ?? 0)} ${n.title}: ${said(needs).join("; ")}`
       );
     if (noRule.size) {
       out("Textos del banco sin regla (candidatos para Reglas):");
@@ -1574,9 +1608,12 @@ ${preview.join("\n")}`
     if (owe.size) out(`Debes: ${sum(owe)}`);
     return {
       ready: ready.map((n) => n.id),
+      blocked: blocked.map(([n, needs]) => ({ id: n.id, needs })),
+      owed,
+      owe,
       result: {
         ready: ready.map((n) => n.title),
-        blocked: blocked.map(([n, p]) => [n.title, p]),
+        blocked: blocked.map(([n, needs]) => [n.title, said(needs)]),
         report: out.lines
       }
     };

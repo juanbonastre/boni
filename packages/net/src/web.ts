@@ -5,7 +5,8 @@ import { isBlockedAddress } from "./address.ts";
 import { NetSafetyError, safeLookup, systemResolve } from "./fetch.ts";
 
 /**
- * One request of an automation to a web (docs/internet.md, IN-01, IN-04, IN-10): narrower than `fetchText`, which the
+ * One request to a web, of an automation (docs/internet.md, IN-01, IN-04, IN-10) or for a page the owner asks to read in
+ * the chat (`page`, IN-33): narrower than `fetchText`, which the
  * calendars use and which accepts `http`, any port and a redirect to another site.
  *
  * It only reads: `GET`, no body, no cookies, no key, and always the same headers, so nothing but the address says
@@ -18,6 +19,8 @@ export interface WebAnswer {
   /** The `content-type` it came with, as it came; empty when it said none. */
   type: string;
   body: Buffer;
+  /** Where it ended, after what it sent to within the site. */
+  address: string;
 }
 
 /** Why there is no answer. `shape`: the address may not be asked (`siteFault`). */
@@ -55,12 +58,18 @@ const HEADERS = {
   "accept-encoding": "identity",
   "user-agent": "Boni",
 } as const;
+/** For a page someone reads: the page before the data a site may have at the same address. */
+const PAGE_HEADERS = {
+  ...HEADERS,
+  accept: "text/html, application/xhtml+xml;q=0.9, text/plain;q=0.8, */*;q=0.1",
+} as const;
 
 type Once = { status: number; location: string | null; type: string; body: Buffer };
 
 function getOnce(
   url: URL,
   maxBytes: number,
+  headers: typeof HEADERS | typeof PAGE_HEADERS,
   signal: AbortSignal,
   test: WebTestOptions,
 ): Promise<Once> {
@@ -74,7 +83,7 @@ function getOnce(
         agent: false,
         lookup,
         signal,
-        headers: HEADERS,
+        headers,
         rejectUnauthorized: true,
         ...(test.port === undefined ? {} : { port: test.port }),
         ...(test.ca === undefined ? {} : { ca: test.ca }),
@@ -137,10 +146,13 @@ function errorOf(e: unknown): WebError {
   return new WebError("no-answer", `no answer${code ? `: ${code}` : ""}`);
 }
 
+/** The same site for whoever wrote its address: with «www.» or without it. */
+const bare = (url: URL): string => url.origin.replace("://www.", "://");
+
 /** Asks one address (see above). Any status is an answer; what is not one throws `WebError`. */
 export async function askWeb(
   address: string,
-  o: { maxBytes: number; timeoutMs: number; redirects: number },
+  o: { maxBytes: number; timeoutMs: number; redirects: number; page?: boolean },
   test: WebTestOptions = {},
 ): Promise<WebAnswer> {
   const signal = AbortSignal.timeout(o.timeoutMs);
@@ -152,11 +164,12 @@ export async function askWeb(
     url = new URL(next);
     let r: Once;
     try {
-      r = await getOnce(url, o.maxBytes, signal, test);
+      r = await getOnce(url, o.maxBytes, o.page ? PAGE_HEADERS : HEADERS, signal, test);
     } catch (e) {
       throw errorOf(e);
     }
-    if (r.location === null) return { status: r.status, type: r.type, body: r.body };
+    if (r.location === null)
+      return { status: r.status, type: r.type, body: r.body, address: url.href };
     let to: URL;
     try {
       to = new URL(r.location, url);
@@ -164,7 +177,7 @@ export async function askWeb(
       throw new WebError("redirects", "it sends nowhere");
     }
     // Another site, another port or `http` is another place: the owner allowed this one.
-    if (to.origin !== url.origin)
+    if (o.page ? bare(to) !== bare(url) : to.origin !== url.origin)
       throw new WebError("other-site", "it sends to another site", to.hostname);
     next = to.href;
   }

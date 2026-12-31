@@ -52,6 +52,7 @@ import { serverRegistry } from "../actions.ts";
 import { AgentHost } from "../agent.ts";
 import { diagnose } from "../diagnose.ts";
 import { TURN_MEASURE_DAYS, turnEngines } from "../measures.ts";
+import { MONEY_ACTIONS } from "../money/monthActions.ts";
 import { pendingFacts } from "../origin.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { sandboxBox } from "./box.ts";
@@ -132,7 +133,7 @@ function engine(
     store,
     registry: serverRegistry(),
     // As the server gives it while nothing has failed (A-53).
-    idle: () => ["server.failures"],
+    idle: () => ["server.failures", ...MONEY_ACTIONS],
     planner: fakePlanner(plans),
     reader: scriptedReader(reads),
     now: () => Date.now(),
@@ -3976,6 +3977,8 @@ describe("every turn on the new engine (F16, task 184)", () => {
         // the translator's step decides as a query and labels with every row it counted.
         "tool entities.aggregate: tool",
         "tool files.read: tool",
+        // D-152: how a month stands gives counts of the code beside what the bank wrote, each with its own label.
+        "tool money.month: tool",
         // AU-142: what starts one of his automations, or a flow of before, ends the turn's plan when that one waits.
         "tool automations.run: tool",
       ].sort(),

@@ -2401,7 +2401,8 @@ AU-222). Who answers it or puts it away is what the server
   until the consent is seen by itself. With a bank, in this order: whether an account is the one his movements call
   otherwise («Sí, es esa»); what waits, «Abrir «Banco»» and «Apuntar N» (a toast with «Deshacer»), «Ver cuáles» closed,
   «Dudosos» and «Repetidos» open, each line with its words, day, account, amount on the right and its buttons under it;
-  «Apuntar solo»; each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
+  «Apuntar solo»; «Cerrar un mes» with «Cerrar noviembre» (the last whole month; also with no bank, for whoever keeps
+  statements), which closes Ajustes and asks for it in a new conversation (D-152); each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
   accounts, each with its switch, its last reading (and how many movements were not understood) or why there was none, and
   «Cómo se apunta» closed; «Leer ahora»; «Conectar otro banco» and «Aplicación y clave», closed. «Cambiar la clave», in the
   last, opens the key's file under it with the focus there, and keeps the banks. What cannot be taken back («Desconectar», «Quitar») asks once
@@ -2718,6 +2719,12 @@ AU-222). Who answers it or puts it away is what the server
   control with the part of «Memoria» it goes to, «Sobre ti» or «Hechos», on «Hechos» unless he picks the other (task 241); «Deshacer» brings back
   what he picked. What comes from a collection he closed to the models says under it that it will be kept and not used.
   A server from before the parts shows neither.
+- **A web page Boni read** (task 401, `PageReply` in `Chat.tsx`; docs/internet.md IN-33, D-154). A reply of its own before the
+  one with what it says: «Página leída» as a caption, the page's title as a link that opens outside, and its site beside it,
+  muted, said by the code from the address. Of one longer than is read, «Es muy larga: Boni solo ha leído el principio.» in a
+  muted line. It is asked by writing its address; there is no button nor box for it. The card of one he wrote before is
+  the usual confirmation, its address whole over the card's width, never under a scroll, and not to be edited. Why one was not read says what to do next (paste the
+  address it leads to, copy the text here, upload the PDF).
 - **The answer to a mail** (task 393, `ReplyCard.tsx`; docs/internet.md §5, D-146). On a mail, beside «En Gmail», the
   button «Preparar respuesta», only with a mailbox connected; it opens a box in its place, «¿Qué quieres decirle?», with
   «Preparar» (`Ctrl+Enter` too) and «Cancelar» (`Esc`, which closes the box and never the mail; his words are there when
@@ -2757,6 +2764,7 @@ AU-222). Who answers it or puts it away is what the server
     form. The computer has a plain table and the phone two-line items, with the boxes ticked where they are; a name opens the
     form (`SharedRowForm.tsx`), one control for each column. In the collection of the money that box is not there: «Añadir…»
     opens the form, which asks Gasto or Ingreso first, Gasto chosen, and that gives the amount its sign (D-144, task 397).
+    One there is with no amount asks it too (task 406).
   - Closing the form (`Esc`, ✕, Atrás) loses nothing: what is written stays, its line says «Sin guardar», and
     «Descartar» throws it away. In a browser a reload asks first. What somebody else changed meanwhile is said under its
     control and what was written stays; saving again puts it.

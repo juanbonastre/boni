@@ -26,6 +26,7 @@ import { label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { afterAll, describe, expect, it } from "vitest";
 import { serverRegistry } from "../actions.ts";
+import { MONEY_ACTIONS } from "../money/monthActions.ts";
 import { folder, NOW, OUTSIDE, PEDIDO, ZONE } from "./run.test-util.ts";
 import { turnEngineFor } from "./turn.ts";
 import {
@@ -1305,7 +1306,7 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
             store,
             registry: serverRegistry(),
             // As the server gives it while nothing has failed (A-53).
-            idle: () => ["server.failures"],
+            idle: () => ["server.failures", ...MONEY_ACTIONS],
             planner: fakePlanner([
               plan(
                 Q,
@@ -1358,7 +1359,7 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
         store,
         registry: serverRegistry(),
         // As the server gives it while nothing has failed (A-53).
-        idle: () => ["server.failures"],
+        idle: () => ["server.failures", ...MONEY_ACTIONS],
         onDecide: ({ run, step }) => {
           if (step === "d") atLast(run);
         },
@@ -1486,7 +1487,7 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
         store,
         registry: serverRegistry(),
         // As the server gives it while nothing has failed (A-53).
-        idle: () => ["server.failures"],
+        idle: () => ["server.failures", ...MONEY_ACTIONS],
         planner: fakePlanner([plan(create("a", lit("Antes")), said("r", ref("$a.title")))]),
         reader: fakePlanner([]),
         now: () => Date.now(),

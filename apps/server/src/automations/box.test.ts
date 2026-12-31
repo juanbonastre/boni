@@ -44,11 +44,17 @@ import {
 import { startBox } from "@boni/sandbox-runner/src/server.ts";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { handLabel } from "../actions.ts";
+import { handLabel, serverRegistry } from "../actions.ts";
 import { seed, typeId } from "../seed.test-util.ts";
+import {
+  acceptAutomationProposal,
+  automationProposalView,
+  proposeAutomation,
+} from "./assistant.ts";
 import { answerOf, BOX_LIMITS, dateNames, requestOf, sandboxBox, zoneTable } from "./box.ts";
 import { AUTOMATION, runPolicy } from "./policy.ts";
 import { publish } from "./publish.ts";
+import { startRun } from "./runs.ts";
 import {
   automationView,
   createAutomation,
@@ -674,6 +680,43 @@ return [{
     expect(inside).toContain(ids.indexOf(row?.primero as string));
   }, 60_000);
 
+  it("AU-43 · a relation of a row read comes as the related row's id, never its fields: the row it points to is read only through a connection of its own collection, and without one the step says which is missing", async () => {
+    orders(3);
+    const related = (connections: Connection[], more: string) =>
+      chain([
+        START(),
+        code(
+          `const [p] = $col('Pedido').find({ sort: [{ field: 'importe', direction: 'desc' }] });
+return [{ tienda: p.tienda, nombre: p.tienda.nombre ?? 'nada'${more} }];`,
+          "all",
+          connections,
+        ),
+      ]);
+    // Only «Pedido» connected: the id, and nothing of the shop.
+    const alone = related([reads("pedido")], "");
+    expect((await tested(alone.id, { trigger: alone.step("Inicio"), fields: {} })).state).toBe(
+      "done",
+    );
+    expect(rowsOf(alone.id, alone.step("Código")).map((r) => r.json)).toEqual([
+      { tienda: tiendas[2], nombre: "nada" },
+    ]);
+    // Asking for the shop by that id, without its connection and with it.
+    const get = ", leida: $col('Tienda').get(p.tienda).nombre";
+    const without = related([reads("pedido")], get);
+    const refused = await tested(without.id, { trigger: without.step("Inicio"), fields: {} });
+    expect(refused.state).not.toBe("done");
+    expect(refused.problems, JSON.stringify(refused)).toMatchObject([
+      { step: without.step("Código"), code: "code.notConnected" },
+    ]);
+    const both = related([reads("pedido"), reads("tienda")], get);
+    expect((await tested(both.id, { trigger: both.step("Inicio"), fields: {} })).state).toBe(
+      "done",
+    );
+    expect(rowsOf(both.id, both.step("Código")).map((r) => r.json)).toEqual([
+      { tienda: tiendas[2], nombre: "nada", leida: "Tienda 2" },
+    ]);
+  }, 30_000);
+
   it("AU-161 · the connection is read from the automation as it is saved in the store, never from what the box or the request says: a job answered by a box that asks for a collection that is not connected reads nothing", async () => {
     orders(10);
     const a = chain([START(), code("return $col('Pedido').find()", "all", [reads("pedido")])]);
@@ -740,6 +783,79 @@ return [{
     for (const r of would) expect(r.fields?.nombre?.integrity).toBe("external");
     expect(keptOf(a.id, a.step("Crear")).wouldWrite).toBe(20);
     expect(store.logPage(0, 1_000_000).length).toBe(log);
+  }, 30_000);
+});
+
+describe("a «Código» that saves, in an automation a model wrote", () => {
+  const was = process.env.BONI_SANDBOX_SOCKET;
+  beforeAll(() => {
+    process.env.BONI_SANDBOX_SOCKET = socket;
+  });
+  afterAll(() => {
+    if (was === undefined) delete process.env.BONI_SANDBOX_SOCKET;
+    else process.env.BONI_SANDBOX_SOCKET = was;
+  });
+
+  it("AU-182 · its proposal names every collection and action its «Código» can change, also one in a branch not taken, and as asking; its dry try runs the code and saves nothing, and accepted it is a draft that no run starts", async () => {
+    const [first] = orders(3);
+    const ids = new Map<string, string>();
+    const yes = { mode: "yes" as const };
+    const source = `$col('Pedido').update($json.pedido, { nota: 'cambiada' });
+if (false) $col('Tienda').remove('x');
+console.log($col('Pedido').get($json.pedido).nota);
+return [];`;
+    const draft = chain([
+      START([{ key: "pedido", name: "Pedido", type: "text" }]),
+      code(source, "perRow", [
+        reads("pedido", { update: yes, create: yes }),
+        reads("tienda", { remove: yes }),
+      ]),
+    ]);
+    const { automation } = ok(automationView(store, draft.id));
+    const log = store.version();
+    const made = await proposeAutomation(
+      store,
+      serverRegistry(),
+      { automation: { ...automation, name: "Del modelo" } },
+      {
+        id: "p_ejemplo",
+        run: "r_ejemplo",
+        now: NOW,
+        label: label("model", "personal", []),
+        dry: {
+          now: NOW,
+          zone: OWNER.zone,
+          device: OWNER.device,
+          fields: { pedido: first as string },
+        },
+      },
+    );
+    // Tried in the real box: the code ran, and what it asked to save was only asked.
+    expect(made).toMatchObject({ proposal: "p_ejemplo", tried: { state: "done", asked: 1 } });
+    expect(store.version()).toBe(log);
+    const row = store.journal.proposal("p_ejemplo");
+    const view = row && automationProposalView(store, row);
+    // What its code can do by its connections, a removal that did not run too; what it never asks for is not said.
+    expect(
+      view?.abilities
+        .filter((x) => x.action !== "read")
+        .map((x) => [x.collection, x.action, x.how, x.steps]),
+    ).toEqual([
+      ["pedido", "update", "asks", [draft.step("Código")]],
+      ["tienda", "remove", "asks", [draft.step("Código")]],
+    ]);
+    // Accepted by his hand it is his draft: not published, not on, its «Sí» lowered, and nothing starts it.
+    const taken = acceptAutomationProposal(store, "p_ejemplo", OWNER, NOW);
+    if (!("automation" in taken)) throw new Error(taken.error);
+    expect(publishedOf(store, taken.automation)).toBeNull();
+    expect(store.journal.automation(taken.automation)?.enabled).toBe(false);
+    const kept = ok(automationView(store, taken.automation)).automation;
+    expect(JSON.stringify(kept.steps.map((s) => s.connections))).not.toContain('"yes"');
+    const trigger = draft.step("Inicio");
+    expect(
+      await startRun(store, taken.automation, { trigger, fields: { pedido: "x" } }, OWNER),
+    ).toMatchObject({ refused: "unpublished" });
+    expect(store.version()).toBe(log);
   }, 30_000);
 });
 

@@ -19,6 +19,7 @@ import {
   dataRowTarget,
   type FilterItem,
   filterRulesOf,
+  isDay,
   liveRules,
   MAX_VIEWS,
   type MarkdownSource,
@@ -2029,13 +2030,19 @@ function addressLaunch(h: Host): string | null {
   return /^proposal:[A-Za-z0-9_-]{1,100}$/.test(open) ? open : null;
 }
 
+/** The record a «note:» screen names and, of one that is a whole series, which day of it: `note:<id>[@YYYY-MM-DD]`. */
+function noteOf(screen: string): { id: string; day?: string } {
+  const [, id = "", day] = /^note:(.*?)(?:@(\d{4}-\d\d-\d\d))?$/s.exec(screen) ?? [];
+  return { id, ...(day && isDay(day) ? { day } : {}) };
+}
+
 /**
  * What a window made by a link shows from its first paint (task 169; decided 2026-11-30: a link opened another
  * page first and only then the note): the note loading, or the proposal; nothing for other screens.
  */
 function launchView(screen: string): View | null {
-  if (/^note:[A-Za-z0-9_-]{1,100}$/.test(screen))
-    return { kind: "row", type: "", id: screen.slice(5) };
+  if (/^note:[A-Za-z0-9_-]{1,100}(?:@\d{4}-\d\d-\d\d)?$/.test(screen))
+    return { kind: "row", type: "", ...noteOf(screen) };
   if (/^proposal:[A-Za-z0-9_-]{1,100}$/.test(screen))
     return { kind: "proposal", id: screen.slice(9), back: { kind: "home" } };
   if (/^page:[A-Za-z0-9_-]{1,100}$/.test(screen)) return { kind: "page", id: screen.slice(5) };
@@ -2049,8 +2056,10 @@ function launchView(screen: string): View | null {
 
 /** What the tray, a widget or a phone's launcher shortcut asks the main window to show. */
 export function navigate(screen: string) {
-  if (screen.startsWith("note:")) void openNoteAt(screen.slice(5));
-  else if (screen.startsWith("proposal:")) void openProposal(screen.slice(9));
+  if (screen.startsWith("note:")) {
+    const { id, day } = noteOf(screen);
+    void openNoteAt(id, day);
+  } else if (screen.startsWith("proposal:")) void openProposal(screen.slice(9));
   else if (screen === "blank") {
     // The peek was hidden: its next note starts empty, never showing the last one for a moment.
     void flushRowBody();
@@ -3847,6 +3856,8 @@ export const modelSilent = (code: string): boolean =>
 /** Why a run stopped, in words: a fixed code from the server, never its data. */
 const REPLY_ERROR =
   /^tool-reply-(not-a-mail|closed|no-sender|no-reply|gone|changed|left-day|other-box|other-text|unsure|auth|no-drafts|refused|mailbox|off|say|turn|day|text|gap)$/;
+const PAGE_ERROR =
+  /^(?:tool-page-|P35-)(off|turn|day|moved|loop|private|certificate|silent|large|pdf|type|empty|not-his-address|external-page|kept-from-models|page-device)$/;
 export function agentErrorText(t: T, code: string): string {
   if (code === "agent-off") return t("agent.error.off");
   if (code === "page-changed") return t("button.start.page-changed");
@@ -3917,9 +3928,26 @@ export function agentErrorText(t: T, code: string): string {
   if (search) return t(`agent.error.search.${search}`);
   const notSearched = /^P33-(external-search|kept-from-models)$/.exec(code)?.[1];
   if (notSearched) return t(`agent.error.search.${notSearched}`);
+  // A web page that was not read (D-154): what the site answered, what is wrong with the address, or why Boni does not.
+  const page = PAGE_ERROR.exec(code)?.[1];
+  if (page) return t(`agent.error.page.${page}`);
+  const answered = /^tool-page-status-(\d{3})$/.exec(code)?.[1];
+  if (answered) return t("agent.error.page.status", { status: answered });
+  const address = /^tool-page-address-(shape|long|scheme|port|user|number|private|key)$/.exec(
+    code,
+  )?.[1];
+  if (address === "shape") return t("agent.error.page.shape");
+  if (address)
+    return t("agent.error.page.address", { why: t(`auto.problem.web.address.${address}`) });
   // The answer to a mail that could not be prepared or left in his drafts (D-146).
   const reply = REPLY_ERROR.exec(code)?.[1];
   if (reply) return t(`agent.error.reply.${reply}`);
+  // A month closed by talking (D-152): what he answered is of something that moved on, or that file is no statement.
+  const month =
+    /^tool-(money-(?:not-found|settled|bad-answer|changed|foreign)|not-a-statement|bad-month)$/.exec(
+      code,
+    )?.[1];
+  if (month) return t(`agent.error.month.${month.replace("money-", "")}`);
   // The mail's collections or guide asked for in the chat, once «Leer correo» holds them in its panels (task 287).
   if (code === "tool-mail-automation") return t("agent.error.mailAutomation");
   if (code === "automation-failed") return t("agent.error.automation.failed");
@@ -5552,6 +5580,15 @@ export function newConversation() {
     pointing: false,
     view: { kind: "chat" },
   }));
+}
+/** Something asked of Boni by a button of another screen, in a conversation of its own, which opens. */
+export function askBoni(text: string) {
+  openSettings(false);
+  if (phoneLayout()) showTab("boni");
+  // Kept where he is while a message of the open one is still leaving.
+  if (!canLeaveChat()) return;
+  newConversation();
+  void sendTurn(text);
 }
 /** False when it could not be saved: what was typed is not in the list. */
 export async function renameConversation(id: string, title: string): Promise<boolean> {
@@ -10629,7 +10666,7 @@ async function changeOfSeries(
  * loading at once (task 169: the page that was open stayed until the record came, as if the link had done nothing);
  * when it cannot open, what was open comes back.
  */
-export async function openNoteAt(id: string) {
+export async function openNoteAt(id: string, day?: string) {
   // On the phone the page shows in Boni's tab (not over the capture form).
   set({ openedNote: id, row: null, rowDoc: null, tab: "boni" });
   // Not logged in yet (Boni Calendar's peek, the first time): it opens once the login is done.
@@ -10641,18 +10678,20 @@ export async function openNoteAt(id: string) {
   flushPage();
   const flushed = flushRowBody();
   const loading: View =
-    before.kind === "row" && !before.type && before.id === id
+    before.kind === "row" && !before.type && before.id === id && before.day === day
       ? before
       : {
           kind: "row",
           type: "",
           id,
+          ...(day ? { day } : {}),
         };
   set({ view: loading, related: null, panel: null, rowHistory: false });
   through = null;
   const back = () => {
     if (get().view !== loading) return;
-    if (before.kind === "row" && before.type) void openRow(before.type, before.id);
+    if (before.kind === "row" && before.type)
+      void openRow(before.type, before.id, undefined, false, undefined, before.day);
     else if (before.kind === "page") void openPage(before.id);
     else set({ view: before.kind === "row" ? { kind: "home" } : before });
   };

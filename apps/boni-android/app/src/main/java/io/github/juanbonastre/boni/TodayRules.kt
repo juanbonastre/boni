@@ -33,11 +33,11 @@ object TodayRules {
     /**
      * One line of the lists; `tick` null: an event, or a task that cannot be ticked alone. `over`: done, or an event that
      * has begun, the first to go when not all fit. `external`: of an external calendar, it opens in Boni Calendar (task 386);
-     * `calendar`, that calendar's name.
+     * `calendar`, that calendar's name. `time`: of an event that repeats in one record, which day of it this is.
      */
     data class Line(
         val id: String, val title: String, val whenIs: String, val done: Boolean, val tick: Tick?, val over: Boolean = false,
-        val external: Boolean = false, val calendar: String = "",
+        val external: Boolean = false, val calendar: String = "", val time: String? = null,
     )
 
     /**
@@ -260,7 +260,7 @@ object TodayRules {
             val free = asked != null || (theirs == null && (time == null || !on))
             // What was just pressed is not over: it may be unticked.
             val over = if (on) asked == null && !recent(x, now) else x.opt("task") == false && whenIs.matches(HOUR) && whenIs <= hour
-            return Line(x.str("id")!!, x.str("title") ?: "", whenIs, on, tick?.copy(done = !on)?.takeIf { free }, over, isExternal(x), if (isExternal(x)) x.str("collection") ?: "" else "")
+            return Line(x.str("id")!!, x.str("title") ?: "", whenIs, on, tick?.copy(done = !on)?.takeIf { free }, over, isExternal(x), if (isExternal(x)) x.str("collection") ?: "" else "", time)
         }
         val items = list(today, "items").map { line(it, it.str("start")?.takeIf(HOUR::matches) ?: "", it.optBoolean("done")) }
         val left = today.optJSONObject("left")

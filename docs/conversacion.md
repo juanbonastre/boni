@@ -469,6 +469,11 @@ condición, decía «Hecho.» sin haber hecho nada.
 
 ## 4. La conciliación dentro de esta estructura
 
+> **Lo que se hizo (tarea 89, 2026-12-31, D-152).** El mes se cierra en la conversación general, con cinco acciones de
+> Boni y sin modo ni extensión propios: `docs/bancos.md` §5. De lo de abajo valen las preguntas del código con su control,
+> crear una categoría desde la pregunta, lo que Boni nota solo (qué devuelve un ingreso) y que todo sea una ejecución. No se
+> hicieron las reglas ni el botón en Gastos.
+
 El modo «Conciliación» lo trae la extensión `conciliacion`.
 
 - **Cómo empieza.**
@@ -540,7 +545,7 @@ pruebas; lo que cambia la interfaz de forma nueva sigue empezando por una maquet
 | C3 | **Tarjetas en la conversación:** la tarjeta de pregunta con sus controles y su salida libre, agrupar lo seguro, el ensayo y el hecho, y la comprobación de una tarjeta vieja | C4 y C5, tras la maqueta 3 |
 | C4 | **Superficies:** la ventana flotante con su animación y los archivos arrastrados, llevarla a la derecha (aparte de la Bandeja), ampliarla y el móvil | C3 |
 | C5 | **Modos de conversación de las extensiones:** en el manifiesto, la sección Extensiones, el bloque «Chat» y el botón que manda un mensaje | C3 |
-| C6 | **La conciliación en modo conversación** (es E4b): las preguntas de las funciones, las respuestas en `data.answers`, crear una categoría, las reglas (cambiar, esporádica, más general con su prueba) y lo que nota solo | C5, E4a |
+| C6 | **La conciliación en modo conversación** (es E4b): las preguntas de las funciones, las respuestas en `data.answers`, crear una categoría, las reglas (cambiar, esporádica, más general con su prueba) y lo que nota solo. **Hecha de otra forma** (tarea 89, D-152: `docs/bancos.md` §5), sin las reglas | C5, E4a |
 | C7 | **El círculo de Boni y la voz:** el círculo en todas las pantallas y en el escritorio (en el teléfono, la burbuja de Android y un widget: la 115), pulsar para hablar y después tiempo real | C4 |
 
 **Hecho, C1 y C2 (2026-10-31):**

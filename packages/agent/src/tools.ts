@@ -52,6 +52,7 @@ import { TURN } from "./conversations.ts";
 import { type MemoryPart, memoryPart } from "./memories.ts";
 import { namedAddresses } from "./namedAddresses.ts";
 import { type OwnRecords, ownRecords } from "./ownRecords.ts";
+import type { PageRead } from "./page.ts";
 import { withScreenActions } from "./screen.ts";
 import {
   asKey,
@@ -339,6 +340,8 @@ export interface Caps {
       found: { answer: string; sources: readonly { url: string; title: string }[] };
       label: Label;
     }>;
+    /** Only for the tool that reads a page (`ToolDef.page`): that one page's text, from outside. */
+    page?: (address: string) => Promise<{ found: PageRead; label: Label }>;
   };
   send: { store: ReadStore; net: Pick<Net, "send"> };
   /** `leave`: only once he said yes to the card, that text to that mail's sender (reply.ts). */
@@ -444,10 +447,20 @@ export interface ToolDef<E extends Effect = Effect> {
    */
   sees?: boolean;
   /**
+   * What it gives joins values of its own code with texts from outside, each with its label (`money.month`: how many
+   * lines are left, and what the bank wrote on them), and the next steps go by the first. A turn's rows label an
+   * action's answer whole, so its plan runs step by step (`TURN_STEPS`, «tool»).
+   */
+  mixed?: boolean;
+  /**
    * It asks the internet through the account's own searcher (`web.search`, docs/internet.md IN-32): where it goes is the
    * code's and no argument, and P33 alone decides it.
    */
   search?: boolean;
+  /**
+   * It reads one page of the internet at the address he wrote (`web.read`, docs/internet.md IN-33): P35 alone decides it.
+   */
+  page?: boolean;
   /**
    * It reads across the whole account without naming a collection (what falls on some days, the last changes, a page):
    * only in the owner's own turn on a personal device, or for one of his assistants (P30). Whatever runs by itself
@@ -489,8 +502,9 @@ export class EndRun extends Error {
 
 export class ToolError extends Error {
   code: string;
-  constructor(code: string) {
-    super(code);
+  /** `cause`: the error of the area's own code it says, with what that one tells besides its code. */
+  constructor(code: string, options?: ErrorOptions) {
+    super(code, options);
     this.code = code;
   }
 }
@@ -532,8 +546,8 @@ export class ToolRegistry {
       if (DESTINATION_ROLES.includes(a.role) && def.effect !== "egress" && def.effect !== "send")
         throw new Error(`tool ${def.name}: a destination in a ${def.effect} tool`);
     }
-    if (def.search && def.effect !== "egress")
-      throw new Error(`tool ${def.name}: a search in a ${def.effect} tool`);
+    if ((def.search || def.page) && def.effect !== "egress")
+      throw new Error(`tool ${def.name}: a search or a page in a ${def.effect} tool`);
     if (
       (def.effect === "egress" || def.effect === "send") &&
       !def.search &&
@@ -1817,6 +1831,7 @@ export function neutralize(text: string, had = ""): string {
 export interface CapsContext {
   leave?: NonNullable<Caps["draft"]["leave"]>;
   search?: NonNullable<Caps["egress"]["search"]>;
+  page?: NonNullable<Caps["egress"]["page"]>;
   store: UserStore;
   run: string;
   device?: string;
@@ -1958,6 +1973,8 @@ export const UNNAMED_READS: ReadonlySet<string> = new Set([
   "entities.dated",
   "entities.changes",
   "calendar.free",
+  "money.month",
+  "money.close",
 ]);
 
 /**
@@ -2460,6 +2477,7 @@ export function makeCaps(c: CapsContext): Caps {
     egress: {
       store: ro,
       ...(c.search ? { search: c.search } : {}),
+      ...(c.page ? { page: c.page } : {}),
       net: {
         fetchText: (u) => {
           // Every page fetched for a run is in the audit (where, never what came back).

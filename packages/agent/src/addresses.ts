@@ -9,8 +9,8 @@ const ADDRESS_MAX = 2000;
 const BARE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]\S*)?$/i;
 /** A site's name as the browser reads it: letters and digits, no comma of an address joined to another. */
 const HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
-const AFTER = new Set([...".,;:!?)]}>»”\"'…*"]);
-const BEFORE = new Set([..."([{<«“\"'¿¡*"]);
+const AFTER = new Set([...".,;:!?)]}>»”\"'…*`"]);
+const BEFORE = new Set([..."([{<«“\"'¿¡*`"]);
 
 export interface Address {
   /** As the browser reads it. */
@@ -25,8 +25,14 @@ export function addressIn(word: string): Address | null {
   const scheme = word.search(/https?:\/\//i);
   let from = Math.max(scheme, 0);
   let to = word.length;
-  while (to > from && AFTER.has(word[to - 1] as string)) to--;
   if (scheme < 0) while (from < to && BEFORE.has(word[from] as string)) from++;
+  // A «)» whose «(» is in the address is of the address («…/Ley_(derecho)»); any other closes what is around it.
+  let unopened = 0;
+  for (let i = from; i < to; i++) unopened += word[i] === ")" ? 1 : word[i] === "(" ? -1 : 0;
+  while (to > from && AFTER.has(word[to - 1] as string)) {
+    if (word[to - 1] === ")" && unopened-- <= 0) break;
+    to--;
+  }
   const said = word.slice(from, to);
   if (said.length > ADDRESS_MAX) return null;
   if (scheme < 0) {

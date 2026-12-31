@@ -57,6 +57,8 @@ const F = {
   key: "f_banco_clave",
   /** Boni already entered it by itself once: undone, it does not come back alone. */
   tried: "f_banco_ya",
+  /** It and what he noted alike are two things: said once, it is asked no more. */
+  apart: "f_banco_son_dos",
 } as const;
 
 const COLUMNS: [id: string, name: string, type: FieldDef["type"], hidden?: true][] = [
@@ -73,6 +75,7 @@ const COLUMNS: [id: string, name: string, type: FieldDef["type"], hidden?: true]
   [F.skip, "No apuntar", "checkbox"],
   [F.key, "Clave de la cuenta", "text", true],
   [F.tried, "Ya apuntada", "checkbox", true],
+  [F.apart, "Son dos distintos", "checkbox", true],
 ];
 
 /** Whether the account keeps its money in Boni: without Movimientos the lines are kept and nothing is entered. */
@@ -170,6 +173,7 @@ export interface StoredLine {
   movement: string | null;
   skip: boolean;
   tried: boolean;
+  apart: boolean;
   /** Its movement, brought by a statement, is gone (that import undone, or thrown away): it waits for him, never alone. */
   again: boolean;
 }
@@ -196,6 +200,7 @@ export function storedLines(store: UserStore, type: string): StoredLine[] {
       movement: again ? null : movement,
       skip: v[F.skip] === true,
       tried,
+      apart: v[F.apart] === true,
       again,
     };
   });
@@ -397,7 +402,7 @@ export function planLines(
     const live = new Map(notes.map((n) => [n.id, n]));
     const made = mine.filter((l) => {
       const n = l.movement ? live.get(l.movement) : undefined;
-      return n?.fm.status === "pendiente" && n.fm.bank_ref === l.ref;
+      return !l.apart && n?.fm.status === "pendiente" && n.fm.bank_ref === l.ref;
     });
     const again = joinCandidates(made.map(said), left);
     const pairs: [number, string | undefined][] = [
@@ -413,7 +418,7 @@ export function planLines(
     }
   }
   // The same line's twice: undone, entered again, and the first one brought back from the trash.
-  const byLine = new Map(mine.filter((l) => l.movement).map((l) => [l.ref, l]));
+  const byLine = new Map(mine.filter((l) => l.movement && !l.apart).map((l) => [l.ref, l]));
   for (const n of notes) {
     const line = byLine.get(String(n.fm.bank_ref ?? ""));
     if (line && line.movement !== n.id) plan.repeated.push({ line, note: n.id });
@@ -428,7 +433,12 @@ export interface Entered {
 }
 
 /** What he says of one line: it is that movement, it is a new one, or it is not to be entered. */
-export type Say = { movement: string } | { new: true } | { skip: boolean };
+export type Say =
+  | { movement: string }
+  | { new: true }
+  | { skip: boolean }
+  /** What looked repeated is two things: it is asked no more. */
+  | { apart: true };
 
 const code = label("own", "sensitive", [{ kind: "code", id: DEVICE }]);
 const meta = (run: string, by?: By) => ({
@@ -563,6 +573,12 @@ export function settleLine(
     if ("skip" in say) {
       if (line.movement) throw new LineError("settled");
       store.update(line.id, { [F.skip]: { value: say.skip, label: code } }, meta(o.run));
+      return;
+    }
+    if ("apart" in say) {
+      const twice = planLines(store, lines, accounts).repeated.some((r) => r.line.id === line.id);
+      if (!twice) throw new LineError("settled");
+      store.update(line.id, { [F.apart]: { value: true, label: code } }, meta(o.run));
       return;
     }
     const ln = asBankLine(line, account.label);

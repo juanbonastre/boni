@@ -464,9 +464,26 @@ test("D-144 · a new record with an amount asks if it was spent or earned, and t
   await note("Taxi", "-8");
   const made = (await sent(page, `POST ${row}`)).map((r) => JSON.parse(r.slice(r.indexOf("{"))));
   expect(made.map((m) => m.values.f_importe)).toEqual([-14.5, 3, -8]);
-  // One there is says its amount as it is, with nothing to choose.
+  // One there is with no amount is asked the same (task 406); with one, it says it as it is, with nothing to choose.
   await line(page, "s1").getByRole("button", { name: "Pan" }).click();
-  await expect(form(page).getByLabel("Importe")).toBeVisible();
+  await pressed("Gasto");
+  await form(page).getByLabel("Importe").fill("1,20");
+  await form(page).getByRole("button", { name: "Guardar" }).click();
+  await expect(form(page)).toHaveCount(0);
+  const saved = (await sent(page, `PUT ${row}/s1`)).at(-1) as string;
+  expect(JSON.parse(saved.slice(saved.indexOf("{"))).values.f_importe).toBe(-1.2);
+  await line(page, "s1").getByRole("button", { name: "Pan" }).click();
+  await expect(form(page).getByLabel("Importe")).toHaveValue("-1,2");
+  await expect(choice("Gasto")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // An amount somebody else puts while he writes something else has its sign: nothing to ask of it any more.
+  await line(page, "s2").getByRole("button", { name: "Tiritas" }).click();
+  await pressed("Gasto");
+  await form(page).getByLabel("Qué").fill("Tiritas grandes");
+  await elsewhere(page, "PUT", `${row}/s2`, { values: { f_que: "Vendas", f_importe: 2000 } });
+  await form(page).getByRole("button", { name: "Guardar" }).click();
+  await expect(form(page)).toContainText("Otra persona lo ha cambiado");
+  await expect(form(page).getByLabel("Importe")).toHaveValue("2000");
   await expect(choice("Gasto")).toHaveCount(0);
 });
 

@@ -40,6 +40,10 @@ const REVIEW_TEST =
 const FREE = "apps/server/src/free.test.ts";
 const FREE_TEST =
   "DT-55 · in the conversation he gets the same text, and no model does: not the one that asked, nor a reader, nor the next turn";
+/** A month closed with the bank by talking (D-152), in the conversation and with his cards. */
+const MONTH = "apps/server/src/money/monthActions.test.ts";
+const MONTH_TEST =
+  "D-152 · says how it stands, brings in on his «Sí», asks what is missing, writes it and closes; Undo takes it all back";
 /** The list of actions in the conversation (F10): pages, their blocks and views, the Bandeja's cards. */
 const ACTIONS = "apps/server/src/pageActions.test.ts";
 const PAGE_TEST =
@@ -82,6 +86,11 @@ const MAIL_ACTIONS_TEST =
   "«lee también Gestiones, y escribe en la guía…»: the owner's touch on the mail's settings and guide, the mail brought and read again from his turn, and Undo of the run";
 const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "calendar.free": [{ file: FREE, test: FREE_TEST }],
+  "money.month": [{ file: MONTH, test: MONTH_TEST }],
+  "money.bring": [{ file: MONTH, test: MONTH_TEST }],
+  "money.line": [{ file: MONTH, test: MONTH_TEST }],
+  "money.settle": [{ file: MONTH, test: MONTH_TEST }],
+  "money.close": [{ file: MONTH, test: MONTH_TEST }],
   "calendars.list": [
     { file: CAL_ACTIONS, test: CAL_TEST },
     { file: CAL_ACTIONS, test: CAL_MCP_TEST },
@@ -138,6 +147,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
     {
       file: "apps/server/src/mailReplies.test.ts",
       test: "D-146 · in the conversation, «contéstale que…» leaves the same card and sends nothing",
+    },
+  ],
+  "web.read": [
+    {
+      file: "apps/server/src/webPage.test.ts",
+      test: "D-154 · he pastes an address with his question: the page is read by the reader alone, and the answer comes with which page it was",
     },
   ],
   "web.search": [
@@ -446,9 +461,10 @@ describe("every tool a model can call has its scenario (A-18)", () => {
   });
 });
 
-/** What he only asks for in a turn, never a step: the mail's own work sooner, starting an automation (AU-142), what failed, when he is free, the answer to a mail. */
+/** What he only asks for in a turn, never a step: the mail's own work sooner, starting an automation (AU-142), what failed, when he is free, the answer to a mail, a month closed by his answers. */
 const TURN_ONLY = new Set([
   "mail.reply",
+  "web.read",
   "web.search",
   "connectors.mail_check",
   "connectors.mail_propose",
@@ -457,6 +473,9 @@ const TURN_ONLY = new Set([
   "automations.run",
   "server.failures",
   "calendar.free",
+  "money.month",
+  "money.settle",
+  "money.close",
 ]);
 
 describe("every step a flow may have says in one line what it does (I-27)", () => {

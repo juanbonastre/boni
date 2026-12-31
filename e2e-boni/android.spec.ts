@@ -875,7 +875,7 @@ test("signing out on the phone leaves no file of the account in the app (A-61, t
   await page.getByRole("button", { name: "Ajustes" }).first().tap();
   await page
     .getByRole("dialog", { name: "Ajustes" })
-    .getByRole("button", { name: "Cerrar sesión" })
+    .getByRole("button", { name: "Cerrar sesión", exact: true })
     .tap();
   await expect.poll(files).toEqual([]);
 });

@@ -40,7 +40,7 @@ export interface SharedCollection {
   title: string;
   /** Whether the text of its records is shown. */
   text: boolean;
-  /** The column whose sign says whether it was spent or earned: a new record asks which (D-144). */
+  /** The column whose sign says whether it was spent or earned: one with no amount yet asks which (D-144). */
   signed?: string;
   fields: DataField[];
 }
@@ -162,7 +162,7 @@ export interface SharedDraft {
   /** Only the fields touched: the text of an input, or the value of a box or a choice. */
   typed: Record<string, string | string[] | boolean>;
   body?: string;
-  /** Of a new one whose amount has a sign: earned, not spent. */
+  /** Of one that had no amount, where it has a sign: earned, not spent. */
   earned?: boolean;
   /** The record as it was when they began: what the server compares with what there is (none: a new one). */
   from: SharedRow | null;

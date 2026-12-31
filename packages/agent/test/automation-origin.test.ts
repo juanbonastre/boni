@@ -285,7 +285,7 @@ describe("a notice of a run (AU-201, F15 S2)", () => {
     }
     expect(ruled({ tool: SEND, args: pick(SEND, {}), control: null, flow: true })).toBe("deny P28");
   });
-  it("IN-08 · D-120 · P34: a web the server says the owner allowed goes out from the origin `automation`, and only with nothing from outside in it, nothing chosen by a model and no path that decided it", () => {
+  it("IN-08 · AU-169 · D-120 · P34: a web the server says the owner allowed goes out from the origin `automation`, and only with nothing from outside in it, nothing chosen by a model and no path that decided it", () => {
     const asked = (more: Partial<Call> = {}, address: Label = own): Call => ({
       tool: FETCH,
       args: { url: leaf("https://api.example.org/", address) },
@@ -301,6 +301,9 @@ describe("a notice of a run (AU-201, F15 S2)", () => {
       expect(ruled(asked({ control: path })), path.integrity).toMatch(/^deny/);
     for (const address of [ext, model, ambient])
       expect(ruled(asked({}, address)), address.integrity).toMatch(/^deny/);
+    // An address that was worked out is no destination, even from data all its own (P14).
+    const worked = { url: leaf("https://api.example.org/", own, true) };
+    expect(ruled(asked({ args: worked }))).toBe("deny P14");
     // It lets out this and nothing else: a send is as it was, with it too.
     expect(ruled({ ...asked(), tool: SEND, args: { to: leaf("x@example.org", own) } })).toBe(
       "deny P28",

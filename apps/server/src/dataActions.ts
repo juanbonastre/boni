@@ -72,17 +72,31 @@ const text = (v: Val | undefined): string => {
   // A name a model or someone outside wrote is painted as text, never as markup.
   return low(deepLabel(v as Val)) ? neutralize(x.trim()) : x.trim();
 };
-const who = (s: DataService, args: readonly (Val | undefined)[], extra: Label): DataWho => ({
-  meta: s.meta,
-  label: join(extra, ...args.filter((a): a is Val => !!a).map(deepLabel)),
-});
+/** Whether it is the owner's own hand on a route (`runAction`), not a run's: he sees and changes all of it. */
+const byHand = (s: DataService) => s.meta.actor === "user";
+/** Who writes it: the owner from his device, as every change of his hand; or the run, with what it was given. */
+const who = (
+  s: DataService,
+  args: readonly (Val | undefined)[],
+  extra: Label,
+  knows?: DataWho["knows"],
+): string | DataWho | undefined =>
+  byHand(s)
+    ? s.meta.device
+    : {
+        meta: s.meta,
+        label: join(extra, ...args.filter((a): a is Val => !!a).map(deepLabel)),
+        ...(knows ? { knows } : {}),
+      };
 const wrap = <T>(f: () => T): T => {
   try {
     return f();
   } catch (e) {
     // How many values a change of kind would empty goes in its code («would-empty-3»): the number to say back.
     if (e instanceof DataError)
-      throw new ToolError(e.detail?.count === undefined ? e.code : `${e.code}-${e.detail.count}`);
+      throw new ToolError(e.detail?.count === undefined ? e.code : `${e.code}-${e.detail.count}`, {
+        cause: e,
+      });
     throw e;
   }
 };
@@ -141,7 +155,7 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
           s.store,
           def.id,
           { name: text(a.name) },
-          { ...who(s, [a.name], extra), knows: (t) => !!c.store.schema().types[t] },
+          who(s, [a.name], extra, (t) => !!c.store.schema().types[t]),
         ),
       );
       return leaf(typeName(def), code);
@@ -276,8 +290,16 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
       // A record the models may not see is not there for them; one they see only as a handle (opaque) stays where
       // the owner keeps it: moved to a collection open to them it would be read (A-04, his alone).
       const seen = typeof id === "string" ? c.store.get(id) : null;
-      if (typeof id !== "string" || !seen) throw new ToolError("not-found");
-      if (Object.values(seen.labels).some((l) => l.noModel)) throw new ToolError("not-writable");
+      if (typeof id !== "string" || !seen || seen.entity.deleted !== undefined)
+        throw new ToolError("not-found");
+      // Boni's own (a page, a run) is no collection's record, wherever it is asked to go.
+      if (
+        !c.store.schema().types[seen.entity.type] ||
+        c.store.schema().types[seen.entity.type]?.system
+      )
+        throw new ToolError("not-found");
+      if (!byHand(s) && Object.values(seen.labels).some((l) => l.noModel))
+        throw new ToolError("not-writable");
       const to = typeOf(c.store, a.type);
       const went = wrap(() => moveRow(s.store, id, { type: to.id }, who(s, [a.type], extra)));
       // What has no place there, by the names of those they may see: kept in its history.

@@ -97,6 +97,8 @@ export interface Reply {
     | "scroll"
     /** What the internet answered, with its pages: from outside, always (D-121). */
     | "web"
+    /** The web page Boni read, at the address he wrote (D-154). */
+    | "page"
     /** A question Boni asked, kept as text once answered, with the answer (docs/conversacion.md §3.4, rule 3). */
     | "asked";
   data: Record<string, Painted>;
@@ -2738,6 +2740,7 @@ const COMPONENTS = new Set([
   "highlight",
   "scroll",
   "web",
+  "page",
   "asked",
 ]);
 
@@ -2894,13 +2897,15 @@ export interface LeftTask {
   /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
   doneField: string | null;
 }
-/** «Buscar en internet desde el chat» (D-121): the switch, whether there is a key for it, and today's searches. */
+/** «Salir a internet desde el chat» (D-121, D-154): the switch, whether there is a key to search with, and today's. */
 export interface SearchState {
   on: boolean;
   key: boolean;
   today: number;
   max: number;
   eur: number;
+  /** Web pages read today; a server before D-154 says none. */
+  pages?: { today: number; max: number };
 }
 /** «Las automatizaciones pueden consultar webs» (IN-13): the switch, and the sites each automation may ask. */
 export interface WebsState {
@@ -6099,7 +6104,14 @@ export class AgentApi {
     );
     if (!isObj(b) || typeof b.on !== "boolean") throw new ApiError(502, "bad-answer", "bad-answer");
     const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
-    return { on: b.on, key: b.key === true, today: n(b.today), max: n(b.max), eur: n(b.eur) };
+    return {
+      on: b.on,
+      key: b.key === true,
+      today: n(b.today),
+      max: n(b.max),
+      eur: n(b.eur),
+      ...(isObj(b.pages) && { pages: { today: n(b.pages.today), max: n(b.pages.max) } }),
+    };
   }
   setAccess = async (id: string, actor: string, level: AccessLevel | null) =>
     void (await this.call("PUT", `access/${encodeURIComponent(id)}`, { actor, level }));

@@ -436,6 +436,31 @@ describe("D-110 · with network, what is kept shows while the server's comes", (
     expect(d.state.page?.id).toBe(start);
   });
 
+  it("D-143 · of two links to the same event of a series, the second's day counts, though the first has not come (task 406)", async () => {
+    const id = await titled("Yoga");
+    const d = w.device("portatil");
+    const app = await slow(d);
+    for (const day of ["2031-01-09", "2031-01-16"]) app.navigate(`note:${id}@${day}`);
+    await until(() => expect(d.state.view).toMatchObject({ kind: "row", id, day: "2031-01-16" }));
+    d.arrive();
+    await until(() =>
+      expect(d.state.view).toMatchObject({ kind: "row", type: w.T, id, day: "2031-01-16" }),
+    );
+    // One that says no day, or one that is no day, has none of the last.
+    for (const last of [`note:${id}`, `note:${id}@2031-99-99`]) {
+      app.navigate(`note:${id}@2031-01-16`);
+      app.navigate(last);
+      await until(() => expect(d.state.view).toMatchObject({ kind: "row", type: w.T, id }));
+      expect(d.state.view).not.toHaveProperty("day", "2031-01-16");
+    }
+    // One to a note that is not there goes back to the day he had.
+    app.navigate(`note:${id}@2031-01-16`);
+    await until(() => expect(d.state.view).toMatchObject({ type: w.T, id, day: "2031-01-16" }));
+    app.navigate("note:e_no");
+    await until(() => expect(d.state.view).toMatchObject({ id: "e_no" }));
+    await until(() => expect(d.state.view).toMatchObject({ type: w.T, id, day: "2031-01-16" }));
+  });
+
   it("a row of a collection of thousands deleted and brought back is where it was, as in a small one (task 329)", async () => {
     const ids: string[] = [];
     for (let i = 0; i < 2_010; i++) ids.push(await titled(`Una ${i}`));
