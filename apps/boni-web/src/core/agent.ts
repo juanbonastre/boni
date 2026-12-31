@@ -3503,6 +3503,8 @@ export interface RowChanges {
   names?: number;
   /** Another one when what the automations show in the pages changed (AU-134); none with nothing shown. */
   shown?: string;
+  /** Another one when what others share with this account changed (D-139); none with nothing shared. */
+  shared?: string;
   /** Every collection with a record changed, and its last change (task 279); none from a server before it. */
   touched?: Record<string, number>;
 }
@@ -5469,6 +5471,7 @@ export class AgentApi {
       version,
       ...(names === undefined ? {} : { names }),
       ...(typeof b.shown === "string" ? { shown: b.shown } : {}),
+      ...(typeof b.shared === "string" ? { shared: b.shared } : {}),
       ...(isObj(b.touched)
         ? {
             touched: Object.fromEntries(

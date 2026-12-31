@@ -2416,6 +2416,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const left = all.filter((x) => !putAway.has(x));
         return left.length ? { shown: left.join(" ") } : {};
       };
+      /** `shared` of the same: another one when what others share with this account changes; nothing with none. */
+      const theirsMark = (): { shared?: string } => {
+        const said = opts.shared ? sharedAnswer("GET", "api/shared", null)?.[1] : undefined;
+        return said && said !== '{"collections":[]}' ? { shared: textMark(said) } : {};
+      };
       /** `names` of the rows and of what changed: a higher one after any automation is published (task 335). */
       const namesMark = () => autos.reduce((n, a) => n + (a.versions.at(-1)?.n ?? 0), 0);
       /** The automation that made the books' third row, by the name it runs with; the test's own, or invented here. */
@@ -4672,7 +4677,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (since.includes("$types"))
             return [
               200,
-              JSON.stringify({ version: rowLog.length, full: true, types: {}, ...shownMark() }),
+              JSON.stringify({
+                version: rowLog.length,
+                full: true,
+                types: {},
+                ...shownMark(),
+                ...theirsMark(),
+              }),
             ];
           const ids = since.filter((id) => !id.startsWith("$"));
           const t_libro = {
@@ -4696,6 +4707,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                       : {},
                   }),
               ...shownMark(),
+              ...theirsMark(),
             }),
           ];
         }

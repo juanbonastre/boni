@@ -15,7 +15,7 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
-import { assistantSession, keepsServer } from "@boni/identity";
+import { assistantSession, keepsServer, sharedMark } from "@boni/identity";
 import { languageOf, setLanguage, type UserStore } from "@boni/store";
 import { automationRowTarget, dataRowTarget, readShow } from "@boni/views";
 import {
@@ -1495,12 +1495,15 @@ export function makeApp(opts: ServerOptions): App {
           });
           // What the automations show in his pages is not in the version: its own mark, for a page back in front (AU-134).
           const mark = store.journal.pageShownMark();
+          const theirs = sharedMark(db, s.user.id);
           return send(res, 200, {
             ...got,
             types: Object.fromEntries(shown),
             // Nor are the automations' names, which the rows' columns say: another one when any may have changed.
             names: store.journal.automationNamesMark(),
             ...(mark === null ? {} : { shown: mark }),
+            // Nor is what others share with him, which is in their stores (D-139).
+            ...(theirs === null ? {} : { shared: theirs }),
           });
         }
         // What a device keeps to open and search without network (copy.ts, DT-43), in parts and compressed.

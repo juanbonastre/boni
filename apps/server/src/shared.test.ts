@@ -495,6 +495,21 @@ describe("a collection shared with another account (D-139)", () => {
     expect((await call("ana", "DELETE", "/api/shares/t_compra/2")).status).toBe(200);
   });
 
+  it("D-139 · her apps know by one short question that what is shared with them changed, and nothing else by it", async () => {
+    const ask = async () => (await call("berta", "GET", "/api/data/changes?since=0")).body.shared;
+    expect(await ask()).toBeUndefined();
+    await give("read");
+    const mark = await ask();
+    expect(mark).toEqual(expect.any(String));
+    store.update(pan, w({ f_n: 7, f_nota: "otra" }), hand);
+    expect(await ask()).toBe(mark);
+    expect((await call("ana", "GET", "/api/data/changes?since=0")).body.shared).toBeUndefined();
+    await give("write");
+    expect(await ask()).not.toBe(mark);
+    await call("ana", "DELETE", "/api/shares/t_compra/2");
+    expect(await ask()).toBeUndefined();
+  });
+
   it("D-139 · an old copy of his data gives back no column that he hid since, nor a level that he lowered", async () => {
     await give("write", ["f_t", "f_n"]);
     const old = store.access.shares();

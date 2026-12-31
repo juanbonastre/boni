@@ -423,6 +423,21 @@ test("D-139 · what another device closed meanwhile is not opened again by what 
   expect(shares).toMatchObject([{ level: "read", fields: ["f_titulo"] }]);
 });
 
+test("D-139 · what someone shares, or stops sharing, meanwhile is in the sidebar as the window comes back", async ({
+  page,
+}) => {
+  await openApp(page, "/", { shared: [LIST("read")], changes: true });
+  const mine = page.getByRole("list", { name: "Compartido contigo" });
+  await expect(mine).toContainText("Compras");
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await elsewhere(page, "PUT", "api/__shared", { stop: true });
+  await back();
+  await expect(mine).toHaveCount(0);
+  await elsewhere(page, "PUT", "api/__shared", { again: true });
+  await back();
+  await expect(mine).toContainText("Compras");
+});
+
 test("D-139 · in English", async ({ page }) => {
   await openApp(page, "/?still", { shared: [LIST("propose")], shares: TWO, language: "en" });
   await page

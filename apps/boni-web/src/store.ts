@@ -12807,12 +12807,21 @@ function shownIn(got: RowChanges) {
   set((s) => ({ shownTick: s.shownTick + 1 }));
 }
 
+/** What others share with this account, which is in their stores and not in this one's version (D-139). */
+let sharedMark: string | undefined;
+function sharedIn(got: RowChanges) {
+  if (got.shared === sharedMark) return;
+  sharedMark = got.shared;
+  void loadShared();
+}
+
 /** The version as the lists are about to be read, for what changes from then on. A server from before says none. */
 async function learnVersion() {
   // Past any version: it answers its own and reads nothing.
   const got = await agent.dataChanges([], Number.MAX_SAFE_INTEGER).catch(() => null);
   listsAt = got?.version ?? null;
   shownMark = got?.shown;
+  sharedMark = got?.shared;
 }
 
 /**
@@ -12823,8 +12832,6 @@ async function learnVersion() {
 async function catchUp() {
   if (listsAt === null || document.visibilityState === "hidden") return;
   if (!configured(get().settings) || typingInCell()) return;
-  // Another account's store is not in this one's version.
-  if (!catchingUp) void loadShared();
   if (catchingUp) {
     frontAgain = true;
     return;
@@ -12833,7 +12840,10 @@ async function catchUp() {
   try {
     const rows = get().recent.filter((r) => r.kind === "row");
     const got = await agent.dataChanges([...new Set(rows.map((r) => r.type))], listsAt);
-    if (got) shownIn(got);
+    if (got) {
+      shownIn(got);
+      sharedIn(got);
+    }
     if (!got || (got.version === listsAt && !listsMissed)) return;
     listsAt = got.version;
     listsMissed = false;

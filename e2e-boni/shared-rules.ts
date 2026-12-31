@@ -46,6 +46,7 @@ export function sharedServer(
   const mine = structuredClone(first);
   /** Each time it is shared or changed. */
   let times = 0;
+  const kept: SharedSeed[] = [];
   const gone = new Map<string, SharedSeed["rows"][number]>();
   const ok = (v: unknown): Answer => [200, JSON.stringify(v)];
   const no = (status: number, error: string, more: Rec = {}): Answer => [
@@ -93,7 +94,8 @@ export function sharedServer(
     // What the owner does meanwhile, which no route of the guest's can: another level, or not shared any more.
     if (p === "api/__shared") {
       const s = shared[0] as SharedSeed;
-      if (b.stop) shared.length = 0;
+      if (b.again) shared.push(...kept.splice(0));
+      else if (b.stop) kept.push(...shared.splice(0));
       else Object.assign(s.collection, b);
       return ok({});
     }

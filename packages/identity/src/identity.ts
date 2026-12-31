@@ -245,6 +245,11 @@ export function sharesOf(db: SystemDb, account: number): SharedWith[] {
     .all(account, account)
     .map((r) => ({ ...(r as unknown as SharedWith) }));
 }
+/** Another one when what is shared with an account changed; null with nothing shared. It costs one look at the index. */
+export function sharedMark(db: SystemDb, account: number): string | null {
+  const keys = sharesOf(db, account).flatMap((s) => (s.account === account ? s.key : []));
+  return keys.length ? keys.sort().join(" ") : null;
+}
 export function addShare(
   db: SystemDb,
   owner: number,

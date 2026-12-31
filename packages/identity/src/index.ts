@@ -32,6 +32,7 @@ export {
   setPassword,
   setTrust,
   setVault,
+  sharedMark,
   sharesOf,
   type Trust,
   tokenHash,
