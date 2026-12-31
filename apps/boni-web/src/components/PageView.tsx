@@ -1533,7 +1533,7 @@ const blockCollection = (block: Block): string | null => {
 
 /**
  * What «Ver en el mapa» puts in the centre (docs/sistema.md §4.6 point 7): a block that paints a collection, or a value
- * one of them reads, as the map draws it (apps/server flowMap.ts); any other block that names a collection, that
+ * one of them reads, as the map draws it (apps/server boniMap.ts); any other block that names a collection, that
  * collection.
  */
 const mapCentre = (block: Block, blocks: readonly Block[], page: string): string | null => {

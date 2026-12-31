@@ -53,10 +53,10 @@ export interface CatalogueData {
   /** The page's controls (pageValues.ts): what its data blocks may name in their filters and periods. */
   controls?: CatalogueControl[];
   /** The automations a button may start (run by hand), each with its form's names, when known. */
-  flows?: CatalogueFlow[];
+  flows?: CatalogueAutomation[];
 }
 /** An automation a button may start: its id, its name and the names of its form. */
-export interface CatalogueFlow extends Option {
+export interface CatalogueAutomation extends Option {
   inputs: string[];
   /** How each input is called, when its key is not its name (an automation's «Campos que pide», AU-111). */
   names?: Readonly<Record<string, string>>;

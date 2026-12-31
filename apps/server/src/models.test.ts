@@ -42,11 +42,11 @@ import {
   setDeleted,
   testAutomation,
 } from "./automations/service.ts";
+import { automationsCollection, deleteAutomationRow } from "./automationsCollection.ts";
 import { BUDGET_FLOW } from "./boniIds.ts";
+import { boniMap } from "./boniMap.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
-import { flowMap } from "./flowMap.ts";
-import { deleteAutomationRow, flowsCollection } from "./flowsCollection.ts";
 import { HEALTH } from "./health.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
@@ -881,18 +881,16 @@ describe("«Aviso del presupuesto», Boni's automation (D-53)", () => {
 
   it("AU-221 · in «Automatizaciones» it is Boni's, started by «El gasto llega al aviso», on, on the map telling the devices, and never deleted", () => {
     const s = serverOf();
-    const list = flowsCollection(s.store());
-    const row = list.rows.find((r) => r.id === SYS.flows.automation + BUDGET_FLOW);
+    const list = automationsCollection(s.store());
+    const row = list.rows.find((r) => r.id === SYS.automations.automation + BUDGET_FLOW);
     const words = list.type.fields
-      .find((f) => f.id === SYS.flows.trigger)
-      ?.options?.find((o) => o.id === row?.values[SYS.flows.trigger])?.name;
-    expect([row?.values[SYS.flows.title], words, row?.values[SYS.flows.state]]).toEqual([
-      "Aviso del presupuesto",
-      "El gasto llega al aviso",
-      SYS.flows.on,
-    ]);
-    expect(row?.values[SYS.flows.by]).toBe(SYS.flows.boni);
-    const m = flowMap(s.store(), {
+      .find((f) => f.id === SYS.automations.trigger)
+      ?.options?.find((o) => o.id === row?.values[SYS.automations.trigger])?.name;
+    expect([row?.values[SYS.automations.title], words, row?.values[SYS.automations.state]]).toEqual(
+      ["Aviso del presupuesto", "El gasto llega al aviso", SYS.automations.on],
+    );
+    expect(row?.values[SYS.automations.by]).toBe(SYS.automations.boni);
+    const m = boniMap(s.store(), {
       now: s.clock.now,
       days: 7,
       tz: "Europe/Madrid",
@@ -906,12 +904,12 @@ describe("«Aviso del presupuesto», Boni's automation (D-53)", () => {
       expect.objectContaining({ to: "dev:all", n: null, outside: false }),
     ]);
     // Turned off, never deleted: by the list and by its own «Eliminar».
-    expect(() => deleteAutomationRow(s.store(), SYS.flows.automation + BUDGET_FLOW, true)).toThrow(
-      "flow-boni-delete",
-    );
+    expect(() =>
+      deleteAutomationRow(s.store(), SYS.automations.automation + BUDGET_FLOW, true),
+    ).toThrow("flow-boni-delete");
     expect(setDeleted(s.store(), BUDGET_FLOW, true)).toEqual({ error: "bad-request" });
     expect(s.store().journal.automation(BUDGET_FLOW)).toMatchObject({ by: "preset" });
-    expect(flowsCollection(s.store()).rows.some((r) => r.id === row?.id)).toBe(true);
+    expect(automationsCollection(s.store()).rows.some((r) => r.id === row?.id)).toBe(true);
   });
 
   it("AU-220 · passing the warning runs its published version once a month, by the clock, telling by its «Avisar»", async () => {
@@ -2127,7 +2125,7 @@ describe("«Modelos» without uses (§5.16)", () => {
     // Only the reading's choices say it.
     expect(t.models.choices(1, "agent")).not.toHaveProperty("reviewer");
     // The map's node of a use names the models that would answer it, not the use.
-    const m = flowMap(t.store(), {
+    const m = boniMap(t.store(), {
       now: t.clock.now,
       days: 7,
       tz: "Europe/Madrid",

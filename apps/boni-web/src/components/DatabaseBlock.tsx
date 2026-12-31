@@ -174,7 +174,7 @@ import {
   opsFor,
 } from "./FilterEditor.tsx";
 import { focusBack, gridKeys, isTyping, writing } from "./gridKeys.ts";
-import { DataDiagram, FlowMap } from "./Later.tsx";
+import { BoniMap, DataDiagram } from "./Later.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { tellApart } from "./mentionLines.ts";
 import { PhoneRows } from "./PhoneRows.tsx";
@@ -371,17 +371,17 @@ export function DatabaseBlock({
       )
     : [];
   const titleField = type?.fields.find((f) => f.id === type.titleField);
-  // Boni's own records have no diagram: they are not the user's data (F6); «Mis datos» is all of it, and «Flujos»'
-  // diagram is Boni's map (docs/sistema.md §4.4).
-  const flows = type?.id === SYS.flows.id;
+  // Boni's own records have no diagram: they are not the user's data (F6); «Mis datos» is all of it, and
+  // «Automatizaciones»' diagram is Boni's map (docs/sistema.md §4.4).
+  const flows = type?.id === SYS.automations.id;
   const layouts = LAYOUTS.filter((l) => l.id !== "diagram" || !type?.system || !!type.editable).map(
     (l) =>
       flows && l.id === "diagram"
         ? { ...l, icon: <MapIcon size={14} strokeWidth={1.8} />, name: t("flows.map") }
         : l,
   );
-  // What can be added to: the user's collections, Boni's that a person changes; «Flujos» not on the phone, where a
-  // flow is looked at and run, never made or changed (docs/sistema.md §4.4): its rows are read only there.
+  // What can be added to: the user's collections, Boni's that a person changes; «Automatizaciones» not on the phone,
+  // where a flow is looked at and run, never made or changed (docs/sistema.md §4.4): its rows are read only there.
   const lookOnly = flows && phoneLayout();
   const canAdd = (!type?.system || !!type.editable) && !type?.readOnly && !lookOnly;
   /** Its rows are files: a new one is chosen, not written. */
@@ -573,7 +573,7 @@ export function DatabaseBlock({
         <TableFiles type={source} />
         {view.layout === "diagram" && flows ? (
           // «Automatizaciones»: Boni's map; the ones its filter or its search leaves out are not on it.
-          <FlowMap
+          <BoniMap
             only={
               data && (view.filter?.length || q)
                 ? new Set(sorted.flatMap((r) => mapNodeOfRow(r.id) ?? []))
@@ -1189,7 +1189,10 @@ const widthOf = (f: DataField, title: boolean) => (title ? 280 : (WIDTH_OF[f.typ
 const columnWidth = (f: DataField, title: boolean) =>
   Math.max(widthOf(f, title), Math.min(200, f.name.length * 8 + 8));
 /** The automations' «Estado» has room for «Con cambios» beside it (`Unpublished`), taken from «Última ejecución». */
-const FLOWS_WIDTHS: Record<string, number> = { [SYS.flows.state]: 178, [SYS.flows.last]: 156 };
+const FLOWS_WIDTHS: Record<string, number> = {
+  [SYS.automations.state]: 178,
+  [SYS.automations.last]: 156,
+};
 const NO_TITLES = {};
 const SEL = 36;
 const TOOLS = 44;
@@ -1252,7 +1255,10 @@ function TableView({
   onFilter,
 }: {
   type: DataType;
-  /** Only to look at (Boni's «Flujos» on the phone): a title opens its row, nothing is chosen, renamed or edited. */
+  /**
+   * Only to look at (Boni's «Automatizaciones» on the phone): a title opens its row, nothing is chosen, renamed or
+   * edited.
+   */
   lookOnly?: boolean;
   rows: DataRow[];
   ghosts: DataRow[];
@@ -1311,7 +1317,7 @@ function TableView({
     ...ordered.map((f) => ({
       key: f.id,
       base:
-        (type.id === SYS.flows.id && FLOWS_WIDTHS[f.id]) ||
+        (type.id === SYS.automations.id && FLOWS_WIDTHS[f.id]) ||
         columnWidth(f, f.id === type.titleField),
       name: f.name,
       title: f.id === type.titleField,
@@ -1335,7 +1341,7 @@ function TableView({
   const stays = (r: DataRow) => type.id === SYS.data.id && !!r.fixed?.includes(type.titleField);
   const choosable = useMemo(() => kept.filter((r) => !stays(r)), [kept, type.id]);
   // «Automatizaciones»: a published automation's row has «Ejecutar» beside its bin (AU-97).
-  const runnable = type.id === SYS.flows.id;
+  const runnable = type.id === SYS.automations.id;
   const tree = useStore((s) => (type.id === SYS.data.id ? s.tree : null));
   const insideHere = (row: string) => tree && insideOf(t, tree, dataRowTarget(row) ?? "");
   const tools = runnable ? TOOLS + 24 : TOOLS;
@@ -1749,7 +1755,7 @@ function TableView({
             ) : (
               <Cell type={type} field={f} row={r} titles={titles} decimals={decimals[f.id]} />
             )}
-            {f.id === SYS.flows.state && <Unpublished row={r} />}
+            {f.id === SYS.automations.state && <Unpublished row={r} />}
           </td>
         ))}
         {mixed && (
@@ -1773,7 +1779,7 @@ function TableView({
               automationRowTarget(r.id) &&
               // One only Boni's code starts («El gasto llega al aviso») is not run by hand (AU-220; task 222).
               !r.byBoni &&
-              r.values[SYS.flows.state] !== SYS.flows.unpublished && (
+              r.values[SYS.automations.state] !== SYS.automations.unpublished && (
                 <button
                   type="button"
                   className="icon-btn tiny"
@@ -3760,7 +3766,7 @@ function CardBody({
               </span>
             )}
             {!blank(row.values[f.id]) && <Cell type={type} field={f} row={row} titles={titles} />}
-            {f.id === SYS.flows.state && <Unpublished row={row} />}
+            {f.id === SYS.automations.state && <Unpublished row={row} />}
           </div>
         ))}
     </>
@@ -3810,7 +3816,7 @@ function CardsView({
   // the title in the view's order; the rest wait for a wider window instead of being cut.
   const inList: DataField[] = [];
   // «Automatizaciones» on the phone says what starts each and its state under its name, where they fit (task 222).
-  const under = type.id === SYS.flows.id && phoneLayout();
+  const under = type.id === SYS.automations.id && phoneLayout();
   let left = under ? Number.POSITIVE_INFINITY : room - LIST_TITLE;
   for (const f of gallery ? [] : fields) {
     if (rows.every((r) => blank(r.values[f.id]))) continue;

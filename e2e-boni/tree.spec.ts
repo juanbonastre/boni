@@ -181,7 +181,7 @@ test("the right button in the sidebar (task 42): a page's, a collection's and a 
   expect(Math.abs(menu.y - (at.y + 12))).toBeLessThan(6);
   await expect(gastos).toHaveClass(/menu-open/);
   await page.screenshot({ path: `${SHOTS}/sidebar-menu.png` });
-  // «Ver en el mapa» (I-25): the page in the centre of «Flujos»' map.
+  // «Ver en el mapa» (I-25): the page in the centre of «Automatizaciones»' map.
   const pageItems = [
     "Cambiar nombre",
     "Añadir subpágina",

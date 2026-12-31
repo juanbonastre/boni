@@ -152,13 +152,13 @@ import { SEARCH_LIMITS, SEARCH_PROMPT, searchAnswer, searchPhrase } from "./sear
 import { countOf, type Instead, stoodIn } from "./standby.ts";
 import { ToolError } from "./toolError.ts";
 import {
+  type AutomationStarter,
   asNamed,
   type Caps,
   columnsSaid,
   EndRun,
   emptyField,
   entityVal,
-  type FlowStarter,
   type InboxDecider,
   keepsClosed,
   makeCaps,
@@ -4257,7 +4257,7 @@ export class Agent {
       ...(tool.effect === "draft" && st.accepts
         ? { leave: (text: string) => this.leaveReply(st.accepts as string, text) }
         : {}),
-      ...(tool.effect === "flow" ? { flows: this.flowStarter(st, control) } : {}),
+      ...(tool.effect === "flow" ? { flows: this.automationStarter(st, control) } : {}),
       ...(st.memoryPart ? { memoryPart: st.memoryPart } : {}),
       ...(tool.effect === "piece"
         ? {
@@ -4479,7 +4479,7 @@ export class Agent {
   }
 
   /** `control`: what decided that the call is made, for an automation to go on deciding by it (AU-164). */
-  private flowStarter(st: RunState, control: Label | null): FlowStarter {
+  private automationStarter(st: RunState, control: Label | null): AutomationStarter {
     return {
       start: async (id, fields) => {
         if (st.flowRun) throw new ToolError("flow-in-flow");

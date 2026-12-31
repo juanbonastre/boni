@@ -12640,7 +12640,7 @@ body.dragging-image * {
   font-size: 12px;
 }
 
-/* Boni's map (docs/sistema.md §4.4, F8): the view «Mapa» of «Flujos». */
+/* Boni's map (docs/sistema.md §4.4, F8): the view «Mapa» of «Automatizaciones». */
 .mp {
   display: flex;
   flex-direction: column;
@@ -13159,7 +13159,10 @@ body.dragging-image * {
   height: auto;
   min-height: 320px;
 }
-/* «Flujos» on the phone (docs/sistema.md §4.4): to look at the map and run a flow; nothing is made or changed here. */
+/*
+ * «Automatizaciones» on the phone (docs/sistema.md §4.4): to look at the map and run a flow; nothing is made or changed
+ * here.
+ */
 .m-flows .content.page-doc {
   padding: 8px 12px 24px;
 }

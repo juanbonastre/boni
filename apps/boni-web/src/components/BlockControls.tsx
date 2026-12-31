@@ -6,8 +6,8 @@ import {
   argKeys,
   type ButtonArg,
   type ButtonArgs,
+  type CatalogueAutomation,
   type CatalogueData,
-  type CatalogueFlow,
   type ControlBlock,
   type Option,
   refOf,
@@ -165,7 +165,7 @@ export function ArgsControl({
 }
 
 /** A button's values for an automation's fields: each from the page's control of the same name, whatever its case. */
-export function filledFrom(f: CatalogueFlow | undefined, controls: readonly ControlBlock[]) {
+export function filledFrom(f: CatalogueAutomation | undefined, controls: readonly ControlBlock[]) {
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const filled = Object.entries(f?.names ?? {}).flatMap(([key, name]) => {
     const c = controls.find((x) => same(x.name, name));

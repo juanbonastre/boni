@@ -66,8 +66,8 @@ import {
   shownRows,
   textMark,
 } from "@boni/views";
+import { startsByBoni } from "./automationTriggers.ts";
 import { offerClashes } from "./clashes.ts";
-import { startsByBoni } from "./flowTriggers.ts";
 import { FOLDER_FIELD, mimeOf } from "./paths.ts";
 import type { SystemCollections } from "./systemCollections.ts";
 import { isSystemCollection } from "./systemIds.ts";
@@ -399,7 +399,7 @@ export function listTypes(store: UserStore, sys?: SystemCollections): DataType[]
       // «Automatizaciones» has nothing to change in a cell, and is not only to be read: «Nueva», its rows deleted.
       ...(t.id === SYS.data.id
         ? { editable: [...SYS.data.editable] }
-        : t.id === SYS.flows.id
+        : t.id === SYS.automations.id
           ? { editable: [] }
           : {}),
     }),
@@ -633,9 +633,9 @@ export function listRows(
       ghosts: [],
     };
   }
-  if (mine && type === SYS.flows.id) {
-    // «Automatizaciones» (flowsCollection.ts).
-    const rows = (sys?.rows(type) ?? []).map(flowRow);
+  if (mine && type === SYS.automations.id) {
+    // «Automatizaciones» (automationsCollection.ts).
+    const rows = (sys?.rows(type) ?? []).map(automationRow);
     return { rows, titles: {}, total: rows.length, next: null, ghosts: [] };
   }
   if (mine) {
@@ -757,14 +757,14 @@ export function myDataRowOf(sys: SystemCollections, id: string): DataRow | null 
 }
 
 /** A row of «Automatizaciones» as the app takes it: it is renamed in its editor and switched there (AU-62). */
-function flowRow(e: Entity): DataRow {
-  const { [SYS.flows.changes]: changes, ...values } = e.values;
+function automationRow(e: Entity): DataRow {
+  const { [SYS.automations.changes]: changes, ...values } = e.values;
   return {
     id: e.id,
     values,
     updated: e.updated,
-    fixed: [SYS.flows.title, SYS.flows.state],
-    ...(startsByBoni(e.values[SYS.flows.trigger]) ? { byBoni: true as const } : {}),
+    fixed: [SYS.automations.title, SYS.automations.state],
+    ...(startsByBoni(e.values[SYS.automations.trigger]) ? { byBoni: true as const } : {}),
     ...(changes ? { changes: true as const } : {}),
   };
 }

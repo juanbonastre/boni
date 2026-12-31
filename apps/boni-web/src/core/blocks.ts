@@ -1,8 +1,8 @@
 import type {
   BlockProblem,
+  CatalogueAutomation,
   CatalogueControl,
   CatalogueData,
-  CatalogueFlow,
   PageBlock,
 } from "@boni/views";
 import type { ChartData } from "./contract.ts";
@@ -62,7 +62,7 @@ export function catalogueOf(
   /** The page's controls: what its blocks may name (D-59). */
   controls: readonly CatalogueControl[] = [],
   /** The flows a button may start (D-60): those run by hand, with their form's names. */
-  flows: readonly CatalogueFlow[] | null = null,
+  flows: readonly CatalogueAutomation[] | null = null,
 ): CatalogueData {
   // The roles the catalogue uses (D-20), when their fields are among the shown.
   const rolesOf = (t: {

@@ -3198,7 +3198,7 @@ AU-222). Who answers it or puts it away is what the server
   copia»). The copy is his: no «De: Boni», off, never published, and it can be deleted.
 - **The map** («Mapa», F8; dbt's and Dagster's lineage, Home Assistant's «Related» and Grafana's node graph as
   references): everything that brings, starts, reads and writes the account's data, computed by the server
-  (`apps/server/src/flowMap.ts`, A-16) and never placed by hand: React Flow, dagre left to right (who acts, you, an
+  (`apps/server/src/boniMap.ts`, A-16) and never placed by hand: React Flow, dagre left to right (who acts, you, an
   assistant or the conversation, on the left with what they write, what they read coming back to them; where things come in
   first, where they end last; columns 150 px apart so an arrow's words fit between them), dots in `--line-strong`,
   the canvas taking the window's height. A card per node, 212 px: the mail connector («Correo · Conector», dashed), a

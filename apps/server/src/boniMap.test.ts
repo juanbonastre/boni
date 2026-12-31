@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AUTO_AREA } from "./autoAccept.ts";
 import { docOf } from "./automations/run.test-util.ts";
 import { FETCH_FLOW, REVIEW_FLOW } from "./boniIds.ts";
+import { boniMap, type MapEdge, type MapView, mapOwnerOf } from "./boniMap.ts";
 import { createCollection, createRow } from "./data.ts";
-import { flowMap, type MapEdge, type MapView, mapOwnerOf } from "./flowMap.ts";
 import { createPage } from "./pages.ts";
 
 /**
@@ -195,7 +195,7 @@ function world() {
 }
 
 const mapOf = (days: number, mailType: string | null): MapView =>
-  flowMap(store, { now: NOW, days, tz: "Europe/Madrid", mailType, mailAccount: null });
+  boniMap(store, { now: NOW, days, tz: "Europe/Madrid", mailType, mailAccount: null });
 const edgeOf = (m: MapView, from: string, to: string, kind: MapEdge["kind"]) =>
   m.edges.find((e) => e.from === from && e.to === to && e.kind === kind);
 
@@ -413,7 +413,7 @@ describe("Boni's map, computed (F8; A-16)", () => {
         n,
         null,
       );
-      return flowMap(store, {
+      return boniMap(store, {
         now: NOW,
         days: 7,
         tz: "Europe/Madrid",

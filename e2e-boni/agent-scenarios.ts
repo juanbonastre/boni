@@ -2032,7 +2032,7 @@ export const STORAGE = {
 
 /**
  * Boni's map (docs/sistema.md §4.4, F8) with a week's invented numbers, as GET api/agent/map answers (apps/server
- * flowMap.ts): the mail coming in and «Leer correo» proposing in Tarea and Evento, one of his by hand that writes,
+ * boniMap.ts): the mail coming in and «Leer correo» proposing in Tarea and Evento, one of his by hand that writes,
  * the conversation, the guide's reviewer, the owner from his apps, Claude through the MCP and a page over Tarea. Generated
  * collection ids and his collections' names, as the server sends them.
  */
@@ -2050,7 +2050,7 @@ const mapNode = (n: Record<string, unknown> & { id: string; kind: string }) => (
   accepted: 0,
   ...n,
 });
-/** One of the automations on it, as `flowMap.ts` gives it: what starts it and its steps, one after another. */
+/** One of the automations on it, as `boniMap.ts` gives it: what starts it and its steps, one after another. */
 const autoMapNode = (
   id: string,
   name: string,
@@ -2366,7 +2366,7 @@ export const ORIGIN_STAY = {
 /** When the month's notice was given. */
 const BUDGET_AT = Date.UTC(2026, 9, 21, 7, 40);
 /**
- * The map with Boni's «Aviso del presupuesto» (the server's `flowMap`) and its run of the month; it reads and writes no
+ * The map with Boni's «Aviso del presupuesto» (the server's `boniMap`) and its run of the month; it reads and writes no
  * collection, and what its «Avisar» told goes to the account's devices («avisa»).
  */
 export const MAP_BUDGET = {

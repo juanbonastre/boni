@@ -85,15 +85,13 @@ describe("«Servidor lento» (I-44)", () => {
     expect(slowState().cut).toBeNull();
   });
 
-  it("long work says its own progress: a turn, a flow tried or run, the mailbox's check, a request with `live`", () => {
+  it("long work says its own progress: a turn, an automation run, the mailbox's check, a request with `live`", () => {
     for (const p of [
       "api/agent/turn",
       "api/agent/answer",
       "api/agent/confirm",
       "api/agent/decline",
       "api/agent/press",
-      "api/agent/flows/f_1/test",
-      "api/agent/flows/f_1/run",
       "api/agent/automations/a_1/run",
       "api/agent/automations/a_1/ask",
       "api/agent/automations/a_1/runs/r_1/answer",
@@ -112,7 +110,6 @@ describe("«Servidor lento» (I-44)", () => {
       "api/pages/p_1",
       "api/data/types",
       "api/agent/inbox",
-      "api/agent/flows/f_1",
       "api/agent/automations/a_1",
       "api/mail",
       "api/data/server",

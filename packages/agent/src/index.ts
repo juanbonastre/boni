@@ -343,6 +343,7 @@ export {
   AREAS,
   ARG_ROLES,
   type Area,
+  type AutomationStarter,
   type Caps,
   closedNow,
   coreTools,
@@ -352,7 +353,6 @@ export {
   ensureSystemTypes,
   entityVal,
   FIELD_KINDS,
-  type FlowStarter,
   fieldSaid,
   type InboxDecider,
   keepsClosed,
@@ -380,7 +380,7 @@ export {
   undecidedBy,
 } from "./tools.ts";
 export { refsOf } from "./trace.ts";
-export { manualInputs, newFlowId, runnableNames } from "./trigger.ts";
+export { manualInputs, newAutomationId, runnableNames } from "./trigger.ts";
 export {
   rowCollectionIn,
   TURN_STEPS,

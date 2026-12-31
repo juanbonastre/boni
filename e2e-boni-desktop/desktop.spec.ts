@@ -410,7 +410,7 @@ test("«Mis datos» over the real server is a collection (F6b): a row per page a
 
 test("Ajustes → Modelos over the real server: the budget and a key, kept sealed and never shown again", async () => {
   const w = await (app as ElectronApplication).firstWindow();
-  // What configures the models is in Ajustes again (docs/sistema.md §4.4: «Modelos» left «Flujos»).
+  // What configures the models is in Ajustes again (docs/sistema.md §4.4: «Modelos» left «Automatizaciones»).
   await w.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
   await w.locator(".modal").getByRole("tab", { name: "Modelos" }).click();
   // The agent is off on this server: no use's card, the spending and the keys still.

@@ -1,6 +1,6 @@
 import {
   applies,
-  type CatalogueFlow,
+  type CatalogueAutomation,
   type ControlBlock,
   catalogueErrors,
   controlsOf,
@@ -115,7 +115,7 @@ export function BlockPanel({ id }: { id: string }) {
   // What it names and cannot start now (an automation not published yet, one that went, the list still on its way): kept
   // while something else of the button changes, never swapped for the first of the list.
   const named = typeof raw.flow === "string" ? raw.flow : null;
-  const apart: CatalogueFlow[] =
+  const apart: CatalogueAutomation[] =
     named && !starts?.some((f) => f.value === named)
       ? [{ value: named, label: draft ?? named, inputs: Object.keys(raw.inputs ?? {}) }]
       : [];

@@ -1,6 +1,6 @@
 // The phone's «Páginas» tab (decided 2026-10-30): one's data on the phone, as lists for a finger.
 import { useStore } from "../store.ts";
-import { FlowsView } from "./Later.tsx";
+import { AutomationsView } from "./Later.tsx";
 import { MobileLibrary, MobileList } from "./MobileLists.tsx";
 import { PageView } from "./PageView.tsx";
 import { RowView } from "./RowView.tsx";
@@ -36,7 +36,7 @@ export function MobilePages() {
   if (view.kind === "flows")
     return (
       <div className="m-scroll m-flows">
-        <FlowsView />
+        <AutomationsView />
       </div>
     );
   return <MobileLibrary />;

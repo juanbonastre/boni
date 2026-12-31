@@ -1905,7 +1905,7 @@ export interface ModelParts {
   parts: Partial<Record<ModelKind, ModelPart>>;
 }
 
-/** Boni's map (docs/sistema.md §4.4, F8; the server's `flowMap`): what brings, starts, reads and writes the data. */
+/** Boni's map (docs/sistema.md §4.4, F8; the server's `boniMap`): what brings, starts, reads and writes the data. */
 export interface MapNode extends MapNodeLike {
   /** A collection's, an automation's, a page's or an assistant's own name; null for Boni's own (named by `code`). */
   name: string | null;

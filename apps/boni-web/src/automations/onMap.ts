@@ -69,7 +69,7 @@ export function graphLayout(
   };
 }
 
-/** The way a run went over the map: the boxes and arrows it lights, and in which order (FlowMap.tsx `wayOrder`). */
+/** The way a run went over the map: the boxes and arrows it lights, and in which order (BoniMap.tsx `wayOrder`). */
 export interface Way {
   nodes: Set<string>;
   edges: Set<string>;

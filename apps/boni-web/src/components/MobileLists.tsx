@@ -15,7 +15,7 @@ import {
   openFind,
   openPage,
   setTableNow,
-  showFlows,
+  showAutomations,
   showShared,
   useStore,
   useViews,
@@ -134,7 +134,7 @@ export function MobileLibrary() {
       <section>
         <h2 className="m-label">{t("map.group.boni")}</h2>
         <ul className="m-group">
-          <Place icon={<Workflow size={20} strokeWidth={1.8} />} open={() => showFlows()}>
+          <Place icon={<Workflow size={20} strokeWidth={1.8} />} open={() => showAutomations()}>
             {t("nav.flows")}
           </Place>
           {(pages ?? [])

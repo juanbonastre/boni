@@ -981,7 +981,7 @@ test("Boni on the phone stays the conversation when the app comes back and reads
   expect((await since()).filter((r) => /^GET api\/pages\/\S/.test(r))).toEqual([]);
 });
 
-test("«Flujos» on the phone (F8): the map to look at, a flow to try or run, never changed", async ({
+test("«Automatizaciones» on the phone (F8): the map to look at, a flow to try or run, never changed", async ({
   page,
 }) => {
   await openApp(page, "/?still", {

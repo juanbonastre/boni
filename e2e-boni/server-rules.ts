@@ -971,8 +971,9 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
   if (tree && method === "PUT") return typeof b.notes === "boolean" ? null : badRequest();
   const rows = at(/^types\/([^/]+)\/rows$/);
   if (rows && method === "POST") return newRow(typeOf(rows[1]), b, held);
-  // A row of «Automatizaciones» is changed in its editor (flowsCollection.ts).
-  if (method === "PUT" && p.startsWith(`rows/${SYS.flows.automation}`)) return bad("read-only");
+  // A row of «Automatizaciones» is changed in its editor (automationsCollection.ts).
+  if (method === "PUT" && p.startsWith(`rows/${SYS.automations.automation}`))
+    return bad("read-only");
   const my = at(/^rows\/sys_data_([^/]+)$/);
   if (my && method === "PUT") return changedMyData(my[1] as string, b, held);
   const row = at(/^rows\/([^/]+)$/);

@@ -55,7 +55,7 @@ const KIND = ".json,application/json";
 const readAll = () =>
   Promise.all([
     readPackages(),
-    loadRows(SYS.flows.id),
+    loadRows(SYS.automations.id),
     loadDataTypes(),
     loadPages(),
     loadFunctions(),

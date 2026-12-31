@@ -95,7 +95,7 @@ function DeletedScreen({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
     let gone = false;
-    agentApi.deletedRows(SYS.flows.id).then(
+    agentApi.deletedRows(SYS.automations.id).then(
       (r) => !gone && setRows(r),
       (e) => !gone && setError(touchError(t, e)),
     );
@@ -104,7 +104,7 @@ function DeletedScreen({ onClose }: { onClose: () => void }) {
     };
   }, [t]);
   // Esc closes it and stays on the list: the modal's own (`Modal`, before the app's Esc).
-  const nameOf = (row: DataRow) => String(row.values[SYS.flows.title] ?? "");
+  const nameOf = (row: DataRow) => String(row.values[SYS.automations.title] ?? "");
   /** «Restaurar»: back to the list, off; it leaves this one. */
   const recover = async (row: DataRow) => {
     const id = automationRowTarget(row.id);
@@ -113,7 +113,7 @@ function DeletedScreen({ onClose }: { onClose: () => void }) {
     try {
       await client.restore(id);
       setRows((r) => r?.filter((x) => x.id !== row.id) ?? r);
-      void loadRows(SYS.flows.id);
+      void loadRows(SYS.automations.id);
       toast(t("auto.del.recovered", { name: nameOf(row) }));
     } catch (e) {
       toast(touchError(t, e));

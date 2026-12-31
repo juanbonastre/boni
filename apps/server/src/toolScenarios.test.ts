@@ -55,7 +55,7 @@ const VALUE_TEST =
   "«enséñame solo Café en Gastos del mes»: a control of the category, the number reading it, its value set by the record's title, and Undo takes it back";
 const INBOX_TEST =
   "«acepta estas dos»: the Bandeja's cards on the screen, accepted on a card that names them, and one rejected";
-/** «Datos», «Flujos» and «Corregir» (F10, part 2). */
+/** «Datos», «Automatizaciones» and «Corregir» (F10, part 2). */
 const DATA_ACTIONS = "apps/server/src/dataActions.test.ts";
 const DATA_TEST =
   "«llama Gastos a Movimientos, mete Libros en Lecturas y pasa esta nota a Tareas»: done in his turn, and Undo of the run takes it all back";

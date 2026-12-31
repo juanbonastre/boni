@@ -246,7 +246,7 @@ export interface InboxDecider {
 /**
  * What a turn may start, once the user confirmed it (P8): one of his automations that lets the assistant (`automations.run`, AU-142). What came of it.
  */
-export interface FlowStarter {
+export interface AutomationStarter {
   start(automation: Val, fields: Val | undefined): Promise<Val>;
 }
 /**
@@ -357,7 +357,7 @@ export interface Caps {
   memory: { store: ReadStore; memory: MemoryWriter };
   notify: { store: ReadStore; notifier: Notifier };
   /** `service`: given to the owner's hand, which starts one of his automations by his own way (P25); never in a turn. */
-  flow: { store: ReadStore; flows: FlowStarter; service?: unknown };
+  flow: { store: ReadStore; flows: AutomationStarter; service?: unknown };
   flow_save: { store: ReadStore };
   /** What the server gives Boni's pieces for this account (opaque here: the core knows no app, A-02), and the
    * proposals this run has made so far. */
@@ -1785,7 +1785,7 @@ export interface CapsContext {
   /** The audit action a change is made in (its operations name it). */
   action?: number;
   /** How this run starts an automation of the user's (the agent's, AU-142). */
-  flows?: FlowStarter;
+  flows?: AutomationStarter;
   /** What the server gives Boni's pieces for this account (docs/sistema.md §4.2). */
   pieces?: unknown;
   /** What the server gives the steps that run an extension's function (task 93), for this account. */

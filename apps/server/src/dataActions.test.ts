@@ -18,9 +18,9 @@ import { forMcp } from "./mcpToken.test-util.ts";
 import { sitesOf } from "./sites.ts";
 
 /**
- * The actions of «Datos», «Flujos» and «Corregir» of the Bandeja (docs/sistema.md §4.1, F10) as the owner asks for them in
- * the conversation and as an assistant runs them by the MCP, over HTTP with a scripted planner (no model, no
- * network), on collections shaped like his: generated ids, fields named in Spanish with accents.
+ * The actions of «Datos», «Automatizaciones» and «Corregir» of the Bandeja (docs/sistema.md §4.1, F10) as the owner
+ * asks for them in the conversation and as an assistant runs them by the MCP, over HTTP with a scripted planner (no
+ * model, no network), on collections shaped like his: generated ids, fields named in Spanish with accents.
  */
 const PASSWORD = "una contraseña larga de ejemplo";
 const lit = (v: unknown) => ({ lit: v });
@@ -191,7 +191,7 @@ const confirm = async (token: string, turn: Turn) =>
   })) as unknown as Turn;
 const typeOf = (id: string) => host.store(1).schema().types[id];
 
-describe("the list of actions: «Datos», «Flujos» and «Corregir» (docs/sistema.md §4.1, F10)", () => {
+describe("the list of actions: «Datos», «Automatizaciones» and «Corregir» (docs/sistema.md §4.1, F10)", () => {
   it("«llama Gastos a Movimientos, mete Libros en Lecturas y pasa esta nota a Tareas»: done in his turn, and Undo of the run takes it all back", async () => {
     const token = await login();
     const store = host.store(1);
