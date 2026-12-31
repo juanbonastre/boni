@@ -231,6 +231,8 @@ class CallTest {
         val hidden = ArrayList<String>()
         var noisy = false
         var flat = false
+        /** From this time on that he is listened to, a silence is that of no microphone. */
+        var flatFrom = Int.MAX_VALUE
         val longest = ArrayList<Long>()
         /** Its voice fails as it says something with this in it. */
         var fails = "\u0000"
@@ -239,10 +241,17 @@ class CallTest {
             said.add(text)
             if (his) hidden.add(text)
         }
-        override fun listen(waitMs: Long, longestMs: Long): CallTalk.Words {
+        /** The answers are on the screen; one said as «#2» is the second of them, touched. */
+        var touch = false
+        val asked = ArrayList<CallTalk.Asking>()
+        override fun listen(waitMs: Long, longestMs: Long, asking: CallTalk.Asking): CallTalk.Words {
             clock += each
             longest.add(longestMs)
-            return CallTalk.Words(his.removeFirstOrNull().orEmpty(), locked, noisy, flat)
+            asked.add(asking)
+            val said = his.removeFirstOrNull().orEmpty()
+            if (said.startsWith("#")) asking.pick(said.drop(1).toInt() - 1)
+            val shown = touch && asking.names.isNotEmpty()
+            return CallTalk.Words(if (asking.picked < 0) said else "", locked, noisy, flat || (asked.size >= flatFrom && said.isEmpty()), asking.picked, shown)
         }
         override fun send(q: CallQuestion, answer: JSONObject, locked: Boolean): CallTalk.Sent {
             // Nothing is said to be saved before the server has it.
@@ -412,6 +421,103 @@ class CallTest {
         val late = Line("", "sí", "uno", "")
         assertEquals(CallTalk.End.DONE, late.talk(question(), test = this))
         assertNull(late.why)
+    }
+
+    @Test
+    fun `D-127 each answer can be touched instead of said, and it is the same answer`() {
+        val l = Line("#1", "#2", "#2", "Nada", "#1", locked = true).apply { noisy = true; touch = true }
+        l.next.add(CallRules.questions(JSONArray(listOf(question("yesNo", step = "s_2"), question(step = "s_3"))))!!)
+        l.next.add(CallRules.questions(JSONArray(listOf(question(step = "s_3"))))!!)
+        assertEquals(CallTalk.End.DONE, l.talk(question("one", "Pagar", "Esperar"), test = this))
+        assertEquals(listOf("s_1 {\"choice\":1} true", "s_2 {\"yes\":false} true", "s_3 {\"text\":\"Nada\"} true"), l.sent)
+        assertTrue(l.said.containsAll(listOf("Has elegido: Esperar.", "Has elegido: no.")))
+        assertEquals(
+            listOf(listOf("Sí", "No"), listOf("Pagar", "Esperar"), listOf("Sí", "No"), emptyList(), listOf("Sí", "No")),
+            l.asked.map { it.names },
+        )
+        // A touched answer is sent before anything else is said: he may hang up at once.
+        val gone = Line("sí", "#1").apply { fails = "Has elegido" }
+        assertThrows(CallTalk.Cannot::class.java) { gone.talk(question("yesNo"), test = this) }
+        assertEquals(listOf("s_1 {\"yes\":true} false"), gone.sent)
+        // Refused, kept to be sent later or answered elsewhere, it is said as with one that was spoken.
+        for ((how, says) in listOf(
+            CallTalk.Sent.How.REFUSED to "No he podido guardarlo.", CallTalk.Sent.How.KEPT to "Ahora no llego a tu servidor.",
+            CallTalk.Sent.How.GONE to "Esa ya no hace falta.",
+        )) {
+            val touched = Line("sí", "#1").apply { this.how = how }
+            touched.talk(question("yesNo"), test = this)
+            assertTrue("$how", touched.said.any { it.startsWith(says) } && "Guardado." !in touched.said)
+        }
+        // What he said read back, a touched «No» is a no: it is asked again, and nothing is sent.
+        val no = Line("#1", "El lunes", "#2", "El lunes", "#2")
+        assertEquals(CallTalk.End.LEFT, no.talk(question(), test = this))
+        assertTrue(no.sent.isEmpty())
+        // Put off by touch, and when to.
+        val later = Line("#2", "#2")
+        assertEquals(CallTalk.End.LATER, later.talk(question(), test = this))
+        assertEquals("no", later.put)
+        assertEquals(listOf("En quince minutos", "Hoy no"), later.asked.last().names)
+    }
+
+    @Test
+    fun `D-127 only his questions and his options are kept from a locked phone, and a touch counts once`() {
+        val l = Line("sí", "la segunda").apply { talk(question("one", "Pagar", "Esperar"), test = this@CallTest) }
+        assertEquals(listOf(false to false, true to true), l.asked.map { it.his to it.hisNames })
+        val yes = Line("sí", "no").apply { talk(question("yesNo"), test = this@CallTest) }
+        assertEquals(true to false, yes.asked.last().let { it.his to it.hisNames })
+        val asking = CallTalk.Asking("¿Sí?", listOf("Sí", "No"))
+        asking.pick(2)
+        assertEquals(-1, asking.picked)
+        asking.pick(1)
+        asking.pick(0)
+        assertEquals(1, asking.picked)
+        // The next time it is asked is another one: a late touch of the first is not its answer.
+        assertEquals(-1, asking.after(CallWhy.NOISE).picked)
+    }
+
+    @Test
+    fun `D-127 what went wrong is said with what he can do, and with no microphone he can still touch`() {
+        val noise = Line().apply { noisy = true; touch = true }
+        noise.talk(question(), test = this)
+        // What he can do is said last, as the answers come to the screen.
+        assertEquals(
+            listOf("Hay ruido y no te oigo bien.", "Hola, soy Boni. Tengo una pregunta para ti. ¿Te viene bien ahora?", "Dilo más cerca o tócalo en la pantalla."),
+            noise.said.subList(1, 4),
+        )
+        assertEquals(listOf(null, CallWhy.NOISE), noise.asked.map { it.trouble })
+        val deaf = Line("", "#1", "", "#2").apply { flat = true; touch = true }
+        assertEquals(CallTalk.End.DONE, deaf.talk(question("yesNo"), test = this))
+        assertEquals(2, deaf.said.count { it == "Toca tu respuesta en la pantalla." })
+        assertEquals(listOf("s_1 {\"yes\":false} false"), deaf.sent)
+        assertNull(deaf.why)
+        // With no sound as he is read back what he said, his silence is no yes until he could touch the no.
+        val back = Line("#1", "El lunes", "", "#2", "El lunes", "", "#1").apply { touch = true }
+        back.flatFrom = 3
+        assertEquals(CallTalk.End.DONE, back.talk(question(), test = this))
+        assertEquals(1, back.sent.size)
+        assertEquals(2, back.asked.count { it.trouble == CallWhy.NO_MICROPHONE })
+        // He said nothing: there is nothing to explain. What he said was no answer: there is.
+        val odd = Line("", "quizá")
+        odd.talk(question(), test = this)
+        assertEquals(listOf(null, null), odd.asked.map { it.trouble })
+        val twice = Line("quizá", "")
+        twice.talk(question(), test = this)
+        assertEquals(listOf(null, CallWhy.NOT_UNDERSTOOD), twice.asked.map { it.trouble })
+    }
+
+    @Test
+    fun `D-127 the screen moves with the voice, and a quiet room leaves it still`() {
+        assertEquals(0f, Loudness.of(100) { 0 })
+        assertEquals(0f, Loudness.of(0) { 9_000 })
+        assertEquals(0f, Loudness.of(100) { if (it % 2 == 0) 40 else -40 })
+        val near = Loudness.of(100) { if (it % 2 == 0) 9_000 else -9_000 }
+        val far = Loudness.of(100) { if (it % 2 == 0) 900 else -900 }
+        assertTrue(near in 0.9f..1f && far in 0.3f..0.7f)
+        // The same of what Boni says, at the moment that is heard, and past its end.
+        val pcm = ByteArray(400).also { for (i in 100 until 200) it[i * 2 + 1] = if (i % 2 == 0) 35 else -35 }
+        assertEquals(0f, Loudness.at(pcm, 0, 100))
+        assertTrue(Loudness.at(pcm, 100, 100) > 0.9f)
+        assertEquals(0f, Loudness.at(pcm, 250, 100))
     }
 
     @Test

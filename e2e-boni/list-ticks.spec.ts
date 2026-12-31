@@ -238,6 +238,28 @@ test("D-168 · the list follows the box its collection says that means done, and
   await expect(page.locator(".db-tick")).toHaveCount(0);
 });
 
+test("D-173 · in a list, what is done looks as its collection says; one that goes by another box of its own strikes it through", async ({
+  page,
+}) => {
+  const views = [
+    { id: "v_ejemplo1", name: "Oferta", layout: "list", box: true },
+    { id: "v_ejemplo2", name: "Comprado", layout: "list", box: "f_ok" },
+  ];
+  const more = { done: "f_of", roles: { done: "f_of" }, doneLook: "dim" };
+  await shop(page, { collections: [{ ...SHOP, type: { ...shopWith(views).type, ...more } }] });
+  const struck = (where: Locator) =>
+    where.evaluate((e) => getComputedStyle(e).textDecorationLine.includes("line-through"));
+  await shows(page).getByRole("tab", { name: "Hechas" }).click();
+  await expect(names(page)).toHaveText(["Aceite"]);
+  await expect(rows(page)).toHaveClass(/look-dim/);
+  expect(await struck(names(page))).toBe(false);
+  await page.getByRole("tab", { name: "Comprado" }).click();
+  await expect(names(page)).toHaveText(["Aceite", "Leche", "Tomates"]);
+  await shows(page).getByRole("tab", { name: "Hechas" }).click();
+  await expect(names(page)).toHaveText(["Pan"]);
+  await expect.poll(() => struck(names(page))).toBe(true);
+});
+
 test("D-140 · where the collection keeps events too, the list opens on all of it and an event has no box", async ({
   page,
 }) => {

@@ -8,8 +8,8 @@ import {
   rolesOf,
   rolesProblem,
 } from "@boni/entities";
-import type { UserStore } from "@boni/store";
-import { calendarDefs } from "./calendarStore.ts";
+import type { OpMeta, UserStore } from "@boni/store";
+import { BY_ROLES, byRoles, calendarDefs } from "./calendarStore.ts";
 import { moneyIn } from "./money/places.ts";
 
 /**
@@ -113,6 +113,18 @@ export function rolesToSet(store: UserStore): { found: RolesFound[]; problems: s
     }
   }
   return { found: [...found.values()], problems };
+}
+
+/**
+ * Before a role is given or taken away by hand, inside the same change. The account's first (D-64): until now its
+ * calendars went by their definitions, so what those say becomes their roles first (as `cli.ts roles --apply`), and going
+ * by roles hides none of them; and the account goes by roles from then on.
+ */
+export function goByRoles(store: UserStore, meta: OpMeta): void {
+  if (!byRoles(store))
+    for (const f of rolesToSet(store).found)
+      store.applySchema({ op: "set_roles", type: f.type, roles: f.roles }, meta);
+  if (store.setting(BY_ROLES) !== "1") store.setSetting(BY_ROLES, "1");
 }
 
 /** One line per collection, as the owner reads them: «Agenda: día → Fecha, hecha → Hecha (de su calendario «Agenda»)». */

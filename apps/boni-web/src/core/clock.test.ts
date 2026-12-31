@@ -1,6 +1,6 @@
 // A date-time field's wall clock (task 209): what a table's cell opens with and saves, in a zone with summer time.
 import { describe, expect, it } from "vitest";
-import { fromLocalInput, localInput, untilTomorrow } from "./clock.ts";
+import { fromLocalInput, localInput, nextAt, untilTomorrow } from "./clock.ts";
 
 const TZ = "Europe/Madrid";
 
@@ -62,4 +62,15 @@ it("problem 331 · how long until midnight, on the days the clocks change too", 
   expect(hours("2026-12-22T23:00:00Z")).toBe(24);
   expect(hours("2026-03-28T23:00:00Z")).toBe(23);
   expect(hours("2026-10-24T22:00:00Z")).toBe(25);
+});
+
+describe("the next time that the clock says an hour (D-127)", () => {
+  it.each([
+    ["later today", "2026-12-24T08:30:00Z", "21:30", "2026-12-24T20:30:00.000Z"],
+    ["tomorrow, once passed", "2026-12-24T21:00:00Z", "21:30", "2026-12-25T20:30:00.000Z"],
+    ["tomorrow, this very minute", "2026-12-24T20:30:00Z", "21:30", "2026-12-25T20:30:00.000Z"],
+    ["across the change of hour", "2026-10-24T20:00:00Z", "09:00", "2026-10-25T08:00:00.000Z"],
+  ])("%s", (_, now, time, at) => {
+    expect(new Date(nextAt(time, Date.parse(now), TZ)).toISOString()).toBe(at);
+  });
 });

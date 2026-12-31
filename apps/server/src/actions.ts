@@ -218,6 +218,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/collections/add": ["calendars.add"],
   "POST /api/collections/remove": ["calendars.remove"],
   "POST /api/collections/split": ["calendars.split"],
+  "POST /api/collections/done": ["schema.set_roles"],
   "POST /api/collections/color": ["calendars.color"],
   "POST /api/collections/definition": ["calendars.edit"],
   "PUT /api/collections/reminders": ["calendars.reminders"],
@@ -311,6 +312,7 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "POST /api/collections/add": "calendars.add",
   "POST /api/collections/remove": "calendars.remove",
   "POST /api/collections/split": "calendars.split",
+  "POST /api/collections/done": "schema.set_roles",
   "POST /api/collections/color": "calendars.color",
   "POST /api/collections/definition": "calendars.edit",
   "PUT /api/data/types/:type/tree": "schema.set_tree",
@@ -423,13 +425,20 @@ export function argNames(store: UserStore): {
   field: (type: string | undefined, id: string) => string;
   /** The collection a calendar shows (any calendar it makes, or its definition). */
   calendarType: (id: string) => string | undefined;
+  /** The one its tasks are kept in: another when it makes them in a daughter (`make.task`). */
+  taskType: (id: string) => string | undefined;
 } {
   const none = (id: string) => `\u0000${id}`;
   const { types } = store.schema();
   const typeOf = (id: string) => (Object.hasOwn(types, id) ? types[id] : undefined);
+  const placed = (id: string) =>
+    calendarDefs(store).find((p) => p.def.id === id || p.path?.some((x) => x.id === id));
   return {
-    calendarType: (id) =>
-      calendarDefs(store).find((p) => p.def.id === id || p.path?.some((x) => x.id === id))?.type,
+    calendarType: (id) => placed(id)?.type,
+    taskType: (id) => {
+      const p = placed(id);
+      return p?.make?.task ?? p?.type;
+    },
     type: (id) => {
       const t = typeOf(id);
       return t && !t.system && !t.archived ? id : none(id);
@@ -636,6 +645,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/views": "guarda una vista que ha visto dibujada: solo su mano (D-170)",
   "POST /api/views/:id/tab": "pone una vista suya en otra colección, que ha visto dibujada (D-170)",
   "PUT /api/views/:id": "cambia una vista suya allí donde se usa, y la ha visto dibujada (D-170)",
+  "DELETE /api/views/:id": "lleva una vista suya a la papelera: solo su mano (D-170)",
+  "POST /api/views/:id/restore": "la trae de la papelera: solo su mano (D-170)",
   "DELETE /api/pages-trash": "vacía la papelera para siempre, sin Deshacer (D-73)",
   "DELETE /api/pages-trash/:id": "borra algo para siempre, sin Deshacer (D-73)",
   "DELETE /api/agent/conversations/:id": "lo que dijo en una conversación lo borra él",
@@ -676,6 +687,13 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "the hours, days and calendars «Cuándo estás libre» works with, chosen in its own window (DT-55)",
   "PUT /api/data/left-notice":
     "whether his devices are told each day of what was left undone, and when, chosen in «Ajustes» (A-17)",
+  "POST /api/data/situations":
+    "a situation of his («En el coche»), made in «Ajustes» on the very device that tells of it (D-127)",
+  "PUT /api/data/situations/:id":
+    "that situation's name, the device that tells of it, or that it goes on or not by his hand",
+  "DELETE /api/data/situations/:id": "a situation of his taken away in «Ajustes»",
+  "POST /api/data/situations/signs":
+    "one of his devices tells that what it noticed began or ended: what he set for then starts",
   "PUT /api/data/calls":
     "which of his phones Boni may ring to ask him something, and within what limits, chosen in «Ajustes» (D-127)",
   "POST /api/data/calls/:id": "his phone says how a call goes: it rings, he takes it, it is over",
@@ -770,7 +788,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "screen.draft_view": {
     why: "it is shown in the owner's conversation and saved by his hand (P22, D-170); an assistant uses the ones he has with set_view and pages_set_view",
   },
-  "views.list": { why: "it goes with the assistants' part of docs/vistas.md, phase 3" },
+  "views.list": "views_list",
   "screen.filter": {
     why: "The owner's screen is his app's: an assistant has its own chat, not his screen (P22)",
   },

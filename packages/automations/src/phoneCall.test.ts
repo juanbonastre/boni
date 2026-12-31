@@ -53,6 +53,9 @@ describe("a question asked by a call (D-127)", () => {
   it("D-127 · it publishes only when nothing but an hour of his or his own hand may start the automation", () => {
     expect(problems(calling().automation)).toEqual([]);
     expect(problems(calling({}, [["A mano", "manual", {}]]).automation)).toEqual([]);
+    // A situation of his, told by his own phone.
+    const car = ["En el coche", "situation", { situation: "s_coche" }] as [string, string, object];
+    expect(problems(calling({}, [car]).automation)).toEqual([]);
     for (const [name, type, params] of [
       ["Al llegar un correo", "boni.mail", {}],
       ["Al cambiar", "change", {}],

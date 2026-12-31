@@ -1,5 +1,13 @@
 /** The dialogs that open over any screen, the computer's and the phone's: one that fails is closed, and the screen goes on. */
-import { askMovePage, askShare, closeTrash, openFind, openSettings, useStore } from "../store.ts";
+import {
+  askMovePage,
+  askShare,
+  askYourViews,
+  closeTrash,
+  openFind,
+  openSettings,
+  useStore,
+} from "../store.ts";
 import { FileUseDialog } from "./FileUseDialog.tsx";
 import { MovePage } from "./MovePage.tsx";
 import { Part } from "./Part.tsx";
@@ -8,11 +16,13 @@ import { SeriesDialog } from "./SeriesDialog.tsx";
 import { SettingsModal } from "./SettingsModal.tsx";
 import { ShareDialog } from "./ShareDialog.tsx";
 import { LeavingDialog } from "./Waits.tsx";
+import { YourViews } from "./YourViews.tsx";
 
 export function Dialogs() {
   const settingsOpen = useStore((s) => s.settingsOpen);
   const findOpen = useStore((s) => s.findOpen);
   const trashOpen = useStore((s) => s.trash != null);
+  const yours = useStore((s) => s.yourViews);
   const moving = useStore((s) => s.movingPage);
   const fileUse = useStore((s) => s.fileUse);
   const seriesAsk = useStore((s) => s.seriesAsk);
@@ -38,6 +48,11 @@ export function Dialogs() {
       {sharing !== null && (
         <Part look="over" close={() => askShare(null)}>
           <ShareDialog key={sharing} type={sharing} />
+        </Part>
+      )}
+      {yours !== null && (
+        <Part look="over" close={() => askYourViews(null)}>
+          <YourViews at={yours} />
         </Part>
       )}
       <Part look="over" on={moving} close={() => askMovePage(null)}>

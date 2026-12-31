@@ -2,56 +2,144 @@ package io.github.juanbonastre.boni
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.media.AudioManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
 /**
  * What is seen of a call of Boni's (D-127), also over the lock: who calls and the name he gave it, never what is asked.
- * Before it is taken, «Contestar» and «Ahora no», which asks when to call again; then who speaks and what it says (with the
- * phone locked, only what tells nothing of his), the loudspeaker and «Colgar»; and at the end the way into Boni and, when
- * it could not go on, why. Nothing of it has to be looked at while he talks.
+ * Before it is taken, «Contestar» and «Ahora no», which asks when to call again; then whose turn it is (`CallOrb`), what
+ * Boni says, the answers that can be touched instead of said (with the phone locked, only what tells nothing of his), the
+ * loudspeaker and «Colgar»; and at the end the way into Boni and, when it could not go on, why. Nothing of it has to be
+ * looked at while he talks. Its parts stay as they are while they say the same, so that a touch is never lost.
  */
 class CallActivity : Activity() {
-    private lateinit var page: LinearLayout
+    private lateinit var name: TextView
+    private lateinit var orb: CallOrb
+    private lateinit var state: TextView
+    private lateinit var words: TextView
+
+    /** What was asked, under what went wrong. */
+    private lateinit var again: TextView
+
+    /** The answers that can be touched; the other choices, one under the other; and the round buttons, always in sight. */
+    private lateinit var answers: LinearLayout
+    private lateinit var rows: LinearLayout
+    private lateinit var foot: LinearLayout
+    private lateinit var scroll: ScrollView
+    private var speaker: ImageView? = null
+
+    /** There is room to keep the place of what is not there now. */
+    private var tall = true
 
     /** The call this window is of: when it is over, the window says so and goes. */
     private var call: LiveCall? = null
     private var leaving = false
 
+    /** What each group of buttons was made for. */
+    private val made = HashMap<LinearLayout, Any?>()
+
+    /** When it began to be as it is: the second of two quick touches is not for what has just come under the finger. */
+    private var since = 0L
+    private var was: LiveCall.At? = null
+
+    /** Unlocked with it in front, what was kept from a locked phone is seen. */
+    private val unlocked = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = draw()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(48), dp(24), dp(32))
-        }
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(BG)
-            isFillViewport = true
-            fitsSystemWindows = true
-            addView(page, MATCH_PARENT, MATCH_PARENT)
-        })
+        lay()
         // Asked for before the system made it again (a new text size), the touch was done already.
         if (savedInstanceState == null) touched(intent)
         follow()
+    }
+
+    /** Turned on its side, or its size changed. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        lay()
+        draw()
+    }
+
+    private fun lay() {
+        made.clear()
+        val screen = resources.configuration
+        tall = screen.screenHeightDp >= TALL
+        val lies = screen.screenWidthDp > screen.screenHeightDp
+        orb = CallOrb(this).apply {
+            minimumHeight = dp(if (tall) 96 else 64)
+            loud = { call?.loud ?: 0f }
+        }
+        name = text(15f, MUTED).apply { setPadding(0, dp(3), 0, dp(18)) }
+        state = text(16f, MUTED).apply {
+            setPadding(0, dp(8), 0, 0)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        words = text(21f, TEXT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        again = text(16f, MUTED).apply { setPadding(0, dp(8), 0, 0) }
+        answers = column()
+        rows = column()
+        foot = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            // Away from the answers: a slip would hang up.
+            setPadding(dp(16), dp(if (lies) 4 else 16), dp(16), dp(if (tall) 24 else 8))
+        }
+        val page = column().apply { setPadding(dp(22), dp(if (tall) 32 else 8), dp(22), dp(if (tall) 8 else 0)) }
+        val beside = column().apply { setPadding(dp(22), dp(12), 0, dp(12)) }
+        // On its side there is no room for all of it, one under the other: what is said goes beside the circle.
+        (if (lies) beside else page).apply {
+            addView(text(20f, TEXT).apply {
+                text = "Boni"
+                setTypeface(typeface, Typeface.BOLD)
+            })
+            addView(name)
+            // It gives way to the words where not all of it fits.
+            addView(orb, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        }
+        for (v in listOf(state, words, again, answers, rows)) page.addView(v, MATCH_PARENT, WRAP_CONTENT)
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(page, MATCH_PARENT, WRAP_CONTENT)
+        }
+        val main = column().apply {
+            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(foot, MATCH_PARENT, WRAP_CONTENT)
+        }
+        setContentView(LinearLayout(this).apply {
+            setBackgroundColor(BG)
+            fitsSystemWindows = true
+            if (lies) addView(beside, LinearLayout.LayoutParams(0, MATCH_PARENT, 2f))
+            addView(main, LinearLayout.LayoutParams(0, MATCH_PARENT, 3f))
+        })
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -63,11 +151,13 @@ class CallActivity : Activity() {
     override fun onStart() {
         super.onStart()
         Calls.changed = ::draw
+        registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
         draw()
     }
 
     override fun onStop() {
         if (Calls.changed == ::draw) Calls.changed = null
+        unregisterReceiver(unlocked)
         // «Ahora no» and gone without saying when: what is asked waits, with its notice.
         if (!isChangingConfigurations && call?.at == LiveCall.At.NOT_NOW) Calls.unsaid(applicationContext)
         super.onStop()
@@ -95,81 +185,140 @@ class CallActivity : Activity() {
     private fun draw() {
         if (isFinishing) return
         val c = call ?: return finish()
-        page.removeAllViews()
-        page.addView(
-            ImageView(this).apply {
-                setBackgroundResource(R.drawable.chat_widget_circle)
-                setImageResource(R.drawable.ic_chat)
-                setPadding(dp(24), dp(24), dp(24), dp(24))
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            },
-            LinearLayout.LayoutParams(dp(96), dp(96)),
-        )
-        page.addView(text("Boni", 28f, TEXT, bold = true).apply { setPadding(0, dp(20), 0, dp(4)) })
-        page.addView(text(Calls.name(this, c.asked), 18f, MUTED))
-        val state = text(
-            when (c.at) {
-                LiveCall.At.RINGING -> getString(R.string.call_rings)
-                LiveCall.At.NOT_NOW -> getString(R.string.call_when)
-                LiveCall.At.TALKING -> getString(
-                    when (c.does) {
-                        LiveCall.Does.WAITS -> R.string.call_waits
-                        LiveCall.Does.SPEAKS -> R.string.call_speaks
-                        LiveCall.Does.LISTENS -> R.string.call_listens
-                    },
-                )
-                LiveCall.At.OVER -> getString(R.string.call_over)
-            },
-            16f, MUTED,
-        ).apply {
-            setPadding(0, dp(24), 0, dp(12))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        if (was != c.at) {
+            was = c.at
+            since = SystemClock.uptimeMillis()
         }
-        page.addView(state)
-        val words = said(c)
-        if (words.isNotEmpty()) page.addView(text(words, 20f, TEXT).apply { setPadding(0, 0, 0, dp(24)) })
-        page.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        val app = applicationContext
-        when (c.at) {
-            LiveCall.At.RINGING -> {
-                button(R.string.call_answer, main = true) { Calls.answer(app) }
-                button(R.string.call_not_now) { Calls.notNow(app) }
+        val talks = c.at == LiveCall.At.TALKING
+        val asking = c.asking?.takeIf { talks }
+        val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val names = asking?.names?.takeUnless { asking.hisNames && locked }.orEmpty()
+        orb.looks = when (c.at) {
+            LiveCall.At.RINGING, LiveCall.At.NOT_NOW -> CallOrb.Looks.RINGS
+            LiveCall.At.OVER -> CallOrb.Looks.OVER
+            LiveCall.At.TALKING -> when (c.does) {
+                LiveCall.Does.WAITS -> CallOrb.Looks.WAITS
+                LiveCall.Does.SPEAKS -> CallOrb.Looks.FULL
+                LiveCall.Does.LISTENS -> CallOrb.Looks.HOLLOW
             }
-            LiveCall.At.NOT_NOW -> {
-                for (at in c.asked.later) {
-                    val name = when (at) {
-                        "soon" -> R.string.call_soon
-                        "afternoon" -> R.string.call_afternoon
-                        else -> R.string.call_no
-                    }
-                    button(name) { Calls.chose(app, at) }
+        }
+        says(name, Calls.name(this, c.asked))
+        says(state, if (c.at == LiveCall.At.RINGING || c.at == LiveCall.At.NOT_NOW) "" else getString(
+            when {
+                !talks -> R.string.call_over
+                c.does == LiveCall.Does.WAITS -> R.string.call_waits
+                c.does == LiveCall.Does.SPEAKS -> R.string.call_speaks
+                else -> when (asking?.trouble) {
+                    CallWhy.NOISE -> R.string.call_noise
+                    CallWhy.NOT_UNDERSTOOD -> R.string.call_unclear
+                    CallWhy.NO_MICROPHONE -> R.string.call_deaf
+                    else -> R.string.call_listens
                 }
-                button(R.string.call_never, quiet = true) { never() }
+            },
+        ))
+        val asked = asking?.text?.takeUnless { asking.his && locked }.orEmpty()
+        val trouble = asking?.trouble?.let { wrong(it, touch = names.isNotEmpty()) }.orEmpty()
+        says(words, when (c.at) {
+            LiveCall.At.RINGING -> getString(R.string.call_rings)
+            LiveCall.At.NOT_NOW -> getString(R.string.call_when)
+            LiveCall.At.TALKING -> if (asking != null) trouble.ifEmpty { asked } else if (c.words.his && locked) "" else c.words.text
+            LiveCall.At.OVER -> c.why?.let { Calls.said(this, it) }.orEmpty()
+        })
+        says(again, if (trouble.isEmpty()) "" else asked)
+        // Kept while he talks, so that what is over it does not jump at each turn.
+        words.visibility = if (talks || words.text.isNotEmpty()) View.VISIBLE else View.GONE
+        words.minHeight = if (talks && tall && trouble.isEmpty()) dp(88) else 0
+        // While he talks Boni says them itself.
+        words.accessibilityLiveRegion =
+            if (talks && trouble.isEmpty()) View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
+        answers.minimumHeight = if (talks && tall) dp(68) else 0
+        make(answers, asking.takeIf { names.isNotEmpty() }) {
+            if (asking != null) choices(asking, names)
+            // Where not all of it fits, the question and its answers are what is seen.
+            scroll.post {
+                val answered = minOf(answers.bottom - scroll.height, answers.top)
+                scroll.scrollTo(0, if (answers.childCount > 0) maxOf(state.top, answered) else 0)
             }
-            LiveCall.At.TALKING -> {
-                button(R.string.call_speaker, on = c.speaker) { c.line?.speaker(!c.speaker) }
-                button(R.string.call_hang_up, main = true) { Calls.hangUp(app) }
-            }
-            LiveCall.At.OVER -> {
-                button(R.string.call_go_on) {
-                    startActivity(UnlockActivity.intent(this))
-                    finish()
-                }
-                if (!leaving) {
-                    leaving = true
-                    // Put off or not taken, there is nothing to go on with.
-                    page.postDelayed({ if (call === c && c.at == LiveCall.At.OVER) finish() }, if (c.why != null) Calls.EXPLAINS_MS else if (c.talked) STAYS_MS else 0)
-                }
-            }
+        }
+        make(rows, c to c.at) { more(c) }
+        make(foot, c to c.at) { round(c) }
+        if (talks) loudspeaker(c.speaker)
+        if (c.at == LiveCall.At.OVER && !leaving) {
+            leaving = true
+            // Put off or not taken, there is nothing to go on with.
+            foot.postDelayed({ if (call === c && c.at == LiveCall.At.OVER) finish() }, if (c.why != null) Calls.EXPLAINS_MS else if (c.talked) STAYS_MS else 0)
         }
     }
 
-    /** What Boni is saying, to be read where it cannot be heard; and at the end, why it could not go on. */
-    private fun said(c: LiveCall): String = when (c.at) {
-        LiveCall.At.TALKING ->
-            if (c.words.his && getSystemService(KeyguardManager::class.java).isKeyguardLocked) "" else c.words.text
-        LiveCall.At.OVER -> c.why?.let { Calls.said(this, it) }.orEmpty()
+    /** What to do when he was not heard or understood; nothing when there is nothing that he can do. */
+    private fun wrong(why: CallWhy, touch: Boolean): String = when (why) {
+        CallWhy.NOISE -> getString(if (touch) R.string.call_noise_touch else R.string.call_noise_say)
+        CallWhy.NOT_UNDERSTOOD -> getString(if (touch) R.string.call_unclear_touch else R.string.call_unclear_say)
+        CallWhy.NO_MICROPHONE -> if (touch) getString(R.string.call_deaf_touch) else ""
         else -> ""
+    }
+
+    /** Written only when it changes: the same said again would be read aloud again (TalkBack). */
+    private fun says(v: TextView, s: String) {
+        if (v.text.toString() != s) v.text = s
+        v.visibility = if (s.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun make(group: LinearLayout, of: Any?, fill: () -> Unit) {
+        if (group in made && made[group] == of) return
+        made[group] = of
+        group.removeAllViews()
+        fill()
+    }
+
+    /** Two short ones side by side, as «Sí» and «No»; any others, one under the other. */
+    private fun choices(asking: CallTalk.Asking, names: List<String>) {
+        val short = names.size == 2 && names.all { it.length <= SHORT }
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(if (tall) 16 else 10), 0, 0)
+        }
+        if (short) answers.addView(row, MATCH_PARENT, WRAP_CONTENT)
+        names.forEachIndexed { i, s ->
+            val answer = pill(s) { asking.pick(i) }.apply { minWidth = dp(96) }
+            if (short) row.addView(answer, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(6), 0, dp(6), 0) })
+            else answers.addView(answer, under(first = i == 0))
+        }
+    }
+
+    private fun under(first: Boolean) =
+        LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (first) 20 else 10) }
+
+    private fun more(c: LiveCall) {
+        val app = applicationContext
+        val add = { v: View -> rows.addView(v, under(first = rows.childCount == 0)) }
+        if (c.at == LiveCall.At.NOT_NOW) {
+            for (at in c.asked.later) {
+                val name = when (at) {
+                    "soon" -> R.string.call_soon
+                    "afternoon" -> R.string.call_afternoon
+                    else -> R.string.call_no
+                }
+                add(pill(getString(name)) { Calls.chose(app, at) })
+            }
+            add(pill(getString(R.string.call_never), quiet = true) { never() })
+        } else if (c.at == LiveCall.At.OVER) {
+            add(pill(getString(R.string.call_go_on)) {
+                startActivity(UnlockActivity.intent(this))
+                finish()
+            })
+        }
+    }
+
+    private fun round(c: LiveCall) {
+        val app = applicationContext
+        if (c.at == LiveCall.At.RINGING) {
+            round(R.string.call_not_now, R.drawable.ic_call_later, SURFACE, TEXT) { Calls.notNow(app) }
+            round(R.string.call_answer, R.drawable.ic_call, ACCENT, BG) { Calls.answer(app) }
+        } else if (c.at == LiveCall.At.TALKING) {
+            speaker = round(R.string.call_speaker, R.drawable.ic_call_speaker, SURFACE, TEXT, { c.speaker }) { c.line?.speaker(!c.speaker) }
+            round(R.string.call_hang_up, R.drawable.ic_call_end, BAD, BG) { Calls.hangUp(app) }
+        }
     }
 
     /** Whoever turns it off is its owner: with the phone locked, it is unlocked first. */
@@ -192,34 +341,82 @@ class CallActivity : Activity() {
         }
     }
 
-    private fun button(name: Int, main: Boolean = false, quiet: Boolean = false, on: Boolean = false, pressed: () -> Unit) {
-        val shape = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            setColor(if (main) ACCENT else if (quiet) Color.TRANSPARENT else if (on) ON else SURFACE)
-            if (!main && !quiet) setStroke(dp(1), if (on) ACCENT else LINE)
-        }
-        page.addView(
-            Button(this).apply {
-                text = getString(name)
-                isAllCaps = false
-                isSelected = on
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (quiet) 16f else 18f)
-                setTextColor(if (main) BG else if (quiet) MUTED else TEXT)
-                background = RippleDrawable(ColorStateList.valueOf(PRESSED), shape, null)
-                stateListAnimator = null
-                minHeight = dp(if (quiet) 56 else 72)
-                setOnClickListener { pressed() }
-            },
-            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) },
-        )
+    /** Changed where it is: the phone changes it by itself, also with a finger on «Colgar». */
+    private fun loudspeaker(on: Boolean) {
+        val button = speaker?.takeIf { it.tag != on } ?: return
+        button.tag = on
+        button.background = ripple(circle(if (on) ON else SURFACE))
+        button.setColorFilter(if (on) ACCENT else TEXT)
     }
 
-    private fun text(s: String, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
-        text = s
+    private fun circle(color: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
+    }
+
+    /** Not for the second of two quick touches: «Contestar» leaves «Colgar» in its place. */
+    private fun once(pressed: () -> Unit) = View.OnClickListener { if (SystemClock.uptimeMillis() - since >= TWICE_MS) pressed() }
+
+    private fun ripple(shape: GradientDrawable) = RippleDrawable(ColorStateList.valueOf(PRESSED), shape, null)
+
+    private fun pill(name: String, quiet: Boolean = false, pressed: () -> Unit) = Button(this).apply {
+        text = name
+        isAllCaps = false
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (quiet) 16f else 18f)
+        setTextColor(if (quiet) MUTED else TEXT)
+        background = ripple(GradientDrawable().apply {
+            cornerRadius = dp(26).toFloat()
+            setColor(if (quiet) Color.TRANSPARENT else SURFACE)
+            if (!quiet) setStroke(dp(1), LINE)
+        })
+        typeface = Typeface.DEFAULT
+        stateListAnimator = null
+        minHeight = dp(52)
+        setPadding(dp(20), dp(10), dp(20), dp(10))
+        setOnClickListener(once(pressed))
+    }
+
+    /** A circle with its name under it, which is touched too. */
+    private fun round(name: Int, icon: Int, back: Int, front: Int, on: (() -> Boolean)? = null, pressed: () -> Unit): ImageView {
+        val circle = ImageView(this).apply {
+            setImageResource(icon)
+            setColorFilter(front)
+            scaleType = ImageView.ScaleType.CENTER
+            background = ripple(circle(back))
+            isDuplicateParentStateEnabled = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        foot.addView(
+            column().apply {
+                addView(circle, LinearLayout.LayoutParams(dp(72), dp(72)))
+                addView(text(15f, SOFT).apply {
+                    text = getString(name)
+                    setPadding(0, dp(9), 0, 0)
+                })
+                accessibilityDelegate = object : View.AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = if (on == null) Button::class.java.name else Switch::class.java.name
+                        info.isCheckable = on != null
+                        info.isChecked = on?.invoke() == true
+                    }
+                }
+                setOnClickListener(once(pressed))
+            },
+            LinearLayout.LayoutParams(dp(136), WRAP_CONTENT),
+        )
+        return circle
+    }
+
+    private fun column() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+    }
+
+    private fun text(sp: Float, color: Int) = TextView(this).apply {
         gravity = Gravity.CENTER
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
         setTextColor(color)
-        if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -232,13 +429,24 @@ class CallActivity : Activity() {
         /** How long the end stays, for whoever wants to go on in Boni. */
         private const val STAYS_MS = 6_000L
 
+        /** Two touches closer than this are one. */
+        private const val TWICE_MS = 500L
+
+        /** The letters of an answer that has another beside it. */
+        private const val SHORT = 10
+
+        /** From this height of the screen, in dp. */
+        private const val TALL = 600
+
         // The app's tokens, dark (docs/design-guide.md §2), as its other windows with no page (PickActivity).
         private val BG = Color.parseColor("#16171A")
-        private val SURFACE = Color.parseColor("#1D1E22")
+        private val SURFACE = Color.parseColor("#232429")
         private val LINE = Color.parseColor("#34363D")
         private val TEXT = Color.parseColor("#E9EAED")
+        private val SOFT = Color.parseColor("#C2C5CC")
         private val MUTED = Color.parseColor("#8B8F99")
         private val ACCENT = Color.parseColor("#7B8CFF")
+        private val BAD = Color.parseColor("#FF6B6B")
         private val ON = Color.parseColor("#2A2D44")
         private val PRESSED = Color.parseColor("#33FFFFFF")
 

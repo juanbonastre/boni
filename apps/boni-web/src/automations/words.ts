@@ -255,7 +255,7 @@ export function ruleWords(t: T, rule: Readonly<Record<string, ParamValue>>): str
 
 /** A page's things and his automations as he calls them, by their ids: undefined for one not known (yet). */
 export type Places = (
-  of: "page" | "block" | "control" | "value" | "automation",
+  of: "page" | "block" | "control" | "value" | "automation" | "situation",
   id: string,
 ) => string | undefined;
 
@@ -298,7 +298,13 @@ export function summaryWords(
       case "picker":
         if (typeof v !== "string") return String(v);
         // A page and its block (AU-134) by their names once the app knows them; an id says nothing to him.
-        if (p.of === "page" || p.of === "block" || p.of === "control" || p.of === "automation")
+        if (
+          p.of === "page" ||
+          p.of === "block" ||
+          p.of === "control" ||
+          p.of === "automation" ||
+          p.of === "situation"
+        )
           return places?.(p.of, v) ?? "";
         return p.of === "collection" ? (collections[v] ?? v) : v;
       case "choice":

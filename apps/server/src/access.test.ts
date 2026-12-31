@@ -8,7 +8,7 @@ import type { Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { label } from "@boni/entities";
+import { label, newId } from "@boni/entities";
 import { issueSession } from "@boni/identity";
 import { LEVELS, type Level, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -214,6 +214,51 @@ describe("a connected assistant, at each level", () => {
     // As one that never was.
     for (const tool of ["read", "origin"])
       expect(await mcp(tool, { id: e.id })).toEqual(await mcp(tool, { id: "e_nadie" }));
+  });
+
+  it("D-170: a view made for a collection it may not read is not there for it, by any tool", async () => {
+    const id = newId("e");
+    const spec = {
+      version: 1,
+      shape: "cards",
+      slots: [{ id: "horas", name: "Horas de riego", kind: "number" }],
+      pieces: [{ type: "title" }, { type: "value", slot: "horas" }],
+    };
+    const made = { id, name: "Ficha del huerto", spec, type: PLAN, slots: {} };
+    expect((await call("POST", "/api/views", made)).body.error).toBeUndefined();
+    const asked: [string, Record<string, unknown>][] = [
+      ["views_list", {}],
+      ["read", { id }],
+      ["origin", { id }],
+      ["search", { query: "Ficha del huerto" }],
+      ["recent_changes", {}],
+      ["collection_view", { type: "libro", name: "F", view: { layout: "own", own: { view: id } } }],
+    ];
+    expect((await mcp("views_list", {})).text).toContain("Horas de riego");
+    for (const level of ["know", "none"] as const) {
+      give(level);
+      for (const [tool, args] of asked) {
+        const { text } = await mcp(tool, args);
+        expect(text, `${tool} at ${level}`).not.toMatch(/Ficha del huerto|Horas de riego/);
+      }
+      expect((await mcp("collection_view", asked[5]?.[1] ?? {})).text).toContain("no-such-view");
+    }
+    // A page that uses it over another collection says neither which one nor what its slots are called.
+    const own = { view: id, slots: { horas: "f_titulo" } };
+    const table = { id: "b_t", type: "database", source: LIBRO, view: { layout: "own", own } };
+    const page = { title: "Portada de casa", spec: { version: 1, blocks: [table] } };
+    const at = ((await call("POST", "/api/pages", page)).body.page as { id: string }).id;
+    const pages: [string, Record<string, unknown>][] = [
+      ["read", { id: at }],
+      ["search", { query: "Portada de casa" }],
+    ];
+    for (const [tool, args] of pages) {
+      const { text } = await mcp(tool, args);
+      expect(text, tool).toContain("Portada de casa");
+      expect(text, tool).not.toMatch(new RegExp(`horas|${id}`));
+    }
+    give("read");
+    expect((await mcp("read", { id: at })).text).toContain("horas");
   });
 
   it("D-103: an automation whose Boni step names the collection by its name is in its list, as one that says its key", async () => {

@@ -88,6 +88,7 @@ import {
   type DataRow,
   type DataType,
   type DataValue,
+  doneClass,
   fieldEditable,
   isGone,
   isPurged,
@@ -110,7 +111,16 @@ import { titleShown } from "../core/fileName.ts";
 import { dateFormat, day, localeOf, moment, money, tidy, wholeNumber } from "../core/format.ts";
 import { fold, hasWords, wordsOf } from "../core/formLogic.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
-import { asList, boxesOf, eventsBy, keptBox, phoneBox, rowBox, viewBox } from "../core/listBox.ts";
+import {
+  asList,
+  boxesOf,
+  eventsBy,
+  keptBox,
+  lookBy,
+  phoneBox,
+  rowBox,
+  viewBox,
+} from "../core/listBox.ts";
 import { mothersFor } from "../core/mothers.ts";
 import { newRowValues } from "../core/newRow.ts";
 import { optionColor } from "../core/optionColor.ts";
@@ -190,7 +200,7 @@ import { DataDiagram, FlowMap } from "./Later.tsx";
 import { ListShown, tickRow } from "./ListShown.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { tellApart } from "./mentionLines.ts";
-import { OwnSlots } from "./OwnSlots.tsx";
+import { OnlyHere, OwnSlots } from "./OwnSlots.tsx";
 import { OwnPieces, ownClass } from "./OwnView.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
@@ -315,11 +325,12 @@ export function DatabaseBlock({
   const boxed = !!box && !boni && !filtersBox(view.filter, box.id);
   const events = !!type && eventsBy(type, box);
   const listKey = table ?? source;
-  const [, setChosen] = useState<ListShow>();
+  // Counted, not kept: the same choice in another view, by another box, is drawn again too.
+  const [, setChosen] = useState(0);
   const show = boxed ? (chosenShow(listKey, box.id) ?? opensOn(events)) : "all";
   const onShow = (s: ListShow) => {
     if (box) listFilters.set(listKey, { box: box.id, show: s });
-    setChosen(s);
+    setChosen((n) => n + 1);
   };
   const shownRules = useMemo(
     () => (box ? boxRules(box.id, show, events) : []),
@@ -1582,7 +1593,7 @@ function ViewOptions({
               value={count(rules.length)}
               onClick={() => setPanel("filter")}
             />
-            {ownSpec && ownSpec.slots.length > 0 && (
+            {ownSpec && (
               <NextRow
                 label={LABEL.slots}
                 value={t("views.slotsFilled", {
@@ -1674,7 +1685,7 @@ function ViewOptions({
         ) : panel === "layout" ? (
           <div className="menu-list">
             {head}
-            <LayoutTiles type={type} layouts={layouts} view={view} onPick={onView} />
+            <LayoutTiles close={close} type={type} layouts={layouts} view={view} onPick={onView} />
           </div>
         ) : panel === "slots" && ownSpec && view.own ? (
           <div className="menu-list scroll">
@@ -1686,6 +1697,12 @@ function ViewOptions({
               onSlots={(slots) =>
                 view.own && onView({ ...view, own: { view: view.own.view, slots } })
               }
+            />
+            <OnlyHere
+              close={close}
+              type={type.id}
+              own={view.own}
+              onOwn={(own) => onView({ ...view, own })}
             />
           </div>
         ) : panel === "filter" ? (
@@ -4589,7 +4606,7 @@ function CardsView({
         <div
           key={r.id}
           data-row={r.id}
-          className={`${gallery ? "db-card" : "db-list-row"}${tick && r.values[tick.id] === true ? " done" : ""}${cards.open === r.id ? " menu-open" : ""}${beside === r.id ? " beside" : ""}`}
+          className={`${gallery ? "db-card" : "db-list-row"}${doneClass(!!tick && r.values[tick.id] === true, tick && lookBy(type, tick))}${cards.open === r.id ? " menu-open" : ""}${beside === r.id ? " beside" : ""}`}
           {...pointRow(t, type, r)}
           onContextMenu={cards.onMenu(r)}
         >

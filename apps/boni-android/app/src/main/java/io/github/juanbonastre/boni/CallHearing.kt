@@ -2,6 +2,7 @@ package io.github.juanbonastre.boni
 
 import java.text.Normalizer
 import java.util.concurrent.Future
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -217,6 +218,27 @@ class Listening(waitMs: Long, longestMs: Long, private val read: (ShortArray) ->
 
     private fun joined(all: List<Future<String>>, wait: (Future<String>) -> String) =
         all.joinToString(" ") { wait(it) }.replace(Regex("\\s+"), " ").trim()
+}
+
+/** How loud a moment of sound is, for the call's screen to move with it (`CallOrb`). */
+object Loudness {
+    /** Of `count` samples, from 0, a quiet room, to 1, a voice close by. */
+    fun of(count: Int, sample: (Int) -> Int): Float {
+        if (count <= 0) return 0f
+        var sum = 0.0
+        for (i in 0 until count) sample(i).let { sum += it.toDouble() * it }
+        val db = 20 * log10(sqrt(sum / count).coerceAtLeast(1.0) / 32_768)
+        return ((db - QUIET) / (LOUD - QUIET)).coerceIn(0.0, 1.0).toFloat()
+    }
+
+    /** Of the sound that Boni says (16 bits, little endian), around the frame that is heard now. */
+    fun at(pcm: ByteArray, frame: Int, count: Int): Float {
+        val n = minOf(count, pcm.size / 2 - frame)
+        return of(n) { (pcm[(frame + it) * 2].toInt() and 0xff) or (pcm[(frame + it) * 2 + 1].toInt() shl 8) }
+    }
+
+    private const val QUIET = -50.0
+    private const val LOUD = -15.0
 }
 
 /** What the words heard are. */

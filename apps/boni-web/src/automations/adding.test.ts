@@ -41,6 +41,7 @@ describe("the panel «Añadir un paso»", () => {
       ...CATALOGUE.filter((s) => s.category === "trigger").map((s) => ({ type: s.type })),
       { type: "change" },
       { type: "upload" },
+      { type: "situation" },
       { type: "failure" },
       { type: "boni.mail" },
     ];
@@ -73,7 +74,15 @@ describe("the panel «Añadir un paso»", () => {
     );
     expect(searchPanel("bloque", "steps", say)).toEqual([{ type: "pageShow" }]);
     expect(searchPanel("bloque", "steps", say, missingTypes(null))).toEqual([]);
-    const links = { startable: [], buttons: {}, events: false, knows: [], feeds: {}, callable: [] };
+    const links = {
+      startable: [],
+      buttons: {},
+      events: false,
+      knows: [],
+      feeds: {},
+      situations: null,
+      callable: [],
+    };
     expect(searchPanel("bloque", "steps", say, missingTypes(links))).toEqual([
       { type: "pageShow" },
     ]);
@@ -91,7 +100,14 @@ describe("the panel «Añadir un paso»", () => {
     );
   });
   it("IN-01 · with a server that does not know «Consultar una web» the step is neither listed nor found", () => {
-    const links = { startable: [], buttons: {}, events: true, feeds: {}, callable: [] };
+    const links = {
+      startable: [],
+      buttons: {},
+      events: true,
+      feeds: {},
+      situations: null,
+      callable: [],
+    };
     const found = (knows: string[]) =>
       searchPanel("web", "steps", say, missingTypes({ ...links, knows }));
     expect(found(["open", "changes"])).toEqual([]);
@@ -99,7 +115,14 @@ describe("the panel «Añadir un paso»", () => {
     expect(searchPanel("web", "steps", say, missingTypes(null))).toEqual([]);
   });
   it("D-157 · AU-220 · «Llega un correo» and «Preparar respuesta» are listed and found only with a mailbox", () => {
-    const links = { startable: [], buttons: {}, events: true, feeds: {}, callable: [] };
+    const links = {
+      startable: [],
+      buttons: {},
+      events: true,
+      feeds: {},
+      situations: null,
+      callable: [],
+    };
     const without = (knows: string[]) => missingTypes({ ...links, knows });
     expect(searchPanel("correo", "triggers", say, without([]))).toEqual([]);
     expect(searchPanel("correo", "triggers", say, without(["mail"]))).toEqual([
@@ -117,6 +140,7 @@ describe("the panel «Añadir un paso»", () => {
       events: true,
       knows: [],
       feeds: {},
+      situations: null,
       callable: null,
     });
     for (const [q, type] of [
@@ -130,7 +154,11 @@ describe("the panel «Añadir un paso»", () => {
     }
     expect(searchPanel("falla", "triggers", say)).toEqual([{ type: "failure" }]);
     // AU-113, AU-117: what starts by a change of his data came later still.
-    const calls = { ...{ startable: [], buttons: {}, events: true, feeds: {} }, callable: [] };
+    const calls = {
+      ...{ startable: [], buttons: {}, events: true, feeds: {} },
+      situations: null,
+      callable: [],
+    };
     for (const [q, type] of [
       ["cambia", "change"],
       ["subir", "upload"],
@@ -140,6 +168,11 @@ describe("the panel «Añadir un paso»", () => {
       expect(found(["open"])).toEqual([]);
       expect(found(["open", "changes"])).toEqual([{ type }]);
     }
+    // D-127: a situation of his, later still.
+    const waits = (knows: string[]) =>
+      searchPanel("situación", "triggers", say, missingTypes({ ...calls, knows }));
+    expect(waits(["open", "changes"])).toEqual([]);
+    expect(waits(["situations"])).toEqual([{ type: "situation" }]);
     expect(searchPanel("falla", "triggers", say, before)).toEqual([]);
     expect(panelList("triggers", before)).toEqual({
       kind: "triggers",
@@ -152,6 +185,7 @@ describe("the panel «Añadir un paso»", () => {
       events: true,
       knows: ["open"],
       feeds: {},
+      situations: null,
       callable: [],
     });
     const list = panelList("steps", now);

@@ -9,7 +9,7 @@
  * and, only while the run shown is under way and the window is seen, every few seconds. Nothing asks rows but the
  * step's view, a page at a time; every name and value is painted as plain text (A-01).
  */
-import { BONI_TRIGGERS } from "@boni/automations";
+import { BONI_TRIGGERS, FORGOTTEN } from "@boni/automations";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -416,7 +416,7 @@ function RunDetail({
   const why = failureWords(t, lang, r, saidNames(types));
   const limit = look && bad(r) && r.state === "failed" ? stoppedByLimit(look) : null;
   const hasSteps = Object.keys(view.steps).length > 0;
-  const canRetry = !r.test && ended(r) && r.state !== "missed";
+  const canRetry = !r.test && ended(r) && r.state !== "missed" && r.startedBy !== FORGOTTEN;
   const canPin = !phone && !!doc && view.trigger in view.steps && ended(r);
 
   /** «Reintentar» (AU-100): at once when it runs the same version and wrote nothing; else its box says why first. */

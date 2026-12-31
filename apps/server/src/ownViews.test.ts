@@ -17,7 +17,7 @@ import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { viewsTold } from "./ownViewActions.ts";
-import { listViews } from "./ownViews.ts";
+import { listViews, viewDetail } from "./ownViews.ts";
 import { createPage, getPage } from "./pages.ts";
 import { pageRead } from "./screen.ts";
 
@@ -581,6 +581,175 @@ describe("D-170: a view of his own is drawn, saved by his hand and used", () => 
     };
     const t = await turn(["screen.draft_view", { collection: "libros", name: "F", view: spec }]);
     expect(JSON.stringify(t)).toContain(`constructor\\":\\"${L.estado}`);
+  });
+
+  it("«Tus vistas» is told where a view is used and the drawings it had, and going back to one is a change of now", async () => {
+    const { view } = (await save()) as unknown as Saved;
+    const slots = { largo: L.paginas };
+    const store = host.store(1);
+    const page = createPage(
+      store,
+      {
+        title: "Mi semana",
+        spec: {
+          version: 1,
+          blocks: [
+            {
+              id: "b_tabla",
+              type: "database",
+              source: LIBROS,
+              view: { layout: "own", own: { view: view.id, slots } },
+            },
+          ],
+        },
+      },
+      "movil-ejemplo",
+    ).id;
+    const path = `/api/views/${view.id}`;
+    const less = { ...SPEC, slots: [], pieces: [{ type: "title" }] };
+    const put = (b: object) => send("personal", path, b, "PUT");
+    expect((await put({ spec: less, base: view.version })).error).toBeUndefined();
+    expect((await put({ name: "Corta", base: view.version + 1 })).error).toBeUndefined();
+    const one = (await send("personal", path, {}, "GET")) as unknown as ReturnType<
+      typeof viewDetail
+    >;
+    expect(one.madeFor).toBe(LIBROS);
+    expect(one.uses).toMatchObject([
+      { type: LIBROS, tab: { name: "Ficha con portada" } },
+      { type: LIBROS, slots, page: { id: page, title: "Mi semana", block: "b_tabla" } },
+    ]);
+    expect(one.versions.map((v) => [v.name, v.spec?.slots.length])).toEqual([
+      ["Corta", 0],
+      ["Ficha con portada", 0],
+      ["Ficha con portada", SPEC.slots.length],
+    ]);
+    // The columns of the slots it had are where they were, so the drawing of before is whole again.
+    const back = await put({ spec: one.versions[2]?.spec, base: one.view.version });
+    expect(back.view).toMatchObject({ name: "Corta", spec: SPEC });
+    expect(getPage(store, page)?.spec.blocks[0]).toMatchObject({ view: { own: { slots } } });
+  });
+
+  it("«Solo aquí»: a place takes a copy, in the same write, and the others go on with the one they had", async () => {
+    const { view, tab } = (await save()) as unknown as Saved;
+    const store = host.store(1);
+    const copy = { id: newId("e"), name: view.name, spec: SPEC, type: LIBROS, slots: {} };
+    const none = await send("personal", "/api/views", { ...copy, instead: newId("e") });
+    expect(none.error).toBe("not-found");
+    expect(listViews(store)).toHaveLength(1);
+    const split = { ...copy, instead: view.id };
+    const got = (await send("personal", "/api/views", split)) as unknown as Saved;
+    expect(got.view.name).toBe("Ficha con portada 2");
+    expect(got.tab).toMatchObject({ id: tab.id, name: got.view.name, own: { view: copy.id } });
+    // Its answer lost and sent again: the same one, and no other tab.
+    const again = (await send("personal", "/api/views", split)) as unknown as Saved;
+    expect(again).toEqual(got);
+    expect(rowUiOf(store, LIBROS).views.filter((v) => v.layout === "own")).toHaveLength(1);
+    // For a page's table only the record is made: the page is saved as any change of it.
+    const alone = { id: newId("e"), name: "Suelta", spec: SPEC, madeFor: LIBROS };
+    expect(await send("personal", "/api/views", alone)).toMatchObject({ view: { id: alone.id } });
+    expect(rowUiOf(store, LIBROS).views.filter((v) => v.layout === "own")).toHaveLength(1);
+  });
+
+  it("it goes to the Papelera by his hand, as he saw it, and comes back to the places that had it", async () => {
+    const { view } = (await save()) as unknown as Saved;
+    const store = host.store(1);
+    const path = `/api/views/${view.id}`;
+    expect((await send("lector", `${path}?base=${view.version}`, {}, "DELETE")).error).toBe(
+      "mcp-only",
+    );
+    expect((await send("personal", `${path}?base=9`, {}, "DELETE")).error).toBe("stale");
+    expect((await send("personal", path, {}, "DELETE")).error).toBe("stale");
+    const del = await send("personal", `${path}?base=${view.version}`, {}, "DELETE");
+    expect(del).toEqual({ ok: true });
+    expect(listViews(store)).toEqual([]);
+    const trash = async () =>
+      ((await send("personal", "/api/pages-trash/all", {}, "GET")).items as { id: string }[]).find(
+        (x) => x.id === view.id,
+      );
+    expect(await trash()).toMatchObject({ kind: "view", title: "Ficha con portada" });
+    // Another took its name meanwhile.
+    await save({ id: newId("e") });
+    const back = await send("personal", `${path}/restore`);
+    expect(back.view).toMatchObject({ id: view.id, name: "Ficha con portada 2" });
+    expect(await trash()).toBeUndefined();
+    expect(rowUiOf(store, LIBROS).views.some((v) => v.own?.view === view.id)).toBe(true);
+    expect((await send("personal", `${path}/restore`)).error).toBe("not-found");
+  });
+
+  it("a change drawn in the conversation keeps the column of the slot it takes away, for when that drawing is back", async () => {
+    const { view, tab } = (await save()) as unknown as Saved;
+    const store = host.store(1);
+    const mine = () => rowUiOf(store, LIBROS).views.find((v) => v.id === tab.id)?.own?.slots;
+    const whole = mine();
+    const [first, ...rest] = SPEC.slots;
+    expect(whole?.[first?.id ?? ""]).toBeTruthy();
+    const less = {
+      ...SPEC,
+      slots: rest,
+      pieces: [{ type: "title" }, ...rest.map((s) => ({ type: "value", slot: s.id }))],
+    };
+    const slots = Object.fromEntries(Object.entries(whole ?? {}).filter(([k]) => k !== first?.id));
+    const path = `/api/views/${view.id}`;
+    const put = { spec: less, base: view.version, type: LIBROS, slots };
+    expect((await send("personal", path, put, "PUT")).error).toBeUndefined();
+    expect(mine()).toEqual(whole);
+    // «Solo aquí» takes every tab of the collection that had it, each with its columns.
+    const ui = rowUiOf(store, LIBROS);
+    const two = ui.views.map((v) => ({ ...v }));
+    two.push({ ...(ui.views.find((v) => v.id === tab.id) as (typeof two)[number]), id: "v_dos" });
+    store.setSetting(`${ROW_UI}${LIBROS}`, JSON.stringify({ ...ui, views: two }));
+    const copy = { id: newId("e"), name: "Otra", spec: SPEC, type: LIBROS, slots: {} };
+    await send("personal", "/api/views", { ...copy, instead: view.id });
+    const its = rowUiOf(store, LIBROS).views.filter((v) => v.own);
+    expect(its.map((v) => v.own?.view)).toEqual([copy.id, copy.id]);
+    expect(its[1]?.own?.slots).toEqual(whole);
+  });
+
+  it("a copy says as little to a model as the view it came from, and one deleted for good is not said to be back", async () => {
+    const store = host.store(1);
+    const closed = { id: newId("e"), name: "Ánimo de cada día", spec: SPEC, madeFor: DIARIO };
+    await send("personal", "/api/views", closed);
+    const from = { ...closed, id: newId("e"), madeFor: LIBROS, from: closed.id };
+    await send("personal", "/api/views", from);
+    const { view } = (await save({ name: "Otra" })) as unknown as Saved;
+    const shown = () => viewsTold(readStore(store), []).map((v) => v.id);
+    expect(shown()).toEqual([view.id]);
+    // Changed over that one, it is as closed too.
+    const over = { spec: SPEC, base: view.version, type: DIARIO, slots: {} };
+    await send("personal", `/api/views/${view.id}`, over, "PUT");
+    expect(shown()).toEqual([]);
+    const path = `/api/views/${from.id}`;
+    await send("personal", `${path}?base=1`, {}, "DELETE");
+    await send("personal", `/api/pages-trash/${from.id}`, {}, "DELETE");
+    expect((await send("personal", `${path}/restore`)).error).toBe("purged");
+  });
+
+  it("of many places and versions it tells the first and how many more", async () => {
+    const { view } = (await save()) as unknown as Saved;
+    const store = host.store(1);
+    const by = label("own", "personal", [{ kind: "code", id: "views" }]);
+    for (let n = 0; n < 55; n++)
+      store.update(view.id, { f_name: { value: `F ${n}`, label: by } }, { actor: "system" });
+    const own = { view: view.id, slots: {} };
+    const block = (n: number) => ({
+      type: "database",
+      id: `b_${n}`,
+      source: LIBROS,
+      view: { layout: "own", own },
+    });
+    for (let p = 0; p < 3; p++)
+      createPage(
+        store,
+        {
+          title: `P ${p}`,
+          spec: { version: 1, blocks: Array.from({ length: 40 }, (_, n) => block(n)) },
+        } as never,
+        "movil-ejemplo",
+      );
+    const one = viewDetail(store, view.id);
+    expect([one.versions.length, one.older, one.uses.length, one.view.uses]).toEqual([
+      50, 6, 100, 121,
+    ]);
   });
 
   it("one a newer Boni wrote is not read as one, nor written over", async () => {

@@ -30,6 +30,7 @@ import { lookAtChanges } from "./changes.ts";
 import { judgeCells, judgeDue } from "./learning.ts";
 import { asksWeb, expireWaits, missRun, readyFor, startScheduledRun, tellLearned } from "./runs.ts";
 import type { ScheduleEntry } from "./scheduleColumn.ts";
+import { situationsTick } from "./situation.ts";
 
 /** What a tick does with one automation now: start the hour that is due, keep it as «No corrió», or nothing. */
 export type DueHour = { step: string; slot: number; missed: boolean } | null;
@@ -115,11 +116,8 @@ export class AutomationScheduler {
       const store = this.o.store(account);
       const tz = this.o.zone(account);
       readyFor(store, { zone: tz, ...(this.o.box ? { box: this.o.box } : {}) });
-      for (const going of expireWaits(store, {
-        now,
-        zone: tz,
-        ...(this.o.box ? { box: this.o.box } : {}),
-      })) {
+      const at = { now, zone: tz, ...(this.o.box ? { box: this.o.box } : {}) };
+      for (const going of [...expireWaits(store, at), ...situationsTick(store, at)]) {
         const job = going.finally(() => this.started.delete(job));
         this.started.add(job);
         out.push(job);

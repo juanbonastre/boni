@@ -253,6 +253,7 @@ import {
 } from "./people.ts";
 import { asksByCall } from "./phoneCall.ts";
 import type { Cell, FieldLabel, Row } from "./rows.ts";
+import { SITUATION_TYPE } from "./situation.ts";
 import { copy, fieldLabel, joinAll, StopRun, setField, TRANSFORM_AND_LOGIC } from "./steps.ts";
 import {
   batchFits,
@@ -464,7 +465,7 @@ export interface Execution {
 
 /**
  * What `$run.startedBy` says (AU-195): by hand, a «Programada» at its hour, another automation that calls it (AU-112), or
- * the failure of another (AU-118), a change in a collection (AU-113) or a file uploaded to one (AU-117).
+ * the failure of another (AU-118), a change in a collection (AU-113), a file uploaded to one (AU-117) or a situation of his that begins or ends (D-127).
  */
 export const STARTED_BY = [
   "user",
@@ -473,14 +474,19 @@ export const STARTED_BY = [
   "failure",
   CHANGE_TYPE,
   UPLOAD_TYPE,
+  SITUATION_TYPE,
 ] as const;
 export type StartedBy = (typeof STARTED_BY)[number];
+/** How a run says that what started it is not kept any more: a situation of his, a month later or deleted (D-127). */
+export const FORGOTTEN = "forgotten";
 
 /** What a test of a trigger says it was started by: what would start it, not the hand that tests it (AU-195). */
 export const startedInTest = (trigger: string | undefined): StartedBy =>
   trigger === FAILURE_TYPE
     ? "failure"
-    : (([CHANGE_TYPE, UPLOAD_TYPE, "schedule"] as const).find((x) => x === trigger) ?? "user");
+    : (([CHANGE_TYPE, UPLOAD_TYPE, SITUATION_TYPE, "schedule"] as const).find(
+        (x) => x === trigger,
+      ) ?? "user");
 
 /** How a run started, missing taken as not a hand (`RunInput.startedBy`). */
 export const startedByOf = (input: Pick<RunInput, "startedBy">): StartedBy =>
@@ -755,8 +761,8 @@ function triggerRow(step: Step, given: RunInput["fields"]): Row {
   if (isBoniTrigger(step.type)) return boniTriggerRow(step, given);
   if (isChangeType(step.type)) return changedRow(given);
   const types = new Map<string, string>();
-  // A «Programada» gives the hour that was due (AU-114); «Disparado por el usuario», the fields it asks for.
-  if (step.type === "schedule") types.set("date", "datetime");
+  // A «Programada» gives the hour that was due (AU-114), a situation when it began or ended; «Disparado por el usuario», the fields it asks for.
+  if (step.type === "schedule" || step.type === SITUATION_TYPE) types.set("date", "datetime");
   // «Falla una automatización»: which, in which step, why, when and its run (AU-118).
   else if (step.type === FAILURE_TYPE)
     for (const k of Object.values(FAILURE_ROW))

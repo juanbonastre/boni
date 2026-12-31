@@ -7,6 +7,7 @@ import { type Label, label, plainName } from "@boni/entities";
 import { StoreError, type UserStore } from "@boni/store";
 import {
   type DatabaseView,
+  keepSlots,
   MAX_VIEWS,
   OWN_LIMITS,
   type OwnViewSpec,
@@ -71,26 +72,93 @@ export function getView(store: UserStore, id: string): OwnView | null {
     : null;
 }
 
-/** The places that draw their rows with each view: a collection's tab, or a table of a page. */
-export function viewUses(
-  store: UserStore,
-): Map<string, { type: string; tab?: string; page?: string }[]> {
-  const out = new Map<string, { type: string; tab?: string; page?: string }[]>();
-  const add = (v: DatabaseView, at: { type: string; tab?: string; page?: string }) => {
+/** A place that draws its rows with a view: a collection's tab, or a table of a page. */
+export interface ViewUse {
+  /** The collection whose rows it draws, and with which column in each slot. */
+  type: string;
+  slots: Record<string, string>;
+  tab?: { id: string; name: string };
+  page?: { id: string; title: string; block: string };
+}
+export function viewUses(store: UserStore): Map<string, ViewUse[]> {
+  const out = new Map<string, ViewUse[]>();
+  const add = (v: DatabaseView, where: Omit<ViewUse, "slots">) => {
     if (v.layout !== "own" || !v.own) return;
-    out.set(v.own.view, [...(out.get(v.own.view) ?? []), at]);
+    out.set(v.own.view, [...(out.get(v.own.view) ?? []), { ...where, slots: v.own.slots }]);
   };
   for (const t of userTypes(store))
-    for (const v of rowUiOf(store, t.id).views) add(v, { type: t.id, tab: v.name });
+    for (const v of rowUiOf(store, t.id).views)
+      add(v, { type: t.id, tab: { id: v.id, name: v.name } });
   // Only the pages that use one are read whole: there may be hundreds, and it is asked with each change of his data.
   const pages = store.schema().types.page ? store.list("page", { body: false }) : [];
   for (const { entity } of pages) {
     if (!String(entity.values.f_spec ?? "").includes('"own"')) continue;
     const page = pageOfRecord(entity);
     for (const b of page.spec.blocks)
-      if (b.type === "database") add(b.view, { type: b.source, page: pageInfoOf(page).title });
+      if (b.type === "database")
+        add(b.view, {
+          type: b.source,
+          page: { id: page.id, title: pageInfoOf(page).title, block: b.id },
+        });
   }
   return out;
+}
+
+/** A drawing it had, the newest first: the one of now is the first. */
+export interface ViewVersion {
+  /** The operation that left it so. */
+  seq: number;
+  at: number;
+  name: string;
+  /** Null: one this Boni cannot draw, nor go back to. */
+  spec: OwnViewSpec | null;
+}
+/** How many of its versions and its places «Tus vistas» is told. */
+const SHOWN = { versions: 50, uses: 100 };
+
+/** What each change of the view left, from the operation log: nothing is kept apart for it. */
+function versionsOf(store: UserStore, id: string): ViewVersion[] {
+  const out: ViewVersion[] = [];
+  let had: Record<string, unknown> = {};
+  for (const o of store.log({ target: id })) {
+    const after = (o.after ?? {}) as {
+      values?: Record<string, unknown>;
+      entity?: { values?: Record<string, unknown> };
+    };
+    had = { ...had, ...(after.values ?? after.entity?.values) };
+    const [name, raw] = [String(had.f_name ?? ""), had.f_spec];
+    const last = out.at(-1);
+    const spec = ownViewOf(raw);
+    // One that changed neither (deleted and brought back) is no version of it.
+    if (last && last.name === name && JSON.stringify(last.spec) === JSON.stringify(spec)) continue;
+    out.push({ seq: o.seq, at: o.at, name, spec });
+  }
+  return out.reverse();
+}
+
+/**
+ * The collections it was made for, its own first: with one made from another view, also that one's, since it has its name
+ * and its slots. While any is closed to a model, the view is not there for it.
+ */
+const madeFor = (store: UserStore, id: string): string[] =>
+  String(store.get(id)?.entity.values.f_for ?? "")
+    .split(" ")
+    .filter(Boolean);
+
+/** One of his views for «Tus vistas»: where it is used, the collection it was made for and the drawings it had. */
+export function viewDetail(store: UserStore, id: string) {
+  const view = getView(store, id);
+  if (!view) throw new ViewError("not-found");
+  const uses = viewUses(store).get(id) ?? [];
+  const versions = versionsOf(store, id);
+  const made = madeFor(store, id)[0];
+  return {
+    view: { ...view, uses: uses.length },
+    ...(made ? { madeFor: made } : {}),
+    uses: uses.slice(0, SHOWN.uses),
+    versions: versions.slice(0, SHOWN.versions),
+    older: Math.max(0, versions.length - SHOWN.versions),
+  };
 }
 
 function nameOf(raw: unknown): string {
@@ -113,8 +181,18 @@ function freeName(store: UserStore, name: string, own?: string): string {
   return free;
 }
 
-/** The tab a collection gets with one of his views; the one it has with that view already changes its slots. */
-function putTab(store: UserStore, view: OwnView, type: unknown, slots: unknown): SavedView {
+/**
+ * The tab a collection gets with one of his views; the one it has with that view already changes its slots, and keeps the
+ * columns of those the drawing has no more.
+ */
+function putTab(
+  store: UserStore,
+  view: OwnView,
+  type: unknown,
+  slots: unknown,
+  /** «Solo aquí»: the view its tab was drawn with, which this one takes the place of; in every tab that has it. */
+  instead?: OwnView | null,
+): SavedView {
   const t = userTypes(store).find((x) => x.id === type);
   if (!t) throw new ViewError("not-found");
   const given = typeof slots === "object" && slots !== null ? { ...slots } : {};
@@ -129,19 +207,42 @@ function putTab(store: UserStore, view: OwnView, type: unknown, slots: unknown):
     throw new ViewError("bad-slots");
   const ui = rowUiOf(store, t.id);
   const tabs = tabsOf(store, t.id);
-  const own = { view: view.id, slots: given as Record<string, string> };
-  const at = tabs.findIndex((v) => v.layout === "own" && v.own?.view === view.id);
+  const { spec } = view;
+  const own = (its: Record<string, string>, was?: SavedView) => ({
+    view: view.id,
+    slots: keepSlots(spec, was?.own?.slots, its),
+  });
+  const its = (v: SavedView) => v.layout === "own" && v.own?.view === (instead ?? view).id;
+  const at = tabs.findIndex(its);
   const had = tabs[at];
+  if (instead && !had) throw new ViewError("not-found");
   if (!had && tabs.length >= MAX_VIEWS) throw new ViewError("too-many-views");
+  const now = given as Record<string, string>;
+  // A tab called as the view it had is called as the one it has now.
+  const taken = (v: SavedView, slots: Record<string, string>): SavedView => ({
+    ...v,
+    own: own(slots, v),
+    ...(instead && v.name === instead.name ? { name: view.name } : {}),
+  });
+  /** Another tab with it: the columns it has, and the ones given for the slots that are new. */
+  const other = (v: SavedView) =>
+    taken(v, {
+      ...now,
+      ...Object.fromEntries(
+        Object.entries(v.own?.slots ?? {}).filter(([k]) => spec.slots.some((s) => s.id === k)),
+      ),
+    });
   const tab: SavedView = had
-    ? { ...had, own }
+    ? taken(had, now)
     : {
         id: `v_${Date.now().toString(36)}${tabs.length}`,
         name: view.name,
         layout: "own",
-        own,
+        own: own(now),
       };
-  const views = had ? tabs.map((v, i) => (i === at ? tab : v)) : [...tabs, tab];
+  const views = had
+    ? tabs.map((v, i) => (i === at ? tab : instead && its(v) ? other(v) : v))
+    : [...tabs, tab];
   store.setSetting(`${ROW_UI}${t.id}`, JSON.stringify({ ...ui, views }));
   moveViews(store);
   return tab;
@@ -149,13 +250,26 @@ function putTab(store: UserStore, view: OwnView, type: unknown, slots: unknown):
 
 /**
  * «Guardar vista»: the record and, in the collection it was shown with, its tab; both or neither. Sent again after its
- * answer was lost, with the id the app gave it, it is the same one.
+ * answer was lost, with the id the app gave it, it is the same one. With `instead` («Solo aquí»), the tab that collection
+ * has with that view takes this one, and the other places go on with theirs. With no collection only the record is made:
+ * a page's table then takes it as any other change of the page.
  */
 export function createView(
   store: UserStore,
-  b: { id?: unknown; name?: unknown; spec?: unknown; type?: unknown; slots?: unknown },
+  b: {
+    id?: unknown;
+    name?: unknown;
+    spec?: unknown;
+    type?: unknown;
+    slots?: unknown;
+    instead?: unknown;
+    /** The collection it was made for, when no tab of it is to be saved. */
+    madeFor?: unknown;
+    /** The view it was made from: closed to a model with the same collections. */
+    from?: unknown;
+  },
   device?: string,
-): { view: OwnView; tab: SavedView } {
+): { view: OwnView; tab?: SavedView } {
   const name = nameOf(b.name);
   const spec = specOf(b.spec);
   if (typeof b.id !== "string" || !CLIENT_ID.test(b.id)) throw new ViewError("bad-id");
@@ -165,6 +279,11 @@ export function createView(
     if (prior && prior.entity.type !== VIEW_TYPE) throw new ViewError("taken");
     if (prior?.entity.deleted !== undefined) throw new ViewError("deleted");
     if (!prior && listViews(store).length >= OWN_LIMITS.views) throw new ViewError("too-many");
+    const source = b.from ?? b.instead;
+    const of = [
+      String(b.type ?? b.madeFor ?? "").slice(0, 80),
+      ...(typeof source === "string" && getView(store, source) ? madeFor(store, source) : []),
+    ];
     const made =
       prior ??
       store.create(
@@ -172,13 +291,17 @@ export function createView(
         {
           f_name: val(freeName(store, name)),
           f_spec: val(JSON.stringify(spec)),
-          f_for: val(typeof b.type === "string" ? b.type.slice(0, 80) : ""),
+          f_for: val([...new Set(of)].join(" ").trim()),
         },
         meta(device),
         id,
       );
     const view = ownViewFrom(made.entity);
-    return { view, tab: putTab(store, view, b.type, b.slots) };
+    if (b.type === undefined) return { view };
+    // Sent again: its tab took it already.
+    const other = b.instead !== undefined && !prior ? getView(store, String(b.instead)) : undefined;
+    if (other === null) throw new ViewError("not-found");
+    return { view, tab: putTab(store, view, b.type, b.slots, other) };
   });
 }
 
@@ -211,6 +334,10 @@ export function updateView(
   if (b.name !== undefined) w.f_name = val(freeName(store, nameOf(b.name), id));
   if (b.spec !== undefined) w.f_spec = val(JSON.stringify(specOf(b.spec)));
   if (!Object.keys(w).length) throw new ViewError("bad-body");
+  // Drawn over another collection, its slots may be called as what is in that one.
+  const made = madeFor(store, id);
+  if (w.f_spec && typeof b.type === "string" && !made.includes(b.type))
+    w.f_for = val([...made, b.type].join(" "));
   if (b.base !== now.version) throw new ViewError("stale");
   try {
     return store.batch(() => {
@@ -221,4 +348,26 @@ export function updateView(
     if (e instanceof StoreError && e.code === "conflict") throw new ViewError("stale");
     throw e;
   }
+}
+
+/** To the trash, as he saw it (`base`): what used it shows its rows as a gallery, and says so, until it is back. */
+export function removeView(store: UserStore, id: string, base: unknown, device?: string): void {
+  const now = getView(store, id);
+  if (!now) throw new ViewError("not-found");
+  if (base === null || Number(base) !== now.version) throw new ViewError("stale");
+  store.remove(id, meta(device));
+}
+
+/** Back from the trash with its id, so what used it draws with it again; its name takes a number if another has it now. */
+export function restoreView(store: UserStore, id: string, device?: string): OwnView {
+  const e = store.get(id)?.entity;
+  if (e?.type !== VIEW_TYPE || e.deleted === undefined) throw new ViewError("not-found");
+  if (listViews(store).length >= OWN_LIMITS.views) throw new ViewError("too-many");
+  return store.batch(() => {
+    store.restore(id, meta(device));
+    const back = getView(store, id) as OwnView;
+    const name = freeName(store, back.name, id);
+    if (name === back.name) return back;
+    return ownViewFrom(store.update(id, { f_name: val(name) }, meta(device)).entity);
+  });
 }

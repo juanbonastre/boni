@@ -39,6 +39,8 @@ export function Modal({
       if (document.querySelector(".pop-box")) return;
       // In the code editor the first Esc closes its completion or lets go of it, as in a step's view.
       const at = document.activeElement;
+      // A name being written takes its own Esc: it is left as it was, and the window stays.
+      if (at?.matches("input.tree-rename")) return;
       if (at instanceof HTMLElement && at.closest(".cm-editor")) {
         if (document.querySelector(".cm-tooltip-autocomplete")) return;
         e.preventDefault();
