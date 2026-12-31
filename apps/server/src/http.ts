@@ -12,7 +12,7 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
-import { assistantSession } from "@boni/identity";
+import { assistantSession, closeDevice, signedInDevices } from "@boni/identity";
 import { languageOf, setLanguage, type UserStore } from "@boni/store";
 import { automationRowTarget, dataRowTarget, readShow } from "@boni/views";
 import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
@@ -231,6 +231,8 @@ const COPY_IDLE_MS = 120_000;
  *        POST /api/mail/forget: the account's mailbox (mail.ts; a personal device; the password never comes back)
  *   GET  /api/backups -> the account's sealed copies · GET /api/backups/part?name=&from= -> bytes of one: for its desktop
  *        app, which keeps them on another computer (copiesOut.ts, D-115; a personal device, on the tailnet only)
+ *   GET  /api/data/devices -> { devices }: who has a session on the account · DELETE /api/data/devices/:id -> { closed,
+ *        devices }: that device's ended, never the one that asks (D-137; a personal device, on the tailnet only)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
  * conversation API (/api/agent/...) is agent.ts, on the tailnet only too.
@@ -1068,6 +1070,20 @@ export function makeApp(opts: ServerOptions): App {
         throw e;
       }
       return send(res, 404, { error: "not-found" });
+    }
+    if (route === "GET /api/data/devices" || route === "DELETE /api/data/devices/:id") {
+      // Who has a session on his account, and closing another's (D-137): only his own account's, from a personal device.
+      const token = tokenOf(req) ?? "";
+      const s = sessionUser(db, token);
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const closed = params.id ? closeDevice(db, s.user.id, params.id, token) : 0;
+      if (closed === null) return send(res, 404, { error: "not-found" });
+      if (closed) console.log(`${closed} session(s) of a device closed from another one`);
+      return send(res, 200, {
+        ...(params.id ? { closed } : {}),
+        devices: signedInDevices(db, s.user.id, token),
+      });
     }
     if (route.endsWith(" /api/mcp")) {
       // Boni's MCP (mcp.ts): the assistants' tools over the account's collections. JSON answers only (no

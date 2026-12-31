@@ -1,5 +1,6 @@
 import { CalendarCheck, Eye, EyeOff, Plus, Table2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { inAccount } from "../core/account.ts";
 import {
   type AccessLevel,
   type AccessPartEdit,
@@ -50,6 +51,7 @@ import {
 import { AccessList } from "./AccessList.tsx";
 import { AppsUpdate } from "./AppsUpdate.tsx";
 import { ACCENT } from "./Chart.tsx";
+import { Devices } from "./Devices.tsx";
 import { Disclosure, Loading } from "./Disclosure.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
 import { LearnedCells, shownCells } from "./LearnedCells.tsx";
@@ -174,6 +176,11 @@ export function SettingsModal() {
             {section !== "models" && <h3>{t(`settings.section.${section}`)}</h3>}
             <Part>
               {section === "account" && <Account />}
+              {section === "account" && inAccount(settings) && settings.user && (
+                <Part>
+                  <Devices key={`${settings.serverUrl} ${settings.user}`} />
+                </Part>
+              )}
               {/* What configures the models (D-05); what they do is on the map's steps (docs/sistema.md §4.4). */}
               {section === "models" && <ModelsSettings />}
               {section === "ai" && <AiVisibility />}

@@ -2721,6 +2721,30 @@ export interface LeftNotice {
   next: number;
   zone: string;
 }
+/** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
+export interface SignedInDevice {
+  id: string;
+  name: string;
+  lastSeen: number;
+  sessions: number;
+  here: boolean;
+  assistant: boolean;
+}
+function parseDevices(b: unknown): SignedInDevice[] {
+  if (!isObj(b) || !Array.isArray(b.devices)) throw new ApiError(502, "bad-answer", "bad-answer");
+  return b.devices.flatMap((d) => {
+    const id = isObj(d) ? str(d.id, 80) : null;
+    if (!isObj(d) || !id) return [];
+    return {
+      id,
+      name: str(d.name, 80) ?? "",
+      lastSeen: typeof d.lastSeen === "number" ? d.lastSeen : 0,
+      sessions: typeof d.sessions === "number" ? d.sessions : 1,
+      here: d.here === true,
+      assistant: d.assistant === true,
+    };
+  });
+}
 /** What the calendars hold today, and what was left undone before it. */
 export interface Today {
   items: TodayItem[];
@@ -5121,6 +5145,12 @@ export class AgentApi {
       throw new ApiError(502, "bad-answer", "bad-answer");
     return { on: b.on === true, at: b.at, next: b.next, zone: str(b.zone, 80) ?? "" };
   };
+  /** Who has a session on the account (D-137), and who still has once that device's is ended. */
+  devices = async () => parseDevices(await this.call("GET", "", undefined, "api/data/devices"));
+  closeDevice = async (id: string) =>
+    parseDevices(
+      await this.call("DELETE", `/${encodeURIComponent(id)}`, undefined, "api/data/devices"),
+    );
   // The user's collections as databases (plan PR 19).
   dataTypes = async (): Promise<DataType[]> => {
     const b = await this.call("GET", "", undefined, "api/data/types");

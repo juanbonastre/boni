@@ -507,6 +507,72 @@ export function devicesOf(db: SystemDb, name: string): (Device & { sessions: num
   }));
 }
 
+/** A way into the account that is open now, as its owner sees it in «Dispositivos» (D-137). */
+export interface SignedIn {
+  id: string;
+  name: string;
+  lastSeen: number;
+  sessions: number;
+  /** The very session that asks: it leaves by signing out, never from the list. */
+  here: boolean;
+  /** An assistant's key is among them (one with a scope): closed, it needs a new one, not the password. */
+  assistant: boolean;
+}
+
+/**
+ * The account's devices with a session that still opens it, the one that asks first and then the last used. Others with
+ * the name of the one that asks (every browser signs in as the same) are an entry of their own: they are not this one.
+ */
+export function signedInDevices(
+  db: SystemDb,
+  accountId: number,
+  token: string,
+  now = Date.now(),
+): SignedIn[] {
+  const rows = db
+    .prepare(
+      `SELECT d.id, d.name, s.token_hash = ? AS here, count(*) AS sessions, max(s.last_seen) AS last_seen,
+         max(s.scope IS NOT NULL) AS assistant
+       FROM sessions s JOIN devices d ON d.id = s.device_id
+       WHERE s.account_id = ? AND s.last_seen >= ?
+       GROUP BY d.id, here ORDER BY here DESC, last_seen DESC, d.name`,
+    )
+    .all(tokenHash(token), accountId, now - SESSION_IDLE_MS) as {
+    id: string;
+    name: string;
+    here: number;
+    sessions: number;
+    last_seen: number;
+    assistant: number;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    lastSeen: r.last_seen,
+    sessions: r.sessions,
+    here: !!r.here,
+    assistant: !!r.assistant,
+  }));
+}
+
+/**
+ * Ends the sessions of one of the account's devices, all but the one that asks: how many, or null when the account has no
+ * such device, one of somebody else's included. Closed already is 0, not an error: it is what was wanted.
+ */
+export function closeDevice(
+  db: SystemDb,
+  accountId: number,
+  deviceId: string,
+  token: string,
+): number | null {
+  if (!db.prepare("SELECT 1 FROM devices WHERE id = ? AND account_id = ?").get(deviceId, accountId))
+    return null;
+  const r = db
+    .prepare("DELETE FROM sessions WHERE device_id = ? AND account_id = ? AND token_hash <> ?")
+    .run(deviceId, accountId, tokenHash(token));
+  return Number(r.changes);
+}
+
 /**
  * Changes a device's trust. Lowering it is always allowed; raising it needs another device of the
  * same account that is personal (`by`), so a shared screen cannot make itself personal.

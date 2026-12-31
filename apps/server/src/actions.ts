@@ -516,6 +516,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "GET /api/push": "sus dispositivos",
   "PUT /api/push": "sus dispositivos",
   "DELETE /api/push": "sus dispositivos",
+  "DELETE /api/data/devices/:id":
+    "quién sigue dentro de su cuenta: cierra la sesión de otro dispositivo (D-137)",
   "PUT /api/agent/visibility/:type": "el nivel de una colección para la IA (A-04)",
   "POST /api/observations": "qué recoge Boni solo, desde el dispositivo que lo recoge (DT-23)",
   "PUT /api/observations/:series": "qué recoge Boni solo, cuánto lo guarda y quién lo ve (DT-23)",

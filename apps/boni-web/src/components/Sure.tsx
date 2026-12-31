@@ -11,6 +11,7 @@ export function Sure({
   sure,
   label,
   icon,
+  of,
   onSure,
 }: {
   asked: boolean;
@@ -19,6 +20,8 @@ export function Sure({
   label: string;
   /** Alone, with its label as its name; without it the label is its text. */
   icon?: ReactNode;
+  /** What it is done to, in its name for a screen reader, where several rows have the same button. */
+  of?: string;
   onSure: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -28,6 +31,7 @@ export function Sure({
       className={asked ? "btn danger small" : icon ? "icon-btn" : "btn ghost small"}
       aria-busy={busy}
       {...(asked || !icon ? {} : { title: label, "aria-label": label })}
+      {...(of ? { "aria-label": `${asked ? sure : label}: ${of}` } : {})}
       onBlur={() => setAsked(false)}
       // Enter held down is one press.
       onKeyDown={(e) => e.repeat && e.key !== "Tab" && e.preventDefault()}
