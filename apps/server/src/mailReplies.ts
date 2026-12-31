@@ -83,6 +83,26 @@ function mailIn(store: Pick<UserStore, "get">, type: string, id: string): Kept |
   return e && e.entity.deleted === undefined && e.entity.type === type ? e : null;
 }
 
+/**
+ * Whether a field says what the mail said as it came: its only source is its sender. Whoever may change the collection (a
+ * person it is shared with, an assistant, an automation, he himself) writes with another.
+ */
+const came = (e: Kept, field: string): boolean => {
+  const l = e.labels[field];
+  if (!l) return true;
+  const [only, ...more] = l.sources;
+  return (
+    !more.length &&
+    only?.kind === "mail" &&
+    l.integrity === "external" &&
+    only.id.toLowerCase() === text(e.entity.values.f_de).toLowerCase()
+  );
+};
+/** What is said to be its sender's word: to who writes the answer, and on the card. */
+const WORDS = ["$body", "f_asunto", "f_de_nombre"];
+/** What says of which thread a mail is and whom it went to. */
+const PLACE = ["f_hilo", "f_en_respuesta_a", "f_id_mensaje", "f_destinatarios"];
+
 /** Which mailbox it is: the one the card was made for is the one it goes to. */
 const boxOf = (box: ReplyBox): string => `${box.user}@${box.host}`.toLowerCase();
 
@@ -103,7 +123,7 @@ function addressed(e: Kept, box: ReplyBox): Omit<ReplyFor, "read" | "from"> {
   if (!address || !plainAddress(address)) throw new ToolError("reply-no-sender");
   if (NO_REPLY.test(address)) throw new ToolError("reply-no-reply");
   const v = e.entity.values;
-  const asked = v.f_responder_a;
+  const asked = came(e, "f_responder_a") ? v.f_responder_a : null;
   const others =
     typeof asked === "string"
       ? asked
@@ -112,7 +132,7 @@ function addressed(e: Kept, box: ReplyBox): Omit<ReplyFor, "read" | "from"> {
           .join(", ")
       : null;
   const subject = text(v.f_asunto);
-  const through = text(v.f_lista);
+  const through = came(e, "f_lista") ? text(v.f_lista) : "-";
   return {
     box: boxOf(box),
     to: { name: text(v.f_de_nombre), address },
@@ -121,6 +141,7 @@ function addressed(e: Kept, box: ReplyBox): Omit<ReplyFor, "read" | "from"> {
       ...(others === null ? { replyTo: "" } : others ? { replyTo: others } : {}),
       ...(authenticatedMail(e, address, box.trustedAuthserv) ? {} : { unproved: true as const }),
       ...(through ? { list: listed(address, through) } : {}),
+      ...(WORDS.every((f) => came(e, f)) ? {} : { touched: true as const }),
     },
   };
 }
@@ -167,7 +188,13 @@ function hadBefore(store: UserStore, seen: ReadStore, e: Kept, box: ReplyBox, wh
   return seen
     .getMany(ids)
     .filter(
-      (x): x is Kept => !!x && joined(x) && theirs(x) && shown(x.labels) && when(x) <= when(e),
+      (x): x is Kept =>
+        !!x &&
+        joined(x) &&
+        [...WORDS, ...PLACE].every((f) => came(x, f)) &&
+        theirs(x) &&
+        shown(x.labels) &&
+        when(x) <= when(e),
     )
     .sort((a, b) => when(a) - when(b))
     .slice(-REPLY_LIMITS.before);

@@ -4231,6 +4231,8 @@ const es = {
   "mail.reply.discard": "Descartar",
   "mail.reply.discarded": "Respuesta descartada",
   "mail.reply.left": "Está en tus Borradores. Envíala desde tu correo.",
+  "mail.reply.touched":
+    "Este correo se ha cambiado en Boni desde que llegó: puede no decir lo que escribió esa persona.",
   "mail.reply.unproved": "No está comprobado que este correo lo enviara esa persona.",
   "mail.reply.elsewhere": "El correo pedía contestar a otra dirección: {address}",
   "mail.reply.elsewhereUnknown": "No se sabe si el correo pedía contestar a otra dirección.",
@@ -9660,6 +9662,8 @@ const en: Record<Key, string> = {
   "mail.reply.discard": "Discard",
   "mail.reply.discarded": "Reply discarded",
   "mail.reply.left": "It is in your Drafts. Send it from your email.",
+  "mail.reply.touched":
+    "This email was changed in Boni after it arrived: it may not say what that person wrote.",
   "mail.reply.unproved": "It is not proven that this person sent this email.",
   "mail.reply.elsewhere": "The email asked for replies at another address: {address}",
   "mail.reply.elsewhereUnknown":

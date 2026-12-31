@@ -116,6 +116,7 @@ export function ReplyProposalCard({ p, reply }: { p: Proposal; reply: MailReply 
       <Marks marks={reply.marks} />
       <ul className="reply-warnings">
         {reply.unproved && <li className="mark-warn">{t("mail.reply.unproved")}</li>}
+        {reply.touched && <li className="mark-warn">{t("mail.reply.touched")}</li>}
         {reply.replyTo !== null && (
           <li className={reply.replyTo ? "mark-warn" : undefined}>
             {reply.replyTo

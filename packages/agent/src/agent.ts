@@ -3798,7 +3798,11 @@ export class Agent {
       say,
       text,
       warn,
-      links: newWebs(text, [say, ...textsIn(isObj(read) ? (read.mail as Json) : null)]),
+      // What somebody else wrote in the mail vouches for no address.
+      links: newWebs(text, [
+        say,
+        ...(warn.touched ? [] : textsIn(isObj(read) ? (read.mail as Json) : null)),
+      ]),
       asks: replyAsks(isObj(out) ? out.missing : null, text),
       marks: marksOf(`${to.address} ${to.name} ${subject}`).filter((m) => m !== "long"),
     };

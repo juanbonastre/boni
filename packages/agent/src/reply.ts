@@ -55,6 +55,8 @@ export interface ReplyWarn {
   /** It came through a list: the answer goes to one person, or, its sender being the list itself, to everyone in it, or
    * the list does not say its address and it is not known which. */
   list?: "one" | "everyone" | "unknown";
+  /** Its text, its subject or the name of its sender was changed here since it came: it is not only its sender's word. */
+  touched?: true;
 }
 /** An answer as its card shows it, kept with the proposal: what he says yes to. */
 export interface ReplyCard {

@@ -341,7 +341,8 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
   dirección entera y avisa si el correo pedía contestar a otra o si no está comprobado que lo envió quien dice
   (`authserv`). Boni guarda a qué dirección pide contestar cada correo (`Reply-To`); de los de antes, y de uno que no se
   lee entero, la tarjeta dice que no se sabe. Si el correo llegó por una lista lo dice, y avisa si quien lo envía es la
-  propia lista, porque la respuesta les llegaría a todos. No hay copia, ni otros destinatarios: se añaden en su correo.
+  propia lista, porque la respuesta les llegaría a todos. Y si alguien cambió ese correo dentro de Boni desde que llegó, lo dice: ya
+  no es solo la palabra de quien lo envió, y sus direcciones web se marcan como las que nadie dio. No hay copia, ni otros destinatarios: se añaden en su correo.
 - **IN-22** (F20b) · Qué ve quien redacta: el correo que se contesta, las palabras del dueño y, de su hilo, solo los
   correos que esa persona ya envió o recibió, si está comprobado que es ella. De qué hilo es lo dice el propio correo, y
   sin esos datos Boni lo junta por el asunto: cualquiera puede escribir «Re: Presupuesto» y pedir un resumen de lo
@@ -561,6 +562,7 @@ Una segunda revisión miró solo esos arreglos. Tampoco consiguió dejar nada si
 | Si dos dispositivos la tenían abierta y el otro no podía dejarla, aquí se perdía lo corregido o ponía «Decidida» | IN-24: se ve ocupada hasta que se sabe, y vuelve con lo suyo |
 | De algunas listas, la tarjeta no avisaba de que la dirección era la de todos | IN-21: se miran las dos direcciones que da la lista; si no da ninguna, dice que se compruebe |
 | Con dos `Reply-To`, solo se leía el primero | IN-21: dice que no se sabe |
+| Quien puede cambiar la colección del correo podía escribir en él, y pasaba por palabra de quien lo envió (lo vio otra tarea) | IN-21: la tarjeta avisa, sus direcciones se marcan y no cuenta como parte del hilo |
 | Más finales de dirección, huecos entre paréntesis, y un dato que faltaba tapado por el hueco de otro | IN-22 e IN-23 |
 
 Queda sin resolver: si el buzón cambia el identificador del borrador, o tarda en enseñarlo, «Otra vez» puede dejar otro. Por

@@ -21,6 +21,8 @@ export interface MailReply {
   unproved: boolean;
   /** It came through a list: the answer goes to who wrote it, or to everyone in it, or it is not known. */
   list: (typeof LISTS)[number] | null;
+  /** The mail was changed here since it came. */
+  touched: boolean;
   /** Addresses in the text that neither he nor the mail gave. */
   links: string[];
   /** What the mail asks for that he did not say and the text leaves out. */
@@ -61,6 +63,7 @@ export function parseMailReply(view: unknown, now: unknown): MailReply | null {
     replyTo: typeof warn.replyTo === "string" ? warn.replyTo.slice(0, 400) : null,
     unproved: warn.unproved === true,
     list: LISTS.find((x) => x === warn.list) ?? null,
+    touched: warn.touched === true,
     links: texts(r.links),
     asks: texts(r.asks).map((x) => x.slice(0, 100)),
     marks: texts(r.marks),

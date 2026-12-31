@@ -45,6 +45,8 @@ function setup(
     leave?: () => void;
     /** Other mails that are read for it. */
     from?: string[];
+    /** Its text was changed since it came. */
+    touched?: true;
   } = {},
 ) {
   const env = makeEnv([MAIL]);
@@ -68,7 +70,7 @@ function setup(
       return {
         to: { name: "Ana Ejemplo", address: "ana@example.com" },
         subject: "Re: Reunión",
-        warn: { unproved: true },
+        warn: { unproved: true, ...(o.touched ? { touched: true as const } : {}) },
         box: "elena@imap.example.net",
         from: [id, ...(o.from ?? [])],
         read: rec(
@@ -418,6 +420,15 @@ describe("IN-23 · the text", () => {
     gives = { missing: ["DNI"], text: "Sí. Mi DNI es [falta: el número]." };
     const next = await s.agent.prepareReply(s.mail, SAY, { trust: "personal" });
     expect(s.card(next.proposals[0])?.asks).toEqual([]);
+  });
+
+  it("D-146 · one that was in the mail is his sender's only while the mail is as it came", async () => {
+    const text = "Está en https://sala.example.com/plano";
+    for (const touched of [undefined, true] as const) {
+      const s = setup({ gives: () => ({ text }), ...(touched ? { touched } : {}) });
+      await s.agent.prepareReply(s.mail, SAY, { trust: "personal" });
+      expect(s.card()?.links).toEqual(touched ? ["https://sala.example.com/plano"] : []);
+    }
   });
 
   it("D-146 · one that a model put in is on the card", async () => {

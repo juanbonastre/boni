@@ -109,7 +109,7 @@ test("IN-21, IN-23 · the card says what is odd about it, and a gap is filled be
   page,
 }) => {
   const odd = card({
-    warn: { unproved: true, replyTo: "cobros@example.net", list: "everyone" },
+    warn: { unproved: true, touched: true, replyTo: "cobros@example.net", list: "everyone" },
     links: ["www.malo.example"],
     asks: ["tu DNI"],
     text: "Hola: nos vemos a las [falta: la hora]. Está en www.malo.example",
@@ -119,6 +119,7 @@ test("IN-21, IN-23 · the card says what is odd about it, and a gap is filled be
   const shown = page.locator(".inbox-panel .reply-card");
   for (const said of [
     "No está comprobado",
+    "se ha cambiado en Boni desde que llegó",
     "cobros@example.net",
     "le llegaría a todos",
     "Rellena lo que falta",

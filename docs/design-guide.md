@@ -2660,7 +2660,7 @@ AU-222). Who answers it or puts it away is what the server
   asked for it; asked on the mail, the Bandeja counts it and does not come out. The card: «Respuesta a un correo» with the
   reply arrow on its small line; «Para», the name in bold and the whole address, on a line of its own where both do not
   fit, never cut; «Asunto»; the text in a box, always open to be corrected, that grows with it. What is odd goes in 12 px
-  lines, in `--bad` what he should look at (nobody proved who sent it, the mail asked for another address, addresses in the
+  lines, in `--bad` what he should look at (nobody proved who sent it, the mail was changed here since it came, the mail asked for another address, addresses in the
   text that nobody gave, a gap, a list that is itself the sender, that it may be in the drafts already) and muted what he should only know (a list, a mail from before the other address was kept,
   a later mail of the conversation, what the mail asks for that he did not say): what is about whom it goes to over the text, what is about the text under it.
   «Dejar en Borradores» (primary), «Copiar», «Descartar», under the text also on the phone. With a gap («[falta: la

@@ -31,6 +31,7 @@ describe("the answer to a mail, as its card shows it (D-146)", () => {
       replyTo: "",
       unproved: false,
       list: "everyone",
+      touched: false,
       links: ["www.malo.example"],
       asks: ["DNI"],
       marks: [],

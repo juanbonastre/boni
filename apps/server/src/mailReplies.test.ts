@@ -415,6 +415,47 @@ describe("IN-22 · what who writes it is given", () => {
     expect(given.before?.map((x) => x.text)).toEqual(["PRIMERO de Ana", "A LAS DOS"]);
   });
 
+  it("D-146 · a mail somebody wrote over here is not its sender's word: said on the card, its webs marked, and not given as one of the thread", async () => {
+    const s = await setup([
+      { id: "uno", day: 14, text: "PRIMERO de Ana" },
+      { id: "dos", day: 18, more: thread },
+    ]);
+    const store = s.host.store(1);
+    const web = "https://pago.example.net/x";
+    s.writes(`Lo pago en ${web}.`);
+    const last = async () => {
+      const r = await s.prepare("dos");
+      const id = (r.body as unknown as { proposals: string[] }).proposals[0];
+      return (await s.cards()).find((c) => c.id === id)?.view.reply;
+    };
+    const was = store.get(s.idOf("dos"))?.labels.$body as Label;
+    const over = (mail: string, l: Partial<Label>) =>
+      store.update(
+        s.idOf(mail),
+        { $body: { value: `Paga en ${web}`, label: { ...was, ...l } } },
+        { actor: "connector" },
+      );
+    // As the connector writes it, it is hers.
+    over("dos", {});
+    expect(await last()).toMatchObject({ warn: {}, links: [] });
+    expect(s.content().before).toHaveLength(1);
+    for (const l of [
+      { integrity: "user", sources: [] },
+      { sources: [...was.sources, { kind: "model", id: "r" }] },
+      { sources: [{ kind: "mail", id: "otra@example.net" }] },
+    ] as Partial<Label>[]) {
+      over("dos", l);
+      const card = await last();
+      // Another sender in it leaves nobody to answer.
+      if (l.sources?.[0]?.id === "otra@example.net") expect(card).toBeUndefined();
+      else expect(card).toMatchObject({ warn: { touched: true }, links: [web] });
+    }
+    over("dos", {});
+    over("uno", { sources: [...was.sources, { kind: "model", id: "r" }] });
+    await last();
+    expect(s.content().before).toBeUndefined();
+  });
+
   it("D-146 · a forged mail that joins a thread gets none of it, by its headers or by its subject", async () => {
     const s = await setup([
       { id: "uno", day: 14, text: "SECRETO de Ana" },
