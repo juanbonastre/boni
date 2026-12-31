@@ -52,6 +52,7 @@ function port(page = PAGE) {
   const figures: string[] = [];
   const p: PagePort = {
     page,
+    shows: () => [{ json: { id: "b_total", kind: "number", title: "Gastado" }, label: OWN_CODE }],
     async figures(block) {
       figures.push(block);
       return block === "b_total" ? { value: { total: 42, count: 3 }, label: OWN_CODE } : null;
@@ -134,6 +135,10 @@ describe("«Esta página» of a page's chat (AU-137)", () => {
       PAGE_TOOLS.value,
       PAGE_TOOLS.block,
     ]);
+    // What the page shows goes with every round, so that the model can name a block: it is told of no figure there.
+    expect(ai.asked.map((r) => r.page)).toEqual(
+      Array(2).fill([{ id: "b_total", kind: "number", title: "Gastado" }]),
+    );
     expect(ai.asked[0]?.tools).toEqual(
       expect.arrayContaining(["pageFigures", "pageSetValue", "pageAddBlock"]),
     );

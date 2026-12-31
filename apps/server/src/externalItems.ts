@@ -127,16 +127,33 @@ export class ExternalItems {
    */
   linked(account: number, calendars: readonly ExternalRef[], own: CalEvent[]): CalEvent[] {
     const wanted = new Set(own.map((e) => e.external && externalCalendarOf(e.external)));
+    const of = calendars.filter((c) => wanted.has(c.id));
+    if (!of.length) return own;
+    return this.merged(account, of, own).events.filter((e) => !isExternalId(e.id));
+  }
+
+  /**
+   * `own` and what those calendars hold, each thing once, as Boni Calendar shows them together; and the calendars that
+   * are not in it, since the server has no copy of them yet.
+   */
+  merged(
+    account: number,
+    calendars: readonly ExternalRef[],
+    own: readonly CalEvent[],
+  ): { events: readonly CalEvent[]; missing: ExternalRef[] } {
     const here = new Set<string>();
-    const outside: CalEvent[] = [];
+    const missing: ExternalRef[] = [];
+    const all = [...own];
     for (const c of calendars) {
-      const events = wanted.has(c.id) ? this.eventsOf(account, c) : null;
-      if (!events) continue;
+      const events = this.eventsOf(account, c);
+      if (!events) {
+        missing.push(c);
+        continue;
+      }
       here.add(c.id);
-      for (const e of events) outside.push(e);
+      for (const e of events) all.push(e);
     }
-    if (!here.size) return own;
-    return linkExternals([...own, ...outside], here).filter((e) => !isExternalId(e.id));
+    return { events: linkExternals(all, here), missing };
   }
 
   /** The calendar's events from the copy the server has; none yet: asked for now, for the next time. */

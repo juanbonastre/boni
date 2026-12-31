@@ -228,6 +228,8 @@ test("the arrows, «Hoy» and a finger sideways go to other weeks; up and down o
   await drag(page, 24, 0);
   await expect(firstDay(page)).toHaveText("22");
   expect(await page.locator(".week-list > div").last().getAttribute("style")).toBeFalsy();
+  // No hand taps 60 ms after it lifted: so soon, on a busy machine, the browser at times makes no click of the tap.
+  await page.waitForTimeout(400);
   await page.getByRole("button", { name: "Hoy", exact: true }).tap();
   await expect(firstDay(page)).toHaveText("15");
   await expect(today).toBeInViewport({ ratio: 1 });

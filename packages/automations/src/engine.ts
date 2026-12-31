@@ -3089,6 +3089,7 @@ class Run {
       ...(chat ? { cites: true } : {}),
       reads: !byCode,
       ...(offered.length ? { codeTools: offered } : {}),
+      ...(page ? { page: [...page.port.shows()] } : {}),
       maxRounds:
         typeof max === "number" && Number.isInteger(max)
           ? Math.min(Math.max(max, 1), AGENT_ROUNDS.max)

@@ -75,7 +75,7 @@ const idOf = (a: Answer, name: string, here = false) =>
   a.body.devices?.find((d) => d.name === name && d.here === here)?.id ?? "";
 
 describe("the devices of an account", () => {
-  it("D-137 · a lost phone's session is closed from another device: it is out at once, with its notices, and the rest go on", async () => {
+  it("D-137, DT-58 · a lost phone's session is closed from another device: it is out at once, with its notices, and the rest go on", async () => {
     const laptop = await enter("elena", "portatil");
     const phone = await enter("elena", "movil");
     const tablet = await enter("elena", "tableta");

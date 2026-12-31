@@ -30,7 +30,7 @@ async function openAccount(page: Page) {
   await modal(page).locator(".devices").waitFor();
 }
 
-test("D-137 · every device with a session is listed, this one apart; a lost phone's is closed with two presses", async ({
+test("D-137, DT-58 · every device with a session is listed, this one apart; a lost phone's is closed with two presses", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 860 });

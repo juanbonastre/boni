@@ -144,6 +144,10 @@ export function androidHost(native: AndroidNative): Host {
       call<null>("openUrl", url)
         .then(() => "opened" as const)
         .catch(() => "error" as const),
+    shareText: (text) =>
+      call<null>("shareText", text)
+        .then(() => "shown" as const)
+        .catch(() => "error" as const),
     onEvent(cb) {
       listeners.add(cb);
       // The live connection may have come up before the page listened: start from the app's current settings.

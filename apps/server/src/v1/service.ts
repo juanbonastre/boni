@@ -110,6 +110,8 @@ export interface Caller {
 
 /** The states of a capture that is not saved and nobody goes on trying (`invalid` and `failed`: from before task 332). */
 const REFUSED = new Set(["refused", "invalid", "failed"]);
+/** The action of one undone before it came, of which there is only the name. */
+const NEVER = "";
 
 const nice = (s: string) => {
   const t = s.replaceAll("-", " ").trim();
@@ -743,7 +745,9 @@ export class V1Service {
    */
   undoAction(c: Caller, clientId: string): ActionResult {
     const cap = this.store.capture(c.account, clientId);
-    if (!cap || cap.device !== c.device) throw new NotFound(clientId);
+    // Never here, which is what is answered; and if it is still on its way, it does not count when it comes (D-119).
+    if (!cap) this.neverComes(c, clientId);
+    if (!cap || cap.device !== c.device || cap.action === NEVER) throw new NotFound(clientId);
     // Refused since, there is nothing to take out.
     if (cap.status === "refused") return this.letGo(c, clientId);
     // One still waiting to be written has no movement to take out: it is never written.
@@ -760,10 +764,19 @@ export class V1Service {
   /** One that another corrects, out if it is here: written, waiting, or neither, as one he deleted since. */
   private takeOut(c: Caller, clientId: string): void {
     const cap = this.store.capture(c.account, clientId);
-    if (cap?.status !== "queued" && cap?.status !== "written") return;
+    if (!cap) {
+      this.neverComes(c, clientId);
+      return;
+    }
+    if (cap.status !== "queued" && cap.status !== "written") return;
     if (cap.record) this.outOfBoni?.(c.account, cap.record, c.device);
     this.isUndone(c, clientId);
     this.publish(c.account, "data");
+  }
+  /** One this server does not have, undone already: only its name is kept, for its request to be answered so. */
+  private neverComes(c: Caller, clientId: string): void {
+    if (this.store.insertCapture(c.account, clientId, c.device, NEVER, {}))
+      this.isUndone(c, clientId);
   }
   private isUndone(c: Caller, clientId: string): ActionResult {
     const done = result("ok", "Deshecho");

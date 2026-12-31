@@ -276,6 +276,15 @@ test("problem 22: two windows' writes of a row keep what each field had first (t
   assert.deepEqual(listIn(dir)[0].was, { b: ["0"], c: ["1"] });
 });
 
+test("D-119 · two writes of a row keep the names of each field's, the later's first, and only of what each writes", () => {
+  const dir = folder();
+  const list = createUnsent(dir, () => 50);
+  const cell = (at, values, ids) => ({ ...row("r1", at, values), ids });
+  list.keep(JSON.stringify([cell(10, { a: "B", b: "1" }, { a: ["x"], b: ["x"] })]));
+  list.keep(JSON.stringify([cell(20, { a: "C" }, { a: ["y", "x"], c: ["w"] })]));
+  assert.deepEqual(listIn(dir)[0].ids, { a: ["y", "x"], b: ["x"] });
+});
+
 test("two windows' texts of a note keep what the first was made on (task 245)", () => {
   const dir = folder();
   const u = createUnsent(dir, () => 50);

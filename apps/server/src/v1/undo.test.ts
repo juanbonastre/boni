@@ -190,6 +190,26 @@ it("task 332 · an expense written as the server stopped is not written again wh
   expect(written.size).toBe(1);
 });
 
+it("D-119 · an expense undone, or corrected, before it came does not count when it does", () => {
+  const { v1, written } = service();
+  const id = (n: number) => `3f8a4c9e-3b5d-4e1a-9c2f-7d6b5a4e3c4${n}`;
+  const send = (n: number, replaces: string[] = []) =>
+    v1.action(ACCOUNT, { ...CAPTURE, client_id: id(n), replaces });
+  // «Never had it» is what the app is told, as many times as it asks: its answer may have been lost.
+  for (let i = 0; i < 2; i++)
+    expect(() => v1.undoAction(ACCOUNT, id(1))).toThrow(
+      expect.objectContaining({ message: id(1) }),
+    );
+  expect(send(1)).toMatchObject({ status: "ok", message: "Deshecho" });
+  expect(written.size).toBe(0);
+  // The one it corrects comes after it.
+  expect(send(3, [id(2)]).status).toBe("ok");
+  send(2);
+  expect(written.size).toBe(1);
+  expect(v1.flushOutbox()).toBe(0);
+  expect(v1.refused(ACCOUNT)).toEqual([]);
+});
+
 it("task 346 · an expense that corrects one the server may have goes in its place, once, whatever became of that one", () => {
   const { v1, written, o } = service();
   const id = (n: number) => `3f8a4c9e-3b5d-4e1a-9c2f-7d6b5a4e3c3${n}`;
