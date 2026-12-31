@@ -269,7 +269,7 @@ export function withAccountActions(r: ToolRegistry): ToolRegistry {
     wide: true,
     title: "Leer página",
     describe:
-      'What one of his pages says and shows, open or not: title, and blocks, each as "screen" gives a block (its text; or what it counts and its numbers now; or the view of its table). 30 blocks at a time: with next, ask again with from: next',
+      'What one of his pages says and shows, open or not: title, and blocks, each as "screen" gives a block (its text; or what it counts and its numbers now; or the view of its table) and, in a row of columns, its width (of 12) and the blocks beside it. 30 blocks at a time: with next, ask again with from: next',
     args: {
       page: {
         role: "page",

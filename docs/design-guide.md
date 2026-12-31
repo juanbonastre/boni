@@ -793,8 +793,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     pin that brings it back).
   - **Lists for a thumb:** grouped lists (16 px radius, `--surface`, a hairline between rows); each row two lines
     (its title on one line, cut with «…»; its date and its first choice below in `--muted`), at least 56 px high. A
-    collection that keeps tasks (its calendar says which box) shows the box in the row and chips to see what is to do,
-    done or all; ticking one says so in a notice with Undo, as on Inicio. Where it keeps events too (D-140) an event has
+    collection with a box that means done (its role `done`, whatever it is called), or a view that chose one (D-168; with
+    «Ninguna», none), shows the box in the row and chips to see what is to do, done or all; ticking one says so in a notice with Undo, as on Inicio. Where it keeps events too (D-140) an event has
     no box, there, in its swipe or in its menu, it is neither to do nor done, and the list opens on all of it; «+» with
     «Pendientes» on makes a task. Dragged left a row shows its actions (done
     in `--good`, delete in `--bad`, with Undo); held for half a second it opens its menu from below («Abrir», «Duplicar», «Eliminar»; «Duplicar» is in an open
@@ -1340,13 +1340,24 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   so the three fields still fit a phone. Following Material 3's chips (a filter chip says its state in a word or a
   count, its editing in a menu) and Nielsen Norman Group on advanced search (the and/or shown in words, next to the
   rules it joins, never as a symbol). The bar stays while the view has an order or a filter, and goes when they go.
+  **A list that ticks** (task 416, D-168; `ListShown.tsx`, `core/listBox.ts`): in any collection with a checkbox column, a
+  view with the «Lista» layout goes by one of them. The box is before the row's name (in a 32 px place, named
+  «Comprado: Leche»); pressed, it marks the row done, which is struck and goes, with «Hecha: Leche» and its «Deshacer»,
+  and the focus goes to the next box. Over the rows, «Pendientes», «Hechas» and «Todas», the same as the phone's chips;
+  it opens on what is to do, or on all of it where the collection keeps events too (D-140: an event has no box). «Casilla»,
+  in the view's settings, says which: each checkbox by its name, or «Ninguna». A view made a list takes the one its
+  collection says that means done (its role `done`), else its first; a list from before ticks nothing until one is chosen.
+  With no order of its own it goes as the phone's (`listSections`): what is to do, the soonest first; done or all, from today
+  on and then what is past, the nearest first; without a day, by title. The same rows, in that order, are its widget's.
+  What it shows is chosen for that list and that box, and lasts until its collection is opened anew. A table never
+  changes for having a box.
   **The view's settings** (its icon) are Notion's «⋯» of a view (decided 2026-11-03, task 41): the view's name (a field,
   on a collection's page), then a short list, each row saying what it is now on the right («Tabla», «5 visibles»,
   «Título ↓») with a chevron, and opening its panel in the same box (its head, «‹» and its name, goes back): Diseño
   (the layouts as tiles, the view's marked), Propiedades (each shown or not, with a grip
   that moves it by dragging or with ↑ and ↓), Filtrar (the view's rules, as the
   bar's, each advanced filter with its rules, and «Añadir filtro», «Filtro avanzado»), Ordenar (the same list as
-  the bar's), Agrupar (a board's list), Fecha and «También en el
+  the bar's), Agrupar (a board's list), Casilla (a list's, D-168), Fecha and «También en el
   calendario» (a calendar), Columnas de sistema (a table); under a line, the collection's notes in the sidebar (its
   eye), Duplicar vista and Eliminar vista. It opens on the list again. Table: the title column first, 34 px rows,
   hairline grid, each cell edited where it is (text and numbers as a field, Enter or leaving saves, Esc does not;
@@ -3363,6 +3374,9 @@ AU-222). Who answers it or puts it away is what the server
   Boni Calendar …», what will happen in one muted sentence (GitHub, the password once, they open again by themselves) and
   «Actualizar» as the primary; both apps go at once. While it goes, that sentence is the step («Descargando… 45 %»,
   «Instalando. Escribe tu contraseña en la ventana del sistema.»); an error is said under the row and the button stays.
+  The password's window could not show (D-174, 2026-12-31): the sentence says that Boni asks again and to close any
+  open menu if it is not seen; when it gives up, the error says that it never showed, or that the system has nothing to ask with, and
+  that trying again downloads nothing. With Boni behind another program, a system notice says it too and opens this row.
   Installed, Boni starts again at once; with something typed that is saved nowhere, the sentence says so and the button is
   «Reiniciar ahora». Closing Ajustes does not stop it: opened again it shows the step, and closed, how it ended is a
   notice. A notice says once per version and window that there is one, with «Ver»; it never updates by itself, and there

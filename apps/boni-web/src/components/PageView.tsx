@@ -4,17 +4,29 @@ import {
   CATALOGUE,
   type ControlBlock,
   kindOf as catalogueKind,
+  colsOf,
   controlsOf,
   controlsOfBlock,
+  dropped,
   feedOf,
+  indentOf,
   markdownSaid,
   NOT_CHOSEN,
   newBlock,
+  newRowId,
   notChosen,
   PAGE_LIMITS,
   pageUsesOf,
   partsOf,
   passedValues,
+  putBy,
+  segmentsOf,
+  setHeight,
+  setWidth,
+  type Where,
+  withChildren,
+  withFolded,
+  withoutBlocks,
 } from "@boni/views";
 import {
   ArrowDown,
@@ -62,15 +74,6 @@ import { copyText } from "../core/copyText.ts";
 import { inRun, isText, type TextBlock } from "../core/docModel.ts";
 import { fileName } from "../core/fileName.ts";
 import { fold as plain } from "../core/formLogic.ts";
-import {
-  colsOf,
-  moveTo,
-  newRowId,
-  segmentsOf,
-  setHeight,
-  setWidth,
-  type Where,
-} from "../core/grid.ts";
 import { actsOn } from "../core/pageLinks.ts";
 import { PALETTE, toneOf } from "../core/palette.ts";
 import { pasteClean, titleLine } from "../core/pasteLine.ts";
@@ -78,24 +81,13 @@ import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { type KeyedRun, keyRuns } from "../core/runKeys.ts";
 import {
   countedAbove,
-  dropped,
   duplicated,
   indented,
   moved,
   rangeIds,
   replacedBy,
-  withFolded,
-  withoutBlocks,
 } from "../core/selection.ts";
-import {
-  asKind,
-  indentOf,
-  kindOf,
-  type TextKind,
-  tabIn,
-  emptyText as textBlock,
-  withChildren,
-} from "../core/textKeys.ts";
+import { asKind, kindOf, type TextKind, tabIn, emptyText as textBlock } from "../core/textKeys.ts";
 import { phoneLayout } from "../host.ts";
 import { catText } from "../i18n.ts";
 import {
@@ -859,11 +851,9 @@ export function Blocks({ page }: { page: Page }) {
   const drop = () => {
     const from = blocks.findIndex((b) => b.id === drag?.id);
     if (!drag?.over || drag.over === drag.id || from < 0) return setDrag(null);
-    // On the grid (beside a block, or into a row's column): only the block itself moves.
-    if (drag.where === "left" || drag.where === "right" || byId.get(drag.over)?.at)
-      setPageBlocks(moveTo(blocks, drag.id, drag.over, drag.where));
-    // In the page's flow the block goes with the ones nested under it, as deep as where the line shows.
-    else if (landing) setPageBlocks(landing.blocks);
+    // On the grid only the block itself moves; in the page's flow, with the ones nested under it, where the line shows.
+    const next = putBy(blocks, drag.id, drag.over, drag.where, hidden);
+    if (next) setPageBlocks(next);
     setDrag(null);
   };
   const row = (b: Block) => (
@@ -1449,6 +1439,7 @@ function BlockRow({
         </PopButton>
         <span
           className="blk-handle"
+          data-boni-action="pages.move_block"
           draggable
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = "move";

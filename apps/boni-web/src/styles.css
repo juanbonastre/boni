@@ -7833,6 +7833,18 @@ textarea.db-input {
 .db-list-row .db-card-title {
   position: static;
 }
+/* A list that goes by a box (D-168): what it shows, over it; the box, before each name; what is done, struck. */
+.db-shown {
+  align-self: flex-start;
+  margin: 4px 0 8px;
+}
+.db-list-row > .db-tick {
+  margin: 0 8px;
+}
+.db-list-row.done .db-card-title :is(.db-cell, .db-ro) {
+  color: var(--muted);
+  text-decoration: line-through;
+}
 .db-calendar {
   display: flex;
   flex-direction: column;

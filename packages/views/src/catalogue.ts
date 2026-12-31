@@ -434,7 +434,7 @@ export const CATALOGUE: readonly BlockKind[] = [
     name: "Botón",
     group: "Botones",
     w: 3,
-    ai: "a button: opens a collection's form empty, filled with values, or saves those values at once; or (set by the user in its panel, never by you) runs an action on a record, starts a flow with values, or opens a page with values (buttons.ts)",
+    ai: "a button: opens a collection's form empty, filled with values, or saves those values at once; runs an action on a record, or opens a page with values; or (set by the user in its panel, never by you) starts a flow with values (buttons.ts)",
     settings: [
       { key: "label", label: "Nombre", type: "text", max: 80, section: "data" },
       {

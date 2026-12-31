@@ -1,6 +1,6 @@
-import { type PageBlock, pageErrors } from "@boni/views";
 import { describe, expect, it } from "vitest";
 import { compact, moveTo, segmentsOf, setHeight, setWidth } from "./grid.ts";
+import { type PageBlock, pageErrors } from "./page.ts";
 
 const text = (id: string, at?: PageBlock["at"]): PageBlock =>
   ({ id, type: "text", text: id, ...(at ? { at } : {}) }) as PageBlock;

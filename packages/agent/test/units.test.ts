@@ -855,6 +855,21 @@ describe("readers and functions", () => {
     });
     expect(checkReader("summarize", "no")).toEqual({ fault: "not-an-object" });
   });
+  it("D-172 · who sent a mail, copied from its header with the address, is no HTML; HTML and links still are", () => {
+    const task = { title: "Enviar el informe", due: null, sender: null, message_id: null };
+    // Who sent it, copied from the mail's own header, is no HTML (D-172); HTML still is.
+    expect(
+      checkReader("extract_tasks", {
+        tasks: [{ ...task, sender: "Marta Ejemplo <ejemplo.marta@example.com>" }],
+      }),
+    ).toMatchObject({ ok: { tasks: [{ sender: "Marta Ejemplo (ejemplo.marta@example.com)" }] } });
+    expect(
+      checkReader("extract_tasks", { tasks: [{ ...task, sender: "<img src=x@y onerror=z>" }] }),
+    ).toEqual({ fault: "sender" });
+    expect(
+      checkReader("extract_tasks", { tasks: [{ ...task, sender: "Marta <https://x.example>" }] }),
+    ).toEqual({ fault: "sender" });
+  });
   it("the options a reader may answer with go in its schema as an enumeration (task 29)", () => {
     expect(readerSchema("summarize_each", ["x", "y"])).toMatchObject({
       properties: { items: { items: { properties: { kind: { enum: ["x", "y"] } } } } },

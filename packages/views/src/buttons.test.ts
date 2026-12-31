@@ -256,7 +256,7 @@ describe("a page's buttons (D-60)", () => {
     // One that is not offered any more is not changed for another by a new name.
     expect(fitAfter({ ...b, label: "Y" }, "label", { ...data, screens }).screen).toBe(b.screen);
     expect(catalogueForAI(data)).toContain("starts a flow");
-    // The AI is told it cannot write one: a page's button is the user's (pageActions.ts `blockFrom`).
+    // The AI is told that one that starts an automation is the user's (pageActions.ts `blockFrom`, D-170).
     expect(catalogueForAI(data)).toContain("never by you");
   });
 

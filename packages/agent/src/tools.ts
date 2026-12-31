@@ -283,7 +283,12 @@ export interface PendingProposal {
   run: string | null;
   /** What it carries comes from something the owner keeps from the models: no model reads its title. */
   closed?: true;
-  /** Something he keeps from them decided that it was made (`RunState.closed`): no model is told that it waits. */
+  /** `closed` only by the rules of the row it would become (D-175): whoever proposed it may go on seeing it. */
+  byRow?: true;
+  /**
+   * Something he keeps from them decided that it was made (`RunState.closed`), or the row it would become does not exist
+   * for them: no model is told that it waits.
+   */
   decided?: true;
   /** The changes a run of an automation asked for, when it is their proposal: only his card reads them, never a model. */
   asks?: RunAsks;

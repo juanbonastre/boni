@@ -43,10 +43,16 @@ test("A-52 · a server with newer apps: said as Boni opens, updated from there, 
   await button.click({ force: true });
   await goes(page, "installing");
   await expect(modal.getByText(/^Instalando\. Escribe tu contraseña/)).toBeVisible();
-  // The password's window closed: said, and he can try again.
+  // The password's window could not show: said while it is asked for again, still one at a time (D-174).
+  await goes(page, "again");
+  await expect(
+    modal.getByText(/^Boni vuelve a pedir la contraseña\. Si no ves su ventana/),
+  ).toBeVisible();
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  // Closed: said, and he can try again.
   await goes(page, null, 0, "cancelled");
   await expect(modal.getByRole("alert")).toHaveText(
-    "No se escribió la contraseña. No se ha cambiado nada.",
+    "Se cerró la ventana de la contraseña sin escribirla. No se ha cambiado nada, y al volver a intentarlo no se descarga otra vez.",
   );
   // By the keyboard: the tabs, then the first row's button.
   await modal.getByRole("tab", { name: "Escritorio" }).focus();
@@ -178,6 +184,13 @@ test("A-52 · in English and in a narrow window; one left half installed; a shel
   await expect(modal.getByRole("alert")).toHaveText(
     "It could not be downloaded from GitHub. Nothing has changed.",
   );
+  await goes(page, "again");
+  await expect(modal.getByText(/^Boni is asking for the password again\./)).toBeVisible();
+  // The longest: whole in a narrow window.
+  await goes(page, null, 0, "unseen");
+  await expect(modal.getByRole("alert")).toHaveText(/^The password's window never showed/);
+  const a = await modal.getByRole("alert").boundingBox();
+  expect(a && a.x >= 0 && a.x + a.width <= 412).toBe(true);
   const before = await page.context().newPage();
   const old = await open(before, { agent: server(NEW) });
   await expect(old.getByText("Abrir al iniciar sesión")).toBeVisible();

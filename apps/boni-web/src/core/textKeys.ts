@@ -4,6 +4,7 @@
  * Tab nests it, Markdown typed at a line's start turns it into a heading, a list or a to-do. Pure: the editor
  * (components/TextRun.tsx) says where the caret is and applies what comes back.
  */
+import { indentOf } from "@boni/views";
 import type { Page } from "./agent.ts";
 import { isText, type TextBlock } from "./docModel.ts";
 
@@ -31,7 +32,6 @@ export interface KeyEdit {
 
 export const kindOf = (b: TextBlock): TextKind =>
   b.type === "heading" ? (`h${b.level ?? 1}` as TextKind) : (b.type as TextKind);
-export const indentOf = (b: Block | undefined): number => (b && "indent" in b && b.indent) || 0;
 export const withIndent = (n: number) => (n > 0 ? { indent: Math.min(n, 4) as 1 | 2 | 3 | 4 } : {});
 
 /**
@@ -78,22 +78,6 @@ export const emptyText = (id: string, indent = 0): TextBlock => ({
 function nested(b: TextBlock, to: number): TextBlock {
   const { indent: _, ...rest } = b as TextBlock & { indent?: number };
   return { ...rest, ...withIndent(to) } as TextBlock;
-}
-
-/** A block with the ones nested under it, in its own place (the page's flow, or its column of a row): moved,
- * duplicated and deleted together, as in Notion. */
-export function withChildren(blocks: readonly Block[], i: number): Block[] {
-  const base = indentOf(blocks[i]);
-  const here = blocks[i]?.at;
-  let j = i + 1;
-  while (
-    j < blocks.length &&
-    indentOf(blocks[j]) > base &&
-    blocks[j]?.at?.row === here?.row &&
-    blocks[j]?.at?.col === here?.col
-  )
-    j++;
-  return blocks.slice(i, j);
 }
 
 /** Markdown at the start of a line turns the block into another kind, as Notion does. */

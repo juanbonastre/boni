@@ -19,9 +19,9 @@ import { formOf, summary } from "../core/shortcuts.ts";
 import { host } from "../host.ts";
 import {
   addRow,
+  chosenShow,
   configured,
   deleteShortcut,
-  listFilters,
   newByForm,
   newFiles,
   newPageByPlus,
@@ -42,7 +42,9 @@ import { BottomSheet, type Menu } from "./MobileParts.tsx";
 /** Made while «Pendientes» is what its list shows, a new record is a task there, though it keeps events too (D-140). */
 const taskHere = (type: string): Record<string, DataValue> => {
   const def = useStore.getState().dataTypes?.find((d) => d.id === type);
-  return def?.done && def.events && listFilters.get(type) === "todo" ? { [def.done]: false } : {};
+  return def?.done && def.events && chosenShow(type, def.done) === "todo"
+    ? { [def.done]: false }
+    : {};
 };
 
 /**

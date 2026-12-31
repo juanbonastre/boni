@@ -21,6 +21,8 @@ import {
   type FilterItem,
   filterRulesOf,
   isDay,
+  isTextBlock,
+  type ListShow,
   liveRules,
   MAX_VIEWS,
   type MarkdownSource,
@@ -209,6 +211,7 @@ import {
 import { localeOf, moment, setFormatLanguage } from "./core/format.ts";
 import * as F from "./core/formLogic.ts";
 import { onlyHere } from "./core/leaving.ts";
+import { asList } from "./core/listBox.ts";
 import type { DropRow, MadeEntry, MadeOp, NewRow, Refused } from "./core/made.ts";
 import { names, renamedIn, rowOfMade } from "./core/made.ts";
 import { mailError } from "./core/mailWords.ts";
@@ -263,7 +266,7 @@ import {
 import { whyText } from "./core/runText.ts";
 import { type OnScreen, ScreenReads } from "./core/screenReads.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
-import { isTextBlock, rangeIds, withBlocksBack } from "./core/selection.ts";
+import { rangeIds, withBlocksBack } from "./core/selection.ts";
 import { kindsOf, LAST_KNOWN, lastKnown, repeating } from "./core/series.ts";
 import type { OwnShares, SharedCollection } from "./core/shared.ts";
 import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcuts.ts";
@@ -1732,9 +1735,17 @@ function sayTray() {
   hostRef.desktop?.setLabels({
     ...(mainWindow && home ? { forms: quickButtons(home) } : {}),
     ...Object.fromEntries(
-      ["open", "capture", "widgets", "autostart", "refresh", "settings", "quit", "copyLate"].map(
-        (k) => [k, t(`tray.${k}`)],
-      ),
+      [
+        "open",
+        "capture",
+        "widgets",
+        "autostart",
+        "refresh",
+        "settings",
+        "quit",
+        "copyLate",
+        "noPassword",
+      ].map((k) => [k, t(`tray.${k}`)]),
     ),
   });
 }
@@ -2634,8 +2645,17 @@ useStore.subscribe((s, prev) => {
   }
   set({ trail: leftPlace(s.trail, { ...left, ...(top ? { top } : {}) }), ahead: [] });
 });
-/** What each of the phone's lists shows («Por hacer», «Hechas», «Todas»), until its collection is opened anew. */
-export const listFilters = new Map<string, string>();
+/**
+ * What each list that ticks its rows shows («Pendientes», «Hechas», «Todas»), and by which box it was said: one that
+ * goes by another box opens as its own. Until its collection is opened anew; a page's table keeps it while the app is
+ * open, so that it is there on the way back from a row.
+ */
+export const listFilters = new Map<string, { box: string; show: ListShow }>();
+/** What was chosen for the list `key` by the box it goes by now. */
+export const chosenShow = (key: string, box: string | undefined): ListShow | undefined => {
+  const was = listFilters.get(key);
+  return was && was.box === box ? was.show : undefined;
+};
 /** What each of them was being searched for, as long. */
 export const listSearches = new Map<string, string>();
 
@@ -4011,6 +4031,9 @@ export function agentErrorText(t: T, code: string): string {
   // A new collection that could not be made (D-128): one is there with that name, or two of its columns share one.
   if (code === "tool-type-exists") return t("agent.error.collectionExists");
   if (code === "tool-column-taken") return t("agent.error.columnTaken");
+  // A block of a page that could not be put, changed, moved or taken off (D-170).
+  const block = /^tool-(no-such-block|ambiguous-block|no-room|in-use|bad-block)$/.exec(code)?.[1];
+  if (block) return t(`agent.error.block.${block}`);
   // A proposal he told Boni to accept or reject that could not be (task 256): why, or how many of several.
   const undecided = /^tool-proposal-(stale|gone|by-hand|changed|failed)$/.exec(code)?.[1];
   if (undecided) return t(`agent.error.proposal.${undecided}`);
@@ -9168,7 +9191,10 @@ export function useViews(
       list: views,
       active: active.id,
       onSwitch: (id: string) => chooseView(type, id),
-      onAdd: (layout: DatabaseView["layout"]) => addView(type, views, { layout }, nameOf(layout)),
+      onAdd: (layout: DatabaseView["layout"]) => {
+        const def = get().dataTypes?.find((x) => x.id === type);
+        addView(type, views, asList(def, { layout }), nameOf(layout));
+      },
       onRename: (id: string, name: string) => renameView(type, views, id, name),
       onDuplicate: (id: string) =>
         duplicateView(

@@ -3,17 +3,20 @@
  * what is done to them (copy, cut, delete, duplicate, move, indent, paste) made here on the page's list of blocks, by
  * code with no screen, so it is tested alone. The editor (PageView.tsx) draws it and turns keys into these.
  */
-import { blockKey, blockWithoutWord, TEXT_BLOCKS } from "@boni/views";
+import {
+  blockKey,
+  blockWithoutWord,
+  compact,
+  deeper,
+  indentOf,
+  isTextBlock,
+  newRowId,
+  withChildren,
+} from "@boni/views";
 import type { Page } from "./agent.ts";
-import { compact, moveTo, newRowId } from "./grid.ts";
 import { tableOf } from "./mdTable.ts";
-import { withChildren } from "./textKeys.ts";
 
 export type Block = Page["spec"]["blocks"][number];
-type TextBlock = Extract<Block, { text: string }>;
-const TEXT = new Set<string>(TEXT_BLOCKS);
-export const isTextBlock = (b: Block | undefined): b is TextBlock => !!b && TEXT.has(b.type);
-const indentOf = (b: Block): number => ("indent" in b && b.indent) || 0;
 
 /** The ids from one block to another, both included, in the page's order (either may come first). */
 export function rangeIds(blocks: readonly Block[], anchor: string, focus: string): string[] {
@@ -22,19 +25,6 @@ export function rangeIds(blocks: readonly Block[], anchor: string, focus: string
   if (a < 0 || f < 0) return [];
   const [from, to] = a <= f ? [a, f] : [f, a];
   return blocks.slice(from, to + 1).map((b) => b.id);
-}
-
-/**
- * These blocks and what is folded away under the closed toggles among them: nobody sees it apart from its toggle, so
- * what is done to one is done to all of it (problem 385). In the page's order.
- */
-export function withFolded(blocks: readonly Block[], ids: readonly string[]): string[] {
-  const all = new Set(ids);
-  blocks.forEach((b, i) => {
-    if (all.has(b.id) && b.type === "toggle" && !b.open)
-      for (const c of withChildren(blocks, i)) all.add(c.id);
-  });
-  return blocks.filter((b) => all.has(b.id)).map((b) => b.id);
 }
 
 /**
@@ -80,17 +70,6 @@ export function withBlocksBack(
     here.set(b.id, put.id);
   });
   return out;
-}
-
-/** The page without these blocks; a page is never left with none (one empty text). */
-export function withoutBlocks(
-  blocks: readonly Block[],
-  ids: readonly string[],
-  newId: () => string,
-): Block[] {
-  const gone = new Set(ids);
-  const rest = blocks.filter((b) => !gone.has(b.id));
-  return rest.length ? rest : [{ id: newId(), type: "text", text: "" }];
 }
 
 /**
@@ -156,53 +135,6 @@ export function moved(
   while (hidden.has(out[to]?.id ?? "")) to += dir;
   out.splice(to, 0, ...run);
   return out;
-}
-
-/**
- * A block (with the ones nested under it) dropped above or below another in the page's flow, as deep as that one: into
- * a toggle or a list among what is nested there, whatever its own depth was (problem 159). Below one with others
- * under it, after them. A block that nests nowhere (an image, a number) goes after the whole list it was dropped in.
- * `line`: the block at whose edge it lands, and how deep, to draw it there while it is dragged. Null when it cannot go.
- */
-export function dropped(
-  blocks: readonly Block[],
-  id: string,
-  over: string,
-  where: "above" | "below",
-  hidden: ReadonlySet<string> = new Set(),
-): { blocks: Block[]; line: { over: string; where: "above" | "below"; indent: number } } | null {
-  const was = blocks.find((b) => b.id === id);
-  if (!was || id === over) return null;
-  // One in a row of columns leaves it first, alone.
-  const list = was.at ? moveTo(blocks, id, over, where) : [...blocks];
-  const from = list.findIndex((b) => b.id === id);
-  const group = was.at ? [list[from] as Block] : withChildren(list, from);
-  if (group.some((b) => b.id === over)) return null;
-  const rest = list.filter((b) => !group.includes(b));
-  let i = rest.findIndex((b) => b.id === over);
-  const target = rest[i];
-  if (!target) return null;
-  let side = where;
-  if (!isTextBlock(was) && indentOf(target) > 0) {
-    while (i > 0 && indentOf(rest[i] as Block) > 0) i--;
-    side = "below";
-  }
-  const indent = indentOf(rest[i] as Block);
-  const at = side === "below" ? i + withChildren(rest, i).length : i;
-  let edge = side === "below" ? at - 1 : i;
-  while (edge > i && hidden.has((rest[edge] as Block).id)) edge--;
-  const line = { over: (rest[edge] as Block).id, where: side, indent };
-  const by = indent - indentOf(was);
-  rest.splice(at, 0, ...(by ? group.map((b) => deeper(b, by)) : group));
-  return { blocks: rest, line };
-}
-
-/** A text block this many levels deeper (or shallower), within the four there are. */
-function deeper(b: Block, by: number): Block {
-  if (!isTextBlock(b)) return b;
-  const to = Math.max(0, Math.min(4, indentOf(b) + by));
-  const { indent: _, ...rest } = b as TextBlock & { indent?: number };
-  return (to ? { ...rest, indent: to } : rest) as Block;
 }
 
 /**
