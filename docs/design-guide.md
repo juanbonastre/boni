@@ -764,7 +764,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     form of «Apuntar gasto», D-144);
     what it made and is left with nothing written goes to the trash unsaid (task 225); anywhere else it opens **«Crear»**: «Apuntar» first (the server's capture buttons, then the shortcuts, each with
     its menu by ⋮ or a long press: edit, on the launcher, delete with Undo) and «Nuevo» (a page, a record in a
-    collection, a file kept in Boni). With no collection in the «+» (D-177), «Apuntar» says in muted text how to put one
+    collection, one of the sample tables, a file kept in Boni). With no collection in the «+» (D-177), «Apuntar» says in muted text how to put one
     there, and «Nuevo atajo» is not offered; with several, a new shortcut asks «Qué apunta» first, as chips. A collection's
     form shows all it asks for, with nothing folded. From «¿En qué colección?» Back returns to it; the cross closes both.
     What is captured is said with its concept and amount («Guardado: Café, 1,60 €»), or «Sin conexión: se enviará al
@@ -794,6 +794,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     and only there when it has something to do: Back and «…» deeper in a place, the collection's name over a record,
     the conversations and a new one in Boni. The settings are the account's initial (a 40 px `--accent-soft` circle)
     on Inicio, not a gear on every screen.
+  - **Sample tables** (D-181, `SampleTables.tsx`): while he has no table of his own, Inicio (over «Seguir con») and
+    «Páginas» (after his pages) have «Empieza con una tabla de ejemplo»: a group of rows, each with its icon, its name, its columns under it in muted text and a
+    `+`; under them, in 13 px, that they come empty and are ordinary tables. One touch adds it and opens it, with «Deshacer». One
+    called as a table he has is at 55 % and says so. On the computer the sidebar has «Tablas de ejemplo» in muted text, which opens
+    «Mis datos», where they are cards of 260 px or more under its table; with tables of his, behind the small button «Añadir una
+    tabla de ejemplo».
   - **Inicio is the day:** the date over its title, what waits in the Bandeja (an `--accent-soft` banner), «Seguir con»
     (a row of 136 px tiles of what was open last), «Hoy» (what the calendars hold today, as Boni Calendar reads them,
     and the tasks of today that are in none, D-167, below: all day first, then by the hour, done last; a task with its box, and the events of his

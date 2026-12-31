@@ -426,7 +426,11 @@ export function limitCases(automation: string): LimitCase[] {
     "a collection inside one there is not",
     { name: "Dentro", parent: "t_nada" },
     no("not-found", 404),
-  );
+  )("a sample table there is not", { sample: "nada" }, no("bad-body"))(
+    "a sample table called as one he has",
+    { sample: "books" },
+    no("taken", 409),
+  )("a sample table", { sample: "expenses" });
   add("PUT", "data/types/t_libro/name")(
     "a collection renamed to one there is",
     { name: "documentos" },

@@ -16,6 +16,7 @@ import {
   Plus,
   Search,
   Settings,
+  Table2,
   Trash2,
   Workflow,
 } from "lucide-react";
@@ -173,6 +174,14 @@ export function Sidebar({ over = false, width }: { over?: boolean; width: number
                 <PageTree pages={own} parent={null} depth={0} drag={drag} setDrag={setDrag} />
                 {/* One tree (docs/clases.md §2.7): collections, their records with a note, Boni's own things. */}
                 <CollectionTree />
+                {tree !== null && !tree.collections.length && (
+                  <li>
+                    <button type="button" className="nav-row muted-row" onClick={showAllPages}>
+                      <Table2 size={14} strokeWidth={1.8} />
+                      <span className="nav-name">{t("samples.titleMore")}</span>
+                    </button>
+                  </li>
+                )}
                 {own.length === 0 && !tree?.collections.length && (
                   <li>
                     <button

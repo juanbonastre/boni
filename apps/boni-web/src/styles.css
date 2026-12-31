@@ -10232,6 +10232,63 @@ button.ghost-open:hover {
   font-size: 30px;
   font-weight: 700;
 }
+/* The sample tables to start from, in «Mis datos» (D-181). */
+.samples-place {
+  margin-top: 28px;
+}
+.samples-more {
+  margin-top: 20px;
+}
+.samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 10px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.sample-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+.sample-card:hover:not(:disabled) {
+  background: var(--hover);
+}
+.samples-place [aria-busy="true"],
+.m-item-main[aria-busy="true"] {
+  opacity: 0.55;
+}
+.sample-card:disabled,
+.m-item-main:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.sample-card .m-item-title {
+  font-size: 14px;
+}
+.sample-card .m-item-sub {
+  font-size: 12.5px;
+  white-space: normal;
+}
+.samples-hint {
+  margin: 8px 4px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.sample-icon {
+  display: grid;
+  color: var(--muted);
+}
 .dash-h2 {
   margin: 4px 0 0;
   font-size: 16px;

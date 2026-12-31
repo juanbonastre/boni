@@ -158,6 +158,8 @@ export interface Options {
   charts?: Record<string, unknown>[];
   /** A server from before D-178: its charts are the money's alone. */
   noAnyCharts?: boolean;
+  /** A server from before the sample tables (D-181). */
+  noSamples?: boolean;
   /** Captures the server said it kept and refused since (GET actions/refused), with why. */
   refusedCaptures?: {
     request: { client_id: string } & Record<string, unknown>;
@@ -669,6 +671,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         placeOf,
         sharedServer,
         ownViewsServer,
+        samplesOffered,
       } = w.__serverRules as typeof import("./server-rules.ts");
       const record = (key: string, v: string) => {
         const list = (w[key] as string[] | undefined) ?? [];
@@ -3725,9 +3728,16 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const ours = flowsAnswer(method, p, body);
         if (ours) return ours;
         const b = (body ?? {}) as { values?: Record<string, unknown> };
+        // The sample tables, as the server gives them (apps/server/src/samples.ts).
+        const samples = samplesOffered();
+        if (p === "api/data/samples")
+          return opts.noSamples
+            ? [404, JSON.stringify({ error: "not-found" })]
+            : [200, JSON.stringify({ samples })];
         if (p === "api/data/types" && method === "POST") {
-          const want = (body ?? {}) as { name?: string; parent?: string };
-          const name = String(want.name).trim();
+          const want = (body ?? {}) as { name?: string; parent?: string; sample?: string };
+          const sample = samples.find((s) => s.id === want.sample);
+          const name = sample?.name ?? String(want.name).trim();
           const id = `t_hecha_${madeCols.length + 1}`;
           madeCols.push({
             id,

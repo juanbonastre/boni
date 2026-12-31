@@ -44,6 +44,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { LargeTitle, Tick } from "./MobileParts.tsx";
 import { Part } from "./Part.tsx";
 import { RejectedList } from "./Rejected.tsx";
+import { PhoneSamples } from "./SampleTables.tsx";
 import { SignedOut } from "./SignedOut.tsx";
 import { CalendarLink, dayWords, OutsideOf, TodayLeft, useToday } from "./TodayView.tsx";
 
@@ -131,6 +132,7 @@ export function MobileHome() {
           <ChevronRight size={18} strokeWidth={1.8} />
         </button>
       )}
+      <PhoneSamples />
       {recent.length > 0 && (
         <section>
           <h2 className="m-label">{t("home.continue")}</h2>

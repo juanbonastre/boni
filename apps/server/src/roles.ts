@@ -10,7 +10,7 @@ import {
 } from "@boni/entities";
 import type { OpMeta, UserStore } from "@boni/store";
 import { BY_ROLES, byRoles, calendarDefs } from "./calendarStore.ts";
-import { moneyIn } from "./money/places.ts";
+import { moneyColumn, moneyIn } from "./money/places.ts";
 
 /**
  * What each collection can do, worked out from what already says it (docs/clases.md §6: the roles go from each
@@ -96,13 +96,9 @@ export function rolesToSet(store: UserStore): { found: RolesFound[]; problems: s
   // The money's movements.
   const mov = schema.types[moneyIn(store).movements ?? ""];
   if (mov && !mov.archived)
+    // As the money itself finds it, renamed too: without its amount's role it would stop being the money's.
     for (const [role, name] of MONEY_FIELDS)
-      add(
-        mov.id,
-        role,
-        mov.fields.find((f) => f.name === name && !f.archived),
-        "del código del dinero",
-      );
+      add(mov.id, role, moneyColumn(schema, mov.id, name), "del código del dinero");
 
   // What a collection would play with them still has to make sense (its mother's roles count).
   for (const f of found.values()) {

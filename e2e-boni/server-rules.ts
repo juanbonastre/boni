@@ -5,6 +5,7 @@
  * browser can load is written here again, in the server's order; `limit-cases.ts` is run against both.
  */
 import { accountLabel, backAddress } from "../apps/server/src/bankLimits.ts";
+import { offered, offers } from "../apps/server/src/sampleTables.ts";
 import { screenRefs } from "../apps/server/src/screenRefs.ts";
 import { Invalid, normalizeSpec } from "../apps/server/src/v1/contract.ts";
 import { chatChange } from "../packages/agent/src/chatChange.ts";
@@ -302,7 +303,15 @@ function badOptions(raw: unknown, was: readonly { id: string; name: string }[]):
   return null;
 }
 
+/** The sample tables the server offers (D-181), in Spanish. */
+export const samplesOffered = () => offers("es");
+
 function newCollection(b: Rec, held: Held): Answer | null {
+  if (b.sample !== undefined) {
+    const sample = typeof b.sample === "string" ? offered(b.sample, "es") : undefined;
+    if (!sample) return no(400, "bad-body");
+    return held.collections.some((c) => sameName(c.name, sample.name)) ? no(409, "taken") : null;
+  }
   const wrong = badName(b.name);
   if (wrong) return wrong;
   if (
