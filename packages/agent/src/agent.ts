@@ -176,9 +176,13 @@ import {
   replyGap,
   replyText,
 } from "./reply.ts";
+import { type RowsOf, rowsOfVal } from "./rowsOfVal.ts";
+import { fieldByName, namedValue, typeByKey, typeName } from "./schemaNames.ts";
 import { SEARCH_LIMITS, SEARCH_PROMPT, searchAnswer, searchPhrase } from "./search.ts";
 import { countOf, type Instead, stoodIn } from "./standby.ts";
+import { ToolError } from "./toolError.ts";
 import {
+  type AutomationStarter,
   asNamed,
   type Caps,
   closedNow,
@@ -186,14 +190,11 @@ import {
   EndRun,
   emptyField,
   entityVal,
-  type FlowStarter,
-  fieldByName,
   type InboxDecider,
   keepsClosed,
   makeCaps,
   type Net,
   NOT_LET,
-  namedValue,
   neutralize,
   type OriginReader,
   openOnly,
@@ -204,10 +205,7 @@ import {
   someOpaque,
   stepWords,
   type ToolDef,
-  ToolError,
   type ToolRegistry,
-  typeByKey,
-  typeName,
   typesCalled,
   type Undecided,
   undecidedBy,
@@ -495,23 +493,6 @@ export interface Reply {
    * the page, the block and the page's values when it was read, so a click lists them (D-08, docs/sistema.md §4.6
    * point 7). Code's, never the model's. */
   rows?: Record<string, RowsOf>;
-}
-/** What a `rows_of` says, when it is well formed (an automation's cited figure too, AU-137). */
-export function rowsOfVal(v: unknown): RowsOf | null {
-  const o = v as { page?: unknown; block?: unknown; values?: unknown } | null;
-  if (!o || typeof o !== "object" || typeof o.page !== "string" || typeof o.block !== "string")
-    return null;
-  const values: Record<string, string | number> = {};
-  if (o.values && typeof o.values === "object")
-    for (const [k, x] of Object.entries(o.values))
-      if (typeof x === "string" || typeof x === "number") values[k] = x;
-  return { page: o.page, block: o.block, values };
-}
-/** Which rows a block's figure is: its page, its block and the page's values then. */
-export interface RowsOf {
-  page: string;
-  block: string;
-  values: Record<string, string | number>;
 }
 /** What a rehearsal would do, one call each (docs/conversacion.md §3.4): its decision and its card's rows. */
 export interface RehearsalItem {
@@ -4932,7 +4913,7 @@ export class Agent {
       ...(tool.effect === "draft" && st.accepts
         ? { leave: (text: string) => this.leaveReply(st.accepts as string, text) }
         : {}),
-      ...(tool.effect === "flow" ? { flows: this.flowStarter(st, control) } : {}),
+      ...(tool.effect === "flow" ? { flows: this.automationStarter(st, control) } : {}),
       ...(st.memoryPart ? { memoryPart: st.memoryPart } : {}),
       ...(tool.effect === "piece"
         ? {
@@ -5158,7 +5139,7 @@ export class Agent {
   }
 
   /** `control`: what decided that the call is made, for an automation to go on deciding by it (AU-164). */
-  private flowStarter(st: RunState, control: Label | null): FlowStarter {
+  private automationStarter(st: RunState, control: Label | null): AutomationStarter {
     return {
       start: async (id, fields) => {
         if (st.flowRun) throw new ToolError("flow-in-flow");

@@ -14,9 +14,9 @@ import { type PageSpec, SYS } from "@boni/views";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { accessList } from "../accessList.ts";
 import { runAction, serverRegistry } from "../actions.ts";
+import { automationsCollection } from "../automationsCollection.ts";
+import { boniMap } from "../boniMap.ts";
 import { createCollection, createRow, userTypes } from "../data.ts";
-import { flowMap } from "../flowMap.ts";
-import { flowsCollection } from "../flowsCollection.ts";
 import { createPage, getPage, listPages, updatePage } from "../pages.ts";
 import { seed } from "../seed.test-util.ts";
 import { keepFunction } from "./functions.ts";
@@ -718,17 +718,17 @@ describe("AU-145: what is installed", () => {
   it("AU-145 · AU-61 · the list's «De» says the package, and the map draws together what came in it", () => {
     const b = account();
     const p = installed(b, file.text);
-    const list = flowsCollection(b);
-    const whose = list.type.fields.find((f) => f.id === SYS.flows.by)?.options;
+    const list = automationsCollection(b);
+    const whose = list.type.fields.find((f) => f.id === SYS.automations.by)?.options;
     const [row] = list.rows;
-    expect(whose?.find((o) => o.id === row?.values[SYS.flows.by])?.name).toBe(
+    expect(whose?.find((o) => o.id === row?.values[SYS.automations.by])?.name).toBe(
       "Paquete «Cierre de pedidos»",
     );
     const id = named(b, "Cerrar pedidos");
     // The one it calls first: «Publicar» says so otherwise.
     for (const x of [named(b, "Revisar pedidos"), id])
       ok(publish(b, x, { rev: ok(automationView(b, x)).rev }, OWNER));
-    const map = flowMap(b, { now: NOW, days: 7, tz: ZONE, mailType: null, mailAccount: null });
+    const map = boniMap(b, { now: NOW, days: 7, tz: ZONE, mailType: null, mailAccount: null });
     expect(map.packs).toEqual({ [p.id]: "Cierre de pedidos" });
     const of = (kind: string) =>
       map.nodes.filter((n) => n.kind === kind && n.pack === p.id).map((n) => n.name);
@@ -736,7 +736,7 @@ describe("AU-145: what is installed", () => {
     expect(of("automation").sort()).toEqual(["Cerrar pedidos", "Revisar pedidos"]);
     expect(of("page")).toEqual(["Pedidos"]);
     ok(removePackage(b, p.id, OWNER));
-    const after = flowMap(b, { now: NOW, days: 7, tz: ZONE, mailType: null, mailAccount: null });
+    const after = boniMap(b, { now: NOW, days: 7, tz: ZONE, mailType: null, mailAccount: null });
     expect(after.packs).toEqual({});
   });
 
@@ -751,13 +751,13 @@ describe("AU-145: what is installed", () => {
     // What an assistant connected to Boni is told of who made it (`automations_describe`).
     expect([copy, again].map(by)).toEqual([`package-copy:${p.id}`, `package-copy:${p.id}`]);
     // His in the rest: its «De», the map, what the package shows and what «Quitar» takes.
-    const list = flowsCollection(b);
+    const list = automationsCollection(b);
     const whose = (id: string) =>
-      list.rows.find((r) => r.id === SYS.flows.automation + id)?.values[SYS.flows.by];
-    expect([copy, again].map(whose)).toEqual([SYS.flows.user, SYS.flows.user]);
-    expect(whose(from)).not.toBe(SYS.flows.user);
+      list.rows.find((r) => r.id === SYS.automations.automation + id)?.values[SYS.automations.by];
+    expect([copy, again].map(whose)).toEqual([SYS.automations.user, SYS.automations.user]);
+    expect(whose(from)).not.toBe(SYS.automations.user);
     ok(publish(b, copy, { rev: ok(automationView(b, copy)).rev }, OWNER));
-    const map = flowMap(b, { now: NOW, days: 7, tz: ZONE, mailType: null, mailAccount: null });
+    const map = boniMap(b, { now: NOW, days: 7, tz: ZONE, mailType: null, mailAccount: null });
     expect(map.nodes.find((n) => n.id === `auto:${copy}`)).toMatchObject({ pack: null });
     expect(packagesView(b).packages[0]?.automations).toHaveLength(2);
     ok(removePackage(b, p.id, OWNER));

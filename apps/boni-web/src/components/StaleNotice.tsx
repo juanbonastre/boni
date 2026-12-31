@@ -16,7 +16,7 @@ import {
   typedInRow,
   useStore,
 } from "../store.ts";
-import { ghostText } from "./DatabaseBlock.tsx";
+import { ghostText } from "./RecordValue.tsx";
 import { Sure } from "./Sure.tsx";
 
 /** What was typed, in words: an option by its name, a related record by its title. */

@@ -4,7 +4,7 @@
  * «Responder». It is the document a chat of before became (`planToAutomation`), so both answer the same. The page's
  * «Chat» block names it by its id, asks what it is for and changes it (chatSettings.ts); the rest, in «Automatizaciones».
  */
-import { chatPlan, newFlowId, type Plan, planToAutomation } from "@boni/agent";
+import { chatPlan, newAutomationId, type Plan, planToAutomation } from "@boni/agent";
 import { keptNames, lowerYes } from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { pageTypes } from "../pageChat.ts";
@@ -21,7 +21,7 @@ export function newChat(store: UserStore, page: string, now: number): ChatView |
   const types = store.schema().types;
   // One closed to the models is not connected: its «Agente» could read nothing of it, and no version is published with it.
   const reach = reachStore(store, "UTC");
-  const id = newFlowId(`chat ${p.title || page}`);
+  const id = newAutomationId(`chat ${p.title || page}`);
   const c = planToAutomation({
     id,
     name: `Chat · ${p.title || page}`.slice(0, 80),

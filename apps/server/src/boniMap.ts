@@ -198,7 +198,7 @@ export function mapOwnerOf(
   return null;
 }
 
-export function flowMap(
+export function boniMap(
   store: UserStore,
   o: {
     now: number;

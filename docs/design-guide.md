@@ -2141,7 +2141,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **A control lit** (task 167, A-57): «¿qué puedo hacer aquí?» and «pulsa Nuevo» outline the buttons themselves, the
     same way; the conversation names them by the words they carry. The same button on several cards lights on
     all of them, and the page stays when one is already in view.
-  - **«¿Aceptar?», told in words** (task 256; `Chat.tsx` `CallRows`): the card names what his «Sí» accepts: «Propuesta»,
+  - **«¿Aceptar?», told in words** (task 256; `ChatValues.tsx` `CallRows`): the card names what his «Sí» accepts: «Propuesta»,
     then a run's in the words of its card in the Bandeja («Ordenar tareas: modificar 4 filas en Tareas») and, muted,
     its first three rows by their titles («y 2 más»), and the word its card has now («· Pasado», task 258). One that can no longer be accepted says so in the
     turn, in `--bad`, never only in the Bandeja: «Esa propuesta había caducado: los datos cambiaron después. No se ha
@@ -3299,7 +3299,7 @@ AU-222). Who answers it or puts it away is what the server
   copia»). The copy is his: no «De: Boni», off, never published, and it can be deleted.
 - **The map** («Mapa», F8; dbt's and Dagster's lineage, Home Assistant's «Related» and Grafana's node graph as
   references): everything that brings, starts, reads and writes the account's data, computed by the server
-  (`apps/server/src/flowMap.ts`, A-16) and never placed by hand: React Flow, dagre left to right (who acts, you, an
+  (`apps/server/src/boniMap.ts`, A-16) and never placed by hand: React Flow, dagre left to right (who acts, you, an
   assistant or the conversation, on the left with what they write, what they read coming back to them; where things come in
   first, where they end last; columns 150 px apart so an arrow's words fit between them), dots in `--line-strong`,
   the canvas taking the window's height. A card per node, 212 px: the mail connector («Correo · Conector», dashed), a

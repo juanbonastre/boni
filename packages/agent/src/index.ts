@@ -21,11 +21,9 @@ export {
   paint,
   type RehearsalItem,
   type Reply,
-  type RowsOf,
   RUN_LIMITS,
   type RunDetail,
   type RunLimits,
-  rowsOfVal,
   type TurnAutomations,
   type TurnResult,
   toolsFor,
@@ -152,14 +150,8 @@ export {
   readFields,
 } from "./filling.ts";
 export { callFn, FnError } from "./fns.ts";
-export {
-  askedFor,
-  closedToModels,
-  type Memory,
-  type MemoryPart,
-  memoriesOf,
-  memoryPart,
-} from "./memories.ts";
+export { askedFor, closedToModels, type Memory, type MemoryPart, memoriesOf } from "./memories.ts";
+export { memoryPart } from "./memoryPart.ts";
 export {
   anthropicCost,
   anthropicOptions,
@@ -319,6 +311,16 @@ export {
   roundCatalog,
   runRounds,
 } from "./rounds.ts";
+export { type RowsOf, rowsOfVal } from "./rowsOfVal.ts";
+export {
+  fieldByName,
+  fieldName,
+  namedValue,
+  optionFor,
+  recordsNamed,
+  typeByKey,
+  typeName,
+} from "./schemaNames.ts";
 export { screenKey } from "./screen.ts";
 export {
   OpenRouterSearch,
@@ -336,10 +338,12 @@ export {
   stoodIn,
   withStandby,
 } from "./standby.ts";
+export { ToolError } from "./toolError.ts";
 export {
   AREAS,
   ARG_ROLES,
   type Area,
+  type AutomationStarter,
   type Caps,
   closedNow,
   coreTools,
@@ -349,9 +353,6 @@ export {
   ensureSystemTypes,
   entityVal,
   FIELD_KINDS,
-  type FlowStarter,
-  fieldByName,
-  fieldName,
   fieldSaid,
   type InboxDecider,
   keepsClosed,
@@ -359,10 +360,8 @@ export {
   makeCaps,
   type Net,
   NOT_LET,
-  namedValue,
   neutralize,
   type OriginReader,
-  optionFor,
   type PendingProposal,
   pendingVal,
   type ReadStore,
@@ -370,13 +369,9 @@ export {
   type RunAsks,
   readStore,
   readWhole,
-  recordsNamed,
   someOpaque,
   type ToolDef,
-  ToolError,
   ToolRegistry,
-  typeByKey,
-  typeName,
   typeSaid,
   typesCalled,
   UNDO_WAYS,
@@ -385,7 +380,7 @@ export {
   undecidedBy,
 } from "./tools.ts";
 export { refsOf } from "./trace.ts";
-export { manualInputs, newFlowId, runnableNames } from "./trigger.ts";
+export { manualInputs, newAutomationId, runnableNames } from "./trigger.ts";
 export {
   rowCollectionIn,
   TURN_STEPS,

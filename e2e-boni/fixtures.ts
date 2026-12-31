@@ -1793,8 +1793,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         return [200, rowOf(id)];
       };
-      // «Automatizaciones» (apps/server/src/flowsCollection.ts): a row per automation (AU-61), the newest first; never
-      // a draft parsed.
+      // «Automatizaciones» (apps/server/src/automationsCollection.ts): a row per automation (AU-61), the newest first;
+      // never a draft parsed.
       const FL = "t_sys_flujos";
       const AR = "sys_auto_";
       type AutoHere = {
@@ -3500,7 +3500,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           },
           updated: a.updated,
           fixed: ["f_titulo", "f_estado"],
-          // One only Boni's code starts (apps/server/src/flowTriggers.ts `startsByBoni`).
+          // One only Boni's code starts (apps/server/src/automationTriggers.ts `startsByBoni`).
           ...(["boni.mailbox", "boni.decisions", "boni.spending"].includes(
             a.doc.steps[0]?.type ?? "",
           )
@@ -3523,7 +3523,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             },
             updated: a.updated,
           }));
-      // As apps/server/src/flowsCollection.ts makes it (AU-60, AU-61): six columns.
+      // As apps/server/src/automationsCollection.ts makes it (AU-60, AU-61): six columns.
       const flowsType = () => ({
         id: FL,
         key: "flujos",

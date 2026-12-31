@@ -54,9 +54,9 @@ import { blockFrom, withBlock } from "../pageActions.ts";
 import { createPage, getPage, type Page, updatePage } from "../pages.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "../paths.ts";
 import { purgeOne } from "../trash.ts";
-import { wireAutomationModels } from "./ai.ts";
 import { refusalCode, wireBoni } from "./boni.ts";
 import { CHAT_MEMORY, chatMemory, replyOf } from "./chatTurn.ts";
+import { wireAutomationModels } from "./modelsOf.ts";
 import { newChat } from "./newChat.ts";
 import {
   AUTOMATION,

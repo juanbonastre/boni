@@ -3,6 +3,7 @@
  * One file apart from the app's first load, asked for by Later.tsx (problem 410): nothing else imports it, nor any of
  * these four, or they come back into the first load.
  */
+
+export { AutomationsView } from "./AutomationsView.tsx";
+export { BoniMap } from "./BoniMap.tsx";
 export { DataDiagram } from "./DataDiagram.tsx";
-export { FlowMap } from "./FlowMap.tsx";
-export { FlowsView } from "./FlowsView.tsx";

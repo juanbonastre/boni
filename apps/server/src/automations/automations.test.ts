@@ -34,17 +34,17 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTION_MCP, ACTIONS, ROUTE_ACTIONS, ROUTE_RUNS, runAction } from "../actions.ts";
 import { AgentHost } from "../agent.ts";
 import { addUser } from "../auth.ts";
+import {
+  automationsCollection,
+  deleteAutomationRow,
+  deletedAutomationRows,
+  SYS_AUTOMATIONS,
+  withAutomationRows,
+} from "../automationsCollection.ts";
+import { boniMap } from "../boniMap.ts";
 import { DataError, listRows } from "../data.ts";
 import { openDb } from "../db.ts";
 import { Feeds } from "../feeds.ts";
-import { flowMap } from "../flowMap.ts";
-import {
-  deleteAutomationRow,
-  deletedAutomationRows,
-  flowsCollection,
-  SYS_FLOWS,
-  withFlows,
-} from "../flowsCollection.ts";
 import { makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
 import { mcpAnswer, mcpToolNames } from "../mcp.ts";
@@ -668,10 +668,10 @@ describe("where an automation lives", () => {
     expect(Object.keys(after.tests).sort()).toEqual([step("Inicio"), step("Buscar")].sort());
   });
 
-  // The list is Boni's collection of flows extended with a row per automation (flowsCollection.ts); its page is
-  // `FlowsView.tsx`. A flow of before is saved as its own routes save it (store.journal.saveFlow).
-  const listed = () => flowsCollection(store);
-  const F = SYS.flows;
+  // The list is Boni's collection of flows extended with a row per automation (automationsCollection.ts); its page is
+  // `AutomationsView.tsx`. A flow of before is saved as its own routes save it (store.journal.saveFlow).
+  const listed = () => automationsCollection(store);
+  const F = SYS.automations;
   const optionName = (field: string, id: unknown) =>
     listed()
       .type.fields.find((f) => f.id === field)
@@ -738,11 +738,14 @@ describe("where an automation lives", () => {
         ok(createAutomation(store, { ...one, name: `Automatización ${i}` }, HAND));
       const read = vi.spyOn(store.journal, "automationDraft");
       const sys = () =>
-        withFlows(store, systemCollections(store, { now: NOW, tz: OWNER.zone, usdToEur: 0.9 }));
+        withAutomationRows(
+          store,
+          systemCollections(store, { now: NOW, tz: OWNER.zone, usdToEur: 0.9 }),
+        );
       // Once to warm, then as the app asks for it: the rows of the collection's page.
-      listRows(store, SYS_FLOWS, sys());
+      listRows(store, SYS_AUTOMATIONS, sys());
       const start = cpu();
-      const page = listRows(store, SYS_FLOWS, sys());
+      const page = listRows(store, SYS_AUTOMATIONS, sys());
       const ms = cpu() - start;
       timing("the list with 1000 automations (listRows, CPU)", ms);
       expect(page.rows).toHaveLength(1000);
@@ -784,7 +787,7 @@ describe("where an automation lives", () => {
     expect(optionName(F.by, row?.values[F.by])).toBe("Tú");
     expect(optionName(F.state, row?.values[F.state])).toBe("Sin publicar");
     const map = JSON.stringify(
-      flowMap(store, { now: NOW, days: 7, tz: OWNER.zone, mailType: null, mailAccount: null }),
+      boniMap(store, { now: NOW, days: 7, tz: OWNER.zone, mailType: null, mailAccount: null }),
     );
     expect(map).not.toContain(id);
     expect(map).not.toContain("Nueva automatización");
@@ -796,8 +799,11 @@ describe("where an automation lives", () => {
     // A row of an automation is changed in its editor, never by the table: its name and state are fixed there.
     const table = listRows(
       store,
-      SYS_FLOWS,
-      withFlows(store, systemCollections(store, { now: NOW, tz: OWNER.zone, usdToEur: 0.9 })),
+      SYS_AUTOMATIONS,
+      withAutomationRows(
+        store,
+        systemCollections(store, { now: NOW, tz: OWNER.zone, usdToEur: 0.9 }),
+      ),
     );
     expect(table.rows.find((r) => r.id === `${F.automation}${id}`)?.fixed).toEqual([
       F.title,

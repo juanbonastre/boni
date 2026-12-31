@@ -33,11 +33,11 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { ACTIONS, runAction } from "../actions.ts";
 import { AgentHost } from "../agent.ts";
 import { addUser } from "../auth.ts";
+import { automationsCollection } from "../automationsCollection.ts";
+import { boniMap } from "../boniMap.ts";
 import { renameCollection } from "../data.ts";
 import { openDb } from "../db.ts";
 import { Feeds } from "../feeds.ts";
-import { flowMap } from "../flowMap.ts";
-import { flowsCollection } from "../flowsCollection.ts";
 import { makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
 import { ROUTES } from "../routes.ts";
@@ -706,16 +706,16 @@ describe("the record of a run (F14d)", () => {
     TIMED,
     async () => {
       const { first, year } = yearOfRuns();
-      const F = SYS.flows;
+      const F = SYS.automations;
       // Collected first and on this thread's CPU, as the map below: the year's garbage fell in this read now and then in
       // CI, 122 to 138 ms for what takes about 13 (task 277).
-      const read = measure(() => flowsCollection(store).rows, { on: "cpu" });
+      const read = measure(() => automationsCollection(store).rows, { on: "cpu" });
       under(read, 60, "the list of 200 automations and a year of runs");
       const list = read.value;
       const row = list.find((r) => r.id === `${F.automation}${first.id}`);
       expect(row?.values[F.runs]).toBe(year);
       expect(row?.values[F.last]).toBe(new Date(NOW - HOUR).toISOString());
-      const map = flowMap(store, MAP);
+      const map = boniMap(store, MAP);
       const node = map.nodes.filter((m) => m.kind === "automation");
       expect(node).toHaveLength(200);
       // The year's hours, the hour that did not run and the tests left out.
@@ -725,7 +725,9 @@ describe("the record of a run (F14d)", () => {
       });
       // A run kept as a summary (AU-103) still counts: the table is the store's, kept as each run is kept.
       expect(pruneRuns(store, first.id, NOW)).toBe(PRUNE_BATCH);
-      const after = flowsCollection(store).rows.find((r) => r.id === `${F.automation}${first.id}`);
+      const after = automationsCollection(store).rows.find(
+        (r) => r.id === `${F.automation}${first.id}`,
+      );
       expect(after?.values[F.runs]).toBe(year);
     },
   );
@@ -739,7 +741,7 @@ describe("the record of a run (F14d)", () => {
     async () => {
       yearOfRuns();
       under(
-        measure(() => flowMap(store, MAP), { on: "cpu" }),
+        measure(() => boniMap(store, MAP), { on: "cpu" }),
         150,
         "the map of 200 automations and a year of runs",
       );

@@ -101,8 +101,6 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/agent/proposals": "tailnet",
   "GET /api/agent/requests": "tailnet",
   "GET /api/agent/map": "tailnet",
-  // Always empty: for an app of before, which asks for it (AU-229).
-  "GET /api/agent/flows": "tailnet",
   "GET /api/agent/actions": "tailnet",
   "POST /api/agent/press": "tailnet",
   // «Automatizaciones» (served in http.ts, each as its action, AU-168): C1's six, C2's layout and E's «Probar» with

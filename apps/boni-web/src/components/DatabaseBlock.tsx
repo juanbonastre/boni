@@ -5,19 +5,14 @@ import {
   boxRules,
   type ControlBlock,
   DAY_GROUPS,
-  DAY_RANGES,
-  type DatabaseFilter,
   type DatabaseView,
   dataRowTarget,
   dayOf,
-  type FilterGroup,
   type FilterItem,
   filterErrors,
-  filterRulesOf,
   filtersBox,
   groupable,
   groupRows,
-  isDayRange,
   isFilterGroup,
   isoWeekday,
   type ListShow,
@@ -26,11 +21,9 @@ import {
   matchesFilters,
   type OwnViewSpec,
   opensOn,
-  opsOf,
   PAGE_LIMITS,
   rulesWithValues,
   runRowTarget,
-  SPAN_KINDS,
   SYS,
   SYSTEM_COLUMNS,
   type SystemColumn,
@@ -80,7 +73,6 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { optionName } from "../automations/lost.ts";
 import { PUBLISH_STATES } from "../automations/publishing.ts";
 import { DO } from "../automations/words.ts";
 import {
@@ -108,7 +100,7 @@ import {
 import { groupText, showValue } from "../core/cellText.ts";
 import { today as deviceToday, deviceZone, instantOf } from "../core/clock.ts";
 import { titleShown } from "../core/fileName.ts";
-import { dateFormat, day, localeOf, moment, money, tidy, wholeNumber } from "../core/format.ts";
+import { dateFormat, day, localeOf, moment, tidy } from "../core/format.ts";
 import { fold, hasWords, wordsOf } from "../core/formLogic.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import {
@@ -150,7 +142,6 @@ import {
   knowTitles,
   listFilters,
   loadDataTypes,
-  loadRecordTitle,
   loadRest,
   loadRows,
   loadTableRows,
@@ -185,7 +176,6 @@ import { BoniFilterBar, useBoniFilter } from "./BoniFilterBar.tsx";
 import { useRowBeside } from "./beside.ts";
 import { insideOf, RenameInput } from "./CollectionTree.tsx";
 import { AddColumn, ColumnMenu, columnsEditable, FocusSoon } from "./ColumnMenu.tsx";
-import { useRecordChoices } from "./ControlView.tsx";
 import { bytes, whoName } from "./Dash.tsx";
 import {
   type BarFocus,
@@ -196,8 +186,17 @@ import {
   type ViewsControl,
   ViewTabs,
 } from "./DatabaseHead.tsx";
+import {
+  type BadRule,
+  DayInput,
+  FilterEditor,
+  type FilterValueSlot,
+  GroupEditor,
+  newGroup,
+  opsFor,
+} from "./FilterEditor.tsx";
 import { focusBack, gridKeys, isTyping, writing } from "./gridKeys.ts";
-import { DataDiagram, FlowMap } from "./Later.tsx";
+import { BoniMap, DataDiagram } from "./Later.tsx";
 import { ListShown, tickRow } from "./ListShown.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { tellApart } from "./mentionLines.ts";
@@ -206,6 +205,8 @@ import { CalcsSaid, OwnPieces, ownClass } from "./OwnView.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
+import { NO_CONTROLS, PageControls } from "./pageControls.ts";
+import { ghostText } from "./RecordValue.tsx";
 import { RowStartList, useRowStarts } from "./RowStart.tsx";
 import { useReorder } from "./reorder.ts";
 import { SortEditor, sortWords } from "./SortEditor.tsx";
@@ -235,11 +236,6 @@ const LAYOUTS: Layouts = [
   { id: "diagram", icon: <Network size={14} strokeWidth={1.8} /> },
 ];
 
-/**
- * The controls of the page a table is on (D-59): a rule may take its value from one of them (`from`). Only a page's
- * table has them; a collection's own page and its saved views do not.
- */
-const NO_CONTROLS: readonly ControlBlock[] = [];
 const NO_IDS: readonly string[] = [];
 const isList = (layout: DatabaseView["layout"]) => layout === "table" || layout === "list";
 /** Why his view does not draw the rows, that go as a gallery meanwhile. */
@@ -248,7 +244,6 @@ export const NOT_DRAWN = {
   newer: "views.newer",
   missed: "views.missed",
 } as const;
-export const PageControls = createContext<readonly ControlBlock[]>(NO_CONTROLS);
 
 export function DatabaseBlock({
   source,
@@ -451,17 +446,17 @@ export function DatabaseBlock({
   // Drawn with a view of his own (docs/vistas.md): it, or why it is a gallery.
   const ownKnown = useOwnViews(view.layout === "own");
   const drawn = view.layout === "own" ? ownDrawn(ownKnown, view.own) : null;
-  // Boni's own records have no diagram: they are not the user's data (F6); «Mis datos» is all of it, and «Flujos»'
-  // diagram is Boni's map (docs/sistema.md §4.4).
-  const flows = type?.id === SYS.flows.id;
+  // Boni's own records have no diagram: they are not the user's data (F6); «Mis datos» is all of it, and
+  // «Automatizaciones»' diagram is Boni's map (docs/sistema.md §4.4).
+  const flows = type?.id === SYS.automations.id;
   const layouts = LAYOUTS.filter((l) => l.id !== "diagram" || !type?.system || !!type.editable).map(
     (l) =>
       flows && l.id === "diagram"
         ? { ...l, icon: <MapIcon size={14} strokeWidth={1.8} />, name: t("flows.map") }
         : l,
   );
-  // What can be added to: the user's collections, Boni's that a person changes; «Flujos» not on the phone, where a
-  // flow is looked at and run, never made or changed (docs/sistema.md §4.4): its rows are read only there.
+  // What can be added to: the user's collections, Boni's that a person changes; «Automatizaciones» not on the phone,
+  // where a flow is looked at and run, never made or changed (docs/sistema.md §4.4): its rows are read only there.
   const lookOnly = flows && phoneLayout();
   const canAdd = (!type?.system || !!type.editable) && !type?.readOnly && !lookOnly;
   /** Its rows are files: a new one is chosen, not written. */
@@ -662,7 +657,7 @@ export function DatabaseBlock({
         {boxed && <ListShown show={show} onShow={onShow} />}
         {view.layout === "diagram" && flows ? (
           // «Automatizaciones»: Boni's map; the ones its filter or its search leaves out are not on it.
-          <FlowMap
+          <BoniMap
             only={
               data && (view.filter?.length || q)
                 ? new Set(sorted.flatMap((r) => mapNodeOfRow(r.id) ?? []))
@@ -870,265 +865,6 @@ export function filterRows(
   return rows.filter((row) => matchesFilters(row.values, typeOf, live, clock));
 }
 
-/** The operators that fit a field, as Notion offers them. */
-export const opsFor = (f: DataField): DatabaseFilter["op"][] => opsOf(f.type);
-const NO_VALUE = new Set(["empty", "not_empty", "checked", "unchecked"]);
-/** Whether a rule says something already: what it is compared with is chosen, when it needs it. */
-export const ruleReady = (r: DatabaseFilter) =>
-  NO_VALUE.has(r.op) || (r.value !== undefined && r.value !== null && r.value !== "");
-
-/**
- * Whether a page's control can be a rule's value on a field (its «Valor de»): a relation, an option control over a
- * relation to the same collection; a select, an option control of that field; a date, a month or a period (its
- * days); a number, a number control; any other, a text control.
- */
-export function controlFits(
-  c: ControlBlock,
-  f: DataField,
-  type: DataType,
-  types: readonly DataType[] | null,
-): boolean {
-  switch (f.type) {
-    case "relation": {
-      const of = types?.find((d) => d.id === c.collection)?.fields.find((x) => x.id === c.field);
-      return (
-        c.kind === "option" &&
-        of?.type === "relation" &&
-        !!f.relation &&
-        of.relation?.target === f.relation.target
-      );
-    }
-    case "select":
-    case "multiselect":
-      return c.kind === "option" && c.collection === type.id && c.field === f.id;
-    case "date":
-    case "datetime":
-      return SPAN_KINDS.includes(c.kind);
-    case "number":
-    case "money":
-    case "duration":
-      return c.kind === "number";
-    default:
-      return c.kind === "text";
-  }
-}
-
-/**
- * What paints a rule's value in place of the views' own control: the step's view of an automation (AU-81), whose
- * value may be an expression. `fallback` is the views' own control for that field and value.
- */
-export type FilterValueSlot = (
-  field: DataField,
-  value: DatabaseFilter["value"],
-  onChange: (v: DatabaseFilter["value"]) => void,
-  fallback: ReactNode,
-  /** Where the rule is in the whole filter: «2», or «1.rules.0» for a rule of an advanced filter. */
-  place: string,
-) => ReactNode;
-
-/** Whether the rule at that place names something that is no longer there: it is painted wrong (an automation's). */
-export type BadRule = (place: string) => boolean;
-
-/** Notion's filter rules, edited: a field, an operator that fits it, a value; add and remove. */
-export function FilterEditor({
-  type,
-  rules,
-  onChange,
-  single = false,
-  lead,
-  valueSlot,
-  place = String,
-  bad,
-}: {
-  type: DataType;
-  rules: DatabaseFilter[];
-  onChange: (next: DatabaseFilter[]) => void;
-  /** One rule, its chip's in the bar (task 69): no «Añadir filtro» here, the bar has its own. */
-  single?: boolean;
-  /** A group's rules (task 75): what goes before each rule («Donde», «y», «o»); rules, not filters. */
-  lead?: (i: number) => ReactNode;
-  valueSlot?: FilterValueSlot;
-  /** Where each rule is in the whole filter, for `valueSlot`; by default its index. */
-  place?: (i: number) => string;
-  bad?: BadRule;
-}) {
-  const t = useStore((s) => s.t);
-  const types = useStore((s) => s.dataTypes);
-  const controls = useContext(PageControls);
-  const put = onChange;
-  const fields = type.fields;
-  return (
-    <>
-      {rules.length === 0 && !single && <p className="muted small">{t("db.noFilter")}</p>}
-      {rules.map((r, i) => {
-        const f = fields.find((x) => x.id === r.field);
-        const ops = f ? opsFor(f) : [];
-        const set = (patch: Partial<DatabaseFilter>) =>
-          put(rules.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-        // The page's controls that can be its value; the one it reads stays offered even if it no longer fits.
-        const fit = f
-          ? controls.filter((c) => c.id === r.from || controlFits(c, f, type, types))
-          : [];
-        return (
-          <div key={`${r.field}-${i}`} className={`db-filter-row${bad?.(place(i)) ? " bad" : ""}`}>
-            {lead?.(i)}
-            <select
-              className="input"
-              aria-label={t("db.filterField")}
-              aria-invalid={bad?.(place(i)) || undefined}
-              value={f ? r.field : ""}
-              onChange={(e) => {
-                const nf = fields.find((x) => x.id === e.target.value);
-                if (nf) set({ field: nf.id, op: opsFor(nf)[0] ?? "is", value: undefined });
-              }}
-            >
-              {/* Its column was deleted: said, and the rule can be taken out or given another. */}
-              {!f && <option value="">{t("db.colGone")}</option>}
-              {fields.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
-            {f && (
-              <select
-                className="input"
-                aria-label={t("db.filterOp")}
-                value={r.op}
-                onChange={(e) => set({ op: e.target.value as DatabaseFilter["op"] })}
-              >
-                {!ops.includes(r.op) && <option value={r.op}>{t(`db.ops.${r.op}`)}</option>}
-                {ops.map((o) => (
-                  <option key={o} value={o}>
-                    {t(`db.ops.${o}`)}
-                  </option>
-                ))}
-              </select>
-            )}
-            {!NO_VALUE.has(r.op) && f && fit.length > 0 && (
-              <select
-                className="input"
-                aria-label={t("db.filterFrom")}
-                value={r.from ?? ""}
-                onChange={(e) => {
-                  const { from: _f, value: _v, ...rest } = r;
-                  const from = e.target.value;
-                  put(rules.map((x, j) => (j === i ? (from ? { ...rest, from } : rest) : x)));
-                }}
-              >
-                <option value="">{t("db.filterOwn")}</option>
-                {fit.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {!NO_VALUE.has(r.op) &&
-              f &&
-              r.from === undefined &&
-              (valueSlot ? (
-                valueSlot(
-                  f,
-                  r.value,
-                  (value) => set({ value }),
-                  <FilterValue field={f} value={r.value} onChange={(value) => set({ value })} />,
-                  place(i),
-                )
-              ) : (
-                <FilterValue field={f} value={r.value} onChange={(value) => set({ value })} />
-              ))}
-            <button
-              type="button"
-              className="icon-btn tiny"
-              aria-label={t(lead ? "db.ruleRemove" : "db.filterRemove")}
-              title={t(lead ? "db.ruleRemove" : "db.filterRemove")}
-              onClick={() => put(rules.filter((_, j) => j !== i))}
-            >
-              <Trash2 size={13} strokeWidth={1.8} />
-            </button>
-          </div>
-        );
-      })}
-      {!single && (
-        <button
-          type="button"
-          className="btn ghost small"
-          onClick={() => {
-            const f = fields[0];
-            if (f) put([...rules, { field: f.id, op: opsFor(f)[0] ?? "contains" }]);
-          }}
-        >
-          <Plus size={14} strokeWidth={1.8} />
-          {t(lead ? "db.ruleAdd" : "db.filterAdd")}
-        </button>
-      )}
-    </>
-  );
-}
-
-/** A new advanced filter (task 75): one rule on the title, as Notion starts it («Donde Título contiene…»). */
-export function newGroup(type: DataType): FilterGroup | null {
-  const f = type.fields.find((x) => x.id === type.titleField) ?? type.fields[0];
-  return f ? { join: "and", rules: [{ field: f.id, op: opsFor(f)[0] ?? "contains" }] } : null;
-}
-
-/**
- * Notion's advanced filter (task 75): its rules, «Donde» before the first, «y» or «o» before the next (chosen on
- * the second, the same for all), «+ Añadir regla» and «Quitar filtro». The last rule removed removes the group.
- */
-export function GroupEditor({
-  type,
-  group,
-  onChange,
-  valueSlot,
-  place = "0",
-  bad,
-}: {
-  type: DataType;
-  group: FilterGroup;
-  onChange: (next: FilterGroup | null) => void;
-  valueSlot?: FilterValueSlot;
-  /** Where the group is in the whole filter: its rules are `<place>.rules.<i>`. */
-  place?: string;
-  bad?: BadRule;
-}) {
-  const t = useStore((s) => s.t);
-  const lead = (i: number) =>
-    i === 0 ? (
-      <span className="db-filter-lead">{t("db.where")}</span>
-    ) : i === 1 ? (
-      <select
-        className="input db-filter-lead"
-        aria-label={t("db.join")}
-        value={group.join}
-        onChange={(e) => onChange({ ...group, join: e.target.value === "or" ? "or" : "and" })}
-      >
-        <option value="and">{t("db.join.and")}</option>
-        <option value="or">{t("db.join.or")}</option>
-      </select>
-    ) : (
-      <span className="db-filter-lead">{t(`db.join.${group.join}`)}</span>
-    );
-  return (
-    <div className="db-filter-group">
-      <FilterEditor
-        type={type}
-        rules={group.rules}
-        lead={lead}
-        valueSlot={valueSlot}
-        place={(j) => `${place}.rules.${j}`}
-        bad={bad}
-        onChange={(rules) => onChange(rules.length ? { ...group, rules } : null)}
-      />
-      <button type="button" className="btn ghost small" onClick={() => onChange(null)}>
-        <Trash2 size={14} strokeWidth={1.8} />
-        {t("db.filterRemove")}
-      </button>
-    </div>
-  );
-}
-
 /**
  * A view's whole filter, edited (the settings' «Filtro»): each rule, each advanced filter, and the ways to add one.
  * The conditions of an automation's step are this same editor (AU-81), with their value painted by `valueSlot`.
@@ -1197,282 +933,6 @@ export function FilterItemsEditor({
         </button>
       </div>
     </>
-  );
-}
-
-/** A filter's item in words: a rule's, or a group's rules joined by «y» or «o». */
-export function itemText(
-  type: DataType,
-  x: FilterItem,
-  t: T,
-  controls: readonly ControlBlock[] = [],
-): string {
-  return isFilterGroup(x)
-    ? x.rules.map((r) => filterText(type, r, t, controls)).join(` ${t(`db.join.${x.join}`)} `)
-    : filterText(type, x, t, controls);
-}
-
-/** A record's title: from its collection's rows, or asked for alone; «un registro» while neither is here. */
-function recordTitle(target: string, id: string, t: T): string {
-  const s = useStore.getState();
-  const tf = s.dataTypes?.find((d) => d.id === target)?.titleField ?? "";
-  const v = s.rows[target]?.rows.find((r) => r.id === id)?.values[tf] ?? s.recordTitles[id];
-  return typeof v === "string" && v ? v : t("db.aRecord");
-}
-
-/**
- * The records a filter names, asked for when their collection's rows are not here (problem 309: after a reload the
- * chip said «un registro»). Whoever writes the filter in words uses it, to say them once they come.
- */
-export function useFilterTitles(type: DataType | undefined, items: readonly FilterItem[]) {
-  const ids = filterRulesOf(items)
-    .flatMap((r) => {
-      const f = type?.fields.find((x) => x.id === r.field);
-      return f?.type === "relation" && typeof r.value === "string" ? [r.value] : [];
-    })
-    .join(",");
-  useStore((s) => s.recordTitles);
-  useEffect(() => {
-    for (const id of ids ? ids.split(",") : []) void loadRecordTitle(id);
-  }, [ids]);
-}
-/** What a date's rule asks, in words: «Hoy», «Esta semana», a day, or the first and the last of some days. */
-const dateWords = (v: string | number, t: T): string =>
-  v === "today"
-    ? t("db.today")
-    : isDayRange(v)
-      ? t(`db.range.${v}`)
-      : String(v)
-          .split("/")
-          .map((d) => day(d))
-          .join(" – ");
-
-/** A filter rule in words: "Categoría es Salud", "Fecha antes de hoy". */
-export function filterText(
-  type: DataType,
-  r: DatabaseFilter,
-  t: T,
-  controls: readonly ControlBlock[] = [],
-): string {
-  const f = type.fields.find((x) => x.id === r.field);
-  if (!f) return t("db.colGone");
-  // A rule from a control is said by the control's name, «Categoría es «Categoría»».
-  const from = r.from !== undefined ? controls.find((c) => c.id === r.from) : undefined;
-  if (r.from !== undefined)
-    return [f.name, t(`db.ops.${r.op}`), `«${from?.name ?? t("db.gone")}»`].join(" ");
-  const value =
-    NO_VALUE.has(r.op) || r.value === undefined
-      ? ""
-      : f.type === "date" || f.type === "datetime"
-        ? dateWords(r.value, t)
-        : f.type === "relation"
-          ? recordTitle(f.relation?.target ?? "", String(r.value), t)
-          : (f.options?.find((o) => o.id === r.value)?.name ??
-            // The id of an option that is no longer there, or of what a column that was a list or a link asked for.
-            (/^[oe]_/.test(String(r.value)) ? t("db.filter.valueGone") : String(r.value)));
-  return [f.name, t(`db.ops.${r.op}`), value].filter(Boolean).join(" ");
-}
-
-function FilterValue({
-  field,
-  value,
-  onChange,
-}: {
-  field: DataField;
-  value: string | number | undefined;
-  onChange: (v: string | number | undefined) => void;
-}) {
-  const t = useStore((s) => s.t);
-  const types = useStore((s) => s.dataTypes);
-  if (field.type === "relation")
-    return <RecordValue target={field.relation?.target ?? ""} value={value} onChange={onChange} />;
-  if (field.type === "select" || field.type === "multiselect")
-    return (
-      <select
-        className="input"
-        aria-label={t("db.filterValue")}
-        value={String(value ?? "")}
-        onChange={(e) => onChange(e.target.value || undefined)}
-      >
-        <option value="">—</option>
-        {value !== undefined && value !== "" && !field.options?.some((o) => o.id === value) && (
-          <option value={value}>{optionName(types, String(value)) ?? t("db.optionGone")}</option>
-        )}
-        {(field.options ?? []).map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.name}
-          </option>
-        ))}
-      </select>
-    );
-  if (field.type === "date" || field.type === "datetime")
-    return <DateValue value={value} onChange={onChange} />;
-  const numeric = field.type === "number" || field.type === "money" || field.type === "duration";
-  return (
-    <input
-      className="input"
-      aria-label={t("db.filterValue")}
-      type={numeric ? "number" : "text"}
-      defaultValue={value ?? ""}
-      onBlur={(e) => {
-        const v = e.target.value.trim();
-        onChange(v === "" ? undefined : numeric ? Number(v) : v.slice(0, 200));
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-      }}
-    />
-  );
-}
-
-/**
- * A date's rule's value: «Hoy», a range from today, a day or the days between two; empty until one is chosen, when the
- * rule filters nothing (problem 313). A day goes to the rule once it is whole, and two in their order.
- */
-function DateValue({
-  value,
-  onChange,
-}: {
-  value: string | number | undefined;
-  onChange: (v: string | undefined) => void;
-}) {
-  const t = useStore((s) => s.t);
-  const v = typeof value === "string" ? value : "";
-  const named = !v || v === "today" || isDayRange(v);
-  const [from = "", to] = named ? [] : v.split("/");
-  const put = (a: string, b: string | undefined) =>
-    onChange(b === undefined ? a : a <= b ? `${a}/${b}` : `${b}/${a}`);
-  return (
-    <>
-      <select
-        className="input"
-        aria-label={t("db.filterValue")}
-        value={named ? v : to === undefined ? "date" : "between"}
-        onChange={(e) => {
-          const x = e.target.value;
-          const day = from || deviceToday();
-          onChange(
-            x === "date" ? day : x === "between" ? `${day}/${addDays(day, 6)}` : x || undefined,
-          );
-        }}
-      >
-        <option value="">—</option>
-        <option value="today">{t("db.today")}</option>
-        {DAY_RANGES.map((r) => (
-          <option key={r} value={r}>
-            {t(`db.range.${r}`)}
-          </option>
-        ))}
-        <option value="date">{t("db.aDate")}</option>
-        <option value="between">{t("db.betweenDates")}</option>
-      </select>
-      {!named && (
-        <DayInput
-          label={t(to === undefined ? "db.aDate" : "db.ops.on_or_after")}
-          value={from}
-          fits={(d) => to === undefined || d <= to}
-          onChange={(d) => put(d, to)}
-        />
-      )}
-      {to !== undefined && (
-        <DayInput
-          label={t("db.ops.on_or_before")}
-          value={to}
-          fits={(d) => d >= from}
-          onChange={(d) => put(from, d)}
-        />
-      )}
-    </>
-  );
-}
-
-/**
- * A day of a rule. It goes to the rule as soon as it is whole and `fits` (after the first day, before the last); one
- * that does not, when it is left, and left half written it shows again the one it had.
- */
-function DayInput({
-  label,
-  value,
-  fits,
-  focus,
-  onText,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  fits: (day: string) => boolean;
-  /** Just asked for: written at once. */
-  focus?: boolean;
-  /** What is written so far, for what may close before it is left. */
-  onText?: (text: string) => void;
-  onChange: (day: string) => void;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  const leave = () => {
-    const day = readDay(text);
-    if (day && day !== value) onChange(day);
-    else setText(value);
-  };
-  return (
-    <>
-      {focus && <FocusSoon target={ref} />}
-      <input
-        ref={ref}
-        className="input"
-        type="date"
-        aria-label={label}
-        value={text}
-        onChange={(e) => {
-          const day = e.target.value;
-          setText(day);
-          onText?.(day);
-          // «0026», a year half written, waits for the rest.
-          if (readDay(day) === day && fits(day)) onChange(day);
-        }}
-        onBlur={leave}
-        onKeyDown={(e) => e.key === "Enter" && leave()}
-      />
-    </>
-  );
-}
-
-/** A relation's rule's record: one of its collection's, by title. Also a step's row (`picker` of a row, AU-80). */
-export function RecordValue({
-  target,
-  value,
-  onChange,
-  label,
-}: {
-  target: string;
-  value: string | number | undefined;
-  onChange: (v: string | undefined) => void;
-  /** What it is of, where nothing else says it. */
-  label?: string;
-}) {
-  const t = useStore((s) => s.t);
-  // An automation names a collection by its key (a trigger's row, AU-138), a field by its id.
-  const of = useStore((s) => s.dataTypes?.find((d) => d.key === target)?.id ?? target);
-  const { choices, loading } = useRecordChoices(of);
-  const v = typeof value === "string" ? value : "";
-  const known = !v || choices.some((c) => c.id === v);
-  return (
-    <select
-      className="input"
-      aria-label={label ?? t("db.filterValue")}
-      aria-busy={loading || undefined}
-      value={v}
-      onChange={(e) => onChange(e.target.value || undefined)}
-    >
-      <option value="">—</option>
-      {!known && <option value={v}>{loading ? t("chart.loading") : t("control.unknown")}</option>}
-      {choices.map((c) => (
-        <option key={c.id} value={c.id}>
-          {c.name}
-        </option>
-      ))}
-    </select>
   );
 }
 
@@ -1877,7 +1337,10 @@ const widthOf = (f: DataField, title: boolean) => (title ? 280 : (WIDTH_OF[f.typ
 const columnWidth = (f: DataField, title: boolean) =>
   Math.max(widthOf(f, title), Math.min(200, f.name.length * 8 + 8));
 /** The automations' «Estado» has room for «Con cambios» beside it (`Unpublished`), taken from «Última ejecución». */
-const FLOWS_WIDTHS: Record<string, number> = { [SYS.flows.state]: 178, [SYS.flows.last]: 156 };
+const FLOWS_WIDTHS: Record<string, number> = {
+  [SYS.automations.state]: 178,
+  [SYS.automations.last]: 156,
+};
 const NO_TITLES = {};
 const SEL = 36;
 const TOOLS = 44;
@@ -1940,7 +1403,10 @@ function TableView({
   onFilter,
 }: {
   type: DataType;
-  /** Only to look at (Boni's «Flujos» on the phone): a title opens its row, nothing is chosen, renamed or edited. */
+  /**
+   * Only to look at (Boni's «Automatizaciones» on the phone): a title opens its row, nothing is chosen, renamed or
+   * edited.
+   */
   lookOnly?: boolean;
   rows: DataRow[];
   ghosts: DataRow[];
@@ -1999,7 +1465,7 @@ function TableView({
     ...ordered.map((f) => ({
       key: f.id,
       base:
-        (type.id === SYS.flows.id && FLOWS_WIDTHS[f.id]) ||
+        (type.id === SYS.automations.id && FLOWS_WIDTHS[f.id]) ||
         columnWidth(f, f.id === type.titleField),
       name: f.name,
       title: f.id === type.titleField,
@@ -2023,7 +1489,7 @@ function TableView({
   const stays = (r: DataRow) => type.id === SYS.data.id && !!r.fixed?.includes(type.titleField);
   const choosable = useMemo(() => kept.filter((r) => !stays(r)), [kept, type.id]);
   // «Automatizaciones»: a published automation's row has «Ejecutar» beside its bin (AU-97).
-  const runnable = type.id === SYS.flows.id;
+  const runnable = type.id === SYS.automations.id;
   const tree = useStore((s) => (type.id === SYS.data.id ? s.tree : null));
   const insideHere = (row: string) => tree && insideOf(t, tree, dataRowTarget(row) ?? "");
   const tools = runnable ? TOOLS + 24 : TOOLS;
@@ -2437,7 +1903,7 @@ function TableView({
             ) : (
               <Cell type={type} field={f} row={r} titles={titles} decimals={decimals[f.id]} />
             )}
-            {f.id === SYS.flows.state && <Unpublished row={r} />}
+            {f.id === SYS.automations.state && <Unpublished row={r} />}
           </td>
         ))}
         {mixed && (
@@ -2461,7 +1927,7 @@ function TableView({
               automationRowTarget(r.id) &&
               // One only Boni's code starts («El gasto llega al aviso») is not run by hand (AU-220; task 222).
               !r.byBoni &&
-              r.values[SYS.flows.state] !== SYS.flows.unpublished && (
+              r.values[SYS.automations.state] !== SYS.automations.unpublished && (
                 <button
                   type="button"
                   className="icon-btn tiny"
@@ -3116,36 +2582,6 @@ function OpenButton({ type, row }: { type: DataType; row: DataRow }) {
       {t("db.open")}
     </button>
   );
-}
-
-/**
- * A ghost row's value as text (it is not edited): an option by its name, a check as ✓. `grouped`: a column nobody types
- * in writes its thousands as the figures do («2,928», problem 299); one typed in does not, so it reads back the same.
- */
-export function ghostText(
-  f: DataField,
-  v: DataValue | undefined,
-  locale: string,
-  decimals = 0,
-  grouped = false,
-): string {
-  if (v === null || v === undefined) return "";
-  if (f.type === "date" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v))
-    return day(v, locale);
-  // An instant (a flow's last run): day and time as the device says them.
-  if (f.type === "datetime" && typeof v === "string" && !Number.isNaN(Date.parse(v)))
-    return moment(Date.parse(v), locale);
-  if (f.type === "dates") return showValue(f, v, locale);
-  // An option not read yet says nothing, never its id: its name comes with the collection, asked again (store.ts).
-  if (f.type === "select") return f.options?.find((o) => o.id === v)?.name ?? "";
-  if (f.type === "checkbox") return v === true ? "✓" : "";
-  if (typeof v === "number")
-    return grouped
-      ? wholeNumber(v, locale, decimals)
-      : numberText(tidy(v), locale === "en-GB" ? "en" : "es", decimals);
-  if (typeof v === "object" && !Array.isArray(v))
-    return money(v.amount, { currency: v.currency, locale });
-  return typeof v === "string" ? v : "";
 }
 
 const titleOf = (type: DataType, r: DataRow) => {
@@ -4478,7 +3914,7 @@ function CardBody({
               </span>
             )}
             {!blank(row.values[f.id]) && <Cell type={type} field={f} row={row} titles={titles} />}
-            {f.id === SYS.flows.state && <Unpublished row={row} />}
+            {f.id === SYS.automations.state && <Unpublished row={row} />}
           </div>
         ))}
     </>
@@ -4583,7 +4019,7 @@ function CardsView({
   // the title in the view's order; the rest wait for a wider window instead of being cut.
   const inList: DataField[] = [];
   // «Automatizaciones» on the phone says what starts each and its state under its name, where they fit (task 222).
-  const under = type.id === SYS.flows.id && phoneLayout();
+  const under = type.id === SYS.automations.id && phoneLayout();
   let left = under ? Number.POSITIVE_INFINITY : room - LIST_TITLE - (tick ? TICK : 0);
   for (const f of gallery ? [] : fields) {
     if (rows.every((r) => blank(r.values[f.id]))) continue;

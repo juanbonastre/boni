@@ -14,12 +14,12 @@ import { describe, expect, it } from "vitest";
 import { translator } from "../i18n.ts";
 import type { Opened } from "./client.ts";
 import { copySteps, pasteSteps, setParam } from "./edit.ts";
+import { listName } from "./listName.ts";
 import { missingOf } from "./panel.ts";
 import { openedEditor, saved } from "./state.ts";
 import {
   addressWords,
   allowed,
-  listName,
   listWords,
   partsOf,
   reallyAsks,

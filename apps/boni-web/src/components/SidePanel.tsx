@@ -26,7 +26,8 @@ import {
   useEditing,
   useStore,
 } from "../store.ts";
-import { BlockPanel, kindName } from "./BlockPanel.tsx";
+import { BlockPanel } from "./BlockPanel.tsx";
+import { kindName } from "./blockNaming.ts";
 import { EditorForm } from "./editorFields.tsx";
 import { FormView } from "./FormView.tsx";
 import { OpeningPanel } from "./PageEventPanel.tsx";

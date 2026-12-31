@@ -113,6 +113,7 @@ import {
 import { setWebsOn, websView } from "./automations/web.ts";
 import { leaving } from "./automations/words.ts";
 import { REVIEW_FLOW } from "./boniIds.ts";
+import { boniMap, mapOwnerOf } from "./boniMap.ts";
 import { pressButton } from "./buttons.ts";
 import type { Calls } from "./calls.ts";
 import { type ClashesService, isClash, offerClashes, onClash } from "./clashes.ts";
@@ -123,7 +124,6 @@ import type { ExternalItem } from "./externalItems.ts";
 import { FAILURES, type FailuresService } from "./failureActions.ts";
 import { failureFacts } from "./failures.ts";
 import { filesService, imageOf } from "./fileActions.ts";
-import { flowMap, mapOwnerOf } from "./flowMap.ts";
 import type { FreeAnswer, FreeAsked, FreeService } from "./free.ts";
 import type { Runner } from "./functions.ts";
 import { Health, watched } from "./health.ts";
@@ -1335,10 +1335,7 @@ export async function serveAgent(
     if (!host.hasData) return send(res, 503, { error: "no-store" });
     return serveConversations(host, req, res, route, params, who);
   }
-  // The engine of before had its flows here (AU-152): an app of before asks for the list, and there is none (AU-229).
   switch (route) {
-    case "GET /api/agent/flows":
-      return send(res, 200, { flows: [] });
     // The map (docs/sistema.md §4.4, F8): the account's data and what moves it, drawn with the agent off too, on his
     // personal devices (it names his collections and counts their rows).
     case "GET /api/agent/map": {
@@ -1350,7 +1347,7 @@ export async function serveAgent(
       return send(
         res,
         200,
-        flowMap(host.store(who.account), {
+        boniMap(host.store(who.account), {
           now: Date.now(),
           days,
           tz: host.tz,

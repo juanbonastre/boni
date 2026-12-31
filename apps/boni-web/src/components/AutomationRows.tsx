@@ -14,7 +14,7 @@ import { type Choices, DO, namedRow } from "../automations/words.ts";
 import type { DataField } from "../core/agent.ts";
 import type { T } from "../i18n.ts";
 import { errorText, toast, useStore } from "../store.ts";
-import { ghostText } from "./DatabaseBlock.tsx";
+import { ghostText } from "./RecordValue.tsx";
 
 /** How «Ver como» shows rows: «Haría esto» only for a step that writes. */
 export type RowsShow = "schema" | "table" | "json" | "would";

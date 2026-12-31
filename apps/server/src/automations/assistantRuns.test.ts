@@ -7,8 +7,8 @@ import { createConversation } from "@boni/agent";
 import { label } from "@boni/entities";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTION_MCP } from "../actions.ts";
-import { flowMap } from "../flowMap.ts";
-import { flowsCollection } from "../flowsCollection.ts";
+import { automationsCollection } from "../automationsCollection.ts";
+import { boniMap } from "../boniMap.ts";
 import { createPage, updatePage } from "../pages.ts";
 import { LISTED, ranBy, turnAutomations } from "./assistantRuns.ts";
 import { turnStartOf } from "./calls.ts";
@@ -532,13 +532,13 @@ describe("AU-139 · one list of what starts an automation, for the assistant, th
     // Those it may run come first, and with their fields.
     expect(list[0]).toHaveProperty("starts", expect.arrayContaining(["assistant"]));
     const c = his([OPEN(), SAY("Vale")]);
-    const { type, rows } = flowsCollection(s);
+    const { type, rows } = automationsCollection(s);
     const starts = type.fields.find((f) => f.name === "Se inicia");
     const said = rows.find((r) => r.id.endsWith(c.id))?.values[starts?.id ?? ""];
     expect(starts?.options?.find((o) => o.id === said)?.name).toBe(
       "El asistente, cuando se lo pides",
     );
-    const map = flowMap(s, { now: NOW, days: 7, tz: ZONE, mailType: null, mailAccount: null });
+    const map = boniMap(s, { now: NOW, days: 7, tz: ZONE, mailType: null, mailAccount: null });
     expect(map.edges).toContainEqual(
       expect.objectContaining({ from: "boni:chat", to: `auto:${c.id}`, kind: "starts" }),
     );

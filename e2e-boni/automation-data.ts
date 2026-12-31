@@ -446,7 +446,7 @@ export const reviewInstructions = (id: string, every = 20, mails = 20) => {
   ]);
 };
 
-/** An automation on the map as the server's `flowMap.ts` gives it (AU-47), with the steps of «Revisar pendientes» to unfold. */
+/** An automation on the map as the server's `boniMap.ts` gives it (AU-47), with the steps of «Revisar pendientes» to unfold. */
 export const autoNode = (
   id: string,
   name: string,

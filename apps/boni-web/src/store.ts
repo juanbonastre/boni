@@ -4996,7 +4996,10 @@ export type OpenTarget = (
   | { kind: "run"; run: string }
   | { kind: "automation"; automation: string }
 ) & {
-  /** «Ver en el mapa» (F8 with F9): on the map of «Flujos», a run drawn on it with the step that stopped it lit. */
+  /**
+   * «Ver en el mapa» (F8 with F9): on the map of «Automatizaciones», a run drawn on it with the step that stopped it
+   * lit.
+   */
   map: boolean;
 };
 
@@ -5117,7 +5120,7 @@ export function openOnScreen(target: OpenTarget, area = true) {
   if (target.kind === "place" && target.place === "views") return askYourViews("");
   if (target.kind === "place") {
     if (target.place === "inbox") showInbox();
-    else if (target.place === "flows") showFlows();
+    else if (target.place === "flows") showAutomations();
     else if (target.place === "log") showLog();
     else showAllPages();
   } else if (target.kind === "run") showRun(target.run);
@@ -7749,7 +7752,7 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
     } else if (item.kind === "automation") {
       // Off, as from «Eliminadas» (AU-191).
       await broughtBack(automationsClient(agent).restore(item.id));
-      void loadRows(SYS.flows.id);
+      void loadRows(SYS.automations.id);
       set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
       return toast(t("auto.del.recovered", { name: item.title ?? "" }));
     } else if (item.kind === "view") {
@@ -8692,8 +8695,8 @@ export const showAllPages = () => {
 };
 /** «Hoy»: it asks for its list by itself (TodayView.tsx). */
 export const showToday = () => set({ view: { kind: "today" }, panel: null });
-/** «Flujos»: its views, as last left on this device. */
-export const showFlows = () => set({ view: { kind: "flows" }, panel: null });
+/** «Automatizaciones»: its views, as last left on this device. */
+export const showAutomations = () => set({ view: { kind: "flows" }, panel: null });
 /** «Paquetes», over «Automatizaciones»' list (AU-145): from its «⋯» and from «Buscar». */
 export const showPackages = () => {
   const { view } = get();
@@ -8741,7 +8744,7 @@ let mapAsks = 0;
  * records are on no map), any other its collection.
  */
 export function showMapOf(type: string, row: string) {
-  if (type === SYS.flows.id) {
+  if (type === SYS.automations.id) {
     // An automation not published yet is on no map (AU-47): the map opens and says so.
     return showMap(mapNodeOfRow(row));
   }
@@ -8755,9 +8758,9 @@ export function showMapOf(type: string, row: string) {
   showMap(`col:${type}`);
 }
 /**
- * «Ver en el mapa» (docs/sistema.md §4.4; I-25): «Flujos» on its map, with this in the centre (a map node's id:
- * `col:<collection>`, `auto:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a page);
- * `run`: that run drawn on it, of `automation` when it is an automation's.
+ * «Ver en el mapa» (docs/sistema.md §4.4; I-25): «Automatizaciones» on its map, with this in the centre (a map node's
+ * id: `col:<collection>`, `auto:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a
+ * page); `run`: that run drawn on it, of `automation` when it is an automation's.
  */
 export const showMap = (
   center: string | null,
@@ -8769,8 +8772,8 @@ export const showMap = (
   } = {},
 ) => {
   const s = get();
-  // On the phone «Flujos» lives in «Páginas»: the map opens there, and Back returns to where it was asked from (a
-  // run's «Recorrido» in the Registro or the Bandeja, task 90).
+  // On the phone «Automatizaciones» lives in «Páginas»: the map opens there, and Back returns to where it was asked
+  // from (a run's «Recorrido» in the Registro or the Bandeja, task 90).
   const away = phoneLayout() && s.tab !== "pages";
   set({
     ...(away ? { tab: "pages" as const } : {}),
@@ -9104,8 +9107,8 @@ export const forgetRowLeft = () => {
   rowLeft = null;
 };
 export const openCollection = (type: string) => {
-  // «Flujos» is a section of its own (its row in «Mis datos» opens it there).
-  if (type === SYS.flows.id) return showFlows();
+  // «Automatizaciones» is a section of its own (its row in «Mis datos» opens it there).
+  if (type === SYS.automations.id) return showAutomations();
   const from = get().view;
   rowLeft = from.kind === "row" && from.type === type ? from.id : null;
   set({ view: { kind: "collection", type }, panel: null });
@@ -9238,9 +9241,9 @@ export function duplicateView(type: string, views: SavedView[], id: string, name
 export function useViews(
   type: string,
   first: DatabaseView,
-  /** More views a collection starts with besides the first («Flujos»: its «Mapa»), each with its name. */
+  /** More views a collection starts with besides the first («Automatizaciones»: its «Mapa»), each with its name. */
   more: readonly { view: DatabaseView; name: string }[] = [],
-  /** A layout's name where the collection says it its own way («Flujos»: the diagram is its «Mapa»). */
+  /** A layout's name where the collection says it its own way («Automatizaciones»: the diagram is its «Mapa»). */
   layoutName?: (layout: DatabaseView["layout"]) => string | undefined,
 ) {
   const t = useStore((s) => s.t);
@@ -9754,7 +9757,7 @@ const readOnly = (type: string) => {
 };
 const MY_DATA = SYS.data.id;
 /** Boni's own collections a person changes: their rows are what they stand for (a collection, a page, a flow). */
-const OWN = (type: string) => type === MY_DATA || type === SYS.flows.id;
+const OWN = (type: string) => type === MY_DATA || type === SYS.automations.id;
 
 /**
  * After a change in «Mis datos»: what it changed shows everywhere (the sidebar's tree and pages, the collections) and
@@ -10469,7 +10472,7 @@ export async function deleteRows(
               : "series.deletedFrom",
         )
       : ids.length === 1
-        ? type === SYS.flows.id && name
+        ? type === SYS.automations.id && name
           ? t("auto.removed", { name })
           : t("db.deleted", { title: name || t("page.untitled") })
         : t("db.deletedN", { n: series ? ids.length : gone.length });
@@ -11095,7 +11098,7 @@ export async function openRow(
   day?: string | null,
 ) {
   // A row of «Automatizaciones» opens its editor.
-  if (type === SYS.flows.id) {
+  if (type === SYS.automations.id) {
     const automation = automationRowTarget(id);
     if (automation) showAutomation(automation);
     return;
@@ -11226,7 +11229,7 @@ export async function askRelated(id: string) {
 
 /** Collections whose rows open what they stand for, or nothing: never as a row of their own. */
 const opensElse = (type: string) =>
-  type === SYS.flows.id || type === SYS.runs.id || type === MY_DATA || readOnly(type);
+  type === SYS.automations.id || type === SYS.runs.id || type === MY_DATA || readOnly(type);
 /** Whether this collection's rows open beside their table here; otherwise, in full. */
 export const opensBeside = (type: string) => !opensElse(type) && mainWindow && !onPhone();
 /**

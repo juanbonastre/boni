@@ -5,8 +5,12 @@ import { ensureSystemTypes } from "@boni/agent";
 import { openUserStore, type UserStore } from "@boni/store";
 import { SYS } from "@boni/views";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  automationTriggerWords,
+  SYS_AUTOMATIONS,
+  withAutomationRows,
+} from "./automationsCollection.ts";
 import { flowBefore } from "./flowsBefore.test-util.ts";
-import { automationTriggerWords, SYS_FLOWS, withFlows } from "./flowsCollection.ts";
 import { withMyData } from "./myData.ts";
 import { systemCollections } from "./systemCollections.ts";
 import { SYS_DATA } from "./systemIds.ts";
@@ -26,7 +30,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const sys = () => withFlows(store, systemCollections(store, { ...o, usdToEur: 0.9 }));
+const sys = () => withAutomationRows(store, systemCollections(store, { ...o, usdToEur: 0.9 }));
 
 describe("«Automatizaciones» as a collection", () => {
   it("AU-152 · a flow of before makes no row: only its automation does, once converted", () => {
@@ -36,7 +40,7 @@ describe("«Automatizaciones» as a collection", () => {
       trigger: { manual: true },
       plan: { version: 1, steps: [] },
     });
-    expect(sys().rows(SYS_FLOWS)).toEqual([]);
+    expect(sys().rows(SYS_AUTOMATIONS)).toEqual([]);
   });
 
   it("AU-61 AU-114 · «Se inicia» of a published «Programada» says its hours, from the column kept at publishing; unpublished it says «Programada»", () => {
@@ -64,7 +68,8 @@ describe("«Automatizaciones» as a collection", () => {
     expect(
       my.some(
         (r) =>
-          r.id === `${SYS.data.row}${SYS_FLOWS}` && r.values[SYS.data.title] === "Automatizaciones",
+          r.id === `${SYS.data.row}${SYS_AUTOMATIONS}` &&
+          r.values[SYS.data.title] === "Automatizaciones",
       ),
     ).toBe(true);
   });

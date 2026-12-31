@@ -11,7 +11,8 @@ import { join } from "@boni/entities";
 import { boundedFetch, isTooLong } from "./answerBody.ts";
 import { charged, ProviderError, refusedCode } from "./anthropic.ts";
 import type { CallOptions, ModelProvider, ModelRequest, ModelResponse } from "./providers.ts";
-import { type ToolDef, ToolError } from "./tools.ts";
+import { ToolError } from "./toolError.ts";
+import type { ToolDef } from "./tools.ts";
 import { leaf, list, rec, type Val } from "./values.ts";
 
 /** What one question may use, and how many there may be. */

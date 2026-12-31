@@ -21,10 +21,10 @@ import { controlsOf, MAX_FEEDS, pressedAs, SYS } from "@boni/views";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "../agent.ts";
 import { addUser } from "../auth.ts";
+import { automationsCollection } from "../automationsCollection.ts";
+import { boniMap } from "../boniMap.ts";
 import { type Db, openDb } from "../db.ts";
 import { Feeds } from "../feeds.ts";
-import { flowMap } from "../flowMap.ts";
-import { flowsCollection } from "../flowsCollection.ts";
 import { type App, makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
 import { copyPage, createPage, getPage, updatePage } from "../pages.ts";
@@ -482,18 +482,18 @@ describe("a page's button starts an automation, and its result shows in the page
 
   it("AU-133 · one made from a page says it in «De», and in «Se inicia» the button that starts it", async () => {
     const { page, id } = await connected();
-    const list = flowsCollection(store());
-    const row = list.rows.find((r) => r.id === SYS.flows.automation + id);
+    const list = automationsCollection(store());
+    const row = list.rows.find((r) => r.id === SYS.automations.automation + id);
     const said = (field: string) =>
       list.type.fields
         .find((f) => f.id === field)
         ?.options?.find((o) => o.id === row?.values[field])?.name;
-    expect(said(SYS.flows.by)).toBe("Página «Gastos»");
-    expect(said(SYS.flows.trigger)).toBe("Botón «Calcular» de «Gastos»");
+    expect(said(SYS.automations.by)).toBe("Página «Gastos»");
+    expect(said(SYS.automations.trigger)).toBe("Botón «Calcular» de «Gastos»");
     const two = specOf(id);
     two.blocks.push({ ...(two.blocks[2] as object), id: "b_otro", label: "Otra vez" } as never);
     updatePage(store(), page, { spec: two }, "movil-ejemplo");
-    const again = flowsCollection(store());
+    const again = automationsCollection(store());
     expect(again.type.fields.flatMap((f) => (f.options ?? []).map((o) => o.name))).toContain(
       "Botón «Calcular» de «Gastos» y 1 más",
     );
@@ -649,7 +649,7 @@ describe("a control that changes, or a page that opens, starts an automation (F1
     });
     const got = (await call("GET", "/api/agent/automations/pages")).body;
     expect(got.buttons[id]).toEqual([run?.page]);
-    const list = flowsCollection(store());
+    const list = automationsCollection(store());
     expect(list.type.fields.flatMap((f) => (f.options ?? []).map((o) => o.name))).toContain(
       "Control «Mes» de «Gastos»",
     );
@@ -671,7 +671,7 @@ describe("a control that changes, or a page that opens, starts an automation (F1
     await settled(store());
     expect(await runsOf(id)).toHaveLength(3);
     expect((await runsOf(id))[0]?.page).toMatchObject({ event: "open", block: "" });
-    const list = flowsCollection(store());
+    const list = automationsCollection(store());
     expect(list.type.fields.flatMap((f) => (f.options ?? []).map((o) => o.name))).toContain(
       "Al abrir «Gastos»",
     );
@@ -1352,7 +1352,7 @@ describe("«Abrir página», and the pages in the map (F17)", () => {
     Object.assign(spec.blocks[0] as object, { onChange: { flow: acts } });
     Object.assign(spec.blocks[3] as object, { feed: { flow: feeds } });
     updatePage(store(), page, { spec: { ...spec, onOpen: { flow: acts } } }, "movil-ejemplo");
-    const map = flowMap(store(), {
+    const map = boniMap(store(), {
       now: Date.now(),
       days: 7,
       tz: "Europe/Madrid",

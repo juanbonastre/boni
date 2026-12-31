@@ -70,6 +70,12 @@ import { shownOn } from "./automations/pages.ts";
 import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
 import { byHand, forgetBegun, startedByIt, toldSign } from "./automations/situation.ts";
+import {
+  deleteAutomationRow,
+  deletedAutomationRows,
+  SYS_AUTOMATIONS,
+  withAutomationRows,
+} from "./automationsCollection.ts";
 import { BANK_ROUTES, bankRoutes } from "./bankRoutes.ts";
 import type { Banks } from "./banks.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
@@ -120,12 +126,6 @@ import { receiveDrop } from "./drops.ts";
 import { ExternalItems, recordsOf } from "./externalItems.ts";
 import { failuresShown } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
-import {
-  deleteAutomationRow,
-  deletedAutomationRows,
-  SYS_FLOWS,
-  withFlows,
-} from "./flowsCollection.ts";
 import { busyNow, type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
@@ -1413,7 +1413,7 @@ export function makeApp(opts: ServerOptions): App {
       const sys = () =>
         withMyData(
           store,
-          withFlows(
+          withAutomationRows(
             store,
             systemCollections(store, {
               now: now(),
@@ -1722,10 +1722,10 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "GET /api/data/types/:type/rows") {
           const type = params.type ?? "";
           // «Eliminadas» of «Automatizaciones» (AU-191): its deleted automations, as rows of the same collection.
-          if (type === SYS_FLOWS && url.searchParams.get("deleted") === "1")
+          if (type === SYS_AUTOMATIONS && url.searchParams.get("deleted") === "1")
             return send(res, 200, { rows: deletedAutomationRows(store), columns: {} });
           // Boni's own are among them from the first time he looks (AU-221), as on the map.
-          if (type === SYS_FLOWS) opts.agent?.boniCurrent(s.user.id);
+          if (type === SYS_AUTOMATIONS) opts.agent?.boniCurrent(s.user.id);
           // More rows than an answer holds: each says its `next`, the `after` of the one that follows.
           const after = url.searchParams.get("after");
           if (isSystemCollection(type))
@@ -1803,7 +1803,7 @@ export function makeApp(opts: ServerOptions): App {
             ...(ask.gzip ? { "content-encoding": "gzip" } : {}),
           });
         }
-        if (route === "POST /api/data/types/:type/rows" && params.type === SYS_FLOWS) {
+        if (route === "POST /api/data/types/:type/rows" && params.type === SYS_AUTOMATIONS) {
           // «Nueva» in «Automatizaciones» makes one by its own route.
           throw new DataError("read-only");
         }

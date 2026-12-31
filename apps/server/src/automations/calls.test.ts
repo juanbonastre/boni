@@ -10,8 +10,8 @@ import { label, labeled } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flowMap } from "../flowMap.ts";
-import { flowsCollection } from "../flowsCollection.ts";
+import { automationsCollection } from "../automationsCollection.ts";
+import { boniMap } from "../boniMap.ts";
 import { createPage } from "../pages.ts";
 import { typeId } from "../seed.test-util.ts";
 import { wireBoni } from "./boni.ts";
@@ -586,7 +586,7 @@ describe("one automation calls another (AU-112)", () => {
     ok(a.publish());
     const c = made(s, [HEARS([b.id])]);
     ok(c.publish());
-    const list = flowsCollection(s);
+    const list = automationsCollection(s);
     const starts = list.type.fields.find((f) => f.name === "Se inicia");
     const said = (id: string) => {
       const row = list.rows.find((r) => r.id.endsWith(id));
@@ -594,7 +594,7 @@ describe("one automation calls another (AU-112)", () => {
     };
     expect(said(b.id)).toBe("La llama «Revisar pedidos»");
     expect(said(c.id)).toBe("Falla una automatización");
-    const starting = flowMap(s, {
+    const starting = boniMap(s, {
       now: NOW,
       days: 7,
       tz: "Europe/Madrid",

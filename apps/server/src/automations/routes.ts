@@ -21,7 +21,7 @@
  * everything; to any other origin they give the states and the counts and never a row or a field's value: rows hold
  * data of any label, and F14b has no way to hand them to a model with their labels (that is F15's and F16's work).
  *
- * The list of automations is no route of its own: it is Boni's collection of them (../flowsCollection.ts), which
+ * The list of automations is no route of its own: it is Boni's collection of them (../automationsCollection.ts), which
  * gains a row per automation with the six columns of AU-61 and keeps a row per flow of before (AU-151).
  */
 

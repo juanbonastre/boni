@@ -1,8 +1,8 @@
 import type {
   BlockProblem,
+  CatalogueAutomation,
   CatalogueControl,
   CatalogueData,
-  CatalogueFlow,
   PageBlock,
 } from "@boni/views";
 import type { ChartData } from "./contract.ts";
@@ -63,7 +63,7 @@ export function catalogueOf(
   /** The page's controls: what its blocks may name (D-59). */
   controls: readonly CatalogueControl[] = [],
   /** The flows a button may start (D-60): those run by hand, with their form's names. */
-  flows: readonly CatalogueFlow[] | null = null,
+  flows: readonly CatalogueAutomation[] | null = null,
   /** What there is in the «+» (`quickButtons`): all a server from before D-177 says of its form. */
   noted: readonly { label: string; screen: string }[] = [],
 ): CatalogueData {

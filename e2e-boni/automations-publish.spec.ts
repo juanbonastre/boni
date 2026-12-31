@@ -1522,7 +1522,7 @@ const versionsList = (page: Page) =>
 const versionItems = (page: Page) => page.locator(".auto-vers-item");
 const versionCanvas = (page: Page, n: number) =>
   page.locator(`.auto-vers-canvas[data-version="${n}"]`);
-/** The list's «⋯» (FlowsView.tsx), by the page's title. */
+/** The list's «⋯» (AutomationsView.tsx), by the page's title. */
 const listMore = (page: Page) => page.locator(".flows-head").getByRole("button", { name: "Más" });
 const deletedScreen = (page: Page) =>
   page.getByRole("dialog", { name: "Automatizaciones eliminadas" });
@@ -2004,7 +2004,7 @@ test.describe("«Fijar» and «Programada»", () => {
     await expect(
       map.locator(".mp-edge-label.writes", { hasText: "escribe" }).first(),
     ).toBeVisible();
-    // Never published, it is not on the map (the server leaves it out: flowMap.ts, publish.test.ts), nor its draft.
+    // Never published, it is not on the map (the server leaves it out: boniMap.ts, publish.test.ts), nor its draft.
     await expect(map.locator(".mp-card", { hasText: NEVER.name })).toHaveCount(0);
     // Chosen, its panel opens it.
     await node.click();
