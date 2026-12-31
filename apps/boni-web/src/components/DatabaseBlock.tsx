@@ -134,6 +134,7 @@ import {
   loadTableRows,
   moveRowTo,
   nameCollection,
+  newByForm,
   newFiles,
   openFile,
   openLinked,
@@ -404,8 +405,10 @@ export function DatabaseBlock({
     try {
       if (await newFiles(source, values)) return false;
       // It takes what the filter asks for (109): «estado es Bloqueada» makes a blocked one.
-      const start = type ? newRowValues(type, rules, deviceToday()) : {};
-      const row = await addRow(source, { ...start, ...values }, server ? table : undefined);
+      const start = { ...(type ? newRowValues(type, rules, deviceToday()) : {}), ...values };
+      // Money is noted down with its form, which asks whether it is spent or earned (D-144).
+      if (await newByForm(source, start, data?.titles)) return false;
+      const row = await addRow(source, start, server ? table : undefined);
       if (!row) return false;
       setAdded((cur) => ({ asks, ids: [row.id, ...(cur.asks === asks ? cur.ids : [])] }));
       setFresh(row.id);
@@ -623,7 +626,7 @@ export function DatabaseBlock({
             columns={data.columns ?? {}}
             onAdd={canAdd ? () => void add() : null}
             // Where a new row is a file chosen or an empty canvas, a key that goes on opens neither.
-            onNext={canAdd && !type.system && !filed ? () => add() : null}
+            onNext={canAdd && !type.system && !filed && !type.form ? () => add() : null}
             more={more > 0 || !!data.left}
             made={added.asks === asks ? added.ids : NO_IDS}
             addWord={newWord}
