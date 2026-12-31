@@ -557,6 +557,10 @@ type Expr =
 - **Salida:** el plan como salida estructurada (`output_config.format` con el esquema del plan; en TS,
   `client.messages.parse()`). **No se le da ninguna herramienta en la API.** El modelo nunca llama a nada: solo
   describe un plan. Si el plan es inválido, se reintenta una vez con el error y después se para.
+- **El chat que mira antes de contestar (2026-12-31, tarea 420, D-176; `conversacion.md` §3.10).** Si el dueño no lo apaga,
+  el modelo del chat recibe las herramientas en la API y ve lo que dan antes de pedir la siguiente. Sigue sin llamar a
+  nada: cada petición se escribe como un paso de un plan, que el código comprueba y corre con esta misma sección. Lo demás
+  (automatizaciones, correo de fondo) no cambia, y todo lo que se le cuenta pasa por `toPlannerView`.
 
 ### 7.4 Lectores en cuarentena
 - **Un modelo sin herramientas**, con un prompt de sistema fijo por tipo de lector, el contenido no fiable y un
@@ -831,6 +835,10 @@ interface ModelProvider {
 }
 ```
 
+- **Hablar con herramientas** (`chats`, D-176): un proveedor que lo admite recibe en la petición `chat` (las herramientas) y,
+  en `input`, los mensajes del turno, y contesta `{ text, calls }`, dando el texto según llega (`onText`). Lo que razonó
+  vuelve entero (`raw`) solo al mismo proveedor y modelo que lo escribió. Lo tienen el de Anthropic y el de las API como la de
+  OpenAI; el que no, y el plan de Claude del dueño, siguen con el plan.
 - **Un modelo por papel**, elegido en la configuración del servidor (el dueño no tiene que tocar nada). La seguridad no
   depende de cuál sea. Decidido el 2026-11-18 (tarea 154, `docs/automatizaciones.md` §5.16): los papeles dejan de ser
   la manera de elegir modelo (una lista de modelos, etiquetas y un modelo de la cuenta por clase de llamada); la clase

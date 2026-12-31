@@ -143,6 +143,7 @@ import {
   useDictating,
   useWoken,
 } from "./Dictation.tsx";
+import { DraftView } from "./DraftView.tsx";
 import {
   InboxEmpty,
   learningKey,
@@ -1214,6 +1215,10 @@ function wordsText(t: T, w: StepWords): string | null {
       return t("chat.w.highlight");
     case "screen.scroll":
       return t("chat.w.scroll");
+    case "screen.draft_view":
+      return a.collection ? t("chat.w.draftView", { type: a.collection }) : null;
+    case "views.list":
+      return t("chat.w.views");
     case "calendar.free":
       return t("chat.w.free");
     case "server.failures":
@@ -1298,12 +1303,6 @@ function Steps({
   return (
     <div className="turn-steps" aria-live="polite">
       <ol>
-        {thinking && (
-          <li className="going">
-            <span className="step-dot" aria-hidden="true" />
-            {t("chat.planning")}
-          </li>
-        )}
         {steps.map((s) => (
           <li key={s.id} className={s.done ? "done" : "going"}>
             {s.done ? (
@@ -1318,6 +1317,12 @@ function Steps({
             </span>
           </li>
         ))}
+        {thinking && (
+          <li className="going">
+            <span className="step-dot" aria-hidden="true" />
+            {t("chat.planning")}
+          </li>
+        )}
       </ol>
     </div>
   );
@@ -1611,6 +1616,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
           {live.replies.map((reply, i) => (
             <ReplyView key={i} reply={reply} />
           ))}
+          {live.text && <p className="reply-text">{live.text}</p>}
         </div>
       )}
     </div>
@@ -2097,6 +2103,8 @@ function ReplyView({ reply }: { reply: Reply }) {
         </p>
       ) : null;
     }
+    case "draft_view":
+      return <DraftView reply={reply} caption={caption} />;
     case "highlight":
     case "scroll": {
       // What Boni lit or brought into view (F9), by name, with «Ver» to light it again (the same action).

@@ -5,7 +5,7 @@
  */
 import { CalendarDays, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { TodayItem } from "../core/agent.ts";
+import { doneClass, type TodayItem } from "../core/agent.ts";
 import { today as deviceToday, untilTomorrow } from "../core/clock.ts";
 import type { NotLoaded } from "../core/notLoaded.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
@@ -189,7 +189,7 @@ export function TodayView() {
                           : openRowHere(x.type, x.id, undefined, x.time))
                       }
                     >
-                      <span className={`today-title${x.done ? " done" : ""}`}>
+                      <span className={`today-title${doneClass(x.done, x.look)}`}>
                         {x.title || t("page.untitled")}
                       </span>
                       <span className="today-of">

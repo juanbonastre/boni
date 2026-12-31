@@ -164,6 +164,33 @@ test.describe("on the phone", () => {
     await expect.poll(() => sent(page, `DELETE api/v1/actions/${saved.client_id}`)).toHaveLength(1);
   });
 
+  test("D-177 · in English too: how to switch one on, the form in the «+», and everything fits", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { noForms: true, language: "en" });
+    const fits = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      );
+    await page.locator(".m-fab").tap();
+    await expect(below(page)).toContainText("switch on “Quick form” in a collection's page");
+    expect(await fits()).toBe(true);
+    await page.keyboard.press("Escape");
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Libros" }).tap();
+    await page.getByRole("button", { name: "More", exact: true }).tap();
+    await page.getByRole("menuitem", { name: "Put in the “+”" }).tap();
+    await expect(page.locator(".toast")).toContainText("Libros");
+    await page.locator(".m-tabs").getByRole("button", { name: /^Home/ }).tap();
+    await page.locator(".m-fab").tap();
+    await below(page).locator(".m-capture", { hasText: "Libros" }).tap();
+    await expect(sheet(page).locator(".m-title")).toHaveText("Libros");
+    expect(await fits()).toBe(true);
+  });
+
   test("D-177 · with several forms the «+» has each one, and a new shortcut says which it fills", async ({
     page,
   }) => {

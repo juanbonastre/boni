@@ -30,6 +30,7 @@ import {
   NOTIFY_LIMITS,
   type Notice,
   type PeoplePort,
+  SITUATION_TYPE,
   StepFault,
   VIA_BORN,
 } from "@boni/automations";
@@ -196,6 +197,9 @@ export function noticeAsk(step: string, ask: AskRecord, from: string): NoticeAsk
   };
 }
 
+/** What may start a run that rings (D-127): his hour, a situation of his, his hand. */
+const RINGS: ReadonlySet<string> = new Set(["schedule", SITUATION_TYPE, "user"]);
+
 /** What may decide that his phone rings (D-127): his hand, his data and what code works out of them. */
 const HIS: readonly Integrity[] = ["user", "own", "imported"];
 
@@ -204,7 +208,7 @@ const HIS: readonly Integrity[] = ["user", "own", "imported"];
  * «Por dónde», never again for the same step however often the run waits, and it opens the run; on the phone it can be
  * answered there when its words fit (`noticeAsk`). `from`: the automation's name in the version that runs. Marks each
  * ask it looked at (`notified`) in `e`, which the caller keeps after. Gives how many it told. A question with
- * «Llamada» is also told of, for his phone to ring (calls.ts), when an hour or a hand of his started the run
+ * «Llamada» is also told of, for his phone to ring (calls.ts), when an hour, a situation or a hand of his started the run
  * (`startedBy`), whatever was published. `user` is also a page's button and the assistant's: publishing refuses those with
  * a call (`callFaults`).
  */
@@ -222,7 +226,7 @@ export function notifyAsks(
   for (const [step, ask] of waitingAsks(e)) {
     if (ask.notified) continue;
     ask.notified = true;
-    if (ask.via?.includes("call") && (startedBy === "schedule" || startedBy === "user"))
+    if (ask.via?.includes("call") && startedBy && RINGS.has(startedBy))
       calls.push({
         name: ask.callName ?? "",
         outside: !!ask.control && !HIS.includes(ask.control.integrity),

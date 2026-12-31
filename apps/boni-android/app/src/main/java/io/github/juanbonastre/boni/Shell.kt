@@ -91,6 +91,7 @@ class Shell private constructor(context: Context) {
         ListWidget.signedOut(app)
         Notices.clear(app)
         Calls.forget(app)
+        Signs.forget(app)
         // A launcher that refuses its entries does not keep the session open.
         runCatching { Launcher.signedOut(app) }
     }
@@ -191,8 +192,11 @@ class Shell private constructor(context: Context) {
         val recorder = Recorder.get(app)
         // Before the new token is there to send with: the server takes rows only of the device that records.
         recorder.renamed(str("device"), json!!.optString("device", device))
-        // Another one's: what the phone listened for, and when, was not his.
-        if (account() != "$url ${json.optString("user", user)}") Wake.get(app).forget()
+        // Another one's: what the phone listened for, and when, was not his, nor the devices that began his situations.
+        if (account() != "$url ${json.optString("user", user)}") {
+            Wake.get(app).forget()
+            Signs.forget(app)
+        }
         tokens.write(token)
         prefs.edit()
             .putString("serverUrl", url)

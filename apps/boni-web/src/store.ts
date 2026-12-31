@@ -115,6 +115,7 @@ import {
   type Related,
   type Reply,
   type RequestAnswer,
+  type RolesEdit,
   type RowChanges,
   type RunDetail,
   type RunSummary,
@@ -581,6 +582,8 @@ export interface LiveTurn {
   thinking: boolean;
   steps: LiveStep[];
   replies: Reply[];
+  /** The answer as far as it is written (D-176). */
+  text: string;
 }
 
 export type SubmitOutcome =
@@ -669,6 +672,8 @@ export interface State {
   ahead: readonly Visited[];
   /** The page «Mover a…» is choosing a place for. */
   movingPage: string | null;
+  /** «Tus vistas» (docs/vistas.md §3), open on one of them or, "", on its list. */
+  yourViews: string | null;
   /** The panel is another moment's: what was typed in it waits, unseen, for its account to be back. */
   panelAway: boolean;
   sidebarOpen: boolean;
@@ -1423,6 +1428,7 @@ export const useStore = create<State>(() => ({
   trail: [],
   ahead: [],
   movingPage: null,
+  yourViews: null,
   panelAway: false,
   sidebarOpen: true,
   settingsOpen: false,
@@ -2728,6 +2734,7 @@ export const dialogsOpen = (s: State) =>
   +s.settingsOpen +
   +s.findOpen +
   +(s.movingPage !== null) +
+  +(s.yourViews !== null) +
   +(s.trash !== null) +
   +(s.side !== null);
 /** The computer's Back (`-1`) and Forward (`1`), `steps` at a time: what is over the screen, then the screens. */
@@ -2738,6 +2745,7 @@ export function walk(steps: number) {
       if (s.settingsOpen) openSettings(false);
       else if (s.findOpen) openFind(false);
       else if (s.movingPage) askMovePage(null);
+      else if (s.yourViews !== null) askYourViews(null);
       else if (s.trash) closeTrash();
       else closePanel();
       continue;
@@ -4069,6 +4077,9 @@ export function agentErrorText(t: T, code: string): string {
   // A block of a page that could not be put, changed, moved or taken off (D-170).
   const block = /^tool-(no-such-block|ambiguous-block|no-room|in-use|bad-block)$/.exec(code)?.[1];
   if (block) return t(`agent.error.block.${block}`);
+  // A view of his own that could not be drawn (docs/vistas.md).
+  const view = /^tool-(no-such-view|ambiguous-view|bad-view)$/.exec(code)?.[1];
+  if (view) return t(`agent.error.view.${view}`);
   // A proposal he told Boni to accept or reject that could not be (task 256): why, or how many of several.
   const undecided = /^tool-proposal-(stale|gone|by-hand|changed|failed)$/.exec(code)?.[1];
   if (undecided) return t(`agent.error.proposal.${undecided}`);
@@ -4246,7 +4257,7 @@ async function agentCall(
   if (card) answeredHere.add(card);
   set({
     chatBusy: true,
-    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [] },
+    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [], text: "" },
   });
   let after = 0;
   /** What the turn did since the last look; true once it ended or waits on the owner. */
@@ -4255,7 +4266,10 @@ async function agentCall(
     if (!r) return false;
     after += r.events.length;
     const l = get().live;
-    if (l?.id === liveId && r.events.length) set({ live: r.events.reduce(applyLive, l) });
+    if (l?.id === liveId && (r.events.length || r.text !== l.text)) {
+      const now = r.events.reduce(applyLive, l);
+      set({ live: { ...now, text: r.text, ...(r.text ? { thinking: false } : {}) } });
+    }
     return r.done;
   };
   // One look at a time, each from where the last ended: the last look, made once it answers, could otherwise ask
@@ -4976,7 +4990,7 @@ export function refsOf(s: State): ScreenRefs {
 
 /** What Boni's «open» reply opens (F9), when it may: never what something from outside chose. */
 export type OpenTarget = (
-  | { kind: "place"; place: "inbox" | "flows" | "log" | "data" }
+  | { kind: "place"; place: "inbox" | "flows" | "log" | "data" | "views" }
   | { kind: "collection"; type: DataType }
   | { kind: "record"; id: string; title: string | null; type: string | null }
   | { kind: "run"; run: string }
@@ -5001,7 +5015,11 @@ export function openTarget(r: Reply, types: readonly DataType[] | null): OpenTar
   if (d.place) {
     const place = text(d.place);
     return !outside(d.place) &&
-      (place === "inbox" || place === "flows" || place === "log" || place === "data")
+      (place === "inbox" ||
+        place === "flows" ||
+        place === "log" ||
+        place === "data" ||
+        place === "views")
       ? { kind: "place", place, map: false }
       : null;
   }
@@ -5092,9 +5110,11 @@ function screenActs(replies: readonly Reply[], wrote: readonly string[] = []) {
  * What an «open» reply opens, once (F9): a place, a collection, a record, an automation or a run, on the map if
  * asked; the whole area lit only when nothing in it is (`area`).
  */
-function openOnScreen(target: OpenTarget, area = true) {
+export function openOnScreen(target: OpenTarget, area = true) {
   const s = get();
   const fromChat = s.view.kind === "chat";
+  // A window over the screen he is on, which stays.
+  if (target.kind === "place" && target.place === "views") return askYourViews("");
   if (target.kind === "place") {
     if (target.place === "inbox") showInbox();
     else if (target.place === "flows") showFlows();
@@ -7658,6 +7678,7 @@ async function standPage(id: string, to: { parent: string | null; position: numb
 }
 /** «Mover a…» of a page's menu: the list of where it may go (null closes it). */
 export const askMovePage = (movingPage: string | null) => set({ movingPage });
+export const askYourViews = (yourViews: string | null) => set({ yourViews });
 
 /** «Papelera»: its first page of what was deleted. */
 export async function loadTrash() {
@@ -7731,6 +7752,14 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
       void loadRows(SYS.flows.id);
       set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
       return toast(t("auto.del.recovered", { name: item.title ?? "" }));
+    } else if (item.kind === "view") {
+      const name = (await broughtBack(agent.restoreOwnView(item.id)))?.name ?? item.title ?? "";
+      set((s) => ({
+        trash: s.trash?.filter((x) => x.id !== item.id) ?? null,
+        // Where it is used is drawn with it again.
+        refreshTick: s.refreshTick + 1,
+      }));
+      return toast(t("views.restored", { name }));
     } else if (item.kind === "collection") {
       await broughtBack(agent.restoreRow(SYS.data.row + item.id));
       await afterMyData();
@@ -7745,6 +7774,8 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
     set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
     toast(t(item.kind === "row" ? "db.restored" : "chats.restored"));
   } catch (e) {
+    if (item.kind === "view" && e instanceof ApiError && e.code === "too-many")
+      return toast(t("views.err.too-many"));
     toast(whyNot(e, item.kind === "page" || item.kind === "collection" ? item.kind : "row"));
   }
 }
@@ -8568,21 +8599,37 @@ export async function setQuick(
  * A collection's roles given or taken away (docs/clases.md §6): `roles` names only what changes; the toast's
  * «Deshacer» puts back what it had of its own.
  */
-export async function setRoles(type: DataType, roles: Record<string, string | null>) {
+export async function setRoles(type: DataType, edit: RolesEdit) {
   const t = get().t;
   const given = new Set(type.givenRoles ?? []);
-  const before = Object.fromEntries(
-    Object.keys(roles).map((r) => [r, given.has(r) ? null : (type.roles?.[r] ?? null)]),
-  );
+  const { roles, ticks } = edit;
+  const before: RolesEdit = {
+    ...(roles && {
+      roles: Object.fromEntries(
+        Object.keys(roles).map((r) => [r, given.has(r) ? null : (type.roles?.[r] ?? null)]),
+      ),
+    }),
+    ...(ticks && {
+      ticks: {
+        ...("all" in ticks ? { all: type.ticks?.all ?? null } : {}),
+        ...("look" in ticks ? { look: type.ticks?.look ?? null } : {}),
+      },
+    }),
+  };
+  const made = typeof roles?.done === "object" && roles.done !== null;
   try {
-    await agent.setRoles(type.id, roles);
+    const now = await agent.setRoles(type.id, edit);
     await loadDataTypes();
-    toastUndo(t("roles.changed"), () =>
-      agent
-        .setRoles(type.id, before)
-        .then(() => loadDataTypes())
-        .catch((e) => toast(errorText(t, e))),
-    );
+    toastUndo(t("roles.changed"), async () => {
+      try {
+        await agent.setRoles(type.id, before);
+        // The column made for it goes too, to the trash: a tick given meanwhile is not lost.
+        if (made && now.done) await agent.removeColumn(type.id, now.done);
+        await loadDataTypes();
+      } catch (e) {
+        toast(errorText(t, e));
+      }
+    });
   } catch (e) {
     toast(errorText(t, e));
   }
@@ -9210,14 +9257,14 @@ export function useViews(
   return {
     view: active as DatabaseView,
     // A view still named after its layout takes the new one's name with it (Notion's).
-    onView: (v: DatabaseView) => {
+    onView: (v: DatabaseView, name?: string) => {
       changeView(
         type,
         views,
         active.id,
         v,
         v.layout !== active.layout && active.name === nameOf(active.layout)
-          ? nameOf(v.layout)
+          ? (name ?? nameOf(v.layout))
           : undefined,
       );
       if (ruleGone(active.filter, v.filter)) filterGone(type, active.id, active.filter, v.filter);
@@ -9226,9 +9273,9 @@ export function useViews(
       list: views,
       active: active.id,
       onSwitch: (id: string) => chooseView(type, id),
-      onAdd: (layout: DatabaseView["layout"]) => {
+      onAdd: (view: DatabaseView, name?: string) => {
         const def = get().dataTypes?.find((x) => x.id === type);
-        addView(type, views, asList(def, { layout }), nameOf(layout));
+        addView(type, views, asList(def, view), name ?? nameOf(view.layout));
       },
       onRename: (id: string, name: string) => renameView(type, views, id, name),
       onDuplicate: (id: string) =>

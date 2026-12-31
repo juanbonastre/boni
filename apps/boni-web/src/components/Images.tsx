@@ -365,6 +365,40 @@ export function RowFile({ sha, name }: { sha: string; name: string }) {
   );
 }
 
+/**
+ * An image of a row in a view of his own (docs/vistas.md): a file of its own (`sha`) or a record that is one (`row`),
+ * asked for when it is near the screen. What is not there or is no image leaves its background, so the cards keep their place.
+ */
+export function OwnImage({
+  of,
+  height,
+}: {
+  of: { sha: string } | { row: string } | null;
+  height: string;
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const near = useNear(box);
+  const [url, setUrl] = useState<string | null>(null);
+  const back = useStore((s) => s.back);
+  const sha = of && "sha" in of ? of.sha : "";
+  const row = of && "row" in of ? of.row : "";
+  useEffect(() => {
+    let live = true;
+    setUrl(null);
+    if (!near || !(sha || row)) return;
+    const asked = sha ? fileInline(sha) : resolveFile(row, "").then((f) => f?.url ?? null);
+    asked.then((u) => live && setUrl(u)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [near, sha, row, back]);
+  return (
+    <span ref={box} className={`own-image ${height}`}>
+      {url && <img src={url} alt="" draggable={false} decoding="async" />}
+    </span>
+  );
+}
+
 // ——— An image in the text ———
 
 /** A file block (an image, or a card for any other file) or a row of images, as the text shows it. */

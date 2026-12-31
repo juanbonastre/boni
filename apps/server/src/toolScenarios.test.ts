@@ -88,6 +88,11 @@ const EXT_TEST =
   "«desactiva la extensión del correo»: his touch on the card, never alone or in a flow, and Undo switches it back";
 const MAIL_ACTIONS_TEST =
   "«lee también Gestiones, y escribe en la guía…»: the owner's touch on the mail's settings and guide, the mail brought and read again from his turn, and Undo of the run";
+const VIEWS = "apps/server/src/ownViews.test.ts";
+const DRAFT_TEST =
+  "«hazme una vista de mis libros»: it is shown with its slots filled, and nothing is saved";
+const USED_TEST =
+  "the chat reads the ones he has and uses one in a tab and in a page's table, by its name";
 const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "calendar.free": [{ file: FREE, test: FREE_TEST }],
   "money.month": [{ file: MONTH, test: MONTH_TEST }],
@@ -179,6 +184,8 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
     { file: SCREEN, test: LIT_TEST },
   ],
   "screen.scroll": [{ file: SCREEN, test: LIT_TEST }],
+  "screen.draft_view": [{ file: VIEWS, test: DRAFT_TEST }],
+  "views.list": [{ file: VIEWS, test: USED_TEST }],
   "files.read": [
     {
       file: "apps/server/src/fileActions.test.ts",

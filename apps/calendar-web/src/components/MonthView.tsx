@@ -1,6 +1,7 @@
 /** The month view: weeks as rows on an epoch so scrolling never moves them, all-day bars and timed chips per day. */
 import {
   type CalEvent,
+  type CalendarDef,
   type CivilDay,
   civilFromDays,
   type DaySegment,
@@ -23,6 +24,7 @@ import {
   useState,
 } from "react";
 import { monthWord } from "../dateText.ts";
+import { doneClass } from "../doneLook.ts";
 import { type DayIndex, isDoneDay } from "../engine/dayIndex.ts";
 import { clamp, looksLikeNotch, wheelPixels } from "../engine/viewport.ts";
 import { dayName, eventName } from "../eventName.ts";
@@ -312,7 +314,7 @@ const WeekRow = memo(function WeekRow(p: {
   rowH: number;
   today: CivilDay;
   index: DayIndex;
-  calMap: Map<string, { color: string }>;
+  calMap: Map<string, CalendarDef>;
   selectedIds: string[];
   /** The event just created: without a title it shows only as a highlighted range. */
   newId: string | null;
@@ -420,7 +422,7 @@ const WeekRow = memo(function WeekRow(p: {
                   title={ev.title || undefined}
                   tabIndex={-1}
                   aria-label={eventName(ev, p.locale, p.h24)}
-                  className={`mchip ${p.selectedIds.includes(ev.id) ? "selected" : ""} ${ev.id === p.newId && !ev.title ? "draft" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
+                  className={`mchip ${p.selectedIds.includes(ev.id) ? "selected" : ""} ${ev.id === p.newId && !ev.title ? "draft" : ""} ${ev.isTask ? "task" : ""} ${doneClass(ev, p.calMap)} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
                   style={
                     {
                       "--c": p.calMap.get(ev.calendarId)?.color ?? "#888",
@@ -502,7 +504,7 @@ function Bar(p: {
   clippedStart: boolean;
   clippedEnd: boolean;
   style: CSSProperties;
-  calMap: Map<string, { color: string }>;
+  calMap: Map<string, CalendarDef>;
   selectedIds: string[];
   newId: string | null;
   h24: boolean;
@@ -516,7 +518,7 @@ function Bar(p: {
       title={ev.title || undefined}
       tabIndex={-1}
       aria-label={eventName(ev, p.locale, p.h24)}
-      className={`bar ${p.selectedIds.includes(ev.id) ? "selected" : ""} ${ev.id === p.newId && !ev.title ? "draft" : ""} ${p.clippedStart ? "cut-start" : ""} ${p.clippedEnd ? "cut-end" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""}`}
+      className={`bar ${p.selectedIds.includes(ev.id) ? "selected" : ""} ${ev.id === p.newId && !ev.title ? "draft" : ""} ${p.clippedStart ? "cut-start" : ""} ${p.clippedEnd ? "cut-end" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""} ${ev.isTask ? "task" : ""} ${doneClass(ev, p.calMap)}`}
       style={
         {
           "--c": p.calMap.get(ev.calendarId)?.color ?? "#888",

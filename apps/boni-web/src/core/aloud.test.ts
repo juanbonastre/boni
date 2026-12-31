@@ -51,6 +51,8 @@ it("says an answer a sentence at a time, and of a long one only its beginning", 
 it("waits longer for who has not finished the phrase", () => {
   expect(turnRest("Apunta que mañana")).toBe(1300);
   expect(turnRest("Compra pan y")).toBe(3000);
+  expect(turnRest("Sí.")).toBe(1300);
+  expect(turnRest("No,")).toBe(3000);
   expect(turnRest("Apunta que...")).toBe(3000);
 });
 

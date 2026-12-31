@@ -114,8 +114,37 @@ export function rolesOf(schema: Schema, type: TypeId): Roles {
   return out;
 }
 
+/** How a record already done looks: with a line through its name (and dimmed), only dimmed, or as any other. */
+export const DONE_LOOKS = ["strike", "dim", "plain"] as const;
+export type DoneLook = (typeof DONE_LOOKS)[number];
 /**
- * What a box never touched says in a collection (rule D-140): `true`, that it is not done yet, since all that is kept
+ * What the owner chooses of the box that marks a collection's records done (rule D-173). `all`: every record has it, and
+ * one never touched is not done yet; false, only those he makes tasks. Not chosen, `allTasks` decides it.
+ */
+export interface Ticks {
+  all?: boolean;
+  look?: DoneLook;
+}
+
+/**
+ * What was chosen for a collection's box, its own first and then that of each mother up to the one that names the box: a
+ * daughter with a box of her own is not told by her mother's.
+ */
+export function ticksOf(schema: Schema, type: TypeId): Ticks {
+  const out: Ticks = {};
+  if (!rolesOf(schema, type).done) return out;
+  for (const t of [type, ...ancestors(schema, type)]) {
+    const { all, look } = schema.types[t]?.ticks ?? {};
+    if (out.all === undefined && all !== undefined) out.all = all;
+    if (out.look === undefined && look !== undefined) out.look = look;
+    if (schema.types[t]?.roles?.done) break;
+  }
+  return out;
+}
+
+/**
+ * What a box never touched says in a collection, as the owner chose it (rule D-173) and, while he has not, by what it
+ * keeps (rule D-140): `true`, that it is not done yet, since all that is kept
  * there is something to do; `false`, that the record is no task, since the collection keeps events too and only a box
  * that holds a value makes one of them a task. An event has an end and a task has not, so a collection keeps events when
  * it has one; not when the end is its mother's and the box its own: it is the daughter made for the tasks among them.
@@ -123,6 +152,8 @@ export function rolesOf(schema: Schema, type: TypeId): Roles {
 export function allTasks(schema: Schema, type: TypeId): boolean {
   const roles = rolesOf(schema, type);
   if (!roles.done) return false;
+  const { all } = ticksOf(schema, type);
+  if (all !== undefined) return all;
   const ends = ["end", "endTime", "endDate"] as const;
   if (!ends.some((r) => roles[r])) return true;
   // The nearest that names the box: what it has above it is what it was given.

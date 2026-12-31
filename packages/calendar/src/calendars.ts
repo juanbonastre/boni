@@ -70,6 +70,7 @@ export function calendarDefs(
       ...(v.group ? { group: v.group } : {}),
       ...(v.path ? { path: v.path } : {}),
       ...(v.split ? { split: v.split } : {}),
+      ...(v.ticks ? { ticks: v.ticks } : {}),
     });
   }
   return out;

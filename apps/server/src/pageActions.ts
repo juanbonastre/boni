@@ -13,7 +13,15 @@ import {
   typeByKey,
   type Val,
 } from "@boni/agent";
-import { isDay, join, type Label, optionsCalled, type TypeDef, theCalled } from "@boni/entities";
+import {
+  called,
+  isDay,
+  join,
+  type Label,
+  optionsCalled,
+  type TypeDef,
+  theCalled,
+} from "@boni/entities";
 import type { OpMeta, UserStore } from "@boni/store";
 import {
   type ButtonArg,
@@ -24,17 +32,24 @@ import {
   DATABASE_LAYOUTS,
   databaseViewOk,
   FILTER_OPS,
+  fillSlots,
   filterErrors,
   heldValue,
+  keepSlots,
+  type OwnUse,
+  type OwnViewSpec,
+  ownColumns,
   type PageBlock,
   type PageSpec,
   pageErrors,
   refOf,
   refTo,
+  useErrors,
 } from "@boni/views";
 import { leaving } from "./automations/words.ts";
 import { asField } from "./buttonValue.ts";
 import { unknownIn } from "./mcpArgs.ts";
+import { type OwnView, ownViewFrom, VIEW_TYPE } from "./ownViews.ts";
 import {
   createPage,
   getPage,
@@ -100,10 +115,9 @@ export const isObj = (x: unknown): x is Record<string, unknown> =>
 
 /** A block or a view that does not fit, with why in words of the code's own (what the MCP says beside the code). */
 export class UnfitError extends ToolError {
-  why: string | undefined;
   constructor(code: string, why?: string) {
     super(code);
-    this.why = why;
+    if (why !== undefined) this.why = why;
   }
 }
 
@@ -129,6 +143,7 @@ const VIEW_KEYS = [
   "calc",
   "pin",
   "wrap",
+  "own",
 ];
 export const DATA_KEYS = [
   "type",
@@ -187,11 +202,14 @@ export function leftOfView(raw: unknown): string | null {
   const given = (x: unknown) => x !== undefined && x !== null;
   for (const k of ["hide", "order", "wrap", "filter"])
     if (given(raw[k]) && !Array.isArray(raw[k])) return `${k} is a list`;
-  for (const k of ["sort", "calc"]) if (given(raw[k]) && !isObj(raw[k])) return `${k} is an object`;
+  for (const k of ["sort", "calc", "own"])
+    if (given(raw[k]) && !isObj(raw[k])) return `${k} is an object`;
   for (const r of Array.isArray(raw.filter) ? raw.filter : []) {
     const wrong = leftOfRule(r);
     if (wrong) return wrong;
   }
+  const inOwn = isObj(raw.own) ? unknownIn(raw.own, ["view", "slots"], "own") : null;
+  if (inOwn) return inOwn;
   if (!isObj(raw.sort)) return null;
   if (given(raw.sort.more) && !Array.isArray(raw.sort.more)) return "sort.more is a list";
   const by = unknownIn(raw.sort, ["field", "desc", "more"], "sort");
@@ -507,6 +525,61 @@ export function askedValue(ro: ReadStore, d: TypeDef, id: string, v: unknown): u
   return one;
 }
 
+/** His views, as whoever reads may see them: not the one made for a collection closed to the models (`readStore`). */
+export const viewsIn = (ro: ReadStore): OwnView[] =>
+  ro.schema().types[VIEW_TYPE] ? ro.list(VIEW_TYPE).map((e) => ownViewFrom(e.entity)) : [];
+
+/** One of his views by its id or its name (D-103). */
+export function viewCalled(ro: ReadStore, said: string): OwnView & { spec: OwnViewSpec } {
+  const [one, ...more] = called(viewsIn(ro), said, (v) => ({ name: v.name }));
+  if (!one || more.length) throw new ToolError(one ? "ambiguous-view" : "no-such-view");
+  if (!one.spec) throw new ToolError("no-such-view");
+  return { ...one, spec: one.spec };
+}
+
+/** The columns a model names for the slots of a view (each slot by its id or its name), by id; the rest are filled. */
+export function slotsFrom(
+  ro: ReadStore,
+  spec: OwnViewSpec,
+  def: TypeDef,
+  raw: unknown,
+  /** The ones it had, for a place that already uses it: only what is said changes. */
+  had?: Record<string, string>,
+): Record<string, string> {
+  if (raw !== null && raw !== undefined && (typeof raw !== "object" || Array.isArray(raw)))
+    throw new UnfitError("bad-view", "slots is an object: {slot: column}");
+  const said: Record<string, string> = {};
+  const none = new Set<string>();
+  for (const [k, v] of Object.entries(raw ?? {})) {
+    const [slot, ...more] = called(spec.slots, k, (s) => ({ name: s.name }));
+    if (!slot || more.length)
+      throw new UnfitError(
+        "bad-view",
+        `there is no slot "${k.slice(0, 40)}": they are ${spec.slots.map((s) => s.id).join(", ")}`,
+      );
+    if (v === null) {
+      none.add(slot.id);
+      continue;
+    }
+    const f = viewField(def, v);
+    if (!f) throw new UnfitError("bad-view", `the slot "${slot.id}" takes a field's key, or null`);
+    said[slot.id] = f;
+  }
+  const columns = ownColumns(def, (id) => ro.schema().types[id]?.fields);
+  const [wrong] = useErrors(spec, said, columns);
+  if (wrong) throw new UnfitError("bad-view", wrong);
+  // What was not named stays as it was, also what this model cannot judge: a column closed to it, or of what it points to.
+  if (had)
+    return keepSlots(spec, had, {
+      ...Object.fromEntries(
+        Object.entries(had).filter(([k]) => !none.has(k) && spec.slots.some((s) => s.id === k)),
+      ),
+      ...said,
+    });
+  const left = spec.slots.filter((s) => !none.has(s.id));
+  return fillSlots(left, columns, said);
+}
+
 /** A table's view as a model writes it (its fields by name), as the page keeps it (by id). */
 function viewFrom(
   d: TypeDef,
@@ -515,6 +588,8 @@ function viewFrom(
   refs = false,
   /** Where the options and records a rule names are looked for; none: they come by id. */
   ro?: ReadStore,
+  /** The view of his it is drawn with now. */
+  had?: OwnUse,
 ): Extract<PageBlock, { type: "database" }>["view"] {
   if (!isObj(raw)) throw new ToolError("bad-view");
   const out: Record<string, unknown> = { layout: raw.layout };
@@ -566,6 +641,20 @@ function viewFrom(
     out.filter = raw.filter.map((r) =>
       isObj(r) && Array.isArray(r.rules) ? { ...r, rules: r.rules.map(rule) } : rule(r),
     );
+  // One of his views (docs/vistas.md): it by its name or its id, and the column of each slot.
+  if (ro && raw.layout === "own") {
+    const own = isObj(raw.own) ? raw.own : {};
+    const said = own.view ?? had?.view;
+    if (typeof said !== "string")
+      throw new UnfitError("bad-view", 'own is {"view": its name, "slots": {slot: field}}');
+    // Nothing of it is asked: it stays, also one that is gone or that a newer Boni wrote.
+    if (had && own.view === undefined && own.slots === undefined) out.own = had;
+    else {
+      const view = viewCalled(ro, said);
+      const was = had?.view === view.id ? had.slots : undefined;
+      out.own = { view: view.id, slots: slotsFrom(ro, view.spec, d, own.slots, was) };
+    }
+  }
   // A page's table may take a rule's value `from` one of the page's controls (D-59).
   if (!databaseViewOk(out, refs))
     throw new UnfitError(
@@ -601,8 +690,8 @@ const viewField = (d: TypeDef, name: unknown) => {
 };
 
 /** A view of a collection as a model writes it (its fields by name), as a table or a saved view keeps it (by id). */
-export const viewOf = (def: TypeDef, raw: unknown, refs = false, ro?: ReadStore) =>
-  viewFrom(def, raw, viewField, refs, ro);
+export const viewOf = (def: TypeDef, raw: unknown, refs = false, ro?: ReadStore, had?: OwnUse) =>
+  viewFrom(def, raw, viewField, refs, ro, had);
 
 /** A table's block with its view changed. */
 export function withView(p: Page, ro: ReadStore, blockId: string, raw: unknown): PageSpec {
@@ -614,7 +703,7 @@ export function withView(p: Page, ro: ReadStore, blockId: string, raw: unknown):
   const spec: PageSpec = {
     ...p.spec,
     blocks: p.spec.blocks.map((x) =>
-      x.id === blockId ? { ...b, view: viewOf(def, raw, true, ro) } : x,
+      x.id === blockId ? { ...b, view: viewOf(def, raw, true, ro, b.view.own) } : x,
     ),
   };
   if (pageErrors(spec).length) throw new ToolError("bad-view");
@@ -640,7 +729,8 @@ export const writer = (
 export const pageArg = {
   role: "page" as const,
   required: true,
-  describe: "the page's id (pages.create gives it)",
+  describe:
+    "the page's id, open or not: the screen, entities.search by its title or pages.create gives it",
 };
 
 /** The page actions, added to a registry (the server's, and the MCP's that describes what a flow may be made of). */
@@ -685,7 +775,7 @@ export function withPageActions(r: ToolRegistry): ToolRegistry {
     service: "pages",
     title: "Añadir bloque",
     describe:
-      'Add a block at the end of one of the owner\'s pages, as he would with «/»: block {"lit": {...}} is a text ({"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text": "..."}, or {"type": "divider"}), or reads a collection by its key and fields by theirs: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": field}, a chart {"type": "graph", ..., "groupBy": field or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField" and "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "box": field | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [fields], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" (an option\'s: a select or a relation), "value"}; a number, bar list or chart then names it as "filterValue": "$<its name>" (an option control over its filterField) or "period": "$<its name>" (a month control), and a table\'s rule as {"field", "op", "from": "<its name>"}. Or a button {"type": "action", "label", "does": "action", "action": "entities.create" | "entities.update" | "entities.delete", "collection", "set": {field: value} and, to change or delete, "record": "$<the name of a control over a relation to that collection>"}, or one that opens a page {"type": "action", "label", "does": "page", "to": page id}, or a link {"type": "link", "title", "to": page id}; a value of set may be "$<a control\'s name>", and pass: {a control of that page: value} gives it values. Then pages.move_block puts a block where he wants it',
+      'Add a block at the end of one of the owner\'s pages, as he would with «/»: block {"lit": {...}} is a text ({"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text": "..."}, or {"type": "divider"}), or reads a collection by its key and fields by theirs: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": field}, a chart {"type": "graph", ..., "groupBy": field or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField" and "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "box": field | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [fields], "filter": [{"field", "op", "value"}], "own": {"view", "slots"} (with "layout": "own": drawn with one of his views)}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" (an option\'s: a select or a relation), "value"}; a number, bar list or chart then names it as "filterValue": "$<its name>" (an option control over its filterField) or "period": "$<its name>" (a month control), and a table\'s rule as {"field", "op", "from": "<its name>"}. Or a button {"type": "action", "label", "does": "action", "action": "entities.create" | "entities.update" | "entities.delete", "collection", "set": {field: value} and, to change or delete, "record": "$<the name of a control over a relation to that collection>"}, or one that opens a page {"type": "action", "label", "does": "page", "to": page id}, or a link {"type": "link", "title", "to": page id}; a value of set may be "$<a control\'s name>", and pass: {a control of that page: value} gives it values. Then pages.move_block puts a block where he wants it',
     args: {
       page: pageArg,
       block: { role: "definition", required: true, describe: "the block" },

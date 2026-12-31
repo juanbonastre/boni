@@ -1062,13 +1062,13 @@ select,
 :root[data-theme="light"] .ev-time {
   opacity: 1;
 }
-:root[data-theme="light"] :is(.ev, .bar).done {
+:root[data-theme="light"] :is(.ev, .bar).done:not(.look-plain) {
   --ev-mix: 10%;
   border-left-color: color-mix(in srgb, var(--c) 55%, var(--bg));
   color: #5c606b;
   opacity: 1;
 }
-:root[data-theme="light"] .mchip.done .mchip-title {
+:root[data-theme="light"] .mchip.done:not(.look-plain) .mchip-title {
   color: #5c606b;
   opacity: 1;
 }
@@ -1598,10 +1598,12 @@ select,
 .ev-join svg {
   color: #fff;
 }
-.ev.done {
+/* What is done looks as its calendar says (D-173): struck through, or `look-dim` (faded alone) or `look-plain` (nothing
+   but its box). */
+.ev.done:not(.look-plain) {
   opacity: 0.6;
 }
-.ev.done .ev-title {
+.ev.done:not(.look-dim, .look-plain) .ev-title {
   text-decoration: line-through;
 }
 .ev.done .ev-check {
@@ -1624,10 +1626,10 @@ select,
 .mchip.task::before {
   display: none;
 }
-.bar.done {
+.bar.done:not(.look-plain) {
   opacity: 0.6;
 }
-.bar.done .bar-title {
+.bar.done:not(.look-dim, .look-plain) .bar-title {
   text-decoration: line-through;
 }
 .bar.done .ev-check,
@@ -1771,9 +1773,11 @@ select,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mchip.done .mchip-title {
-  text-decoration: line-through;
+.mchip.done:not(.look-plain) .mchip-title {
   opacity: 0.6;
+}
+.mchip.done:not(.look-dim, .look-plain) .mchip-title {
+  text-decoration: line-through;
 }
 .more {
   height: 18px;
@@ -3092,12 +3096,12 @@ textarea.field-input {
   position: absolute;
   inset: -14px;
 }
-.wl-ev.done {
+.wl-ev.done:not(.look-plain) {
   --ev-mix: 10%;
   border-left-color: color-mix(in srgb, var(--c) 55%, var(--bg));
   color: var(--muted);
 }
-.wl-ev.done .wl-title {
+.wl-ev.done:not(.look-dim, .look-plain) .wl-title {
   text-decoration: line-through;
 }
 .wl-ev.done .ev-check {

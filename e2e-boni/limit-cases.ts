@@ -515,6 +515,18 @@ export function limitCases(automation: string): LimitCase[] {
     "no role at all",
     { roles: {} },
     no("bad-argument"),
+  )("a look there is not (D-173)", { ticks: { look: "rojo" } }, no("bad-ticks"))(
+    "which are tasks, neither all nor some",
+    { ticks: { all: "sí" } },
+    no("bad-ticks"),
+  )("nothing chosen of its box", { ticks: {} }, no("bad-argument"))(
+    "a box made with no name",
+    { roles: { done: { new: " " } } },
+    no("bad-request"),
+  )(
+    "a box made with a name over its limit",
+    { roles: { done: { new: x(MAX_NAME + 1) } } },
+    no("too-long"),
   );
   add("PUT", "data/types/t_libro/quick")("a quick form's name as long as it may be", {
     on: true,
@@ -641,6 +653,24 @@ export function limitCases(automation: string): LimitCase[] {
     { gapMin: 5 },
     no("bad-request"),
   );
+  add("POST", "data/situations")("a situation with no name", { name: " " }, no("bad-request"))(
+    "a name too long",
+    { name: "a".repeat(61) },
+    no("bad-request"),
+  )("what a new one does not take", { name: "En casa", here: true }, no("bad-request"))(
+    "one that is not said to be by hand",
+    { name: "En casa", hand: false },
+    no("bad-request"),
+  );
+  add("PUT", "data/situations/s_nada")("nothing to change", {}, no("bad-request"))(
+    "a device that would not tell of it",
+    { here: false },
+    no("bad-request"),
+  )("neither begun nor ended", { now: {} }, no("bad-request"))(
+    "an end that has passed",
+    { now: { on: true, until: 1 } },
+    no("bad-request"),
+  )("ended until an hour", { now: { on: false, until: 4e12 } }, no("bad-request"));
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»
@@ -955,6 +985,11 @@ export function limitCases(automation: string): LimitCase[] {
     "a budget over its limit",
     { monthlyEur: 10_001 },
     no("invalid"),
+  );
+  add("PUT", "agent/models/chat")(
+    "the chat's way by no yes or no",
+    { looks: "on" },
+    no("bad-request"),
   );
   add("POST", "agent/models/list")(
     "a model of no connection",

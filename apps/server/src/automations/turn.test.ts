@@ -3977,6 +3977,8 @@ describe("every turn on the new engine (F16, task 184)", () => {
         // the translator's step decides as a query and labels with every row it counted.
         "tool entities.aggregate: tool",
         "tool files.read: tool",
+        // D-170: what is shown on his screen, as every action of it.
+        "tool screen.draft_view: tool",
         // D-152: how a month stands gives counts of the code beside what the bank wrote, each with its own label.
         "tool money.month: tool",
         // AU-142: what starts one of his automations, or a flow of before, ends the turn's plan when that one waits.

@@ -149,6 +149,7 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
       "extensions_run",
       "automations_describe",
       "automations_propose",
+      "views_list",
       "pages_create",
       "pages_add_block",
       "pages_change_block",

@@ -446,8 +446,9 @@ export function notFound(
   said: boolean,
 ): "nothing-found" | "part-not-found" | "nothing-to-do" | "stopped-there" | null {
   const row = store.journal.run(run);
-  const plan = (row?.plan as { steps?: PlanLine[] } | null)?.steps;
-  if (row?.origin !== "turn" || row.flow || !Array.isArray(plan)) return null;
+  const { steps: plan, looks } = (row?.plan ?? {}) as { steps?: PlanLine[]; looks?: true };
+  // A model that saw what came back says it itself (D-176).
+  if (row?.origin !== "turn" || row.flow || looks || !Array.isArray(plan)) return null;
   const steps = store.journal.steps(run);
   const detail = (s: { detail: unknown }) => (s.detail ?? {}) as Record<string, unknown>;
   const skipped = new Map(steps.filter((s) => s.kind === "skip").map((s) => [s.step, detail(s)]));

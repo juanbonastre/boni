@@ -40,6 +40,7 @@ import { recurrenceLabel } from "../recurrence.ts";
 import { useApp } from "../store.ts";
 import { TIMEZONES } from "../zones.ts";
 import { DesktopSettings } from "./DesktopSettings.tsx";
+import { DoneSettings } from "./DoneSettings.tsx";
 import { ExternalSettings } from "./ExternalSettings.tsx";
 import { ChoicePicker, DraftInput } from "./fields.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
@@ -451,6 +452,9 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
       {!node && <Setting label={t("schema.color")}>{swatches(cal.id, cal.color)}</Setting>}
       {splitBy}
       {members}
+      {view?.ticks && source === "server" && (
+        <DoneSettings id={nodeId} name={name} ticks={view.ticks} disabled={view.readOnly} />
+      )}
       {view && <RemindersSection id={nodeId} name={name} disabled={view.readOnly} />}
       {view && coll && (
         <ViewMapping view={view} coll={coll} saving={saving((e) => e.external !== undefined)} />
@@ -576,9 +580,9 @@ export function RemindersSection(p: { id: string; name: string; disabled?: boole
 }
 
 /**
- * Which column of each row plays which role in the calendar (date, times, tasks). With a server the day, the times and
- * the tasks are the collection's roles, which Boni sets on its page (D-64): shown here, and only the link to external
- * events is the calendar's to choose.
+ * Which column of each row plays which role in the calendar (date, times, tasks). With a server the day and the times are
+ * the collection's roles, which Boni sets on its page (D-64): shown here, and only the link to external events is the
+ * calendar's to choose; what marks them done is chosen in `DoneSettings`.
  */
 function ViewMapping({
   view,
@@ -598,31 +602,36 @@ function ViewMapping({
       <h3>
         {t("schema.view")} {saving}
       </h3>
-      <p className="muted small section-hint">{t("schema.viewHint")}</p>
-      {rolesOf(m).map((role) => (
-        <Setting key={role} label={t(`schema.map.${role}` as Key)}>
-          <select
-            className="select"
-            aria-label={t(`schema.map.${role}` as Key)}
-            value={columnOfRole(m, role) ?? ""}
-            disabled={ofServer && role !== "external"}
-            onChange={(e) =>
-              setMapping(view.id, assignRole(m, coll, role, e.target.value || undefined))
-            }
-          >
-            {!isRequired(role) && (
-              <option value="">
-                {role === "task" ? t("schema.map.noTasks") : t("schema.map.none")}
-              </option>
-            )}
-            {candidateColumns(coll, m, role).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </Setting>
-      ))}
+      <p className="muted small section-hint">
+        {t(ofServer && view.ticks ? "schema.viewHintServer" : "schema.viewHint")}
+      </p>
+      {/* What marks them done has its own section (D-173). */}
+      {rolesOf(m)
+        .filter((role) => role !== "task" || !ofServer || !view.ticks)
+        .map((role) => (
+          <Setting key={role} label={t(`schema.map.${role}` as Key)}>
+            <select
+              className="select"
+              aria-label={t(`schema.map.${role}` as Key)}
+              value={columnOfRole(m, role) ?? ""}
+              disabled={ofServer && role !== "external"}
+              onChange={(e) =>
+                setMapping(view.id, assignRole(m, coll, role, e.target.value || undefined))
+              }
+            >
+              {!isRequired(role) && (
+                <option value="">
+                  {role === "task" ? t("schema.map.noTasks") : t("schema.map.none")}
+                </option>
+              )}
+              {candidateColumns(coll, m, role).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Setting>
+        ))}
       {!ofServer && taskCol?.type === "select" && m.task && (
         <Setting label={t("schema.map.doneWhen")}>
           <ChoicePicker

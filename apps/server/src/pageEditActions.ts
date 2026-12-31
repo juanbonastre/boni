@@ -264,7 +264,13 @@ function changed(
     out.source = d.id;
     const view = isObj(set.view) ? set.view : {};
     if (set.view !== undefined && !isObj(set.view)) throw new ToolError("bad-view");
-    const read = viewOf(d, { layout: from.layout, ...given(view) }, true, ro) as unknown as Raw;
+    const read = viewOf(
+      d,
+      { layout: from.layout, ...given(view) },
+      true,
+      ro,
+      from.own,
+    ) as unknown as Raw;
     out.view = over(from, view, read);
     return out as unknown as PageBlock;
   }

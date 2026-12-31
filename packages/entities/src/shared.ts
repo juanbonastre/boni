@@ -64,7 +64,14 @@ export const OPTION_COLORS = [
 ] as const;
 export type OptionColor = (typeof OPTION_COLORS)[number];
 /** What the Papelera holds. */
-export const TRASH_KINDS = ["row", "page", "conversation", "automation", "collection"] as const;
+export const TRASH_KINDS = [
+  "row",
+  "page",
+  "conversation",
+  "automation",
+  "collection",
+  "view",
+] as const;
 export type TrashKind = (typeof TRASH_KINDS)[number];
 /** What was done to a record, as the log keeps it and the Registro lists it. */
 export const RUN_ACTIONS = ["create", "update", "delete", "restore"] as const;
@@ -105,8 +112,9 @@ export type AskControl = (typeof ASK_CONTROLS)[number];
 export const REPLY_COMPONENTS = ["text", "number", "list", "table", "chart", "run"] as const;
 /**
  * The parts that code adds by itself: what Boni does on the screen (F9), done once when the turn comes; what the internet
- * answered, with its pages, from outside always (`web`, D-121); the web page Boni read (`page`, D-154); and a question
- * it asked, kept as text once answered (`asked`, docs/conversacion.md §3.4, rule 3).
+ * answered, with its pages, from outside always (`web`, D-121); the web page Boni read (`page`, D-154); a question
+ * it asked, kept as text once answered (`asked`, docs/conversacion.md §3.4, rule 3); and a view of the owner's own, drawn
+ * with the rows and not saved until its button is pressed (`draft_view`, docs/vistas.md).
  */
 export const CODE_COMPONENTS = [
   "open",
@@ -116,6 +124,7 @@ export const CODE_COMPONENTS = [
   "web",
   "page",
   "asked",
+  "draft_view",
 ] as const;
 export type ReplyComponent = (typeof REPLY_COMPONENTS)[number] | (typeof CODE_COMPONENTS)[number];
 

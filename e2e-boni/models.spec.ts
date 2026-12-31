@@ -1960,3 +1960,84 @@ test("D-109 · in English on the phone, «Models» says the calls of unknown pri
     await page.locator(".models-settings").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
   ).toBe(true);
 });
+
+test("D-176 · the chat that looks before it answers is turned off here, and says what is lost", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      ...LISTED(),
+      "GET api/agent/models": [{ ...MODELS, looks: true }],
+      "PUT api/agent/models/chat": [{ ...MODELS, looks: false }],
+    },
+  });
+  await openModels(page);
+  const way = page.getByRole("checkbox", { name: "Mirar tus datos antes de contestar" });
+  await expect(way).toBeChecked();
+  await expect(page.locator(".models-settings")).toContainText(
+    "puede influir en lo que hace después",
+  );
+  await way.click();
+  await expect(way).not.toBeChecked();
+  expect(await requests(page, "PUT api/agent/models/chat")).toEqual([
+    'PUT api/agent/models/chat {"looks":false}',
+  ]);
+});
+
+test("D-176 · refused, the chat stays as it was and says so; changed on another device, the switch shows it", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      ...LISTED(),
+      "GET api/agent/models": [
+        { ...MODELS, looks: false },
+        { ...MODELS, looks: false },
+      ],
+      "PUT api/agent/models/chat": [
+        { __status: 500, error: "server-error" },
+        { ...MODELS, looks: true },
+      ],
+    },
+  });
+  await openModels(page);
+  const way = page.getByRole("checkbox", { name: "Mirar tus datos antes de contestar" });
+  await way.focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator(".toast")).toContainText("el servidor de Boni ha fallado");
+  await expect(way).not.toBeChecked();
+  await expect(way).toBeEnabled();
+  // With no network, the same.
+  await page.evaluate(() => Object.assign(window, { __offline: true }));
+  await way.click();
+  await expect(page.locator(".toast")).not.toContainText("ha fallado");
+  await expect(way).not.toBeChecked();
+  await page.evaluate(() => Object.assign(window, { __offline: false }));
+  await expect(way).toBeEnabled();
+  await way.click();
+  await expect(way).toBeChecked();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(way).not.toBeChecked();
+});
+
+test("D-176 · on the phone, in English, how the chat answers is seen and not changed", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: { ...LISTED(), "GET api/agent/models": [{ ...MODELS, looks: true }] },
+  });
+  await page
+    .getByRole("button", { name: /^Settings$/ })
+    .first()
+    .click();
+  await page.locator(".modal").getByRole("tab", { name: "Models" }).click();
+  const way = page.getByRole("checkbox", { name: "Look at your data before answering" });
+  await expect(way).toBeChecked();
+  await expect(way).toBeDisabled();
+  await expect(page.locator(".models-settings")).toContainText("can influence what it does next");
+  expect(
+    await page.locator(".models-settings").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+});
