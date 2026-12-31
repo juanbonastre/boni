@@ -17,6 +17,7 @@ export interface SharedSeed {
     level: "read" | "propose" | "write";
     title: string;
     text: boolean;
+    signed?: string;
     fields: { id: string; name: string; type: string; options?: { id: string; name: string }[] }[];
   };
   rows: { id: string; values: Rec; body?: string }[];

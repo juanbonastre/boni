@@ -62,7 +62,7 @@ import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { dayText } from "../core/recordLine.ts";
 import { forgetUnread } from "../core/unreadTyping.ts";
 import { webmailOf } from "../core/webmail.ts";
-import { coincide, saidWhen } from "../core/when.ts";
+import { coincide, seenWhen } from "../core/when.ts";
 import { openUrl, siteOf } from "../host.ts";
 import {
   acceptProposal,
@@ -339,6 +339,14 @@ const partsOf = (x: DataType, values: Record<string, DataValue>): WhenParts =>
   Object.fromEntries(
     whenFields(x).map((f, i) => [WHEN_PARTS[i], (f?.key && values[f.key]) ?? null]),
   );
+/** When it is by the clock of here, one with a zone of its own too (D-141), as the server says it of the card. */
+function whenHere(x: DataType, values: Record<string, DataValue>) {
+  const of = (id: string | undefined) => {
+    const key = id && x.fields.find((f) => f.id === id)?.key;
+    return key ? values[key] : undefined;
+  };
+  return seenWhen(partsOf(x, values), of(x.zoneField), deviceZone(), of(x.allDayField) === true);
+}
 /**
  * The values with one changed on the card (problem 26): a start that moves takes its end with it, seen at once, and
  * one that would leave the end before the start is null (the card keeps what it had and says so).
@@ -652,11 +660,9 @@ function useCorrection(p: Proposal) {
       collection: name ?? c.collection,
     };
     if (!chosen) return base;
-    const at = saidWhen(partsOf(chosen, edit.values), deviceZone());
+    const at = whenHere(chosen, edit.values);
     const from = types?.find((x) => x.id === c.collectionId);
-    const was = from
-      ? saidWhen(partsOf(from, proposed.values), deviceZone())
-      : { day: c.day, start: c.start, end: c.end };
+    const was = from ? whenHere(from, proposed.values) : { day: c.day, start: c.start, end: c.end };
     if (at.day === was.day && at.start === was.start && at.end === was.end) return base;
     const calendar = c.calendar && {
       ...c.calendar,

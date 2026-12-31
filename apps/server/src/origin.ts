@@ -28,8 +28,7 @@ import { packaged } from "./automations/words.ts";
 import { MAIL_FLOW } from "./boniIds.ts";
 import { takenTitle } from "./clashes.ts";
 import { mapOwnerOf } from "./flowMap.ts";
-import { ASSISTANT_RUN, GUEST_RUN, rowsOf, whenOf } from "./inboxCard.ts";
-import { clockRows } from "./invitationWhen.ts";
+import { ASSISTANT_RUN, GUEST_RUN, proposedWhen } from "./inboxCard.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { whatOf } from "./runInfo.ts";
 import { nameOfActor } from "./systemCollections.ts";
@@ -374,7 +373,7 @@ export function pendingFacts(
       const type =
         typeof key === "string" ? types.find((t) => t.key === key || t.id === key) : undefined;
       const flow = ran?.flow ? j.flow(ran.flow) : null;
-      const when = whenOf(p, type, clockRows(store, type, rowsOf(p)));
+      const when = proposedWhen(store, p);
       const asks = asked && asked.row === undefined ? runAsks(store, asked) : null;
       // It names collections: with one the models may not see, no model reads it.
       // A turn that went by something closed to them made it (D-133): neither.
@@ -386,7 +385,7 @@ export function pendingFacts(
         ...(asks ? { asks } : {}),
         type: type?.id ?? null,
         ...(when.day ? { day: when.day } : {}),
-        ...(when.day && when.times[0] ? { start: when.times[0] } : {}),
+        ...(when.day && when.start ? { start: when.start } : {}),
         created: p.created,
         by: asked ? "flow" : (ran?.by ?? "boni"),
         flow: ran?.flow

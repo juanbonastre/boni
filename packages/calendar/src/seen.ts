@@ -3,10 +3,12 @@
  * or its calendar file's): what repeats does so by that zone's clock, and what is saved is written in it. The screen
  * tells every hour in the zone the person chose, so an event seen from another one keeps its real moment (task 239).
  */
+import { dayToIso, hhmmToMinute, isoToDay, minuteToHhmm } from "./codec.ts";
+import { isZone } from "./icalZones.ts";
 import type { CalEvent, Recurrence, When } from "./model.ts";
 import { shiftRule } from "./rule.ts";
 import { timedSpan, whenStartDay } from "./shift.ts";
-import { type CivilDay, toLocal } from "./time.ts";
+import { type CivilDay, fromLocal, toLocal } from "./time.ts";
 
 /** The moment told by the clock of `tz`; days stay as they are. */
 const whenIn = (when: When, tz: string): When =>
@@ -19,6 +21,29 @@ const daysApart = (when: When, tz: string): number =>
 /** Of the days a series moves in its own zone, from `was` to `now`, those that are not a move as `tz` shows it. */
 export const turnedBy = (was: When, now: When, tz: string): number =>
   daysApart(was, tz) - daysApart(now, tz);
+
+/**
+ * A day and its hours as a record's columns say them, by the clock of its own zone (`own`: what that column holds, a zone
+ * or not), told by the clock of `tz`: where it is on the screen. An end before its start is of the next day. A whole day is
+ * the same one everywhere.
+ */
+export function clockIn(
+  w: { day: string; start: string | null; end: string | null },
+  own: unknown,
+  tz: string,
+): { day: string; start: string | null; end: string | null } {
+  const zone = typeof own === "string" ? own.trim() : "";
+  const [day, from] = [isoToDay(w.day), hhmmToMinute(w.start)];
+  if (day === null || from === null || !zone || zone === tz || !isZone(zone)) return w;
+  const s = toLocal(fromLocal(day, from, zone), tz);
+  const till = hhmmToMinute(w.end);
+  const e = till === null ? null : toLocal(fromLocal(till < from ? day + 1 : day, till, zone), tz);
+  return {
+    day: dayToIso(s.day),
+    start: minuteToHhmm(s.minute),
+    end: e && minuteToHhmm(e.minute),
+  };
+}
 
 let seenTz = "";
 /** The events seen from `seenTz`: the same object each time, as whoever paints them caches on it. */

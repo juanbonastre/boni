@@ -3669,6 +3669,9 @@ const es = {
   "shared.deleted": "Borrado",
   "shared.new": "Nuevo",
   "shared.half": "Sin guardar",
+  "shared.kind": "Tipo",
+  "shared.spent": "Gasto",
+  "shared.earned": "Ingreso",
   "shared.more": "Se muestran {n} de {all}. Ver más",
   "shared.now": "Otra persona lo ha cambiado: ahora dice «{value}»",
   "shared.nowEmpty": "Otra persona lo ha cambiado: ahora está vacío",
@@ -5321,6 +5324,8 @@ const es = {
   "agent.error.cardGone":
     "Esa pregunta ya no espera respuesta: ya se contestó, pasó demasiado tiempo o Boni se reinició. Antes de repetirlo, mira si llegó a hacerse.",
   "agent.error.chatOff": "Este chat ya no contesta: está apagado o no está en su página.",
+  "agent.error.box":
+    "La parte del servidor que resuelve condiciones y cuentas no contesta. Prueba otra vez en un momento.",
   "agent.error.cardStale":
     "Lo que iba a tocar ha cambiado o ya no está, así que no lo ha hecho. Pídeselo otra vez.",
   "agent.error.planInvalid": "Boni no ha sabido cómo hacerlo. Prueba a decirlo de otra forma.",
@@ -9270,6 +9275,9 @@ const en: Record<Key, string> = {
   "shared.deleted": "Deleted",
   "shared.new": "New",
   "shared.half": "Not saved",
+  "shared.kind": "Type",
+  "shared.spent": "Expense",
+  "shared.earned": "Income",
   "shared.more": "Showing {n} of {all}. Show more",
   "shared.now": "Someone else changed it: now it says “{value}”",
   "shared.nowEmpty": "Someone else changed it: now it is empty",
@@ -10918,6 +10926,8 @@ const en: Record<Key, string> = {
   "agent.error.cardGone":
     "That question is no longer waiting: it was answered, it took too long, or Boni was restarted. Before asking again, see whether it was done.",
   "agent.error.chatOff": "This chat no longer answers: it is off or not on its page.",
+  "agent.error.box":
+    "The part of the server that works out conditions and sums is not answering. Try again in a moment.",
   "agent.error.cardStale":
     "What it was going to touch has changed or is gone, so it didn't do it. Ask again.",
   "agent.error.planInvalid": "Boni didn't know how to do it. Try saying it another way.",

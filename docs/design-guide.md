@@ -213,7 +213,9 @@ slate `#94a3b8`.
   usual ones; the list keeps its height whatever is found. The hours stay and are that place's. With one, the detail tells
   that place's hours and, muted under them, «En Madrid: Jue 18 sept, 00:00–02:00»; the grid's block adds a line «18:00 en
   Nueva York» where it fits, the phone's list says it after the hours, and so do its name and its reminder. Where both
-  clocks say the same nothing is added. With no connection, or a server from before, it says so and changes nothing.
+  clocks say the same nothing is added. With no connection, or a server from before, it says so and changes nothing. In
+  Boni's Bandeja the day's list and a proposal with a zone are at the hour of here, as in the grid, and what the proposal
+  says itself (its hour there and «Zona») is under it (task 397).
 - **Second time zone:** its hours sit on the lines of the first's from the moment it is added; both zones' offsets are
   those of the days in view (today's when today is), so the weeks between two changes of hour read right.
 - **Shortcuts:** `T` today, `D` `W` `M` views, `1` to `9` N days, arrows or `J`/`K` previous and next, `N` or `/` palette,
@@ -2753,7 +2755,8 @@ AU-222). Who answers it or puts it away is what the server
     something, each with its owner's name in `--muted`. Its screen (`SharedView.tsx`) says under the name whose it is and
     what one may do. A box to write in adds by name alone, Enter after Enter, and keeps the focus; «Con más datos» opens the
     form. The computer has a plain table and the phone two-line items, with the boxes ticked where they are; a name opens the
-    form (`SharedRowForm.tsx`), one control for each column.
+    form (`SharedRowForm.tsx`), one control for each column. In the collection of the money that box is not there: «Añadir…»
+    opens the form, which asks Gasto or Ingreso first, Gasto chosen, and that gives the amount its sign (D-144, task 397).
   - Closing the form (`Esc`, ✕, Atrás) loses nothing: what is written stays, its line says «Sin guardar», and
     «Descartar» throws it away. In a browser a reload asks first. What somebody else changed meanwhile is said under its
     control and what was written stays; saving again puts it.
