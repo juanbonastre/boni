@@ -481,6 +481,24 @@ describe("the policy engine", () => {
         decide(call("automations.create", def(user)), { kind, trust: "personal" }, counters),
       ).toMatchObject({ kind: "deny", rule: "P8" });
   });
+  it("D-142 · a quote never cuts an address: the start of one is another site", () => {
+    const text =
+      "La paso en https://my-school.co.example.org/hoy, y a las 10.30-11 en guardias.example.org. Fin";
+    for (const cut of [
+      "La paso en https://my-school.co",
+      "https://my-school.co.example",
+      "https://my-school.co.example.org",
+      "en guardias.example",
+    ])
+      expect(isWholeSpan(text, cut), cut).toBe(false);
+    for (const whole of [
+      "La paso en https://my-school.co.example.org/hoy",
+      "a las 10.30",
+      "en guardias.example.org",
+    ])
+      expect(isWholeSpan(text, whole), whole).toBe(true);
+  });
+
   it("memory never from outside (P9); schema changes allowed in a turn, proposed otherwise (P10)", () => {
     expect(decide(call("memory.save", { text: leaf("x", ext) }), turn, counters)).toMatchObject({
       kind: "deny",
@@ -491,6 +509,15 @@ describe("the policy engine", () => {
     const keep = (v: Val) => decide(call("memory.save", { text: v }), turn, counters);
     expect(keep(leaf("x", user))).toEqual({ kind: "allow", rule: "P1" });
     const ask = { kind: "propose", rule: "P9" };
+    // His words with a web address in them are asked too: he may have pasted them (D-142).
+    for (const said of [
+      "La asistencia la paso en https://asistencia.example.org",
+      "Las guardias, en guardias.example.org.",
+    ])
+      expect(keep(leaf(said, user)), said).toEqual(ask);
+    expect(keep(leaf("Mi correo es ejemplo.elena@example.org", user))).toMatchObject({
+      kind: "allow",
+    });
     expect(keep(leaf("x", model))).toEqual(ask);
     expect(keep(leaf("x", user, true))).toEqual(ask);
     expect(keep(list([leaf("x", user), leaf("y", model)], user))).toEqual(ask);

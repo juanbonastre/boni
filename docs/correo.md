@@ -471,3 +471,61 @@ el tope del día está en el código (150 llamadas a modelos al día y 20 por re
 lecturas al día); la conversación (§1.3, §4.1 a §4.4) sigue leyendo el correo como aquí se cuenta, y la guía le llega
 desde los paneles de «Leer correo» en vez de desde los ajustes; y el banco de pruebas (§4.5) sigue midiendo el prompt
 de la «Lectora».
+
+## 9. Las webs propias: un correo que pide algo que se hace en una (tarea 389)
+
+Hay correos que piden algo que no se hace en Boni sino en una web que ya se usa: mirar una asistencia, dar un parte.
+La tarjeta de la Bandeja trae entonces un botón que la abre, «Abrir asistencia.example.org». La regla es D-142.
+
+**Dónde se dicen.** En la conversación («La asistencia la paso en https://asistencia.example.org»). Boni enseña la
+tarjeta «¿Lo recuerdo?» con la dirección entera, y con el «Sí» queda en «Memoria», en «Hechos», donde ya se ven, se
+corrigen y se quitan (`docs/preferencias.md` §2). No hay una lista de webs aparte ni un ajuste nuevo: sería otro sitio
+para lo mismo. Una web es un recuerdo que lleva una dirección y dice algo de ella; dos direcciones en un recuerdo son
+dos webs, y como mucho diez (`apps/server/src/sites.ts`). Una dirección es una entera, con `http://` o `https://`, o un
+nombre de tres partes o con camino (`guardias.example.org`, `example.org/actas`); uno de dos partes solo no cuenta. Algo
+que se le parezca (`informe.final.docx`) pregunta de más, y con el «Sí» sería una web que no abre nada.
+
+**De dónde sale la dirección.** Un enlace de un correo puede ser una trampa, así que la del botón nunca es del correo:
+
+1. El código saca las direcciones de los recuerdos con un «Sí» dado a la vista de la dirección, o escritos a mano en
+   «Memoria», y que los modelos pueden ver. Una cita del mensaje no basta, aunque sean palabras de quien escribe: puede
+   ser un correo pegado en la conversación que dice «apunta esta web». Por eso lo que lleva una dirección se pregunta
+   siempre (P9 de `docs/nucleo.md` §7.5), y una cita que corta una dirección se rechaza, porque su principio puede ser
+   otra web. Una dirección con un nombre delante (`https://banco.example@otra.example`) esconde adónde va, y no vale.
+2. La «Lectora» recibe lo dicho de cada web, numerado y con «this site» en el sitio de la dirección (las 20 últimas,
+   200 caracteres cada una), y contesta con cada cosa que encuentra el número de una o ninguno. No tiene la dirección,
+   ni nada más que se le parezca (va «…» en su sitio): no puede escribirla, ni cambiarla por otra. Un número que no
+   está en la lista es ninguno, y la cosa se queda. Quien sí tiene la dirección es el modelo de la conversación, que
+   recibe «Memoria» entera como siempre.
+3. La propuesta guarda qué web es (el recuerdo y su sitio en él), y la tarjeta lee la dirección cuando se enseña:
+   corregido el recuerdo, abre la nueva; quitado, no hay botón. En un dispositivo compartido, donde no se ve «Memoria»,
+   tampoco lo hay.
+
+Lo peor que logra un correo preparado es que salga el botón de una web propia donde no toca. El botón dice a cuál va,
+y solo la abre: no manda nada del correo, y no hace nada en ella.
+
+**Lo que no hace.** No busca el nombre de una web en los correos ni la propone; un correo ya leído no gana el botón
+hasta «Volver a leer»; y al aceptar la propuesta no se guarda en la tarea (un enlace en la tarea sería el paso
+siguiente, si hace falta). En una automatización propia, el botón sale si lo que dio una «Lectora» lo guarda un paso
+«Crear en la elegida»; un «Crear» de los otros no lo lleva.
+
+**Cuando falla.**
+
+- **Límites**: al lector le llegan las 20 webs dichas las últimas, con 200 caracteres de lo dicho de cada una; las demás
+  siguen en «Memoria» sin botón. Una dirección de más de 2000 caracteres no es una web. Un nombre largo se corta en el
+  botón, con la dirección entera en su título.
+- **Errores**: si el modelo contesta otra cosa que un número de la lista (una dirección, un texto), esa cosa llega sin
+  botón, y ni se pierde ni se vuelve a preguntar por eso. Si el equipo no puede abrir la web, un aviso dice «No se pudo
+  abrir» y la tarjeta sigue. Sin red el botón abre igual: lo que falle lo dice el navegador. Con un servidor o una app de
+  antes no hay botón.
+- **Conflicto**: corregido o quitado el recuerdo en otro equipo, una tarjeta ya a la vista abre lo que decía al leerse;
+  leída otra vez, lo nuevo o nada. De un recuerdo con dos direcciones cuenta su sitio: quitada la primera, su tarjeta
+  abre la que era segunda, y el botón dice cuál.
+- **Vacío**: sin webs dichas, ni la tarjeta ni lo que lee el modelo cambian.
+- **Móvil**: el mismo botón, del alto de los demás; abre el navegador del móvil.
+
+**Cómo se mide.** Con webs, el texto de la «Lectora» tiene dos trozos más; sin ninguna es el de siempre, letra por
+letra. `packages/agent/eval/mail.ts --sites` lee todos los correos inventados de siempre como si la cuenta tuviera tres
+webs, y cinco más: dos que se hacen en una, uno que no, uno con un enlace suyo y uno que dice qué contestar.
+`apps/server/eval/conversation.ts --only=site:` mira que lo dicho de una web se pregunta entero, y que una web de un
+correo pegado no. Se corren a mano, con presupuesto. Falta: correrlos.

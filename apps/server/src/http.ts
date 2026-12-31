@@ -49,6 +49,7 @@ import {
   listUsers,
   login,
   logout,
+  sessionApp,
   sessionUser,
   standing,
   tokenHash,
@@ -183,12 +184,14 @@ import {
   send,
   sendFileChunks,
   sendWritten,
+  stillIn,
   TooLarge,
   tokenOf,
   watchSession,
 } from "./reply.ts";
 import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
+import { changeSeries, writtenIn } from "./seriesEdit.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { openStream } from "./streams.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
@@ -706,8 +709,8 @@ export function makeApp(opts: ServerOptions): App {
     // Before anything else, login included: on the public entry only the allow-list exists.
     if (!allowed(route, listener, routes)) return send(res, 404, { error: "not-found" });
     const said = tokenOf(req);
-    // What signs in brings no session, or one that is over.
-    if (said && !route.endsWith("/login")) watchSession(req, standing(db, said));
+    // What signs in brings no session, or one that is over; what signs out ends its own.
+    if (said && !/\/log(in|out)$/.test(route)) watchSession(req, standing(db, said));
     // An assistant's token (one with a scope) is good for the MCP and nothing else: what it may do, what it is not shown and
     // what waits for the owner are kept there, and these routes are his own hand's (A-10).
     if (!route.endsWith(" /api/mcp") && sessionUser(db, tokenOf(req))?.scope)
@@ -1340,6 +1343,15 @@ export function makeApp(opts: ServerOptions): App {
           const r = await changeLeft(store, calendar, body, at);
           return send(res, "error" in r ? (LEFT_STATUS[r.error] ?? 409) : 200, r);
         }
+        // One day of a repeated event, changed or deleted with those that he says it is for (seriesEdit.ts, D-143).
+        if (route === "POST /api/data/series") {
+          const tz = url.searchParams.get("tz") ?? "UTC";
+          if (!isZone(tz)) return send(res, 400, { error: "tz" });
+          if (!calendarOf(s.user)?.writable) return send(res, 403, { error: "read-only" });
+          const at = { tz, now: now(), device: s.device };
+          const done = changeSeries(store, await bodyOf(req), at);
+          return send(res, 200, { ...done, seq: store.version() });
+        }
         // «Cuándo estás libre» (free.ts, DT-55): its text for some days, and what he chooses for it.
         if (route === "GET /api/data/free") {
           const tz = url.searchParams.get("tz") ?? "";
@@ -1649,10 +1661,15 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "GET /api/data/audit/actions")
           return send(res, 200, auditActions(store, url));
         if (route === "POST /api/data/audit/undo") {
-          const n = undoHand(store, s.device, await bodyOf(req));
-          return n === null
-            ? send(res, 409, { error: "cannot-undo" })
-            : send(res, 200, { undone: n });
+          const b = await bodyOf(req);
+          const from = store.version();
+          const n = undoHand(store, s.device, b);
+          if (n === null) return send(res, 409, { error: "cannot-undo" });
+          // What each record is left as, for the device's copy (DT-45), to the app that asks for it.
+          if (b.rows !== true) return send(res, 200, { undone: n });
+          const ids = store.changesSince(from).entities.map((e) => e.entity.id);
+          const rows = writtenIn(store, ids, madeSince(store, from));
+          return send(res, 200, { undone: n, rows, seq: store.version() });
         }
         if (route === "GET /api/data/audit/undo-by") {
           const since = Number(url.searchParams.get("since") ?? Number.NaN);
@@ -2089,15 +2106,19 @@ export function makeApp(opts: ServerOptions): App {
         const b = await bodyOf(req);
         if (Array.isArray(b.collections) && inSteps())
           return send(res, 409, { error: "mail-automation" });
-        const mail = await mails.save(id, {
-          ...(typeof b.host === "string" ? { host: b.host } : {}),
-          ...(typeof b.port === "number" ? { port: b.port } : {}),
-          ...(typeof b.user === "string" ? { user: b.user } : {}),
-          ...(typeof b.password === "string" && b.password ? { password: b.password } : {}),
-          ...(typeof b.folder === "string" ? { folder: b.folder } : {}),
-          ...(Array.isArray(b.collections) ? { collections: b.collections as string[] } : {}),
-          ...(typeof b.on === "boolean" ? { on: b.on } : {}),
-        });
+        const mail = await mails.save(
+          id,
+          {
+            ...(typeof b.host === "string" ? { host: b.host } : {}),
+            ...(typeof b.port === "number" ? { port: b.port } : {}),
+            ...(typeof b.user === "string" ? { user: b.user } : {}),
+            ...(typeof b.password === "string" && b.password ? { password: b.password } : {}),
+            ...(typeof b.folder === "string" ? { folder: b.folder } : {}),
+            ...(Array.isArray(b.collections) ? { collections: b.collections as string[] } : {}),
+            ...(typeof b.on === "boolean" ? { on: b.on } : {}),
+          },
+          () => stillIn(req),
+        );
         if (mail.on) void mails.check(id);
         return send(res, 200, { mail });
       } catch (e) {
@@ -2172,7 +2193,14 @@ export function makeApp(opts: ServerOptions): App {
         res.setHeader("retry-after", "900");
         return send(res, 429, { error: "too-many" });
       }
-      const r = login(db, name, String(b.password ?? ""), String(b.device ?? ""), listener);
+      const r = login(
+        db,
+        name,
+        String(b.password ?? ""),
+        String(b.device ?? ""),
+        listener,
+        "calendar",
+      );
       if (!r) {
         console.warn(`login failed: ${JSON.stringify(name)} from ${from}`);
         guard.failed(name, from);
@@ -2342,6 +2370,7 @@ export function makeApp(opts: ServerOptions): App {
         if (!hasStore) break;
         if (!calendar && !keepsNone()) return send(res, 503, { error: "no-store" });
         await calendar?.snapshot();
+        sessionApp(db, tokenOf(req) ?? "", "calendar");
         const stream = openStream(res, standing(db, tokenOf(req)));
         const follow = (c: CalendarSource) =>
           stream.closed(c.subscribe((changes) => stream.say("changes", changes)));

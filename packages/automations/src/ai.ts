@@ -158,6 +158,8 @@ export interface PieceCall {
   /** The «Rellenadora»'s collection, by key. */
   collection?: string;
   userIn?: (typeof BONI_USER_IN)[number];
+  /** What he said of each website of his, with no address (D-142): the «Lectora» answers one's place. */
+  sites?: string[];
   again?: { fault: string };
   /** When and where the run is: for the days a reader writes («mañana»). */
   now: number;
@@ -774,6 +776,8 @@ export const modelLabelOf = (automation: string, step: string): Label =>
 /** At most this many texts to a piece's reader in one call, and options to the «Decisora». */
 export const PIECE_TEXTS = 40;
 export const PIECE_OPTIONS = 50;
+/** The most websites of his a «Lectora» is told of, and the longest what he said of one is, in characters (D-142). */
+export const PIECE_SITES = { n: 20, chars: 200 } as const;
 
 /**
  * A label for what is read as from outside: an «Ejemplo» cites a mail (AU-249, AU-255), whoever wrote it. Its source
@@ -880,6 +884,23 @@ export async function pieceRead(input: PieceInput): Promise<PieceReply> {
   if (r.userIn !== undefined) {
     if (!(BONI_USER_IN as readonly unknown[]).includes(r.userIn)) throw privateParam("userIn");
     call.userIn = r.userIn;
+  }
+  if (reader === "read_message" && r.sites?.length) {
+    if (r.sites.length > PIECE_SITES.n) throw privateParam("sites");
+    call.sites = r.sites.map((s) => {
+      // His own words, as his panel's: never a row, a mail's or a model's. And never an address, which no reader needs.
+      const fits = typeof s?.value === "string" && s.value.length <= PIECE_SITES.chars;
+      if (
+        !fits ||
+        !s.label ||
+        s.label.noModel ||
+        !atLeastOwn(s.label) ||
+        LINK_OR_HTML.test(s.value)
+      )
+        throw privateParam("sites");
+      read.push(s.label);
+      return s.value;
+    });
   }
   if (reader === "decide") {
     // The options are collections of the panel, by key; their names and descriptions come from their definitions.

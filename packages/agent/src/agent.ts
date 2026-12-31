@@ -297,8 +297,10 @@ options, before anything is written) and write under "when" with eq of the answe
 never make another. Only when none fits, or when he asks for a new one, schema.create_type, with a few columns he would fill for
 things like this one, and then entities.create in it with "type": {"ref": "$id"} of that step, its values by the
 columns' names; the user says yes to it on a card. The text reply always says where it went, by the collection's name
-(or the record's title when it was added to one). memory.save is not a place for these: only for how he is and what he
-prefers.
+(or the record's title when it was added to one). memory.save is not a place for these: only for how he is, what he
+prefers, and a website he uses for something, when he tells you of it with its address («los partes los relleno en
+https://…»; never one from a text he pastes): his words whole, as a {"quote"}. He says yes to it on a card, and then a
+mail that asks for that brings a button that opens it.
 On the user's screen (the "screen.*" tools; once each, never in "each"): screen.open when he asks to open, show or go
 to something (ONE of a collection, a record, a place, a run or an automation; map: true on the map of
 «Automatizaciones»: a run that stopped, with its step lit, or "where is this"); screen.filter when he asks to see some of a collection's records
@@ -732,6 +734,11 @@ export interface AgentOptions {
    * it; whoever answers starts nothing of its own for a test, D-43).
    */
   overBudget?: (asking: { dry: boolean }) => boolean;
+  /**
+   * Whether every device that waits for this run was signed out meanwhile (D-148), asked before each of its steps: it
+   * stops as with «Parar». A run nobody waits for goes on.
+   */
+  unwanted?: (run: string) => boolean;
   /**
    * A line for the server's log when the engine calls a model again on its own (a reader asked again, AU-59): the
    * reader's kind and the rule's code, never a text.
@@ -1829,7 +1836,7 @@ export class Agent {
       if (s && s === going && !answered) return;
       answered = false;
       going = s;
-      if (!st.stopRequested) return;
+      if (!this.stopping(st)) return;
       stopped ??= "stopped-by-owner";
       throw new Stop("stopped-by-owner");
     };
@@ -2211,7 +2218,7 @@ export class Agent {
       // skipped. A card is of the step that was going on, and is his to answer, as here.
       const next = st.plan.steps[going ? st.plan.steps.indexOf(going) + 1 : 0];
       const asks = Object.values(exec.steps).some((x) => x.state === "waiting" && x.ask);
-      if (st.stopRequested && next && (exec.state === "done" || asks)) {
+      if (this.stopping(st) && next && (exec.state === "done" || asks)) {
         st.pc = st.plan.steps.indexOf(next);
         return this.endedBy(st, new Stop("stopped-by-owner"));
       }
@@ -2353,7 +2360,7 @@ export class Agent {
         st.control = null;
       }
       const item = p.part === TURN_PART.run && step.each ? Number(call.row?.json[TURN_ITEM]) : 0;
-      if ((item === 0 || goesOn) && st.stopRequested) throw new Stop("stopped-by-owner");
+      if ((item === 0 || goesOn) && this.stopping(st)) throw new Stop("stopped-by-owner");
       if (p.part === TURN_PART.when) return { value: this.lets(st, step), label: code };
       if (p.part === TURN_PART.items) {
         // Read in the rehearsal: no item runs.
@@ -2488,6 +2495,12 @@ export class Agent {
     st.plan = v.plan;
     this.o.store.journal.setPlan(run, st.plan);
     return { r: await this.advance(st), st };
+  }
+
+  /** Whether a run stops before its next step: «Parar», or nobody is left to answer (`unwanted`). */
+  private stopping(st: RunState): boolean {
+    if (!st.stopRequested && this.o.unwanted?.(st.id)) st.stopRequested = true;
+    return !!st.stopRequested;
   }
 
   /**
@@ -2830,14 +2843,14 @@ export class Agent {
       throw new Stop("P13-month-budget");
     }
     let res: Awaited<ReturnType<ModelProvider["complete"]>>;
-    if (st.stopRequested) throw new Stop("stopped-by-owner");
+    if (this.stopping(st)) throw new Stop("stopped-by-owner");
     try {
       st.abort ??= new AbortController();
       res = await provider.complete(req, { signal: st.abort.signal });
     } catch (e) {
       // A fixed code: what the provider said never goes on (into a plan or a reply).
       const code = (e as { code?: unknown }).code;
-      const stop = st.stopRequested
+      const stop = this.stopping(st)
         ? "stopped-by-owner"
         : `model-${typeof code === "string" && /^[a-z0-9-]{1,30}$/.test(code) ? code : "failed"}`;
       // What was sent counts as seen even if no answer came back.
@@ -2868,7 +2881,7 @@ export class Agent {
           step: st.stepNow ?? null,
         });
       }
-      if (st.stopRequested) throw new Stop(stop);
+      if (this.stopping(st)) throw new Stop(stop);
       this.audit(st, {
         by: `model:${req.role}:${other?.provider ?? provider.id}`,
         tool: `model.${req.role}`,
@@ -2888,7 +2901,7 @@ export class Agent {
     const by = res.by ?? provider.id;
     const instead = res.instead ?? null;
     if (instead) otherModel(st, { model: res.model, ...instead });
-    if (st.stopRequested) {
+    if (this.stopping(st)) {
       // It answered as the owner pressed «Parar»: it is paid for and kept in the journal below, and goes no further.
       this.o.store.journal.modelCall({
         run: st.id,
@@ -3264,7 +3277,7 @@ export class Agent {
   /** The plan's steps from where it is, until it ends or a step waits for the owner (BLOCKED). */
   private async runSteps(st: RunState): Promise<typeof BLOCKED | null> {
     while (st.pc < st.plan.steps.length) {
-      if (st.stopRequested) throw new Stop("stopped-by-owner");
+      if (this.stopping(st)) throw new Stop("stopped-by-owner");
       const step = st.plan.steps[st.pc] as Step;
       if (!st.controlDone) {
         if (!this.lets(st, step)) {
@@ -5507,7 +5520,7 @@ export class Agent {
       // Let go only here: from now until the answer is taken nothing waits, so who waited finds it taken.
       delete st.checking;
       this.active.delete(st.id);
-      if (st.stopRequested) return this.finish(st, "stopped", "stopped-by-owner");
+      if (this.stopping(st)) return this.finish(st, "stopped", "stopped-by-owner");
       if (failed) {
         if ("save" in a && a.save === false) return this.finish(st, "stopped", "not-saved");
         // A model that did not answer, or not as it must, may the next time: the card stays, for him to try again.

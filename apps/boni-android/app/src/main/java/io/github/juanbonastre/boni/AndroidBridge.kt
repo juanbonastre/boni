@@ -1,9 +1,12 @@
 package io.github.juanbonastre.boni
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -12,6 +15,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -47,12 +52,13 @@ class AndroidBridge(
     // The dictation's recogniser (D-124) takes minutes to come, and each piece of speech some seconds.
     private val fetching = Executors.newSingleThreadExecutor()
     private val hearing = Executors.newSingleThreadExecutor()
+    private val speaking = Executors.newSingleThreadExecutor()
     private val answers = ConcurrentHashMap<String, String>()
     /** Whose a picture page is: what it asked for is not kept once that account has left. */
     private val account = shell.inAccount()
 
     /** Its page is gone: a widget's picture is drawn often, and each one's threads end with it. */
-    fun close() = listOf(pool, network, reaching, sending, picking, fetching, hearing).forEach { it.shutdown() }
+    fun close() = listOf(pool, network, reaching, sending, picking, fetching, hearing, speaking).forEach { it.shutdown() }
 
     @JavascriptInterface
     fun call(id: String, method: String, args: String) {
@@ -63,6 +69,7 @@ class AndroidBridge(
             Lane.REACH -> reaching
             Lane.FETCH -> fetching
             Lane.HEAR -> hearing
+            Lane.SPEAK -> speaking
             Lane.PHONE -> pool
         }
         val work = Runnable {
@@ -108,6 +115,14 @@ class AndroidBridge(
     /** Whether the page may dictate: this app turns speech into words, and its window is there to be spoken to. */
     @JavascriptInterface
     fun hasVoice(): Boolean = activity != null
+
+    /** Whether it says a sentence aloud too, for the page to talk with him. */
+    @JavascriptInterface
+    fun hasSpeech(): Boolean = activity != null
+
+    /** Whether it can listen for «Oye Boni» (Wake). */
+    @JavascriptInterface
+    fun hasWake(): Boolean = activity != null
 
     private fun ok(value: Any?): String =
         JSONObject().put("ok", true).put("value", value ?: JSONObject.NULL).toString()
@@ -156,10 +171,45 @@ class AndroidBridge(
         }
         // Dictation (Voice, D-124): the page opens the microphone, and hands over the sound of each piece in base64.
         "voiceState" -> Voice.get(context).state()
-        "voiceGet" -> getVoice()
+        "voiceGet" -> bring(Voice.get(context), "voice", VoiceModel.PARAKEET)
         "voiceCancel" -> Voice.get(context).cancel().let { null }
         "voiceWarm" -> Voice.get(context).warm().let { null }
         "voiceRecognise" -> Voice.get(context).recognise(Base64.decode(a.getString(0), Base64.DEFAULT))
+        // The page opens or closes the microphone: «Oye Boni» lets it go meanwhile (WakeService).
+        "voiceMicrophone" -> {
+            WakeService.taken = a.getBoolean(0)
+            null
+        }
+        // «Oye Boni» (Wake, D-124): whether it listens, and what was said after it, which the page takes once.
+        "wake" -> wake()
+        "setWake" -> {
+            if (a.getBoolean(0)) {
+                activity?.ask(Manifest.permission.RECORD_AUDIO)
+                // Its notice has to be seen.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) activity?.ask(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            Wake.get(context).on = a.getBoolean(0)
+            WakeService.follow(context)
+            wake()
+        }
+        "wakeChoose" -> {
+            context.startActivity(BoniAssistant.choose())
+            null
+        }
+        "wakeWaits" -> activity != null && Wake.get(context).waits()
+        "wakeTake" -> if (activity == null) null else Wake.get(context).take()?.let {
+            val bytes = ByteBuffer.allocate(it.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            it.forEach(bytes::putShort)
+            Base64.encodeToString(bytes.array(), Base64.NO_WRAP)
+        }
+        // Boni's voice (Speech): a sentence comes back as its sound, in base64 too.
+        "speechState" -> Speech.get(context).state()
+        "speechGet" -> bring(Speech.get(context), "speech", VoiceModel.SUPERTONIC)
+        "speechCancel" -> Speech.get(context).cancel().let { null }
+        "speechWarm" -> Speech.get(context).warm().let { null }
+        "speechSpeak" -> Speech.get(context).speak(a.getString(0), a.getString(1)).let {
+            JSONObject().put("pcm", Base64.encodeToString(it.pcm, Base64.NO_WRAP)).put("rate", it.rate)
+        }
         // Who brings Boni's notices to this phone (OwnPush, D-114). Not in the test copy, which never registers for them.
         "notices" -> if (context.resources.getBoolean(R.bool.test_copy)) null else OwnPush.said(context)
         "setNotices" -> activity?.let { Notices.choose(it, a.getBoolean(0)) }
@@ -209,6 +259,15 @@ class AndroidBridge(
         else -> throw IllegalArgumentException("Unknown call: $method")
     }
 
+    /** `WakeState` in host.ts. */
+    private fun wake(): JSONObject = JSONObject()
+        .put("on", Wake.get(context).on)
+        .put("assistant", BoniAssistant.chosen(context))
+        .put("allowed", context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+        .put("seen", WakeService.seen(context))
+        .put("hears", WakeService.hears)
+        .put("times", JSONArray(Wake.get(context).times()))
+
     /** Sends the chosen file `key` (as `name`, when the page gives it another), telling the page how much has gone a few times a second (`upload` events). */
     private fun uploadFile(key: String, place: String, name: String): JSONObject {
         val (own, size, open) = activity?.chosen?.take(key) ?: return JSONObject().put("error", "unreadable")
@@ -222,22 +281,21 @@ class AndroidBridge(
         }
     }
 
-    /** Brings the dictation's recogniser, telling the page each percent more (`voice` events). */
-    private fun getVoice(): String {
-        val voice = Voice.get(context)
-        val bytes = VoiceModel.PARAKEET.bytes
+    /** Brings the recogniser or the voice, telling the page each percent more (events named `type`). */
+    private fun bring(what: Local<*>, type: String, model: VoiceModel): String {
+        val bytes = model.bytes
         var told = -1L
-        return voice.get { have ->
+        return what.get { have ->
             val percent = have * 100 / bytes
             if (percent != told) {
                 told = percent
-                shell.emit?.invoke(JSONObject().put("type", "voice").put("have", have).put("bytes", bytes))
+                shell.emit?.invoke(JSONObject().put("type", type).put("have", have).put("bytes", bytes))
             }
         }
     }
 
     /** What a call waits for, each on threads of its own. */
-    internal enum class Lane { PHONE, NETWORK, REACH, UPLOAD, OWNER, FETCH, HEAR }
+    internal enum class Lane { PHONE, NETWORK, REACH, UPLOAD, OWNER, FETCH, HEAR, SPEAK }
 
     internal companion object {
         /** How `JSON.stringify` writes that question. */
@@ -246,11 +304,12 @@ class AndroidBridge(
         fun lane(method: String, args: String): Lane = when (method) {
             "uploadFile" -> Lane.UPLOAD
             // They wait for the owner: the picker, the phone's question about its places.
-            "chooseFiles", "setRecorder" -> Lane.OWNER
+            "chooseFiles", "setRecorder", "setWake" -> Lane.OWNER
             // Told by how it begins: what a request carries may be long, and this runs on the page's own call.
             "request" -> if (args.startsWith(REACHES)) Lane.REACH else Lane.NETWORK
-            "voiceGet" -> Lane.FETCH
+            "voiceGet", "speechGet" -> Lane.FETCH
             "voiceRecognise" -> Lane.HEAR
+            "speechSpeak" -> Lane.SPEAK
             // Who brings the notices is chosen once the server says what it gives (OwnPush.ask).
             "login", "logout", "setNotices" -> Lane.NETWORK
             else -> Lane.PHONE

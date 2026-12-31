@@ -1,8 +1,9 @@
 import { atLeast, join, type Label, modelMaySee } from "@boni/entities";
 import { type FilterItem, matchesFilters } from "@boni/views";
+import { saysAddress } from "./addresses.ts";
 import { CHAT_UNASKED, type ChatScope } from "./chat.ts";
 import { DESTINATION_ROLES, type ToolDef } from "./tools.ts";
-import { deepLabel, type Val } from "./values.ts";
+import { deepLabel, plain, type Val } from "./values.ts";
 
 /**
  * The policy engine (docs/nucleo.md, 7.5): a pure function from a call, its labelled arguments and
@@ -230,6 +231,10 @@ const leaves = (v: Val): Label[] =>
     : [v.label, ...(v.t === "list" ? v.items : Object.values(v.fields)).flatMap(leaves)];
 /** A value that is the owner's own words, as he said them: his in every part, and not made from pieces of them. */
 const told = (v: Val): boolean => !v.derived && leaves(v).every((l) => l.integrity === "user");
+const addressed = (v: Val): boolean => {
+  const text = plain(v);
+  return saysAddress(typeof text === "string" ? text : JSON.stringify(text));
+};
 /** Those words said in this very turn, not read from his data nor from his screen, which are his too. */
 const saidNow = (v: Val): boolean =>
   told(v) &&
@@ -532,7 +537,11 @@ function ruled(call: Call, origin: Origin, counters: RunCounters, limits: Limits
       // What the owner told Boni, in his words, is kept; anything else (a model's words, words put together, what a
       // record says) asks him first, «¿Lo recuerdo?», and his yes is what keeps it (A-11).
       if (origin.kind === "accepted") return allow("P9");
-      return Object.values(call.args).every(told) ? allow("P1") : propose("P9");
+      // A web address opens something later (D-142), and what he pastes or half quotes is his too by its label: he sees it
+      // whole first.
+      return Object.values(call.args).every((v) => told(v) && !addressed(v))
+        ? allow("P1")
+        : propose("P9");
     case "schema":
       if (origin.kind === "accepted" && personal) return allow("P10");
       if (externalArgs || controlExternal) return propose("P10");

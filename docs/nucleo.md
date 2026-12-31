@@ -646,6 +646,8 @@ arquitectura de módulos: una lectura genérica a la que se suman "buscar tareas
   `extract_tasks`), y la pone el código cuando la entrada viene del correo, nunca el plan. El intérprete lo comprueba por la etiqueta: el valor tiene que venir de la guía
   (fuente `guide`), no de datos que el planificador haya leído; nada `sensitive`. La salida une la etiqueta de la guía
   (`personal`), así que P3 sigue impidiendo que salga por la red. Un plan del modelo no puede pasar la guía.
+  Desde el 2026-12-31 (tarea 389) la «Lectora» recibe además, si las hay, lo dicho de las webs propias, sin ninguna
+  dirección (D-142; `docs/correo.md` §9).
 
 **3. Una IA revisora que aprende de las decisiones del dueño, y solo propone.**
 - Se apunta cada decisión sobre una propuesta que vino de un correo: aceptada, rechazada, y si el dueño cambió después lo
@@ -697,7 +699,7 @@ Es una función pura: `decide(call, ctx) → allow | deny(motivo) | confirm(vist
 | P6 | Turno ambiental (TV, voz ambiental) o dispositivo compartido | solo `read` y propose; lo sensible se confirma en el móvil |
 | P7 | Trabajo en segundo plano (sin turno del dueño) | solo `read` y propose, salvo lo que deja P28; nunca `egress` (salvo P34, y la descarga propia de un conector, que hace código y no el agente) |
 | P8 | `flow` (ejecutar una automatización suya que lo permite, `automations.run`, D-89); antes también `schedule` (`jobs.create`, quitado en F4b: los trabajos programados son flujos que solo se proponen, P19) | solo desde un turno del dueño, con confirm; nunca desde segundo plano, una mini-app, una propuesta aceptada ni contenido externo |
-| P9 | `memory` (guardar algo en la memoria) | deny con algún argumento `external` (el contenido externo nunca escribe en la memoria); allow lo que son palabras del dueño citadas de su petición, enteras; propose todo lo demás (palabras del modelo, trozos juntados, lo que dice un registro): la tarjeta «¿Lo recuerdo?», y su «Sí» es lo que lo guarda (A-11) |
+| P9 | `memory` (guardar algo en la memoria) | deny con algún argumento `external` (el contenido externo nunca escribe en la memoria); allow lo que son palabras del dueño citadas de su petición, enteras y sin una dirección web; propose todo lo demás (palabras del modelo, trozos juntados, lo que dice un registro, y desde la tarea 389 lo que lleva una dirección web: D-142): la tarjeta «¿Lo recuerdo?», y su «Sí» es lo que lo guarda (A-11) |
 | P10 | `schema` | allow con aviso y Deshacer en un turno del dueño, y confirm si crea una colección (`cardInTurn`, D-128); propose si viene de contenido externo o de la jardinería; borrar datos de un campo, confirm |
 | P11 | Secuencias sospechosas (muchas lecturas sensibles y luego `egress`; más de N escrituras en una ejecución, contando cada fila de una llamada que escribe varias, como los cambios de una función; lo que el dueño aceptó en la Bandeja ya lo vio entero y no se pregunta otra vez) | la ejecución se para y pide confirm |
 | P12 | Límites por ejecución: pasos, llamadas a modelos, bytes de salida, coste | deny al superarlos |

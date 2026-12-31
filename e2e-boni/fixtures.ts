@@ -371,6 +371,8 @@ export interface Options {
    * its download), and what it says of each piece in turn: null, that one fails; then nothing. None: an older shell.
    */
   voice?: { here: boolean; says?: (string | null)[] };
+  /** Its voice too: whether it is here, how long each sentence lasts, and whether it fails (`mute`). */
+  speech?: { here?: boolean; ms: number; mute?: boolean };
   /** How long accepting a proposal takes (ms; default as any request, 20). */
   acceptMs?: number;
   /**
@@ -416,7 +418,15 @@ export interface Options {
    * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
    */
   devices?:
-    | { id: string; name: string; lastSeen: number; sessions?: number; assistant?: boolean }[]
+    | {
+        id: string;
+        name: string;
+        lastSeen: number;
+        sessions?: number;
+        assistant?: boolean;
+        /** None said: a session that has not come back since its server keeps it. */
+        apps?: ("boni" | "calendar")[];
+      }[]
     | null;
   /** «Cuándo estás libre» (`/api/data/free`, task 372): what only he is told, and his calendars; null: a server before it. */
   free?: { aside?: string[]; calendars?: { id: string; name: string }[] } | null;
@@ -3595,10 +3605,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           devices = devices.filter((d) => d.id !== id);
           const mine = { id: "d-this", name: settings.device, lastSeen: Date.now() };
           const list = [
-            { ...mine, sessions: 1, here: true, assistant: false },
+            { ...mine, sessions: 1, here: true, assistant: false, apps: ["boni"] },
             ...devices
               .toSorted((a, b) => b.lastSeen - a.lastSeen)
-              .map((d) => ({ sessions: 1, assistant: false, ...d, here: false })),
+              .map((d) => ({ sessions: 1, assistant: false, apps: [], ...d, here: false })),
           ];
           return [200, JSON.stringify({ ...(id ? { closed } : {}), devices: list })];
         }
@@ -5223,6 +5233,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 const said = opts.voice?.says?.shift();
                 if (said === null) throw new Error("ended");
                 return said ?? "";
+              },
+            }
+          : {}),
+        ...(opts.speech
+          ? {
+              speechState: async () => ({
+                ready: w.__speechHere ?? opts.speech?.here ?? true,
+                bytes: 128_774_318,
+                have: 0,
+              }),
+              speechGet: async () => {
+                w.__speechHere = true;
+                return "ready";
+              },
+              speechCancel: () => undefined,
+              speechWarm: () => undefined,
+              speechSpeak: async (text: string, lang: string) => {
+                record("__calls", `speechSpeak ${lang} ${text}`);
+                if (opts.speech?.mute) throw new Error("ended");
+                return { pcm: new ArrayBuffer((opts.speech?.ms ?? 0) * 16), rate: 8000 };
               },
             }
           : {}),

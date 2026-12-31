@@ -133,6 +133,7 @@ import {
   loadTableRows,
   moveRowTo,
   nameCollection,
+  newByForm,
   newFiles,
   openFile,
   openLinked,
@@ -403,8 +404,10 @@ export function DatabaseBlock({
     try {
       if (await newFiles(source, values)) return false;
       // It takes what the filter asks for (109): «estado es Bloqueada» makes a blocked one.
-      const start = type ? newRowValues(type, rules, deviceToday()) : {};
-      const row = await addRow(source, { ...start, ...values }, server ? table : undefined);
+      const start = { ...(type ? newRowValues(type, rules, deviceToday()) : {}), ...values };
+      // Money is noted down with its form, which asks whether it is spent or earned (D-144).
+      if (await newByForm(source, start, data?.titles)) return false;
+      const row = await addRow(source, start, server ? table : undefined);
       if (!row) return false;
       setAdded((cur) => ({ asks, ids: [row.id, ...(cur.asks === asks ? cur.ids : [])] }));
       setFresh(row.id);
@@ -622,7 +625,7 @@ export function DatabaseBlock({
             columns={data.columns ?? {}}
             onAdd={canAdd ? () => void add() : null}
             // Where a new row is a file chosen or an empty canvas, a key that goes on opens neither.
-            onNext={canAdd && !type.system && !filed ? () => add() : null}
+            onNext={canAdd && !type.system && !filed && !type.form ? () => add() : null}
             more={more > 0 || !!data.left}
             made={added.asks === asks ? added.ids : NO_IDS}
             addWord={newWord}
@@ -2014,7 +2017,7 @@ function TableView({
     letGo();
     setRenaming({ id, typed });
   };
-  // Esc lets go of them (before it goes up a level, App's); Supr or Retroceso alone (no Ctrl, Alt, Meta or Shift),
+  // Esc lets go of them (before App's Esc, which leaves «Mis datos»); Supr or Retroceso alone (no Ctrl, Alt, Meta or Shift),
   // with the focus in this table, sends them to the trash: never while a cell is being written or a menu, a dialog
   // or the search is open (Esc is theirs then).
   useEffect(() => {

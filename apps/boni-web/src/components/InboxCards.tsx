@@ -17,6 +17,7 @@ import {
   Brain,
   ChevronDown,
   ChevronRight,
+  ExternalLink,
   HelpCircle,
   Inbox,
   Mail,
@@ -62,6 +63,7 @@ import { dayText } from "../core/recordLine.ts";
 import { forgetUnread } from "../core/unreadTyping.ts";
 import { webmailOf } from "../core/webmail.ts";
 import { coincide, saidWhen } from "../core/when.ts";
+import { openUrl, siteOf } from "../host.ts";
 import {
   acceptProposal,
   answerRequest,
@@ -84,6 +86,7 @@ import {
   showAutomation,
   showInbox,
   showRun,
+  toast,
   toggleInbox,
   useStore,
 } from "../store.ts";
@@ -1199,6 +1202,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
       )}
       {c?.invitation && <InvitationLines said={c.invitation} />}
       {c?.source?.kind === "mail" && <MailSource source={c.source} earlier={c.earlier} />}
+      {c?.site && <OpenSite address={c.site} />}
     </>
   );
   const mail = more && c?.source?.kind === "mail" && (c.source.subject || c.source.excerpt) && (
@@ -2012,6 +2016,27 @@ function MailSource({
   );
 }
 
+/**
+ * The website of his where he does what the mail asks (D-142), opened outside. It says where it goes by the address
+ * itself, as the browser reads it (`siteOf`): one that opens nowhere draws nothing.
+ */
+function OpenSite({ address }: { address: string }) {
+  const t = useStore((s) => s.t);
+  const site = siteOf(address);
+  if (!site) return null;
+  return (
+    <button
+      type="button"
+      className="btn small inbox-site"
+      title={address}
+      onClick={() => void openUrl(address).then((r) => r === "error" && toast(t("row.linkFailed")))}
+    >
+      <ExternalLink size={13} strokeWidth={1.8} aria-hidden="true" />
+      <span>{t("inbox.openSite", { site })}</span>
+    </button>
+  );
+}
+
 /** Why the proposal was made: the mail's words (in quotes only when the server found them in the mail). */
 function Why({ why }: { why: NonNullable<InboxCard["why"]> }) {
   const t = useStore((s) => s.t);
@@ -2155,6 +2180,7 @@ function ProposalPageOf({ p, onDone }: { p: Proposal; onDone?: () => void }) {
         )}
         {same && <p className="inbox-same">{t("inbox.same", { what: same.text })}</p>}
         {c?.invitation && <InvitationLines said={c.invitation} />}
+        {c?.site && <OpenSite address={c.site} />}
       </header>
       {rows && rows.rows.length > 0 && (
         <section className="pp-section">

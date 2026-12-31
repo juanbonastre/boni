@@ -22,6 +22,8 @@ export interface InboxService {
   /** `collection`: the collection's id, as the route takes it. */
   correct(proposal: string, edits: { title?: string; collection?: string }): Promise<unknown>;
 }
+/** The longest title it takes. */
+const TITLE_MAX = 200;
 const serviceOf = (s: unknown): InboxService => {
   if (!s || typeof s !== "object" || !("correct" in s)) throw new ToolError("not-available");
   return s as InboxService;
@@ -53,7 +55,9 @@ export function withInboxActions(r: ToolRegistry): ToolRegistry {
       const edits: { title?: string; collection?: string } = {};
       const title = a.title ? plain(a.title) : null;
       if (typeof title === "string" && title.trim()) {
-        const t = title.trim().slice(0, 200);
+        const t = title.trim();
+        // Never cut: his card showed it whole, and what is saved is what he said yes to (D-142).
+        if (t.length > TITLE_MAX) throw new ToolError("bad-argument");
         const l = deepLabel(a.title as Val);
         edits.title = l.integrity === "model" || l.integrity === "external" ? neutralize(t) : t;
       }

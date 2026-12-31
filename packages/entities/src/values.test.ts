@@ -72,6 +72,7 @@ describe("checkValue", () => {
       ["datetime", "2026-10-19T20:14"], // no zone: not an instant
       ["duration", 1.5],
       ["url", "javascript:alert(1)"],
+      ["url", "javascript://example.com/%0aalert(1)"], // with a host too, it is no web address
       ["url", "file:///etc/passwd"],
       ["email", "no es correo"],
       ["file", "https://example.com/x.png"], // never a URL

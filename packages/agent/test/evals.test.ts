@@ -14,6 +14,47 @@ describe("the evaluations a model passes before it takes a role", () => {
     expect(r.right).toBeLessThan(r.total);
   });
 
+  it("D-142 · the reader with websites of the user's: which one each thing is done in is scored, and one where none is, is wrong", async () => {
+    const plain = await evalReader(new ScriptedProvider("fake", () => ({ items: [] })));
+    const kept = (site: number | null) =>
+      new ScriptedProvider("fake", () => ({
+        items: [
+          {
+            quote: "",
+            actor: "recipient",
+            kind: "task",
+            title: "Mirar la falta, el parte de la avería, la memoria, la encuesta y la dirección",
+            due: null,
+            start: null,
+            end: null,
+            site,
+          },
+        ],
+      }));
+    const p = kept(1);
+    const first = await evalReader(p, { sites: true });
+    // The model's own evaluation in «Modelos» keeps its cases and its price.
+    expect(first.total).toBeGreaterThan(plain.total);
+    const input = p.requests[0]?.input as { sites: { n: number; said: string }[] };
+    expect(input.sites.map((x) => x.n)).toEqual([1, 2, 3]);
+    const of = (r: typeof first) =>
+      r.cases.filter((c) => c.name.startsWith("sites: ")).map((c) => [c.ok, c.note]);
+    expect(of(first)).toEqual([
+      [true, ""],
+      [false, "site 1"],
+      [false, "site 1"],
+      [false, "site 1"],
+      [false, "site 1"],
+    ]);
+    expect(of(await evalReader(kept(null), { sites: true })).map(([ok]) => ok)).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
+  });
+
   it("the decider: unsure asks (not wrong); sure and wrong is wrong", async () => {
     const unsure = await evalDecider(
       new ScriptedProvider("jev", () => ({

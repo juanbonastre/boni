@@ -2005,6 +2005,15 @@ button.refused {
 .access[data-collection] .setting-control > .input {
   max-width: 190px;
 }
+/* «IA», beside «Lo que Boni recoge solo»: as strong as each other. */
+.access-title {
+  margin: 18px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+h3 + .access-title {
+  margin-top: 8px; /* where any tab starts (problem 469) */
+}
 .access-apart {
   margin: 14px 0 2px;
   font-size: 12px;
@@ -2151,6 +2160,16 @@ button.refused {
 }
 .devices .setting-label {
   overflow-wrap: anywhere;
+}
+.devices .setting-control {
+  display: grid;
+  justify-items: end;
+}
+.devices .setting-control > .btn.room {
+  visibility: hidden;
+  height: 0;
+  min-height: 0;
+  border-block: 0;
 }
 /* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
 .bank-steps {
@@ -8959,6 +8978,19 @@ textarea.db-input {
   flex: 1;
   min-width: 0;
 }
+/* The website of his a mail's card opens (D-142): one line, a long name cut at its end and whole in its title. */
+.btn.inbox-site {
+  align-self: flex-start;
+}
+.inbox-site > svg {
+  flex: none;
+}
+.inbox-site > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .inbox-why {
   margin: 0 0 4px;
   font-size: 12px;
@@ -9916,6 +9948,41 @@ button.barlist-row:hover .barlist-label {
 .m-app .audit-undo-by {
   min-height: 48px;
   margin-inline-start: 0;
+}
+/* One day of a repeated event: which ones it is for, as Boni Calendar asks it (`.scope` there). */
+.modal.scope {
+  width: min(440px, 92vw);
+}
+.modal.scope .modal-body {
+  padding-top: 14px;
+}
+.modal.scope .modal-body p {
+  margin: 0 0 8px;
+}
+.scope-which {
+  overflow-wrap: anywhere;
+}
+.scope-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+}
+.scope-options .btn {
+  justify-content: center;
+  height: 36px;
+}
+/* On the phone it comes from the bottom, as its menus do. */
+.m-app .modal.scope {
+  align-self: end;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  padding-top: 0;
+  border-radius: 16px 16px 0 0;
+}
+.m-app .scope-options .btn {
+  height: 48px;
 }
 .modal.undo-by .modal-body,
 .modal.undo-by .modal-body [role="status"] {

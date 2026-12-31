@@ -65,6 +65,22 @@ describe("series on the server", () => {
     }
   });
 
+  it("are looked at again every six hours, not only once after the server starts", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"] });
+    const cal = new StoreCalendar(store, { write: true, pollMs: 3_600_000 });
+    try {
+      const top = vi.spyOn(cal, "topUpSeries");
+      await vi.advanceTimersByTimeAsync(6 * 3_600_000 + 5_000);
+      const once = top.mock.calls.length;
+      expect(once).toBeGreaterThan(0);
+      await vi.advanceTimersByTimeAsync(6 * 3_600_000);
+      expect(top.mock.calls.length).toBeGreaterThan(once);
+    } finally {
+      cal.close();
+      vi.useRealTimers();
+    }
+  });
+
   it("an entry deleted in Boni at the end of a series stays in the trash, also after a restart", async () => {
     const last = () =>
       entries()

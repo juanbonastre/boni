@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { wrappedKeyProvider } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  type App,
   addAccount,
   closeDevice,
   devicesOf,
@@ -20,6 +21,7 @@ import {
   SEEN_EVERY_MS,
   SESSION_IDLE_MS,
   type SystemDb,
+  sessionApp,
   sessionOf,
   setKeepsServer,
   setPassword,
@@ -234,6 +236,38 @@ describe("accounts and sessions", () => {
     expect(() => setKeepsServer(db, "nadie", true)).toThrow(/No account/);
   });
 
+  it("D-137 · the list says which app each session is of, once a session of a server from before opens its app again (task 395)", () => {
+    const d = mkdtempSync(join(tmpdir(), "boni-identity-"));
+    dirs.push(d);
+    const path = join(d, "system.db");
+    const was = openSystemDb(path);
+    const ana = addAccount(was, "ana", PASS);
+    const enter = (db: SystemDb, device: string, app?: App) =>
+      login(db, "ana", PASS, device, { listener: "tailnet", ...(app ? { app } : {}) })?.token ?? "";
+    const old = enter(was, "portatil");
+    // As that server left it.
+    was.exec("ALTER TABLE sessions DROP COLUMN app; PRAGMA user_version = 4;");
+    was.close();
+    const db = openSystemDb(path);
+    const said = () =>
+      Object.fromEntries(signedInDevices(db, ana.id, old).map((x) => [x.name, x.apps]));
+    enter(db, "movil", "calendar");
+    enter(db, "movil", "boni");
+    enter(db, "movil", "boni");
+    const key = issueSession(db, "ana", "asistente", { listener: "tailnet", scope: ["read"] });
+    expect(said()).toEqual({ portatil: [], movil: ["boni", "calendar"], asistente: [] });
+    sessionApp(db, old, "calendar");
+    // Said once; and an assistant's key is of no app, whatever it opens.
+    sessionApp(db, old, "boni");
+    sessionApp(db, key?.token ?? "", "boni");
+    expect(said()).toEqual({
+      portatil: ["calendar"],
+      movil: ["boni", "calendar"],
+      asistente: [],
+    });
+    db.close();
+  });
+
   it("D-125 · the accounts of a server from before go on as they were, all of them", () => {
     const d = mkdtempSync(join(tmpdir(), "boni-identity-"));
     dirs.push(d);
@@ -242,7 +276,9 @@ describe("accounts and sessions", () => {
     addAccount(was, "ana", PASS);
     addAccount(was, "bea", PASS);
     // As that server left it.
-    was.exec("ALTER TABLE accounts DROP COLUMN keeps_server; PRAGMA user_version = 3;");
+    was.exec(
+      "ALTER TABLE accounts DROP COLUMN keeps_server; ALTER TABLE sessions DROP COLUMN app; PRAGMA user_version = 3;",
+    );
     was.close();
     const db = openSystemDb(path);
     expect([keepsServer(db, 1), keepsServer(db, 2)]).toEqual([true, true]);

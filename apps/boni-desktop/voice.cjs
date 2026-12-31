@@ -1,6 +1,7 @@
-// Dictation on this computer (docs/conversacion.md §3.7, D-124): the recogniser's files, downloaded once from their
-// public release and checked against the SHA-256 written here, and the process that turns what was said into words
-// (voice-worker.cjs). The page hands over the sound and gets the words: the sound is never written down nor sent.
+// Boni's ears and its voice on this computer (docs/conversacion.md §3.7, D-124): the files of each, downloaded once
+// from their public release and checked against the SHA-256 written here, and the process that does the work. The page
+// hands over the sound and gets its words (voice-worker.cjs), or a sentence and gets its sound (speech-worker.cjs):
+// neither is written down nor sent.
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -19,6 +20,22 @@ const MODEL = {
     "decoder.int8.onnx": 11845274,
     "joiner.int8.onnx": 6355277,
     "tokens.txt": 93939,
+  },
+};
+/** Supertonic 3 (Supertone; code MIT, weights OpenRAIL-M), as sherpa-onnx packs it. The same in Voice.kt. */
+const SPEECH = {
+  name: "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+  url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+  bytes: 128774318,
+  sha256: "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+  files: {
+    "duration_predictor.int8.onnx": 3700147,
+    "text_encoder.int8.onnx": 36416150,
+    "vector_estimator.int8.onnx": 78400833,
+    "vocoder.int8.onnx": 25991073,
+    "tts.json": 8253,
+    "unicode_indexer.bin": 262144,
+    "voice.bin": 517168,
   },
 };
 /**
@@ -116,7 +133,7 @@ function createVoice({
       if (sizeOf(part) < model.bytes) throw new Error("download cut short");
       if (sizeOf(part) !== model.bytes || (await sha(part)) !== model.sha256) {
         fs.rmSync(part, { force: true });
-        log("voice: what came is not the recogniser");
+        log("voice: what came is not what was asked for");
         return "error";
       }
       fs.mkdirSync(fresh, { mode: 0o700 });
@@ -185,13 +202,13 @@ function createVoice({
     if (worker) return worker;
     const w = start(home);
     worker = w;
-    w.on("message", ({ id, text, error }) => {
+    w.on("message", ({ id, answer, error }) => {
       const a = waiting.get(id);
       if (!a) return;
       waiting.delete(id);
       clearTimeout(a.timer);
       if (error) a.no(new Error(error));
-      else a.ok(text);
+      else a.ok(answer);
       rest();
     });
     w.on("exit", (code) => {
@@ -209,8 +226,8 @@ function createVoice({
     rest();
   }
 
-  /** `pcm`: an ArrayBuffer of 16-bit samples, one channel, 16,000 a second. */
-  function recognise(pcm) {
+  /** What its process is asked: `{ pcm }`, 16-bit samples, one channel, 16,000 a second; or `{ text, lang }`. */
+  function ask(what) {
     if (!state().ready) return Promise.reject(new Error("not here"));
     return new Promise((ok, no) => {
       const w = open();
@@ -219,11 +236,11 @@ function createVoice({
       // The time of the ones before it counts too: they go one at a time.
       const timer = setTimeout(() => close("too long"), limits.pieceMs * (waiting.size + 1));
       waiting.set(id, { ok, no, timer });
-      w.postMessage({ id, pcm });
+      w.postMessage({ ...what, id });
     });
   }
 
-  return { state, get, cancel: () => stop?.(), warm, recognise, close: () => close("closed") };
+  return { state, get, cancel: () => stop?.(), warm, ask, close: () => close("closed") };
 }
 
-module.exports = { createVoice, MODEL };
+module.exports = { createVoice, MODEL, SPEECH };

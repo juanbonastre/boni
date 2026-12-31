@@ -136,7 +136,8 @@ const BARE = new Set(
 );
 const LABELS = /^[\p{L}\p{N}-]+$/u;
 /**
- * What a mail program would make a link of: a web with or without «https://», and an e-mail address. Word by word, in
+ * What a mail program would make a link of: a web with or without «https://», and an e-mail address. Wider than what Boni
+ * opens or remembers (`addressIn`), since a warning too many costs nothing. Word by word, in
  * one pass (A-55): the text is a model's.
  */
 function websOf(text: string): string[] {

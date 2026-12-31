@@ -121,5 +121,6 @@ class VoiceFilesTest {
         // 0, 32767 and -32768, the low byte first.
         val pcm = byteArrayOf(0, 0, -1, 127, 0, -128)
         assertArrayEquals(floatArrayOf(0f, 32767 / 32768f, -1f), Voice.samples(pcm), 0f)
+        assertArrayEquals(byteArrayOf(0, 0, -1, 127, 1, -128), Speech.bytes(floatArrayOf(0f, 1.5f, -1f)))
     }
 }

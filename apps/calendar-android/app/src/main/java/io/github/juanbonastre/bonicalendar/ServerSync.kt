@@ -34,7 +34,7 @@ object ServerSync {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("server", Context.MODE_PRIVATE)
 
-    private fun config(ctx: Context): JSONObject? = prefs(ctx).getString("config", null)?.let { JSONObject(it) }
+    private fun config(ctx: Context): JSONObject? = Vaults.server(ctx).read()?.let { JSONObject(it) }
 
     /** Whose reminders a configuration asks for: the server and the session. */
     private fun session(c: JSONObject?): Pair<String, String>? = c?.let { it.optString("url") to it.optString("token") }
@@ -44,7 +44,7 @@ object ServerSync {
         val before = config(ctx)
         // Together: a list asked for by the session before never comes after it has gone.
         synchronized(Notices) {
-            prefs(ctx).edit().apply { if (json == null) remove("config") else putString("config", json) }.apply()
+            Vaults.server(ctx).run { if (json == null) forget() else write(json) }
             if (NoticeRules.leaves(session(before), session(config(ctx)))) Notices.clear(ctx)
         }
         if (json == null) {
@@ -103,7 +103,8 @@ object ServerSync {
 
     /** Every few hours, in case a push message was lost (inexact: the phone batches it with others). */
     fun start(ctx: Context) {
-        if (config(ctx) == null) return
+        // Also when the phone cannot open it at this moment (after a restart): it asks when it can.
+        if (!Vaults.server(ctx).has()) return
         ctx.getSystemService(AlarmManager::class.java).setInexactRepeating(
             AlarmManager.RTC,
             System.currentTimeMillis() + AlarmManager.INTERVAL_HOUR,
@@ -151,7 +152,11 @@ object ServerSync {
      * stay, and it asks again soon: what the server had to say was a change, and the next usual look is hours away.
      */
     private fun syncNow(ctx: Context, failed: Int = 0) {
-        val c = config(ctx) ?: return
+        val c = config(ctx)
+        if (c == null) {
+            if (Vaults.server(ctx).has()) later(ctx, failed)
+            return
+        }
         try {
             val q = listOf(
                 "tz" to c.optString("tz", "UTC"),
@@ -173,11 +178,14 @@ object ServerSync {
             }
         } catch (e: Exception) {
             Log.w(MainActivity.TAG, "reminders not updated: ${e.message}")
-            NoticeRules.retryIn(failed + 1)?.let { wait ->
-                ctx.getSystemService(AlarmManager::class.java)
-                    .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + wait, again(ctx, failed + 1))
-            }
+            later(ctx, failed)
         }
+    }
+
+    private fun later(ctx: Context, failed: Int) {
+        val wait = NoticeRules.retryIn(failed + 1) ?: return
+        ctx.getSystemService(AlarmManager::class.java)
+            .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + wait, again(ctx, failed + 1))
     }
 
     private fun register(ctx: Context, endpoint: String) {

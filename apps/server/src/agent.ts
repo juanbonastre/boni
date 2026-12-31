@@ -152,7 +152,7 @@ import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
 import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.ts";
 import { activate, previousVersion, proposals, reject, revert } from "./proposals.ts";
 import { acceptProblem } from "./proposalTimes.ts";
-import { bodyOf, send } from "./reply.ts";
+import { bodyOf, endedMeanwhile, send } from "./reply.ts";
 import {
   mailWhat,
   proposalsByRun,
@@ -367,7 +367,58 @@ export class AgentHost {
   /** By the account too: two accounts' devices may give the same id. */
   private readonly liveKey = (account: number, id: string) => `${account}:${id}`;
   /** The messages being answered now, by the id their device gave them (`turnAsked`). */
-  readonly sends = new Map<string, Promise<{ status: number; body: unknown }>>();
+  readonly sends = new Map<
+    string,
+    { asked: Promise<{ status: number; body: unknown }>; waiting: Waiting }
+  >();
+  /** Who waits for each turn going on (`waitedFor`), by its run. */
+  private readonly waiting = new Map<string, Waiting>();
+
+  /**
+   * A turn, while the request `req` waits for it, with others maybe (D-148): once the sessions of all of them are closed it
+   * stops, as with «Parar», before its next step and cutting the model it was waiting for. While one of them is open it
+   * goes on. `turn` says its run as it starts, when it is a new one; `by`, who else will wait for that one.
+   */
+  async waitedFor<T>(
+    account: number,
+    req: IncomingMessage,
+    run: string | null,
+    turn: (started: (run: string) => void) => Promise<T>,
+    by: Waiting = (run && this.waiting.get(run)) || new Set(),
+  ): Promise<T> {
+    by.add(req);
+    let mine: string | null = null;
+    const started = (r: string) => {
+      mine = r;
+      this.waiting.set(r, by);
+    };
+    if (run) started(run);
+    const look = setInterval(() => {
+      if (mine && this.unwanted(mine)) this.agent(account).stop(mine);
+    }, ENDED_EVERY_MS);
+    look.unref();
+    try {
+      return await turn(started);
+    } finally {
+      clearInterval(look);
+      by.delete(req);
+      if (mine && !by.size) this.waiting.delete(mine);
+    }
+  }
+  /** What a turn tells as it goes: its run to who waits for it, and all of it to who watches it live. */
+  told(
+    started: (run: string) => void,
+    shown: ((e: LiveEvent) => void) | null,
+  ): (e: LiveEvent) => void {
+    return (e) => {
+      if (e.type === "start") started(e.run);
+      shown?.(e);
+    };
+  }
+  private unwanted(run: string): boolean {
+    const by = this.waiting.get(run);
+    return !!by?.size && [...by].every(endedMeanwhile);
+  }
 
   constructor(o: AgentHostOptions) {
     this.o = o;
@@ -597,6 +648,7 @@ export class AgentHost {
         },
         replies: () => this.mails?.replies(account) ?? null,
         overBudget: (asking) => this.overBudget?.(account, asking) ?? false,
+        unwanted: (run) => this.unwanted(run),
         // A reader of mail in the conversation reads with the owner's guide, as the background reading does.
         readingGuide: () => this.readingGuideOf?.(account) ?? null,
         pieces: () => this.pieces?.(account) ?? null,
@@ -1147,6 +1199,11 @@ function askAnswer(b: Record<string, unknown>): AskAnswer | null {
 const str = (v: unknown, max: number) =>
   typeof v === "string" && v.length > 0 && v.length <= max ? v : null;
 
+/** The requests that wait for a turn. */
+export type Waiting = Set<IncomingMessage>;
+/** How often a turn that a model is answering looks whether anyone still waits for it. */
+export const ENDED_EVERY_MS = 1000;
+
 interface Live {
   events: LiveEvent[];
   run: string | null;
@@ -1517,6 +1574,8 @@ async function turnAsked(
   b: Record<string, unknown>,
   sent: string,
   told: (r: { run: string; proposals: string[]; changed?: boolean }) => object,
+  /** The run of the turn, as it starts. */
+  started: (run: string) => void,
 ): Promise<{ status: number; body: unknown }> {
   const text = str(b.text, 8000);
   if (!text) return NOT_ASKED;
@@ -1586,7 +1645,7 @@ async function turnAsked(
     text,
     origin: { kind: "turn", trust: who.trust, device: who.device },
     conversation: c.id,
-    ...(live ? { live: host.liveStart(who.account, live) } : {}),
+    live: host.told(started, live ? host.liveStart(who.account, live) : null),
     ...(planner ? { planner } : {}),
     ...(screen ? { screen } : {}),
     ...(chips.length ? { chips } : {}),
@@ -1639,7 +1698,7 @@ async function answerAgent(
   switch (route) {
     case "POST /api/agent/press": {
       // A page's button (D-60): what it runs and passes is read from the saved page.
-      const r = await pressButton(host, who, await bodyOf(req));
+      const r = await pressButton(host, who, await bodyOf(req), req);
       return send(res, r.status, r.body);
     }
     case "POST /api/agent/turn": {
@@ -1653,12 +1712,23 @@ async function answerAgent(
       const had =
         going || !sent ? null : turnSent(store, sent, (run) => host.keptUndoable(who.account, run));
       if (had) return send(res, 200, mayAnswerHere(store, [had], who.trust)[0]);
-      const asked = going ?? turnAsked(host, agent, who, b, sent, told);
-      if (sent && !going) host.sends.set(key, asked);
+      const by: Waiting = going?.waiting ?? new Set();
+      const asked =
+        going?.asked ??
+        host.waitedFor(
+          who.account,
+          req,
+          null,
+          (started) => turnAsked(host, agent, who, b, sent, told, started),
+          by,
+        );
+      if (sent && !going) host.sends.set(key, { asked, waiting: by });
+      by.add(req);
       try {
         const r = await asked;
         return send(res, r.status, r.body);
       } finally {
+        by.delete(req);
         if (!going) host.sends.delete(key);
       }
     }
@@ -1701,13 +1771,15 @@ async function answerAgent(
         res,
         200,
         told(
-          await agent.answer(
-            run,
-            ask,
-            answer,
-            { trust: who.trust },
-            live ? host.liveStart(who.account, live, run) : undefined,
-            seen,
+          await host.waitedFor(who.account, req, run, () =>
+            agent.answer(
+              run,
+              ask,
+              answer,
+              { trust: who.trust },
+              live ? host.liveStart(who.account, live, run) : undefined,
+              seen,
+            ),
           ),
           from,
         ),
@@ -1755,17 +1827,19 @@ async function answerAgent(
         200,
         route.endsWith("confirm")
           ? told(
-              await agent.confirm(
-                run,
-                c,
-                who.trust,
-                live ? host.liveStart(who.account, live, run) : undefined,
-                query,
+              await host.waitedFor(who.account, req, run, () =>
+                agent.confirm(
+                  run,
+                  c,
+                  who.trust,
+                  live ? host.liveStart(who.account, live, run) : undefined,
+                  query,
+                ),
               ),
               from,
             )
           : given
-            ? told(await given, from)
+            ? told(await host.waitedFor(who.account, req, run, () => given), from)
             : agent.decline(run, c),
       );
     }
@@ -1801,6 +1875,8 @@ async function answerAgent(
             } catch {
               // a proposal the card cannot read still shows with its rows
             }
+            // Its address is what «Memoria» says, which a shared device does not see.
+            if (card && who.trust !== "personal") card.site = null;
             const accepted = acceptedOf(p);
             return {
               id: p.id,

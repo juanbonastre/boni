@@ -46,7 +46,7 @@ const { createCopying } = require("./copying.cjs");
 const { changeMade, dropSent, madeWaiting, noteSent } = require("./made.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates } = require("./update.cjs");
-const { createVoice } = require("./voice.cjs");
+const { createVoice, MODEL, SPEECH } = require("./voice.cjs");
 
 const PACKAGED_UI = path.join(__dirname, "web", "index.html");
 const DEV_UI = path.join(__dirname, "..", "boni-web", "dist", "index.html");
@@ -1396,29 +1396,36 @@ function calendarRuns() {
   }
 }
 
-// ---------- dictation (docs/conversacion.md §3.7, D-124): the sound stays in this computer ----------
-const voice = createVoice({
-  dir: path.join(app.getPath("userData"), "voice"),
-  fetch: (url, init) => net.fetch(url, init),
-  start: (files) =>
-    utilityProcess.fork(path.join(__dirname, "voice-worker.cjs"), [files], {
-      serviceName: "Boni voice",
-    }),
-  log,
-});
-ipcMain.handle("voice:state", () => voice.state());
-ipcMain.handle("voice:get", (e) => {
-  let told = -1;
-  return voice.get((have, bytes) => {
-    const percent = Math.floor((have / bytes) * 100);
-    if (percent === told || e.sender.isDestroyed()) return;
-    told = percent;
-    e.sender.send("boni:event", { type: "voice", have, bytes });
+// ---------- hearing and speaking (docs/conversacion.md §3.7, D-124): the sound stays in this computer ----------
+const local = (dir, model, worker) =>
+  createVoice({
+    dir: path.join(app.getPath("userData"), dir),
+    model,
+    fetch: (url, init) => net.fetch(url, init),
+    start: (files) =>
+      utilityProcess.fork(path.join(__dirname, worker), [files], { serviceName: `Boni ${dir}` }),
+    log,
   });
-});
-ipcMain.on("voice:cancel", () => voice.cancel());
-ipcMain.on("voice:warm", () => voice.warm());
-ipcMain.handle("voice:recognise", (_e, pcm) => voice.recognise(pcm));
+const voice = local("voice", MODEL, "voice-worker.cjs");
+const speech = local("speech", SPEECH, "speech-worker.cjs");
+for (const [name, its] of Object.entries({ voice, speech })) {
+  ipcMain.handle(`${name}:state`, () => its.state());
+  ipcMain.handle(`${name}:get`, (e) => {
+    let told = -1;
+    return its.get((have, bytes) => {
+      const percent = Math.floor((have / bytes) * 100);
+      if (percent === told || e.sender.isDestroyed()) return;
+      told = percent;
+      e.sender.send("boni:event", { type: name, have, bytes });
+    });
+  });
+  ipcMain.on(`${name}:cancel`, () => its.cancel());
+  ipcMain.on(`${name}:warm`, () => its.warm());
+}
+ipcMain.handle("voice:recognise", (_e, pcm) => voice.ask({ pcm }));
+ipcMain.handle("speech:speak", (_e, text, lang) =>
+  speech.ask({ text: String(text).slice(0, 1000), lang: lang === "en" ? "en" : "es" }),
+);
 /** Of the microphone and the camera, only the first, and only for Boni's own page; the rest, as Electron has it. */
 function allowMicrophone() {
   session.defaultSession.setPermissionRequestHandler((web, permission, answer, details) => {
@@ -1628,8 +1635,10 @@ if (!process.env.BONI_SCREENSHOT && !app.requestSingleInstanceLock()) {
     if (settled) return;
     settled = true;
     e.preventDefault();
-    voice.cancel();
-    voice.close();
+    for (const its of [voice, speech]) {
+      its.cancel();
+      its.close();
+    }
     void unsent.settle().then(() => {
       dropFiles();
       app.exit(0);

@@ -398,7 +398,15 @@ const AGENT = {
     {
       proposals: [
         ...PROPOSALS.proposals,
-        { ...CARD_DETAILED, card: { ...CARD_DETAILED.card, canMarkDone: true, wouldAccept: true } },
+        {
+          ...CARD_DETAILED,
+          card: {
+            ...CARD_DETAILED.card,
+            canMarkDone: true,
+            wouldAccept: true,
+            site: "https://asistencia-de-todos-los-grupos.departamento-de-ejemplo.example.org/hoy",
+          },
+        },
         CARD_COMPACT,
       ],
     },

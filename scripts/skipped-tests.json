@@ -50,6 +50,14 @@
       "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
     },
     {
+      "file": "e2e-boni-desktop/voice.spec.ts",
+      "kind": "skip",
+      "title": "test.skip(!REAL || !REAL_SPEECH, \"by hand, with the recogniser and the voice\"…",
+      "task": 81,
+      "since": "2026-12-30",
+      "why": "By hand only: it needs the recogniser's and the voice's files (617 MB of models), never downloaded in CI"
+    },
+    {
       "file": "packages/agent/test/plan-to-automation.test.ts",
       "kind": "todo",
       "title": "AU-143 · a turn's plan is validated as today, translated by the same function and saved as a draft by «Guardar como automatización», every «Sí» lowered",

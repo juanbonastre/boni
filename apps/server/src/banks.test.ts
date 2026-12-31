@@ -164,6 +164,19 @@ describe("connecting a bank", () => {
     expect((await start()).json.error).toBe("not-configured");
   });
 
+  it("D-148 · the key a device was giving is not kept if its session is closed while the bank's service answers", async () => {
+    const phone = await login("movil");
+    answer = async (r) => {
+      const headers = { authorization: `Bearer ${phone}` };
+      expect((await fetch(`${base}/api/logout`, { method: "POST", headers })).status).toBe(200);
+      answer = bank.transport;
+      return bank.transport(r);
+    };
+    const r = await ask("PUT", "/app", { id: APP, key: PEM, redirect: ADDRESS }, phone);
+    expect([r.status, r.json.error]).toEqual([401, "unauthorized"]);
+    expect((await view()).configured).toBe(false);
+  });
+
   it("the way back works once, for fifteen minutes, and for whoever asked", async () => {
     await setUp();
     expect((await start()).json.url).toBe("https://banco.example.com/permiso");
