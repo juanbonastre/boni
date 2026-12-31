@@ -1,8 +1,8 @@
+import { dropped, withFolded, withoutBlocks } from "@boni/views";
 import { describe, expect, it } from "vitest";
 import type { Page } from "./agent.ts";
 import {
   countedAbove,
-  dropped,
   duplicated,
   indented,
   linesApart,
@@ -11,8 +11,6 @@ import {
   rangeIds,
   replacedBy,
   withBlocksBack,
-  withFolded,
-  withoutBlocks,
 } from "./selection.ts";
 
 type Block = Page["spec"]["blocks"][number];

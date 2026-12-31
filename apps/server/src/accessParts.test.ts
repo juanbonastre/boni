@@ -8,11 +8,11 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakePlanner } from "@boni/agent";
+import { fakePlanner, pendingVal, readStore } from "@boni/agent";
 import { label } from "@boni/entities";
 import { issueSession } from "@boni/identity";
 import { startBox } from "@boni/sandbox-runner/src/server.ts";
-import type { UserStore } from "@boni/store";
+import type { ProposalRow, UserStore } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
@@ -23,11 +23,13 @@ import { openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
+import { pendingFacts } from "./origin.ts";
 import { createPage, getPage } from "./pages.ts";
 import { activate, propose } from "./proposals.ts";
 import { codeHash } from "./sandbox.ts";
 import { blockFigures } from "./screen.ts";
 import { seed, typeId } from "./seed.test-util.ts";
+import { proposalLevels } from "./wouldBe.ts";
 
 const HIS = label("user", "personal", [{ kind: "user-edit", id: "device:portatil" }]);
 const BY = { actor: "user" as const, device: "portatil" };
@@ -507,6 +509,10 @@ function calls(): [string, Record<string, unknown>][] {
       "pages_set_view",
       { page: ids.page, block: ids.table, view: { layout: "list", sort: { field: "horas" } } },
     ],
+    ["pages_change_block", { page: ids.page, block: ids.table, set: { collection: "paso" } }],
+    ["pages_change_block", { page: ids.page, block: "c", set: { name: "d" } }],
+    ["pages_move_block", { page: ids.page, block: ids.table, where: "start" }],
+    ["pages_remove_block", { page: ids.page, block: ids.table }],
     ["notes_in_tree", { type: "plan", on: "true" }],
     ["set_description", { collection: "Planes", description: "Lo de la huerta" }],
     ["upload_file", { path: "notas/plan.txt", content_base64: "aG9sYQ==" }],
@@ -764,6 +770,259 @@ describe("what a limited assistant could work out", () => {
     expect(await ask("2026-12-27")).toEqual([]);
     const [seen, ...more] = await ask("2026-12-01");
     expect([seen?.start, seen && "end" in seen, more]).toEqual(["2026-12-25", false, []]);
+    await at.close();
+  });
+});
+
+describe("what waits in the Bandeja is read by the rules of the row it would become", () => {
+  it("D-175 · closed to the models by a rule, what would be such a row is not told to another assistant nor to Boni's chat; who proposed it goes on seeing its own", async () => {
+    const at = await copy();
+    const s = at.store;
+    const titles = async (device: string) =>
+      (JSON.parse(await at.tool("inbox", {}, device)) as { title: string }[])
+        .map((x) => x.title)
+        .sort();
+    // The two it proposed to make, and the change of the one there; that of the one the rule closes is of nobody.
+    const all = await titles("lector");
+    expect(all).toContain("Alfa propuesta");
+    const chat = () => {
+      const ro = readStore(s);
+      return pendingFacts(s, { mailAccount: null }).flatMap((p) => {
+        const v = pendingVal(p, ro);
+        const title = v?.t === "rec" ? v.fields.title : undefined;
+        return title?.t === "v" ? [[String(title.value), !!title.label.noModel] as const] : [];
+      });
+    };
+    expect(chat()).toContainEqual(["Alfa propuesta", false]);
+    const rule = { type: PLAN, filter: DONE(s) };
+    for (const level of ["opaque", "restricted", "private"] as const) {
+      const id = s.setAiRule({ ...rule, level }, "t");
+      const told = await titles("lector");
+      expect([level, told.includes("Alfa propuesta")]).toEqual([level, false]);
+      expect(told).toContain("Alfa abierta");
+      expect(await titles("otro")).toContain("Alfa propuesta");
+      // The words of one a model may know to exist are kept from it; of the rest, not even that it waits.
+      const said = chat().filter(([t]) => t === "Alfa propuesta");
+      expect(said).toEqual(level === "opaque" ? [["Alfa propuesta", true]] : []);
+      expect(chat()).toContainEqual(["Alfa abierta", false]);
+      s.removeAiRule(id, "t", { unlock: true });
+    }
+    expect(await titles("lector")).toEqual(all);
+    await at.close();
+  });
+
+  it("D-175 · a change that would close a row is not told, nor one whose rule goes by a link to a closed row, or by an option that is not there any more", async () => {
+    const at = await copy();
+    const s = at.store;
+    const waiting = async (args: object = {}) =>
+      (JSON.parse(await at.tool("inbox", args)) as unknown[]).length;
+    const before = await waiting();
+    s.access.setGrant("mcp:otro", PLAN, "propose", "user:portatil");
+    s.access.setGrant("mcp:otro", PASO, "propose", "user:portatil");
+    const ask = async (name: string, args: object) => {
+      const r = await at.tool(name, args, "otro");
+      expect([name, r.startsWith("ERROR") ? r : ""]).toEqual([name, ""]);
+    };
+    await ask("set_properties", { id: ids.seen, properties: { estado: "Hecho" } });
+    await ask("create", { collection: "Pasos", title: "Quitar", properties: { de: ids.kept } });
+    expect(await waiting()).toBe(before + 2);
+    const linked = [{ field: fieldId(s, PASO, "de"), op: "is", value: ids.kept }];
+    s.setAiRule({ type: PASO, filter: linked, level: "private" }, "t");
+    expect(await waiting()).toBe(before + 1);
+    // The one it would leave done, the new one that is, and the change of the one that is already.
+    s.setAiRule({ type: PLAN, filter: DONE(s), level: "private" }, "t");
+    expect(await waiting()).toBe(before - 2);
+    await at.close();
+  });
+
+  it("D-175 · neither the change that would open a closed row, nor one that says a column renamed since or a name two collections have, reaches a model", async () => {
+    const at = await copy();
+    const s = at.store;
+    s.access.setGrant("mcp:otro", PLAN, "propose", "user:portatil");
+    const before = new Set(s.journal.proposals("pending").map((p) => p.id));
+    await at.tool("set_properties", { id: ids.kept, properties: { estado: "Abierto" } }, "otro");
+    const opens = s.journal.proposals("pending").find((p) => !before.has(p.id))?.id;
+    expect(opens).toBeDefined();
+    const told = () => pendingFacts(s, { mailAccount: null }).filter((p) => !p.closed);
+    expect(told().map((p) => p.id)).toContain(opens);
+    expect(told().map((p) => p.title)).toContain("Alfa propuesta");
+    s.setAiRule({ type: PLAN, filter: DONE(s), level: "opaque" }, "t");
+    expect(told().map((p) => p.id)).not.toContain(opens);
+    expect(told().map((p) => p.title)).not.toContain("Alfa propuesta");
+    expect(told().map((p) => p.title)).toContain("Alfa abierta");
+    // The column it goes by has another name since: what it says of the old one may be what closes it.
+    const field = fieldId(s, PLAN, "estado");
+    const by = { actor: "user" as const };
+    const renamed = { type: PLAN, field, key: "situacion", name: "Situación", label: HIS };
+    s.applySchema({ op: "rename_field", ...renamed }, by);
+    expect(told().map((p) => p.title)).not.toContain("Alfa propuesta");
+    expect(told().map((p) => p.title)).toContain("Alfa abierta");
+    await at.close();
+  });
+
+  /** One that waits as the chat would leave it: what a tool was asked, by the words it was asked with. */
+  const waits = (s: UserStore, id: string, tool: string, values: Record<string, unknown>) => {
+    s.journal.startRun({ id: `r_${id}`, turn: null, origin: "chat", device: null, started: 1 });
+    const args = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value }]));
+    s.journal.addProposal({
+      id,
+      run: `r_${id}`,
+      tool,
+      args: { values: args, origins: [] },
+      view: { tool, title: `Alfa ${id}`, rows: [] },
+      sources: [],
+      created: 1,
+    });
+  };
+  const levelOf = (s: UserStore, id: string) =>
+    proposalLevels(s)(s.journal.proposal(id) as ProposalRow);
+  const by = { actor: "user" as const };
+
+  it("D-175 · one whose collection, record or column nobody finds any more is closed only where something is", async () => {
+    const at = await copy();
+    const s = at.store;
+    const name = (type: string, key: string, to: string) =>
+      s.applySchema({ op: "rename_type", type, key, name: to, label: HIS }, by);
+    const gone = make(s, PLAN, { $title: "Alfa oculto", estado: ids.done });
+    waits(s, "named", "entities.create", { type: "Planes", values: {} });
+    // Named from outside, a plan knows it by its id.
+    const out = label("external", "personal", [{ kind: "file", id: "ejemplo" }]);
+    const field = { id: "t_fuera_t", key: "titulo", name: "Título", type: "text" as const };
+    s.applySchema(
+      {
+        op: "create_type",
+        type: {
+          id: "t_fuera",
+          key: "fuera",
+          name: "De fuera",
+          fields: [{ ...field, label: out }],
+          titleField: field.id,
+          sensitivity: "personal",
+          schemaVersion: 1,
+          label: out,
+        },
+      },
+      by,
+    );
+    waits(s, "by-id", "entities.create", { type: "type_t_fuera", values: {} });
+    waits(s, "changes", "entities.update", { id: gone, values: { $title: "Alfa oculto nuevo" } });
+    waits(s, "column", "schema.add_field", { type: "plan", name: "Color" });
+    waits(s, "other", "automations.enable", { id: "au_ejemplo" });
+    waits(s, "hours", "entities.create", { type: "plan", values: { horas: 3 } });
+    waits(s, "moves", "entities.move", { id: ids.ofKept, type: "Ninguna" });
+    waits(s, "steps", "entities.create", { type: "paso", values: { orden: 3 } });
+    waits(s, "list", "entities.create", { type: "plan", values: { estado: "No está" } });
+    const levels = () =>
+      Object.fromEntries(
+        ["named", "by-id", "changes", "column", "other", "hours", "moves", "steps", "list"].map(
+          (x) => [x, levelOf(s, x)],
+        ),
+      );
+    const open = Object.fromEntries(Object.keys(levels()).map((x) => [x, "visible"]));
+    expect(levels()).toEqual(open);
+    const empty = [{ field: fieldId(s, PLAN, "horas"), op: "empty" }];
+    const hours = s.setAiRule({ type: PLAN, filter: empty, level: "private" }, "t");
+    // A new row with no hours is one; a new column is not, nor an option of another column that nobody finds.
+    expect(levels()).toMatchObject({
+      named: "private",
+      "by-id": "visible",
+      column: "visible",
+      hours: "visible",
+    });
+    s.removeAiRule(hours, "t", { unlock: true });
+    // The same said by a group of conditions, then by itself.
+    const shut = { ...open, changes: "private", list: "private", moves: "private" };
+    const other = { field: fieldId(s, PLAN, "horas"), op: "is", value: 99 };
+    const group = [{ join: "or", rules: [...DONE(s), other] }];
+    const grouped = s.setAiRule({ type: PLAN, filter: group, level: "private" }, "t");
+    expect(levels()).toEqual(shut);
+    s.removeAiRule(grouped, "t", { unlock: true });
+    s.setAiRule({ type: PLAN, filter: DONE(s), level: "private" }, "t");
+    expect(levels()).toEqual(shut);
+    // Two collections of the name it says, then none.
+    name(PASO, "paso", "Planes");
+    expect(levelOf(s, "named")).toBe("private");
+    name(PASO, "paso", "Pasos");
+    expect(levelOf(s, "named")).toBe("visible");
+    name(PLAN, "plan", "Otros");
+    expect(levelOf(s, "named")).toBe("private");
+    // Deleted for good, the record it would change is one of a collection with something closed.
+    s.remove(gone, by);
+    s.purge([gone], by);
+    expect(levelOf(s, "changes")).toBe("private");
+    await at.close();
+  });
+
+  it("D-175 · with nothing closed, an assistant is told also of one that names a collection there is not", async () => {
+    const at = await copy();
+    waits(at.store, "nowhere", "entities.create", { type: "Ninguna", values: {} });
+    const told = async () => at.tool("inbox", { text: "Alfa nowhere" }, "otro");
+    waits(at.store, "column", "schema.add_field", { type: "plan", name: "Color" });
+    expect(await told()).toContain("nowhere");
+    // Limited in one, it may be that one.
+    at.store.access.setPart(
+      { actor: "mcp:otro", type: PLAN, filter: DONE(at.store), level: "none" },
+      "t",
+    );
+    expect(await told()).not.toContain("nowhere");
+    // A new column is of no record, whatever records are hidden from it.
+    const empty = [{ field: fieldId(at.store, PLAN, "horas"), op: "empty" }];
+    at.store.access.setPart({ actor: "mcp:otro", type: PLAN, filter: empty, level: "none" }, "t");
+    expect(await at.tool("inbox", { text: "Alfa column" }, "otro")).toContain("Alfa column");
+    await at.close();
+  });
+
+  it("D-175 · moved to a collection with something closed, corrected as he accepted it, or closed since it was made, it is as closed", async () => {
+    const at = await copy();
+    const s = at.store;
+    const step = make(s, PASO, { $title: "Regar", orden: 1 });
+    waits(s, "moves", "entities.move", { id: step, type: "plan" });
+    for (const id of ["kept", "fixed", "taken", "into"])
+      waits(s, id, "entities.create", { type: "plan", values: { estado: "Abierto" } });
+    s.journal.setProposal("kept", "accepted", 5);
+    s.journal.setProposal("fixed", "accepted", 5, {
+      values: { estado: { from: "Abierto", to: "Hecho" } },
+    });
+    s.journal.setProposal("into", "accepted", 5, { into: ids.kept });
+    // What a «Sí» made leads back to it by its run; the record was done later.
+    s.journal.setProposal("taken", "accepted", 5);
+    s.journal.startRun({
+      id: "r_yes",
+      turn: null,
+      origin: "accepted",
+      device: null,
+      started: 5,
+      proposal: "taken",
+    });
+    s.create(PLAN, writes(s, PLAN, { $title: "Alfa hecha", estado: ids.done }), {
+      ...by,
+      run: "r_yes",
+    });
+    const levels = () => ["moves", "kept", "fixed", "into", "taken"].map((x) => [x, levelOf(s, x)]);
+    expect(levels().every(([, l]) => l === "visible")).toBe(true);
+    s.setAiRule({ type: PLAN, filter: DONE(s), level: "private" }, "t");
+    expect(levels()).toEqual([
+      ["moves", "private"],
+      ["kept", "visible"],
+      ["fixed", "private"],
+      ["into", "private"],
+      ["taken", "private"],
+    ]);
+    await at.close();
+  });
+
+  it("D-175 · A-15 · a linked collection is read once for all that wait, not once for each", async () => {
+    const at = await copy();
+    const s = at.store;
+    for (let i = 0; i < 30; i++)
+      waits(s, `w${i}`, "entities.create", { type: "paso", values: { de: `Plan ${i}` } });
+    const linked = [{ field: fieldId(s, PASO, "de"), op: "is", value: ids.kept }];
+    s.setAiRule({ type: PASO, filter: linked, level: "private" }, "t");
+    const list = vi.spyOn(s, "list");
+    const level = proposalLevels(s);
+    for (let i = 0; i < 30; i++) level(s.journal.proposal(`w${i}`) as ProposalRow);
+    expect(list.mock.calls.filter(([t]) => t === PLAN)).toHaveLength(1);
+    list.mockRestore();
     await at.close();
   });
 });

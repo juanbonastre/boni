@@ -804,6 +804,7 @@ export class AgentHost {
         store,
         figures: (page: string, block: string) =>
           blockFigures(store, page, block, { zone: this.tz }),
+        presses: () => !run.limited,
         meta: {
           actor: "agent",
           run: run.run,

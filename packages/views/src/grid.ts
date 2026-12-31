@@ -1,10 +1,12 @@
-import type { PageBlock, Place } from "@boni/views";
+import type { Place } from "./catalogue.ts";
+import type { PageBlock } from "./page.ts";
 
 /**
- * A page's blocks on its grid of 12 columns (packages/views catalogue.ts `Place`): a block without a place is a
+ * A page's blocks on its grid of 12 columns (catalogue.ts `Place`): a block without a place is a
  * row of its own, the whole width, as a Notion page's text; blocks with one share their row's columns, one under
  * another in each column. Rows are where their first block is in the list; a column's blocks keep the list's order.
- * Pure: every change returns the new list of blocks, as the page keeps it.
+ * Pure: every change returns the new list of blocks, as the page keeps it. The editor's drag and the chat's
+ * `pages.move_block` run this same code.
  */
 
 type Block = PageBlock;
@@ -73,6 +75,21 @@ export function compact(blocks: readonly Block[]): Block[] {
 function dissolveIfAlone(blocks: Block[], row: string, hadCols: number): Block[] {
   if (hadCols < 2 || colsOf(blocks, row).length !== 1) return blocks;
   return blocks.map((b) => (b.at?.row === row ? placed(b, undefined) : b));
+}
+
+/**
+ * A block (alone, not what is nested under it) out of its row of columns and onto the page's first or last place: a
+ * row of its own there, as wide and as high as it was. One in the page's flow is `nesting.ts`'s `toEdge`.
+ */
+export function outOfRow(blocks: readonly Block[], id: string, edge: "start" | "end"): Block[] {
+  const b = blocks.find((x) => x.id === id);
+  if (!b?.at) return [...blocks];
+  const { row, w, h } = b.at;
+  const cols = colsOf(blocks, row).length;
+  const it = placed(b, { row: newRowId(blocks), col: 0, w, ...(h ? { h } : {}) });
+  const rest = compact(blocks.filter((x) => x.id !== id));
+  const list = dissolveIfAlone(rest, row, cols);
+  return edge === "start" ? [it, ...list] : [...list, it];
 }
 
 export const colsOf = (blocks: readonly Block[], row: string | undefined) => {

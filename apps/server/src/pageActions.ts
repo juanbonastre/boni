@@ -13,9 +13,10 @@ import {
   typeByKey,
   type Val,
 } from "@boni/agent";
-import { join, type Label, optionsCalled, type TypeDef, theCalled } from "@boni/entities";
+import { isDay, join, type Label, optionsCalled, type TypeDef, theCalled } from "@boni/entities";
 import type { OpMeta, UserStore } from "@boni/store";
 import {
+  type ButtonArg,
   type ControlBlock,
   controlsOf,
   controlValueOk,
@@ -28,9 +29,11 @@ import {
   type PageBlock,
   type PageSpec,
   pageErrors,
+  refOf,
   refTo,
 } from "@boni/views";
 import { leaving } from "./automations/words.ts";
+import { asField } from "./buttonValue.ts";
 import { unknownIn } from "./mcpArgs.ts";
 import {
   createPage,
@@ -57,24 +60,29 @@ export interface PagesService {
   meta: OpMeta;
   /** One block of a page as the screen gives it, its numbers computed now (screen.ts `blockFigures`); null: none. */
   figures?: (page: string, block: string) => Val | null;
+  /**
+   * Whether whom the run is for may change that collection's records (null: all he has), so that it leaves a button that
+   * does (D-170). Without it, no model's run leaves one.
+   */
+  presses?: (type: string | null) => boolean;
 }
-const serviceOf = (s: unknown): PagesService => {
+export const serviceOf = (s: unknown): PagesService => {
   if (!s || typeof s !== "object" || !("store" in s)) throw new ToolError("not-available");
   return s as PagesService;
 };
 const code = codeLabel("pages");
-const text = (v: Val | undefined): string => {
+export const text = (v: Val | undefined): string => {
   const x = v ? plain(v) : null;
   if (typeof x !== "string") throw new ToolError("bad-argument");
   return x;
 };
-const pageOf = (store: UserStore, v: Val | undefined, hand = false): Page => {
+export const pageOf = (store: UserStore, v: Val | undefined, hand = false): Page => {
   const p = getPage(store, text(v));
   // Boni's template pages are its own: a model reads them, never changes them. The owner's hand does.
   if (!p || (p.template && !hand)) throw new ToolError("no-such-page");
   return p;
 };
-const wrap = <T>(f: () => T): T => {
+export const wrap = <T>(f: () => T): T => {
   try {
     return f();
   } catch (e) {
@@ -83,13 +91,11 @@ const wrap = <T>(f: () => T): T => {
     throw e;
   }
 };
-const pageVal = (p: Page) =>
-  rec(
-    { id: leaf(p.id, code), title: leaf(p.title, code), blocks: leaf(p.spec.blocks.length, code) },
-    code,
-  );
+export const pageVal = (p: Page) =>
+  // Not how many blocks it has: beside the ones pages.read gives, it would tell that some are closed (D-170).
+  rec({ id: leaf(p.id, code), title: leaf(p.title, code) }, code);
 
-const isObj = (x: unknown): x is Record<string, unknown> =>
+export const isObj = (x: unknown): x is Record<string, unknown> =>
   !!x && typeof x === "object" && !Array.isArray(x);
 
 /** A block or a view that does not fit, with why in words of the code's own (what the MCP says beside the code). */
@@ -124,7 +130,7 @@ const VIEW_KEYS = [
   "pin",
   "wrap",
 ];
-const DATA_KEYS = [
+export const DATA_KEYS = [
   "type",
   "collection",
   "title",
@@ -137,11 +143,19 @@ const DATA_KEYS = [
   "filterField",
   "filterValue",
 ];
-const BLOCK_KEYS: Record<string, readonly string[]> = {
+export const BLOCK_KEYS: Record<string, readonly string[]> = {
   database: ["type", "collection", "view"],
   control: ["type", "name", "kind", "collection", "field", "value"],
+  action: ["type", "label", "does", "action", "collection", "record", "set", "to", "pass"],
+  link: ["type", "title", "to", "pass"],
   ...Object.fromEntries(DATA_BLOCKS.map((k) => [k, DATA_KEYS])),
 };
+
+/** What a button says of its size and its look when it is changed, of what it opens and of what it runs. */
+const LOOKS = ["color", "width", "height"];
+const OPENS = ["to", "pass"];
+const RUNS = ["action", "collection", "record", "set"];
+const LINK_KEYS = ["type", "title", ...LOOKS, ...OPENS];
 
 /** A rule or a group of a view's filter: a name it does not have, or a rule with no value, which filters nothing. */
 function leftOfRule(r: unknown): string | null {
@@ -195,13 +209,24 @@ export function leftOfBlock(raw: unknown): string | null {
   return (keys && unknownIn(raw, keys, `a block "${raw.type}"`)) ?? leftOfView(raw.view);
 }
 
-const TEXT_KINDS = ["heading", "text", "bullet", "numbered", "todo", "quote", "callout", "divider"];
+export const TEXT_KINDS: readonly string[] = [
+  "heading",
+  "text",
+  "bullet",
+  "numbered",
+  "todo",
+  "quote",
+  "callout",
+  "divider",
+];
 /**
  * A block as a model writes it, as the page keeps it: a fresh id, its collection and fields by id. Only texts, a
- * page's value (a «Control», D-59) and what reads a collection (a number, a bar list, a chart, a table); a link to a
- * screen, a file or a button is the app's. A data block names a control of the page as `$<its block id>`.
+ * page's value (a «Control», D-59), what reads a collection (a number, a bar list, a chart, a table), a button that
+ * makes, changes or deletes a record or opens a page, and a link to a page (D-170); a button that opens a form or starts
+ * an automation, or a file, is the app's. A data block names a control of the page as `$<its block id>`. `pages` finds
+ * the page one opens.
  */
-export function blockFrom(ro: ReadStore, raw: unknown): PageBlock {
+export function blockFrom(ro: ReadStore, raw: unknown, pages?: PageFinder): PageBlock {
   if (!isObj(raw) || typeof raw.type !== "string") throw new ToolError("bad-block");
   const id = `b_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const { type } = raw;
@@ -260,12 +285,110 @@ export function blockFrom(ro: ReadStore, raw: unknown): PageBlock {
     }
     return out as PageBlock;
   }
+  // Without `pages`, whoever asks leaves none (a page's own chat, D-61).
+  if ((type === "link" || type === "action") && pages)
+    return { id, type, ...pressParts(ro, raw, pages) } as unknown as PageBlock;
   throw new ToolError("bad-block");
 }
 
+/** A page of the owner's that a button or a link may open; null: there is none. */
+export type PageFinder = (id: string) => Page | null;
+
+/**
+ * What a button or a link says, as the page keeps it (buttons.ts of `@boni/views`): only the settings it gives. Its
+ * collection and fields by id, each value one its field takes (an option or a record by its name), or `$<a control>`; what
+ * it passes to a page, by that page's controls, each by its name too. What it runs is judged again each time it is pressed,
+ * by the policy, with the label of whoever wrote the page (D-60).
+ */
+export function pressParts(
+  ro: ReadStore,
+  raw: Readonly<Record<string, unknown>>,
+  pages: PageFinder,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (raw.type !== "link") {
+    if (raw.does !== "action" && raw.does !== "page")
+      throw new UnfitError(
+        "bad-block",
+        'does is "action" (with action, collection, record, set) or "page" (with to, pass); one that opens a form or starts an automation is the owner\'s to add, on the page',
+      );
+    out.does = raw.does;
+  }
+  // Each kind takes its own: what would be left out in silence is refused (D-108).
+  const page = raw.type === "link" || raw.does === "page";
+  const odd = unknownIn(
+    raw,
+    raw.type === "link" ? LINK_KEYS : ["type", "label", "does", ...LOOKS, ...(page ? OPENS : RUNS)],
+    raw.type === "link" ? "a link" : `a button whose does is "${String(raw.does)}"`,
+  );
+  if (odd) throw new UnfitError("bad-block", odd);
+  if (page ? raw.pass && !raw.to : raw.set && !raw.collection)
+    throw new UnfitError("bad-block", page ? "pass goes with to" : "set goes with collection");
+  for (const k of ["title", "label", "action", "record"] as const)
+    if (raw[k] !== undefined && raw[k] !== null) out[k] = raw[k];
+  if (raw.collection !== undefined) {
+    if (typeof raw.collection !== "string") throw new ToolError("bad-block");
+    const d = typeByKey(ro, raw.collection);
+    out.collection = d.id;
+    if (raw.set !== undefined && raw.set !== null) out.set = setFrom(ro, d, raw.set);
+  }
+  if (raw.to !== undefined) {
+    const to = typeof raw.to === "string" ? pages(raw.to) : null;
+    if (!to) throw new ToolError("no-such-page");
+    out.to = to.id;
+    if (raw.pass !== undefined && raw.pass !== null) out.pass = passFrom(ro, to, raw.pass);
+  }
+  return out;
+}
+
+/** The values a button gives a record, by field: one that its field cannot take is refused now, not when pressed. */
+function setFrom(ro: ReadStore, d: TypeDef, raw: unknown): Record<string, unknown> {
+  if (!isObj(raw)) throw new ToolError("bad-block");
+  const out: Record<string, unknown> = {};
+  for (const [name, v] of Object.entries(raw)) {
+    const f = fieldByName(d, name);
+    if (!f) throw new ToolError("unknown-field");
+    if (f.id in out) throw new ToolError("bad-block");
+    const said = askedValue(ro, d, f.id, v);
+    const held = typeof said === "string" && refOf(said) !== null;
+    const day = (f.type === "date" || f.type === "datetime") && !isDay(String(said).slice(0, 10));
+    if (!held && (!isArg(said) || day || asField(f, said) === null))
+      throw new ToolError("bad-value");
+    out[f.id] = said;
+  }
+  return out;
+}
+const isArg = (v: unknown): v is ButtonArg =>
+  typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+
+/**
+ * A button that changes records is written only by whom the owner lets change them, though it is he who presses it; one
+ * that opens a form or starts an automation is changed only by whom he limits in nothing.
+ */
+export function mayPress(s: PagesService, b: PageBlock): void {
+  if (b.type !== "action" || b.does === "page" || byHand(s)) return;
+  if (!s.presses?.(b.does === "action" ? (b.collection ?? null) : null))
+    throw new ToolError("not-writable");
+}
+
+/** What is passed to page `to`, by its controls' ids: each control by its name, its value as that control holds it. */
+function passFrom(ro: ReadStore, to: Page, raw: unknown): Record<string, unknown> {
+  if (!isObj(raw)) throw new ToolError("bad-block");
+  const cs = controlsOf(to.spec.blocks);
+  const out: Record<string, unknown> = {};
+  for (const [name, v] of Object.entries(raw)) {
+    const c = controlCalled(cs, name);
+    if (!c) throw new ToolError("no-such-block");
+    out[c.id] = typeof v === "string" && refOf(v) !== null ? v : valueFor(ro, c, v);
+  }
+  return out;
+}
+
 /** A control of the page by its id or its name (D-103); undefined when it is none, or may be several. */
-const controlCalled = <C extends { id: string; name: string }>(cs: readonly C[], said: string) =>
-  theCalled(cs, said, (c) => ({ name: c.name }));
+export const controlCalled = <C extends { id: string; name: string }>(
+  cs: readonly C[],
+  said: string,
+) => theCalled(cs, said, (c) => ({ name: c.name }));
 
 /**
  * A value as a model writes it, as the control keeps it: an option by its id or its name, a record a relation points
@@ -292,15 +415,40 @@ export function valueFor(ro: ReadStore, c: ControlBlock, raw: unknown): string |
   return raw as string | number;
 }
 
+const NONE: ReadonlySet<string> = new Set();
+/** No control has this id: what a name of a hidden one becomes, so the page's check refuses it as any other. */
+const NOWHERE = "no-control";
+
+/** The controls of a page that whom the run is for may not see: over a collection closed to them (D-170). */
+export const hiddenControls = (s: PagesService, p: Page): ReadonlySet<string> =>
+  byHand(s)
+    ? NONE
+    : new Set(
+        controlsOf(p.spec.blocks)
+          .filter((c) => c.collection && !s.figures?.(p.id, c.id))
+          .map((c) => c.id),
+      );
+/** The page a button or a link opens, as whom the run is for sees it. */
+export const finderOf =
+  (s: PagesService): PageFinder =>
+  (id) => {
+    const p = getPage(s.store, id);
+    if (!p) return null;
+    const hidden = hiddenControls(s, p);
+    const blocks = p.spec.blocks.filter((b) => !hidden.has(b.id));
+    return hidden.size ? { ...p, spec: { ...p.spec, blocks } } : p;
+  };
+
 /**
  * A block as a model writes it may name a control of the page by its name (`"$Categoría"`, a rule's `from`), as it
  * cannot know the id the control was given: the name becomes that id. A name that is no control is left as it is,
  * and the page's check refuses it.
  */
-export function namedRefs(raw: unknown, p: Page): unknown {
+export function namedRefs(raw: unknown, p: Page, hidden: ReadonlySet<string> = NONE): unknown {
   if (!isObj(raw)) return raw;
-  const cs = p.spec.blocks.filter((b): b is PageBlock & ControlBlock => b.type === "control");
-  const idOf = (name: string) => controlCalled(cs, name)?.id;
+  const cs = controlsOf(p.spec.blocks).filter((c) => !hidden.has(c.id));
+  // One that is hidden from whoever writes is as one that is not there, also by its id.
+  const idOf = (name: string) => (hidden.has(name) ? NOWHERE : controlCalled(cs, name)?.id);
   const ref = (v: unknown) => {
     if (typeof v !== "string" || !v.startsWith("$")) return v;
     const id = idOf(v.slice(1));
@@ -308,6 +456,13 @@ export function namedRefs(raw: unknown, p: Page): unknown {
   };
   const out: Record<string, unknown> = { ...raw };
   for (const k of ["filterValue", "period"] as const) if (k in out) out[k] = ref(out[k]);
+  // A button's record, and what it or a link passes.
+  if ("record" in out) out.record = ref(out.record);
+  for (const k of ["set", "pass"] as const) {
+    const given = out[k];
+    if (isObj(given))
+      out[k] = Object.fromEntries(Object.entries(given).map(([n, v]) => [n, ref(v)]));
+  }
   const rule = (r: unknown) =>
     isObj(r) && typeof r.from === "string" ? { ...r, from: idOf(r.from) ?? r.from } : r;
   if (isObj(out.view) && Array.isArray(out.view.filter))
@@ -322,7 +477,9 @@ export function namedRefs(raw: unknown, p: Page): unknown {
 
 /** The page with one control holding another value (none: `null`), found by its block id or its name. */
 export function withValue(p: Page, ro: ReadStore, control: string, raw: unknown): PageSpec {
-  const cs = p.spec.blocks.filter((b): b is PageBlock & ControlBlock => b.type === "control");
+  const { types } = ro.schema();
+  // One over a collection closed to them is as one that is not there, also when another is called the same (D-170).
+  const cs = controlsOf(p.spec.blocks).filter((c) => !c.collection || types[c.collection]);
   const c = controlCalled(cs, control);
   if (!c) throw new ToolError("no-such-block");
   const value = raw === null || raw === "" ? undefined : valueFor(ro, c, raw);
@@ -340,7 +497,7 @@ export function withValue(p: Page, ro: ReadStore, control: string, raw: unknown)
  * What a rule asks a field for, as the page keeps it: an option or a record is compared by its id, and a model knows it
  * by its name (D-103). Kept by name, the table was empty and nothing said why (task 307). A control's (`$<id>`) is its own.
  */
-function askedValue(ro: ReadStore, d: TypeDef, id: string, v: unknown): unknown {
+export function askedValue(ro: ReadStore, d: TypeDef, id: string, v: unknown): unknown {
   const f = d.fields.find((x) => x.id === id);
   if (typeof v !== "string" || v === "" || v.startsWith("$")) return v;
   if (!f || (f.type !== "select" && f.type !== "multiselect" && f.type !== "relation")) return v;
@@ -424,13 +581,16 @@ function viewFrom(
   return out as Extract<PageBlock, { type: "database" }>["view"];
 }
 
-/** The page with one more block, at the end; checked whole as the app's editor would save it. */
-export function withBlock(p: Page, block: PageBlock): PageSpec {
-  const spec: PageSpec = { ...p.spec, blocks: [...p.spec.blocks, block] };
+/** The page with these blocks; checked whole as the app's editor would save it. */
+export function withBlocks(p: Page, blocks: PageBlock[]): PageSpec {
+  const spec: PageSpec = { ...p.spec, blocks };
   const [wrong] = pageErrors(spec);
   if (wrong) throw new UnfitError("bad-block", wrong.replace(/^blocks\[\d+\]: /, ""));
   return spec;
 }
+/** The page with one more block, at the end. */
+export const withBlock = (p: Page, block: PageBlock): PageSpec =>
+  withBlocks(p, [...p.spec.blocks, block]);
 
 const viewField = (d: TypeDef, name: unknown) => {
   if (name === undefined || name === null || name === "") return undefined;
@@ -449,7 +609,8 @@ export function withView(p: Page, ro: ReadStore, blockId: string, raw: unknown):
   const b = p.spec.blocks.find((x) => x.id === blockId);
   if (!b || b.type !== "database") throw new ToolError("no-such-block");
   const def = Object.values(ro.schema().types).find((t) => t.id === b.source);
-  if (!def) throw new ToolError("unknown-type");
+  // Over a collection closed to them: as a block that is not there (D-170).
+  if (!def) throw new ToolError("no-such-block");
   const spec: PageSpec = {
     ...p.spec,
     blocks: p.spec.blocks.map((x) =>
@@ -462,8 +623,8 @@ export function withView(p: Page, ro: ReadStore, blockId: string, raw: unknown):
 
 /** Who writes, for a run: its meta, and the label of what it was given (a model's, the owner's, from outside). */
 /** Whether it is the owner's own hand on a route (`runAction`), not a run's. */
-const byHand = (s: PagesService) => s.meta.actor === "user";
-const writer = (
+export const byHand = (s: PagesService) => s.meta.actor === "user";
+export const writer = (
   s: PagesService,
   args: readonly (Val | undefined)[],
   extra: Label,
@@ -476,7 +637,7 @@ const writer = (
         label: leaving(s.store)(join(extra, ...args.filter((a): a is Val => !!a).map(deepLabel))),
       };
 
-const page = {
+export const pageArg = {
   role: "page" as const,
   required: true,
   describe: "the page's id (pages.create gives it)",
@@ -524,15 +685,17 @@ export function withPageActions(r: ToolRegistry): ToolRegistry {
     service: "pages",
     title: "Añadir bloque",
     describe:
-      'Add a block at the end of one of the owner\'s pages, as he would with «/»: block {"lit": {...}} is a text ({"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text": "..."}, or {"type": "divider"}), or reads a collection by its key and fields by theirs: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": field}, a chart {"type": "graph", ..., "groupBy": field or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField" and "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "box": field | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [fields], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" (an option\'s: a select or a relation), "value"}; a number, bar list or chart then names it as "filterValue": "$<its name>" (an option control over its filterField) or "period": "$<its name>" (a month control), and a table\'s rule as {"field", "op", "from": "<its name>"}',
+      'Add a block at the end of one of the owner\'s pages, as he would with «/»: block {"lit": {...}} is a text ({"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text": "..."}, or {"type": "divider"}), or reads a collection by its key and fields by theirs: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": field}, a chart {"type": "graph", ..., "groupBy": field or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField" and "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "box": field | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [fields], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" (an option\'s: a select or a relation), "value"}; a number, bar list or chart then names it as "filterValue": "$<its name>" (an option control over its filterField) or "period": "$<its name>" (a month control), and a table\'s rule as {"field", "op", "from": "<its name>"}. Or a button {"type": "action", "label", "does": "action", "action": "entities.create" | "entities.update" | "entities.delete", "collection", "set": {field: value} and, to change or delete, "record": "$<the name of a control over a relation to that collection>"}, or one that opens a page {"type": "action", "label", "does": "page", "to": page id}, or a link {"type": "link", "title", "to": page id}; a value of set may be "$<a control\'s name>", and pass: {a control of that page: value} gives it values. Then pages.move_block puts a block where he wants it',
     args: {
-      page,
+      page: pageArg,
       block: { role: "definition", required: true, describe: "the block" },
     },
     run(c, a, extra) {
       const s = serviceOf(c.service);
       const p = pageOf(s.store, a.page);
-      const block = blockFrom(c.store, namedRefs(a.block ? plain(a.block) : null, p));
+      const raw = namedRefs(a.block ? plain(a.block) : null, p, hiddenControls(s, p));
+      const block = blockFrom(c.store, raw, finderOf(s));
+      mayPress(s, block);
       const next = wrap(() =>
         updatePage(s.store, p.id, { spec: withBlock(p, block) }, writer(s, [a.block], extra)),
       );
@@ -550,14 +713,17 @@ export function withPageActions(r: ToolRegistry): ToolRegistry {
     describe:
       'Change how a table of a page shows its collection (its block id): view {"lit": {"layout": ..., "sort": ..., "group": ..., "hide": [...], "filter": [...]}}, as in pages.add_block',
     args: {
-      page,
+      page: pageArg,
       block: { role: "option", required: true, describe: "the table's block id" },
       view: { role: "definition", required: true, describe: "the view" },
     },
     run(c, a, extra) {
       const s = serviceOf(c.service);
       const p = pageOf(s.store, a.page);
-      const spec = withView(p, c.store, text(a.block), a.view ? plain(a.view) : null);
+      // A rule may name a control of the page, as in a block; a closed one is none (D-170).
+      const raw = { view: a.view ? plain(a.view) : null };
+      const { view } = namedRefs(raw, p, hiddenControls(s, p)) as typeof raw;
+      const spec = withView(p, c.store, text(a.block), view);
       return pageVal(wrap(() => updatePage(s.store, p.id, { spec }, writer(s, [a.view], extra))));
     },
   });
@@ -572,7 +738,7 @@ export function withPageActions(r: ToolRegistry): ToolRegistry {
     describe:
       "Change what one of a page's controls holds (its block id or its name), as the owner does on the control: the page's numbers, charts and tables follow it. value: an option's name, a record's title (for a relation), YYYY-MM, YYYY-MM-DD/YYYY-MM-DD for a period, a number or a text; null: none (every row)",
     args: {
-      page,
+      page: pageArg,
       control: { role: "option", required: true, describe: "the control's block id or its name" },
       value: { role: "value", required: true, describe: "what it holds now; null: none" },
     },
@@ -596,7 +762,7 @@ export function withPageActions(r: ToolRegistry): ToolRegistry {
     describe:
       "Read one block of one of the owner's pages as the screen shows it, its numbers computed now with the page's values as they are (after pages.set_value): its title, unit, span, total, previous_total, labels and values, and count: how many rows its numbers are. A reply names them by ref ($s.total, $s.count)",
     args: {
-      page,
+      page: pageArg,
       block: {
         role: "option",
         required: true,
@@ -636,7 +802,7 @@ export function withPageActions(r: ToolRegistry): ToolRegistry {
     describe:
       "Rename one of the owner's pages, change its icon (one emoji) or move it under another page (parent; null: to the top)",
     args: {
-      page,
+      page: pageArg,
       title: { role: "content", describe: "its new name" },
       icon: { role: "content", describe: "one emoji" },
       parent: { role: "page", describe: "the page it goes under; null: to the top" },
@@ -668,7 +834,7 @@ export function withPageActions(r: ToolRegistry): ToolRegistry {
     alwaysConfirm: true,
     title: "Borrar página",
     describe: "Send one of the owner's pages to the trash (its subpages move up); he confirms it",
-    args: { page },
+    args: { page: pageArg },
     run(c, a, extra) {
       const s = serviceOf(c.service);
       const p = pageOf(s.store, a.page, byHand(s));
