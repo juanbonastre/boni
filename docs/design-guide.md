@@ -2591,6 +2591,11 @@ AU-222). Who answers it or puts it away is what the server
   part that needs another change says «Incompleta: falta otro cambio en «…»» in `--bad` over the buttons, and «Aceptar» is off. A draft
   changed meanwhile: «Caducada: el borrador cambió después» in `--bad`, the boxes off, and «Pedir otra vez» in the place of
   «Aceptar».
+- **What a web gives** (task 413, D-165; `docs/internet.md` IN-33). «Qué trae» is a select of the step's panel under its
+  «Permiso»: «Datos (JSON, CSV o texto)» or «El texto de una página». With a page, «Una fila por cada…» and «Campos
+  necesarios» are not there (what they held goes, with the notice «Se quitó: … · Deshacer» of a changed action), and the step's summary says «El texto de una página» after the site. «Lo que consultó» adds
+  «la página entera» or «solo el principio: la página es muy larga» to its line, and an «Extraer» that cut one says how much
+  it read, in the line of what its model did. A server without it offers no select.
 - **«Escribir con IA»** (F19, task 89, `AutomationWrite.tsx`; AU-39). A text button with `Sparkles` under the code of a «Código»
   and under a value in its expression mode. It opens in its place, never a window: a field of two lines, «Cancelar» and «Pedir»; then the
   code proposed as text in a box of its own and, for a «Código», «Lo que podrá hacer» with it, over the buttons «Descartar», «Pedir otra

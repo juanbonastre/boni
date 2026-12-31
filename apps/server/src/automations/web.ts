@@ -13,7 +13,7 @@
  *   counts now (the version published; in his test, the draft), its permission and the policy (P34).
  * - **Counted** (IN-10): `WEB_LIMITS.perDay` requests a day for the account, in the store, so a restart does not reset it.
  */
-import { codeLabel, decide, leaf, type ToolDef } from "@boni/agent";
+import { codeLabel, decide, leaf, PAGE_LIMITS, type ToolDef, ToolError } from "@boni/agent";
 import {
   type Automation,
   addressFault,
@@ -21,6 +21,7 @@ import {
   composeAddress,
   listsIn,
   readAnswer,
+  readsPage,
   readWith,
   type Step,
   WEB_AGAIN,
@@ -28,6 +29,7 @@ import {
   WebFault,
   type WebGiven,
   type WebPort,
+  type WebRead,
   type WebRecord,
   webAllowed,
   webPrint,
@@ -38,23 +40,27 @@ import {
 import type { Label } from "@boni/entities";
 import { askWeb, type WebAnswer, WebError } from "@boni/net";
 import type { UserStore } from "@boni/store";
+import { askPage, readPage } from "../webPage.ts";
 import { runningOnes } from "./calls.ts";
 import { dayOf } from "./mailCap.ts";
 import { AUTOMATION } from "./policy.ts";
 
 /** What asks and what waits: a test puts its own, against a server of the test itself. */
 export interface WebTools {
-  ask(address: string): Promise<WebAnswer>;
+  /** `page`: the text of a page is what is wanted, not data. */
+  ask(address: string, page: boolean): Promise<WebAnswer>;
   wait(ms: number): Promise<void>;
   now(): number;
 }
 const REAL: WebTools = {
-  ask: (address) =>
-    askWeb(address, {
-      maxBytes: WEB_LIMITS.bytes,
-      timeoutMs: WEB_LIMITS.timeoutMs,
-      redirects: WEB_LIMITS.redirects,
-    }),
+  ask: (address, page) =>
+    page
+      ? askPage(address)
+      : askWeb(address, {
+          maxBytes: WEB_LIMITS.bytes,
+          timeoutMs: WEB_LIMITS.timeoutMs,
+          redirects: WEB_LIMITS.redirects,
+        }),
   wait: (ms) =>
     new Promise((r) => {
       setTimeout(r, ms).unref();
@@ -148,15 +154,51 @@ export interface WebSource {
   retries: boolean;
 }
 
-const FAULTS: Readonly<Record<WebError["code"], (e: WebError) => WebFault>> = {
+const FAULTS: Readonly<Record<WebError["code"], (e: WebError, page: boolean) => WebFault>> = {
   shape: () => new WebFault("web.moved", {}),
   redirects: () => new WebFault("web.moved", {}),
   "other-site": (e) => new WebFault("web.moved", { host: (e.host ?? "").slice(0, 100) }),
   "not-public": () => new WebFault("web.private"),
   certificate: () => new WebFault("web.certificate"),
   "no-answer": () => new WebFault("web.silent"),
-  "too-large": () => new WebFault("web.large", { max: WEB_LIMITS.bytes }),
+  "too-large": (_, page) =>
+    new WebFault("web.large", { max: page ? PAGE_LIMITS.bytes : WEB_LIMITS.bytes }),
 };
+
+/** What a page may say it is, of the texts: the rest (CSV, a style, a calendar) is something else. */
+const PAGE_TYPES = ["text/html", "text/plain", "text/markdown"];
+/** Whether a text is a list or a record written as JSON, whatever it says it is. */
+function isData(body: Uint8Array): boolean {
+  const text = new TextDecoder().decode(body).trimStart();
+  if (text[0] !== "{" && text[0] !== "[") return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A page's text as a row's (D-165), taken out as the chat's is (`readPage`); or why it is no page to read. */
+function pageOf(answer: WebAnswer): { read: WebRead; whole: boolean } {
+  // Its name alone, as `readAnswer` gives it: the header is the site's to write.
+  const mime = (answer.type.split(";")[0] as string).trim().toLowerCase();
+  const other = (type: string) =>
+    new WebFault("web.notPage", {
+      type: /^[a-z0-9.+-]{1,40}\/[a-z0-9.+-]{1,60}$/.test(type) ? type : "?",
+    });
+  // Narrower than the chat, where he sees what was read: data, or the error of a service, are saved by nobody as a page.
+  if (mime.startsWith("text/") && !PAGE_TYPES.includes(mime)) throw other(mime);
+  if (!mime.includes("html") && isData(answer.body)) throw other("application/json");
+  try {
+    const { title, text, whole } = readPage(answer);
+    return { read: { kind: "page", title, text }, whole };
+  } catch (e) {
+    if (!(e instanceof ToolError)) throw e;
+    if (e.code === "page-empty") throw new WebFault("web.noText");
+    throw other(e.code === "page-pdf" ? "application/pdf" : mime);
+  }
+}
 
 /** The address to ask now, or why it is not asked: everything that may have changed since is looked at here. */
 function allowedNow(
@@ -221,12 +263,15 @@ async function askOne(
       delete record.status;
       delete record.bytes;
       let again: WebFault;
+      const page = readsPage(now.step);
       try {
-        const answer = await t.ask(now.address);
+        const answer = await t.ask(now.address, page);
         record.status = answer.status;
         if (answer.status >= 200 && answer.status < 300) {
           record.bytes = answer.body.length;
-          const got = readAnswer(answer.type, answer.body);
+          const paged = page ? pageOf(answer) : null;
+          if (paged) record.page = paged.whole ? "whole" : "start";
+          const got = paged?.read ?? readAnswer(answer.type, answer.body);
           if (got.kind === "json") record.lists = listsIn(got.value);
           const rows = webRows(got, now.step);
           record.rows = rows.length;
@@ -237,7 +282,7 @@ async function askOne(
         if (!WEB_AGAIN.includes(answer.status)) throw again;
       } catch (e) {
         if (!(e instanceof WebError)) throw e;
-        again = FAULTS[e.code](e);
+        again = FAULTS[e.code](e, page);
         if (e.code !== "no-answer") throw again;
       }
       const wait = waits[i];
