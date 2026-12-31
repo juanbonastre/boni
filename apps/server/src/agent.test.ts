@@ -615,7 +615,7 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
     const now = Date.UTC(2026, 10, 3, 9);
     const answer = (value: string) => [
       {
-        component: "text",
+        component: "text" as const,
         data: {
           template: { t: "v" as const, value, label: label("model", "public", []), derived: false },
         },
@@ -1418,6 +1418,31 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
       [false, null],
     ]);
 
+    // What it was to change instead is not there: it says so, and the turn it took back comes back too (D-163).
+    plans.push({
+      version: 1,
+      steps: [
+        undo,
+        {
+          id: "q",
+          op: "call",
+          tool: "entities.query",
+          args: { type: lit("tarea"), field: lit("titulo"), equals: lit("Nada así") },
+        },
+        { id: "d", op: "call", tool: "entities.delete", args: { id: { ref: "$q[0].id" } } },
+      ],
+    });
+    const none = await yes(await say("no, borra la otra"));
+    expect(none).toMatchObject({ status: "done", error: null, changed: false });
+    expect(none.corrects).toBeUndefined();
+    expect(none.notices.map((n) => n.code)).toEqual(["undone", "stopped-there"]);
+    asThen();
+    expect(await turns()).toEqual([
+      [false, null],
+      [false, null],
+      [false, null],
+    ]);
+
     // The owner says no to a later card: the same.
     store.create(
       "t_tarea",
@@ -1483,7 +1508,13 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
     expect(words).toMatchObject({ status: "stopped", error: "answered-in-words" });
     expect(words.corrects).toBeUndefined();
     asThen();
-    expect((await turns()).map(([corrected]) => corrected)).toEqual([false, false, false, false]);
+    expect((await turns()).map(([corrected]) => corrected)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
 
     // Its own Undo still takes all of it back, the setting beside the log too.
     const undone = await post(base, token, `/api/agent/runs/${first.run}/undo`, {});
@@ -1497,7 +1528,7 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
     plans.push({
       version: 1,
       steps: [
-        { ...undo, args: { turn: { ref: "$history[4].turn" } } },
+        { ...undo, args: { turn: { ref: "$history[5].turn" } } },
         create("Revisión el martes"),
       ],
     });

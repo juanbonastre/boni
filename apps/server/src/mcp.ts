@@ -41,7 +41,6 @@ import {
   relationIds,
   relationTargets,
   rolesOf,
-  sameName,
   type TypeDef,
 } from "@boni/entities";
 import { FUNCTION_LIMITS, manifestErrors } from "@boni/extensions";

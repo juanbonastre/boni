@@ -45,8 +45,10 @@ import { AgentHost, serveAgent } from "../agent.ts";
 import { AUTO_AREA, setAutoState } from "../autoAccept.ts";
 import { MAIL_FLOW } from "../boniIds.ts";
 import { flowsCollection } from "../flowsCollection.ts";
-import { inboxCard, likeKey } from "../inboxCard.ts";
+import { inboxCard } from "../inboxCard.ts";
 import { AUTHSERV, authservSeen } from "../mail.ts";
+import { automationLabel } from "../ownerLabels.ts";
+import { likeKey } from "../proposalReading.ts";
 import { mailWhat } from "../runInfo.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { runRowOf } from "./acceptRunName.ts";
@@ -75,11 +77,13 @@ import {
 } from "./mailPieces.ts";
 import { mailAutomations, passMail } from "./mailRuns.ts";
 import { automationPolicy, consentIn } from "./policy.ts";
-import { type RunProposalView, triggerMail } from "./proposal.ts";
+import type { RunProposalView } from "./proposal.ts";
 import { publish, setEnabled } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import { cite, folder, HAND, made, NOW, OWNER, ok, ZONE } from "./run.test-util.ts";
 import { answerAsk, expireWaits, runBoni, runsOf, undoAutomationRun } from "./runs.ts";
-import { automationLabel, keepDraft, publishedOf, testAutomation, testRows } from "./service.ts";
+import { keepDraft, testAutomation, testRows } from "./service.ts";
+import { triggerMail } from "./triggerMail.ts";
 import { askCardId, askPlace } from "./waits.ts";
 
 /** A mail's text, as the trigger labels it: from outside (invented). */

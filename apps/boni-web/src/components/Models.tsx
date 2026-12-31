@@ -15,6 +15,7 @@ import {
   type EvalCase,
   type ListedModel,
   MODEL_CONNECTIONS,
+  MODEL_KINDS,
   type ModelAccountRow,
   type ModelChoice,
   type ModelConnection,
@@ -1229,7 +1230,7 @@ export function ModelPanel({
         </p>
         {showCases &&
           parts &&
-          (["agent", "reading", "decision"] as const).map((k) => {
+          MODEL_KINDS.map((k) => {
             const p = parts.parts[k];
             return p ? (
               <div key={k} className="models-cases-part">

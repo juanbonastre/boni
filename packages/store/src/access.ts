@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { ancestors, type FieldDef, type Schema, type TypeId, type Value } from "@boni/entities";
+import { ACCESS_KINDS } from "@boni/entities/shared";
 import { StoreError } from "./errors.ts";
 import { LEVELS, type Level, least, type PartLevel, reaches } from "./levels.ts";
 import { type ObservationStore, seriesOf } from "./observations.ts";
@@ -98,12 +99,7 @@ const STAYS: ReadonlySet<string> = new Set(["relation", "file"]);
 export const canShow = (f: Pick<FieldDef, "type" | "archived" | "hidden">): boolean =>
   !f.archived && !f.hidden && !STAYS.has(f.type);
 /** The kinds the owner can limit collection by collection; the models have their own levels (`setAiAccess`). */
-const LIMITED: ReadonlySet<ActorKind> = new Set([
-  "assistant",
-  "automation",
-  "extension",
-  "connection",
-]);
+const LIMITED: ReadonlySet<ActorKind> = new Set(ACCESS_KINDS);
 export const canLimit = (id: string): boolean =>
   id !== "agent" && id !== MODELS && LIMITED.has(kindOf(id));
 

@@ -71,7 +71,7 @@ test("task 323 · a few are shown and the rest asked for; how many the server le
 }) => {
   await openApp(page, "/?still", { today: [], left: MANY, leftTotal: 40 });
   await goToday(page);
-  await expect(page.locator(".today-page")).toContainText("Nada en tus calendarios para hoy.");
+  await expect(page.locator(".today-page")).toContainText("Nada para hoy.");
   const rows = rowsOf(page);
   await expect(rows).toHaveCount(5);
   await page.getByRole("button", { name: "Ver 35 más" }).click();

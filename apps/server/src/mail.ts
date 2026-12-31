@@ -74,6 +74,7 @@ import {
   startedMails,
   startedWith,
 } from "./automations/mailRuns.ts";
+import { publishedOf } from "./automations/published.ts";
 import { repeatedRows, repeatStep, reviewerCap, reviewMeasureKey } from "./automations/repeat.ts";
 import {
   drawReview,
@@ -89,12 +90,12 @@ import {
 } from "./automations/review.ts";
 import { type AgentReviewCtx, agentReviewOf, setMailReviewing } from "./automations/reviewing.ts";
 import { mailWaits, putAwayInvitations, runBoni, withdrawMailWaits } from "./automations/runs.ts";
-import { publishedOf } from "./automations/service.ts";
 import { FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "./boniIds.ts";
 import type { Db } from "./db.ts";
 import { extension, MAIL_EXTENSION } from "./extensions.ts";
 import type { Feeds } from "./feeds.ts";
 import { ATTACHMENT_MAX, attachmentText, TEXT_MAX } from "./fileReading.ts";
+import { filesType } from "./filesCollection.ts";
 import { HEALTH, type Thing } from "./health.ts";
 import { proposalSays } from "./inboxCard.ts";
 import {
@@ -144,6 +145,7 @@ import {
   ruleCandidates,
   type Suggestion,
 } from "./mailReview.ts";
+import { MAIL_GUIDE_AT, MAIL_SETTINGS_AT, MailError } from "./mailSettings.ts";
 import { dueField, type Target, TargetMemo } from "./mailTargets.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { timed } from "./perf.ts";
@@ -166,9 +168,6 @@ import { likeTitle, normalizeSubject, repeated, threadIdOf, whenOf, whenParts } 
  * server's secret key; never sent back to a device) and `mail-state` (where it is: UIDVALIDITY, the last
  * UID, the collection's id, the last check and its error).
  */
-/** Where the store keeps the mailbox's settings and the owner's reading guide (sealed): a run's Undo takes them back as kept. */
-export const MAIL_SETTINGS_AT = "ext/correo/settings";
-export const MAIL_GUIDE_AT = "ext/correo/guide";
 
 export interface MailSettings {
   host: string;
@@ -509,19 +508,6 @@ interface Original {
 }
 
 /**
- * The account's collection of files: the one with a file and the folder it is in (the import's «Archivos»), when
- * it has one. Another collection may hold files too (photos of a diary): never that one (2026-11-03, task 34: the
- * first collection with a file field was taken, a restricted one without folders, and every mail with attachments
- * failed to be kept from 0.8.70 on).
- */
-export function filesType(store: UserStore): TypeDef | undefined {
-  const has = (t: TypeDef, id: string) => t.fields.some((f) => f.id === id && !f.archived);
-  return Object.values(store.schema().types).find(
-    (t) => !t.archived && !t.system && has(t, FILE_FIELD) && has(t, FOLDER_FIELD),
-  );
-}
-
-/**
  * Mail lost while its attachments went to that collection (0.8.70 to 0.8.79): the messages since then that are not
  * in yet, by their Message-ID, are brought in once (a mailbox's state made after it is marked done).
  */
@@ -667,14 +653,6 @@ function proposedTitle(store: UserStore, p: { view: unknown }): string {
   const field = def?.fields.find((f) => f.id === def.titleField)?.key;
   const v = value("values.title") ?? (field ? value(`values.${field}`) : undefined);
   return typeof v === "string" ? v : "";
-}
-
-export class MailError extends Error {
-  code: string;
-  constructor(code: string) {
-    super(code);
-    this.code = code;
-  }
 }
 
 /** What reading mail needs (`planContext`), made once for the mail read in a row. */

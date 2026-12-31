@@ -23,6 +23,7 @@
  *
  * `known` (AU-250) is his own decisions only: see `knownSender`.
  */
+
 import {
   BAD_ANSWER,
   calibrate,
@@ -60,16 +61,16 @@ import { join, type Label, label, rolesOf } from "@boni/entities";
 import { type AuthResult, type AuthResults, authenticated } from "@boni/mail";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { decidedLike, wouldAccept } from "../autoAccept.ts";
-import { EXAMPLE } from "../inboxCard.ts";
 import { beyondDay, sameInvitation, spanKept } from "../invitation.ts";
 import { samePlace } from "../invitationPlace.ts";
 import { clockRows, instantsOf } from "../invitationWhen.ts";
 import { CELL_AREA } from "../learning.ts";
+import { EXAMPLE } from "../proposalReading.ts";
 import { sitesOf } from "../sites.ts";
 import { likeTitle, normalizeTitle, repeated, whenOf, whenParts } from "../thread.ts";
 import { proposalLevels } from "../wouldBe.ts";
 import { ACCEPT_RUN } from "./acceptRunName.ts";
-import { BoniFault } from "./boni.ts";
+import { BoniFault } from "./boniFault.ts";
 import { cellOfArea } from "./cells.ts";
 import { asKept } from "./closed.ts";
 import { doubtOptions, NONE_OPTION } from "./mailAutomation.ts";
@@ -359,7 +360,7 @@ interface RunArgs {
   values?: { run?: { value?: unknown } };
 }
 
-/** The source of what he wrote in an automation's own steps (service.ts `automationLabel`): every row's card has it. */
+/** The source of what he wrote in an automation's own steps (ownerLabels.ts `automationLabel`): every row's card has it. */
 const OWN = "user-edit:automation:";
 
 /**

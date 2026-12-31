@@ -45,6 +45,7 @@ import {
   reviewEvery,
 } from "../learning.ts";
 import { MEASURE, sameThing } from "../mailReview.ts";
+import { sha256 } from "../sha256.ts";
 import { proposalLevels } from "../wouldBe.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { exampleOfRun, readOfRun } from "./agentExamples.ts";
@@ -53,6 +54,7 @@ import { runReadClosed } from "./closed.ts";
 import { copiesOutside } from "./copies.ts";
 import { cellArea } from "./learning.ts";
 import { ACCEPT_RUN } from "./proposal.ts";
+import { publishedOf } from "./published.ts";
 import { ASKED_STEP } from "./record.ts";
 import { repeatStep, reviewerCap, reviewMeasureKey } from "./repeat.ts";
 import {
@@ -66,7 +68,6 @@ import {
 } from "./review.ts";
 import { type AgentReviewCtx, agentReviewOf, mailReviewing, setAgentReview } from "./reviewing.ts";
 import { runBoni } from "./runs.ts";
-import { publishedOf, sha256 } from "./service.ts";
 
 /** How many new decisions of his on a step make it look, when «Cada cuántas decisiones» says nothing (as the mail's). */
 const EVERY_DEFAULT = 20;
