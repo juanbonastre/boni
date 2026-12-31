@@ -99,7 +99,7 @@ jobs:
           retention-days: 14
           path: boni-prueba-*.apk
 
-      # A library or plugin that gradle/verification-metadata.xml does not name with its SHA-256 stops the build (D-130).
+      # A library or plugin that gradle/verification-metadata.xml does not name with its SHA-256 stops the build (T-24).
       # On a pull request that changes one, this writes the file as it would be, to be read and committed. If no version
       # changed, or the new file says `also-trust`, a library changed after it was published: find out why, don't commit it.
       - name: Hashes to review

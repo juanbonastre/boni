@@ -2100,6 +2100,70 @@ button.refused {
 .setting-note {
   margin: 0 0 8px;
 }
+/* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
+.bank-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+.bank-steps .setting {
+  border-bottom: 0;
+}
+.bank-address {
+  overflow-wrap: anywhere;
+}
+.bank-file {
+  display: block;
+  max-width: 100%;
+  margin-top: 6px;
+}
+.bank {
+  margin: 12px 0;
+}
+.bank-name {
+  font-weight: 600;
+}
+.bank-ends {
+  color: var(--bad);
+}
+.bank-account {
+  padding-left: 12px;
+}
+.bank-how {
+  align-items: flex-end;
+}
+.bank-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.bank-lines > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.bank-line {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.bank-line-text {
+  overflow-wrap: anywhere;
+}
+.bank-line-amount {
+  font-variant-numeric: tabular-nums;
+}
+.bank-line-say {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  grid-column: 1 / -1;
+}
 /* «Borrar un tramo»: its two ends and the button in one line, or under each other where they do not fit. */
 .obs-cut {
   display: flex;

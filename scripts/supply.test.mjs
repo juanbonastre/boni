@@ -155,7 +155,7 @@ function gradleHashes(xml) {
   return { names, loose };
 }
 
-test("D-130 · Gradle refuses an Android library or plugin whose SHA-256 is not written down", () => {
+test("T-24 · Gradle refuses an Android library or plugin whose SHA-256 is not written down", () => {
   for (const app of ["boni-android", "calendar-android"]) {
     const xml = read(`apps/${app}/gradle/verification-metadata.xml`);
     // What a library asks for is checked too, and nothing is trusted by its name. `also-trust` is a second hash for the

@@ -330,6 +330,24 @@ describe("a task that repeats", () => {
       ]);
   });
 
+  it("D-116 · one record each: on the second and the fourth Tuesday, the last one that passed", async () => {
+    const o = open(
+      Object.fromEntries(
+        ["2026-10-13", "2026-10-27", "2026-11-10"].map((d) => [
+          `tareas/${d}.md`,
+          task("Riego", d, { serie: "s5", repite: "FREQ=MONTHLY;BYDAY=2TU,4TU" }),
+        ]),
+      ),
+    );
+    for (const [on, day] of [
+      ["2026-10-20", "2026-10-13"],
+      ["2026-11-01", "2026-10-27"],
+    ] as const)
+      expect((await o.today({ now: Date.parse(`${on}T10:00Z`) })).left.items).toMatchObject([
+        { day },
+      ]);
+  });
+
   it("in one record, in a calendar that keeps no days taken out: not listed, as none of its days can be ticked alone", async () => {
     const { exdates: _, ...mapping } = HABITOS.mapping;
     const o = open(ONE, { ...HABITOS, mapping });

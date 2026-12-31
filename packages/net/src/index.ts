@@ -7,3 +7,4 @@ export {
   type SafeFetchResult,
   safeLookup,
 } from "./fetch.ts";
+export { type JsonRequest, requestJson } from "./json.ts";

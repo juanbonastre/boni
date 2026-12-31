@@ -10,6 +10,7 @@ import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
 import { AutomationScheduler } from "./automations/scheduler.ts";
 import { backupsKept, CopiesSeen, startBackups } from "./backups.ts";
+import { Banks } from "./banks.ts";
 import { CopiesOut } from "./copiesOut.ts";
 import { Feeds, makeFetcher } from "./feeds.ts";
 import { compactStores, startFileMoves } from "./fileMoves.ts";
@@ -301,6 +302,9 @@ agent.mailTypeOf = (account) => mails.state(account).type;
 // The owner's reading guide reaches the readers of mail in the conversation too (docs/correo.md §4.1, task 23).
 agent.readingGuideOf = (account) => mails.readingGuide(account);
 mails.start(() => listUsers(db));
+// The banks each account lets Boni read (banks.ts, docs/bancos.md): twice a day, read only.
+const banks = new Banks({ db, key, host: agent, tz });
+banks.start(() => (agent.hasData ? listUsers(db).map((u) => u.id) : []));
 // Each account's «Programada» automations (docs/automatizaciones.md AU-114): no model runs them, so they go on whether
 // or not the agent is on; only an account whose store is open has any (automations/scheduler.ts).
 const automationScheduler = new AutomationScheduler({
@@ -391,6 +395,7 @@ const app = makeApp({
   tz,
   agent,
   mails,
+  banks,
   update: new ServerUpdate(process.env.BONI_UPDATE || null),
   ...(measures ? { measures } : {}),
   ...(copiesSeen ? { copies: new CopiesOut(copiesSeen, (a) => keys.dataKey(String(a))) } : {}),
@@ -433,6 +438,7 @@ const stop = () => {
   void checkpoints?.stop();
   app.close();
   void mails.close();
+  void banks.close();
   void automationScheduler.close();
   void leftNotices.close();
   agent.close();

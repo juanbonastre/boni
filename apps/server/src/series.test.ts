@@ -84,6 +84,34 @@ describe("series on the server", () => {
     }
   });
 
+  it("D-116 · one that Boni writes as iCalendar does, on the 1st and the 15th, gets each of its days", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 10, 11) });
+    const own = openUserStore(":memory:");
+    const calendar = calendarDef("docencia", "Docencia", "agenda/docencia");
+    seed(own, [{ key: "docencia", name: "Docencia", folder: "agenda/docencia/", calendar }], {
+      "agenda/docencia/a.md": weekly("2026-12-15").replace(
+        "FREQ=WEEKLY",
+        "FREQ=MONTHLY;BYMONTHDAY=1,15",
+      ),
+    });
+    const cal = new StoreCalendar(own, { write: true, pollMs: 60_000 });
+    try {
+      expect(await cal.topUpSeries()).toBe(23);
+      const days = own.list("t_docencia").map((s) => String(s.entity.values.f_date));
+      expect(days.sort().slice(0, 4)).toEqual([
+        "2026-12-15",
+        "2027-01-01",
+        "2027-01-15",
+        "2027-02-01",
+      ]);
+      expect(days.every((d) => ["01", "15"].includes(d.slice(8)))).toBe(true);
+    } finally {
+      cal.close();
+      own.close();
+      vi.useRealTimers();
+    }
+  });
+
   it("a read-only server never writes", async () => {
     const ro = new StoreCalendar(store, { pollMs: 60_000 });
     expect(await ro.topUpSeries()).toBe(0);

@@ -3,6 +3,7 @@ import {
   type Plan,
   RUN_LIMITS,
   rowCollectionIn,
+  someOpaque,
   type ToolRegistry,
   turnDetail,
   turnFieldIn,
@@ -230,6 +231,7 @@ export function turnEngines(
   };
   const rowCollection = rowCollectionIn(store);
   const turnField = turnFieldIn(store);
+  const opaque = someOpaque(store);
   for (const { id, plan } of store.journal.turnPlans(from, to)) {
     const steps = (plan as { steps?: unknown } | null)?.steps;
     if (!Array.isArray(steps) || !steps.length) continue;
@@ -246,6 +248,7 @@ export function turnEngines(
         `turno-${id}`,
         rowCollection,
         turnField,
+        opaque,
       );
       out.onNew++;
       if (r.by === "translation") continue;

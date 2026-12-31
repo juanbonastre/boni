@@ -2,12 +2,24 @@
  * Dialogs for repeated events: which ones a change touches (this, this and the following, all) and the custom
  * repetition.
  */
-import { civilFromDays, type Recurrence, weekdayNames, withOffset } from "@boni/calendar";
+import { byMonth, civilFromDays, type Recurrence, weekdayNames, withOffset } from "@boni/calendar";
 import { X } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { dayText } from "../dateText.ts";
 import { t } from "../i18n.ts";
-import { type MonthlyOn, monthlyChoices, nthText, sameOn } from "../recurrence.ts";
+import {
+  type MonthlyOn,
+  monthlyChoices,
+  nthText,
+  ownPicks,
+  PICKS,
+  type PickBy,
+  pickedOn,
+  pickName,
+  picksOf,
+  sameOn,
+  severalText,
+} from "../recurrence.ts";
 import { useApp } from "../store.ts";
 import { DateField, fromIso, toIso } from "./fields.tsx";
 import { useDialog } from "./useDialog.ts";
@@ -72,6 +84,56 @@ export function ScopeModal() {
   );
 }
 
+/** Several days of the month: which of the event's weekday, or by their number. Its own day is always one of them. */
+function MonthPick({
+  by,
+  day,
+  picked,
+  onChange,
+}: {
+  by: PickBy;
+  day: number;
+  picked: readonly number[];
+  onChange: (n: number[]) => void;
+}) {
+  const locale = useApp((s) => s.settings.locale);
+  const own = ownPicks(day, by).filter((n) => picked.includes(n));
+  return (
+    <div className="month-pick">
+      <fieldset
+        className={`weekday-pick ${by === "number" ? "dates" : ""}`}
+        aria-label={severalText(by, day, locale)}
+      >
+        {PICKS[by].map((n) => {
+          const { whole, short } = pickName(by, n, day, locale);
+          const on = picked.includes(n);
+          const fixed = own.length === 1 && own[0] === n;
+          return (
+            <button
+              type="button"
+              key={n}
+              className={`${on ? "on" : ""} ${n < 0 ? "last" : ""}`}
+              aria-pressed={on}
+              aria-label={whole}
+              aria-disabled={fixed}
+              title={fixed ? t("rec.ownDay") : undefined}
+              onClick={() => {
+                if (!fixed) onChange(on ? picked.filter((x) => x !== n) : [...picked, n]);
+              }}
+            >
+              {short}
+            </button>
+          );
+        })}
+      </fieldset>
+      <p className="muted">
+        {t("rec.ownDay")}
+        {by === "number" && picked.some((n) => n > 28) && ` ${t("rec.shorter")}`}
+      </p>
+    </div>
+  );
+}
+
 type End = "never" | "date" | "count";
 
 export function RecurrenceModal({
@@ -98,6 +160,13 @@ export function RecurrenceModal({
   const [on, setOn] = useState<MonthlyOn>(
     () => monthly.find((x) => initial && sameOn(x, initial)) ?? {},
   );
+  const had = picksOf(initial, startDay);
+  /** Several days of the month: how they are picked now, and the ones picked each way. */
+  const [several, setSeveral] = useState<PickBy | null>(had?.by ?? null);
+  const [picked, setPicked] = useState<Record<PickBy, number[]>>(() => {
+    const own = (by: PickBy) => (had?.by === by ? had.n : ownPicks(startDay, by).slice(0, 1));
+    return { weekday: own("weekday"), number: own("number") };
+  });
   const [end, setEnd] = useState<End>(
     initial?.until != null ? "date" : initial?.count != null ? "count" : "never",
   );
@@ -114,14 +183,15 @@ export function RecurrenceModal({
     if (early) return setSaid(true);
     const rule: Recurrence = { freq, interval: Math.max(1, Math.floor(interval) || 1) };
     if (freq === "weekly") rule.byWeekday = days.length ? [...days].sort() : [startWd];
-    if (freq === "monthly") Object.assign(rule, on);
+    if (freq === "monthly")
+      Object.assign(rule, several ? pickedOn(several, picked[several], startDay) : on);
     if (end === "date") rule.until = until;
     if (end === "count") rule.count = Math.max(1, Math.floor(count) || 1);
     // Only its end changed: its days are the ones it had, also when another clock counts them.
     const pattern = (r: Recurrence) =>
       `${r.freq} ${r.interval} ${[...(r.byWeekday ?? [])].sort().join()}`;
     onSave(
-      initial?.offset && !initial.nth && !rule.nth && pattern(initial) === pattern(rule)
+      initial?.offset && !byMonth(initial) && !byMonth(rule) && pattern(initial) === pattern(rule)
         ? withOffset(rule, initial.offset)
         : rule,
     );
@@ -197,13 +267,37 @@ export function RecurrenceModal({
                     <input
                       type="radio"
                       name="monthly"
-                      checked={sameOn(x, on)}
-                      onChange={() => setOn(x)}
+                      checked={!several && sameOn(x, on)}
+                      onChange={() => {
+                        setSeveral(null);
+                        setOn(x);
+                      }}
                     />{" "}
-                    {x.nth
+                    {x.nth || x.on
                       ? nthText(x, locale)
                       : t("rec.monthDay", { n: civilFromDays(startDay).d })}
                   </label>
+                ))}
+                {(["weekday", "number"] as const).map((by) => (
+                  <Fragment key={by}>
+                    <label>
+                      <input
+                        type="radio"
+                        name="monthly"
+                        checked={several === by}
+                        onChange={() => setSeveral(by)}
+                      />{" "}
+                      {severalText(by, startDay, locale)}
+                    </label>
+                    {several === by && (
+                      <MonthPick
+                        by={by}
+                        day={startDay}
+                        picked={picked[by]}
+                        onChange={(n) => setPicked((p) => ({ ...p, [by]: n }))}
+                      />
+                    )}
+                  </Fragment>
                 ))}
               </span>
             </div>
