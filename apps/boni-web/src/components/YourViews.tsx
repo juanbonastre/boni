@@ -194,6 +194,7 @@ function One({ v, onLeave }: { v: OwnView; onLeave: () => void }) {
           </button>
         )}
       </div>
+      {d?.from && <p className="muted small">{t("views.from", { name: d.from })}</p>}
       {why && (
         <p className="draft-why" role="alert">
           {why}

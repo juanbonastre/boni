@@ -121,6 +121,7 @@ import {
   type SharedRows,
   type ShareLevel,
 } from "./shared.ts";
+import { parsePlaces, parseSituations, type SituationSent } from "./situations.ts";
 import { parseTalks, type TalksFound } from "./talkFound.ts";
 import type { RowWrite } from "./unsent.ts";
 import { tracked } from "./wait.ts";
@@ -2826,6 +2827,8 @@ export interface OwnViewDetail {
   view: OwnView;
   /** The collection it was made for. */
   madeFor: string | null;
+  /** The package it came in, by its name, while it is installed. */
+  from: string | null;
   uses: OwnViewUse[];
   versions: { seq: number; at: number; name: string; spec: OwnViewSpec | null }[];
   /** How many versions there are before those. */
@@ -2838,6 +2841,7 @@ function parseOwnDetail(b: unknown): OwnViewDetail | null {
   return {
     view,
     madeFor: str(b.madeFor, 80) ?? null,
+    from: str(b.from, 80) ?? null,
     uses: all(b.uses).flatMap((u): OwnViewUse[] => {
       const type = str(u.type, 80);
       const slots = Object.fromEntries(
@@ -3039,23 +3043,77 @@ export interface CallSettings {
   could: boolean;
 }
 export type CallsChange = Partial<Pick<CallSettings, "on" | "from" | "to" | "perDay" | "gapMin">>;
-/** One of his situations (docs/llamadas.md §12, D-127): `on`, whether it goes on now; null, nobody knows. */
-export interface SituationView {
-  id: string;
-  name: string;
-  on: boolean | null;
-  since: number | null;
-  /** Who says so: his hand, which counts first, or its sign. */
-  by: "hand" | "sign" | null;
-  /** Begun by hand, when it ends by itself. */
-  until: number | null;
-  /** He ended it while its sign goes on: it begins again once that has gone and come back. */
-  waits: boolean;
-  /** The names of the automations that it starts. */
-  starts: string[];
-  /** What tells of it, none when only his hand does, and on which device: `here`, this one; `reached`, it still has a session. */
-  signs: { id: string; device: string; here: boolean; reached: boolean }[];
+/** What a situation lets sound while it lasts (docs/situaciones.md §5, D-171); none, as always. */
+export const WHILE_CALLS = ["later", "notice", "no"] as const;
+export const WHILE_NOTICES = ["silent", "later", "no"] as const;
+export interface WhileRule {
+  calls?: (typeof WHILE_CALLS)[number];
+  notices?: (typeof WHILE_NOTICES)[number];
 }
+/** A call or a notice that did not sound: why, by its code, and how it was left. */
+export interface MissedNotice {
+  id: string;
+  at: number;
+  what: "call" | "notice";
+  /** A notice's text, painted as plain text; of a call, the name he gave it, or nothing. */
+  text: string;
+  how: string;
+  why: { by: string; name: string } | null;
+  about: { automation: string; run: string } | null;
+  /** It still waits, until then at most. */
+  until: number | null;
+}
+/** Whether Boni may interrupt him: his word for now, what each situation says, by its id, and what did not sound. */
+export interface Intention {
+  now: { mode: "quiet" | "open"; until: number } | null;
+  rules: Record<string, WhileRule>;
+  missed: MissedNotice[];
+}
+export type IntentionChange =
+  | { now: Intention["now"] }
+  | {
+      situation: string;
+      rule: { calls: WhileRule["calls"] | null } | { notices: WhileRule["notices"] | null };
+    };
+function parseIntention(b: unknown): Intention {
+  if (!isObj(b) || !isObj(b.rules) || !Array.isArray(b.missed))
+    throw new ApiError(502, "bad-answer", "bad-answer");
+  const n = isObj(b.now) ? b.now : null;
+  const mode = (["quiet", "open"] as const).find((m) => m === n?.mode);
+  return {
+    now: mode && typeof n?.until === "number" ? { mode, until: n.until } : null,
+    rules: Object.fromEntries(
+      Object.entries(b.rules).map(([id, r]) => {
+        const calls = isObj(r) && WHILE_CALLS.find((x) => x === r.calls);
+        const notices = isObj(r) && WHILE_NOTICES.find((x) => x === r.notices);
+        return [id, { ...(calls ? { calls } : {}), ...(notices ? { notices } : {}) }];
+      }),
+    ),
+    missed: b.missed.filter(isObj).flatMap((m): MissedNotice[] => {
+      const id = str(m.id, 200);
+      if (!id || typeof m.at !== "number") return [];
+      const { why, about } = m;
+      const by = isObj(why) && str(why.by, 40);
+      const [automation, run] = isObj(about) ? [str(about.automation, 80), str(about.run, 80)] : [];
+      return [
+        {
+          id,
+          at: m.at,
+          what: m.what === "call" ? "call" : "notice",
+          text: cut(m.text, 500),
+          how: str(m.how, 20) ?? "",
+          why: by ? { by, name: (isObj(why) && str(why.name, 80)) || "" } : null,
+          about: automation && run ? { automation, run } : null,
+          until: typeof m.until === "number" ? m.until : null,
+        },
+      ];
+    }),
+  };
+}
+const calendarsOf = (b: unknown): { id: string; name: string }[] =>
+  (isObj(b) && Array.isArray(b.calendars) ? b.calendars : []).flatMap((c) =>
+    isObj(c) && typeof c.id === "string" ? [{ id: c.id, name: str(c.name, 200) ?? "" }] : [],
+  );
 /** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
 export interface SignedInDevice {
   id: string;
@@ -3172,6 +3230,28 @@ export interface ViewLine {
   done: boolean;
   /** The group it is in, by its key and, of an option or a record, its name. */
   group?: { key: string; name?: string };
+  /** In a view of his own, what its drawing shows of the row, by column. */
+  values?: DataRow["values"];
+}
+/** What draws the rows of one of his own (docs/vistas.md §6): the drawing, and the collection as far as it shows it. */
+export interface ViewDrawn {
+  spec: OwnViewSpec;
+  slots: Record<string, string>;
+  type: DataType;
+  titles: Record<string, string>;
+}
+const textsOf = (v: unknown): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(isObj(v) ? v : {}).filter(
+      (e): e is [string, string] => typeof e[1] === "string",
+    ),
+  );
+/** Null when there is none, or it is one that this app does not know how to read: its lines are shown then. */
+function parseDrawn(v: unknown): ViewDrawn | null {
+  if (!isObj(v)) return null;
+  const spec = ownViewErrors(v.spec).length ? null : (v.spec as OwnViewSpec);
+  const type = parseDataType(v.type);
+  return spec && type ? { spec, type, slots: textsOf(v.slots), titles: textsOf(v.titles) } : null;
 }
 /** The first rows of a view, as the server's viewFirst.ts says them. */
 export interface ViewFirst {
@@ -3184,6 +3264,7 @@ export interface ViewFirst {
   /** How a done one looks (D-173); none, struck through. */
   look?: DoneLook;
   by?: { name: string; type: string };
+  own?: ViewDrawn;
   rows: ViewLine[];
   total: number;
 }
@@ -3200,6 +3281,7 @@ export function parseViewFirst(b: unknown): ViewFirst | null {
         title: cut(x.title, 300),
         ...(says ? { says } : {}),
         done: x.done === true,
+        ...(isObj(x.values) ? { values: x.values as DataRow["values"] } : {}),
         ...(g
           ? {
               group: {
@@ -3212,6 +3294,7 @@ export function parseViewFirst(b: unknown): ViewFirst | null {
       },
     ];
   });
+  const own = parseDrawn(b.own);
   const by = isObj(b.by) ? { name: str(b.by.name, 200), type: str(b.by.type, 40) } : null;
   return {
     mark: b.mark.slice(0, 80),
@@ -3220,6 +3303,7 @@ export function parseViewFirst(b: unknown): ViewFirst | null {
     files: b.files === true,
     ...lookIn("look", b.look),
     ...(by?.name && by.type ? { by: { name: by.name, type: by.type } } : {}),
+    ...(own ? { own } : {}),
     rows,
     total: typeof b.total === "number" ? b.total : rows.length,
   };
@@ -5770,50 +5854,34 @@ export class AgentApi {
       could: b.could === true,
     };
   };
+  /** Whether Boni may interrupt him and what did not sound (D-171), and a change of one thing of it. */
+  intention = async (change?: IntentionChange): Promise<Intention> =>
+    parseIntention(await this.call(change ? "PUT" : "GET", "", change, "api/data/intention"));
   /** His situations (D-127); each change gives them as they are after it. */
   situations = async () => (await this.situationsAt("GET", "")).situations;
-  addSituation = (name: string, hand: boolean) =>
-    this.situationsAt("POST", "", { name, ...(hand ? { hand: true } : {}) });
+  addSituation = (what: SituationSent) => this.situationsAt("POST", "", what);
   /** `now`: he says that it goes on, until an instant or until he ends it, or that it does not. */
   changeSituation = (
     id: string,
-    what: { name?: string; here?: true } | { now: { on: boolean; until?: number } },
+    what: Partial<SituationSent> | { now: { on: boolean; until?: number } },
   ) => this.situationsAt("PUT", `/${encodeURIComponent(id)}`, what);
   removeSituation = (id: string) => this.situationsAt("DELETE", `/${encodeURIComponent(id)}`);
   private situationsAt = async (
     method: "GET" | "POST" | "PUT" | "DELETE",
     path: string,
     body?: object,
-  ): Promise<{ situations: SituationView[]; made: string | null }> => {
-    const b = await this.call(method, path, body, "api/data/situations");
-    if (!isObj(b) || !Array.isArray(b.situations))
-      throw new ApiError(502, "bad-answer", "bad-answer");
-    const situations = b.situations.filter(isObj).flatMap((s) =>
-      typeof s.id === "string"
-        ? {
-            id: s.id,
-            name: str(s.name, 80) ?? "",
-            on: typeof s.on === "boolean" ? s.on : null,
-            since: typeof s.since === "number" ? s.since : null,
-            by: (["hand", "sign"] as const).find((x) => x === s.by) ?? null,
-            until: typeof s.until === "number" ? s.until : null,
-            waits: s.waits === true,
-            starts: (Array.isArray(s.starts) ? s.starts : []).flatMap((x) => str(x, 200) ?? []),
-            signs: (Array.isArray(s.signs) ? s.signs : []).filter(isObj).flatMap((x) =>
-              typeof x.id === "string"
-                ? {
-                    id: x.id,
-                    device: str(x.device, 200) ?? "",
-                    here: x.here === true,
-                    reached: x.reached === true,
-                  }
-                : [],
-            ),
-          }
-        : [],
-    );
-    return { situations, made: str(b.made, 80) ?? null };
-  };
+  ) => parseSituations(await this.call(method, path, body, "api/data/situations"));
+  /** The places he gave a name to (D-179), as they are after each change. */
+  places = async () => (await this.placesAt("GET", "")).places;
+  addPlace = (what: { name: string; lat: number; lon: number }) => this.placesAt("POST", "", what);
+  renamePlace = (id: string, name: string) =>
+    this.placesAt("PUT", `/${encodeURIComponent(id)}`, { name });
+  forgetPlace = (id: string) => this.placesAt("DELETE", `/${encodeURIComponent(id)}`);
+  private placesAt = async (
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    body?: object,
+  ) => parsePlaces(await this.call(method, path, body, "api/data/places"));
   /** Who has a session on the account (D-137), and who still has once that device's is ended. */
   devices = async () => parseDevices(await this.call("GET", "", undefined, "api/data/devices"));
   closeDevice = async (id: string) =>
@@ -5838,11 +5906,14 @@ export class AgentApi {
         min: typeof p.min === "number" ? p.min : 0,
         without: texts(p.without),
       },
-      calendars: (Array.isArray(b.calendars) ? b.calendars : []).flatMap((c) =>
-        isObj(c) && typeof c.id === "string" ? [{ id: c.id, name: str(c.name, 200) ?? "" }] : [],
-      ),
+      calendars: calendarsOf(b),
     };
   };
+  /** The calendars there are, his and the outside ones, by the names he sees. */
+  calendars = async (tz: string) =>
+    calendarsOf(
+      await this.call("GET", `?${new URLSearchParams({ tz })}`, undefined, "api/data/free"),
+    );
   /** A change of what it goes by, each thing alone. */
   setFree = async (change: Partial<FreePrefs>) =>
     void (await this.call("PUT", "", change, "api/data/free", true));
@@ -6414,13 +6485,31 @@ export class AgentApi {
     id: string,
     patch: { on?: false; ai?: "visible" | "restricted"; keepMonths?: number | null },
   ) => this.oneSeries("PUT", `/${encodeURIComponent(id)}`, patch);
-  async recordedIn(id: string, from: number, to: number): Promise<number> {
+  /** How much of a series a stretch has, and the named places with a stay in it: null from a server that asks of none. */
+  async recordedIn(
+    id: string,
+    from: number,
+    to: number,
+  ): Promise<{ rows: number; places: { id: string; name: string }[] | null }> {
     const path = `/${encodeURIComponent(id)}/count?from=${from}&to=${to}`;
     const b = await this.call("GET", path, undefined, "api/observations", true);
-    return isObj(b) && typeof b.rows === "number" ? b.rows : 0;
+    const rows = isObj(b) && typeof b.rows === "number" ? b.rows : 0;
+    const places = isObj(b) && Array.isArray(b.places) ? b.places.filter(isObj) : null;
+    return {
+      rows,
+      places:
+        places?.flatMap((p) =>
+          typeof p.id === "string" ? { id: p.id, name: str(p.name, 200) ?? "" } : [],
+        ) ?? null,
+    };
   }
-  cutSeries = (id: string, from: number, to: number) =>
-    this.oneSeries("POST", `/${encodeURIComponent(id)}/cuts`, { from, to });
+  /** `places`: those he says are forgotten with it, where he was asked. */
+  cutSeries = (id: string, from: number, to: number, places?: string[]) =>
+    this.oneSeries("POST", `/${encodeURIComponent(id)}/cuts`, {
+      from,
+      to,
+      ...(places ? { places } : {}),
+    });
   restoreCut = (cut: number) => this.oneSeries("POST", `/cuts/${cut}/restore`);
   purgeCut = (cut: number) => this.oneSeries("DELETE", `/cuts/${cut}`);
   async runDetail(id: string): Promise<RunDetail | null> {

@@ -20,7 +20,8 @@ import java.util.concurrent.Executors
 /**
  * A notice of Boni's as it arrives by UnifiedPush (the server's `Push.notice`, apps/server/src/reminders.ts): the run
  * it is about, which a tap opens (AU-102), and the question its buttons answer (AU-247). A server from before
- * sends neither, and its notices open Boni. `today`: it says what was left undone, and opens «Hoy» (task 331).
+ * sends neither, and its notices open Boni. `opens`: one of `Launcher.NOTICE_OPENS`. `silent`: without sound, as
+ * something he is doing asked for (D-171).
  */
 data class Notice(
     val id: String,
@@ -28,10 +29,11 @@ data class Notice(
     val at: Long,
     val about: About? = null,
     val ask: Ask? = null,
-    val today: Boolean = false,
+    val opens: String? = null,
+    val silent: Boolean = false,
 ) {
     /** The page's screen a tap opens (`navigate` in store.ts); null: Boni as it is. */
-    val screen get() = about?.screen ?: if (today) Launcher.TODAY else null
+    val screen get() = about?.screen ?: opens
 }
 
 /** The run of an automation a notice is about. */
@@ -79,7 +81,8 @@ object NoticeRules {
                 o.optLong("at"),
                 about,
                 if (about == null) null else o.optJSONObject("ask")?.let { ask(it) },
-                o.optString("opens") == Launcher.TODAY,
+                o.optString("opens").takeIf { it in Launcher.NOTICE_OPENS },
+                o.opt("silent") == true,
             )
         } catch (e: Exception) {
             null
@@ -117,7 +120,8 @@ object NoticeRules {
             a.options?.let { ask.put("options", JSONArray(it)) }
             o.put("ask", ask)
         }
-        if (n.today) o.put("opens", Launcher.TODAY)
+        n.opens?.let { o.put("opens", it) }
+        if (n.silent) o.put("silent", true)
         return o.toString()
     }
 
@@ -187,25 +191,31 @@ object NoticeRules {
         }
     }
 
-    /** What `PUT /api/push` gets for notices: the address with this device's keys; nothing without them. */
+    /**
+     * What `PUT /api/push` gets for notices: the address with this device's keys; nothing without them. `silent`: this
+     * app shows the ones without sound as such; a server sends them to no other (D-171), and one from before ignores it.
+     */
     fun registration(endpoint: String, pubKey: String?, auth: String?): JSONObject? {
         if (endpoint.isBlank() || pubKey.isNullOrBlank() || auth.isNullOrBlank()) return null
         return JSONObject()
             .put("endpoint", endpoint)
             .put("for", "notices")
             .put("keys", JSONObject().put("p256dh", pubKey).put("auth", auth))
+            .put("silent", true)
     }
 }
 
 /**
  * Boni's notices on the phone (task 62): its address with the phone's UnifiedPush distributor (Boni itself, OwnPush, or
  * the ntfy app), registered when the app opens with a session and after a login, and each notice that arrives as a
- * system notification, also with the app closed: channel «Avisos», its text as plain text. A tap opens the run it is
+ * system notification, also with the app closed: channel «Avisos» or, without sound, its own; its text as plain text. A tap opens the run it is
  * about (AU-102), or Boni; a question's buttons answer it (AU-247, task 148; AnswerReceiver, AnswerWorker).
  */
 object Notices {
     const val CHANNEL = "notices"
-    private val CHANNELS = setOf(CHANNEL, ServerAlerts.CHANNEL, ServerAlerts.QUIET)
+    /** The ones without sound (D-171): in the phone's list and nowhere else, however he has set the other channel. */
+    const val SILENT = "notices-silent"
+    private val CHANNELS = setOf(CHANNEL, SILENT, ServerAlerts.CHANNEL, ServerAlerts.QUIET)
     private val pool = Executors.newSingleThreadExecutor()
 
     /** From the app's window: the permission, then who brings them, once the server says whether Boni can by itself. */
@@ -300,10 +310,11 @@ object Notices {
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, ctx.getString(R.string.notices_channel), NotificationManager.IMPORTANCE_HIGH),
-            )
+        val channel = if (n.silent) SILENT else CHANNEL
+        if (nm.getNotificationChannel(channel) == null) {
+            val name = ctx.getString(if (n.silent) R.string.notices_silent_channel else R.string.notices_channel)
+            val importance = if (n.silent) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_HIGH
+            nm.createNotificationChannel(NotificationChannel(channel, name, importance))
         }
         // Each notice its own (`setIdentifier`): two at once would otherwise share one intent, the last one's.
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -313,7 +324,7 @@ object Notices {
         n.screen?.let { tap.putExtra(Launcher.EXTRA_TARGET, it) }
         val open = PendingIntent.getActivity(ctx, 0, tap, flags)
         // Plain text: no spans, no links (text a model wrote is painted as text).
-        val notification = Notification.Builder(ctx, CHANNEL)
+        val notification = Notification.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_notice)
             .setContentText(state ?: n.text)
             .setStyle(Notification.BigTextStyle().bigText(if (state == null) n.text else "${n.text}\n$state"))

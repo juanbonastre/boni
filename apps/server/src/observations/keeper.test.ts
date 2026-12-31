@@ -259,21 +259,26 @@ describe("a stretch deleted (DT-26)", () => {
 });
 
 describe("the places he named (DT-26, D-99)", () => {
+  const name = (own = false) => {
+    obs().putPlace({ id: "a", name: "Casa inventada", lat: 40.4, lon: -3.7, own });
+    obs().putPlace({ id: "b", name: "Consulta inventada", lat: 40.5, lon: -3.7, own });
+  };
+  const names = () =>
+    obs()
+      .places()
+      .map((p) => p.name);
+  /** A stay of half an hour at an hour of the first of January. */
+  const stay = (hour: number, lat: number) =>
+    [0, 5, 10, 15, 20, 25, 30].map((m, n) => ({
+      at: JAN + (hour * 60 + m) * 60_000,
+      n,
+      values: { lat, lon: -3.7, accuracy: 10 },
+    }));
+
   it("one whose last stay was deleted for good goes with it, not while it can be taken back; the others stay", async () => {
     clock = JAN + 2 * DAY;
-    const at = (from: number, lat: number) =>
-      [0, 5, 10, 15, 20, 25, 30].map((m, n) => ({
-        at: JAN + (from * 60 + m) * 60_000,
-        n,
-        values: { lat, lon: -3.7, accuracy: 10 },
-      }));
-    put([...at(8, 40.4), ...at(12, 40.5), ...at(16, 40.4)]);
-    const places = [
-      { id: "a", name: "Casa inventada", lat: 40.4, lon: -3.7 },
-      { id: "b", name: "Consulta inventada", lat: 40.5, lon: -3.7 },
-    ];
-    obs().set("location", { places });
-    const names = () => series().places.map((p) => p.name);
+    put([...stay(8, 40.4), ...stay(12, 40.5), ...stay(16, 40.4)]);
+    name();
     const cut = (from: number, to: number) =>
       obs().cut("location", JAN + from * 3_600_000, JAN + to * 3_600_000, "user:pc").id;
     const [one, two] = [cut(7, 9), cut(11, 13)];
@@ -282,6 +287,30 @@ describe("the places he named (DT-26, D-99)", () => {
     expect(names()).toEqual(["Casa inventada", "Consulta inventada"]);
     await keeper.purge(1, two, "user:pc");
     expect(names()).toEqual(["Casa inventada"]);
+  });
+
+  it("D-99 · asked which are forgotten with a stretch, only those he says go, and come back with it; one of his own goes with none", async () => {
+    clock = JAN + 2 * DAY;
+    put([...stay(8, 40.4), ...stay(12, 40.5)]);
+    name();
+    obs().putPlace({ id: "c", name: "Otro sitio", lat: 41, lon: -3.7, own: true });
+    const all = ["Casa inventada", "Consulta inventada", "Otro sitio"];
+    const [from, to] = [JAN + 7 * 3_600_000, JAN + 13 * 3_600_000];
+    const ids = async (a: number, b: number) =>
+      (await keeper.placesIn(1, series(), a, b)).map((p) => p.id);
+    expect(await ids(from, to)).toEqual(["a", "b"]);
+    expect(await ids(from, JAN + 9 * 3_600_000)).toEqual(["a"]);
+    const cut = (forget?: string[], keep: string[] = []) =>
+      obs().cut("location", from, to, "user:pc", forget && { forget, keep }).id;
+    const one = cut(["b"]);
+    expect(names()).toEqual(["Casa inventada", "Otro sitio"]);
+    obs().uncut(one);
+    expect(names()).toEqual(all);
+    // The app of before does not ask: the rule of then, but for his own and for what he had said that stays.
+    await keeper.purge(1, cut([], ["b"]), "user:pc");
+    expect(names()).toEqual(all);
+    await keeper.purge(1, cut(), "user:pc");
+    expect(names()).toEqual(["Consulta inventada", "Otro sitio"]);
   });
 });
 

@@ -139,17 +139,50 @@ async function openAndroid(
         if (situation) {
           const all = (w.__situations ?? []) as { id: string }[];
           const id = situation[1];
-          const b = JSON.parse(body ?? "{}") as { name?: string; hand?: true };
-          const signs = b.hand ? [] : [{ id: "g_1", device: "pixel", here: true, reached: true }];
+          type Sent = { id?: string; kind?: string; place?: string };
+          const b = JSON.parse(body ?? "{}") as { name?: string; signs?: Sent[]; every?: boolean };
+          const named = (w.__named ?? []) as { id: string }[];
+          const signs = b.signs?.map((x, i) => ({
+            on: null,
+            device: "pixel",
+            here: true,
+            reached: true,
+            ...x,
+            id: x.id ?? `g_${i + 1}`,
+            ...(x.kind === "place" ? { place: named.find((p) => p.id === x.place) } : {}),
+          }));
+          // One that is sent by its id alone is as it was.
+          const sign = (of: object, id?: string) =>
+            (of as { signs: { id: string }[] }).signs.find((x) => x.id === id);
           if (method === "POST" && w.__situationsFull) return [409, '{"error":"full"}'];
           w.__situations =
             method === "POST"
-              ? [...all, { id: "s_1", ...b, on: null, since: null, signs }]
+              ? [...all, { id: "s_1", ...b, on: null, since: null, signs: signs ?? [] }]
               : method === "DELETE"
                 ? all.filter((s) => s.id !== id)
-                : all.map((s) => (s.id === id && b.name ? { ...s, name: b.name } : s));
+                : all.map((s) =>
+                    s.id === id && b.name
+                      ? {
+                          ...s,
+                          ...b,
+                          signs: signs?.map((x) => ({ ...sign(s, x.id), ...x })) ?? s.signs,
+                          ...(signs?.length === 0 ? { on: false } : {}),
+                        }
+                      : s,
+                  );
           const made = method === "POST" ? { made: "s_1" } : {};
           return [200, JSON.stringify({ ...made, situations: w.__situations })];
+        }
+        // The places he gave a name to (D-179).
+        if (p === "api/data/places" && w.__hasSituations) {
+          w.__named ??= [];
+          const named = w.__named as object[];
+          if (method === "POST" && w.__placeRefused)
+            return [409, JSON.stringify({ error: w.__placeRefused })];
+          if (method === "POST")
+            named.push({ id: "p_1", used: false, ...JSON.parse(body ?? "{}") });
+          const made = method === "POST" ? { made: "p_1" } : {};
+          return [200, JSON.stringify({ ...made, places: named })];
         }
         if (p === "api/agent/visibility") return [200, '{"types":[]}'];
         if (p === "api/agent/access") return [200, '{"types":[]}'];
@@ -315,6 +348,19 @@ async function openAndroid(
             if (w.__callsLost) throw new Error("lost");
             w.__phoneCalls ??= { allowed: true, seen: true, screen: true, voices: true };
             return w.__phoneCalls;
+          // The places that begin his situations (D-179): where the phone is, and which signs it looks at.
+          case "places":
+          case "readyPlaces":
+          case "setPlace": {
+            w.__places ??= { allowed: "always", signs: [] };
+            const at = w.__places as { allowed: string; signs: string[] };
+            const [sign, lat] = a as [string, number | null];
+            if (method === "setPlace")
+              at.signs = [...at.signs.filter((x) => x !== sign), ...(lat === null ? [] : [sign])];
+            return at;
+          }
+          case "placeHere":
+            return w.__here ?? null;
           // What begins his situations on this phone (D-127): its paired devices, by their names alone.
           case "signs":
           case "pairedDevices":
@@ -375,6 +421,7 @@ async function openAndroid(
         hasWake: () => true,
         hasCalls: () => true,
         hasSigns: () => true,
+        hasPlaces: () => true,
         call(id: string, method: string, args: string) {
           const a = JSON.parse(args) as unknown[];
           // A file's id, another each time, apart from what is recorded of it (task 315).
@@ -1401,10 +1448,14 @@ test("D-127 · a situation is made with its name and the devices that begin it; 
   await settings.getByRole("button", { name: "Nueva situación" }).tap();
   const create = settings.getByRole("button", { name: "Crear" });
   await settings.getByRole("textbox", { name: "Nombre" }).fill("En el coche");
-  await expect(settings).toContainText("Cuáles eliges no sale de este móvil");
-  // With no device chosen it is one that he begins and ends himself.
-  await expect(settings).toContainText("Si no eliges ninguno, la empiezas y la acabas tú");
+  // With nothing that says it, it is one that he begins and ends himself.
+  await expect(settings).toContainText("Sin nada que lo diga, la empiezas y la acabas tú");
   await expect(create).toBeEnabled();
+  await settings
+    .getByRole("combobox", { name: "Qué dice que empieza y que acaba" })
+    .selectOption({ label: "Este móvil se conecta por Bluetooth" });
+  await expect(settings).toContainText("Cuáles eliges no sale de este móvil");
+  await expect(create).toBeDisabled();
   expect(await asked("pairedDevices")).toBe(0);
   await page.screenshot({ path: "e2e-boni/screenshots/android-situation-new.png" });
   // He said no to Android's question: what is missing, and where it is given.
@@ -1467,6 +1518,78 @@ test("D-127 · a situation is made with its name and the devices that begin it; 
   await renamed.getByRole("button", { name: "¿Eliminarla?" }).press("Enter");
   await expect(renamed).toHaveCount(0);
   await expect.poll(() => asked('setSign ["g_1","[]"]')).toBe(1);
+});
+
+test("D-179 · a situation by a place: where he is gets a name there and then, only when the phone is sure, and only the server and this phone know of it", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  const phone = (state: object) =>
+    page.evaluate((s) => Object.assign(window, s), state as Record<string, unknown>);
+  await phone({ __hasSituations: true, __places: { allowed: "no", signs: [] } });
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await settings.getByRole("tab", { name: "Situaciones" }).tap();
+  await settings.getByRole("button", { name: "Nueva situación" }).tap();
+  const create = settings.getByRole("button", { name: "Crear" });
+  await settings.getByRole("textbox", { name: "Nombre", exact: true }).fill("En la oficina");
+  await settings
+    .getByRole("combobox", { name: "Qué dice que empieza y que acaba" })
+    .selectOption({ label: "Este móvil está en un sitio" });
+  await expect(create).toBeDisabled();
+  const here = settings.getByRole("button", { name: "Poner nombre a donde estoy ahora" });
+  // He said no to Android's question; then the phone is not sure; then it is.
+  await here.tap();
+  await expect(settings.getByRole("button", { name: "Permitir" })).toBeVisible();
+  await phone({
+    __places: { allowed: "always", signs: [] },
+    __here: { lat: 40.5, lon: -3.5, accuracy: 900 },
+  });
+  await here.tap();
+  await expect(settings.getByRole("button", { name: "Permitir" })).toHaveCount(0);
+  const named = settings.getByRole("textbox", { name: "Cómo se llama donde estás" });
+  await expect(named).toHaveCount(0);
+  await phone({ __here: { lat: 40.5, lon: -3.5, accuracy: 12 } });
+  await here.tap();
+  await named.fill("Oficina");
+  // Refused, by one that is there already or by too many: said, and the name stays.
+  for (const [why, said] of [
+    ["near", "Ya tienes un sitio"],
+    ["full", "500 sitios"],
+  ]) {
+    await phone({ __placeRefused: why });
+    await named.press("Enter");
+    await expect(page.locator(".toast").last()).toContainText(said as string);
+    await expect(named).toHaveValue("Oficina");
+  }
+  await phone({ __placeRefused: null });
+  // Enter names the place; the situation being made stays open.
+  await named.press("Enter");
+  await expect(settings.getByRole("combobox", { name: "Elegir un sitio" })).toHaveValue("p_1");
+  await page.screenshot({ path: "e2e-boni/screenshots/android-situation-place.png" });
+  await create.tap();
+  const its = settings.getByRole("region", { name: "En la oficina" });
+  await expect(its).toContainText("Al estar este móvil en: Oficina");
+  await expect
+    .poll(async () => (await calls(page)).filter((c) => c.startsWith("setPlace")))
+    .toEqual(['setPlace ["g_1",40.5,-3.5]']);
+  // Android is asked before the place is given to it.
+  expect((await calls(page)).filter((c) => /^(readyPlaces|setPlace)/.test(c))[0]).toContain(
+    "readyPlaces",
+  );
+  // The permission is taken away in Android: said beside it, with where it is given.
+  await phone({ __places: { allowed: "no", signs: ["g_1"] } });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(its).toContainText("no deja a Boni saber dónde está");
+  await page.screenshot({ path: "e2e-boni/screenshots/android-situations-place.png" });
+  // Its sign is taken away: this phone looks no more.
+  await its.getByRole("button", { name: "Cambiar" }).tap();
+  await settings.getByRole("button", { name: "Quitar: Este móvil está en un sitio" }).tap();
+  await settings.getByRole("button", { name: "Guardar" }).tap();
+  await expect(its).toContainText("Ahora no");
+  await expect
+    .poll(async () => (await calls(page)).filter((c) => c.startsWith("setPlace")).at(-1))
+    .toBe('setPlace ["g_1",null,null]');
 });
 
 test("D-124 · opened by «Oye Boni», what was said right after it is heard, and the phone lets the microphone go", async ({

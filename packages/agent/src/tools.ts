@@ -42,6 +42,7 @@ import {
   type DayClock,
   matchesFilters,
   sortRows,
+  VIEW_FROM_OUTSIDE,
   wallClock,
 } from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
@@ -1992,6 +1993,21 @@ function saidClosed(s: StoredEntity | null): StoredEntity | null {
   return { ...s, labels };
 }
 
+/** A collection is there unless it and every rule of it are closed. */
+const typeShown = (type: string, v: Access): boolean =>
+  !closedToAi(v.floor[type]) &&
+  (!closedToAi(v.levels[type]) || v.rules.some((r) => r.type === type && !closedToAi(r.level)));
+/**
+ * Whether a record is a view of his the models are not told of. A view (docs/vistas.md) says, by its name and its slots,
+ * what the collection it was made for is like (each of them, when it was made from another), and one a package brought is
+ * somebody else's words.
+ */
+const viewKeptBack = (s: StoredEntity, v: Access): boolean =>
+  s.entity.type === "view" &&
+  String(s.entity.values.f_for ?? "")
+    .split(" ")
+    .some((m) => m === VIEW_FROM_OUTSIDE || (!!v.types[m] && !typeShown(m, v)));
+
 /**
  * The read-only view, as the models may see it (the owner's choice, read on every call so a change applies at once).
  * Each entity has a level: its collection's (`store.aiAccess()`), or, when it matches one of the collection's
@@ -2015,10 +2031,7 @@ export function readStore(
   type Snap = Access;
   const asSeen = (s: StoredEntity | null, v: Snap = snapshot()): StoredEntity | null => {
     if (!s) return null;
-    // A view of his (docs/vistas.md) says, by its name and its slots, what the collection it was made for is like
-    // (each of them, when it was made from another).
-    const made = s.entity.type === "view" ? String(s.entity.values.f_for ?? "").split(" ") : [];
-    if (made.some((m) => v.types[m] && !typeShown(m, v))) return null;
+    if (viewKeptBack(s, v)) return null;
     const level = levelOf(s, v);
     if (closedToAi(level)) return null;
     if (level === "visible") return saidClosed(v.own.told(s));
@@ -2027,10 +2040,6 @@ export function readStore(
       labels[k] = kept(s.labels[k]);
     return { ...s, labels };
   };
-  /** A collection is there unless it and every rule of it are closed. */
-  const typeShown = (type: string, v: Snap) =>
-    !closedToAi(v.floor[type]) &&
-    (!closedToAi(v.levels[type]) || v.rules.some((r) => r.type === type && !closedToAi(r.level)));
   /** What an actor given «sabe que existe» finds: nothing, since even which records a filter keeps would tell (DT-22). */
   const found = (s: StoredEntity | null, v: Snap) =>
     s && v.floor[s.entity.type] === "opaque" ? null : asSeen(s, v);
@@ -2136,7 +2145,7 @@ export function readWhole(
   zone = store.zone,
 ): UserStore {
   const whole = (v: Access) => (s: StoredEntity | null) =>
-    s !== null && levelOf(s, v) === "visible" ? s : null;
+    s !== null && levelOf(s, v) === "visible" && !viewKeptBack(s, v) ? s : null;
   const moment = () => whole(accessNow(store, now, zone));
   const known = <T extends { id: string }>(found: T[]): T[] => {
     const seen = moment();

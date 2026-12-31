@@ -793,7 +793,12 @@ Boni y Boni Calendar se actualizan juntas desde Boni (Ajustes → Escritorio), c
   `apt`. Boni se vuelve a abrir solo, en la bandeja si estaba ahí; con algo escrito que no se guarda en ningún sitio, espera
   a que se pulse «Reiniciar ahora». Si Boni Calendar estaba abierto, el programa nuevo se lo dice y también se reinicia,
   en cuanto no se esté escribiendo en él. Uno de antes de esta versión no lo entiende: la primera se instala a mano, las dos.
-- **Si la ventana de la contraseña no sale** (2026-12-31, tarea 422, D-174). La abre el escritorio, no Boni, y encima de
+- **Volver a abrirse sin quedarse sin permiso** (2026-12-31, tarea 422, D-174). Un programa abierto con `app.relaunch` de
+  Electron no puede pedir la contraseña hasta que se cierra: el núcleo no deja que nada de lo que abra pase a root, y
+  `pkexec` acaba al instante. Así quedaba Boni tras cada actualización, y la siguiente fallaba al llegar al 100 %, salvo
+  que se hubiera cerrado o reiniciado el ordenador. Desde la 0.4.122 se abre con un programa aparte que espera a que
+  acabe el de antes. A uno que abrió una versión de antes la fila le pide que se cierre y se abra, sin descargar nada.
+- **Si la ventana de la contraseña no sale** (D-174). La abre el escritorio, no Boni, y encima de
   todo. Pero la de Cinnamon necesita quedarse con el teclado y el ratón: si los tiene otro programa (un menú abierto, una
   máquina virtual) no se abre, y `pkexec` contesta lo mismo que si alguien la hubiera cerrado. En las primeras
   6.4, al momento; en las siguientes, tras dos intentos más, a un segundo uno de otro; desde la 6.8 es una ventana de otra clase, que no lo necesita. Boni

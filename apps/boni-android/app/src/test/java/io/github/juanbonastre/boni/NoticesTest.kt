@@ -64,6 +64,8 @@ class NoticesTest {
         assertEquals("https://ntfy.example.com/upBoni?up=1", body?.getString("endpoint"))
         assertEquals("BCVx", body?.getJSONObject("keys")?.getString("p256dh"))
         assertEquals("BTBZ", body?.getJSONObject("keys")?.getString("auth"))
+        // It shows the ones without sound as such: only then does the server send them here (D-171).
+        assertEquals(true, body?.getBoolean("silent"))
         assertNull(NoticeRules.registration("https://ntfy.example.com/upBoni?up=1", null, null))
         assertNull(NoticeRules.registration("", "BCVx", "BTBZ"))
     }
@@ -94,6 +96,20 @@ class NoticesTest {
         assertEquals("run:a_1:r_1", notice(",$about")?.screen)
         assertNull(notice(",\"opens\":\"settings\"")?.screen)
         assertNull(notice("")?.screen)
+    }
+
+    /** Whether Boni may interrupt him (D-171): what waited opens «Lo que no sonó», and one without sound says so. */
+    @Test
+    fun aNoticeWithoutSoundIsOneOnlyWhenTheServerSaysIt() {
+        val waited = notice(",\"opens\":\"settings:notices\"")!!
+        assertEquals("settings:notices", waited.screen)
+        assertTrue(Launcher.opens(waited.screen!!))
+        assertFalse(Launcher.valid(waited.screen!!))
+        assertFalse(waited.silent)
+        val silent = notice(",$about,\"silent\":true")!!
+        assertTrue(silent.silent)
+        assertEquals(silent, NoticeRules.parse(bytes(NoticeRules.json(silent)), true))
+        assertFalse(notice(",\"silent\":\"true\"")!!.silent)
     }
 
     @Test

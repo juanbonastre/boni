@@ -1,12 +1,13 @@
 # Situaciones: qué está haciendo el dueño, y si quiere que Boni le interrumpa
 
-Diseño (2026-12-31, tarea 419; será la regla D-171, que entra con su prueba en la pieza 2). **Decidido el mismo día:
+Diseño (2026-12-31, tarea 419). La intención es la regla D-171, y cómo está hecha se cuenta en §5. **Decidido el mismo día:
 se construye entero y se estrena de una vez** (§9). Aún no hay nada a la vista. Amplía `llamadas.md` §4 y §5, «Dónde has estado» (`datos.md` §6.5) y los disparadores
 (`automatizaciones.md` §5.9), y cambia dos reglas, D-127 y D-99 (§8).
 
 ## 0. Índice
 
-1. En dos preguntas · 2. Lo que hay hoy · 3. De fuera · 4. Contexto: las situaciones · 5. Intención: si interrumpe ·
+1. En dos preguntas · 2. Lo que hay hoy · 3. De fuera · 4. Contexto: las situaciones (4.1, como están hechas las señales y
+los sitios) · 5. Intención: si interrumpe ·
 6. Quién las usa · 7. Datos, modelos y batería · 8. Qué parte de Boni cambia · 9. Cómo se construye · 10. Cuando falla ·
 11. Lo que no se toma · 12. Sin comprobar
 
@@ -83,6 +84,78 @@ mano gana siempre a las señales. Lo que ya salió por error (una llamada) se co
 **Quién la dice.** El móvil habla de señales, nunca de situaciones ni de llamadas: «la señal tal ha empezado hace dos
 segundos». El servidor saca de ahí la situación. Solo se acepta del dispositivo personal donde se creó esa señal.
 
+### 4.1 Señales y sitios, como están hechos (pieza 3, tarea 425, D-179)
+
+Construido y sin encender (§9). La parte del coche y de su mano está en `llamadas.md` §12.
+
+**Las señales de una situación** (`apps/server/src/situations.ts`): hasta cinco, y si hay más de una, «Basta con una de
+estas» o «Tienen que darse todas a la vez». Sin ninguna, la empieza y la acaba él. Se quitan desde cualquier dispositivo
+personal; el Bluetooth y los sitios se añaden en el móvil que los nota, y el calendario y las horas, desde cualquiera.
+
+- **En qué orden pasó.** De cada señal se guarda cómo está y desde cuándo. La situación se saca comparando esos momentos,
+  nunca el orden en que llegan las noticias: con «todas» empieza con la última que empezó, y acaba con la primera que
+  acabó. Una que no se sabe no cuenta como un no: deja la situación en «no se sabe», salvo que otra ya la decida. Con una
+  noticia atrasada se mira otra vez todo lo que pasó desde entonces, por si otra señal la empezó o la acabó después. La
+  misma noticia dos veces cuenta una. Dos señales que cambian en el mismo minuto son un solo principio o un solo final.
+  Tras «No es así», nada cuenta como un final hasta que vuelva a empezar. De cada señal, y de la situación, solo se guarda
+  la última vez, para no tener un historial: si dos móviles distintos cuentan lo suyo tarde y cruzado, puede faltar algún
+  principio, pero no cómo está ahora; y «Solo si también» no ve más atrás de la última vez que empezó y acabó la otra.
+- **Cambiarle las señales** no la empieza ni la acaba: queda como dicen las que tiene ahora, y desde ahí cuenta.
+- **Un sitio** («Este móvil está en un sitio»). El móvil compara dónde está con el sitio y solo dice que ha llegado o se ha
+  ido, y hace cuánto (`Places.kt`). Está si queda a 150 m o menos. Para irse hacen falta dos posiciones seguidas fuera,
+  porque una sola puede ser un salto; tras la primera, el móvil pide otra enseguida. Una posición que puede fallar por más
+  de 200 m no dice nada. Si lleva más de una hora sin posiciones y aparece dentro, puede que ya estuviera: no cuenta como
+  una llegada, solo corrige. Irse sí cuenta, con la hora de la primera posición fuera: el móvil quieto deja de tomarlas.
+- **De dónde salen las posiciones.** Son las de «Dónde has estado» si está encendido. Apagado, el móvil las pide igual (cada
+  cinco minutos, o cada quince a más de 30 km de todos), solo mientras una situación use un sitio, y no guarda ninguna. Sin
+  los servicios de Google, como todo lo demás. Hace falta el permiso «Permitir siempre» y la ubicación exacta.
+- **Un evento en curso** (`happening.ts`): los calendarios que él elija, también los de fuera; si quiere, solo los que lleven un texto
+  en el título, y si cuentan los que tienen hora, los de día entero o todos. Una tarea hecha no cuenta. Dos eventos
+  seguidos son uno. Un calendario que no se ha podido leer deja la señal como estaba, con lo último que se leyó de él, hasta
+  doce horas; después no se sabe.
+- **Unos días y horas** (`signTimes.ts`), en la zona de la cuenta. Un final que no va después del principio es del día
+  siguiente, y el día es el del principio.
+- **Cuándo mira el servidor** las dos últimas: cada minuto, y solo si alguna situación las tiene. Si estuvo apagado, lo que pasó
+  mientras cuenta con su hora: hasta tres horas tarde inicia lo suyo, hasta un día se dice en «Ejecuciones» que se omitió, y
+  de antes no se dice nada.
+
+**Qué puede hacer sonar el móvil.** Su mano, el Bluetooth, un sitio y unas horas. Una situación con una señal de calendario,
+aunque sea una de varias, no: publicar una llamada con ella lo dice, y se vuelve a mirar antes de sonar, porque la situación
+se puede cambiar después. Lo mismo vale para la que se pide en «Solo si también está en curso».
+
+**«Solo si también está en curso»**, en el disparador «Cuando empieza o acaba una situación»: otra situación suya, que
+tiene que estar en curso en ese momento (o empezar en los cinco minutos siguientes, porque el móvil nota tarde que se ha
+ido de un sitio) o haber acabado hace 30 minutos como mucho. Aunque se sepa después, cuenta cómo estaba entonces. Así «al salir de la oficina, si voy en
+el coche» es: «Cuando acaba» la de la oficina, y «Solo si también» la del coche. Si no se cumple no empieza, y la primera
+vez del día queda por llegar: volver a salir, en coche, sí la empieza. Si no se sabe cómo está la otra, tampoco empieza.
+
+**Más de seis principios en una hora** y no inicia nada hasta la hora siguiente: se dice en ella, en Ajustes. Sigue
+diciendo si está en curso.
+
+**Los sitios son una lista de la cuenta** (tabla `places`, `packages/store/src/observations.ts`; `places.ts`), en Ajustes →
+Situaciones → «Sitios». Se añade uno estando allí, desde el móvil («Poner nombre a donde estoy ahora»), o poniendo nombre a
+una estancia de «Dónde has estado», como antes. Se cambia de nombre o se olvida desde cualquier dispositivo personal, y al
+olvidar uno que usa una situación se avisa. Coordenadas y nombres son sensibles: la lista solo la ve él, desde un dispositivo
+personal, y ningún modelo ni asistente, tampoco con las situaciones abiertas. Si él abre «Dónde has estado» a la IA, como
+antes, cada estancia va con el nombre de su sitio. Cómo se mudaron, qué pasa al borrar un tramo y
+qué pasa al volver a una versión anterior: `datos.md` §6.5.
+
+**Cuando falla (pieza 3)**
+
+- **Límites**: cinco señales por situación, 50 calendarios y 100 letras de título en una de calendario, y 500 sitios de 60
+  letras. En «Sitios», dos no se llaman igual ni están a menos de 150 m; poner nombre a una estancia, o recuperar un tramo
+  con el suyo, puede dejar dos juntos, y él olvida el que sobre. Con cinco señales ya no se ofrece otra; con 50 calendarios,
+  los demás no se pueden marcar; de los sitios, se dice, y lo escrito se queda.
+- **Errores**: si el móvil no sabe bien dónde está (más de 100 m de margen), no se añade el sitio y se dice qué hacer. Sin el
+  permiso, la situación dice qué falta, con «Permitir». Sin red, lo del móvil espera y llega con su hora; lo escrito en
+  Ajustes se queda en el formulario. Si los calendarios no se pueden leer al elegirlos, se dice, con «Volver a mirar».
+- **Conflicto**: dos móviles con el mismo sitio son dos señales, cada una con el suyo. Un sitio olvidado desde otro
+  dispositivo deja su señal en «un sitio que has olvidado», que no se sabe nunca, y su móvil deja de mirar. Cambiado de
+  nombre en dos sitios, vale el último.
+- **Vacío**: sin sitios, dice que no hay ninguno y cómo se añade. Sin calendarios, lo dice.
+- **Móvil**: en el ordenador se ve de qué móvil es cada señal y se puede quitar. Al cerrar la sesión, el móvil olvida los
+  sitios que miraba (A-61); al volver a entrar, los pide otra vez al abrir Ajustes → Situaciones.
+
 ## 5. Intención: si interrumpe
 
 **La pregunta.** Antes de sonar o vibrar, Boni pregunta a esta pieza: qué quiere hacer (llamar o avisar), por qué
@@ -123,6 +196,37 @@ una frase, no cuesta y no saca de casa dónde está.
 sitios. De los avisos no cuenta nada, porque el móvil no dice si se han leído. Con cuatro seguidas en el mismo sentido
 propone una regla en la Bandeja: «En el coche has aplazado las últimas cuatro llamadas. ¿Espero a que llegues?». «Sí»
 cambia la línea 4, a la vista; «No» calla esa propuesta. Es la clase 5 de `preferencias.md` §4, y se para con «Aprender». Tres «No es así» de la misma situación proponen revisar sus señales.
+
+### Cómo está hecha (pieza 2, tarea 424)
+
+Apagada, como todo lo demás, hasta la pieza 4. `apps/server/src/intention.ts` contesta si algo puede sonar y guarda lo que
+no sonó; `noticeDoor.ts` es la única puerta de los avisos, los del móvil y los del ordenador; `calls.ts` pregunta por las
+llamadas, y se queda con los topes. En la app: Ajustes › Avisos («Interrumpirme ahora» y «Lo que no sonó»), Ajustes ›
+Situaciones («Mientras dura») y «Llamar también durante» en «Añadir opción» de un «Preguntar» con «Llamada».
+
+Lo que el diseño dejaba abierto, y cómo se ha resuelto:
+
+- **Una llamada que espera** suena cuando acaba lo que la frenaba. Si la empezó una situación, suena solo si esa sigue en
+  curso, o si era la que la frenaba: «al subir al coche» con «En el coche: esperan a que acabe» suena al bajarse. A las doce
+  horas deja su aviso, sin sonido. Se mira otra vez cuando el móvil dice que va a sonar. Si varias esperaban a lo mismo,
+  suena una y las otras dejan su aviso: los topes valen siempre. Si preguntar falla, deja su aviso.
+- **Lo que esperó y nadie recoge** (sin móvil ni ordenador) se intenta otra vez cada diez minutos, hasta su plazo. Si el
+  servidor se para justo al decirlo, lo repite después; en el móvil sustituye al primero.
+- **Otra situación que dice «no»** mientras algo espera no lo tira: sigue esperando a que acaben las dos. Si su plazo se
+  pasa así, se queda solo en la lista.
+- **Varios que esperaban** llegan en uno, que abre «Lo que no sonó». El nombre de la situación solo lo lleva en un
+  dispositivo personal. Una pregunta que mientras tanto se contestó, o caducó, no se dice, y la lista lo cuenta.
+- **Los tres que no esperan** incluyen el aviso de que algo ha vuelto a funcionar y el de una automatización que falló.
+- **Su palabra para ahora** dura como mucho hasta la misma hora del día siguiente. «No me interrumpas» hace esperar; «Ahora
+  sí» suelta lo que esperaba y se salta también las horas y los eventos de las llamadas.
+- **«Llamar también durante»** la elige él y nadie más: un modelo o un asistente conectado ni la ven ni la cambian. No se salta «No me
+  interrumpas», que va antes. No vale con una situación que en ese momento diga un calendario escrito por otros.
+- **El aviso sin sonido** va, en el móvil, por un canal propio («Avisos sin sonido»), y en el ordenador sin sonido y con
+  urgencia baja. Cada app dice al servidor que sabe enseñarlo; a la que no lo dice no se le manda.
+- **Lo que se guarda**: las reglas de cada situación, con su id, y aparte, fuera de la copia diaria, su palabra para ahora
+  y lo que no sonó: siete días y 200 como mucho; al pasar de ahí se olvida antes lo más viejo que ya no espera, y si
+  todos esperan, el más viejo. Qué llamada espera tampoco va en la copia. Al
+  borrar una situación se van su regla y su nombre de la lista.
 
 **Lo que no pasa por aquí.** Un recordatorio suena a la hora que él puso, aunque no haya red. La respuesta a algo que
 acaba de pedir en la pantalla tampoco es una interrupción.
@@ -174,7 +278,7 @@ acaba de pedir en la pantalla tampoco es una interrupción.
 | Avisos | Sus cuatro puertas pasan a ser una, que pregunta antes, también para el ordenador; y una lista de lo que no sonó | Dejan de sonar en clase sin tocar cada automatización, y se puede ver lo que Boni quiso decir | Nada | Grande: las usa todo Boni, y el aviso sin sonido pide una versión nueva de las apps |
 | Sitios | Salen de «Dónde has estado» y son una lista de la cuenta, que la serie lee | Hay sitios sin guardar por dónde ha ido | La lista de dentro de la serie, con una migración | Medio, con migración |
 | Lo que Boni recoge (D5) | Nada más | — | — | — |
-| «Cuándo estás libre» | `busyNow` pasa a ser también una señal | Una sola respuesta a «¿está en un evento?» | Nada | Pequeño |
+| «Cuándo estás libre» | La señal lee el calendario como él, por la misma puerta. `busyNow` sigue aparte, solo para las llamadas: mira todos los calendarios que ocupan, no los que él eligió para una situación | Los mismos eventos en los dos | Nada | Pequeño |
 | Chat | Una entrada más para el modelo (A-12), con su evaluación | Sabe si está ocupado | Nada | Pequeño |
 | «Hoy» | Una línea | Ver y corregir | Nada | Pequeño |
 | Recordatorios | Nada por ahora; al final, por situación | «Al llegar a casa» | Nada | Grande: los programa el móvil |
@@ -183,8 +287,10 @@ acaba de pedir en la pantalla tampoco es una interrupción.
 
 - **D-127** (pieza 1): a una llamada la puede empezar también una situación, con los límites del §6. (Pieza 2): «dentro de
   sus horas» y «nunca durante un evento» se los puede saltar él con «Ahora sí» o «Llamar también durante…»; nadie más.
-- **D-99** (pieza 3): hoy el nombre de un sitio se olvida cuando se borra su última estancia, porque seguiría diciendo que
-  estuvo allí. Con los sitios fuera de la serie, al borrar el tramo Boni pregunta si olvida también esos sitios.
+- **D-99** (pieza 3, hecho): el nombre de un sitio se olvidaba al borrarse su última estancia, porque seguiría diciendo que
+  estuvo allí. Con los sitios fuera de la serie, al borrar el tramo Boni pregunta cuáles de esos sitios olvida también.
+
+- **D-179** (pieza 3, hecho): qué señales hay, quién las dice, cuáles pueden hacer sonar el móvil y quién ve los sitios.
 
 **La elección de fondo** es quién sabe y quién decide:
 
@@ -238,6 +344,20 @@ Vale para todas las piezas; cada una añade lo suyo antes de su primer PR.
 - **Móvil**: el Bluetooth y los sitios solo se eligen en el móvil que los nota; en el ordenador se ve cuál es y se puede
   quitar. Al cambiar de móvil, la situación queda «No se sabe» y pide elegir otra vez. Al cerrar la sesión, el móvil deja
   de escuchar y borra lo que esperaba (A-61).
+
+**De la intención (pieza 2):**
+
+- **Límites**: su palabra para ahora, 25 horas; lo que no sonó, siete días y 200. La lista enseña diez y «Ver los N».
+- **Errores**: si «No me interrumpas» o una regla no llega al servidor, se dice y queda como estaba. Sin red no se enseña
+  la lista y se puede reintentar. Un motivo que la app no conoce no se inventa: se dice solo cómo quedó. En un
+  dispositivo que no es solo suyo no se enseña nada de esto.
+- **Conflicto**: lo dicho en un dispositivo se ve en los otros al volver a la app. Cambiar las llamadas de una situación no
+  pisa lo que otro dispositivo cambió de sus avisos. Una situación borrada mientras se le ponía una regla: «Ya no existe».
+  En «Llamar también durante», una borrada se ve como «Ya no existe» y se puede quitar.
+- **Vacío**: «Nada en los últimos siete días».
+- **Móvil**: el aviso sin sonido sale por su canal, que él puede cambiar en Android sin tocar el de los demás; una app
+  anterior no lo recibe. La pantalla se lee entera a 360 px, y en el paso «Preguntar» se ve sin poder cambiarla.
+- **Deshacer**: su palabra para ahora se quita con «Quitarlo», y una regla con «Como siempre». Lo que ya sonó, no.
 
 ## 11. Lo que no se toma
 

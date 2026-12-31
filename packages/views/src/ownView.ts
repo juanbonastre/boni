@@ -85,6 +85,12 @@ export const OWN_LIMITS = {
   calcRows: 200,
 } as const;
 
+/**
+ * Said among the collections a view was made for (`f_for`) when a package brought it, or the one it is a copy of: its
+ * words are somebody else's, so for the models it is not there (docs/vistas.md §7). No collection has this id.
+ */
+export const VIEW_FROM_OUTSIDE = "!package";
+
 const SLOT_ID = /^[a-z][a-z0-9_]{0,23}$/;
 const RECORD = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const SIZES = ["s", "m", "l"] as const;
@@ -331,6 +337,22 @@ export function ownViewOf(json: unknown): OwnViewSpec | null {
   } catch {
     return null;
   }
+}
+
+/** The same drawing where it is only looked at. What only its buttons used is not worked out either. */
+export function withoutButtons(spec: OwnViewSpec): OwnViewSpec {
+  const kept = (pieces: readonly OwnPiece[]): OwnPiece[] =>
+    pieces.flatMap((p): OwnPiece[] => {
+      if (p.type === "button") return [];
+      if (p.type !== "row") return [p];
+      const inside = kept(p.pieces);
+      return inside.length ? [{ ...p, pieces: inside }] : [];
+    });
+  const pieces = kept(spec.pieces);
+  const shown = JSON.stringify(pieces);
+  const calcs = (spec.calcs ?? []).filter((c) => shown.includes(`"${c.id}"`));
+  const { calcs: _, ...rest } = spec;
+  return { ...rest, pieces, ...(calcs.length ? { calcs } : {}) };
 }
 
 /** Whether a value is a use of one, as a view of a collection keeps it. */

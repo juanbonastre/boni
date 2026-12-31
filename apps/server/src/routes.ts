@@ -331,11 +331,18 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/data/left-notice": "tailnet",
   "PUT /api/data/left-notice": "tailnet",
   // His phone ringing to ask him something (calls.ts, D-127).
+  "GET /api/data/places": "tailnet",
+  "POST /api/data/places": "tailnet",
+  "PUT /api/data/places/:id": "tailnet",
+  "DELETE /api/data/places/:id": "tailnet",
   "GET /api/data/situations": "tailnet",
   "POST /api/data/situations": "tailnet",
   "POST /api/data/situations/signs": "tailnet",
   "PUT /api/data/situations/:id": "tailnet",
   "DELETE /api/data/situations/:id": "tailnet",
+  // Whether Boni may interrupt him, and what did not sound (intention.ts, D-171).
+  "GET /api/data/intention": "tailnet",
+  "PUT /api/data/intention": "tailnet",
   "GET /api/data/calls": "tailnet",
   "PUT /api/data/calls": "tailnet",
   "GET /api/data/calls/:id": "tailnet",

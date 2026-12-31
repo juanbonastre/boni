@@ -1,7 +1,7 @@
 /**
  * «Paquetes» (docs/automatizaciones.md AU-145; docs/sistema.md §4.5): from the automations list's «⋯». Its list has what
  * comes with Boni or was proposed (Extensions.tsx) and the packages installed, each with what it brought and «Quitar».
- * «Crear paquete» makes a file of the automations and pages he chooses, saying before it is kept what it takes and what
+ * «Crear paquete» makes a file of the automations, pages and views he chooses, saying before it is kept what it takes and what
  * stays behind; «Instalar paquete» reads one and says all it will do before anything is done. On the phone, only the
  * list, with the switches (AU-74). Every name and text of a package is painted as plain text (A-01).
  */
@@ -30,8 +30,10 @@ import { DO, KEY, localeOf } from "../automations/words.ts";
 import { moment } from "../core/format.ts";
 import { keepBlob, phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
+import { loadOwnViews } from "../ownViews.ts";
 import {
   agentApi,
+  askYourViews,
   loadDataTypes,
   loadPages,
   loadRows,
@@ -47,6 +49,7 @@ import { Loading } from "./Disclosure.tsx";
 import { Extensions } from "./Extensions.tsx";
 import { FileButton } from "./FileButton.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { PlanViews } from "./PackageViews.tsx";
 import { useRead } from "./useRead.ts";
 
 const client = packagesClient(agentApi);
@@ -59,6 +62,7 @@ const readAll = () =>
     loadDataTypes(),
     loadPages(),
     loadFunctions(),
+    loadOwnViews(),
   ])
     .then(([list]) => list)
     .catch(() => null);
@@ -214,6 +218,7 @@ function Installed({
       ),
     ],
     ["pages", p.pages.map((x) => link(x.id, named(x), () => openPage(x.id)))],
+    ["views", (p.views ?? []).map((v) => link(v.id, v.name, () => askYourViews(v.id)))],
     ["collections", p.collections.map((c) => link(c.id, c.name, () => openCollection(c.id)))],
     ["functions", p.functions.map((f) => <li key={f}>{f}</li>)],
     ["templates", p.templates.map((x) => <li key={x.doc.id}>{x.doc.name}</li>)],
@@ -286,13 +291,14 @@ function CreateScreen({
   /** Each automation chosen, by id: true when it goes as a template. */
   const [autos, setAutos] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [pages, setPages] = useState<ReadonlySet<string>>(new Set());
+  const [views, setViews] = useState<ReadonlySet<string>>(new Set());
   const [made, setMade] = useState<PackageMade | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
   const missing = !name.trim()
     ? t("auto.pack.noName")
-    : !autos.size && !pages.size
+    : !autos.size && !pages.size && !views.size
       ? t("auto.pack.nothing")
       : null;
   const make = async () => {
@@ -303,6 +309,7 @@ function CreateScreen({
       about: about.trim(),
       automations: [...autos].map(([id, template]) => (template ? { id, template } : { id })),
       pages: [...pages],
+      ...(views.size ? { views: [...views] } : {}),
     };
     setBusy(true);
     setError(null);
@@ -328,9 +335,9 @@ function CreateScreen({
         <div className="modal-body">
           <Parts
             t={t}
-            parts={(["automations", "templates", "pages", "collections", "functions"] as const).map(
-              (k) => [k, made.holds[k].map((x, i) => <li key={`${i}:${x}`}>{x}</li>)],
-            )}
+            parts={(
+              ["automations", "templates", "pages", "views", "collections", "functions"] as const
+            ).map((k) => [k, (made.holds[k] ?? []).map((x, i) => <li key={`${i}:${x}`}>{x}</li>)])}
           />
           <Said title={t("auto.pack.left")} lines={made.left.filter((x) => !goes(x)).map(say)} />
           <Said title={t("auto.pack.changes")} lines={made.left.filter(goes).map(say)} />
@@ -415,6 +422,19 @@ function CreateScreen({
               if (on) next.add(id);
               else next.delete(id);
               setPages(next);
+            }}
+          />
+        )}
+        {(offer.views?.length ?? 0) > 0 && (
+          <Choices
+            title={t("auto.pack.part.views")}
+            items={offer.views ?? []}
+            has={(id) => views.has(id)}
+            onChange={(id, on) => {
+              const next = new Set(views);
+              if (on) next.add(id);
+              else next.delete(id);
+              setViews(next);
             }}
           />
         )}
@@ -644,6 +664,7 @@ function InstallScreen({
                 </ul>
               </>
             )}
+            <PlanViews views={plan.views ?? []} />
             {plan.functions.length > 0 && (
               <>
                 <h4>{t("auto.pack.part.functions")}</h4>

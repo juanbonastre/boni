@@ -42,6 +42,8 @@ export const ASK_PARAMS = {
   collection: "collection",
   /** With «Llamada» in «Por dónde», what the phone shows before it is answered (phoneCall.ts). */
   callName: "callName",
+  /** With «Llamada», «Llamar también durante…»: the situations of his it rings in whatever they say (D-171), by their ids. */
+  callDuring: "callDuring",
 } as const;
 /**
  * «Respuesta» (AU-125): the controls the Bandeja already has (a choice or a text), and a number, a civil
@@ -195,6 +197,8 @@ export interface AskRecord {
   where?: NotifyWhere;
   /** The name he gave its call, with «Llamada» in `via`; empty, the phone's own words. */
   callName?: string;
+  /** «Llamar también durante…», with «Llamada» in `via`: the ids of his situations. */
+  callDuring?: string[];
   /**
    * The server told its notification already (AU-247: one per run of the step), so waiting again after another
    * question of the run was answered tells nothing new. Written by the server into the run it keeps.

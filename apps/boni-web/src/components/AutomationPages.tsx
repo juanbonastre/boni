@@ -5,6 +5,7 @@
  * a page (AU-116).
  */
 import {
+  ASK_PARAMS,
   type Automation,
   CALL_TYPE,
   CONTROL_PARAMS,
@@ -199,8 +200,10 @@ export function usePlaces(draft: Automation) {
   const rows = useStore((s) => s.rows);
   const callable = useCallable();
   const situations = useStore((s) => s.pageLinks?.situations ?? null);
-  const others = draft.steps.some((s) =>
-    [CALL_TYPE, FAILURE_TYPE, SITUATION_TYPE].includes(s.type),
+  const others = draft.steps.some(
+    (s) =>
+      [CALL_TYPE, FAILURE_TYPE, SITUATION_TYPE].includes(s.type) ||
+      ASK_PARAMS.callDuring in s.params,
   );
   useNaming(others);
   const named = [

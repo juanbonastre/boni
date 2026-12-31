@@ -20,6 +20,7 @@ import {
 } from "./format.ts";
 import { FormatError } from "./formatError.ts";
 import { OFFERED } from "./offered.ts";
+import { ASK_PARAMS, ASK_TYPE } from "./people.ts";
 import { type Problem, validate } from "./validate.ts";
 import { type AutomationDiff, diffAutomations, type StepDiff } from "./versions.ts";
 import { lowerYes } from "./writes.ts";
@@ -108,15 +109,41 @@ export function readEdit(v: unknown): Read<AutomationEdit> {
 const keyOf = (r: Arrow) => JSON.stringify([r.from.step, r.from.output, r.to.step, r.to.input]);
 
 /**
- * What no model is told of nor writes in a step: its «Modelo» (AU-243) and its «Ejemplos», which hold values of his rows
- * (D-112, D-118).
+ * What no model is told of nor writes in a step: its «Modelo» (AU-243), its «Ejemplos», which hold values of his rows
+ * (D-112, D-118), and what lets a call ring in a situation of his, which is his alone to say (D-171).
  */
-export const ONLY_HIS: readonly string[] = [READER_PARAMS.model, AGENT_PARAMS.examples];
+export const ONLY_HIS: readonly string[] = [
+  READER_PARAMS.model,
+  AGENT_PARAMS.examples,
+  ASK_PARAMS.callDuring,
+];
 const paramsOf = (s: Step, his: boolean) =>
   Object.fromEntries(Object.entries(s.params).filter(([k]) => ONLY_HIS.includes(k) === his));
 
 /** A step without what is only his (`ONLY_HIS`). */
 export const withoutHis = (s: Step): Step => ({ ...s, params: paramsOf(s, false) });
+
+/**
+ * The steps an assistant proposed, whatever it wrote there: a call rings in the situations he had chosen and no others
+ * (D-171), and with no call left there are none. `withoutDuring`, what it is shown.
+ */
+export function keepOwnDuring(before: readonly Step[], proposed: readonly Step[]): Step[] {
+  const had = new Map(before.map((s) => [s.id, s.params[ASK_PARAMS.callDuring]]));
+  return proposed.map((s) => {
+    const via = s.params[ASK_PARAMS.via];
+    const rings = s.type === ASK_TYPE && Array.isArray(via) && via.includes("call");
+    const during = rings ? had.get(s.id) : undefined;
+    const step = withoutDuring(s);
+    return during === undefined
+      ? step
+      : { ...step, params: { ...step.params, [ASK_PARAMS.callDuring]: during } };
+  });
+}
+export function withoutDuring(s: Step): Step {
+  if (!(ASK_PARAMS.callDuring in s.params)) return s;
+  const { [ASK_PARAMS.callDuring]: _his, ...params } = s.params;
+  return { ...s, params };
+}
 
 /** A step the model wrote in the place of his: what is only his stays in it, which the model did not know of. */
 function rewritten(old: Step, s: Step): Step {
@@ -193,9 +220,12 @@ export function edited(
   return { ok: true, value: safe({ ...base, steps, arrows: [...arrows.values()] }, base) };
 }
 
-/** The floor of what no hand wrote: its «Modelo»s his (AU-243), and no «Sí» but those he gave (AU-188). */
+/**
+ * The floor of what no hand wrote: its «Modelo»s his (AU-243), its calls in the situations he chose alone (D-171), and
+ * no «Sí» but those he gave (AU-188).
+ */
 const safe = (a: Automation, base: Automation): Automation =>
-  lowerYes({ ...a, steps: keepOwnModels(base.steps, a.steps) }, base);
+  lowerYes({ ...a, steps: keepOwnDuring(base.steps, keepOwnModels(base.steps, a.steps)) }, base);
 
 // ---------------------------------------------------------------- the changes, one by one
 

@@ -688,7 +688,13 @@ describe("IN-07 · D-120 · the permission, by each way a document comes", () =>
     const from = files.store();
     const a = made(from, [PRESSED, WEB()]);
     a.publish();
-    const chosen = { name: "Precios", about: "", automations: [{ id: a.id }], pages: [] };
+    const chosen = {
+      name: "Precios",
+      about: "",
+      automations: [{ id: a.id }],
+      pages: [],
+      views: [],
+    };
     const { text } = ok(exportPackage(from, chosen, OWNER)) as PackageMade;
     // What it carries says it was allowed: that is no word of his here.
     expect(text).toContain('"allowed"');

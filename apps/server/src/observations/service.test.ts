@@ -18,6 +18,7 @@ import { LoginGuard } from "../limits.ts";
 import { recordOrigin } from "../origin.ts";
 import { applyRoles, rolesToSet } from "../roles.ts";
 import { calendarDef, seed } from "../seed.test-util.ts";
+import { SITUATIONS } from "../situations.ts";
 import type { SeriesTold, SeriesView } from "./service.ts";
 
 const HOUR = 3_600_000;
@@ -340,6 +341,68 @@ describe("what Boni records, over HTTP", () => {
       { from: "2026-01-01", to: "2026-12-31" },
     ])
       expect((await timeline("claude", bad)).error).toBe(true);
+  });
+
+  it("D-179 · «Sitios» are his personal devices' only, and there once the situations are; deleting a stretch says which it has", async () => {
+    await recorded({ gym: "Gimnasio" });
+    const x = await gym();
+    const places = async (method: string, path = "", body?: unknown, as = "movil") => {
+      const r = await fetch(`${base}/api/data/places${path}`, {
+        method,
+        headers: { authorization: `Bearer ${tokens[as]}`, "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+    };
+    const count = async () =>
+      (await ask("GET", `/location/count?from=${x.from}&to=${x.to}`)).json.places;
+    expect([(await places("GET")).status, await count()]).toEqual([404, undefined]);
+    SITUATIONS.on = true;
+    try {
+      const [named] = (await places("GET")).json.places as { id: string }[];
+      expect(named).toEqual({
+        id: named?.id,
+        name: "Gimnasio",
+        lat: x.lat,
+        lon: x.lon,
+        used: false,
+      });
+      for (const as of ["claude", "prestado", "nadie"])
+        expect([401, 403, 404]).toContain((await places("GET", "", undefined, as)).status);
+      expect((await places("GET", "", undefined, "luis")).json).toEqual({ places: [] });
+
+      const here = { name: "Biblioteca inventada", lat: 41, lon: -3 };
+      const made = await places("POST", "", here);
+      expect(made.json.places).toHaveLength(2);
+      const id = made.json.made as string;
+      for (const [body, code] of [
+        [{ ...here, name: "biblioteca INVENTADA", lat: 42 }, 409],
+        [{ ...here, name: "Al lado", lat: 41.0005 }, 409],
+        [{ ...here, name: " " }, 400],
+        [{ ...here, name: "a".repeat(61) }, 400],
+        [{ ...here, lat: 91 }, 400],
+        [{ ...here, lat: "41" }, 400],
+        [{ ...here, own: false }, 400],
+        [null, 400],
+      ] as const)
+        expect((await places("POST", "", body)).status, JSON.stringify(body)).toBe(code);
+      expect((await places("PUT", `/${id}`, { name: "Gimnasio" })).status).toBe(409);
+      expect((await places("PUT", `/${id}`, { name: "Biblioteca", lat: 1 })).status).toBe(400);
+      expect((await places("PUT", "/p_otro", { name: "Otra" })).status).toBe(404);
+      expect((await places("PUT", `/${id}`, { name: "Biblioteca" })).status).toBe(200);
+      expect((await places("DELETE", `/${id}`)).json.places).toEqual([named]);
+      expect((await places("DELETE", `/${id}`)).status).toBe(404);
+
+      expect(await count()).toEqual([{ id: named?.id, name: "Gimnasio" }]);
+      const span = { from: x.from, to: x.to };
+      expect((await ask("POST", "/location/cuts", { ...span, places: "x" })).status).toBe(400);
+      const cut = await ask<SeriesView>("POST", "/location/cuts", { ...span, places: [named?.id] });
+      expect([cut.status, (await places("GET")).json.places]).toEqual([200, []]);
+      await ask("POST", `/cuts/${cut.json.trash[0]?.id}/restore`);
+      expect((await places("GET")).json.places).toEqual([named]);
+    } finally {
+      SITUATIONS.on = false;
+    }
   });
 
   it("DT-28: an event made from a stay keeps where it came from, and stays when the stretch is deleted", async () => {

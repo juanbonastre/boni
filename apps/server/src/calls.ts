@@ -3,22 +3,36 @@
  * phone, and what becomes of what he says. Off until he turns it on, from the phone that is to ring.
  *
  * What holds here, in code and for every call: only a run of his hour, of what he is doing or of his hand rings (waits.ts tells of no other);
- * only the phone he chose, by a sealed message that says neither what is asked nor its name; within his hours, so many a
- * day and so far apart, never during an event of his calendar nor too late; whatever does not ring leaves a notice that
- * says nothing of the question. A call that nobody takes counts, and the third in a row turns its automation off. The
+ * only the phone he chose, by a sealed message that says neither what is asked nor its name; so many a day and so far
+ * apart, and not too late. Whether he may be interrupted now (his hours, an event of his calendar, a situation, his word
+ * for now) is not decided here but asked of intention.ts (D-171), again as the phone is about to ring; told «later», the
+ * call waits for that to end. Whatever does not ring leaves a notice that says nothing of the question. A call that nobody takes counts, and the third in a row turns its automation off. The
  * phone asks here for the questions as it rings, and brings each answer: one said with it locked is from anyone there
  * (`overheard`), so all that comes of it is proposed.
  */
 import { randomUUID } from "node:crypto";
 import { RING_LIMITS } from "@boni/automations";
 import { MS_DAY as DAY, fromLocal, toLocal } from "@boni/calendar";
-import { type AppLanguage, languageOf, type UserStore } from "@boni/store";
+import { type AppLanguage, LIVE, languageOf, type UserStore } from "@boni/store";
 import { momentOf, stillDue } from "./automations/moment.ts";
 import { answerRunGoing, askGivenOf, cancelWaits, runAsks } from "./automations/runs.ts";
+import { runMayRing, situationOfRun } from "./automations/situation.ts";
 import type { PeopleEvent } from "./automations/waits.ts";
+import {
+  type CallAnswer,
+  type CallRule,
+  dropMissed,
+  HOLD_MS,
+  mayCall,
+  noteMissed,
+  settle,
+  type Why,
+} from "./intention.ts";
 
 const SETTING = "calls/setting";
 const STATE = "calls/state";
+/** Those that wait for a situation to end, by their ids: out of the daily copies, as all that says how he was (`LIVE`). */
+const HELD = `${LIVE}calls`;
 const MIN = 60_000;
 const HOUR_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -88,11 +102,24 @@ interface Call {
   again?: true;
   /** An event that ends within so long is the one he comes from: it is not in the way. */
   leaving?: number;
+  /** «Llamar también durante…»: the situations it rings in whatever they, his hours or his calendar say. */
+  during?: string[];
+  /**
+   * Told «later» (intention.ts, whose list says by what), until it rings: since when. `own`: by the very situation that
+   * started it, so its end is what the call waits for, not what leaves it with nothing to ask. Kept apart (`HELD`).
+   */
+  held?: Held;
   /** The phone rang with it: an answer kept there may still come. */
   heard?: true;
   /** A notice still to be told, and from when. */
-  tell?: { what: "wanted" | "stopped"; from: number; until: number };
+  tell?: { what: "wanted" | "stopped"; from: number; until: number; quiet?: true };
 }
+interface Held {
+  since: number;
+  own?: true;
+}
+/** Why it does not ring now, and what becomes of it; `wait`: another is on, and this one was put off to now. */
+type Stop = { say: CallRule; why: Why } | "wait";
 interface State {
   calls: Call[];
   /** Those that rang and count, each one's instant; `put`: he put it off, so it is not one the next has to wait after. */
@@ -109,8 +136,13 @@ function read<T>(store: Pick<UserStore, "setting">, key: string, born: T): T {
   }
 }
 const settingOf = (store: UserStore) => read(store, SETTING, BORN);
-const stateOf = (store: UserStore): State =>
-  read<State>(store, STATE, { calls: [], rang: [], missed: {} });
+const heldIn = (store: Pick<UserStore, "setting">) => read<Record<string, Held>>(store, HELD, {});
+function stateOf(store: UserStore): State {
+  const s = read<State>(store, STATE, { calls: [], rang: [], missed: {} });
+  const held = heldIn(store);
+  for (const c of s.calls) if (held[c.id]) c.held = held[c.id] as Held;
+  return s;
+}
 /** Changes what is kept of the calls, all in one go: nothing else runs between what it reads and what it writes. */
 function change<T>(store: UserStore, f: (s: State) => T): T {
   const s = stateOf(store);
@@ -121,11 +153,18 @@ function change<T>(store: UserStore, f: (s: State) => T): T {
     ),
   );
   s.calls = s.calls.filter((c) => !drop.has(c));
-  store.setSetting(STATE, JSON.stringify(s));
+  const held = Object.fromEntries(s.calls.flatMap((c) => (c.held ? [[c.id, c.held]] : [])));
+  if (JSON.stringify(held) !== JSON.stringify(heldIn(store)))
+    store.setSetting(HELD, JSON.stringify(held));
+  store.setSetting(
+    STATE,
+    JSON.stringify(s, (k, v) => (k === "held" ? undefined : v)),
+  );
   return r;
 }
 
 const minutes = (hour: string) => Number(hour.slice(0, 2)) * 60 + Number(hour.slice(3));
+const idsOf = (calls: readonly Call[]) => calls.map((c) => c.id);
 const ringing = (c: Call) => c.state === "sent" || c.state === "ringing";
 
 /** A question as the phone says it aloud. */
@@ -181,6 +220,8 @@ export interface CallsOptions {
       opens: null,
       one: { id: string; ttl: number },
       about: { automation: string; run: string },
+      /** With no sound: what it was for is gone. */
+      how?: "quiet" | null,
     ): Promise<boolean>;
   };
   /** Tells that phone, sealed; false when it did not take it. `counts`: among the hour's notices. */
@@ -303,14 +344,17 @@ export class Calls {
   private async quiet(account: number, store: UserStore): Promise<void> {
     const gone = change(store, (s) => {
       const live = s.calls.filter((c) => c.state === "due" || ringing(c));
-      const told = live.filter(ringing).map((c) => ({ ...c }));
+      const told = live.map((c) => ({ ...c }));
       for (const c of live) this.end(c);
       return told;
     });
-    await Promise.all(gone.map((c) => this.hush(account, c)));
+    // One that waited does not ring any more, and the list says so.
+    for (const c of gone) if (c.held) this.missed(store, c, "no", { by: "off" });
+    await Promise.all(gone.filter(ringing).map((c) => this.hush(account, c)));
   }
 
   private end(c: Call): void {
+    delete c.held;
     c.state = "over";
     c.at = this.now();
     c.until = c.at + KEPT_MS;
@@ -347,64 +391,146 @@ export class Calls {
         at: now,
         until: due?.late ? due.at + due.late : now + LATE_MS,
         ...(due?.leaving ? { leaving: due.leaving } : {}),
+        ...(e.during ? { during: e.during } : {}),
       };
       s.calls.push(call);
       return call.id;
     });
     if (!id) return;
     // Something from outside decided that it asks: a mail does not make his phone ring.
-    if (e.outside) return this.instead(account, store, id, "from outside");
+    if (e.outside || !runMayRing(store, e.run))
+      return this.instead(account, store, id, "from outside", { why: { by: "outside" } });
     // Its hour was missed (the server was off, or he took hours to answer what it asked before): its moment is gone,
     // though the run went on.
     const began = r ? (r.started ?? r.at) : now;
     if ((due && began - due.at > most) || (e.after && now - (due?.at ?? began) > most))
-      return this.instead(account, store, id, "late");
+      return this.instead(account, store, id, "late", { why: { by: "late" } });
     await this.ring(account, store, id);
   }
 
-  /** Why this call may not ring now, or null; `wait`: it may in a while. */
-  private async stops(account: number, store: UserStore, c: Call): Promise<string | null> {
+  /** Why this call may not ring now, or null. */
+  private async stops(account: number, store: UserStore, c: Call): Promise<Stop | null> {
     const k = settingOf(store);
     const now = this.now();
-    if (!k.on || !k.device) return "off";
-    if (c.device !== k.device || !this.o.reaches(account, k.device)) return "no phone";
-    if (now > c.until) return "late";
+    const no = (by: Why["by"]): Stop => ({ say: "notice", why: { by } });
+    if (!k.on || !k.device) return no("off");
+    if (c.device !== k.device || !this.o.reaches(account, k.device)) return no("unreached");
+    if (now > c.until) return no("late");
+    const m = await this.moment(account, k, c);
+    // What only waits for a situation to end is not left for a limit that may have passed by then.
+    if (m && m.say !== "notice") return m;
     const s = stateOf(store);
     if (s.calls.some((x) => x.id !== c.id && (ringing(x) || x.state === "talking")))
-      return c.again ? "wait" : "another";
+      return c.again ? "wait" : no("another");
     if (!c.again) {
-      if (s.rang.some((x) => !x.put && now - x.at < k.gapMin * MIN)) return "gap";
+      if (s.rang.some((x) => !x.put && now - x.at < k.gapMin * MIN)) return no("gap");
       const here = toLocal(now, this.o.tz);
       const today = s.rang.filter((x) => toLocal(x.at, this.o.tz).day === here.day);
-      if (today.length >= k.perDay) return "day";
+      if (today.length >= k.perDay) return no("day");
     }
-    return this.moment(account, k, c);
+    return m;
   }
 
   /** Why now is no moment to ring, whatever has rung before, or null. */
-  private async moment(account: number, k: Setting, c: Call): Promise<string | null> {
-    const { minute } = toLocal(this.now(), this.o.tz);
-    if (minute < minutes(k.from) || minute >= minutes(k.to)) return "hours";
+  private async moment(
+    account: number,
+    k: Setting,
+    c: Call,
+  ): Promise<Exclude<Stop, "wait"> | null> {
+    const store = this.o.host.store(account);
+    const now = this.now();
     // Put off, it is for the moment he chose.
-    if (!c.again && !stillDue(this.o.host.store(account), c.run, this.now())) return "over";
-    // A calendar that cannot be read says nothing of whether he can talk: it does not ring.
-    const leaving = c.again ? 0 : (c.leaving ?? 0);
-    return (await this.o.busy(account, leaving).catch(() => true)) ? "event" : null;
+    if (!c.again && !c.held?.own && !stillDue(store, c.run, now))
+      return { say: "notice", why: { by: "over" } };
+    if (!c.again && !runMayRing(store, c.run)) return { say: "notice", why: { by: "outside" } };
+    const leaving = c.again || c.held ? 0 : (c.leaving ?? 0);
+    const asked = mayCall(store, {
+      now,
+      tz: this.o.tz,
+      during: c.during,
+      from: minutes(k.from),
+      to: minutes(k.to),
+      // A calendar that cannot be read says nothing of whether he can talk: it does not ring.
+      busy: () => this.o.busy(account, leaving),
+    });
+    const a = await asked.catch((e): CallAnswer => {
+      // It leaves its notice, never nothing (docs/situaciones.md §10).
+      this.log(account, c.id, `not known whether it may (${(e as Error).message.slice(0, 80)})`);
+      return { say: "notice", why: { by: "other" } };
+    });
+    return a.say === "yes" ? null : a;
+  }
+
+  /** In «Lo que no sonó»: why his phone did not ring for this one, and what became of it. */
+  private missed(store: UserStore, c: Call, how: CallRule, why?: Why): void {
+    const m = { id: c.id, what: "call" as const, text: c.name, how, ...(why ? { why } : {}) };
+    const about = { automation: c.automation, run: c.run };
+    try {
+      noteMissed(store, { ...m, about }, this.now());
+    } catch (e) {
+      // What becomes of the call does not hang on it.
+      this.o.log?.(`call ${c.id.slice(0, 8)} not listed: ${(e as Error).message.slice(0, 80)}`);
+    }
+  }
+
+  /** What becomes of one that may not ring: it waits, leaves its notice, or is only in the list. */
+  private async stopped(
+    account: number,
+    store: UserStore,
+    id: string,
+    stop: Exclude<Stop, "wait">,
+    still: (c: Call) => boolean,
+  ): Promise<void> {
+    const { why } = stop;
+    const now = this.now();
+    if (stop.say === "notice") return this.instead(account, store, id, why.by, { why, still });
+    const c = stateOf(store).calls.find((x) => x.id === id);
+    if (!c || !still(c)) return;
+    // One that waits already goes on waiting while something says that no call rings at all.
+    const say = c.held ? "later" : stop.say;
+    if (say === "later") {
+      const r = store.journal.automationRun(c.run);
+      const own = c.held?.own ?? (!!why.id && !!r && situationOfRun(store, r)?.id === why.id);
+      const since = c.held?.since ?? now;
+      const held: Held = { since, ...(own ? { own: true } : {}) };
+      // Asked again at each look: what has not changed is not written.
+      if (c.state !== "due" || JSON.stringify(c.held) !== JSON.stringify(held)) {
+        change(store, (s) => {
+          const x = s.calls.find((y) => y.id === id);
+          if (!x) return;
+          x.state = "due";
+          x.held = held;
+          x.until = since + HOLD_MS;
+          s.rang = s.rang.filter((y) => y.id !== id);
+        });
+        this.log(account, id, `waits (${why.by})`);
+      }
+    } else {
+      change(store, (s) => {
+        const x = s.calls.find((y) => y.id === id);
+        if (x) this.end(x);
+        s.rang = s.rang.filter((y) => y.id !== id);
+      });
+      this.log(account, id, `not said (${why.by})`);
+    }
+    this.missed(store, c, say, why);
   }
 
   private async ring(account: number, store: UserStore, id: string): Promise<void> {
     const find = (s: State) => s.calls.find((c) => c.id === id && c.state === "due");
     const c = find(stateOf(store));
     if (!c) return;
-    const why = await this.stops(account, store, c);
-    if (why === "wait") return;
-    if (why) return this.instead(account, store, id, why);
+    const stop = await this.stops(account, store, c);
+    if (stop === "wait") return;
+    if (stop) return this.stopped(account, store, id, stop, (x) => x.state === "due");
     const now = this.now();
     // What it waits for may have changed while the calendar was read.
     const told = change(store, (s) => {
       const mine = find(s);
       if (!mine || !settingOf(store).on || !questionsOf(store, mine.run).length) return null;
       mine.state = "sent";
+      // It waited for this moment: from here it is as late as any other.
+      if (mine.held) mine.until = now + LATE_MS;
       if (!mine.again) s.rang.push({ id, at: now });
       return { ...mine };
     });
@@ -418,7 +544,10 @@ export class Calls {
     this.log(account, id, taken ? "sent" : "the phone did not take it");
     // The phone may have it though its answer was lost, and be ringing already.
     if (!taken)
-      await this.instead(account, store, id, "not taken", { still: (x) => x.state === "sent" });
+      await this.instead(account, store, id, "not taken", {
+        why: { by: "unreached" },
+        still: (x) => x.state === "sent",
+      });
   }
 
   /** It does not ring, or nobody took it: a notice that says nothing of what is asked. */
@@ -433,18 +562,29 @@ export class Calls {
       rang?: boolean;
       /** What it has to be still for this to be so; it may have gone on while something else was waited for. */
       still?: (c: Call) => boolean;
+      /** Why it did not ring, for «Lo que no sonó»; none, it did. */
+      why?: Why;
     } = {},
   ): Promise<void> {
     const now = this.now();
     const ended = change(store, (s) => {
       const c = s.calls.find((x) => x.id === id);
-      if (!c || (o.still && !o.still(c))) return false;
+      if (!c || (o.still && !o.still(c))) return null;
+      // It waited until its term passed: what he may still read of it does not sound (docs/situaciones.md §5).
+      const quiet = !!c.held && o.why?.by === "late";
       this.end(c);
-      c.tell = { what: o.what ?? "wanted", from: now, until: now + DAY };
+      c.tell = {
+        what: o.what ?? "wanted",
+        from: now,
+        until: now + DAY,
+        ...(quiet ? { quiet: true as const } : {}),
+      };
       if (!o.rang) s.rang = s.rang.filter((x) => x.id !== id);
-      return true;
+      return { ...c };
     });
     if (!ended) return;
+    // One whose term passed is still in the list by what it waited for.
+    if (o.why) this.missed(store, ended, "notice", ended.tell?.quiet ? undefined : o.why);
     this.log(account, id, `notice instead (${why})`);
     await this.tell(account, store, id);
   }
@@ -452,7 +592,7 @@ export class Calls {
   private async tell(account: number, store: UserStore, id: string): Promise<void> {
     const c = stateOf(store).calls.find((x) => x.id === id);
     if (!c?.tell) return;
-    const { what, until } = c.tell;
+    const { what, until, quiet } = c.tell;
     const keep = (tell: Call["tell"]) =>
       change(store, (s) => {
         const mine = s.calls.find((x) => x.id === id);
@@ -471,22 +611,27 @@ export class Calls {
         null,
         { id, ttl: DAY / 1000 },
         { automation: c.automation, run: c.run },
+        ...(quiet ? (["quiet"] as const) : []),
       )
       .catch(() => false);
-    keep(taken ? undefined : { what, until, from: this.now() + RETRY_MS });
+    keep(taken ? undefined : { ...c.tell, from: this.now() + RETRY_MS });
   }
 
   /** Its run went on, ended or was cancelled from elsewhere: with nothing left to ask, the phone stops. */
   private async elsewhere(account: number, store: UserStore, run: string): Promise<void> {
     if (questionsOf(store, run).length) return;
+    // Its notice may still wait to be said.
+    const over = stateOf(store).calls.filter((c) => c.run === run && c.state === "over");
+    settle(store, idsOf(over), this.now(), "moot");
     const told = change(store, (s) => {
       const c = s.calls.find((x) => x.run === run && (x.state === "due" || ringing(x)));
       if (!c) return null;
-      const was = ringing(c) ? { ...c } : null;
+      const was = { ...c };
       this.end(c);
       return was;
     });
-    if (told) {
+    if (told?.held) dropMissed(store, told.id, this.now());
+    if (told && ringing(told)) {
       this.log(account, told.id, "answered elsewhere");
       await this.hush(account, told);
     }
@@ -556,19 +701,21 @@ export class Calls {
       if (!c || now > c.until || !settingOf(store).on || !questionsOf(store, c.run).length)
         return gone;
       // The message may have taken its time: the moment is looked at again.
-      const why = await this.moment(account, settingOf(store), c);
-      if (why) {
+      const stop = await this.moment(account, settingOf(store), c);
+      if (stop) {
         const still = (x: Call) => x.state === "sent";
-        await this.lane(account, () => this.instead(account, store, id, why, { still }));
+        await this.lane(account, () => this.stopped(account, store, id, stop, still));
         return gone;
       }
       const ok = from(["sent"], (x, s) => {
         x.state = "ringing";
+        delete x.held;
         x.heard = true;
         x.at = now;
         x.until = now + RINGING_MS;
         for (const r of s.rang) if (r.id === id) r.at = now;
       });
+      if (ok) dropMissed(store, id, now);
       return ok ? { ok: true } : gone;
     }
     if (b.what === "answered") {
@@ -606,7 +753,7 @@ export class Calls {
       if (!why) return "bad";
       // Also once it said that it rings: another call came first.
       if (!from(["sent", "ringing"], (x) => this.end(x))) return gone;
-      await this.lane(account, () => this.instead(account, store, id, why));
+      await this.lane(account, () => this.instead(account, store, id, why, { why: { by: why } }));
       return { ok: true };
     }
     if (b.what === "later") {
@@ -712,6 +859,7 @@ export class Calls {
       else if ((ringing(c) || c.state === "talking") && now > c.until)
         await this.instead(account, store, c.id, "nothing more heard of it", {
           rang: c.state !== "sent",
+          ...(c.state === "sent" ? { why: { by: "unreached" as const } } : {}),
           still: (x) => x.state === c.state && x.until === c.until,
         });
       else if (c.tell && now >= c.tell.from) await this.tell(account, store, c.id);

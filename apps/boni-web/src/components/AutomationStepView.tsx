@@ -204,7 +204,7 @@ import type { FilterValueSlot } from "./FilterEditor.tsx";
 import { Part } from "./Part.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 import { RecordValue } from "./RecordValue.tsx";
-import { SituationPicker } from "./SituationPicker.tsx";
+import { SituationPicker, SituationsPicker } from "./SituationPicker.tsx";
 
 type Apply = (f: (s: EditorState) => EditorState) => void;
 
@@ -1130,8 +1130,24 @@ function PickerControl({ param, value, set, label, marked }: ControlProps) {
         marked={marked}
       />
     );
+  if (param.many)
+    return (
+      <SituationsPicker
+        value={Array.isArray(value) ? value.filter((x) => typeof x === "string") : []}
+        set={set}
+        label={label}
+      />
+    );
   if (param.of === "situation")
-    return <SituationPicker value={now} set={set} label={label} marked={!!marked} />;
+    return (
+      <SituationPicker
+        value={now}
+        set={set}
+        label={label}
+        marked={!!marked}
+        {...(param.key === SITUATION_PARAMS.only ? { none: v.t("situations.only.none") } : {})}
+      />
+    );
   const place = placeOf(param);
   if (place)
     return (
@@ -1324,6 +1340,7 @@ export function AutomationStepView({
   // «Llamada» (D-127), with a server that can call.
   const asks = step?.type === ASK_TYPE;
   const calling = useStore((s) => s.pageLinks?.knows.includes("calls") === true);
+  const situated = useStore((s) => s.pageLinks?.knows.includes("situations") === true);
   useEffect(() => {
     if (startable || asks) void loadPageLinks();
   }, [startable, asks, stepId]);
@@ -1437,7 +1454,10 @@ export function AutomationStepView({
   const dropped = state.dropped?.step === step.id ? state.dropped.params : null;
   const changed = settingsChanged(step);
   const rowsSaid = labelsOf(step).filter((l) => l.changesRows);
-  const options = optionsLeft(step);
+  // «Llamar también durante…» (D-171), with a server that knows of situations.
+  const options = optionsLeft(step).filter(
+    (p) => p.control !== "picker" || p.of !== "situation" || situated,
+  );
   const close = () => apply((s) => ({ ...s, open: null }));
   /**
    * A required parameter is left once the focus lands somewhere outside it (AU-83). A box it opened (the conditions'
@@ -1987,6 +2007,12 @@ export function AutomationStepView({
                 {step?.type === SITUATION_TYPE && param.key === SITUATION_PARAMS.to && (
                   <p className="muted small">{t("situations.starts")}</p>
                 )}
+                {asks && param.key === ASK_PARAMS.callDuring && (
+                  <p className="muted small">{t("while.during")}</p>
+                )}
+                {step?.type === SITUATION_TYPE && param.key === SITUATION_PARAMS.only && (
+                  <p className="muted small">{t("situations.only.help")}</p>
+                )}
                 {param.key === START_FROM && <StartedByButtons id={state.id} />}
                 {param.key === START_FROM && <CalledBy id={state.id} />}
                 <WaitMost param={param} />
@@ -2076,7 +2102,7 @@ export function AutomationStepView({
                           ? o.control === "toggle"
                             ? true
                             : o.default
-                          : o.control === "list"
+                          : o.control === "list" || (o.control === "picker" && o.many)
                             ? []
                             : "";
                       edit((d) => setParam(d, step.id, o.key, start, names));

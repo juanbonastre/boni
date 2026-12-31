@@ -13,9 +13,11 @@ import {
   diskChunks,
   monthSpan,
   type ObsRow,
+  type Place,
   type Series,
   type UserStore,
 } from "@boni/store";
+import { forgetStretch, placesInUse } from "../situations.ts";
 import type { Analysis } from "./analysis.ts";
 import { Derived, derivedPath, type Source } from "./derived.ts";
 import {
@@ -285,6 +287,16 @@ export class Keeper {
     };
   }
 
+  /** The places he named that have a stay in `[from, to)`: what he is asked of as he deletes it (D-99). */
+  async placesIn(account: number, s: Series, from: number, to: number): Promise<Place[]> {
+    const { segments } = await this.segments(account, s, from, to);
+    const at = segments.flatMap((x) =>
+      x.lat === null || x.lon === null ? [] : [{ lat: x.lat, lon: x.lon }],
+    );
+    const places = this.o.stores.store(account).observations.places();
+    return places.filter((p) => at.some((x) => nearest(places, x) === p));
+  }
+
   /** How many rows a series has in `[from, to)`, and stays and trips where only they are left: what deleting it would take. */
   count(account: number, s: Series, from: number, to: number): Promise<number> {
     return this.lane(account, async () => {
@@ -333,6 +345,8 @@ export class Keeper {
   private gone(account: number, cut: number, by: string): void {
     const store = this.o.stores.store(account);
     const c = store.observations.purge(cut);
+    // What began by being in a place then says it too.
+    forgetStretch(store, c, (run) => store.journal.forgetWhatStarted(run));
     store.audit.record({
       at: this.now(),
       by,
@@ -390,22 +404,22 @@ export class Keeper {
   }
 
   /**
-   * The name he gave a place, and where it is, go with the last stay there that was deleted for good: nothing shows it any
-   * more, and it would go on saying that he was there. With a stretch still in the trash, whose stays are told by
-   * nobody, it waits.
+   * D-99. With a stretch deleted by an app that did not ask him which places go with it, the name he gave a place from a
+   * stay goes with the last stay there that was deleted for good: nothing shows it any more, and it would go on saying that
+   * he was there. One that a situation of his uses stays: it says where that begins.
    */
   private forgetPlaces(account: number, series: string): void {
     const obs = this.o.stores.store(account).observations;
-    const s = obs.one(series);
-    if (!s?.places.length || obs.cuts(series).some((c) => c.state === "trash")) return;
+    if (!obs.one(series)) return;
+    const used = placesInUse(this.o.stores.store(account));
     const stays = this.worked(account)
       .segments(series, 0, Number.MAX_SAFE_INTEGER)
       .flatMap((x) => (x.lat === null || x.lon === null ? [] : [{ lat: x.lat, lon: x.lon }]));
     // Twice as far as one is called by its name: the middle of a stay moves a little with what comes late.
-    const places = s.places.filter((p) =>
-      stays.some((x) => metresBetween(p, x) <= 2 * STAY_METRES),
+    obs.forgetUnseen(
+      series,
+      (p) => used.has(p.id) || stays.some((x) => metresBetween(p, x) <= 2 * STAY_METRES),
     );
-    if (places.length < s.places.length) obs.set(series, { places });
   }
 
   /** A month's file made of the one it has and of its rows here, without what was deleted for good. */
@@ -534,6 +548,20 @@ export class Keeper {
       });
     }
   }
+}
+
+/** The named place a point is in, the nearest one. */
+export function nearest<P extends { lat: number; lon: number }>(
+  places: readonly P[],
+  at: { lat: number; lon: number },
+): P | null {
+  let best: P | null = null;
+  let far = STAY_METRES;
+  for (const p of places) {
+    const d = metresBetween(p, at);
+    if (d <= far) [best, far] = [p, d];
+  }
+  return best;
 }
 
 /** What is left of a month whose rows expired. */

@@ -2180,10 +2180,92 @@ h3 + .access-title {
 .situation-new {
   margin-top: 12px;
 }
+.situation-sign-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+.situation-form fieldset.choices {
+  flex-direction: row;
+}
+.situation-form fieldset.situation-sign {
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+.situation-sign > label,
+.situation-hours > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.situation-sign > .situation-device {
+  flex-direction: row;
+}
+.situation-hours {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.situation-sign .situation-form,
+.setting > .place-name {
+  flex: 1;
+  margin: 0;
+}
+.situation-form .with-gap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.obs-cut-places {
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+.obs-cut-places .situation-device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
 .situation-form-foot {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+/* «Mientras dura» (D-171), under its situation, and «Lo que no sonó» in «Avisos». */
+section:has(> .while) > .setting {
+  border-bottom: 0;
+}
+.while {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.while-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.while-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.missed {
+  margin: 20px 0;
+}
+.missed h4 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
 }
 /* «Dispositivos» (D-137): who has a session on the account; a name may be as long as whoever wrote it wanted. */
 .devices {
@@ -5244,6 +5326,11 @@ th.row-tools .add-col:hover {
 .auto-call-pick > .link-btn {
   flex: none;
 }
+.auto-call-pick.many {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
 .auto-call-fields > .auto-entry-field {
   align-self: stretch;
 }
@@ -7885,6 +7972,20 @@ textarea.db-input {
   min-width: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+/* In a widget all of a card opens its row: what is under the pointer is its name's button. */
+.own-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.own-widget .own-item:hover {
+  background: var(--hover);
+}
+.own-widget .own-cards {
+  --own: 130px;
+  gap: 8px;
 }
 button.own-title {
   padding: 4px 0;
@@ -17723,6 +17824,10 @@ button.auto-log-line {
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
   font-size: 13px;
+}
+.auto-pack-plan li > .own-cards,
+.auto-pack-plan li > .own-rows {
+  margin: 6px 0;
 }
 .auto-pack-collection {
   display: flex;

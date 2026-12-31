@@ -944,6 +944,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     of a board, its columns one after another, as the board has them. What Boni proposes and is not yet accepted is not
     there: it is in the table and in the Bandeja.
   - 30 rows at most, and then «Se muestran 30 de 42». None: «No hay nada en esta vista.»
+  - One drawn with a view of his own (task 418, D-170; docs/vistas.md §6) shows its cards, 130 px or wider, as many as fit
+    beside one another, instead of lines. A press anywhere in one opens its row; the drawing's buttons are not there.
   - What it shows without the server says so along its foot. A view that was deleted leaves only its name and «Esta vista
     ya no existe»; on a device made a shared one, «Solo se ve en un dispositivo personal».
   - **On Android** (`ListWidget.kt`, `ListRules.kt`) it is «Una lista de Boni» in the launcher's list, 4 × 3 cells and
@@ -2009,9 +2011,34 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   row's place, Esc leaves it, and the focus goes back to what opened it. «Con ella empieza: …» names its automations, and
   «Eliminar», pressed twice, says there while it asks what will not start any more.
   «Nueva situación» everywhere. The form: the
-  name, then, on the phone, what it connects to; with none chosen he begins it and ends it, and the form says so. Before Android's question, one line says what it is for and that the choice stays on the
-  phone; after it, the devices paired for calls or music as boxes, each a whole line of 44 px. «Crear» waits for a name. In an
-  automation, the trigger's «Situación» is a list with «Ver en Ajustes» beside it; with none, «Crear en Ajustes».
+  name, then each of its signs in a box of its own (what kind it is, an × that takes it away from any device, and its
+  fields), and a list, «Qué dice que empieza y que acaba», that adds one; with none he begins it and ends it, and the form
+  says so. Taking one away leaves the focus on that list. With two or more, «Cuándo cuenta»: one is enough, or all at once.
+  The phone's two are offered only on the phone; a computer says where they are added. Of Bluetooth: before Android's question, one line says what it is for and that the choice stays on the
+  phone; after it, the devices paired for calls or music as boxes, each a whole line of 44 px. Of a place: his places in a
+  list and «Poner nombre a donde estoy ahora», whose name is kept with Enter without sending the form. Of the calendar: its
+  calendars as boxes, a text of the title, what counts, and a line that such a one never makes the phone ring. Of hours: the
+  seven days as buttons and two hours, which say when the end is of the next day. «Crear» waits for a name and whole signs. In the row, a sign that is alone
+  is not said to be on or off, since the line below says it; with several, each says «ahora sí», «ahora no» or «no se sabe».
+  A situation begun more than six times in an hour says that it starts nothing for a while.
+  In an automation, the trigger's «Situación» is a list with «Ver en Ajustes» beside it; with none, «Crear en Ajustes»; and
+  «Solo si también está en curso», the same list with «Siempre» first.
+- **«Interrumpirme ahora» and «Lo que no sonó»** (task 424, D-171; `Intention.tsx`): at the top of Ajustes › Avisos, only
+  where the server has situations turned on and on a device of his alone. First his word for now: two buttons, «No me
+  interrumpas» and «Ahora sí», each opening under the row «hasta cuándo» (an hour, or a set time; `UntilForm.tsx`, the same
+  form as «Empezar»), which Esc closes; said, the line tells what it does and until when, and one button, «Quitarlo»,
+  takes the place of both. Then the list, the last first, ten at once and «Ver los N»: what it said, as plain text (a call,
+  «Llamada: Clases»), and in `--muted` when, why and how it was left, in whole sentences: «Hoy, 11:20. Estaba en curso
+  «Estudiando». Llegó sin sonido.» One of a run has «Ver», which opens it. Empty, it says «Nada en los últimos siete días».
+- **«Mientras dura»** (task 424, D-171): under each situation, two lists, «Llamadas» and «Avisos», both «Como siempre» until
+  he chooses; with any chosen, «Ver lo que no sonó» goes to the list above. In a «Preguntar» with «Llamada», «Añadir opción»
+  has «Llamar también durante»: his situations as boxes, and a line that says what it passes over and what it never does.
+- **A notice with no sound** (D-171): on Android, a channel of its own, «Avisos sin sonido», of low importance: in the
+  phone's list, never over the screen. On the desktop, a notification without sound and of low urgency.
+- **«Sitios»** (D-179; `SituationPlaces.tsx`): folded under the situations, his places by name with «Cambiar el nombre»
+  (a box in the row's place; Enter keeps it, Esc leaves it, and the focus goes back to the button) and «Olvidar», pressed twice, which says that there is no undo
+  and whether a situation uses it. No coordinates and no map are shown. On deleting a stretch of «Dónde has estado», the
+  places where he was then are boxes, none ticked, under how many points there are (`Recorded.tsx`).
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
@@ -2714,13 +2741,14 @@ AU-222). Who answers it or puts it away is what the server
   13 px and 600, what is under them of normal weight. «Quitar» acts at once, and its notice has «Deshacer» and says
   where its automations and pages went, and what stays and why; coming back, it says when they are off.
   Each of the next two is a window in its place, and closing it goes back to the list:
-  - **«Crear paquete»**: name, «Para qué sirve», his automations and pages with a box each, and «Como plantilla» beside an
+  - **«Crear paquete»**: name, «Para qué sirve», his automations, pages and own views with a box each, and «Como plantilla» beside an
     automation chosen. «Continuar» shows «Contenido de «…»» by kind, «No se incluye» and «Cambios» when there are, and a
     note on `--surface-2` that what is written in the steps goes; «Atrás» keeps what he chose, and «Guardar archivo» is the
     system's own way to keep a file.
   - **«Instalar «…»»**: all it will do, before anything is done: the automations with what starts each and «Lo que podrá
     hacer», under «Llegan sin publicar…»; the templates; each collection with «Usar la mía» / «Crear otra» when his would
-    do, or why it will not; the pages, each with what its buttons change («Con un botón: Crea filas en …»); the functions.
+    do, or why it will not; the pages, each with what its buttons change («Con un botón: Crea filas en …»); his own views (D-170), each drawn over a made-up row whose values are
+    the names of its slots, with its code folded and a line per button; the functions.
     An automation with a «Acción de Boni» says so under what it could do. A choice asks the server again, and «Instalar» waits for it. What is
     wrong is said in the foot in `--bad`: with «Reintentar» when nobody answered, with «Elegir otro archivo» when the file is no good.
 
@@ -3459,6 +3487,8 @@ AU-222). Who answers it or puts it away is what the server
   The password's window could not show (D-174, 2026-12-31): the sentence says that Boni asks again and to close any
   open menu if it is not seen; when it gives up, the error says that it never showed, or that the system has nothing to ask with, and
   that trying again downloads nothing. With Boni behind another program, a system notice says it too and opens this row.
+  A Boni that a version before 0.4.122 opened after its update cannot ask at all: pressed, the error says at once to close
+  it («Salir» in the tray) and open it, and nothing is downloaded.
   Installed, Boni starts again at once; with something typed that is saved nowhere, the sentence says so and the button is
   «Reiniciar ahora». Closing Ajustes does not stop it: opened again it shows the step, and closed, how it ended is a
   notice. A notice says once per version and window that there is one, with «Ver»; it never updates by itself, and there

@@ -118,6 +118,8 @@ const MIGRATIONS = [
      CHECK (owner_id <> account_id)
    ) WITHOUT ROWID;
    CREATE INDEX shares_account ON shares(account_id);`,
+  // Whether the app of a push address knows a notice with no sound (task 424, D-171): one of before would sound it.
+  `ALTER TABLE push ADD COLUMN silent INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openSystemDb(path: string): SystemDb {

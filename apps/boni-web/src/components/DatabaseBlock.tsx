@@ -4091,6 +4091,7 @@ export function OwnCards({
   titles,
   fresh = null,
   inside = false,
+  onOpen,
 }: {
   type: DataType;
   rows: readonly DataRow[];
@@ -4100,6 +4101,8 @@ export function OwnCards({
   fresh?: string | null;
   /** Only shown, as the conversation shows a drawing: nothing in it is pressed nor changed. */
   inside?: boolean;
+  /** Only shown, and a press anywhere in a row opens it (a widget of the computer). */
+  onOpen?: (row: DataRow) => void;
 }) {
   const t = useStore((s) => s.t);
   const cards = useCardMenu(type, fresh);
@@ -4133,7 +4136,11 @@ export function OwnCards({
             calcs={calcs}
             still={inside}
             title={
-              inside || !title ? (
+              onOpen ? (
+                <button type="button" className="own-title own-open" onClick={() => onOpen(r)}>
+                  {nameOf(r)}
+                </button>
+              ) : inside || !title ? (
                 <strong className="own-title">{nameOf(r)}</strong>
               ) : thumb ? (
                 <button

@@ -201,6 +201,10 @@ export class Push {
   onPost:
     | ((userId: number, code: "network" | "push-failed" | "push-refused" | null) => void)
     | null = null;
+  /** By which door what it has to say itself goes to the phones (noticeDoor.ts); none, straight to them. */
+  say: ((userId: number, text: string) => void) | null = null;
+  /** One that did not fit in the hour and is not sent again; `alone`, it went to no computer either. */
+  onLeft: ((userId: number, text: string, more: NoticeMore, alone: boolean) => void) | null = null;
   private readonly opts: {
     hosts: string[];
     token?: string;
@@ -246,13 +250,22 @@ export class Push {
     }
   }
 
-  /** This session's address: for reminders, or for notices with the keys its device made (never in the clear). */
-  register(tokenHash: string, userId: number, endpoint: string, notices?: PushKeys): void {
+  /**
+   * This session's address: for reminders, or for notices with the keys its device made (never in the clear). `silent`: its
+   * app knows a notice with no sound, which one of before would sound.
+   */
+  register(
+    tokenHash: string,
+    userId: number,
+    endpoint: string,
+    notices?: PushKeys,
+    silent = false,
+  ): void {
     this.db
       .prepare(
-        `INSERT INTO push (token_hash, account_id, endpoint, updated, kind, p256dh, auth) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO push (token_hash, account_id, endpoint, updated, kind, p256dh, auth, silent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (token_hash) DO UPDATE SET endpoint = excluded.endpoint, updated = excluded.updated,
-           kind = excluded.kind, p256dh = excluded.p256dh, auth = excluded.auth`,
+           kind = excluded.kind, p256dh = excluded.p256dh, auth = excluded.auth, silent = excluded.silent`,
       )
       .run(
         tokenHash,
@@ -262,6 +275,7 @@ export class Push {
         notices ? "notices" : "reminders",
         notices?.p256dh ?? null,
         notices?.auth ?? null,
+        notices && silent ? 1 : 0,
       );
   }
 
@@ -286,7 +300,7 @@ export class Push {
   private rows(userId: number, kind: PushKind) {
     return this.db
       .prepare(
-        `SELECT p.token_hash, p.endpoint, p.p256dh, p.auth, d.trust, d.id AS device FROM push p
+        `SELECT p.token_hash, p.endpoint, p.p256dh, p.auth, p.silent, d.trust, d.id AS device FROM push p
          JOIN sessions s ON s.token_hash = p.token_hash JOIN devices d ON d.id = s.device_id
          WHERE p.account_id = ? AND p.kind = ? ORDER BY p.updated DESC`,
       )
@@ -295,6 +309,7 @@ export class Push {
       endpoint: string;
       p256dh: string | null;
       auth: string | null;
+      silent: 0 | 1;
       trust: "personal" | "shared" | "ambient";
       device: string;
     }[];
@@ -331,9 +346,9 @@ export class Push {
     }
   }
 
-  /** Whether the account has a device that shows Boni's notices. */
-  shows(userId: number): boolean {
-    return this.rows(userId, "notices").length > 0;
+  /** Whether the account has a device that shows Boni's notices; `silent`, those with no sound. */
+  shows(userId: number, silent = false): boolean {
+    return this.rows(userId, "notices").some((r) => !silent || r.silent === 1);
   }
   /** Whether it has any the distributor posts to: Boni's, or Boni Calendar's for its reminders. */
   reaches(userId: number): boolean {
@@ -348,28 +363,39 @@ export class Push {
    * A notice of Boni's for the account's devices that show them (Boni's app), now: its text (cut at 500, as
    * `notify` cuts it), sealed for each device with its own keys. Returns how many devices it was sent to; none
    * past the hourly cap (said in the log): how many were left out goes in one, as soon as the hour lets it. `more`: the run a tap opens, and the question its buttons answer, for a
-   * device that may (AU-102, AU-247); an app from before shows the text alone. `one`: a single device is told.
+   * device that may (AU-102, AU-247); an app from before shows the text alone. `one`: a single device is told. `silent`:
+   * only those whose app knows how; the others find it in «Lo que no sonó», so it is not one that was left out.
    */
-  async notice(userId: number, text: string, more: NoticeMore = {}): Promise<number> {
-    const rows = this.rows(userId, "notices");
+  async notice(
+    userId: number,
+    text: string,
+    more: NoticeMore = {},
+    alone = false,
+  ): Promise<number> {
+    const rows = this.rows(userId, "notices").filter((r) => !more.silent || r.silent === 1);
     if (!rows.length) return 0;
     const now = this.opts.now?.() ?? Date.now();
     const recent = this.inHour(userId, now);
     if (recent.length >= NOTICES_PER_HOUR) {
       this.log(`push ${userId}: notice not sent, ${NOTICES_PER_HOUR} already in the last hour`);
-      if (!more.again) this.leftOut(userId, 1);
+      if (!more.again && !more.silent) {
+        this.leftOut(userId, 1);
+        this.onLeft?.(userId, text, more, alone);
+      }
       return 0;
     }
     recent.push(now);
     this.sentAt.set(userId, recent);
-    const said = {
-      kind: "notice",
-      id: more.one?.id ?? randomUUID(),
-      text: text.slice(0, 500),
-      at: now,
-    };
-    const { about, ask, opens } = more;
+    const { about, ask, opens, own, silent } = more;
+    const id = more.one?.id ?? more.id ?? randomUUID();
     const payload = (trust: (typeof rows)[number]["trust"]) => {
+      const said = {
+        kind: "notice",
+        id,
+        text: (own && trust === "personal" ? own : text).slice(0, 500),
+        at: now,
+        ...(silent ? { silent } : {}),
+      };
       if (!about) return Buffer.from(JSON.stringify({ ...said, ...(opens ? { opens } : {}) }));
       if (!ask || !mayAnswer(ask, trust)) return Buffer.from(JSON.stringify({ ...said, about }));
       const { personal: _, ...buttons } = ask;
@@ -390,7 +416,11 @@ export class Push {
         return false;
       }
       // RFC 8030: how it is sealed, how long it may wait for the device (a day at most) and that it should wake it.
-      const headers = { ...SEALED, ttl: String(more.one?.ttl ?? 86_400), urgency: "high" };
+      const headers = {
+        ...SEALED,
+        ttl: String(more.one?.ttl ?? 86_400),
+        urgency: silent ? "normal" : "high",
+      };
       return this.post(userId, r.token_hash, r.endpoint, body, headers, !more.again);
     };
     let n = 0;
@@ -464,7 +494,8 @@ export class Push {
         n === 1
           ? "Un aviso más no llegó al móvil: hubo demasiados en una hora."
           : `${n} avisos más no llegaron al móvil: hubo demasiados en una hora.`;
-      void this.notice(userId, text);
+      if (this.say) this.say(userId, text);
+      else void this.notice(userId, text);
     }, wait);
     timer.unref();
     this.left.set(userId, { n: more, timer });

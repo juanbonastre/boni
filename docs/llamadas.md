@@ -78,6 +78,9 @@ Son topes del código, no consejos al modelo. Se cambian en Ajustes → Avisos, 
   la que sale.
 - Si el móvil se pone solo en «No molestar» al conducir, no suena y queda el aviso. Android no deja saber de antemano que lo
   hará, así que Boni no lo puede comprobar al elegir el coche.
+- Las horas y los eventos se los puede saltar él, y nadie más: con «Ahora sí», o con «Llamar también durante» y una
+  situación suya en esa pregunta. Y una situación puede hacer que la llamada espere, se quede en aviso o no suene
+  (`situaciones.md` §5, D-171; apagado con el resto de las situaciones). Los topes de cantidad valen siempre.
 - Suena 30 segundos y no insiste: queda el aviso. «Ahora no» ofrece «En 15 minutos», «Esta tarde» y «Hoy no».
 - Tras tres seguidas sin contestar, la automatización se para y lo dice.
 - El aviso que queda dice «Boni quería preguntarte algo». La pregunta se ve al desbloquear.
@@ -174,7 +177,7 @@ círculo con una voz de verdad, tocar una respuesta con ruido, girar el móvil a
   móvil enseñaría la pregunta que la llamada calla. La tarjeta de la Bandeja, si la lleva, es la de siempre.
 - **Quién decide que suena** (`apps/server/src/calls.ts`): el servidor, por este orden: encendido, a menos de 15 minutos
   de su hora, dentro de las horas, tres al día, una hora desde la anterior, sin otra en marcha y sin un evento con hora
-  en el calendario. Las horas y el calendario se miran otra vez cuando el móvil dice que va a sonar. Lo que pregunta horas
+  en el calendario. Las horas y el calendario los mira `intention.ts`, que vale también para los avisos (D-171), y se miran otra vez cuando el móvil dice que va a sonar. Lo que pregunta horas
   después de la suya, porque antes esperó otra respuesta, no suena. Si algo no deja, queda el aviso «Boni quería
   preguntarte algo». Al encenderla nace de 9:00 a 21:00,
   tres al día y con una hora entre dos; se elige de una a cinco al día y de 30 minutos a tres horas.
@@ -225,11 +228,12 @@ sin encender hasta que estén las demás partes de `situaciones.md`. Apagado, un
 
 - **Una situación es suya** (`apps/server/src/situations.ts`): el nombre que él le da («En el coche») y su señal, lo que
   dice que empieza y que acaba. La lista nace vacía y ningún código conoce ninguna por su nombre. En código solo están
-  cerrados los tipos de señal; hoy hay uno, `bluetooth`: el móvil se conecta a un aparato, o a uno de varios, que él eligió
+  cerrados los tipos de señal; esta sección cuenta el primero, `bluetooth`, y los demás (un sitio, un evento, unas horas)
+  están en `situaciones.md` §4.1. El móvil se conecta a un aparato, o a uno de varios, que él eligió
   entre los ya emparejados para llamadas o música, que son las conexiones que Android le cuenta. Empieza con el primero que
   se conecta y acaba al irse el último: un coche que solo corta la música sigue ahí. Se crea en Ajustes › Situaciones, en
-  el móvil que la va a notar; desde otro aparato personal se le cambia el nombre o se elimina, y si en otro móvil se eligen
-  aparatos, pasa a notarla ese. Sin elegir ninguno, o creada desde un ordenador, no tiene señal: la empieza y la acaba él. Hasta 30, con nombres de 60 letras y sin repetir. Cada una
+  el móvil que la va a notar; desde otro aparato personal se le cambia el nombre, se le quita la señal o se elimina, y otro
+  móvil puede añadir la suya. Sin ninguna señal, la empieza y la acaba él. Hasta 30, con nombres de 60 letras y sin repetir. Cada una
   dice qué automatizaciones empieza, y al ir a eliminarla avisa de que ya no empezarán.
 - **Qué sale del móvil** (`Signs.kt`): que una señal empezó o acabó, y hace cuánto. Qué aparatos son, su nombre y su
   dirección se quedan en el móvil, y la dirección no llega ni a la página. Al cerrar la sesión se
@@ -265,13 +269,10 @@ sin encender hasta que estén las demás partes de `situaciones.md`. Apagado, un
 - **Lo que cambia en la llamada** cuando la empezó una situación: puede sonar hasta 30 minutos tarde; un evento que acaba en
   menos de 30 minutos es del que viene, y no la para; y al ir a sonar se mira otra vez, de modo que si ya se bajó del coche
   queda el aviso, aunque mientras tanto se haya cambiado el disparador. Si él la dejó para más tarde, suena a la hora que dijo. Todo lo demás del §5 sigue igual.
-- **Para otra clase de señal** (un sitio, unas horas, el calendario), antes de añadirla: la llamada tiene que mirar, al
-  publicar y otra vez al sonar, qué señales tiene la situación. Solo pueden hacer sonar el móvil su mano, el Bluetooth, un
-  sitio o unas horas; nunca algo que venga del calendario o de una automatización.
+- **Qué señales pueden hacerla sonar**: su mano, el Bluetooth, un sitio o unas horas; nunca algo que venga del calendario,
+  donde también escriben otros, ni de una automatización. Se mira al publicar y otra vez al sonar (`situaciones.md` §4.1).
 
-**Queda para después** (`situaciones.md`): otras clases de señal, varias señales en una situación, quitarle la señal desde un
-ordenador, que una automatización la empiece, que la situación decida qué suena, y que una que empieza y acaba más de seis
-veces en una hora deje de iniciar nada un rato.
+**Queda para después** (`situaciones.md`): que una automatización la empiece.
 
 **Cuando falla**
 

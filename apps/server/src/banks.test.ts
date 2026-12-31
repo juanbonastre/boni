@@ -40,6 +40,8 @@ let base: string;
 let id: number;
 let token: string;
 let told: string[];
+/** Which of them never wait for him to be free (D-171). */
+let hows: (string | null)[];
 let log: string[];
 let close: () => Promise<void>;
 
@@ -69,7 +71,9 @@ beforeEach(async () => {
   const key = randomBytes(32);
   host = new AgentHost({ dataDir: dir, providers: null });
   moneyStore([{ title: "Cena", date: "2026-10-06", amount: -60 }], {}, host.store(id));
-  host.notifyOne = async (_a, text) => {
+  hows = [];
+  host.notifyOne = async (_a, text, _opens, _one, _about, how) => {
+    hows.push(how ?? null);
     told.push(text);
     return true;
   };
@@ -419,6 +423,10 @@ describe("its consent", () => {
     await banks.tick([id]);
     expect(about()).toHaveLength(2);
     expect(about()[1]).toContain("Mañana");
+    // Whatever he is doing (D-171); that more lines wait is not one of those.
+    expect(hows.map((h, i) => [h, told[i]?.includes("Renuévalo")])).toEqual(
+      hows.map((_, i) => (told[i]?.includes("Renuévalo") ? ["must", true] : [null, false])),
+    );
   });
 
   it("over, it is told at once and read no more; renewed, each account goes on as he left it", async () => {

@@ -17,7 +17,8 @@
     <queries>
         <package android:name="io.github.juanbonastre.bonicalendar" />
     </queries>
-    <!-- Where the phone is (Recorder.kt, docs/datos.md §6.5): asked for only when it is turned on in Privacidad. -->
+    <!-- Where the phone is (Recorder.kt, docs/datos.md §6.5): asked for only when it is turned on in Privacidad, or when a
+         situation of his is given a place (Places.kt, D-179). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
