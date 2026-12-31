@@ -8197,9 +8197,14 @@ textarea.db-input {
 .memory-actions .btn[aria-disabled="true"] {
   opacity: 0.55;
 }
-.memory-words {
+.input.area.memory-words {
+  height: auto;
+  min-height: 72px;
   max-height: 40vh;
   field-sizing: content;
+}
+.m-app .input.area.memory-words {
+  min-height: 96px;
 }
 /* On «¿Lo recuerdo?»: the part of «Memoria» it goes to, said before the two. */
 .memory-where {

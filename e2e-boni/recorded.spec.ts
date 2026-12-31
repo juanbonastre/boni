@@ -140,6 +140,50 @@ test("DT-26: a stretch deleted waits in the trash: brought back, or deleted for 
   await expect(modal).toContainText(/12[.\s]335 apuntes/);
 });
 
+for (const [how, broken, words] of [
+  ["with no connection", { on: "" }, "Sin conexión"],
+  ["never answered", { on: "", cutAfter: 200 }, /\S/],
+  ["refused by the server", { on: "", status: 500, error: "server" }, /\S/],
+] as const)
+  test(`«Deshacer» of a stretch deleted, ${how}: said, and the stretch waits in the trash`, async ({
+    page,
+  }) => {
+    const modal = await privacy(page, { series: [{ ...LOCATION }], known: ["location"] });
+    await modal.getByRole("button", { name: title }).click();
+    await modal.getByRole("button", { name: "Borrar un tramo: Dónde has estado" }).click();
+    await modal.getByLabel("Desde").fill("2026-12-01T10:00");
+    await modal.getByLabel("Hasta").fill("2026-12-01T12:00");
+    await modal.getByRole("button", { name: "Borrar", exact: true }).click();
+    const back = page.locator(".toast").getByRole("button", { name: "Deshacer" });
+    await expect(back).toBeVisible();
+    await fault(page, broken);
+    await back.click();
+    await expect(back).toHaveCount(0);
+    await expect(page.locator(".toast")).toContainText(words);
+    await fault(page, null);
+    await modal.getByRole("button", { name: "Tramos borrados: Dónde has estado" }).click();
+    await modal.getByRole("button", { name: "Recuperar" }).click();
+    await expect(modal).toContainText(/12[.\s]345 apuntes/);
+  });
+
+test("«Deshacer» of a stretch that another device deleted for good meanwhile says it is gone", async ({
+  page,
+}) => {
+  const modal = await privacy(page, { series: [{ ...LOCATION }], known: ["location"] });
+  await modal.getByRole("button", { name: title }).click();
+  await modal.getByRole("button", { name: "Borrar un tramo: Dónde has estado" }).click();
+  await modal.getByLabel("Desde").fill("2026-12-01T10:00");
+  await modal.getByLabel("Hasta").fill("2026-12-01T12:00");
+  await modal.getByRole("button", { name: "Borrar", exact: true }).click();
+  await expect(page.locator(".toast").getByRole("button", { name: "Deshacer" })).toBeVisible();
+  const now = await elsewhere(page, "GET", "api/observations");
+  const cut = now.body.series[0].trash[0].id as number;
+  expect((await elsewhere(page, "DELETE", `api/observations/cuts/${cut}`)).status).toBe(200);
+  await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
+  await expect(page.locator(".toast")).toContainText("Ya no está: se quitó en otro sitio.");
+  await expect(modal.getByRole("button", { name: /Tramos borrados/ })).toHaveCount(0);
+});
+
 test("with no connection nothing changes and it is said; with a server from before it, or nothing recorded, nothing is offered", async ({
   page,
 }) => {

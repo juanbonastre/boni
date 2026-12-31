@@ -2275,7 +2275,7 @@ AU-222). Who answers it or puts it away is what the server
   more in its own place, with the focus on the one that does it, and «Cancelar» gives it back. The bank's words are
   always plain text.
   **Correo**: not connected, server (empty, «imap.example.com» as its example), folder, user and app password, and "Conectar", which
-  tries the connection before anything is kept (a wrong password is said under the form); on a phone one field per row,
+  tries the connection before anything is kept (a wrong password, or a folder that is not there, is said under the form); on a phone one field per row,
   the user's with the keyboard for addresses; what is typed stays, in memory only, until
   it connects or «Cancelar». Connected: who, the last
   check and how many mails, and "Comprobar ahora"; then «Autenticación» (AU-250), a row with a select: «Ninguno» (the
@@ -2284,8 +2284,10 @@ AU-222). Who answers it or puts it away is what the server
   a picked server no longer among those mails stays selected, disabled in the list, and a muted line says that until
   it appears again Boni always asks; with no server in his mail the select is disabled and a line says so; a pick
   saves at once with a toast «Autenticación guardada»; under it three closed groups, each with a summary on its right:
-  "Colecciones de destino" (the marked ones; open when none is marked, as it needs doing): one switch per collection
-  tasks from mail may go to, never "Correos" itself nor a hidden one; "Guía de lectura" (docs/nucleo.md 7.4b; summary
+  "Colecciones de destino" (the marked ones, or «Sin guardar: …»; open when none is marked, as it needs doing): one switch per
+  collection tasks from mail may go to, never "Correos" itself nor a hidden one, and one primary button that sends them
+  all at once, «Empezar a leer» the first time and «Guardar colecciones» after (D-117; what is typed in the guide and not
+  saved goes with them); what is marked or typed and not sent outlives another tab and closing Ajustes, in memory; "Guía de lectura" (docs/nucleo.md 7.4b; summary
   "Con indicaciones · Reglas: n · Ejemplos: n"): "Tus indicaciones" (a textarea over the whole row, "Guardar" enabled
   only when it changed), one row per rule (sender, what it does, "Quitar"; a long address breaks rather than overflow)
   and a row to add one (address or @domain taking the room; the action select and "Añadir" wrap under it when
@@ -2296,8 +2298,10 @@ AU-222). Who answers it or puts it away is what the server
   indicaciones", focused, for him to rewrite and save; no rule is added and it is not suggested again) and "Añadir a
   la guía"; "Más
   opciones": "Volver a leer" (a days select, 1 to 30, and "Leer": that mail is read again and its pending proposals
-  are replaced; a toast says how many mails) and the mailbox with "Cambiar" and "Desconectar". The password is never
-  shown again. Once «Leer correo» is an automation (F16 S2b, AU-249), the collections and the guide are its steps'
+  are replaced; a toast says how many mails) and the mailbox with "Cambiar" and "Desconectar", pressed twice («¿Seguro?
+  Pulsa otra vez», D-73). The password is never shown again. While the first check goes on, or the one that starts «Leer
+  correo», the pane reads the mailbox every 3 s for a minute at most, so what came of it shows by itself. A mailbox
+  disconnected from another device is said («El buzón ya no está conectado.») and the form comes back. Once «Leer correo» is an automation (F16 S2b, AU-249), the collections and the guide are its steps'
   panels: under who and the last check one row «Leer correo» with «Abrir» (it opens the automation;
   `automations.read`) takes the place of "Colecciones de destino" and "Guía de lectura", and "Más opciones"
   stays as it is.
