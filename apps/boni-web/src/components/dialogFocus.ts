@@ -11,6 +11,9 @@ const CONTROLS =
 /** The dialogs open, the top one last, each with what had the focus before it. */
 const open: { box: HTMLElement; before: Element | null }[] = [];
 
+/** What had the focus before each menu of the right button, which has no button of its own to go back to. */
+export const menuOpeners = new WeakMap<Element, Element>();
+
 const nowhere = () => !document.activeElement || document.activeElement === document.body;
 
 /** The ref goes on the dialog or on anything inside it. `close`: Esc closes it from anywhere in it, and only it. */
@@ -24,10 +27,9 @@ export function useDialogFocus<E extends HTMLElement>(close?: () => void) {
     // Opened from another dialog that may go with it: then where that one was opened from.
     const opener = open.findLast((d) => d.box.contains(at))?.before ?? null;
     // Chosen in a button's menu, which goes as this opens: then that button.
-    const menus = at?.closest(".pop-box")
-      ? document.querySelectorAll('[aria-haspopup][aria-expanded="true"]')
-      : [];
-    return { at, under: opener ?? [...menus].at(-1) ?? null };
+    const menu = at?.closest(".pop-box");
+    const menus = menu ? document.querySelectorAll('[aria-haspopup][aria-expanded="true"]') : [];
+    return { at, under: opener ?? (menu && menuOpeners.get(menu)) ?? [...menus].at(-1) ?? null };
   });
   useLayoutEffect(() => {
     const box = ref.current?.closest<HTMLElement>('[role="dialog"], [role="menu"]');

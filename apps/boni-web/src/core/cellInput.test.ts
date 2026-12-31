@@ -78,6 +78,9 @@ describe("what is typed in a cell", () => {
     expect(read("money", "2,500", "en", { was })).toEqual(ok({ amount: 2500, currency: "EUR" }));
     expect(read("money", "-1.234,50 €")).toEqual(ok({ amount: -1234.5, currency: "EUR" }));
     expect(read("money", "-€1,234.50", "en")).toEqual(ok({ amount: -1234.5, currency: "EUR" }));
+    // A sign between the figures is no thousands: «12€50» is not 1250 (D-151).
+    for (const text of ["12€50", "12 € 50", "12EUR50"])
+      expect(read("money", text), text).toEqual(no("number"));
     // Another currency's sign is not dropped in silence.
     expect(read("money", "$50", "en", { was })).toEqual(no("number"));
     expect(cellText(field("money"), { amount: 1.5, currency: "EUR" }, "es")).toBe("1,5");
@@ -126,6 +129,14 @@ describe("what is typed in a cell", () => {
     expect(say("en 3 días")).toBe("2026-12-25");
     expect(say("3 de marzo")).toBe("2027-03-03");
     expect(say("tomorrow", "en")).toBe("2026-12-23");
+    // With the words that go before a date, or after it (D-151).
+    expect(say("el 3 de marzo")).toBe("2027-03-03");
+    expect(say("el próximo viernes")).toBe("2026-12-25");
+    expect(say("el viernes que viene")).toBe("2026-12-25");
+    expect(say("para mañana.")).toBe("2026-12-23");
+    expect(say("on dec 30", "en")).toBe("2026-12-30");
+    expect(say("this friday", "en")).toBe("2026-12-25");
+    expect(say("el mar")).toBeNull();
     for (const more of ["dentista mañana", "mañana a las 10", "mañana 9-10", "pronto", "202", ""])
       expect(say(more), more).toBeNull();
     expect(read("date", "mañana").ok).toBe(true);

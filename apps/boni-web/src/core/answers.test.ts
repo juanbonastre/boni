@@ -58,6 +58,12 @@ describe("a number typed in a cell (problem 31)", () => {
         expect(parseNumber(numberText(n, lang), lang), `${n} ${lang}`).toBe(n);
     expect(numberText(1.234, "es")).toBe("1,234");
   });
+
+  it("D-151 · a very small number opens with every figure it has", () => {
+    expect(numberText(1.234567890123e-12, "es")).toBe("0,000000000001234567890123");
+    expect(numberText(-3.0859268526546654e-8, "en")).toBe("-0.000000030859268526546654");
+    expect(numberText(1e21, "es")).toBe("1000000000000000000000");
+  });
 });
 
 describe("a duration typed in a cell (problem 18)", () => {

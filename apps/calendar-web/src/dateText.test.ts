@@ -1,5 +1,5 @@
 /** How the calendar writes days, moments, repetitions and colours, and what it reads as an hour or as a link. */
-import { daysFromCivil, fromLocal, PALETTE } from "@boni/calendar";
+import { daysFromCivil, formatMinute, fromLocal, PALETTE } from "@boni/calendar";
 import { afterEach, describe, expect, it } from "vitest";
 import { COLORS, colorName } from "./colors.ts";
 import { asLink } from "./components/EventDetail.tsx";
@@ -49,6 +49,18 @@ describe("what is typed", () => {
       900, 900, 915, 0, 720,
     ]);
     expect(read(["25:61", "25h", "9:60", "24:01", "tarde", ""])).toEqual(Array(6).fill(null));
+  });
+
+  it("reads back every hour of the day as the calendar writes it (D-151)", () => {
+    for (let m = 0; m < 1440; m++)
+      for (const text of [
+        formatMinute(m, true),
+        formatMinute(m, false, "es"),
+        formatMinute(m, false, "en"),
+        `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`,
+        `${Math.floor(m / 60)}.${String(m % 60).padStart(2, "0")}`,
+      ])
+        expect(parseTime(text), text).toBe(m);
   });
 
   it("completes a link's address, and takes no text that is none (550)", () => {

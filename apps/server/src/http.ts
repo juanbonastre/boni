@@ -98,6 +98,7 @@ import {
   getRow,
   inTrash,
   listRows,
+  looksMark,
   madeOf,
   moveCollection,
   moveRow,
@@ -1602,6 +1603,8 @@ export function makeApp(opts: ServerOptions): App {
             // Nor are the automations' names, which the rows' columns say: another one when any may have changed.
             names: store.journal.automationNamesMark(),
             ...(mark === null ? {} : { shown: mark }),
+            // Nor how his collections look: their views, widths and hidden properties (D-150).
+            looks: looksMark(store),
             // Nor is what others share with him, which is in their stores (D-139).
             ...(theirs === null ? {} : { shared: theirs }),
           });
