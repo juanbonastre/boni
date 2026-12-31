@@ -110,6 +110,24 @@ describe("D-154 · what a page says", () => {
     expect(shown("<ul><li hidden>A<ul><li>B</ul><li>C</ul>")).toBe("- C");
   });
 
+  it("a page badly written loses nothing of what it says: a comment in a script, an end too many", () => {
+    const shown = (html: string) => pageText(page(html)).text;
+    for (const before of [
+      "<script>var a='<!--';</script>",
+      "<style>/* <!-- */</style>",
+      "<!-->",
+      "<!--->",
+      "<!-- x --!>",
+      "<table><colgroup hidden><col><tr><td>Hola</table>",
+      "<p hidden>x<center>Hola</center>",
+      "<h2 hidden>x</h3>",
+    ])
+      expect(shown(`${before}<p>Hola</p>`), before).toContain("Hola");
+    const long = `<div><main><p>${words(40)}</p></div><p>${words(60, "plazo")}</p></main><p>Fuera</p></div>`;
+    expect(shown(long)).toContain("plazo");
+    expect(shown(long)).not.toContain("Fuera");
+  });
+
   it("what is hidden stays so where a browser would not end it", () => {
     for (const html of [
       "<p><b hidden><div>ORDEN</div></b>",
@@ -119,6 +137,7 @@ describe("D-154 · what a page says", () => {
       "<ul><li hidden><table><tr><td><li>ORDEN</li></td></tr></table></li></ul>",
       "<dl><dd hidden><section><dt>ORDEN</dt></section></dd></dl>",
       "<p hidden><object><div>ORDEN</div></object></p>",
+      "<table><tr><td>x<tbody hidden><tr><th>ORDEN</table>",
     ])
       expect(pageText(page(html)).text, html).not.toContain("ORDEN");
     const heads = "<table><thead hidden><tr><th>x<tbody><tr><td>Lunes</table>";

@@ -175,15 +175,26 @@ const NEXT = new Map<string, [closes: string[], within: string[]]>([
         ],
       ] as const,
   ),
-  ["tr", [["tr"], ["table"]]],
+  [
+    "tr",
+    [
+      ["tr", "colgroup", "caption"],
+      ["table", "thead", "tbody", "tfoot"],
+    ],
+  ],
+  ["colgroup", [["colgroup", "caption"], ["table"]]],
   ...["dt", "dd"].map((t) => [t, [["dt", "dd"], ["dl"]]] as const),
   ["option", [["option"], ["select"]]],
-  ...["thead", "tbody", "tfoot"].map((t) => [t, [["thead", "tbody", "tfoot"], ["table"]]] as const),
+  ["optgroup", [["optgroup"], ["select"]]],
+  ...["rt", "rp"].map((t) => [t, [["rt", "rp"], ["ruby"]]] as const),
+  ...["thead", "tbody", "tfoot"].map(
+    (t) => [t, [["thead", "tbody", "tfoot", "tr", "colgroup", "caption"], ["table"]]] as const,
+  ),
 ] as [string, [string[], string[]]][]);
 const PARAGRAPH: [string[], string[]] = [["p"], ["td", "th", "table", "button", "caption"]];
 /** Opened inside a paragraph, they end it. */
 const ENDS_P = new Set(
-  "p div ul ol dl menu h1 h2 h3 h4 h5 h6 table section article main nav header footer aside form fieldset pre blockquote hr details figure figcaption address".split(
+  "p div ul ol dl menu h1 h2 h3 h4 h5 h6 table section article main nav header footer aside form fieldset pre blockquote hr details figure figcaption address center dialog hgroup search summary li dt dd".split(
     " ",
   ),
 );
@@ -195,6 +206,8 @@ const HOLDS = new Set(
 );
 /** These go on after what they are in ends: a hidden one hides on. */
 const GOES_ON = new Set("a b big code em font i nobr s small strike strong tt u".split(" "));
+const PAGE_COMMENT =
+  /(<(script|style|title|textarea)(?=[\s>])[^<>]*>[\s\S]*?(?:<\/\2|$))|<!--(?:-?>|[\s\S]*?(?:--!?>|$))/gi;
 /** How far up an element left open is looked for: a page's own nest far less. */
 const UP = 30;
 /** What the head of a page may hold: anything else is already its body, also with no `</head>` before. */
@@ -237,13 +250,18 @@ function visible(html: string, page: boolean) {
   const stack: { tag: string; hide: boolean; around?: boolean; main?: boolean }[] = [];
   /** How many of each tag are open: closing one that is not leaves the stack alone. */
   const open = new Map<string, number>();
+  /** Of those a page marks as its own, the ones whose end has not come though something around them ended. */
+  const unended = new Map<string, number>();
   let hiddenDepth = 0;
   let aroundDepth = 0;
   let mainDepth = 0;
   let hidden = 0;
   let gathered = 0;
   let title: string | null = null;
-  const plain = html.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+  // In a page, what looks like one inside a script or a title is part of it, and it also ends as a browser lets it end.
+  const plain = page
+    ? html.replace(PAGE_COMMENT, (_, kept?: string) => kept ?? "")
+    : html.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
   // What a page says it is written in («<!doctype html>», «<?xml …?>») is nothing it says.
   const src = page ? plain.replace(/<[!?][^<>]{0,500}>/g, "") : plain;
   const re = /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/g;
@@ -285,11 +303,13 @@ function visible(html: string, page: boolean) {
       put("\n");
     /** Closes what the next of its kind closes, unless it is of another list or table around this one. */
     const next = ([closes, within]: [string[], string[]]) => {
+      let to = -1;
       for (let i = stack.length - 1; i >= 0 && i >= stack.length - UP; i--) {
         const { tag: of, hide } = stack[i] as (typeof stack)[number];
-        if (closes.includes(of)) return close(of);
-        if (within.includes(of) || HOLDS.has(of) || (hide && GOES_ON.has(of))) return;
+        if (closes.includes(of)) to = i;
+        else if (within.includes(of) || HOLDS.has(of) || (hide && GOES_ON.has(of))) break;
       }
+      while (to >= 0 && stack.length > to) close((stack.at(-1) as (typeof stack)[number]).tag);
     };
     const close = (name: string) => {
       while (open.get(name)) {
@@ -297,12 +317,21 @@ function visible(html: string, page: boolean) {
         open.set(s.tag, (open.get(s.tag) as number) - 1);
         if (s.hide) hiddenDepth--;
         if (s.around) aroundDepth--;
-        if (s.main) mainDepth--;
+        // One end too many of something around does not end what the page marks as its own: that waits for its own end.
+        if (s.main && s.tag !== name) unended.set(s.tag, (unended.get(s.tag) ?? 0) + 1);
+        else if (s.main) mainDepth--;
         if (s.tag === name) break;
       }
     };
     if (closing) {
-      close(tag);
+      const ends = open.get(tag)
+        ? tag
+        : HEADINGS.includes(tag) && HEADINGS.find((h) => open.get(h));
+      if (ends) close(page || ends === tag ? ends : tag);
+      else if (unended.get(tag)) {
+        unended.set(tag, (unended.get(tag) as number) - 1);
+        mainDepth--;
+      }
       continue;
     }
     if (page) {

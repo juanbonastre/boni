@@ -143,6 +143,8 @@ export interface PlanCatalog {
     objects?: readonly string[];
     /** `ToolDef.onlyShown`: what it gives goes whole in a text reply and nowhere else. */
     onlyShown?: readonly string[];
+    /** `ToolDef.goesBy`: the parts a plan may ask of what is one value, each that value itself. */
+    goesBy?: readonly string[];
   } | null;
   /** The plan is a turn's (the planner's, a button's): `CODE_READERS` are refused. */
   turn?: boolean;
@@ -217,6 +219,42 @@ function bareLiterals(raw: unknown): unknown {
 }
 
 /**
+ * What a tool gives as one value, asked by a part of it (`ToolDef.goesBy`), is that value: "$s1.id" of a collection just
+ * made is "$s1", so what goes after it is written too (D-156).
+ */
+function wholeValues(raw: unknown, catalog: PlanCatalog): unknown {
+  if (!isObj(raw) || !Array.isArray(raw.steps)) return raw;
+  const whole = new Map<string, string>();
+  for (const s of raw.steps)
+    if (isObj(s) && s.op === "call" && typeof s.id === "string" && typeof s.tool === "string")
+      for (const part of catalog.args(s.tool)?.goesBy ?? [])
+        whole.set(`$${s.id}.${part}`, `$${s.id}`);
+  if (!whole.size) return raw;
+  // Only where the grammar has an expression: a definition inside the plan (an automation's) has steps of its own.
+  const expr = (x: unknown): unknown => {
+    if (!isObj(x)) return x;
+    if (Object.keys(x).length === 1 && typeof x.ref === "string")
+      return { ref: whole.get(x.ref) ?? x.ref };
+    return typeof x.fn === "string" && Array.isArray(x.args) ? { ...x, args: x.args.map(expr) } : x;
+  };
+  return {
+    ...raw,
+    steps: raw.steps.map((s) =>
+      isObj(s)
+        ? Object.fromEntries(
+            Object.entries(s).map(([k, v]) => [
+              k,
+              isObj(v) && ["args", "params", "data"].includes(k)
+                ? Object.fromEntries(Object.entries(v).map(([n, x]) => [n, expr(x)]))
+                : expr(v),
+            ]),
+          )
+        : s,
+    ),
+  };
+}
+
+/**
  * `bound`: names a plan may refer to without a step, values the code binds with their own labels: a plan made by
  * code (`$guide`, Agent.background; a flow's form) and, for a planner's plan in a turn, what is on the screen
  * (`$screen`, F9). Nothing else is bound for a planner's plan.
@@ -227,7 +265,7 @@ export function validatePlan(
   turnText: string,
   bound: readonly string[] = [],
 ): PlanResult {
-  const raw = bareLiterals(given);
+  const raw = wholeValues(bareLiterals(given), catalog);
   const errors: string[] = [];
   if (
     !isObj(raw) ||

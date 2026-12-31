@@ -274,6 +274,7 @@ describe("a plan translated to an automation (F16)", () => {
       add_days: [
         ["2026-11-18", 3],
         ["2026-12-30", 5],
+        ["today", 7],
       ],
     };
     expect(Object.keys(cases).sort()).toEqual([...LANGUAGE.fns].sort());
