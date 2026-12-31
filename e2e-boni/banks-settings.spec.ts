@@ -251,6 +251,21 @@ test("D-169 · with two collections of money he says where it goes; refused, it 
   await page.screenshot({ path: `${SHOTS}/banks-place.png` });
 });
 
+test("D-169 · one that another tab took «Dinero» from is not chosen, and the screen shows what is left", async ({
+  page,
+}) => {
+  const at = (places: typeof PLACES) =>
+    banks({ connections: [bank(120)], places, place: "t_viajes" });
+  const m = await open(page, {
+    [G]: [at(PLACES), at(PLACES.slice(0, 1))],
+    "PUT api/agent/banks/money": [{ __status: 404, error: "not-found" }],
+  });
+  const place = m.getByLabel("Dónde va tu dinero");
+  await place.selectOption("t_casa");
+  await expect(page.locator(".toast").last()).toContainText("No se pudo hacer.");
+  await expect(place).toHaveCount(0);
+});
+
 test("D-169 · with no collection of money it says how to have one, naming none", async ({
   page,
 }) => {
@@ -414,6 +429,10 @@ test.describe("on a phone, in English", () => {
     await expect(place).toHaveValue("t_casa");
     await inside(page);
     await page.screenshot({ path: `${SHOTS}/banks-place-phone.png` });
+    const no = { connections: [bank(120)], money: false, places: [], place: null };
+    const b = await open(page, { [G]: [banks(no)] }, { language: "en", phone: true });
+    await expect(b.getByText("None of your collections keeps money.")).toBeVisible();
+    await inside(page);
   });
   test("D-123 · the steps and the banks fit, and say everything in English", async ({ page }) => {
     const m = await open(page, { [G]: [NONE] }, { language: "en", phone: true });

@@ -2,7 +2,7 @@ import { branch } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { type CategoryKind, kindByName } from "@boni/views";
 import { categoryOf, type MoneyReads, titleOf } from "./book.ts";
-import { moneyColumn, moneyIn } from "./places.ts";
+import { firstBoni, moneyColumn, moneyIn } from "./places.ts";
 import { type Rule, rulePattern, sortRules } from "./reconcile.ts";
 
 /**
@@ -37,16 +37,16 @@ export function kindsSaid(store: MoneyReads): boolean {
   const { types } = store.schema();
   if (categories && types[categories]?.fields.some((f) => f.id === "f_tipo" && !f.archived))
     return true;
-  const f = moneyColumn(store.schema(), movements, "category");
-  if (f?.type === "text") return true;
-  return (categoryRows(store) ?? []).some((c) => c.kind !== "gasto");
+  if (firstBoni(store.schema(), movements)) return true;
+  return (categoryRows(store) ?? []).some((c) => c.name.startsWith("ingreso/"));
 }
 
 /** The account's categories (name and kind), by name; null before they are a collection. */
 export function categoryRows(store: MoneyReads): { name: string; kind: CategoryKind }[] | null {
   const options = categoryOptions(store);
   if (options) return options.map((name) => ({ name, kind: kindByName(name) }));
-  if (!moneyIn(store).categories) return null;
+  const { categories } = moneyIn(store);
+  if (!categories || !has(store, categories)) return null;
   return categoryTypes(store)
     .flatMap((id) => store.entities(id))
     .map((e) => categoryOf(store.schema(), e))
@@ -66,14 +66,23 @@ export function categoryCalled(store: MoneyReads, name: string): string | null {
   return (rows.find((e) => titleOf(store, e.id) === name) ?? rows[0])?.id ?? null;
 }
 
-/** The id of each category by its name, as `categoryCalled` finds one. */
+/** What a movement's column is given for each category, by its name: its id, or the name itself of a list's option. */
 export function categoryIds(store: MoneyReads): Map<string, string> {
+  const options = categoryOptions(store);
+  if (options) return new Map(options.map((name) => [name, name]));
   const out = new Map<string, string>();
   for (const e of categoryTypes(store).flatMap((id) => store.entities(id))) {
     const { name } = categoryOf(store.schema(), e);
     if (name && (!out.has(name) || titleOf(store, e.id) === name)) out.set(name, e.id);
   }
   return out;
+}
+
+/** Whether a movement of his can say its category: with a column for it, and something to say in it. */
+export function asksCategory(store: MoneyReads): boolean {
+  const { movements } = moneyIn(store);
+  if (!movements || !moneyColumn(store.schema(), movements, "category")) return false;
+  return firstBoni(store.schema(), movements) || (categoryRows(store) ?? []).length > 0;
 }
 
 /** What kind each category is, by name: one in the trash too, while no other is called so (its movements name it). */

@@ -173,6 +173,72 @@ test("IN-09 · IN-12 · what the site answered is said, its rows are taken from 
   await page.screenshot({ path: `${SHOTS}/automations-web-answer.png` });
 });
 
+/** «Qué trae» of the step, and the words of what its last test read. */
+const brings = (page: Page) => param(page, "read").locator("select");
+const paged = (web: object, params: object = { read: "page" }) => {
+  const steps = {
+    s_01jweb: {
+      state: "done",
+      out: { main: 1 },
+      web: {
+        tries: 1,
+        asked: "https://www.example.org/bases",
+        host: "www.example.org",
+        status: 200,
+        bytes: 48_200,
+        rows: 1,
+        ...web,
+      },
+    },
+  };
+  const tested = testOf(steps, { kept: 60_000 }, { id: ID, name: NAME });
+  return { ...tested, ...made({ ...ALLOWED, ...params }) };
+};
+
+test("IN-33 · D-165 · he chooses that it brings the text of a page: no list nor fields to choose, and the address keeps its permission", async ({
+  page,
+}) => {
+  await open(page, [made({ ...ALLOWED, required: [{ field: "precio" }] })]);
+  await openCanvas(page, NAME, 3);
+  await openStep(page, "s_01jweb");
+  await expect(brings(page)).toBeVisible();
+  expect(await optionsIn(brings(page))).toEqual([
+    "Datos (JSON, CSV o texto)",
+    "El texto de una página",
+  ]);
+  await expect(brings(page)).toHaveValue("data");
+  await expect(param(page, "required")).toBeVisible();
+  await brings(page).selectOption("page");
+  await expect(param(page, "required")).toHaveCount(0);
+  await expect.poll(async () => (await params(page))?.read).toBe("page");
+  await expect(view(page).getByRole("status")).toContainText("Se quitó: Campos necesarios");
+  // The address is the one he allowed: what it brings is no other place.
+  await expect(allow(page)).toBeChecked();
+  expect(await outside(page)).toEqual([]);
+  await brings(page).selectOption("data");
+  await expect.poll(() => params(page)).toEqual(ALLOWED);
+});
+
+test("IN-33 · D-165 · what it read is said: the whole page, or only its start", async ({
+  page,
+}) => {
+  await open(page, [paged({ page: "start" })]);
+  await openCanvas(page, NAME, 3);
+  await openStep(page, "s_01jweb");
+  const said = view(page).getByRole("region", { name: "Lo que consultó" });
+  await expect(said).toContainText("solo el principio: la página es muy larga");
+  await expect(param(page, "list")).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/automations-web-page.png` });
+});
+
+test("IN-33 · D-165 · a server that does not read pages does not offer it", async ({ page }) => {
+  await open(page, [made(ALLOWED)], { beforeWebPages: true });
+  await openCanvas(page, NAME, 3);
+  await openStep(page, "s_01jweb");
+  await expect(address(page)).toBeVisible();
+  await expect(brings(page)).toHaveCount(0);
+});
+
 test("IN-07 · on a shared device the address is there and cannot be allowed", async ({ page }) => {
   await open(page, [made({ address: PARTS })], { sharedDevice: true });
   await openCanvas(page, NAME, 3);

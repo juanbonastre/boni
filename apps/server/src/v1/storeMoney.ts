@@ -58,13 +58,13 @@ export interface MoneySource {
   title?(id: string): string | null;
   fingerprint(): string;
   /** The store's last change of anything: while it is the same, so is the fingerprint. */
-  version?(): number | undefined;
+  version?(): string | undefined;
   /** What its charts are made of, and at which version, for the app to ask one again only when that changes. */
   madeOf?(): { version: number; reads: string[] };
 }
 
 /** An account no bank has: money in hand. */
-const CASH = "efectivo";
+export const CASH = "efectivo";
 /** What the money itself keeps of a movement by name: the form has its own control for each, or none on purpose. */
 const OWN_LINKS = new Set(
   "people invited settles category account merchant concept date time amount currency my_share status source created".split(
@@ -266,7 +266,6 @@ export class StoreMoney implements MoneySource {
   asks(): MoneyAsks {
     const account = this.column("account");
     const relates = (name: string) => this.column(name)?.type === "relation";
-    const category = this.column("category");
     const list = account?.type === "select";
     return {
       accounts: !account
@@ -275,11 +274,7 @@ export class StoreMoney implements MoneySource {
           ? (account.options ?? []).map((o) => ({ value: o.name, label: accountName(o.name) }))
           : this.accountsUsed().map((value) => ({ value, label: accountName(value) })),
       anyAccount: !list,
-      category:
-        !!category &&
-        ((categoryRows(this.store)?.length ?? 0) > 0 ||
-          // With the categories of the first Boni still to come, it says that it has none to choose from.
-          category.type === "text"),
+      category: (categoryRows(this.store) ?? []).length > 0,
       merchant: !!this.column("merchant"),
       people: relates("people"),
       share: relates("people") && !!this.column("my_share"),
@@ -435,11 +430,13 @@ export class StoreMoney implements MoneySource {
    * theirs too, asked after each change of the store: counted by the store without reading them (task 43: reading them all held the NAS up to 0.7 s).
    */
   fingerprint(): string {
-    return this.stamps(this.made);
+    return `${this.places.movements} ${this.stamps(this.made)}`;
   }
 
-  version(): number | undefined {
-    return this.store.version?.();
+  version(): string | undefined {
+    const v = this.store.version?.();
+    // Choosing another collection writes nothing, and changes every number.
+    return v === undefined ? undefined : `${v} ${this.places.movements}`;
   }
 
   /** The same three, as `fingerprint`: a person's or a project's own record is not the money's (task 279). */

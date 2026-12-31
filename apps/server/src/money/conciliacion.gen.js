@@ -1348,9 +1348,10 @@ ${preview.join("\n")}`
   function planImport(book, files, o) {
     const out = logger();
     const all = book.movements();
-    const known = new Set(
-      all.map((n) => n.fm.bank_ref).filter(Boolean).map(String)
-    );
+    const known = /* @__PURE__ */ new Set([
+      ...o.elsewhere ?? [],
+      ...all.map((n) => n.fm.bank_ref).filter(Boolean).map(String)
+    ]);
     const openApp = openNotes(all);
     if (!files.length) {
       out("No hay extractos");
@@ -1499,12 +1500,13 @@ ${preview.join("\n")}`
     ["revolut", ""],
     ["ing", ""]
   ]);
-  function movementNeeds(fm, id, cats, debtsByMovement, targets, kindOf = byName, nameOf = (x) => x, banked = LINED) {
+  function movementNeeds(fm, id, cats, debtsByMovement, targets, kindOf = byName, nameOf = (x) => x, banked = LINED, has = { category: true, debts: true }) {
     const needs = [];
     const cat = String(fm.category ?? "");
     const amount = toFloat(fm.amount) ?? 0;
     const isSpending = (c) => kindOf(c, amount) === "gasto";
-    if (!cat || cat === UNKNOWN) needs.push({ what: "category", text: "sin categoria" });
+    if (!has.category) {
+    } else if (!cat || cat === UNKNOWN) needs.push({ what: "category", text: "sin categoria" });
     else if (cats.length && !cats.includes(cat))
       needs.push({ what: "category", text: `categoria '${cat}' no esta en las categorias` });
     const lined = banked.get(accountOf(fm.account));
@@ -1514,7 +1516,7 @@ ${preview.join("\n")}`
         text: "sin linea del banco (no esta en los extractos importados)"
       });
     const owing = owingOf(fm);
-    if (amount < 0 && owing.length && isSpending(cat)) {
+    if (has.debts && amount < 0 && owing.length && isSpending(cat)) {
       if (toFloat(fm.my_share) === null)
         needs.push({
           what: "share",
@@ -1574,7 +1576,8 @@ ${preview.join("\n")}`
         targets,
         o.kindOf,
         nameOf,
-        banked
+        banked,
+        { category: o.category !== false, debts: o.debts !== false }
       );
       if (needs.length) blocked.push([n, needs]);
       else ready.push(n);

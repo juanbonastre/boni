@@ -3,7 +3,7 @@ import { parseNote } from "@boni/calendar";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDb } from "../db.ts";
-import { DEBT_COLUMNS, seed } from "../seed.test-util.ts";
+import { DEBT_COLUMNS, MOVEMENT_COLUMNS, seed } from "../seed.test-util.ts";
 import { captureScreen, validateCapture } from "./capture.ts";
 import { CATALOG, DEFAULT_CHARTS, normalizeSpec } from "./contract.ts";
 import { money, parseDec, share } from "./decimal.ts";
@@ -152,6 +152,7 @@ describe("the Boni API v1 gives the Python server's answers", () => {
             folder: "registros/finanzas/movimientos/",
             // Links to notes that are not here stay what they say (as the import kept them).
             fields: {
+              ...MOVEMENT_COLUMNS,
               date: "date",
               category: { type: "relation", to: "categoria" },
               related: { type: "multiselect" },

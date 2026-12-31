@@ -6,9 +6,9 @@ import {
   ancestors,
   branch,
   type FieldDef,
+  type FieldType,
   interfacesOf,
   label,
-  newId,
   rolesOf,
   type Schema,
   type TypeDef,
@@ -16,6 +16,7 @@ import {
 import { type AppLanguage, languageOf, type OpMeta, type UserStore } from "@boni/store";
 import { currencyCode, EURO } from "@boni/views";
 import { fieldNamed } from "../byName.ts";
+import { UNKNOWN } from "./reconcile.ts";
 
 export interface MoneyPlaces {
   /** Its movements: a collection with a day and an amount. Null: the account keeps no money in Boni. */
@@ -38,15 +39,31 @@ export const BANK_KEY = "f_banco_clave";
 
 const live = (t: TypeDef | undefined): t is TypeDef => !!t && !t.archived;
 const own = (t: TypeDef) => !t.system && !t.fields.some((f) => f.id === BANK_KEY);
+/** What others owe has a day and an amount too, and is no place for a movement. */
+const owes = (t: TypeDef) =>
+  fieldNamed(t.fields, "movement")?.type === "relation" &&
+  !!fieldNamed(t.fields, "amount") &&
+  !!fieldNamed(t.fields, "direction");
+/** One the first Boni made, by the columns only it gave: there the money's code knows each by its name. */
+const FIRST = ["bank_ref", "bank_text", "my_share", "settles"];
+const first = (t: TypeDef | undefined) => FIRST.some((c) => fieldNamed(t?.fields ?? [], c));
+/** Whether that collection of movements has the columns of always. */
+export const firstBoni = (schema: Schema, type: string): boolean => first(schema.types[type]);
 
-/** The collections that may keep the movements, the first made first; one inside another goes with it. */
+/**
+ * The collections that may keep the movements: one of the first Boni before any other, so that a table he made with a
+ * day and an amount never takes its place by itself, then the first made. One inside another goes with it.
+ */
 export function moneyCandidates(schema: Schema): string[] {
-  const all = Object.values(schema.types).filter((t) => live(t) && own(t));
+  const all = Object.values(schema.types)
+    .filter((t) => live(t) && own(t) && !owes(t))
+    .sort((a, b) => Number(first(b)) - Number(first(a)));
   const byRoles = (t: TypeDef) => {
     const roles = rolesOf(schema, t.id);
     return !!roles.date && interfacesOf(roles).includes("money");
   };
-  // One made before there were roles: the columns the first Boni gave its movements. With a role, he has said what it is.
+  // One made before there were roles: the columns the first Boni gave its movements. The account's first role gives it
+  // its own (`schema.set_roles`), so one with a role and no «Dinero» is one he took it from.
   const old = (t: TypeDef) =>
     !Object.keys(rolesOf(schema, t.id)).length &&
     fieldNamed(t.fields, "amount")?.type === "number" &&
@@ -63,18 +80,15 @@ function placesIn(schema: Schema, chosen: string | null): MoneyPlaces {
   const { types } = schema;
   const target = (f: FieldDef | undefined) =>
     f?.type === "relation" ? types[f.relation?.target ?? ""] : undefined;
-  const cats = target(moneyColumn(schema, movements, "category"));
-  const categories = live(cats) ? cats.id : null;
+  // In the trash too: its names go on saying what each movement is, and none of it is offered.
+  const categories = target(moneyColumn(schema, movements, "category"))?.id ?? null;
   // A relation to the collection they are in reaches them too (D-18).
   const reached = new Set([movements, ...ancestors(schema, movements)]);
   const others = Object.values(types).filter(
     (t) => live(t) && own(t) && !branch(schema, movements).includes(t.id),
   );
   const debts = others.find(
-    (t) =>
-      reached.has(target(fieldNamed(t.fields, "movement"))?.id ?? "") &&
-      !!fieldNamed(t.fields, "amount") &&
-      !!fieldNamed(t.fields, "direction"),
+    (t) => owes(t) && reached.has(target(fieldNamed(t.fields, "movement"))?.id ?? ""),
   );
   const rules = others.find((t) => {
     const has = (id: string) => t.fields.find((f) => f.id === id && !f.archived);
@@ -102,6 +116,12 @@ export function moneyIn(store: Reads): MoneyPlaces {
   return now;
 }
 
+/** Something is written there: from now on it is that one, whichever other he gives «Dinero» to. */
+export function keepMoney(store: UserStore): void {
+  const { movements } = moneyIn(store);
+  if (movements && store.setting(CHOSEN) !== movements) store.setSetting(CHOSEN, movements);
+}
+
 /** He says which of them it is; false when it cannot be that one. */
 export function chooseMoney(store: UserStore, type: string): boolean {
   if (!moneyCandidates(store.schema()).includes(type)) return false;
@@ -122,14 +142,59 @@ const BY_ROLE = {
   time: "time",
   category: "category",
 } as const;
-export const MONEY_ROLES = Object.keys(BY_ROLE) as (keyof typeof BY_ROLE)[];
+const MONEY_ROLES = Object.keys(BY_ROLE) as (keyof typeof BY_ROLE)[];
+/**
+ * What the money's code writes of a movement in a table of his: only in a column of a type that takes it, whatever that
+ * column is called. The rest, its own bookkeeping, goes only in the columns the bank made there (`NEEDED`).
+ */
+const FITS: Readonly<Record<string, readonly FieldType[]>> = {
+  amount: ["number", "money"],
+  date: ["date"],
+  time: ["time", "text"],
+  category: ["select", "relation", "text"],
+  account: ["text", "select"],
+  merchant: ["text"],
+  concept: ["text"],
+  currency: ["text", "select"],
+  my_share: ["number", "money"],
+  people: ["relation"],
+  invited: ["relation"],
+  settles: ["relation"],
+  status: [],
+  source: [],
+  bank_ref: [],
+  bank_text: [],
+  created: [],
+  tags: [],
+};
+export const MONEY_COLUMNS = Object.keys(FITS);
 
-/** The column that keeps what the money's code calls `name`: the one with that role, else the one called or keyed so. */
+/** The columns the bank's lines cannot do without, made in his collection the first time one is entered in it. */
+const NEEDED: Readonly<Record<string, Record<AppLanguage, string>>> = {
+  account: { es: "Cuenta", en: "Account" },
+  status: { es: "Conciliación", en: "Reconciliation" },
+  currency: { es: "Moneda", en: "Currency" },
+  bank_ref: { es: "Referencia del banco", en: "Bank reference" },
+  bank_text: { es: "Texto del banco", en: "Bank text" },
+};
+/** Their ids are the money's own: one of his called alike is not taken for it. */
+const madeId = (name: string) => `f_money_${name}`;
+
+/** The column that keeps what the money's code calls `name`: the one with that role, else the one made for it, else the
+ * one called so, which in a table of his has to be of a type that takes it. */
 export function moneyColumn(schema: Schema, type: string, name: string): FieldDef | undefined {
-  const fields = schema.types[type]?.fields ?? [];
+  const def = schema.types[type];
+  const fields = (def?.fields ?? []).filter((f) => !f.archived);
   const role = MONEY_ROLES.find((r) => r === name);
   const id = role && rolesOf(schema, type)[role];
-  return (id ? fields.find((f) => f.id === id) : undefined) ?? fieldNamed(fields, name);
+  const known =
+    (id ? fields.find((f) => f.id === id) : undefined) ?? fields.find((f) => f.id === madeId(name));
+  if (known) return known;
+  if (first(def)) return fieldNamed(fields, name);
+  const his = fields.filter((f) => f.id !== def?.titleField && FITS[name]?.includes(f.type));
+  // The one the bank would make: his own of that name is it, never a second beside it.
+  const said = name === "account" ? Object.values(NEEDED.account ?? {}) : [];
+  return [name, ...said].map((n) => fieldNamed(his, n)).find((f) => f !== undefined);
 }
 
 /**
@@ -145,51 +210,68 @@ export function toColumns<V>(
   const out: Record<string, V> = {};
   for (const [name, v] of Object.entries(values)) {
     const f = moneyColumn(schema, type, name);
-    if (f) out[f.id] = v;
+    // A list of his gains no option for «not known»: it is left empty for him.
+    if (!f || (name === "category" && f.type === "select" && v === UNKNOWN)) continue;
+    out[f.id] =
+      f.type === "money" && typeof v === "number"
+        ? ({ amount: v, currency: currencyCode(values.currency) || EURO } as V)
+        : v;
   }
   return out;
 }
-
-/** The columns the bank's lines cannot do without, made in his collection the first time one is entered in it. */
-const NEEDED: Readonly<Record<string, Record<AppLanguage, string>>> = {
-  account: { es: "Cuenta", en: "Account" },
-  status: { es: "Estado", en: "Status" },
-  currency: { es: "Moneda", en: "Currency" },
-  bank_ref: { es: "Referencia del banco", en: "Bank reference" },
-  bank_text: { es: "Texto del banco", en: "Bank text" },
-};
 
 /** `toColumns` for what comes from the bank or closes a month: with the columns that needs, made if they are missing. */
 export function bankColumns<V>(
   store: UserStore,
   type: string,
   values: Readonly<Record<string, V>>,
-  meta: OpMeta,
+  { run: _, ...meta }: OpMeta,
 ): Record<string, V> {
+  keepMoney(store);
   for (const [name, called] of Object.entries(NEEDED)) {
     const v = values[name];
     if (v === undefined || v === null || v === "") continue;
-    // A currency is said only where it is not the totals' own.
-    if (name === "currency" && currencyCode(v) === EURO) continue;
     const schema = store.schema();
+    // A currency is said only where it is not the totals' own, and the amount does not say it.
+    if (
+      name === "currency" &&
+      (currencyCode(v) === EURO || moneyColumn(schema, type, "amount")?.type === "money")
+    )
+      continue;
     if (moneyColumn(schema, type, name)) continue;
+    const id = madeId(name);
     const def = schema.types[type] as TypeDef;
-    const free = (id: string) => !def.fields.some((f) => f.id === id);
-    const key = name.replace(/_/g, "-");
-    store.applySchema(
-      {
-        op: "add_field",
-        type,
-        field: {
-          id: free(`f_${name}`) ? `f_${name}` : newId("f"),
-          key,
-          name: called[languageOf(store)],
-          type: "text",
-          label: label("own", "personal", [{ kind: "code", id: "conciliacion" }]),
-        },
-      },
-      meta,
-    );
+    // Of no run: taking back what came in first leaves the column that what came later is in.
+    const op = def.fields.some((f) => f.id === id)
+      ? ({ op: "archive_field", type, field: id, archived: false } as const)
+      : ({
+          op: "add_field",
+          type,
+          field: {
+            id,
+            key: `money-${name.replace(/_/g, "-")}`,
+            name: called[languageOf(store)],
+            type: "text",
+            label: label("own", "personal", [{ kind: "code", id: "conciliacion" }]),
+          },
+        } as const);
+    store.applySchema(op, meta);
   }
   return toColumns(store, type, values);
+}
+
+/** The bank's references kept in other collections than the one of now: what a statement brought there is in already. */
+export function refsElsewhere(store: UserStore): string[] {
+  const schema = store.schema();
+  const { movements } = moneyIn(store);
+  const here = movements ? branch(schema, movements) : [];
+  return Object.values(schema.types).flatMap((t) => {
+    if (!live(t) || !own(t) || here.includes(t.id)) return [];
+    const f = moneyColumn(schema, t.id, "bank_ref");
+    if (!f) return [];
+    return store.entities(t.id, { deep: false, body: false }).flatMap((e) => {
+      const ref = e.values[f.id];
+      return typeof ref === "string" && ref ? [ref] : [];
+    });
+  });
 }

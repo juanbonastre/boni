@@ -275,8 +275,11 @@ línea antes de hacerlo. Un papel que da su madre sale con su nombre y no se cam
 gasto, las gráficas de dinero, el banco y cerrar un mes ya no buscan una colección por su nombre. Todo lo pregunta
 `apps/server/src/money/places.ts`:
 - **Los movimientos** son la colección con papel de día (`date`) e importe (`amount`), se llame como se llame. Si hay
-  varias, la primera que se hizo, hasta que el dueño elija otra en Ajustes → Bancos («Dónde va tu dinero»). Una cuenta de
-  antes de los papeles se reconoce por sus columnas. «Banco» nunca es una de ellas.
+  varias, la primera que se hizo, y desde que se apunta algo, esa, hasta que el dueño elija otra en Ajustes → Bancos
+  («Dónde va tu dinero»). Las del primer Boni, reconocidas por sus columnas, van antes que cualquier otra. «Banco» y la
+  colección de las deudas nunca lo son.
+- **Cada columna, por su papel;** las que no tienen papel (cuenta, comercio, personas), por su nombre, y solo si es de un
+  tipo que lo acepta. Una suya que se llama igual y es otra cosa ni se lee ni se escribe.
 - **Lo que cuelga de ella** se encuentra por cómo está unido: las categorías, donde apunta su papel `category` (o las
   opciones, si es una lista); las deudas, la que apunta a los movimientos y dice importe y dirección; las reglas, la que
   apunta a esas categorías.
@@ -284,11 +287,25 @@ gasto, las gráficas de dinero, el banco y cerrar un mes ya no buscan una colecc
   sale. Apuntar un gasto no le añade columnas. Las cuentas son las opciones de esa columna o, si es de texto, las que ya
   se han escrito.
 - **Gasto o ingreso:** lo dice la categoría si las categorías dicen de qué tipo son; si no, el signo.
-- **El banco** sí necesita columnas propias (cuenta, estado, referencia y texto, y la moneda si no es el euro): las crea
-  con un nombre legible la primera vez que apunta algo.
-- **Elegir otra** vale desde ese momento: lo ya apuntado se queda en la suya y el banco no lo vuelve a apuntar.
-- **Fuera:** una colección cuyo día es un instante (`start`) no entra. Traer extractos por archivo (`finanzas_import`)
-  sigue pensado para Revolut e ING.
+- **El banco** sí necesita columnas propias (cuenta, conciliación, referencia y texto, y la moneda si no es el euro): las
+  crea con un nombre legible la primera vez que apunta algo, y deshacer lo apuntado no las quita.
+- **Cerrar un mes** solo pide lo que esa colección puede decir: sin categoría no pregunta por ella, y sin una colección de
+  deudas no pregunta por lo compartido.
+- **Elegir otra** vale desde ese momento: lo ya apuntado se queda en la suya y el banco no lo vuelve a apuntar. No tiene
+  «Deshacer»: volver a elegir la de antes la deja como estaba.
+- **Fuera:** una colección cuyo día es un instante (`start`) no entra. Las deudas y las reglas solo se reconocen con las
+  columnas del primer Boni (`movement`, `amount` y `direction`; el texto, el comercio y la categoría): nadie las crea aún
+  desde la app. Traer extractos por archivo (`finanzas_import`) sigue pensado para Revolut e ING.
+
+**Cuando falla (3c).**
+- **Límites:** ninguno nuevo. De las cuentas ya escritas, el formulario ofrece las veinte más usadas, y admite otra.
+- **Errores:** un valor para una columna que ya no está se rechaza diciéndolo («Ese campo ya no está en el formulario»), y
+  lo escrito se queda. Si elegir otra colección falla o no hay red, se dice y sigue la de antes.
+- **Conflicto:** si a la elegida se le quita «Dinero» o va a la papelera en otro sitio, no se puede elegir y la pantalla
+  enseña lo que queda; si era la que se usaba, pasa a la siguiente.
+- **Vacío:** sin ninguna colección con «Dinero» no hay formulario, y Ajustes → Bancos dice cómo tener una. Con una sola no
+  hay nada que elegir y la fila no sale.
+- **Móvil:** la misma fila, en una columna.
 
 ## 7. Orden
 

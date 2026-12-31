@@ -3,8 +3,8 @@ import { type KindOf, kindFrom } from "@boni/views";
 import { enterLines, type LinesPlan, planLines, storedLines } from "./bankLines.ts";
 import { bankFeed } from "./bankState.ts";
 import { storeBook } from "./book.ts";
-import { categoryRows, kindsSaid, ruleRows } from "./collections.ts";
-import { moneyIn } from "./places.ts";
+import { asksCategory, categoryRows, kindsSaid, ruleRows } from "./collections.ts";
+import { moneyIn, refsElsewhere } from "./places.ts";
 import {
   type ClosePlan,
   type CloseResult,
@@ -77,7 +77,12 @@ const statementsIn = (files: MoneyFiles) =>
     .map((name) => ({ name, bytes: files.readBytes(`${STATEMENTS}/${name}`) }));
 const importOptions = (store: UserStore, today: string) => {
   const feed = bankFeed(store);
-  return { rules: rulesOf(store), today, ...(feed ? { readBy: feed.readBy } : {}) };
+  return {
+    rules: rulesOf(store),
+    today,
+    elsewhere: refsElsewhere(store),
+    ...(feed ? { readBy: feed.readBy } : {}),
+  };
 };
 
 /** What there is to bring in, nothing written: what Boni read of the bank by itself (null: it reads none), and then the statements. */
@@ -150,6 +155,9 @@ function closeOptions(store: UserStore) {
         a.on ? [[a.label, a.from]] : [],
       ) ?? [],
     kindOf: kindsOf(store),
+    // What his table has no place for is not missing from a movement of it.
+    category: asksCategory(store),
+    debts: moneyIn(store).debts !== null,
   };
 }
 /** What each category of the account is: spending, income, or neither. */

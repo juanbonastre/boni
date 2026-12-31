@@ -1,6 +1,7 @@
 // «Consultar una web» on the server (docs/internet.md §4.2, F20a, D-120): who may ask, when, how many times and what each
 // place a document comes from leaves of its permission. The internet here is a function of the test (`setWebTools`): no
 // test reaches a site, and the request itself is packages/net/src/web.test.ts's. The clock is the test's.
+import { PAGE_LIMITS } from "@boni/agent";
 import {
   type Automation,
   type ParamValue,
@@ -12,9 +13,10 @@ import {
 import { label, newId } from "@boni/entities";
 import { type WebAnswer, WebError } from "@boni/net";
 import type { UserStore } from "@boni/store";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { exportPackage, type PackageMade } from "./packageExport.ts";
 import { installPackage, type PackagePlan, previewPackage } from "./packages.ts";
+import { pagesAndAutomations } from "./pages.ts";
 import { publish, publishView } from "./publish.ts";
 import {
   type ArrowSpec,
@@ -59,6 +61,16 @@ import {
   tryOnly,
 } from "./service.ts";
 import { mayAsk, setWebsOn, setWebTools, type WebTools, websView } from "./web.ts";
+
+/** What the real request is asked with, where a test puts no internet of its own: never a site. */
+const sent = vi.hoisted(() => [] as unknown[]);
+vi.mock("@boni/net", async (real) => ({
+  ...(await real<typeof import("@boni/net")>()),
+  askWeb: async (address: string, how: unknown) => {
+    sent.push([address, how]);
+    return { status: 404, type: "", body: new Uint8Array(), address };
+  },
+}));
 
 const files = folder("webs");
 afterAll(files.done);
@@ -244,7 +256,7 @@ describe("«Consultar una web»: a run (IN-05, IN-06, IN-10)", () => {
       ["429", () => json({}, 429), 3, "web.status"],
       ["404", () => json({}, 404), 1, "web.status"],
       ["500", () => json({}, 500), 1, "web.status"],
-      ["html", () => ({ ...json({}), type: "text/html" }), 1, "web.type"],
+      ["html", () => ({ ...json({}), type: "text/html" }), 1, "web.page"],
       [
         "silent",
         () => {
@@ -438,6 +450,104 @@ describe("«Consultar una web»: a run (IN-05, IN-06, IN-10)", () => {
     expect(notes(s).filter((x) => String(x).startsWith("f"))).toHaveLength(120);
     const kept = JSON.stringify(lastRun(s, a.id).steps[a.step("Precios")]);
     expect(kept).not.toContain('"f50"');
+  });
+});
+
+describe("IN-33 · D-165 · the text of a page", () => {
+  const PAGE = web(["https://www.example.org/bases"], { read: "page" });
+  const html = (body: string, type = "text/html; charset=utf-8"): WebAnswer =>
+    ({
+      status: 200,
+      type,
+      body: Buffer.from(body),
+      address: "https://www.example.org/bases",
+    }) as WebAnswer;
+
+  it("it is asked for as a page and gives one row, its title and its text, from outside; only its start when it is very long", async () => {
+    const s = files.store();
+    const how: boolean[] = [];
+    let body = "<title>Bases</title><main><p>Hasta el 3 de junio</p></main><script>a()</script>";
+    setWebTools(s, {
+      ask: async (_, page) => {
+        how.push(page);
+        return html(`<!doctype html><html><body>${body}</body></html>`);
+      },
+      now: () => NOW,
+    });
+    const a = made(s, [PRESSED, WEB("Bases", PAGE), CREATE(cite("$json.text"))]);
+    ok(a.publish());
+    await ran(s, a.id, a.step("Inicio"));
+    expect(how).toEqual([true]);
+    const { web: record, out } = lastRun(s, a.id).steps[a.step("Bases")] ?? {};
+    expect(record).toMatchObject({ page: "whole", rows: 1, status: 200 });
+    expect(record).not.toHaveProperty("lists");
+    expect(out).toEqual({ main: 1 });
+    expect(notes(s)).toContain("Hasta el 3 de junio");
+    body = `<p>${"palabra ".repeat(PAGE_LIMITS.text / 4)}</p>`;
+    await ran(s, a.id, a.step("Inicio"));
+    expect(lastRun(s, a.id).steps[a.step("Bases")]?.web?.page).toBe("start");
+  });
+
+  it("the request itself is a page's, with its size, or the one of data; and the app is told that this server does it", async () => {
+    const s = files.store();
+    for (const params of [PAGE, web(["https://www.example.org/bases"])]) {
+      const a = made(s, [PRESSED, WEB("Bases", params)]);
+      ok(a.publish());
+      await ran(s, a.id, a.step("Inicio"));
+    }
+    expect(sent).toEqual([
+      [
+        "https://www.example.org/bases",
+        expect.objectContaining({ page: true, maxBytes: 3_000_000 }),
+      ],
+      ["https://www.example.org/bases", expect.not.objectContaining({ page: true })],
+    ]);
+    expect(pagesAndAutomations(s).knows).toContain("web-page");
+  });
+
+  it("what is no page to read is a failure that says what it is, and data that turn into a page save nothing", async () => {
+    const why = async (params: Record<string, unknown>, answer: WebAnswer | WebError) => {
+      const s = files.store();
+      internet(s, () => {
+        if (answer instanceof WebError) throw answer;
+        return answer;
+      });
+      const a = made(s, [PRESSED, WEB("Bases", params), CREATE("x")]);
+      ok(a.publish());
+      await ran(s, a.id, a.step("Inicio"));
+      const fault = lastRun(s, a.id).steps[a.step("Bases")]?.error?.web;
+      expect(notes(s).includes("x")).toBe(!fault);
+      return fault;
+    };
+    expect(await why(PAGE, html("%PDF-1.7", "application/pdf"))).toMatchObject({
+      code: "web.notPage",
+      detail: { type: "application/pdf" },
+    });
+    expect(await why(PAGE, json({ a: 1 }))).toMatchObject({
+      code: "web.notPage",
+      detail: { type: "application/json" },
+    });
+    for (const type of ["text/json", "text/plain", ""])
+      expect(await why(PAGE, html('{"error":"mantenimiento"}', type))).toMatchObject({
+        code: "web.notPage",
+      });
+    for (const type of ["text/csv", "text/css", "text/calendar"])
+      expect(await why(PAGE, html("a;b", type))).toMatchObject({ detail: { type } });
+    expect(await why(PAGE, html("Bases de las ayudas", "text/plain"))).toBeUndefined();
+    expect(await why(PAGE, html("x", "Pulsa en https://malo.example/"))).toMatchObject({
+      detail: { type: "?" },
+    });
+    expect((await why(PAGE, html('<div id="app"></div><script>a()</script>')))?.code).toBe(
+      "web.noText",
+    );
+    expect(await why(PAGE, new WebError("too-large", "de prueba"))).toMatchObject({
+      code: "web.large",
+      detail: { max: PAGE_LIMITS.bytes },
+    });
+    for (const type of ["text/html", "text/plain", "text/csv", ""])
+      expect((await why(web(), html("<html>\n<b>En obras</b></html>", type)))?.code).toBe(
+        "web.page",
+      );
   });
 });
 

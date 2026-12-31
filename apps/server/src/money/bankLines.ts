@@ -31,7 +31,6 @@ import {
   type Rule,
   ruleOf,
   sameElsewhere,
-  UNKNOWN,
 } from "./reconcile.ts";
 import type { BankLine } from "./statements.ts";
 
@@ -310,7 +309,7 @@ export const asBankLine = (l: StoredLine, account: string): BankLine => ({
 });
 
 /** The movements of the account, as the reconciliation reads them. */
-const movementsOf = (store: UserStore) => withState(moneyNotes(store).movements());
+const movementsOf = (store: UserStore) => withState(store, moneyNotes(store).movements());
 
 /** Whether Boni made this movement from a line and nobody has renamed it since. */
 const madeHere = (store: UserStore, id: string): boolean => {
@@ -495,14 +494,7 @@ function createFrom(
   const rule = ruleOf(o.rules, ln);
   const { movement } = newMovement(ln, rule, o.today);
   const type = moneyIn(store).movements as string;
-  const { category, ...rest } = movement.values;
-  // A list of his has no option for «not known»: the category is left empty for him.
-  const list = moneyColumn(store.schema(), type, "category")?.type === "select";
-  const said = {
-    ...rest,
-    ...(list && category === UNKNOWN ? {} : { category }),
-  } as ByName["values"];
-  const values = bankColumns(store, type, said, meta(o.run, o.by));
+  const values = bankColumns(store, type, movement.values as ByName["values"], meta(o.run, o.by));
   const column = (name: string) => moneyColumn(store.schema(), type, name)?.id ?? name;
   return createByName(store, type, { ...movement, values }, DEVICE, {
     from: {

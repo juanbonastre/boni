@@ -2,7 +2,7 @@ import { sameName } from "@boni/entities";
 import { accountName, addDays } from "@boni/views";
 import { cmp, type Dec, dec, parseDec, share } from "./decimal.ts";
 import type { MovementDraft } from "./movement.ts";
-import type { MoneyAsks, MoneyLink } from "./storeMoney.ts";
+import { CASH, type MoneyAsks, type MoneyLink } from "./storeMoney.ts";
 
 /**
  * "Apuntar gasto": the form the clients render, its validation and the movement draft, ported from the
@@ -224,6 +224,8 @@ export function validateCapture(
   const account = known?.value ?? said;
   if (asks.accounts?.length && !known && !(asks.anyAccount && account && len(account) <= 60))
     errors.account = "Elige una cuenta";
+  // The one the form had chosen by itself is nothing he said.
+  else if (!asks.accounts && account && account !== CASH) errors.account = GONE;
   const category = (pyTruthy(values.category) ? pyStr(values.category) : "").trim();
   if (!category && asks.category) errors.category = "Elige una categoria";
   else if (category && !asks.category) errors.category = GONE;

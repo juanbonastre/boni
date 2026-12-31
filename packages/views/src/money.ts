@@ -94,10 +94,8 @@ export const kindByName: KindOf = (category) =>
  */
 export const kindFrom =
   (kinds: ReadonlyMap<string, CategoryKind>, said = true): KindOf =>
-  (category, amount = 0) => {
-    const kind = kinds.get(category) ?? kindByName(category);
-    return !said && kind === "gasto" && amount > 0 ? "ingreso" : kind;
-  };
+  (category, amount = 0) =>
+    said ? (kinds.get(category) ?? kindByName(category)) : amount > 0 ? "ingreso" : "gasto";
 
 export const isSpending = (category: string, kindOf: KindOf = kindByName, amount = 0) =>
   kindOf(category, amount) === "gasto";
@@ -181,7 +179,7 @@ const personLabel = (k: string) =>
     : k;
 /** An account as it is said: as it was written, and one all in small letters as a name, or as initials («ing»: «ING»). */
 export const accountName = (k: string) =>
-  k !== k.toLowerCase() ? k : /^[a-z]{2,4}$/.test(k) ? k.toUpperCase() : nice(k);
+  k !== k.toLowerCase() ? k : /^[a-z]{2,3}$/.test(k) ? k.toUpperCase() : nice(k);
 const EMPTY_LABEL: Record<string, string> = {
   group: "(sin grupo)",
   category: "(sin categoria)",

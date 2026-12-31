@@ -135,7 +135,7 @@ import { ServerMeasures } from "./measuring.ts";
 import { changeMemory, forgetMemory, memoriesView } from "./memories.ts";
 import { memory } from "./memory.ts";
 import { categoryCalled } from "./money/collections.ts";
-import { moneyIn, toColumns } from "./money/places.ts";
+import { keepMoney, moneyIn, toColumns } from "./money/places.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
 import { Analysis, AnalysisFailed, limitsFrom } from "./observations/analysis.ts";
 import { Keeper } from "./observations/keeper.ts";
@@ -643,6 +643,7 @@ export function makeApp(opts: ServerOptions): App {
       const type = store && moneyIn(store).movements;
       if (!store || !type) return null;
       if (id && store.get(id, { body: false })) return id;
+      keepMoney(store);
       const values = { ...sharedKind(store, type), ...movement.values };
       const { category } = values;
       if (typeof category === "string")

@@ -149,7 +149,7 @@ export class V1Service {
   private nowMs: () => number;
   private listeners = new Map<number, Set<(what: Heard) => void>>();
   /** Each account's money as it was last seen, and the store's last change then. */
-  private prints = new Map<number, { print: string; version: number | undefined }>();
+  private prints = new Map<number, { print: string; version: string | undefined }>();
   /** Each account's store as its listeners were last told of it: its last change's number. */
   private told = new Map<number, string | undefined>();
   private intoBoni: V1Options["intoBoni"];

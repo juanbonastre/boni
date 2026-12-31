@@ -3,14 +3,13 @@ import {
   type Entity,
   type FieldDef,
   label,
-  rolesOf,
   type Schema,
   type TypeDef,
 } from "@boni/entities";
 import { type By, closedToAi, type StoredEntity, type UserStore } from "@boni/store";
 import { type CategoryKind, kindByName } from "@boni/views";
 import { createByName, fieldNamed, propWrites } from "../byName.ts";
-import { bankColumns, MONEY_ROLES, moneyIn } from "./places.ts";
+import { bankColumns, firstBoni, MONEY_COLUMNS, moneyColumn, moneyIn } from "./places.ts";
 import type { Book, MoneyNote, NewMovement, PropValue } from "./reconcile.ts";
 
 /**
@@ -70,11 +69,21 @@ function namesOf(t: TypeDef, f: FieldDef): string[] {
   const known = f.key.replace(/-/g, "_");
   return known !== f.name && fieldNamed(t.fields, known) === f ? [f.name, known] : [f.name];
 }
-/** The columns read by the name of the role they play, whatever they are called («Importe» is the amount). */
-const byRole = (schema: Schema, t: TypeDef): [string, string][] => {
-  const roles = rolesOf(schema, t.id);
-  return MONEY_ROLES.flatMap((r): [string, string][] => (roles[r] ? [[r, roles[r]]] : []));
-};
+/**
+ * The columns read by what they are to the money, whatever they are called («Importe» is the amount), and null for a name
+ * that a column of his has and is not that: its «Status» is his own word for something else.
+ */
+const byPart = (schema: Schema, t: TypeDef): [string, string | null][] =>
+  MONEY_COLUMNS.map((name) => [name, moneyColumn(schema, t.id, name)?.id ?? null]);
+/** An amount with its currency inside, as the money reads the rest: a number, and the currency beside it. */
+function apartCurrency(fm: Record<string, unknown>): void {
+  for (const name of ["my_share", "amount"]) {
+    const v = fm[name];
+    if (!v || typeof v !== "object" || !("amount" in v)) continue;
+    fm[name] = v.amount;
+    if (name === "amount" && "currency" in v) fm.currency = v.currency;
+  }
+}
 
 /**
  * Boni's records of a type with their properties by name (an option by its name, a category by its name, any
@@ -135,7 +144,7 @@ export function storeNotes(
     s: StoredEntity,
     t: TypeDef,
     cols: ReturnType<typeof columns>,
-    played: [string, FieldDef][],
+    played: [string, FieldDef | null][],
   ): MoneyNote => {
     const fm: Record<string, unknown> = {};
     for (const { f, names } of cols) {
@@ -143,21 +152,28 @@ export function storeNotes(
       for (const n of names) fm[n] = v;
     }
     // Last, over another column that is called so.
-    for (const [name, f] of played) fm[name] = prop(f, s.entity.values[f.id]);
+    for (const [name, f] of played)
+      if (f) fm[name] = prop(f, s.entity.values[f.id]);
+      else delete fm[name];
+    apartCurrency(fm);
     return { id: s.entity.id, title: String(s.entity.values[t.titleField] ?? ""), fm };
   };
   return (typeId: string) => {
     names = new Map();
-    categories = moneyIn(store).categories;
+    const places = moneyIn(store);
+    categories = places.categories;
+    const parts = places.movements ? branch(store.schema(), places.movements) : null;
     // Those of the collections inside it too, as its table shows them (D-18): a movement moved to one is still money.
     return branch(store.schema(), typeId).flatMap((id) => {
       const t = types()[id];
       if (!t || (id !== typeId && (t.archived || o.inner?.(id) === false))) return [];
       const cols = columns(t);
-      const played = byRole(store.schema(), t).flatMap(([name, id]): [string, FieldDef][] => {
-        const f = cols.find((c) => c.f.id === id)?.f;
-        return f ? [[name, f]] : [];
-      });
+      const played = (parts?.includes(id) ? byPart(store.schema(), t) : []).map(
+        ([name, id]): [string, FieldDef | null] => [
+          name,
+          cols.find((c) => c.f.id === id)?.f ?? null,
+        ],
+      );
       // Their values alone: a movement's text is not read (task 173, A-49).
       return store.list(id, { body: false }).map((s) => asNote(s, t, cols, played));
     });
@@ -173,9 +189,15 @@ export function moneyNotes(store: MoneyReads, o: Parameters<typeof storeNotes>[1
     debts: (): MoneyNote[] => (debts ? notes(debts) : []),
   };
 }
-/** The movements as the bank's lines and the close of a month see them: one that says no state is still to be closed. */
-export const withState = (notes: MoneyNote[]): MoneyNote[] =>
-  notes.map((n) => (n.fm.status ? n : { ...n, fm: { ...n.fm, status: "pendiente" } }));
+/**
+ * The movements as the bank's lines and the close of a month see them: in a table of his, where nothing says it, one is
+ * still to be closed.
+ */
+export function withState(store: MoneyReads, notes: MoneyNote[]): MoneyNote[] {
+  const { movements } = moneyIn(store);
+  if (!movements || firstBoni(store.schema(), movements)) return notes;
+  return notes.map((n) => (n.fm.status ? n : { ...n, fm: { ...n.fm, status: "pendiente" } }));
+}
 
 export function storeBook(
   store: UserStore,
@@ -197,7 +219,7 @@ export function storeBook(
     source: { kind: "file" as const, id: `${EXTRACTS}/${statement}` },
   });
   return {
-    movements: () => withState(notes.movements()),
+    movements: () => withState(store, notes.movements()),
     debts: notes.debts,
     title: (id) => titleOf(store, id),
     create(m: NewMovement, statement: string) {

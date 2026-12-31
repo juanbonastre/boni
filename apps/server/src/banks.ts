@@ -65,7 +65,7 @@ import {
 import { titleOf } from "./money/book.ts";
 import { ruleRows } from "./money/collections.ts";
 import { closesMonths } from "./money/month.ts";
-import { chooseMoney, moneyCandidates, moneyIn } from "./money/places.ts";
+import { chooseMoney, moneyCandidates, moneyColumn, moneyIn } from "./money/places.ts";
 import type { SecretKey } from "./secret.ts";
 
 export const BANKS = {
@@ -990,8 +990,7 @@ export function labelFor(store: UserStore, bank: string): string {
   return known?.name ?? bank.slice(0, LABEL_MAX);
 }
 const accountOptions = (store: UserStore) =>
-  fieldNamed(store.schema().types[moneyIn(store).movements ?? ""]?.fields ?? [], "account")
-    ?.options ?? [];
+  moneyColumn(store.schema(), moneyIn(store).movements ?? "", "account")?.options ?? [];
 /** The account of his movements that is called so, as he writes it. */
 const knownAccount = (store: UserStore, said: string) =>
   accountOptions(store).find((o) => nameKey(o.name, "-") === nameKey(said, "-"))?.name;
