@@ -576,6 +576,69 @@ describe("the inbox's card for a proposal", () => {
     expect(inboxCard(instants, instant)).toMatchObject({ day: "2026-11-10", start: "23:00" });
   });
 
+  it("D-143 · a record that is a whole series is on each of its days, but for those taken out of it, by the clock of here (task 406)", () => {
+    const columns = [
+      ...RAW.columns,
+      { id: "endTime", name: "Hora de fin", type: "time" },
+      { id: "zona", name: "Zona horaria", type: "text" },
+      { id: "repite", name: "Repite", type: "text" },
+      { id: "sin", name: "Días sin", type: "dates" },
+    ];
+    const mapping = {
+      ...RAW.mapping,
+      when: { ...RAW.mapping.when, endTime: "endTime", timezone: "zona" },
+      recurrence: "repite",
+      exdates: "sin",
+    };
+    const store = env({ ...RAW, columns, mapping });
+    const type = Object.values(store.schema().types).find((t) => t.key === "docencia");
+    const id = (name: string) => type?.fields.find((f) => f.name === name)?.id as string;
+    const l = label("user", "personal", []);
+    const values = (v: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(v).map(([k, value]) => [k, { value: value as string, label: l }]),
+      );
+    const made = store.create(
+      type?.id as string,
+      values({
+        [type?.titleField as string]: "Seminario",
+        [id("Fecha")]: "2026-10-05",
+        [id("Hora de inicio")]: "09:00",
+        [id("Hora de fin")]: "10:00",
+        [id("Zona horaria")]: "America/New_York",
+        [id("Repite")]: "FREQ=WEEKLY;COUNT=6",
+        [id("Días sin")]: ["2026-10-19"],
+      }),
+      { actor: "user" },
+    ).entity.id;
+    const on = (day: string) =>
+      inboxContext(store)
+        .day(day)
+        .filter((i) => i.title === "Seminario")
+        .map((i) => `${i.start}–${i.end}`);
+    expect(on("2026-10-05")).toEqual(["15:00–16:00"]);
+    expect(on("2026-10-06")).toEqual([]);
+    expect(on("2026-10-19")).toEqual([]);
+    // Madrid's clocks change a week before New York's.
+    expect(on("2026-10-26")).toEqual(["14:00–15:00"]);
+    expect(on("2026-11-02")).toEqual(["15:00–16:00"]);
+    expect(on("2026-11-16")).toEqual([]);
+    // The same thing proposed for one of its days is already in the calendar.
+    const p = proposalAt(store, "s", { title: "Seminario", day: "2026-11-02", start: "15:00" });
+    expect(inboxCard(store, p).calendar).toMatchObject({ already: { id: made } });
+    // Changed, on its new days; with no rule, on its day alone; in the trash, on none.
+    store.update(made, values({ [id("Hora de inicio")]: "18:30", [id("Hora de fin")]: "19:30" }), {
+      actor: "user",
+    });
+    expect([on("2026-11-02"), on("2026-11-03")]).toEqual([[], ["00:30–01:30"]]);
+    store.update(made, values({ [id("Repite")]: null }), { actor: "user" });
+    expect([on("2026-10-06"), on("2026-11-03")]).toEqual([["00:30–01:30"], []]);
+    store.update(made, values({ [id("Repite")]: "FREQ=WEEKLY" }), { actor: "user" });
+    expect([on("2026-10-06"), on("2027-11-01")]).toEqual([["00:30–01:30"], ["23:30–23:59"]]);
+    store.remove(made, { actor: "user" });
+    expect([on("2026-10-06"), on("2026-11-03")]).toEqual([[], []]);
+  });
+
   it("a split calendar's day holds each record once, its branch's too, and is kept while nothing changes (task 43)", () => {
     const store = openUserStore(":memory:");
     cleanups.push(() => store.close());

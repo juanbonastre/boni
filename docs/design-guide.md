@@ -2754,6 +2754,7 @@ AU-222). Who answers it or puts it away is what the server
     form. The computer has a plain table and the phone two-line items, with the boxes ticked where they are; a name opens the
     form (`SharedRowForm.tsx`), one control for each column. In the collection of the money that box is not there: «Añadir…»
     opens the form, which asks Gasto or Ingreso first, Gasto chosen, and that gives the amount its sign (D-144, task 397).
+    One there is with no amount asks it too (task 406).
   - Closing the form (`Esc`, ✕, Atrás) loses nothing: what is written stays, its line says «Sin guardar», and
     «Descartar» throws it away. In a browser a reload asks first. What somebody else changed meanwhile is said under its
     control and what was written stays; saving again puts it.

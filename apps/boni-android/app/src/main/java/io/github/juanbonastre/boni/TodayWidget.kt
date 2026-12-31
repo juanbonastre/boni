@@ -215,7 +215,7 @@ class TodayWidget : AppWidgetProvider() {
                 if (!box) R.drawable.ic_today_mark else if (x.done) R.drawable.ic_today_box_done else R.drawable.ic_today_box,
             )
             setInt(R.id.today_box, "setColorFilter", if (box && !x.done) c.muted else c.accent)
-            setOnClickPendingIntent(R.id.today_line, if (x.external) WidgetCard.event(l.ctx, x.id) else WidgetCard.record(l.ctx, x.id))
+            setOnClickPendingIntent(R.id.today_line, if (x.external) WidgetCard.event(l.ctx, x.id) else WidgetCard.record(l.ctx, x.id, x.time))
             // With nothing to tick it is no button of its own: a press on it is one on its line.
             val t = x.tick
             if (t != null) {

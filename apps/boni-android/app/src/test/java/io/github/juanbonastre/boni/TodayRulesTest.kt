@@ -189,6 +189,9 @@ class TodayRulesTest {
         val t = Tick("e_5", "f_done", true, "2026-12-26", "2026-12-26")
         val k = kept(listOf(item("e_5", time = "2026-12-26")))
         assertEquals(t, lists(k)!!.today[0].tick)
+        // Its line opens it on that day (task 406); of one that is alone there is no day to say.
+        assertEquals("2026-12-26", lists(k)!!.today[0].time)
+        assertNull(lists(kept(listOf(item("e_1"))))!!.today[0].time)
         val w = ticked(t)
         val back = lists(k, w)!!.today[0].tick!!
         assertFalse(back.done)

@@ -73,7 +73,7 @@ export function SharedRowForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wrong, setWrong] = useState<Record<string, string>>({});
-  /** Of a new one whose amount has a sign: earned, not spent. Kept with what is written, once something is. */
+  /** Of one with no amount yet, where it has a sign: earned, not spent. Kept with what is written, once something is. */
   const [earned, setEarned] = useState(!!draft?.earned);
   const id = useId();
   // What was written before the level went down is still there to be read, and thrown away by hand.
@@ -96,10 +96,14 @@ export function SharedRowForm({
   }, [read, values, c.text]);
 
   const from = draft?.from ?? whole;
+  /** Whether it was spent or earned is asked: of one with no amount as it was begun, whatever someone put in it since. */
+  const asks =
+    !!c.signed &&
+    (isNew || draft?.earned !== undefined || (!!from && (from.values[c.signed] ?? null) === null));
   /** Writes in what is being written; put back as it was, it is not a change any more. */
   const change = (to: (d: SharedDraft) => SharedDraft) => {
     if (busy) return;
-    const first = { ...newDraft(c, isNew ? null : whole), ...(earned ? { earned } : {}) };
+    const first = { ...newDraft(c, isNew ? null : whole), ...(asks ? { earned } : {}) };
     setSharedDraft(key, to(sharedDraft(key) ?? first));
     setError(null);
   };
@@ -130,7 +134,7 @@ export function SharedRowForm({
       if (f.type === "select") to[f.id] = v || null;
       else {
         const got = readCell(f, v, { lang, was: as });
-        if (got.ok) to[f.id] = isNew && f.id === c.signed ? signed(got.value) : got.value;
+        if (got.ok) to[f.id] = asks && f.id === c.signed ? signed(got.value) : got.value;
         else bad[f.id] = problemText(t, got.problem, f, lang);
       }
     }
@@ -370,7 +374,7 @@ export function SharedRowForm({
                 {t("shared.goneRow")}
               </p>
             )}
-            {isNew && may && c.signed && (
+            {asks && may && (
               <fieldset className="field shared-choices" aria-label={t("shared.kind")}>
                 <div className="choices">
                   {[false, true].map((is) => (

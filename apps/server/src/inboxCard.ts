@@ -2,14 +2,19 @@ import { randomUUID } from "node:crypto";
 import { calibrate, historyConfidence, type Json, levelsOf, resolve } from "@boni/agent";
 import { EXAMPLE_SOURCE } from "@boni/automations";
 import {
+  type CalEvent,
   clockIn,
+  daysAround,
   dayToIso,
   fromLocal,
   isoToDay,
   isZone,
   likeTitle,
+  makeOccurrence,
+  occurrenceDays,
   occurrenceKey,
   type PropValue,
+  parseRule,
   readWhen,
   todayIn,
   toLocal,
@@ -18,7 +23,13 @@ import { branch, isDay, rolesOf, type Schema, type TypeDef } from "@boni/entitie
 import type { ProposalRow, UserStore } from "@boni/store";
 import { decisionHistory, wouldAccept } from "./autoAccept.ts";
 import { runRowOf } from "./automations/acceptRunName.ts";
-import { calendarDefs, onlyTasks, ownHourFields, taskDoneField } from "./calendarStore.ts";
+import {
+  calendarDefs,
+  onlyTasks,
+  ownHourFields,
+  ruleFields,
+  taskDoneField,
+} from "./calendarStore.ts";
 import { DROP_ANYWAY, TAKE_OTHER, takenTitle } from "./clashes.ts";
 import type { ExternalItem } from "./externalItems.ts";
 import {
@@ -450,6 +461,7 @@ export function crossCalendar(
   };
 }
 
+type Values = Record<string, PropValue>;
 /** How an item is read from a record of a calendar collection: its day, its times and its title. */
 interface ItemSpec {
   date: string;
@@ -464,6 +476,17 @@ interface ItemSpec {
   zone?: string;
   /** The field ticked when it lasts the whole day, whatever hours it keeps. */
   allDay?: string;
+  /** Where one record that is a whole series keeps its rule and the days taken out of it. */
+  repeats?: {
+    when: NonNullable<ReturnType<typeof ownHourFields>>;
+    rule: string;
+    out: string | null;
+  };
+}
+/** A record that is a whole series: its item, and what its days are worked out from. */
+interface Repeating {
+  item: OwnItem;
+  series: CalEvent;
 }
 /** An end as its own day says it: what goes past midnight ends with that day, as an external one (`itemOn`). */
 const endThatDay = (start: string | null, end: string | null) =>
@@ -476,6 +499,10 @@ interface ByDay {
   /** Each record's item and the day it is in, to take it out when it changes. */
   items: Map<string, { day: string; item: OwnItem }>;
   byDay: Map<string, OwnItem[]>;
+  /** The records that are a whole series, apart: they are on many days, or on no last one. */
+  repeating: Map<string, Repeating>;
+  /** What those have on each day asked for since the last of them changed. */
+  repeated: Map<string, OwnItem[]>;
 }
 
 /**
@@ -485,7 +512,7 @@ interface ByDay {
  */
 const byDayMemo = new WeakMap<UserStore, ByDay>();
 
-const sortDay = (list: Item[]) =>
+const sortDay = <T extends Item>(list: T[]) =>
   list.sort(
     (a, b) => (a.start ?? "").localeCompare(b.start ?? "") || a.title.localeCompare(b.title),
   );
@@ -522,6 +549,67 @@ const itemOf = (
   };
 };
 
+/** The record as a series, when it says a rule and a day (task 406). */
+function repeatingOf(
+  store: UserStore,
+  spec: ItemSpec,
+  values: Record<string, unknown>,
+  item: OwnItem,
+): Repeating | null {
+  if (!spec.repeats) return null;
+  const rule = parseRule(values[spec.repeats.rule]);
+  const when = rule && readWhen(spec.repeats.when, values as Values, store.zone);
+  if (!rule || !when) return null;
+  const out = spec.repeats.out ? values[spec.repeats.out] : null;
+  const exdates = (Array.isArray(out) ? out : []).map(isoToDay).filter((d) => d !== null);
+  return { item, series: { id: item.id, when, recurrence: rule, exdates } as unknown as CalEvent };
+}
+
+/** What the records that are a whole series have on a day, by the account's clock, as the calendar opens them. */
+function repeatedOn(store: UserStore, m: ByDay, day: string): OwnItem[] {
+  let out = m.repeated.get(day);
+  const on = isoToDay(day);
+  if (out || on === null) return out ?? [];
+  out = [];
+  for (const { item, series } of m.repeating.values())
+    for (const d of occurrenceDays(series, ...daysAround(on, on))) {
+      const { when } = makeOccurrence(series, d);
+      if (when.kind === "allday") {
+        if (when.startDay === on) out.push(item);
+        continue;
+      }
+      const [from, to] = [toLocal(when.start, store.zone), toLocal(when.end, store.zone)];
+      if (from.day !== on) continue;
+      const start = hhmm(from.minute);
+      out.push({ ...item, start, end: item.end && endThatDay(start, hhmm(to.minute)) });
+    }
+  m.repeated.set(day, out);
+  return out;
+}
+
+/** A record's item put where it goes: on its day, or among those that are a whole series. */
+function put(
+  store: UserStore,
+  m: ByDay,
+  spec: ItemSpec,
+  id: string,
+  values: Record<string, unknown>,
+): string | null {
+  const it = itemOf(store, spec, values, id);
+  if (!it) return null;
+  const many = repeatingOf(store, spec, values, it.item);
+  if (many) {
+    m.repeating.set(id, many);
+    m.repeated.clear();
+    return null;
+  }
+  m.items.set(id, it);
+  const list = m.byDay.get(it.day) ?? [];
+  list.push(it.item);
+  m.byDay.set(it.day, list);
+  return it.day;
+}
+
 /** What changed since the memo was made, put in it: each changed record's item out of its day and into its new one. */
 function updateByDay(
   store: UserStore,
@@ -534,6 +622,7 @@ function updateByDay(
   for (const { entity: e } of changed) {
     const spec = m.spec.get(e.type);
     const was = m.items.get(e.id);
+    if (m.repeating.delete(e.id)) m.repeated.clear();
     if (!spec && !was) continue;
     if (was) {
       const list = m.byDay.get(was.day);
@@ -544,13 +633,8 @@ function updateByDay(
       }
       m.items.delete(e.id);
     }
-    const now = spec && e.deleted === undefined ? itemOf(store, spec, e.values, e.id) : null;
-    if (!now) continue;
-    m.items.set(e.id, now);
-    const list = m.byDay.get(now.day) ?? [];
-    list.push(now.item);
-    m.byDay.set(now.day, list);
-    touched.add(now.day);
+    const day = spec && e.deleted === undefined ? put(store, m, spec, e.id, e.values) : null;
+    if (day) touched.add(day);
   }
   for (const day of touched) sortDay(m.byDay.get(day) ?? []);
 }
@@ -559,7 +643,7 @@ function updateByDay(
  * Every calendar collection's entries by day, by their mapping (made once for all the cards of a request): each
  * record once, a split calendar's from its whole branch (its parts share the mapping), each collection read once.
  */
-function calendarByDay(store: UserStore): Map<string, OwnItem[]> {
+function calendarByDay(store: UserStore): ByDay {
   const defs = calendarDefs(store);
   const version = store.version();
   const was = byDayMemo.get(store);
@@ -571,9 +655,17 @@ function calendarByDay(store: UserStore): Map<string, OwnItem[]> {
         was.version = version;
       }
     }
-    if (was.version === version) return was.byDay;
+    if (was.version === version) return was;
   }
-  const m: ByDay = { version, defs, spec: new Map(), items: new Map(), byDay: new Map() };
+  const m: ByDay = {
+    version,
+    defs,
+    spec: new Map(),
+    items: new Map(),
+    byDay: new Map(),
+    repeating: new Map(),
+    repeated: new Map(),
+  };
   const schema = store.schema().types;
   for (const p of defs) {
     const def = schema[p.type];
@@ -606,23 +698,23 @@ function calendarByDay(store: UserStore): Map<string, OwnItem[]> {
     for (const t of p.where ? branch({ types: schema }, p.type) : [p.type]) {
       if (m.spec.has(t)) continue;
       const done = taskDoneField(store, t);
-      m.spec.set(t, done ? { ...spec, done: done.id } : spec);
+      const [rule, hours] = [ruleFields(store, t), ownHourFields(store, t)];
+      m.spec.set(t, {
+        ...spec,
+        ...(done ? { done: done.id } : {}),
+        ...(rule && hours ? { repeats: { when: hours, ...rule } } : {}),
+      });
       const own = m.spec.get(t) as ItemSpec;
       // Their values alone: a day needs no text (task 173, A-49).
       for (const s of store.list(t, { body: false })) {
-        if (m.items.has(s.entity.id)) continue;
-        const it = itemOf(store, own, s.entity.values, s.entity.id);
-        if (!it) continue;
-        m.items.set(s.entity.id, it);
-        const list = m.byDay.get(it.day) ?? [];
-        list.push(it.item);
-        m.byDay.set(it.day, list);
+        if (m.items.has(s.entity.id) || m.repeating.has(s.entity.id)) continue;
+        put(store, m, own, s.entity.id, s.entity.values);
       }
     }
   }
   for (const list of m.byDay.values()) sortDay(list);
   byDayMemo.set(store, m);
-  return m.byDay;
+  return m;
 }
 
 /**
@@ -630,7 +722,7 @@ function calendarByDay(store: UserStore): Map<string, OwnItem[]> {
  * seconds on the NAS): the calendar by day, and how many proposals like each one the owner accepted.
  */
 export interface InboxContext {
-  /** His own records by day, as they are kept. */
+  /** His own records by day, as they are kept, but for those that are a whole series (`day` has them). */
   calendar: () => Map<string, OwnItem[]>;
   /** What a day holds: his own records and, with them, the external calendars' events (task 51), once per day. */
   day: (day: string) => DayItem[];
@@ -657,7 +749,7 @@ export function inboxContext(
     tz?: string;
   } = {},
 ): InboxContext {
-  let calendar: Map<string, OwnItem[]> | null = null;
+  let calendar: ByDay | null = null;
   const own = () => {
     calendar ??= calendarByDay(store);
     return calendar;
@@ -674,10 +766,11 @@ export function inboxContext(
   const read = (day: string): DayItem[] => {
     if (!linked) {
       linked = new Map();
-      for (const list of own().values())
-        for (const i of list) if (i.link) linked.set(occurrenceKey(i.link), i);
+      for (const { item: i } of [...own().items.values(), ...own().repeating.values()])
+        if (i.link) linked.set(occurrenceKey(i.link), i);
     }
-    const mine = (own().get(day) ?? [])
+    const [once, many] = [own().byDay.get(day) ?? [], repeatedOn(store, own(), day)];
+    const mine = (many.length ? sortDay([...once, ...many]) : once)
       .filter((i) => !i.link || !o.hasExternal?.(i.link))
       .map(({ link: _, ...i }) => i);
     const outside = (o.external?.(day) ?? []).map((e): DayItem => {
@@ -689,7 +782,7 @@ export function inboxContext(
   return {
     now: o.now ?? Date.now(),
     tz: o.tz ?? "Europe/Madrid",
-    calendar: own,
+    calendar: () => own().byDay,
     day: (day) => {
       let items = days.get(day);
       if (!items) {
@@ -885,8 +978,8 @@ export function proposedWhen(store: UserStore, p: ProposalRow): ProposedWhen {
     return f && rows.find((r) => r.arg === `values.${f.key}` || r.arg === `values.${f.id}`);
   };
   /** As the record would be, and as it is: only the fields that say when. */
-  const would: Record<string, PropValue> = {};
-  const was: Record<string, PropValue> = {};
+  const would: Values = {};
+  const was: Values = {};
   for (const id of [
     fields.date,
     fields.startTime,
@@ -902,14 +995,14 @@ export function proposedWhen(store: UserStore, p: ProposalRow): ProposedWhen {
   }
   if (fields.allDay && would[fields.allDay] === true)
     return { ...none, start: null, end: null, whole: true };
-  const ownIn = (v: Record<string, PropValue>) => {
+  const ownIn = (v: Values) => {
     const own = fields.timezone ? textOf(v[fields.timezone]).trim() : "";
     return own && own !== store.zone && isZone(own) ? own : null;
   };
   const zone = ownIn(would);
   if (!zone && !ownIn(was)) return none;
   // Read as the calendar reads it, so that it says where the calendar will draw it.
-  const read = (v: Record<string, PropValue>) => {
+  const read = (v: Values) => {
     const w = readWhen(fields, v, store.zone);
     if (!w) return null;
     if (w.kind === "allday") return { day: dayToIso(w.startDay), start: null, end: null };
