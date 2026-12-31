@@ -283,7 +283,8 @@ describe("all its signs, or one enough (D-179)", () => {
       vi.setSystemTime(TEN);
       const store = files.store();
       const every = life % 4 > 1;
-      const signs = [...Array(1 + (life % 2)).fill(CAR), HOURS];
+      const noon = { ...HOURS, from: "12:00" };
+      const signs = [...Array(1 + (life % 2)).fill(CAR), HOURS, ...(life % 3 ? [noon] : [])];
       addSituation(store, PHONE, { name: "Inventada", signs, every });
       const view = (now: number) =>
         situationsView(store, { me: PHONE, now, signedIn: () => true, starts: () => [] })
@@ -294,7 +295,10 @@ describe("all its signs, or one enough (D-179)", () => {
         noteSign(store, PHONE, id, "ended", { at: TEN, now: TEN, still: true });
       lookAtSigns(store, TEN);
       let [at, now] = [TEN, TEN];
-      const all: { at: number; car?: string }[] = [{ at: TEN + 4 * HOUR }];
+      const all: { at: number; of: string }[] = [
+        { at: TEN + 4 * HOUR, of: "hours" },
+        ...(life % 3 ? [2, 4].map((h) => ({ at: TEN + h * HOUR, of: "noon" })) : []),
+      ];
       const got = new Set<string>();
       const look = (to: number) => {
         for (; now < to; now = Math.min(to, now + 30 * MINUTE))
@@ -304,7 +308,7 @@ describe("all its signs, or one enough (D-179)", () => {
       for (let i = 0; i < 8; i++) {
         at += Math.ceil(15 + rnd() * 60) * MINUTE;
         const car = cars[Math.floor(rnd() * cars.length)] as string;
-        all.push({ at, car });
+        all.push({ at, of: car });
         look(Math.max(now, at + (rnd() < 0.5 ? 0 : Math.floor(rnd() * 3 * HOUR))));
         const on = !state.get(car);
         state.set(car, on);
@@ -315,18 +319,20 @@ describe("all its signs, or one enough (D-179)", () => {
         }) ?? [])
           got.add(`${t.when} ${t.at}`);
       }
-      const told = new Map<string | undefined, boolean>([
+      const told = new Map<string, boolean>([
         ...cars.map((id) => [id, false] as const),
-        [undefined, true],
+        ["hours", true],
+        ...(life % 3 ? [["noon", false] as const] : []),
       ]);
       const joined = () =>
         every ? [...told.values()].every(Boolean) : [...told.values()].some(Boolean);
       let is = joined();
-      for (const x of all.filter((y) => y.at <= now).sort((a, b) => a.at - b.at)) {
-        told.set(x.car, !told.get(x.car));
+      const past = all.filter((x) => x.at <= now);
+      for (const t of [...new Set(past.map((x) => x.at))].sort((a, b) => a - b)) {
+        for (const x of past.filter((y) => y.at === t)) told.set(x.of, !told.get(x.of));
         if (joined() === is) continue;
         is = !is;
-        expect([...got], `life ${life}`).toContain(`${is ? "began" : "ended"} ${x.at}`);
+        expect([...got], `life ${life}`).toContain(`${is ? "began" : "ended"} ${t}`);
       }
       expect(view(now)?.on, `life ${life}`).toBe(is);
     }
@@ -426,6 +432,56 @@ describe("the hours and the calendar (D-179)", () => {
     expect(w.on(s.id)).toBe(true);
     await w.tick(TEN + 12 * DAY);
     expect([w.on(s.id), began(), ended()]).toEqual([false, was[0], was[1]]);
+  });
+
+  it("D-179 · two signs that change in the same minute are one beginning and one end; on by turns, they are none", async () => {
+    const w = world();
+    const lesson = { from: TEN + HOUR, to: TEN + 4 * HOUR };
+    const from11 = { ...HOURS, from: "11:00" };
+    const one = w.make("Una de las dos", [from11, LESSONS]);
+    const both = w.make("Las dos", [HOURS, LESSONS], true);
+    const ran = [one, both].flatMap((s) => [w.waits(s.id), w.waits(s.id, { when: "ended" })]);
+    const now = () => ran.map((n) => n());
+    await w.tick(TEN, [lesson]);
+    await w.tick(TEN + HOUR);
+    expect(now()).toEqual([1, 0, 1, 0]);
+    await w.tick(TEN + 4 * HOUR);
+    expect(now()).toEqual([1, 1, 1, 1]);
+    // The server off meanwhile: the lesson was over before the hours began.
+    const v = world();
+    const never = v.make("Las dos", [{ ...HOURS, from: "13:00" }, LESSONS], true);
+    const began = v.waits(never.id);
+    const short = { from: TEN + HOUR, to: TEN + 1.5 * HOUR };
+    await v.tick(TEN, [short]);
+    await v.tick(TEN + 3 * HOUR + 6 * MINUTE);
+    expect([v.on(never.id), began()]).toEqual([false, 0]);
+  });
+
+  it("D-179 · after «No es así» nothing ends until it has begun again, whichever sign goes and whenever it is told", async () => {
+    const w = world();
+    const noon = { ...HOURS, from: "12:00", to: "13:45" };
+    const any = w.make("Una de las dos", [CAR, noon]);
+    const every = w.make("Las dos", [CAR, noon], true);
+    const ended = [any, every].map((s) => w.waits(s.id, { when: "ended" }));
+    const told = async (state: string, t: number, ago = 0) => {
+      for (const s of [any, every]) await w.told(s.signs[0], state, t, ago);
+    };
+    await w.tick(TEN);
+    await told("began", TEN + MINUTE);
+    await w.hand(any.id, { on: false }, TEN + HOUR);
+    await w.tick(TEN + 2 * HOUR);
+    await w.hand(every.id, { on: false }, TEN + 2.5 * HOUR);
+    await w.tick(TEN + 3 * HOUR);
+    expect([w.on(any.id), w.on(every.id)]).toEqual([false, false]);
+    await w.tick(TEN + 3.75 * HOUR);
+    await told("ended", TEN + 4 * HOUR, HOUR / 2);
+    expect(ended.map((n) => n())).toEqual([0, 0]);
+    // The next day it is as any other.
+    await told("began", TEN + DAY + HOUR);
+    await w.tick(TEN + DAY + 2 * HOUR);
+    await w.tick(TEN + DAY + 3.75 * HOUR);
+    await told("ended", TEN + DAY + 4 * HOUR);
+    expect(ended.map((n) => n())).toEqual([1, 1]);
   });
 
   it("D-179 · with the clock put back, what has begun goes on and starts nothing", async () => {

@@ -96,8 +96,10 @@ personal; el Bluetooth y los sitios se añaden en el móvil que los nota, y el c
   nunca el orden en que llegan las noticias: con «todas» empieza con la última que empezó, y acaba con la primera que
   acabó. Una que no se sabe no cuenta como un no: deja la situación en «no se sabe», salvo que otra ya la decida. Con una
   noticia atrasada se mira otra vez todo lo que pasó desde entonces, por si otra señal la empezó o la acabó después. La
-  misma noticia dos veces cuenta una. De cada señal solo se guarda el último cambio, para no tener un historial: si dos
-  móviles distintos cuentan lo suyo tarde y cruzado, puede faltar algún principio, pero no cómo está ahora.
+  misma noticia dos veces cuenta una. Dos señales que cambian en el mismo minuto son un solo principio o un solo final.
+  Tras «No es así», nada cuenta como un final hasta que vuelva a empezar. De cada señal, y de la situación, solo se guarda
+  la última vez, para no tener un historial: si dos móviles distintos cuentan lo suyo tarde y cruzado, puede faltar algún
+  principio, pero no cómo está ahora; y «Solo si también» no ve más atrás de la última vez que empezó y acabó la otra.
 - **Cambiarle las señales** no la empieza ni la acaba: queda como dicen las que tiene ahora, y desde ahí cuenta.
 - **Un sitio** («Este móvil está en un sitio»). El móvil compara dónde está con el sitio y solo dice que ha llegado o se ha
   ido, y hace cuánto (`Places.kt`). Está si queda a 150 m o menos. Para irse hacen falta dos posiciones seguidas fuera,

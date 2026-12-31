@@ -499,6 +499,22 @@ describe("nobody else has a say (D-180)", () => {
     expect(may()).toBe(true);
   });
 
+  it("D-180 · after his «No es así» an automation may begin it, and that end counts, though what its sign does then does not", async () => {
+    const w = world();
+    const car = w.make("En el coche", [{ kind: "bluetooth" }]);
+    const over = w.his([WHEN(car, { when: "ended" }), CREATE("Fin")]);
+    await w.tell(car, "began");
+    await w.hand(car, { on: false });
+    await w.later(MINUTE);
+    await w.tell(car, "ended");
+    expect(over.runs()).toHaveLength(0);
+    await w.later(MINUTE);
+    await w.his([BEGIN, SET(car, { lasts: "1" })]).go();
+    await w.later(HOUR);
+    expect(w.is(car)?.[0]).toBe(false);
+    expect(over.runs()).toHaveLength(1);
+  });
+
   it("D-180 · begun by an automation and gone on by an event that others write, it says so to what waits for it", async () => {
     const w = world();
     const s = w.make("Concentrado");
