@@ -170,6 +170,18 @@ describe("A-03 · the server's two entries", () => {
     expect(knownRoute("GET", "constructor")).toBeNull();
   });
 
+  it("D-114 · the key that reads the notices is given on the tailnet alone", async () => {
+    const { token } = (await (await login(tailnet)).json()) as { token: string };
+    const headers = { authorization: `Bearer ${token}` };
+    // This server has no notices server: on the tailnet the route says so; on the public entry there is no route.
+    const own = await fetch(`${tailnet}/api/push`, { headers });
+    expect([own.status, await own.json()]).toEqual([404, { error: "no-push" }]);
+    expect(allowed("GET /api/push", "public")).toBe(false);
+    const outside = await fetch(`${pub}/api/push`, { headers });
+    expect(await outside.json()).not.toEqual({ error: "no-push" });
+    expect(outside.status).toBeGreaterThanOrEqual(400);
+  });
+
   it("serves the calendar's routes and the web app on both, as today", async () => {
     for (const base of [tailnet, pub]) {
       const r = await login(base);
