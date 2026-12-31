@@ -173,6 +173,11 @@ export interface ReadStore {
    */
   list(type: string, opts?: { deep?: boolean; body?: boolean }): StoredEntity[];
   search(text: string, opts?: { type?: string; limit?: number }): string[];
+  /**
+   * Whether one of these collections holds a record the models only know to exist: what is found there tells of it. Only
+   * the models' view has it (`readStore`): to his own hand and his code nothing is closed.
+   */
+  opaqueIn?(types: readonly string[]): boolean;
 }
 /** Writes made by a tool: each value with its own label, the run's meta, P17 applied. */
 export interface Writer {
@@ -269,6 +274,8 @@ export interface PendingProposal {
   run: string | null;
   /** What it carries comes from something the owner keeps from the models: no model reads its title. */
   closed?: true;
+  /** Something he keeps from them decided that it was made (`RunState.closed`): no model is told that it waits. */
+  decided?: true;
   /** The changes a run of an automation asked for, when it is their proposal: only his card reads them, never a model. */
   asks?: RunAsks;
 }
@@ -578,9 +585,11 @@ const flowName = (f: NonNullable<RecordOrigin["flow"]>): Val =>
 /**
  * A proposal waiting in the Bandeja as a model may see it (`inbox.pending`, and the screen's cards, F9): its title as
  * a reader's words from what it read (from outside), its collection by the name a model knows it by, when, who, the
- * record that started it and its run; never what it would write. Null for one whose collection the models may not see.
+ * record that started it and its run; never what it would write. Null for one whose collection the models may not see,
+ * and for one that is there for something closed to them.
  */
 export function pendingVal(p: PendingProposal, store: ReadStore): Val | null {
+  if (p.decided) return null;
   const code = codeLabel("inbox");
   const types = store.schema().types;
   const def = p.type ? types[p.type] : undefined;
@@ -909,6 +918,25 @@ const clockOf = (c: Caps["read"]): DayClock => {
 };
 
 /**
+ * The label of a record's field for what goes by it: its value's, or, of one the models only know to exist, closed also
+ * when it has no such value, since that it has none is something of it.
+ */
+const labelIn = (s: StoredEntity, field: string): Label | undefined =>
+  s.labels[field] ?? (s.labels[BODY]?.noModel ? s.labels[BODY] : undefined);
+
+/**
+ * The rows found, cut to `limit`. Cut among some closed to the models (`l`), which ones are left is something of those,
+ * so each is closed as a record; the ones that are open anyway stay so when nothing is cut.
+ */
+function cutRows(rows: Val[], limit: number, l: Label): Val {
+  const cut = l.noModel && rows.length > limit;
+  return list(
+    rows.slice(0, limit).map((r) => (cut ? { ...r, label: { ...r.label, noModel: true } } : r)),
+    l,
+  );
+}
+
+/**
  * The records `field` with `equals` or `contains` and `where` keep, both holding, and the labels the decision read: of
  * every record, those of every field compared, kept or not (what is left out says something too).
  */
@@ -923,7 +951,7 @@ function matching(
   const read: Label[] = [];
   const reads = (field: string, rows: readonly StoredEntity[]) => {
     for (const s of rows) {
-      const l = s.labels[field];
+      const l = labelIn(s, field);
       if (l) read.push(l);
     }
   };
@@ -976,7 +1004,7 @@ function ordered(
   );
   return {
     rows: sorted.map((r) => by.get(r.id) as StoredEntity),
-    read: rows.flatMap((s) => s.labels[f.id] ?? []),
+    read: rows.flatMap((s) => labelIn(s, f.id) ?? []),
   };
 }
 
@@ -1055,8 +1083,10 @@ export function coreTools(): ToolRegistry {
       const { store } = c;
       const { def, rows, label } = queried(store, a, clockOf(c));
       const limit = optNum(a.limit, 50, 200);
-      return list(
-        rows.slice(0, limit).map((s) => entityVal(store.get(s.entity.id) ?? s, def)),
+      // One more than fit, to know that it is cut: a text is read only for those given back.
+      return cutRows(
+        rows.slice(0, limit + 1).map((s) => entityVal(store.get(s.entity.id) ?? s, def)),
+        limit,
         label,
       );
     },
@@ -1151,6 +1181,8 @@ export function coreTools(): ToolRegistry {
       const out: Val[] = [];
       for (const p of origin.pending()) {
         if (out.length >= limit) break;
+        // Words asked of a title closed to the models would say what it says by whether it is found (D-133).
+        if (words.length && p.closed) continue;
         if (!words.every((w) => fold(p.title).includes(w))) continue;
         const v = pendingVal(p, store);
         if (v) out.push(v);
@@ -1258,7 +1290,7 @@ export function coreTools(): ToolRegistry {
               ? v.amount
               : 0;
         total += n;
-        const l = s.labels[f.id];
+        const l = labelIn(s, f.id);
         if (l) read.push(l);
       }
       return leaf(
@@ -1295,7 +1327,8 @@ export function coreTools(): ToolRegistry {
       const others = Object.keys(store.schema().types).filter((id) => !isTurn({ id }));
       const ids = store.search(str(a.text), {
         ...(def ? { type: def.id } : { types: others }),
-        limit: days ? 500 : limit,
+        // One more, to know that it is cut.
+        limit: days ? 500 : limit + 1,
       });
       const types = store.schema().types;
       let items = ids.map((id) => store.get(id)).filter((s): s is StoredEntity => s !== null);
@@ -1303,19 +1336,17 @@ export function coreTools(): ToolRegistry {
         const from = (now ?? Date.now)() - days * 86_400_000;
         items = items
           .filter((s) => s.entity.created >= from)
-          .sort((x, y) => y.entity.created - x.entity.created)
-          .slice(0, limit);
+          .sort((x, y) => y.entity.created - x.entity.created);
       }
-      // Which entities matched says something about their text: the list carries their labels.
-      const l = items.length
-        ? join(
-            codeLabel("search"),
-            ...items.map((s) => deepLabel(entityVal(s, types[s.entity.type]))),
-          )
-        : codeLabel("search");
-      return list(
-        items.map((s) => entityVal(s, types[s.entity.type])),
-        l,
+      const rows = items.slice(0, limit + 1).map((s) => entityVal(s, types[s.entity.type]));
+      // Which entities matched says something about their text: the list carries their labels. So does which did not:
+      // where some are closed to the models, that none of those was found is theirs too (D-133).
+      const found = rows.slice(0, limit).map(deepLabel);
+      const l = join(codeLabel("search"), ...found);
+      return cutRows(
+        rows,
+        limit,
+        store.opaqueIn?.(def ? [def.id] : others) ? { ...l, noModel: true } : l,
       );
     },
   });
@@ -1740,6 +1771,11 @@ export function levelsNow(store: UserStore): (s: StoredEntity) => AiLevel {
   return (s) => levelOf(s, v);
 }
 
+/** Whether the models only know that something of his exists: values code reads for them and they never get. */
+export const someOpaque = (store: UserStore): boolean =>
+  Object.values(store.aiAccess()).includes("opaque") ||
+  store.aiRules().some((r) => r.level === "opaque");
+
 /** What the owner keeps from the models now (`closedNow`). */
 export interface Closed {
   /** Whether he keeps anything: with nothing closed there is nothing to ask. */
@@ -1880,6 +1916,19 @@ export function readStore(
       const v = snapshot();
       if (o?.type && !typeShown(o.type, v)) return [];
       return searchOnly(store, text, o, (s) => found(s, v) !== null && v.own.says(s, text));
+    },
+    opaqueIn: (types) => {
+      const v = snapshot();
+      const ruled = v.rules.filter((r) => r.level === "opaque");
+      return types.some((type) => {
+        if (!typeShown(type, v)) return false;
+        if (v.levels[type] === "opaque" || v.floor[type] === "opaque") return true;
+        const line = [type, ...ancestors({ types: v.types }, type)];
+        return (
+          ruled.some((r) => line.includes(r.type)) &&
+          store.list(type, { body: false }).some((s) => levelOf(s, v) === "opaque")
+        );
+      });
     },
   };
 }
