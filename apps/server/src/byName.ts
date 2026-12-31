@@ -69,15 +69,21 @@ export function sharedKind(store: UserStore, typeId: string): Record<string, Pro
   return { [f.name]: f.options?.find((o) => o.id === only)?.name ?? only };
 }
 
+/** The title, among the properties of `from.words`. */
+export const TITLE = "\0title";
+
 /** A new record of a type from its title, its properties by name and its text; returns its id. */
 export function createByName(
   store: UserStore,
   typeId: string,
   rec: ByName,
   device: string,
-  /** Where the values came from when it is not the user typing them (a bank statement: `imported`, its file). */
   o: {
-    from?: { integrity: "imported"; source: SourceRef };
+    /**
+     * Where the values came from when it is not the user typing them (a bank statement: `imported`, its file). `words`:
+     * the properties (`TITLE`, the title) that are someone else's text as it came, so from outside.
+     */
+    from?: { integrity: "imported"; source: SourceRef; words?: readonly string[] };
     run?: string;
     by?: By;
     id?: string;
@@ -91,9 +97,12 @@ export function createByName(
   };
   const def = () => store.schema().types[typeId] as TypeDef;
   if (!def()) throw new Error(`no type ${typeId}`);
+  const words = o.from?.words ?? [];
+  const theirs = (f: FieldDef | null) =>
+    f ? words.some((w) => fieldNamed(def().fields, w)?.id === f.id) : words.includes(TITLE);
   const l = (f: FieldDef | null) =>
     label(
-      o.from?.integrity ?? "user",
+      theirs(f) ? "external" : (o.from?.integrity ?? "user"),
       f?.sensitivity ?? def().sensitivity,
       [o.from?.source ?? { kind: "user-edit", id: device }],
       Boolean(def().thirdParty),

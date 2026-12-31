@@ -132,6 +132,8 @@ export interface ConfirmRow {
   when?: { day: string; start?: string };
   /** What the proposal of an automation's run would change: said as its card in the Bandeja says it. */
   asks?: RunAsks;
+  /** A new collection's columns (D-128), each with its kind and, a list, its options. */
+  columns?: { name: string; type: string; options?: string[] }[];
   /** What the card of a proposal says of it now, worded as its card in the Bandeja (`inbox.state.*`). */
   word?: (typeof CARD_STATES)[number];
 }
@@ -202,6 +204,8 @@ export interface Notice {
   code: string;
   rule?: string;
   n?: number;
+  /** Where the turn put what he said, by the names he gave (D-128); `n`, how many there are in all. */
+  in?: string[];
 }
 /** A model that answered in place of the chosen one (`of`), whose provider refused the account: why, a fixed code. */
 export interface OtherModel {
@@ -696,6 +700,8 @@ export interface RuleSaid {
   byWeekday: number[];
   /** Monthly: which of the month's `byWeekday` it is (1 to 5), -1 the last. */
   nth: number | null;
+  /** Monthly, on several days: each the `n`th of its weekday `wd`, or the day `n` itself; -1, the last. */
+  on: { n: number; wd: number | null }[] | null;
   until: string | null;
 }
 export interface FollowSaid {
@@ -720,6 +726,19 @@ const optMatch = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v
 const timesOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
 /** The longest place and link of an event that a card paints. */
 const PLACE = 2600;
+/** Several days of a month, whole or not at all: some of them would be another repetition. */
+function monthDays(v: unknown): RuleSaid["on"] {
+  if (!Array.isArray(v) || !v.length || v.length > 40) return null;
+  const whole = (n: unknown, from: number, to: number): n is number =>
+    typeof n === "number" && Number.isInteger(n) && n >= from && n <= to;
+  const days = v.flatMap((x): NonNullable<RuleSaid["on"]> => {
+    const { n, wd } = isObj(x) ? x : {};
+    const last = n === -1;
+    if (wd === null) return last || whole(n, 1, 31) ? [{ n: n as number, wd }] : [];
+    return whole(wd, 0, 6) && (last || whole(n, 1, 5)) ? [{ n: n as number, wd }] : [];
+  });
+  return days.length === v.length ? days : null;
+}
 function parseInvitation(v: unknown): InvitationSaid | null {
   if (!isObj(v)) return null;
   const [day, time] = (optStr(v.until, 16) ?? "").split(" ");
@@ -741,6 +760,7 @@ function parseInvitation(v: unknown): InvitationSaid | null {
                 (d): d is number => Number.isInteger(d) && d >= 0 && d < 7,
               ),
               nth: [1, 2, 3, 4, 5, -1].find((n) => n === rule.nth) ?? null,
+              on: monthDays(rule.on),
               until: optMatch(rule.until, DAY_RE),
             }
           : null,
@@ -2572,12 +2592,26 @@ export function parseConfirmView(v: unknown): ConfirmView | null {
             },
           }
         : {}),
+      ...columnsOf(r.columns),
       ...cardWord(r.word),
     });
   }
   return { tool, title, rows };
 }
 
+/** A new collection's columns, all of them or none: a card never shows only some of what it asks. */
+const columnsOf = (v: unknown): Pick<ConfirmRow, "columns"> => {
+  if (!Array.isArray(v) || !v.length) return {};
+  const columns = v.flatMap((x) => {
+    const name = isObj(x) ? str(x.name, 80) : null;
+    const type = isObj(x) ? str(x.type, 20) : null;
+    if (!isObj(x) || !name || !type) return [];
+    if (!Array.isArray(x.options)) return [{ name, type }];
+    const options = x.options.filter((o): o is string => typeof o === "string");
+    return options.length === x.options.length ? [{ name, type, options }] : [];
+  });
+  return columns.length === v.length ? { columns } : {};
+};
 /** A proposal's word, only one this app knows. */
 const cardWord = (v: unknown): Pick<ConfirmRow, "word"> => {
   const word = CARD_STATES.find((x) => x === v);
@@ -2650,6 +2684,7 @@ export function parseTurn(v: unknown): TurnResult {
       code: str(n.code, 40) ?? "",
       ...(typeof n.rule === "string" ? { rule: n.rule.slice(0, 10) } : {}),
       ...(typeof n.n === "number" ? { n: n.n } : {}),
+      ...(Array.isArray(n.in) ? { in: strs(n.in) } : {}),
     })),
     ...(others.length ? { instead: others } : {}),
     error: typeof v.error === "string" ? v.error.slice(0, 80) : null,
@@ -5750,6 +5785,13 @@ export class AgentApi {
       withdrawn: isObj(b) && typeof b.withdrawn === "number" ? b.withdrawn : 0,
     };
   };
+  /** «Ajustes → Bancos» (core/banks.ts reads what it answers). `quiet`: asked by the screen itself while it waits. */
+  banks = (
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    body?: unknown,
+    quiet = false,
+  ) => this.call(method, path, body, "api/agent/banks", quiet);
   forgetMail = async () => void (await this.call("POST", "/forget", {}, "api/mail"));
   /** Where a mail of the collection opens in its webmail (task 68): Gmail's own address of it, or null. */
   mailWebmail = async (id: string): Promise<string | null> => {

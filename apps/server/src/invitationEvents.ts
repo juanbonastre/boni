@@ -19,10 +19,12 @@ import {
   type Val,
 } from "@boni/agent";
 import {
+  byMonth,
   dayToIso,
   formatRule,
   isoToDay,
   likeTitle,
+  type MonthDay,
   normalizeTitle,
   parseRule,
   type Recurrence,
@@ -630,7 +632,7 @@ function changeOfSeries(store: UserStore, e: Mail, was: Mail, mail: Mail, k: Mai
     Recurrence | null,
     Recurrence | null,
   ];
-  const monthly = !!own?.nth;
+  const monthly = !!own && byMonth(own);
   const by = shiftOf(
     notes.flatMap((n) => (n.apart ? [] : [n.at.day])),
     new Set(old.days.map((s) => s.day)),
@@ -1264,6 +1266,8 @@ export interface InvitationCard {
       byWeekday: number[];
       /** Monthly: which of the month's `byWeekday` it is, -1 the last. */
       nth: number | null;
+      /** Monthly, on several days: each the `n`th of its weekday `wd`, or the day `n` itself; -1, the last. */
+      on: MonthDay[] | null;
       until: string | null;
     } | null;
     /** In a way Boni cannot follow: only its first day is proposed. */
@@ -1310,6 +1314,7 @@ const ruleSaid = (rule: Recurrence | null) =>
     byWeekday: [...(rule.byWeekday ?? [])],
     // «The day after the second Tuesday» is said as each month, no more.
     nth: rule.offset ? null : (rule.nth ?? null),
+    on: rule.offset ? null : (rule.on ?? null),
     until: rule.until != null ? dayToIso(rule.until) : null,
   };
 
