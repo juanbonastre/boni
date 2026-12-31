@@ -2826,18 +2826,20 @@ function knownArg(t: T, arg: string): string | null {
   return v !== k ? v : null;
 }
 /**
- * A block's setting as the owner reads it (pages.add_block's card): its kind («Cifra»), what it counts and its period by
- * their names;
- * anything else as it is.
+ * A block's setting as the owner reads it (the card of pages.add_block and pages.change_block): its kind («Cifra»), what it
+ * counts and its period by their names, and where pages.move_block puts one; anything else as it is.
  */
 function blockValue(t: T, r: { arg: string; role: string; value: string }): string {
+  if (r.arg === "where" && r.role === "option") return knownArg(t, `where.${r.value}`) ?? r.value;
   if (r.role !== "definition") return r.value;
   const k =
     r.arg === "block.type"
       ? `block.kind.${r.value === "graph" ? "chart" : r.value}`
       : r.arg === "block.measure"
         ? `argname.block.measure.${r.value}`
-        : null;
+        : r.arg === "block.action"
+          ? `argname.block.action.${r.value}`
+          : null;
   if (r.arg === "block.period") {
     const p = PERIODS.find((o) => o.value === r.value);
     if (p) return catText(t, p.label);

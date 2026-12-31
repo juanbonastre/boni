@@ -13,7 +13,7 @@
 import type { IncomingMessage } from "node:http";
 import { conversation, fieldName, leaf, rec, typeName, type Val } from "@boni/agent";
 import { type Cell, type FieldLabel, ROW_FIELD } from "@boni/automations";
-import { type FieldDef, isDay, join, type Label, type TypeDef } from "@boni/entities";
+import { isDay, join, type Label, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
   BUTTON_ACTIONS,
@@ -37,6 +37,7 @@ import { onceOf } from "./automations/once.ts";
 import { startEvent } from "./automations/pageEvents.ts";
 import { type Startable, startableOf } from "./automations/pages.ts";
 import { type RunHand, startRun } from "./automations/runs.ts";
+import { asField } from "./buttonValue.ts";
 import { getPage, type Page } from "./pages.ts";
 import { withTouched } from "./runInfo.ts";
 
@@ -44,30 +45,6 @@ type Who = { account: number; device: string; trust: "personal" | "shared" | "am
 export type Out = { status: number; body: unknown };
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const LIVE = /^[A-Za-z0-9-]{8,80}$/;
-
-/** A value of the button as a field of the record takes it; null when it cannot be one. */
-function asField(f: FieldDef, v: ButtonArg): unknown {
-  switch (f.type) {
-    case "number":
-    case "duration": {
-      const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
-      return Number.isFinite(n) ? n : null;
-    }
-    case "money": {
-      const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
-      // The same default the store's other writers give an amount that names no currency (calendarStore.ts).
-      return Number.isFinite(n) ? { amount: n, currency: "EUR" } : null;
-    }
-    case "checkbox":
-      return typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : null;
-    case "multiselect":
-      return [String(v)];
-    case "relation":
-      return f.relation?.many ? [String(v)] : String(v);
-    default:
-      return typeof v === "boolean" ? null : String(v);
-  }
-}
 
 /** `req`: the request that waits for it; once its session is closed, a turn of the button's stops (D-148). */
 export async function pressButton(

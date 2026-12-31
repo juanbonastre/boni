@@ -339,6 +339,7 @@ describe("the screen as data (F9, task 85)", () => {
       page: page.id,
       block: "go",
       title: "Apuntar",
+      does: "screen",
     });
     expect(JSON.stringify(pointed)).not.toContain("Forged");
     // A line says only that it is one; a block or a page that is not there, that it is gone.

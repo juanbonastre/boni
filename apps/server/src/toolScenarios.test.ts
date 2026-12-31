@@ -53,6 +53,10 @@ const TABLE_TEST =
 /** A page's values (F11, task 87): a control, the blocks that read it, its value set by name. */
 const VALUE_TEST =
   "«enséñame solo Café en Gastos del mes»: a control of the category, the number reading it, its value set by the record's title, and Undo takes it back";
+/** What a page already has, changed by talking (D-170). */
+const BLOCKS = "apps/server/src/pageEditActions.test.ts";
+const BLOCKS_TEST =
+  "«la cifra, en gráfica; la tabla, en tablero y a su lado; y sin título»: one turn changes, moves and takes off, and its Undo takes it all back";
 const INBOX_TEST =
   "«acepta estas dos»: the Bandeja's cards on the screen, accepted on a card that names them, and one rejected";
 /** «Datos», «Flujos» and «Corregir» (F10, part 2). */
@@ -185,6 +189,9 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "pages.create": [{ file: ACTIONS, test: PAGE_TEST }],
   "pages.add_block": [{ file: ACTIONS, test: PAGE_TEST }],
   "pages.set_view": [{ file: ACTIONS, test: TABLE_TEST }],
+  "pages.change_block": [{ file: BLOCKS, test: BLOCKS_TEST }],
+  "pages.move_block": [{ file: BLOCKS, test: BLOCKS_TEST }],
+  "pages.remove_block": [{ file: BLOCKS, test: BLOCKS_TEST }],
   "pages.set_value": [{ file: ACTIONS, test: VALUE_TEST }],
   "pages.update": [{ file: ACTIONS, test: TABLE_TEST }],
   "pages.figures": [

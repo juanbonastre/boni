@@ -114,6 +114,7 @@ import { proposals, propose } from "./proposals.ts";
 import type { McpRead } from "./reads.ts";
 import { keptTypes, undoable, undoKept } from "./runUndo.ts";
 import { codeHash } from "./sandbox.ts";
+import { blockFigures } from "./screen.ts";
 import type { Slow, SlowView } from "./slowDays.ts";
 import { type ServerUpdate, UpdateError, type UpdateRun, VERSION } from "./update.ts";
 
@@ -1031,7 +1032,28 @@ const ACTION_TOOLS: readonly {
     name: "pages_add_block",
     action: "pages.add_block",
     description:
-      'Adds a block at the end of a page, as the owner does with «/». block: a text {"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text"} or {"type": "divider"}; or what reads a collection, by its name and its properties\' names: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": property}, a chart {"type": "graph", ..., "groupBy": property or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField", "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "groupSpan": "week" | "month" (by a date; else each day), "hide": [properties], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" for an option (a select or a relation property), "value"}: a number, bar list or chart names it as "filterValue": "$<its name>" or "period": "$<its name>" (a month control), a table\'s rule as {"field", "op", "from": "<its name>"}.',
+      'Adds a block at the end of a page, as the owner does with «/». block: a text {"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text"} or {"type": "divider"}; or what reads a collection, by its name and its properties\' names: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": property}, a chart {"type": "graph", ..., "groupBy": property or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField", "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "groupSpan": "week" | "month" (by a date; else each day), "hide": [properties], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" for an option (a select or a relation property), "value"}: a number, bar list or chart names it as "filterValue": "$<its name>" or "period": "$<its name>" (a month control), a table\'s rule as {"field", "op", "from": "<its name>"}. Or a button he presses {"type": "action", "label", "does": "action", "action": "entities.create" | "entities.update" | "entities.delete", "collection", "set": {property: value} and, to change or delete, "record": "$<name of a control over a relation to that collection>"}, one that opens a page {"type": "action", "label", "does": "page", "to": page id}, or a link {"type": "link", "title", "to": page id}; a value of set may be "$<a control\'s name>", and pass: {a control of that page: value} gives it values.',
+    required: ["page", "block"],
+  },
+  {
+    name: "pages_change_block",
+    action: "pages.change_block",
+    description:
+      'Changes one block of a page (block: the id pages_add_block gave, or its title). set: only what changes, with the names pages_add_block writes it with (a chart\'s "shape", a text\'s "text", a table\'s "view": {"group"}, a button\'s "label"); null leaves a setting out, the rest stays. "type" turns a text into another text, and a number, a bar list or a chart into another of those; "width" is 1 to 12 (12: the whole page), "height" "s" | "m" | "l".',
+    required: ["page", "block", "set"],
+  },
+  {
+    name: "pages_move_block",
+    action: "pages.move_block",
+    description:
+      'Puts a block of a page elsewhere on it, with what is nested under it (alone, into a column). where: "above", "below", "left" or "right" of another block (by: its id or its title), or "start" or "end" of the page. "left" and "right" make columns side by side; above or below a block that is in a column goes in that column.',
+    required: ["page", "block", "where"],
+  },
+  {
+    name: "pages_remove_block",
+    action: "pages.remove_block",
+    description:
+      "Takes a block off a page, with what is nested under it (its rows stay in their collection). A control that other blocks follow goes after them.",
     required: ["page", "block"],
   },
   {
@@ -1274,6 +1296,9 @@ const TO_DO: Record<string, string> = {
   "ambiguous-value": "several have that name: give its exact name, or its id",
   "no-such-page": "there is no such page, or it is one of Boni's own: the id pages_create gave",
   "no-such-block": "that page has no such block or control",
+  "ambiguous-block": "several blocks of the page are called that: give its id",
+  "no-room":
+    "that row of columns has no room beside it: put the block above or below, or make the others narrower (width)",
   "no-such-view": "that collection has no tab of that name",
   "no-such-calendar": "there is no such calendar: its id, as calendars gives it",
   "bad-reminders":
@@ -1358,6 +1383,12 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
               store: c.base,
               seen: c.store,
               meta,
+              figures: (page: string, block: string) =>
+                blockFigures(c.store, page, block, { zone: c.tz }),
+              presses: (type: string | null) =>
+                type === null
+                  ? !c.base.access.limited([whoOf(c)])
+                  : reaches(c.base.access.granted([whoOf(c)], type), "write"),
               ...(c.failures ? { failures: c.failures } : {}),
             },
           } as never,

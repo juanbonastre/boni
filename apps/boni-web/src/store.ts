@@ -20,6 +20,7 @@ import {
   type FilterItem,
   filterRulesOf,
   isDay,
+  isTextBlock,
   liveRules,
   MAX_VIEWS,
   type MarkdownSource,
@@ -262,7 +263,7 @@ import {
 import { whyText } from "./core/runText.ts";
 import { type OnScreen, ScreenReads } from "./core/screenReads.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
-import { isTextBlock, rangeIds, withBlocksBack } from "./core/selection.ts";
+import { rangeIds, withBlocksBack } from "./core/selection.ts";
 import { kindsOf, LAST_KNOWN, lastKnown, repeating } from "./core/series.ts";
 import type { OwnShares, SharedCollection } from "./core/shared.ts";
 import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcuts.ts";
@@ -3939,6 +3940,9 @@ export function agentErrorText(t: T, code: string): string {
   // A new collection that could not be made (D-128): one is there with that name, or two of its columns share one.
   if (code === "tool-type-exists") return t("agent.error.collectionExists");
   if (code === "tool-column-taken") return t("agent.error.columnTaken");
+  // A block of a page that could not be put, changed, moved or taken off (D-170).
+  const block = /^tool-(no-such-block|ambiguous-block|no-room|in-use|bad-block)$/.exec(code)?.[1];
+  if (block) return t(`agent.error.block.${block}`);
   // A proposal he told Boni to accept or reject that could not be (task 256): why, or how many of several.
   const undecided = /^tool-proposal-(stale|gone|by-hand|changed|failed)$/.exec(code)?.[1];
   if (undecided) return t(`agent.error.proposal.${undecided}`);
