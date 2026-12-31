@@ -120,7 +120,9 @@ export const TURN_STEPS = [
    * condition (`$s.text`): when that step did not run, the old engine stops the turn (`bad-ref`) and the new one reads
    * null; the value whole (`$a`) is null with the condition's label on both. Also a condition after rows were read that
    * is a yes or no he answered, whole (`when: $a`): the new engine labels his answer the automation's (AU-125). And a
-   * list a step under a condition gave, walked (`each: $s`): the old engine stops when that step did not run.
+   * list a step under a condition gave, walked (`each: $s`): the old engine stops when that step did not run. And a
+   * condition on what a query under a condition found (`when: $z`): with that query not run, the new one held it true.
+   * And a condition on the most or the least of a list, which of none is neither.
    */
   "condition",
   /**
@@ -263,6 +265,12 @@ function translated(
     // (`each-not-a-list`) and the new one walks one empty row.
     if ([s.each, s.zip].some((w) => w && "ref" in w && branched.has(w.ref.slice(1))))
       return not("condition");
+    // A condition on what a query under a condition found: when that one did not run, the engine gives it a row with
+    // nothing in it, so «if it found any» held and the step ran (task 411).
+    if (s.when && [...branched].some((b) => found.has(b) && names(s.when as Expr, b)))
+      return not("condition");
+    // A condition on the most or the least of a list: of none there is neither, and the engine's box fails (task 411).
+    if (s.when && measures(s.when)) return not("condition");
     // A row by its place may not be there: the old engine stops the turn, and the new one goes on with nothing.
     if (valuesOf(s).some((e) => intoFound(e, found, readers))) maybeNone = true;
     if (s.when !== undefined) branched.add(s.id);
@@ -465,6 +473,17 @@ function valuesOf(s: Step): Expr[] {
   if (s.op === "ask")
     return [...walks, s.prompt, ...(s.options ? [s.options] : []), ...(s.field ? [s.field] : [])];
   return [...walks, ...Object.values(s.data)];
+}
+
+/** Whether an expression cites what step `id` gave, whole or a part of it. */
+function names(e: Expr, id: string): boolean {
+  if ("fn" in e) return e.args.some((a) => names(a, id));
+  return "ref" in e && /^\$([A-Za-z_][A-Za-z0-9_]*)/.exec(e.ref)?.[1] === id;
+}
+
+/** Whether an expression takes the most or the least of a list. */
+function measures(e: Expr): boolean {
+  return "fn" in e && (e.fn === "max" || e.fn === "min" || e.args.some(measures));
 }
 
 /** Whether an expression cites a field or an item of what one of `steps` gave (`$s.text`, `$s[0]`), not it whole. */

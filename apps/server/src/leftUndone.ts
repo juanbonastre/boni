@@ -1,6 +1,6 @@
 /**
- * What was left undone, for «Hoy» (task 323): the tasks of the calendars whose day passed with their box unticked, and
- * what one press does to one of them, ticking it or putting it on today.
+ * What was left undone, for «Hoy» (task 323): the tasks whose day passed with their box unticked, in a calendar or in none
+ * (D-167), and what one press does to one of them, ticking it or putting it on today.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -30,6 +30,7 @@ import {
 } from "@boni/calendar";
 import type { UserStore } from "@boni/store";
 import type { CalendarSource } from "./calendarStore.ts";
+import { tasksOutside, writeOutside } from "./tasksOutside.ts";
 
 /** A task whose day passed: the event (of a series kept in one record, that day's) and its last day where he is. */
 export interface Left {
@@ -51,8 +52,10 @@ export function ownEvents(
   }
   return linked?.(own) ?? own;
 }
-export const modelOf = (snap: CollectionSnapshot, tz: string): Model =>
-  makeModel(snap.collections, snap.views, { defaultTz: tz });
+export const modelOf = (
+  snap: Pick<CollectionSnapshot, "collections" | "views">,
+  tz: string,
+): Model => makeModel(snap.collections, snap.views, { defaultTz: tz });
 
 export const lastDay = (ev: CalEvent, tz: string): CivilDay => whenEndDay(seenIn(ev, tz).when);
 
@@ -166,13 +169,13 @@ function askOf(body: unknown): Ask | null {
 
 export type LeftDone = { undo: number[] } | { error: "bad-request" | "changed" | "read-only" };
 
-/** The row with what changed in the event, and nothing else of it written again. */
+/** The row with what changed in the event (or of a day of it set apart, with its id), and nothing else of it written again. */
 function changedRow(model: Model, row: Row, was: CalEvent, now: CalEvent): Row {
   const [a, b] = [eventToRow(model, row, was).values, eventToRow(model, row, now).values];
   const values = { ...row.values };
   for (const [k, v] of Object.entries(b))
     if (JSON.stringify(a[k]) !== JSON.stringify(v)) values[k] = v;
-  return { ...row, values };
+  return { ...row, id: now.id, values };
 }
 
 /**
@@ -187,15 +190,18 @@ export async function changeLeft(
 ): Promise<LeftDone> {
   const ask = askOf(body);
   if (!ask) return { error: "bad-request" };
-  if (!calendar) return { error: "changed" };
-  if (!calendar.writable) return { error: "read-only" };
-  const snap = await calendar.snapshot();
-  const row = snap.rows.find((r) => r.id === ask.id);
-  const model = modelOf(snap, o.tz);
-  const kept = row && rowToEvent(model, row);
+  const snap = await calendar?.snapshot();
+  // In no calendar, it is written in its collection as its table does (tasksOutside.ts).
+  const outside = snap?.rows.some((r) => r.id === ask.id) ? null : tasksOutside(store, snap?.rows);
+  const from = outside ?? snap;
+  const row = from?.rows.find((r) => r.id === ask.id);
+  if (!from || !row) return { error: "changed" };
+  if (!outside && !calendar?.writable) return { error: "read-only" };
+  const model = modelOf(from, o.tz);
+  const kept = rowToEvent(model, row);
   const shown = kept && (o.linked?.([kept]).find((e) => e.id === kept.id) ?? kept);
   const time = ask.time === null ? null : (isoToDay(ask.time) as CivilDay);
-  if (!row || !kept || !shown?.isTask || shown.done) return { error: "changed" };
+  if (!kept || !shown?.isTask || shown.done) return { error: "changed" };
   // The time he saw of a series kept in one record: still one of its days.
   if (!!kept.recurrence !== (time !== null)) return { error: "changed" };
   if (time !== null && !(daysApart(model, kept) && occurrenceDays(kept, time, time).includes(time)))
@@ -208,14 +214,25 @@ export async function changeLeft(
   const patch: Partial<CalEvent> =
     ask.to === "done" ? { done: true } : { when: shiftWhenByDays(one.when, by) };
   const ctx = { newId: () => `left-${randomUUID()}`, now: o.now };
-  const changes = editOccurrence([kept], one.id, "this", { patch }, ctx).map(
-    (e): RowChange => ({
-      op: "upsert",
-      row: e.id === kept.id ? changedRow(model, row, kept, e) : eventToRow(model, null, e),
-    }),
-  );
-  const from = store.version();
-  const r = await calendar.apply(snap.version, changes, `today:${o.device}`, o.device);
-  const undo = Array.from({ length: store.version() - from }, (_, i) => from + 1 + i);
-  return r.ok && undo.length ? { undo } : { error: "changed" };
+  const edited = editOccurrence([kept], one.id, "this", { patch }, ctx);
+  const since = store.version();
+  if (outside)
+    writeOutside(
+      store,
+      row,
+      edited.map((e) => changedRow(model, row, kept, e)),
+      o.device,
+    );
+  else {
+    const changes = edited.map(
+      (e): RowChange => ({
+        op: "upsert",
+        row: e.id === kept.id ? changedRow(model, row, kept, e) : eventToRow(model, null, e),
+      }),
+    );
+    const r = await calendar?.apply(snap?.version ?? 0, changes, `today:${o.device}`, o.device);
+    if (!r?.ok) return { error: "changed" };
+  }
+  const undo = Array.from({ length: store.version() - since }, (_, i) => since + 1 + i);
+  return undo.length ? { undo } : { error: "changed" };
 }
