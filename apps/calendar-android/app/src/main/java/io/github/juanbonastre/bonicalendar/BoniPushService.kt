@@ -6,7 +6,7 @@ import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 
 /**
- * UnifiedPush (phase 5): the distributor (the ntfy app) gives this device an address, which the server
+ * UnifiedPush (phase 5): the distributor (Boni itself, or the ntfy app) gives this device an address, which the server
  * learns; when the server posts there, the app asks it for its reminders again. The message itself
  * carries nothing (no event ever travels through the distributor).
  */
