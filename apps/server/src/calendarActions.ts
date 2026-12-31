@@ -20,6 +20,7 @@ import type { UserStore } from "@boni/store";
 import { editCalendar, readCalendarEdit } from "./calendarEdit.ts";
 import {
   addCalendar,
+  BY_ROLES,
   CALENDAR_DEFS,
   calendarCandidates,
   calendarDefs,
@@ -30,8 +31,10 @@ import {
   showsCalendar,
   splitChoices,
   storedCalendarDefs,
+  undatedCollections,
 } from "./calendarStore.ts";
 import type { DataService } from "./dataActions.ts";
+import { goByRoles } from "./roles.ts";
 
 /**
  * The actions of the area «Calendarios» (docs/sistema.md §4.1, F10): which of the owner's collections show as calendars in
@@ -173,7 +176,8 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
   });
   r.register({
     name: "calendars.add",
-    keeps,
+    // A day chosen here is a role of its collection: the account goes by roles from then on (D-64).
+    keeps: () => [CALENDAR_DEFS, BY_ROLES],
     icon: "CalendarPlus",
     undo: ["run"],
     effect: "write",
@@ -181,16 +185,41 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
     service: "data",
     title: "Añadir calendario",
     describe:
-      "Show one of the owner's collections with a date as a calendar in Boni Calendar (type: its key), with the first colour free",
-    args: { type: { role: "type", required: true, describe: "the collection" } },
+      "Show one of the owner's collections with a date as a calendar in Boni Calendar (type: its key), with the first colour free. day: for one with no day chosen yet, which of its dates its records go by",
+    args: {
+      type: { role: "type", required: true, describe: "the collection" },
+      day: { role: "field", describe: "its date, when none is chosen as its day" },
+    },
     run(c, a) {
       const s = serviceOf(c.service);
       const t = typeByKey(c.store, str(a.type));
-      // By what it knows of: a day hidden from it does not make it one (it would tell of it).
-      const made =
-        calendarCandidates(told(s)).some((x) => x.type === t.id) &&
-        addCalendar(s.store, t.id, told(s));
-      if (!made) throw new ToolError("not-a-candidate");
+      const day = a.day ? plain(a.day) : null;
+      const made = s.store.batch(() => {
+        if (day !== null) {
+          const f = typeof day === "string" ? fieldByName(t, day) : undefined;
+          const undated = (store: typeof s.store) =>
+            undatedCollections(store).find((x) => x.type === t.id);
+          if (!f || !undated(told(s))?.days.some((x) => x.id === f.id))
+            throw new ToolError("bad-field");
+          // One that has its day keeps it, also when that column is hidden from who asks: it is changed on its page.
+          if (!undated(s.store)) throw new ToolError("not-a-candidate");
+          goByRoles(s.store, s.meta);
+          s.store.applySchema(
+            {
+              op: "set_roles",
+              type: t.id,
+              roles: f.type === "date" ? { date: f.id } : { start: f.id },
+            },
+            s.meta,
+          );
+        }
+        // By what it knows of: a day hidden from it does not make it one (it would tell of it).
+        const added =
+          calendarCandidates(told(s)).some((x) => x.type === t.id) &&
+          addCalendar(s.store, t.id, told(s));
+        if (!added) throw new ToolError("not-a-candidate");
+        return added;
+      });
       return leaf({ id: made.id, collection: typeName(t) }, code);
     },
   });

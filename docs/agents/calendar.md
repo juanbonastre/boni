@@ -9,7 +9,7 @@ tests guard most of them.
   `data.projects` are derived (events are rows projected through each calendar's mapping, memoised per row object).
   Never write them: edit through the store actions, which turn event changes into row changes (`reconcileRows`) and
   hand them to the `CollectionProvider`. `isTask` and `done` come from the calendar's task column (`supportsTasks`): a
-  box with a value is a task, and an empty one only where the server says all is something to do (`task.all`, D-140);
+  box with a value is a task, an empty one only by `task.all` (D-140); a server's are the collection's (`ticks`, D-173);
   «Descripción» and «Lugar» are offered only where the mapping has a place for them (`supportsDescription`,
   `supportsLocation`), and an edit that changes no row is no undo step. A step of the undo history is what an edit
   changed in the rows (`history.ts`), taken back on the rows as they are now: what arrived from elsewhere since is never

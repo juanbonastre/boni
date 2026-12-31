@@ -1,5 +1,5 @@
 import type { Label, Sensitivity } from "./label.ts";
-import type { Roles } from "./roles.ts";
+import type { Roles, Ticks } from "./roles.ts";
 
 /**
  * Types, fields and entities (docs/nucleo.md, 4.1). Plain serialisable data: the store keeps it,
@@ -110,6 +110,11 @@ export interface TypeDef {
    * money). Its own; it plays its mother's too (`rolesOf`). Only the schema operation `set_roles` writes it.
    */
   roles?: Roles;
+  /**
+   * What the owner chose of the box of its tasks: which records have it and how a done one looks (`ticksOf`, D-173). Only
+   * what he chose; only the schema operation `set_ticks` writes it.
+   */
+  ticks?: Ticks;
   /** Boni's own types (memory, proposal, job, miniapp, view): the agent cannot change them. */
   system?: boolean;
   archived?: boolean;

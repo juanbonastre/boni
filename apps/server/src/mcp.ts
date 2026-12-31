@@ -1111,8 +1111,8 @@ const ACTION_TOOLS: readonly {
     name: "set_roles",
     action: "schema.set_roles",
     description:
-      'Gives a collection\'s properties the roles the apps use it by, or takes them away (roles: {role: its property, or null}): "date" (a day) or "start" (an instant) puts it in Boni Calendar\'s list to add, with "time", "endTime", "endDate" or "end"; "done" (a checkbox) makes its records tasks; "amount" (a number) with a day, and "category", makes it money.',
-    required: ["type", "roles"],
+      'Gives a collection\'s properties the roles the apps use it by, or takes them away (roles: {role: its property, or null}): "date" (a day) or "start" (an instant) puts it in Boni Calendar\'s list to add, with "time", "endTime", "endDate" or "end"; "done" (a checkbox, or {new: "a name"} for one made now) makes its records tasks; "amount" (a number) with a day, and "category", makes it money. ticks ({all, look}) says of that box what the owner asks for: all, whether every record is something to do (true) or only those whose box holds a value, the rest being events (false); look, how a done one looks: "strike", "dim" or "plain"; null, as Boni does by itself.',
+    required: ["type"],
   },
   {
     name: "server_failures",
@@ -1132,7 +1132,7 @@ const ACTION_TOOLS: readonly {
     name: "calendars_add",
     action: "calendars.add",
     description:
-      "Shows one of the owner's collections with a date as a calendar in Boni Calendar (type: its key), with the first colour free.",
+      "Shows one of the owner's collections with a date as a calendar in Boni Calendar (type: its key), with the first colour free. day: for a collection whose day nobody has chosen, the property its records go by, a date.",
     required: ["type"],
   },
   {
@@ -1289,6 +1289,7 @@ const TO_DO: Record<string, string> = {
   "select-needs-options": "a list needs 1 to 50 options",
   "bad-role": "not one of the roles",
   "bad-roles": "those properties do not fit those roles together",
+  "bad-ticks": 'ticks is {all: true, false or null, look: "strike", "dim", "plain" or null}',
   "not-a-candidate": "it has no day or instant to be a calendar by, or it is one already",
   "not-found": "there is nothing with that id for you",
   "not-writable": "it is not writable for a model",

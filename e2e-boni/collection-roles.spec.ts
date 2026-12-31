@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openApp, recorded } from "./fixtures.ts";
+import { fault, openApp, recorded } from "./fixtures.ts";
 
 /**
  * What a collection can do, on its page (docs/clases.md §6, task 4; D-64): Calendario, Tareas and Dinero as tags, each
@@ -26,8 +26,8 @@ test("a collection's page shows its roles as tags; taking the day away says it h
   await openApp(page, "/?still", { agenda: true });
   await openCollection(page, "Eventos");
   const tags = page.locator(".col-roles .role-pill");
-  // A day and hours, no box nor amount: only Calendario, and it has it.
-  await expect(tags).toHaveText(["Calendario"]);
+  // A day and hours: Calendario, which it has, and Tareas, whose box can be made here (D-173); no amount, no Dinero.
+  await expect(tags).toHaveText(["Calendario", "Tareas"]);
   const calendario = tags.filter({ hasText: "Calendario" });
   await expect(calendario).toHaveClass(/\bon\b/);
 
@@ -86,6 +86,7 @@ test("Tareas: its box is a field of the right kind, and taking it away says its 
   await menu.locator(".menu-next", { hasText: "Hecha" }).click();
   // Only checkboxes can be a box: the one it has, ticked; another one here would change its tasks, said first.
   await expect(menu.getByRole("menuitemradio")).toHaveText([/Hecha\s*✓/]);
+  await expect(menu.getByRole("menuitem", { name: "Casilla nueva" })).toBeVisible();
   await expect(menu.locator(".role-effect")).toHaveText(
     "Cambia cómo salen sus registros en Boni Calendar.",
   );
@@ -97,6 +98,89 @@ test("Tareas: its box is a field of the right kind, and taking it away says its 
   ))
     expect(box).toBeLessThanOrEqual(390);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("D-173 · in a collection with no box, one is made on its page, with which records are tasks and how a done one looks; Undo takes it all back, the column too, and a refusal changes nothing", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { agenda: true });
+  await openCollection(page, "Eventos");
+  const tareas = page.locator(".col-roles .role-pill", { hasText: "Tareas" });
+  const menu = page.getByRole("menu");
+  const undo = page.locator(".toast").getByRole("button", { name: "Deshacer" });
+  await expect(tareas).not.toHaveClass(/\bon\b/);
+  await tareas.click();
+  // Nothing to choose about a box there is not.
+  await expect(menu.locator(".menu-next")).toHaveText([/Hecha\s*Ninguno/]);
+  await menu.locator(".menu-next").click();
+  await menu.getByRole("menuitem", { name: "Casilla nueva" }).click();
+  await expect(tareas).toHaveClass(/\bon\b/);
+  await expect(page.locator(".db-table thead").first()).toContainText("Hecha");
+  await undo.click();
+  await expect(tareas).not.toHaveClass(/\bon\b/);
+  await expect(page.locator(".db-table thead").first()).not.toContainText("Hecha");
+  expect((await recorded(page)).requests.filter((r) => r.startsWith("DELETE"))).toEqual([
+    "DELETE api/data/types/t_eventos/fields/f_hecha",
+  ]);
+
+  await tareas.click();
+  await menu.locator(".menu-next").click();
+  await menu.getByRole("menuitem", { name: "Casilla nueva" }).click();
+  await expect(tareas).toHaveClass(/\bon\b/);
+  await tareas.click();
+  const rows = menu.locator(".menu-next");
+  await expect(rows).toHaveText([
+    /Hecha\s*Hecha/,
+    /Cuáles son tareas\s*Solo algunos/,
+    /Una vez hechos\s*Tachados/,
+  ]);
+  await rows.filter({ hasText: "Cuáles" }).click();
+  await menu.getByRole("menuitemradio", { name: "Todos" }).click();
+  await tareas.click();
+  await expect(rows.filter({ hasText: "Cuáles" })).toContainText("Todos");
+  await rows.filter({ hasText: "Una vez hechos" }).click();
+  await expect(menu.getByRole("menuitemradio")).toHaveText([/^Tachados\s*✓/, "Atenuados", "Igual"]);
+  await menu.getByRole("menuitemradio", { name: "Atenuados" }).click();
+  await tareas.click();
+  await expect(rows.filter({ hasText: "Una vez hechos" })).toContainText("Atenuados");
+  await page.keyboard.press("Escape");
+  await undo.click();
+  await expect
+    .poll(async () => (await roleCalls(page)).slice(-3))
+    .toEqual([
+      'PUT api/data/types/t_eventos/roles {"ticks":{"all":true}}',
+      'PUT api/data/types/t_eventos/roles {"ticks":{"look":"dim"}}',
+      'PUT api/data/types/t_eventos/roles {"ticks":{"look":null}}',
+    ]);
+  await tareas.click();
+  await expect(rows.filter({ hasText: "Una vez hechos" })).toContainText("Tachados");
+
+  // Refused, or with no answer: it says so and it stays as it was.
+  await fault(page, { on: "PUT api/data/types/t_eventos/roles", status: 500 });
+  await rows.filter({ hasText: "Una vez hechos" }).click();
+  await menu.getByRole("menuitemradio", { name: "Igual" }).click();
+  await expect(page.locator(".toast")).toContainText("el servidor de Boni ha fallado");
+  await tareas.click();
+  await expect(rows.filter({ hasText: "Una vez hechos" })).toContainText("Tachados");
+});
+
+test("D-173 · in English and in the narrowest window with a collection's page, what is chosen of its box fits", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { agenda: true, language: "en" });
+  await openCollection(page, "Tareas", ["My data", "Name"]);
+  await page.setViewportSize({ width: 800, height: 844 });
+  await page.locator(".col-roles .role-pill", { hasText: "Tasks" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu.locator(".menu-next")).toHaveText([
+    /^Done/,
+    /^Which are tasks\s*All/,
+    /^Once done\s*Struck through/,
+  ]);
+  await menu.locator(".menu-next", { hasText: "Which are tasks" }).click();
+  await expect(menu).toContainText("An unticked one is still to do.");
+  const right = await menu.evaluate((e) => e.getBoundingClientRect().right);
+  expect(right).toBeLessThanOrEqual(800);
 });
 
 test("a collection with nothing a role takes shows no tags", async ({ page }) => {

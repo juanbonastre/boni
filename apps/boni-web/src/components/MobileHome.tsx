@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { signedOut } from "../core/account.ts";
+import { doneClass } from "../core/agent.ts";
 import * as B from "../core/chartBuilder.ts";
 import * as M from "../core/chartMath.ts";
 import type { ChartSpec } from "../core/contract.ts";
@@ -180,7 +181,7 @@ export function MobileHome() {
                       void (x.external ? openOutside(x.id) : openRowById(x.id, x.type, x.time))
                     }
                   >
-                    <span className={`m-item-title${x.done ? " done" : ""}`}>
+                    <span className={`m-item-title${doneClass(x.done, x.look)}`}>
                       {x.title || t("page.untitled")}
                     </span>
                     <span className="m-item-sub">

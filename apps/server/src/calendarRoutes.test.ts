@@ -50,10 +50,10 @@ async function start(actions?: ToolRegistry, write = true): Promise<string> {
   apps.push({ app, server, base });
   return base;
 }
-async function signedIn(base: string) {
+async function signedIn(base: string, user = "elena") {
   const r = await fetch(`${base}/api/login`, {
     method: "POST",
-    body: JSON.stringify({ user: "elena", password: SIGN_IN, device: "portatil-ejemplo" }),
+    body: JSON.stringify({ user, password: SIGN_IN, device: "portatil-ejemplo" }),
   });
   const token = ((await r.json()) as { token: string }).token;
   return async (method: string, path: string, body: unknown) => {
@@ -369,5 +369,119 @@ describe("the routes that run their action itself (ROUTE_RUNS, task 95)", () => 
     );
     expect(host.store(1).schema().types[VIAJE]?.roles).toEqual({ date: F.salida });
     expect(mine()).toEqual([]);
+  });
+});
+
+describe("choosing what marks a calendar's entries done, from an account with nothing (rule D-173)", () => {
+  interface Ticks {
+    field: string | null;
+    choices: { id: string; name: string }[];
+    all: boolean;
+    look?: string;
+    from?: string;
+    of?: string;
+  }
+  type Call = Awaited<ReturnType<typeof signedIn>>;
+  const ok = async (call: Call, method: string, path: string, body?: unknown) => {
+    const r = await call(method, path, body);
+    expect([path, r.status, r.body.error]).toEqual([path, 200, undefined]);
+    return r.body;
+  };
+  const viewOf = async (call: Call, id: string) => {
+    const snap = await ok(call, "GET", "/api/snapshot");
+    const views = snap.views as { id: string; ticks: Ticks; mapping: { task?: unknown } }[];
+    return views.find((v) => v.id === id) as (typeof views)[number];
+  };
+  const typeOf = async (call: Call, id: string) =>
+    ((await ok(call, "GET", "/api/data/types")).types as Record<string, unknown>[]).find(
+      (t) => t.id === id,
+    );
+
+  it("D-173 · a table he made, whatever its name, becomes a calendar by the day he says, and its entries are marked with a box made for it, by the entries and with the look he says", async () => {
+    addUser(db, "nadia", SIGN_IN);
+    const call = await signedIn(await start(), "nadia");
+    const { id: type } = await ok(call, "POST", "/api/data/types", { name: "Plantas" });
+    const at = `/api/data/types/${type}`;
+    const { id: riego } = await ok(call, "POST", `${at}/fields`, { name: "Riego", type: "date" });
+    const { id: poda } = await ok(call, "POST", `${at}/fields`, { name: "Poda", type: "date" });
+    const { undated } = await ok(call, "GET", "/api/collections/candidates");
+    expect(undated).toMatchObject([{ type, days: [{ id: riego }, { id: poda }] }]);
+    const add = (body: unknown) => call("POST", "/api/collections/add", body);
+    expect(await add({ type })).toMatchObject({ status: 409, body: { error: "not-a-candidate" } });
+    expect(await add({ type, day: "f_nada" })).toMatchObject({ status: 400 });
+    expect(await add({ type, day: 3 })).toMatchObject({ status: 400 });
+    const { id } = (await add({ type, day: riego })).body as { id: string };
+    // One that has its day keeps it.
+    expect(await add({ type, day: poda })).toMatchObject({ status: 400 });
+
+    // Nothing marks them until he says so.
+    expect((await viewOf(call, id)).ticks).toEqual({ field: null, choices: [], all: false });
+    const done = (body: Record<string, unknown>) =>
+      ok(call, "POST", "/api/collections/done", { id, ...body });
+    await done({ box: { new: "Regada" } });
+    const made = await viewOf(call, id);
+    const box = made.ticks.field as string;
+    // With no end, all of it is something to do, as Boni works it out while he does not say.
+    expect(made.ticks).toEqual({ field: box, choices: [{ id: box, name: "Regada" }], all: true });
+    expect(made.mapping.task).toMatchObject({ all: true });
+    expect(await typeOf(call, type as string)).toMatchObject({ done: box });
+
+    await done({ all: false, look: "dim" });
+    expect((await viewOf(call, id)).ticks).toMatchObject({ all: false, look: "dim" });
+    expect((await viewOf(call, id)).mapping.task).not.toHaveProperty("all");
+    // The same is said on the collection's page, and changed there.
+    expect(await typeOf(call, type as string)).toMatchObject({
+      ...{ events: true, doneLook: "dim", ticks: { all: false, look: "dim" } },
+    });
+    await ok(call, "PUT", `${at}/roles`, { ticks: { all: null, look: null } });
+    expect((await viewOf(call, id)).ticks).toEqual(made.ticks);
+
+    // Another box by the same name gets a number; none at all, and the entries are events again, with their boxes kept.
+    await done({ box: { new: "Regada" } });
+    expect((await viewOf(call, id)).ticks.choices.map((c) => c.name)).toEqual([
+      "Regada",
+      "Regada 2",
+    ]);
+    await done({ box: null });
+    const none = await viewOf(call, id);
+    expect([none.ticks.field, none.ticks.choices.length, none.mapping.task]).toEqual([
+      null,
+      2,
+      undefined,
+    ]);
+  });
+
+  it("D-173 · what makes no sense is refused with its reason, and nothing changes", async () => {
+    const call = await signedIn(await start(), "nadia");
+    const id = calendarDefs(host.store(2))[0]?.def.id;
+    const was = JSON.stringify(host.store(2).schema());
+    const no = async (body: unknown, status: number, error: string) =>
+      expect(await call("POST", "/api/collections/done", body)).toEqual({
+        status,
+        body: { error },
+      });
+    await no({ id }, 400, "bad-request");
+    await no({ id, box: 3 }, 400, "bad-request");
+    await no({ id, box: { new: " " } }, 400, "bad-request");
+    await no({ id, look: "red" }, 400, "bad-ticks");
+    await no({ id, all: "yes" }, 400, "bad-ticks");
+    await no({ id, box: "f_nada" }, 400, "bad-field");
+    await no({ id: "nada", box: null }, 404, "no-such-calendar");
+    await no({ id, box: { new: "x".repeat(500) } }, 400, "too-long");
+    // Its day is no box.
+    const day = calendarDefs(host.store(2))[0]?.type as string;
+    const { date } = host.store(2).schema().types[day]?.roles ?? {};
+    await no({ id, box: date }, 400, "bad-roles");
+    const reader = await signedIn(await start(undefined, false), "nadia");
+    expect(await reader("POST", "/api/collections/done", { id, box: null })).toEqual({
+      status: 403,
+      body: { error: "read-only" },
+    });
+    const none = await signedIn(await start(new ToolRegistry().freeze()), "nadia");
+    expect(await none("POST", "/api/collections/done", { id, box: null })).toEqual({
+      status: 403,
+      body: { error: "policy", rule: "P0" },
+    });
+    expect(JSON.stringify(host.store(2).schema())).toBe(was);
   });
 });

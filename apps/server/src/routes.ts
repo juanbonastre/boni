@@ -26,6 +26,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "POST /api/collections/add": "public",
   "POST /api/collections/remove": "public",
   "POST /api/collections/split": "public",
+  "POST /api/collections/done": "public",
   "POST /api/collections/color": "public",
   "POST /api/collections/definition": "public",
   "POST /api/collections/link-column": "public",

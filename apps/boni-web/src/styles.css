@@ -2532,8 +2532,11 @@ html.widget-page body {
 .day-title:focus-visible {
   outline-offset: -2px;
 }
-.day-line.done .day-title {
+/* What is done looks as its collection says (D-173): struck through, or `look-dim` (faded alone) or `look-plain`. */
+.day-line.done:not(.look-plain) .day-title {
   color: var(--muted);
+}
+.day-line.done:not(.look-dim, .look-plain) .day-title {
   text-decoration: line-through;
 }
 /* Whose an event of an external calendar is; its name first, when both do not fit. */
@@ -8271,8 +8274,10 @@ textarea.db-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.today-title.done {
+.today-title.done:not(.look-plain) {
   color: var(--muted);
+}
+.today-title.done:not(.look-dim, .look-plain) {
   text-decoration: line-through;
 }
 .today-of {
@@ -11535,8 +11540,10 @@ body.dragging-image * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.m-item-title.done {
+.m-item-title.done:not(.look-plain) {
   color: var(--muted);
+}
+.m-item-title.done:not(.look-dim, .look-plain) {
   text-decoration: line-through;
 }
 .m-item-sub {

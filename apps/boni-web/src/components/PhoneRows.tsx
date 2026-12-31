@@ -1,7 +1,7 @@
 // A collection's records on the phone, in its own list and in a page's table of it (docs/design-guide.md, «El móvil»).
 import { Check, Copy, FileText, Trash2, Workflow } from "lucide-react";
 import { Fragment, useState } from "react";
-import type { DataRow, DataType } from "../core/agent.ts";
+import { type DataRow, type DataType, doneClass } from "../core/agent.ts";
 import type { PhoneSection } from "../core/phoneList.ts";
 import { rowLine } from "../core/recordLine.ts";
 import { deleteRow, duplicateRow, editCell, openRow, toast, useStore } from "../store.ts";
@@ -73,7 +73,7 @@ export function PhoneRows({
       >
         {done && <Tick on={isDone(r)} label={tick} toggle={() => toggle(r)} />}
         <button type="button" className="m-item-main" onClick={() => open(r)}>
-          <span className={`m-item-title${isDone(r) ? " done" : ""}`}>{nameOf(r)}</span>
+          <span className={`m-item-title${doneClass(isDone(r), def.doneLook)}`}>{nameOf(r)}</span>
           {sub && <span className="m-item-sub">{sub}</span>}
         </button>
       </SwipeRow>

@@ -508,6 +508,18 @@ export function limitCases(automation: string): LimitCase[] {
     "no role at all",
     { roles: {} },
     no("bad-argument"),
+  )("a look there is not (D-173)", { ticks: { look: "rojo" } }, no("bad-ticks"))(
+    "which are tasks, neither all nor some",
+    { ticks: { all: "sí" } },
+    no("bad-ticks"),
+  )("nothing chosen of its box", { ticks: {} }, no("bad-argument"))(
+    "a box made with no name",
+    { roles: { done: { new: " " } } },
+    no("bad-request"),
+  )(
+    "a box made with a name over its limit",
+    { roles: { done: { new: x(MAX_NAME + 1) } } },
+    no("too-long"),
   );
   add("PUT", "data/types/t_libro/row-ui")("as many views as it takes", { views: views(MAX_VIEWS) })(
     "a view too many",
