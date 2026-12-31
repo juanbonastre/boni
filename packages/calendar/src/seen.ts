@@ -5,8 +5,8 @@
  */
 import type { CalEvent, Recurrence, When } from "./model.ts";
 import { shiftRule } from "./rule.ts";
-import { whenStartDay } from "./shift.ts";
-import type { CivilDay } from "./time.ts";
+import { timedSpan, whenStartDay } from "./shift.ts";
+import { type CivilDay, toLocal } from "./time.ts";
 
 /** The moment told by the clock of `tz`; days stay as they are. */
 const whenIn = (when: When, tz: string): When =>
@@ -46,6 +46,12 @@ export function seenIn(ev: CalEvent, tz: string): CalEvent {
   return out;
 }
 
+/**
+ * The event as its detail tells it: one with a zone of its own by that place's clock, any other by that of `tz`. For one
+ * thing at a time: `seenIn` is the one that remembers.
+ */
+export const toldIn = (ev: CalEvent, tz: string): CalEvent => (ev.zone ? ev : seenIn(ev, tz));
+
 /** The days to expand so that none is missed of those that `tz` sees in [from, to]: another zone's day may be the next. */
 export const daysAround = (from: CivilDay, to: CivilDay): [CivilDay, CivilDay] => [
   from - 1,
@@ -59,20 +65,34 @@ export const ruleFrom = (ev: Pick<CalEvent, "when">, rule: Recurrence, tz: strin
 };
 
 /**
- * A change made to an event as `tz` shows it, as it is kept: the hours in the zone the event had, or in `zone` (its
- * calendar's) for one that had none.
+ * A change made to an event, as it is kept: its hours in the zone the event has, or gets with the change; one with none
+ * of its own has its calendar's (`home`), and one that is all day, that of the hours it had (`had`). A repetition comes
+ * in the days its detail shows (`toldIn`).
  */
 export function patchFrom(
   ev: CalEvent,
   patch: Partial<CalEvent>,
   tz: string,
-  zone: string | undefined,
+  home: string | undefined,
+  had?: string,
 ): Partial<CalEvent> {
   const out = { ...patch };
-  if (out.when?.kind === "timed")
-    out.when = whenIn(out.when, ev.when.kind === "timed" ? ev.when.tz : (zone ?? out.when.tz));
-  if (out.recurrence) out.recurrence = ruleFrom(ev, out.recurrence, tz);
+  if (out.when?.kind === "timed") {
+    const own = ev.when.kind === "timed" ? ev.when.tz : (ev.zone ?? had ?? home);
+    out.when = whenIn(out.when, (out.zone === undefined ? own : (out.zone ?? home)) ?? out.when.tz);
+  }
+  if (out.recurrence) out.recurrence = ruleFrom(ev, out.recurrence, ev.zone ?? tz);
   return out;
+}
+
+/**
+ * The change that gives an event the zone `zone`, or takes away the one it has (null): the hours its detail shows are
+ * that place's from now on, so it is its moment that moves. Of an event as `toldIn` gives it.
+ */
+export function zoneChange(ev: CalEvent, zone: string | null, tz: string): Partial<CalEvent> {
+  if (ev.when.kind !== "timed") return { zone };
+  const [from, to] = [toLocal(ev.when.start, ev.when.tz), toLocal(ev.when.end, ev.when.tz)];
+  return { zone, when: timedSpan(from, to, zone ?? tz) };
 }
 
 /**

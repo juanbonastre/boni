@@ -29,6 +29,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "POST /api/collections/color": "public",
   "POST /api/collections/definition": "public",
   "POST /api/collections/link-column": "public",
+  "POST /api/collections/zone-column": "public",
   "GET /api/reminders": "public",
   // It gives a key that reads the notices server: Boni's own app alone asks for it, by the tailnet.
   "GET /api/push": "tailnet",

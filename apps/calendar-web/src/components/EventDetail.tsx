@@ -12,7 +12,6 @@ import {
   formatDuration,
   formatMinute,
   fromLocal,
-  gmtLabel,
   hostOf,
   isExternalId,
   isProposalId,
@@ -27,6 +26,7 @@ import {
   suggestLink,
   timesBack,
   toLocal,
+  toldIn,
   videoLink,
   type When,
   whenStartDay,
@@ -96,6 +96,7 @@ import { EventReminders } from "./Reminders.tsx";
 import { useFollowEvent } from "./useFollowEvent.ts";
 import { placeMenus } from "./useMenuPlace.ts";
 import { type SheetDrag, useSheet } from "./useSheet.ts";
+import { HereLine, ZonePicker } from "./ZonePicker.tsx";
 
 const DETAIL_W = 340;
 /** With a finger its controls are larger, and so is it. */
@@ -110,10 +111,10 @@ export function EventDetail() {
   const id = useApp(shownId);
   const stored = useApp((s) => s.data.events);
   const tz = useApp((s) => s.settings.tz);
-  const ev = useMemo(() => {
-    const kept = id ? resolveOccurrence(stored, id) : null;
-    return kept && seenIn(kept, tz);
-  }, [stored, id, tz]);
+  const kept = useMemo(() => (id ? resolveOccurrence(stored, id) : null), [stored, id]);
+  // Its place in the calendar goes by the screen's clock; what the detail says, by the event's own when it has one.
+  const seen = useMemo(() => kept && seenIn(kept, tz), [kept, tz]);
+  const ev = useMemo(() => kept && toldIn(kept, tz), [kept, tz]);
   const drag = useApp((s) => s.drag);
   // Another event is about to show here: what is being typed is saved first (leaving a field saves it), in its event.
   useEffect(
@@ -139,7 +140,7 @@ export function EventDetail() {
       window.removeEventListener("pageshow", onShow);
     };
   }, []);
-  useFollowEvent(ev);
+  useFollowEvent(seen);
   if (!ev || (drag && drag.kind !== "create" && drag.id === ev.id && mode === "popover"))
     return null;
   return mode === "panel" ? (
@@ -843,12 +844,13 @@ function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
                 const had = useApp.getState().hoursOf(ev);
                 const back = had && timesBack(had, w);
                 if (back) return update(back);
-                const start = fromLocal(w.startDay, 9 * 60, settings.tz);
+                const tz = ev.zone ?? settings.tz;
+                const start = fromLocal(w.startDay, 9 * 60, tz);
                 update({
                   kind: "timed",
                   start,
                   end: start + settings.defaultDuration * 60_000,
-                  tz: settings.tz,
+                  tz,
                 });
               }}
             />
@@ -930,10 +932,9 @@ function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
           />
           {t("event.allDay")}
         </label>
-        <span className="muted small tz-chip" title={t("event.timezone")}>
-          <Globe size={12} /> {w.tz.replace("_", " ")} · {gmtLabel(w.start, w.tz)}
-        </span>
+        <ZonePicker ev={ev} />
       </div>
+      <HereLine ev={ev} />
     </>
   );
 }

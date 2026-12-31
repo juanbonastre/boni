@@ -5,14 +5,19 @@
 import {
   dayToIso,
   formatInstant,
+  formatRule,
   fromLocal,
   isoToDay,
+  isZone,
   minuteToHhmm,
   parseInstant,
+  type Recurrence,
+  shiftRule,
   toLocal,
 } from "@boni/calendar";
 import { rolesOf, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
+import { zoneField } from "./calendarStore.ts";
 import type { Span } from "./invitation.ts";
 
 type Values = Readonly<Record<string, unknown>>;
@@ -31,7 +36,21 @@ export interface WhenFields {
   from: string | null;
   to: string | null;
   zone: string;
+  /** The field with the zone chosen for a record (D-141), and the one of the record at hand when it is not `zone`. */
+  zoneOf: string | null;
+  own: string | null;
 }
+
+/** The zone chosen for the record with these values, when it is another one. */
+function ownZone(field: string | null, v: Values, zone: string): string | null {
+  const own = text(field && v[field]).trim();
+  return own && own !== zone && isZone(own) ? own : null;
+}
+/** The same fields for another record: each has its own zone. */
+export const fieldsOf = (f: WhenFields, v: Values): WhenFields => ({
+  ...f,
+  own: ownZone(f.zoneOf, v, f.zone),
+});
 
 /** The fields that say when a record is; its day, in a collection with no role for it, is the one that held `day`. */
 export function whenFields(
@@ -43,6 +62,7 @@ export function whenFields(
   const roles = rolesOf(store.schema(), type);
   const dates = store.schema().types[type]?.fields.filter((f) => f.type === "date" && !f.archived);
   const from = roles.start ?? null;
+  const zoneOf = zoneField(store, type);
   return {
     day: from ? null : (roles.date ?? dates?.find((f) => values[f.id] === day)?.id ?? null),
     start: roles.time ?? null,
@@ -51,8 +71,35 @@ export function whenFields(
     from,
     to: from && (roles.end ?? null),
     zone: store.zone,
+    zoneOf,
+    own: ownZone(zoneOf, values, store.zone),
   };
 }
+
+/** A moment told by the clock of `a`, by that of `b`: whole days are the same ones everywhere. */
+function onClock(s: Span, a: string, b: string): Span {
+  const day = isoToDay(s.day);
+  if (!s.start || day === null || a === b) return s;
+  const at = (d: string, time: string) =>
+    toLocal(fromLocal(isoToDay(d) ?? day, minuteOf(time), a), b);
+  const from = at(s.day, s.start);
+  const till = s.end ? at(s.endDay ?? s.day, s.end) : null;
+  const last = till ? till.day : from.day + nights(s);
+  return {
+    day: dayToIso(from.day),
+    start: minuteToHhmm(from.minute),
+    end: till && minuteToHhmm(till.minute),
+    endDay: last > from.day ? dayToIso(last) : null,
+  };
+}
+
+/** How many days later the record at hand is by the account's clock than by its own. */
+export function turnOf(f: WhenFields, s: Span): number {
+  return f.own ? daysFrom(onClock(s, f.zone, f.own).day, s.day) : 0;
+}
+/** A rule in the days of the account's clock as a record `turn` days from it keeps it: it goes by its own. */
+export const ownRule = (rule: Recurrence, turn: number): string =>
+  formatRule(turn ? shiftRule(rule, -turn, -turn) : rule);
 
 /** The moment two instants say: at midnight and with no other hour, whole days, whose end is the next midnight. */
 function spanAt(from: unknown, to: unknown, zone: string): Span | null {
@@ -78,7 +125,7 @@ function spanAt(from: unknown, to: unknown, zone: string): Span | null {
   };
 }
 
-/** When a record is, as those fields say it. */
+/** When a record is, as those fields say it, by the account's clock. */
 export function spanIn(f: WhenFields, v: Values): Span {
   if (f.from)
     return (
@@ -89,18 +136,24 @@ export function spanIn(f: WhenFields, v: Values): Span {
         endDay: null,
       }
     );
-  return {
+  const said = {
     day: text(f.day && v[f.day]),
     start: text(f.start && v[f.start]) || null,
     end: text(f.end && v[f.end]) || null,
     endDay: text(f.endDay && v[f.endDay]) || null,
   };
+  const own = ownZone(f.zoneOf, v, f.zone);
+  return own ? onClock(said, own, f.zone) : said;
 }
 
 const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
-/** What those fields hold for a moment; an end on another day is left out where there is no field for that day. */
-export function held(f: WhenFields, s: Span): Record<string, string | null> {
+/**
+ * What those fields hold for a moment, in the record at hand (`fieldsOf`): one with a zone of its own keeps its hours by
+ * that clock. An end on another day is left out where there is no field for that day.
+ */
+export function held(f: WhenFields, at: Span): Record<string, string | null> {
+  const s = f.own && !f.from ? onClock(at, f.zone, f.own) : at;
   if (f.from) {
     const at = (day: string, minute: number) =>
       formatInstant(fromLocal(isoToDay(day) ?? 0, minute, f.zone));

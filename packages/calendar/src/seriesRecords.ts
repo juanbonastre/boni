@@ -202,18 +202,22 @@ export function changeRecords(
     // That day was taken out of it meanwhile, or none is left: nothing of it is on the screen any more.
     if (e.recurrence && (its === null || !occurrenceDays(e, its, its).includes(its))) continue;
     if (values && moved(row.type).length) {
-      const to = rowToEvent(model, rowOf(row, { ...row.values, ...values }))?.when;
+      const into = rowToEvent(model, rowOf(row, { ...row.values, ...values }));
+      const to = into?.when;
       if (to && !same(to, e.when)) {
         const one = its === null ? e.when : shiftWhenByDays(e.when, its - start);
         const when = same(one, e.when) ? to : moveSeriesWhen(one, e.when, to);
         change.patch = { ...change.patch, when };
+        // Written with its hours, its zone goes with them: theirs are that place's (D-141).
+        const zone = kind.when.timezone;
+        if (zone && zone in values) change.patch.zone = into.zone ?? null;
         change.turned = kind.when.kind === "range" ? turnedBy(one, when, ctx.tz) : 0;
       }
     }
     const had = new Set(events.map((x) => x.id));
     events =
       its === null
-        ? editSeries(events, id, ask.scope, change, ctx)
+        ? editSeries(events, id, ask.scope, change, { ...ctx, home: kind.tz })
         : editOccurrence(events, occurrenceId(id, its), ask.scope, change, ctx);
     for (const x of events) if (!had.has(x.id)) from.set(x.id, id);
     if (its !== null) events = events.flatMap((x) => (x.id === id ? (fromItsFirst(x) ?? []) : [x]));

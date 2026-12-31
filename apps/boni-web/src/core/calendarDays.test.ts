@@ -64,4 +64,26 @@ describe("the days a row takes in the calendar", () => {
     expect(on("2026-10-24T20:00:00Z", "2026-10-24T22:00:00Z")).toEqual(["10-24", "10-24", "22:00"]);
     expect(on("2026-10-25T20:00:00Z", "2026-10-25T23:00:00Z")).toEqual(["10-25", "10-25", "21:00"]);
   });
+
+  it("D-141 · one with its own time zone is on the day and at the hour it is here", () => {
+    const zoned = { ...agenda, zoneField: "f_zona" } as DataType;
+    const on = (zona: string | null, hora: string, hasta: string, fin: string | null = null) =>
+      at(zoned, "f_dia", {
+        f_dia: "2026-12-19",
+        f_dia_fin: fin,
+        f_hora: hora,
+        f_hora_fin: hasta,
+        f_zona: zona,
+      });
+    // New York is six hours behind Madrid.
+    expect(on("America/New_York", "11:00", "12:00")).toEqual(["12-19", "12-19", "17:00"]);
+    expect(on("America/New_York", "19:00", "21:00")).toEqual(["12-20", "12-20", "01:00"]);
+    expect(on("America/New_York", "17:00", "19:00")).toEqual(["12-19", "12-20", "23:00"]);
+    expect(on("America/New_York", "17:00", "18:00")).toEqual(["12-19", "12-19", "23:00"]);
+    expect(on("Asia/Tokyo", "03:00", "")).toEqual(["12-18", "12-18", "19:00"]);
+    // All day, with no zone or with a text that is none, as it is written.
+    expect(on("Asia/Tokyo", "", "", "2026-12-20")).toEqual(["12-19", "12-20", ""]);
+    expect(on(null, "03:00", "04:00")).toEqual(["12-19", "12-19", "03:00"]);
+    expect(on("Nueva York", "03:00", "04:00")).toEqual(["12-19", "12-19", "03:00"]);
+  });
 });

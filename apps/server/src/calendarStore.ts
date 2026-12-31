@@ -5,8 +5,10 @@ import {
   type CollectionSnapshot,
   type Column,
   changeRecords,
+  columnToAdd,
   defsToModel,
   diffRows,
+  EVENT_ZONE_COLUMN,
   eventToRow,
   extendSeries,
   formatInstant,
@@ -1042,6 +1044,23 @@ export function ruleFields(
   return rule ? { rule: rule.id, out: c?.of(c.mapping.exdates, ["dates"])?.id ?? null } : null;
 }
 
+/** The field its events say their zone in, by its name: with a number after it where another kind of field had it. */
+function zoneFieldNamed(fields: readonly FieldDef[]): FieldDef | undefined {
+  const { name } = EVENT_ZONE_COLUMN;
+  const texts = fields.filter((f) => f.type === "text" && !f.archived);
+  const plain = texts.find((f) => f.name === name);
+  const other = fields.some((f) => f.name === name && f.type !== "text");
+  const numbered = (f: FieldDef) =>
+    f.name.startsWith(`${name} `) && /^\d+$/.test(f.name.slice(name.length + 1));
+  return plain ?? (other ? texts.find(numbered) : undefined);
+}
+
+/** The field where the calendar of a collection keeps the zone chosen for one of its events (D-141). */
+export function zoneField(store: UserStore, type: string): string | null {
+  const c = calendarColumns(store, type);
+  return c?.of(c.mapping.when.timezone, ["text"])?.id ?? null;
+}
+
 /**
  * How the events of a collection repeat, by the ids of its columns (`changeRecords`; D-143); null when they do not, or
  * when no day could be taken out of a rule kept in one record.
@@ -1288,6 +1307,8 @@ export function addCalendar(store: UserStore, type: string): { id: string } | nu
   const title = field(t.titleField);
   const day = field(roles.date ?? roles.start);
   if (!title || !day) return null;
+  // Its events may say their zone already, as those of an account that comes back from its copy do (D-141).
+  const zone = zoneFieldNamed(t.fields);
   const defs = storedCalendarDefs(store);
   const used = new Set(defs.map((p) => String(p.raw.id ?? "")));
   const base = keyOf(t.name);
@@ -1308,10 +1329,14 @@ export function addCalendar(store: UserStore, type: string): { id: string } | nu
       ...(day.id === title.id
         ? []
         : [{ id: day.name, name: day.name, type: columnTypeOf(day.type) }]),
+      ...(zone && zone.id !== title.id ? [{ ...EVENT_ZONE_COLUMN, name: zone.name }] : []),
     ],
     mapping: {
       title: title.name,
-      when: roles.date ? { kind: "split", date: day.name } : { kind: "range", start: day.name },
+      when: {
+        ...(roles.date ? { kind: "split", date: day.name } : { kind: "range", start: day.name }),
+        ...(zone && zone.id !== title.id ? { timezone: EVENT_ZONE_COLUMN.id } : {}),
+      },
     },
   };
   if (!parseCollectionDef(raw).ok) return null;
@@ -1572,6 +1597,8 @@ export interface CalendarSource {
   setColor(calendarId: string, color: string): Promise<boolean>;
   /** The column that links a record to an external calendar's event, made and mapped if missing (task 50). */
   ensureLinkColumn(collectionId: string): Promise<string | null>;
+  /** The column a record says its own time zone in, made and mapped if missing (D-141). */
+  ensureZoneColumn(collectionId: string): Promise<string | null>;
   /** The field a record of `typeId` keeps that link in, made if missing (task 51: a card accepted with «Enlazar»). */
   ensureLinkField(typeId: string, device: string): Promise<{ key: string } | null>;
   /**
@@ -2918,25 +2945,53 @@ export class StoreCalendar implements CalendarSource {
    * no definition of.
    */
   async ensureLinkColumn(collectionId: string): Promise<string | null> {
+    return this.ensureColumn(collectionId, EVENT_LINK_COLUMN, (mapping, id) =>
+      id ? { ...mapping, external: id } : mapping.external,
+    );
+  }
+
+  /**
+   * The column a record of `collectionId`'s calendar says its own time zone in (D-141): the one its definition maps as
+   * `when.timezone`, or «Zona horaria» added and mapped now. Null for a calendar this store has no definition of.
+   */
+  async ensureZoneColumn(collectionId: string): Promise<string | null> {
+    return this.ensureColumn(collectionId, EVENT_ZONE_COLUMN, (mapping, id) => {
+      const when = { ...((mapping.when as Record<string, unknown>) ?? {}) };
+      return id ? { ...mapping, when: { ...when, timezone: id } } : when.timezone;
+    });
+  }
+
+  /** The column of a calendar for one use: the one `mapped` finds in its mapping, or `column` added and mapped. */
+  private ensureColumn(
+    collectionId: string,
+    column: Column,
+    mapped: (mapping: Record<string, unknown>, id?: string) => unknown,
+  ): string | null {
     if (!this.writable) throw new Error("This server does not write (BONI_WRITE)");
     const kept = storedCalendarDefs(this.store);
     const p = definitionOf(this.store, kept, collectionId);
     if (!p) return null;
     const raw: Record<string, unknown> = { ...p.raw };
     const mapping = { ...((raw.mapping as Record<string, unknown>) ?? {}) };
-    if (typeof mapping.external === "string" && mapping.external) return mapping.external;
-    const columns = Array.isArray(raw.columns) ? [...raw.columns] : [];
-    if (!columns.some((c) => (c as { id?: unknown }).id === EVENT_LINK_COLUMN.id))
-      columns.push(EVENT_LINK_COLUMN);
+    const has = mapped(mapping);
+    if (typeof has === "string" && has) return has;
+    const columns: Column[] = Array.isArray(raw.columns) ? [...raw.columns] : [];
+    const others = this.store.schema().types[p.type]?.fields.filter((f) => f.type !== "text") ?? [];
+    const added = columnToAdd(
+      columns,
+      column,
+      others.map((f) => f.name),
+    );
+    if (!columns.includes(added)) columns.push(added);
     raw.columns = columns;
-    raw.mapping = { ...mapping, external: EVENT_LINK_COLUMN.id };
+    raw.mapping = mapped(mapping, added.id);
     if (!parseCollectionDef(raw).ok) return null;
     saveCalendarDefs(
       this.store,
       kept.map((x) => (x === p ? { ...x, raw } : x)),
     );
     this.poll();
-    return EVENT_LINK_COLUMN.id;
+    return added.id;
   }
 
   /**

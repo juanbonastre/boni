@@ -11,6 +11,7 @@ import {
   eventToRow,
   extendSeries,
   fromLocal,
+  homeZone,
   keptIn,
   keptZone,
   makeModel,
@@ -25,8 +26,10 @@ import {
   ruleFrom,
   seenIn,
   shiftWhenByDays,
+  toldIn,
   turnedBy,
   whenStartDay,
+  zoneChange,
 } from "./index.ts";
 
 // Events seen from a time zone that is not theirs (task 239). Everything invented.
@@ -144,10 +147,15 @@ describe("an event seen from another time zone (task 239)", () => {
       to: "14:00",
       zone: TOKYO,
     });
-    // Given hours again after a while all day: those of its calendar, or the ones it is told it had.
+    // Given hours again after a while all day: in its own zone, the one it is told it had or its calendar's.
     const day = { ...ev, when: { kind: "allday", startDay: THU, endDay: THU } } as const;
-    expect(patchFrom(day, { when: seen }, LONDON, TOKYO).when).toEqual({ ...seen, tz: TOKYO });
-    expect(patchFrom(day, { when: seen }, LONDON, undefined).when).toEqual(seen);
+    expect(patchFrom(day, { when: seen }, LONDON, MADRID).when).toEqual({ ...seen, tz: TOKYO });
+    const { zone: _, ...none } = day;
+    const back = (home?: string, had?: string) =>
+      patchFrom(none, { when: seen }, LONDON, home, had).when;
+    expect(back(MADRID)).toEqual({ ...seen, tz: MADRID });
+    expect(back(MADRID, TOKYO)).toEqual({ ...seen, tz: TOKYO });
+    expect(back()).toEqual(seen);
   });
 
   it("a series goes by its own clock, and its days are told as they are seen", () => {
@@ -357,6 +365,196 @@ describe("an event seen from another time zone (task 239)", () => {
       expect(parseRule("FREQ=WEEKLY;BYDAY=SU,MO;WKST=SU")).toEqual(
         parseRule("FREQ=WEEKLY;BYDAY=SU,MO"),
       );
+    });
+  });
+
+  describe("the zone chosen for one event (task 388)", () => {
+    const NY = "America/New_York";
+    const D = (d: number, m = 9) => daysFromCivil(2025, m, d);
+    const own = model(view({ timezone: "zone" }));
+    const ctx = { newId: () => "new", now: 1, today: THU };
+    /** What choosing `zone` in the detail does to `ev`, on a device in `tz`. */
+    const choose = (ev: CalEvent, zone: string | null, tz: string) =>
+      patchFrom(ev, zoneChange(toldIn(ev, tz), zone, tz), tz, homeZone(own, "plans"));
+    const write = (r: Row, ev: CalEvent, next: CalEvent) =>
+      reconcileRows(own, [r], [ev], [next])[0]?.values;
+
+    it("D-141 · the hours it showed are that place's, and it goes to its real moment", () => {
+      const r = row({ from: "18:00", to: "20:00" });
+      const ev = read(own, r);
+      expect(ev.zone).toBeUndefined();
+      const flight = { ...ev, ...choose(ev, NY, MADRID) };
+      expect(write(r, ev, flight)).toMatchObject({
+        date: "2025-09-18",
+        from: "18:00",
+        to: "20:00",
+        zone: NY,
+      });
+      const back = read(own, row(write(r, ev, flight) as Row["values"]));
+      expect(back.zone).toBe(NY);
+      // Midnight in Madrid; its detail says 18:00 wherever it is read.
+      expect(hours(seenIn(back, MADRID))).toEqual([[1, 0, 2]]);
+      expect(toldIn(back, MADRID).when).toEqual(back.when);
+      expect(seenIn(back, MADRID).zone).toBe(NY);
+      // Taken away, the hour stays and is of who looks again.
+      const home = { ...back, ...choose(back, null, MADRID) };
+      expect(home.when).toEqual(ev.when);
+      const values = { ...r.values, zone: NY };
+      expect(write(row(values), back, home)).toMatchObject({ from: "18:00", zone: null });
+      // Its calendar's own zone may be chosen too: from another one, the event says it.
+      const said = { ...ev, ...choose(ev, MADRID, LONDON) };
+      const here = read(own, row(write(r, ev, said) as Row["values"]));
+      expect([here.zone, hours(toldIn(here, LONDON))]).toEqual([MADRID, hours(seenIn(ev, LONDON))]);
+    });
+
+    it("chosen on a device in another zone, the hour kept is the one that device showed", () => {
+      const r = row({ from: "11:00", to: "12:00" });
+      const ev = read(own, r);
+      // 10:00 in London.
+      expect(write(r, ev, { ...ev, ...choose(ev, NY, LONDON) })).toMatchObject({
+        from: "10:00",
+        to: "11:00",
+        zone: NY,
+      });
+      const flight = read(own, row({ from: "10:00", to: "11:00", zone: NY }));
+      expect(
+        write(row({ zone: NY }), flight, { ...flight, ...choose(flight, null, LONDON) }),
+      ).toMatchObject({ from: "11:00", to: "12:00", zone: null });
+    });
+
+    it("an event made or changed from another zone is written in its own or its calendar's", () => {
+      const made = {
+        ...read(own, row({})),
+        when: { kind: "timed", start: at(5, LONDON), end: at(6, LONDON), tz: LONDON } as const,
+      };
+      const values = eventToRow(own, null, made).values;
+      expect(values).toMatchObject({ from: "06:00", to: "07:00" });
+      expect(values.zone).toBeUndefined();
+      expect(eventToRow(own, null, { ...made, zone: TOKYO }).values).toMatchObject({
+        from: "13:00",
+        zone: TOKYO,
+      });
+      // Where no column says it, it is its calendar's hours: the moment is what stays.
+      expect(eventToRow(model(), null, { ...made, zone: TOKYO }).values.from).toBe("06:00");
+    });
+
+    it("a text that is no zone is read as none, and stays as it was typed", () => {
+      const r = row({ zone: "Nueva York" });
+      const ev = read(own, r);
+      expect(ev.zone).toBeUndefined();
+      expect(ev.when).toEqual(read(own, row({})).when);
+      expect(write(r, ev, { ...ev, title: "Vuelo" })).toEqual({ ...r.values, title: "Vuelo" });
+      expect(write(r, ev, { ...ev, ...choose(ev, NY, MADRID) })?.zone).toBe(NY);
+    });
+
+    it("goes with it all day and back", () => {
+      const r = row({ from: "18:00", to: "20:00", zone: NY });
+      const ev = read(own, r);
+      const day = { kind: "allday", startDay: THU, endDay: THU } as const;
+      const values = write(r, ev, { ...ev, ...patchFrom(ev, { when: day }, MADRID, MADRID) });
+      expect(values).toMatchObject({ date: "2025-09-18", from: null, zone: NY });
+      const back = read(own, row(values as Row["values"]));
+      expect(back).toMatchObject({ zone: NY, when: day });
+      // A copy of it, or the next one of its series, says it too.
+      expect(eventToRow(own, null, { ...back, id: "new" }).values.zone).toBe(NY);
+    });
+
+    it("where only some of a series have one, a change to all leaves each the hours its detail shows", () => {
+      const rule = { freq: "weekly", interval: 1, byWeekday: [4], count: 2 } as const;
+      const [first, second] = makeSeries(
+        read(own, row({ from: "18:00", to: "20:00" })),
+        rule as unknown as Parameters<typeof makeSeries>[1],
+        "s",
+        ctx,
+      ) as [CalEvent, CalEvent];
+      const there = { ...second, ...choose(second, NY, MADRID) };
+      const all = (list: CalEvent[], tz: string, patch: Partial<CalEvent>) => {
+        const [target] = list as [CalEvent];
+        const turned =
+          patch.zone === undefined
+            ? 0
+            : whenStartDay(patch.when as CalEvent["when"]) - whenStartDay(target.when);
+        const c = { ...ctx, tz, home: homeZone(own, "plans") };
+        return editSeries(list, target.id, "all", { patch, turned }, c);
+      };
+      // The whole day and back to 18:00: each at 18:00 by its own clock.
+      const day = { kind: "allday", startDay: THU, endDay: THU } as const;
+      const whole = all([first, there], MADRID, { when: day });
+      expect(whole.map((e) => e.when.kind)).toEqual(["allday", "allday"]);
+      const timed = all(whole, MADRID, { when: first.when });
+      expect(timed.map((e) => e.when)).toEqual([first.when, there.when]);
+      // One zone for all from Tokyo: the first showed Friday at 1:00, the other Thursday at 18:00 there.
+      const one = all([first, there], TOKYO, choose(first, LONDON, TOKYO));
+      expect(one.map((e) => [e.zone, e.when.kind === "timed" && e.when.start])).toEqual([
+        [LONDON, at(1, LONDON, THU + 1)],
+        [LONDON, at(18, LONDON, THU + 7)],
+      ]);
+      expect(one.map((e) => e.series?.rule?.byWeekday)).toEqual([[5], [4]]);
+    });
+
+    it("a series takes it whole, from one day on or one day only, on the days that were seen", () => {
+      const rule = "FREQ=WEEKLY;BYDAY=TH;UNTIL=2025-10-09";
+      const ev = read(own, row({ from: "18:00", to: "20:00", rule, out: ["2025-09-25"] }));
+      const day = D(2, 10);
+      const edit = (scope: "this" | "following" | "all", tz: string) => {
+        const occ = makeOccurrence(ev, day);
+        const patch = choose(occ, NY, tz);
+        const turned = whenStartDay(patch.when as CalEvent["when"]) - whenStartDay(occ.when);
+        return editOccurrence([ev], occ.id, scope, { patch, turned }, ctx).map((e) =>
+          read(own, eventToRow(own, null, e)),
+        );
+      };
+      const at18 = (e?: CalEvent) =>
+        occurrenceDays(e as CalEvent, D(1), D(31, 10)).map((d) => {
+          const w = makeOccurrence(e as CalEvent, d).when as { start: number };
+          return [d, w.start === at(18, NY, d)];
+        });
+      const [all] = edit("all", MADRID);
+      expect(all?.zone).toBe(NY);
+      expect(at18(all)).toEqual([
+        [THU, true],
+        [D(2, 10), true],
+        [D(9, 10), true],
+      ]);
+      const [head, tail] = edit("following", MADRID);
+      expect([head?.zone, tail?.zone]).toEqual([undefined, NY]);
+      expect(at18(tail)).toEqual([
+        [D(2, 10), true],
+        [D(9, 10), true],
+      ]);
+      const [rest, one] = edit("this", MADRID);
+      expect([rest?.zone, one?.zone]).toEqual([undefined, NY]);
+      expect(whenStartDay((one as CalEvent).when)).toBe(day);
+      // Fridays at 1:00 where it was chosen: Fridays at 1:00 there.
+      const [far] = edit("all", TOKYO);
+      expect(far?.recurrence?.byWeekday).toEqual([5]);
+      expect(occurrenceDays(far as CalEvent, D(1), D(31, 10))).toEqual([
+        THU + 1,
+        D(3, 10),
+        D(10, 10),
+      ]);
+      // Kept as a note a day, each takes it, and so do the ones made later.
+      const { recurrence: _, exdates: __, ...plain } = ev;
+      const notes = makeSeries(
+        plain as CalEvent,
+        { freq: "weekly", interval: 1, byWeekday: [4] },
+        "s",
+        ctx,
+      ).slice(0, 2);
+      const patch = choose(notes[0] as CalEvent, NY, MADRID);
+      const moved = editSeries(notes, notes[0]?.id as string, "all", { patch, turned: 0 }, ctx);
+      const more = extendSeries(moved, ctx).slice(0, 1);
+      expect(
+        [...moved, ...more].map((e) => [e.zone, e.when.kind === "timed" && e.when.start]),
+      ).toEqual([THU, D(25), D(2, 10)].map((d) => [NY, at(18, NY, d)]));
+    });
+
+    it("its repetition is chosen in the days its detail shows", () => {
+      // Thursdays at 18:00 there, Fridays at midnight for whoever looks from Madrid.
+      const ev = read(own, row({ from: "18:00", to: "20:00", zone: NY }));
+      const rule = { freq: "weekly", interval: 1, byWeekday: [4] } as CalEvent["recurrence"];
+      expect(patchFrom(ev, { recurrence: rule }, MADRID, MADRID).recurrence).toEqual(rule);
+      expect(patchFrom(ev, { recurrence: rule }, TOKYO, MADRID).recurrence).toEqual(rule);
     });
   });
 });

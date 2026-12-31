@@ -2872,6 +2872,144 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
     );
   });
 
+  describe("of an event with a time zone of its own (task 388, D-141)", () => {
+    const NY = "America/New_York";
+    /** The records of his agenda with these values, by their day, as he left them in Boni Calendar. */
+    const told = (store: UserStore, values: (i: number) => Record<string, unknown>) => {
+      const fields = store.schema().types.t_agenda?.fields ?? [];
+      const id = (name: string) => fields.find((f) => f.name === name)?.id as string;
+      const day = id("Fecha");
+      const all = store.list("t_agenda").map((e) => e.entity);
+      all.sort((a, b) => (String(a.values[day]) < String(b.values[day]) ? -1 : 1));
+      all.forEach((e, i) => {
+        const next = Object.entries({ Zona: NY, ...values(i) });
+        store.update(
+          e.id,
+          Object.fromEntries(
+            next.map(([n, value]) => [id(n), { value, label: label("user", "personal", []) }]),
+          ),
+          { actor: "user" },
+        );
+      });
+    };
+    const evening = { start: "20261112T010000", end: "20261112T020000" };
+
+    it("D-141 · its invitation moves it by the account's clock, and it keeps its zone and that place's hours", () =>
+      agenda(async ({ put, store, has, yes, cards }) => {
+        await put(1, sent(1, "z"));
+        await yes();
+        told(store, () => ({ Inicio: "11:00", Fin: "12:00" }));
+        // Sent again the same: it is where the invitation says.
+        expect(await put(2, sent(2, "z"))).toEqual([]);
+        await put(3, sent(3, "z", { ...evening, lines: ["SEQUENCE:1"] }));
+        expect(cards()[0]?.follow).toMatchObject({
+          was: { day: "2026-11-11", start: "17:00", end: "18:00", endDay: null },
+          now: { day: "2026-11-12", start: "01:00", end: "02:00", endDay: null },
+        });
+        await yes();
+        expect(has()).toEqual(["Visita 2026-11-11 19:00 20:00"]);
+        expect(says(store, "Zona")).toEqual([NY]);
+      }));
+
+    it("D-141 · of a series in one record, its rule and the days out go by its own clock", () => {
+      let now = NOW;
+      return agenda(
+        async ({ put, store, has, yes, cards }) => {
+          const weekly = "RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20261211T000000Z";
+          const out = "EXDATE;TZID=Europe/Madrid:20261119T010000";
+          await put(1, sent(1, "z", { ...evening, lines: [weekly, out] }));
+          await yes();
+          expect(says(store, "Repetición")).toEqual(["FREQ=WEEKLY;BYDAY=TH;UNTIL=2026-12-11"]);
+          // Thursdays at one in the morning are Wednesdays at 19:00 there.
+          told(store, () => ({
+            Fecha: "2026-11-11",
+            Inicio: "19:00",
+            Fin: "20:00",
+            Repetición: "FREQ=WEEKLY;BYDAY=WE;UNTIL=2026-12-10",
+            "Días quitados": ["2026-11-18"],
+          }));
+          expect(await put(2, sent(2, "z", { ...evening, lines: [weekly, out] }))).toEqual([]);
+          // Another day out, an hour later; what is past stays. Its last day is Thursday the 10th here.
+          now = Date.parse("2026-11-13T09:00:00Z");
+          const more = "EXDATE;TZID=Europe/Madrid:20261203T020000";
+          const later = { start: "20261112T020000", end: "20261112T030000" };
+          const lines = [weekly, out.replace("T01", "T02"), more, "SEQUENCE:1"];
+          const at = (mail: string) => mail.replace("Tue, 03 Nov 2026", () => "Fri, 13 Nov 2026");
+          await put(3, at(sent(3, "z", { ...later, lines })));
+          expect(cards()[0]?.follow).toMatchObject({
+            was: { day: "2026-11-26", start: "01:00" },
+            now: { day: "2026-11-26", start: "02:00" },
+          });
+          await yes();
+          expect(has()).toEqual(["Visita 2026-11-11 19:00 20:00", "Visita 2026-11-25 20:00 21:00"]);
+          expect(says(store, "Repetición").sort()).toEqual([
+            "FREQ=WEEKLY;BYDAY=WE;UNTIL=2026-11-11",
+            "FREQ=WEEKLY;BYDAY=WE;UNTIL=2026-12-09",
+          ]);
+          expect(says(store, "Días quitados")).toContainEqual(["2026-11-18", "2026-12-02"]);
+          expect(says(store, "Zona")).toEqual([NY, NY]);
+        },
+        { keeps: "one", clock: () => now },
+      );
+    });
+
+    it("D-141 · of a series with a record a day, each goes by its own clock, and so do the new ones", () =>
+      agenda(async ({ put, store, has, yes }) => {
+        const until = (day: string) => `RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=${day}T010000Z`;
+        await put(1, sent(1, "z", { ...evening, lines: [until("20261120")] }));
+        await yes();
+        expect(has()).toHaveLength(2);
+        const days = ["2026-11-11", "2026-11-18"];
+        told(store, (i) => ({
+          Fecha: days[i],
+          Inicio: "19:00",
+          Fin: "20:00",
+          Regla: "FREQ=WEEKLY;BYDAY=WE;UNTIL=2026-11-19",
+        }));
+        const later = { start: "20261112T020000", end: "20261112T030000" };
+        await put(2, sent(2, "z", { ...later, lines: [until("20261127"), "SEQUENCE:1"] }));
+        await yes();
+        expect(has()).toEqual([
+          "Visita 2026-11-11 20:00 21:00",
+          "Visita 2026-11-18 20:00 21:00",
+          "Visita 2026-11-25 20:00 21:00",
+        ]);
+        expect(says(store, "Zona")).toEqual([NY, NY, NY]);
+        expect(new Set(says(store, "Regla"))).toEqual(
+          new Set(["FREQ=WEEKLY;BYDAY=WE;UNTIL=2026-11-26"]),
+        );
+      }));
+
+    it("D-141 · one that begins to repeat at another hour goes by the days of that hour there", () => {
+      let now = NOW;
+      return agenda(
+        async ({ put, store, has, yes }) => {
+          await put(1, sent(1, "z", evening));
+          await yes();
+          told(store, () => ({ Fecha: "2026-11-11", Inicio: "19:00", Fin: "20:00" }));
+          // Thursday at one is Wednesday there; the next ones, at 17:00, Thursday too.
+          now = Date.parse("2026-11-16T09:00:00Z");
+          const weekly = "RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20261127T170000Z";
+          const next = { start: "20261112T170000", end: "20261112T180000" };
+          const mail = sent(2, "z", { ...next, lines: [weekly, "SEQUENCE:1"] });
+          await put(
+            2,
+            mail.replace("Tue, 03 Nov 2026", () => "Mon, 16 Nov 2026"),
+          );
+          await yes();
+          expect(has().slice(1)).toEqual([
+            "Visita 2026-11-19 11:00 12:00",
+            "Visita 2026-11-26 11:00 12:00",
+          ]);
+          expect(new Set(says(store, "Regla"))).toEqual(
+            new Set(["FREQ=WEEKLY;BYDAY=TH;UNTIL=2026-11-27"]),
+          );
+        },
+        { clock: () => now },
+      );
+    });
+  });
+
   it("D-101 · called off, it asks to take his event away; his «No» leaves it and is not asked again", () =>
     agenda(async ({ h, put, store, waiting, has, yes }) => {
       await put(1, sent(1, "b"));

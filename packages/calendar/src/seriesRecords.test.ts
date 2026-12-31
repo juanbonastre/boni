@@ -242,6 +242,45 @@ it("D-143: another zone alone is written as it is, and moves no event nor its ho
   );
 });
 
+describe("D-141: a series with a zone in some of its rows", () => {
+  const zoned = {
+    ...kinds,
+    each: { ...kinds.each, when: { ...when, timezone: "zone" } },
+    one: { ...kinds.one, when: { ...when, timezone: "zone" } },
+  } as Record<string, Repeats>;
+  const TOKYO = "Asia/Tokyo";
+  const ctx = { newId: () => "new", now: 1, today: day(TODAY), tz: TZ };
+  /** The third says a zone; the others are in the calendar's. */
+  const some = (more: Record<string, unknown> = {}) =>
+    klass(more).map((r) => (r.id === "c2" ? { ...r, values: { ...r.values, zone: TOKYO } } : r));
+  const written = (rows: SeriesRecord[], values: Said, scope: SeriesAsk["scope"] = "all") =>
+    changeRecords(zoned, rows, { of: [{ id: "c1" }], scope, values }, ctx).set;
+  const each = (values: Said) => ["c0", "c1", "c2", "c3"].map((id) => ({ id, values }));
+
+  it("an hour written in one is each one's by its own clock", () => {
+    const hours = { from: "12:00", to: "13:00" };
+    expect(written(some(), hours)).toEqual(each(hours));
+  });
+  it("hours given to a whole day are each one's by its own clock", () => {
+    const hours = { from: "12:00", to: "13:00" };
+    expect(written(some({ from: null, to: null }), hours)).toEqual(each(hours));
+  });
+  it("a zone written with its hours is that of them all, with those hours", () => {
+    const both = { from: "12:00", to: "13:00", zone: "America/New_York" };
+    expect(written(klass(), both)).toEqual(each(both));
+  });
+  it("a day set apart from one record keeps the zone of the series", () => {
+    const rows = [weekly({ zone: TOKYO })];
+    const of = [{ id: "m", day: day("2026-10-15") }];
+    const hours = { from: "01:00", to: "02:00" };
+    const done = changeRecords(zoned, rows, { of, scope: "this", values: hours }, ctx);
+    // A copy of the record, its zone with it: only what is not the same is written.
+    expect(done.made).toMatchObject([{ from: "m", values: { day: "2026-10-15", ...hours } }]);
+    expect(done.made[0]?.values).not.toHaveProperty("zone");
+    expect(done.set).toEqual([{ id: "m", values: { out: ["2026-10-15"] } }]);
+  });
+});
+
 it("D-143: of what is written for a series, each collection takes what it has a column for", () => {
   const here: Columns = {
     id: "a",

@@ -241,6 +241,8 @@ const COPY_IDLE_MS = 120_000;
  *        out, and no field and no record is touched
  *   POST /api/collections/link-column { collectionId } -> { column } (with BONI_WRITE): the column a record keeps
  *        its link to an external calendar's event in, made and mapped if missing (task 50)
+ *   POST /api/collections/zone-column { collectionId } -> { column } (with BONI_WRITE): the column an event says its
+ *        own time zone in, made and mapped if missing (D-141)
  *   PUT  /api/collections/reminders { collectionId, reminders?, eventColumn? } -> {} (with BONI_WRITE):
  *        a calendar's own reminders, kept in its definition; a list left out follows the ones for all calendars
  *   GET  /api/reminders?tz=&hours=&locale=&h24= -> { notices }: the account's reminders of the coming hours
@@ -2480,6 +2482,14 @@ export function makeApp(opts: ServerOptions): App {
         const b = await bodyOf(req);
         if (typeof b.collectionId !== "string") return send(res, 400, { error: "bad-request" });
         const column = await calendar.ensureLinkColumn(b.collectionId);
+        return column ? send(res, 200, { column }) : send(res, 404, { error: "no-such-calendar" });
+      }
+      case "POST /api/collections/zone-column": {
+        // D-141: the column an event says its own time zone in, made and mapped if missing.
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        if (typeof b.collectionId !== "string") return send(res, 400, { error: "bad-request" });
+        const column = await calendar.ensureZoneColumn(b.collectionId);
         return column ? send(res, 200, { column }) : send(res, 404, { error: "no-such-calendar" });
       }
       case "POST /api/collections/color": {

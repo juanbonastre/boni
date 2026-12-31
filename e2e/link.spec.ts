@@ -76,6 +76,7 @@ test("an external event becomes a record of the user's, at its time, linked and 
   await expect(pop.locator(".detail-join")).toBeVisible();
   await expect(pop.locator(".linked-row")).toContainText("Calendario de ejemplo");
   await expect(pop.locator(".when-locked")).toHaveAttribute("disabled", "");
+  await expect(pop.locator(".tz-chip")).toBeDisabled();
   await page.screenshot({ path: "e2e/screenshots/linked.png" });
 
   // Dragging does not move it: the external calendar rules its time.

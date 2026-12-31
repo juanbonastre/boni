@@ -81,6 +81,7 @@ import {
 import {
   alike,
   daysFrom,
+  fieldsOf,
   fit,
   held,
   keepsEndDay,
@@ -89,7 +90,9 @@ import {
   momentOf,
   moved,
   nights,
+  ownRule,
   spanIn,
+  turnOf,
   unlike,
   type WhenFields,
   whenFields,
@@ -375,7 +378,8 @@ function asSeries(
   if (beside && more.length) {
     const rule = ruleIn(beside.repeats, k.tz);
     next[beside.series.id.id] = `s-${randomUUID()}`;
-    if (rule) next[beside.series.rule.id] = formatRule(shiftRule(rule, by));
+    if (rule)
+      next[beside.series.rule.id] = ownRule(shiftRule(rule, by), turnOf(f, on(more[0] as Span)));
     // The day of the card has a mail of its own: his event is the next one.
     if (beside.gone) {
       Object.assign(next, held(f, on(more[0] as Span)));
@@ -627,7 +631,8 @@ function changeOfSeries(store: UserStore, e: Mail, was: Mail, mail: Mail, k: Mai
     days: x.days.map((d) => fit(f, d)),
   })) as [{ first: string; days: Span[] }, { first: string; days: Span[] }];
   // Where he ended it himself, before the invitation did, it goes on ending.
-  const own = parseRule(lastOf(f, all)?.entity.values[series.rule.id]);
+  const last = lastOf(f, all);
+  const own = last ? ruleOf(f, last, series.rule.id) : null;
   const [ruleWas, ruleNow] = [a, b].map((x) => x.r && ruleIn(x.r, k.tz)) as [
     Recurrence | null,
     Recurrence | null,
@@ -699,6 +704,13 @@ const lastOf = (f: WhenFields, notes: readonly Mail[]): Mail | undefined => {
   const day = (n: Mail) => spanIn(f, n.entity.values).day;
   return [...notes].sort((a, b) => (day(a) < day(b) ? -1 : 1)).at(-1);
 };
+/** The rule a record of a series keeps, in the days of the account's clock: it goes by that of the record's zone. */
+function ruleOf(f: WhenFields, n: Mail, field: string): Recurrence | null {
+  const v = n.entity.values;
+  const rule = parseRule(v[field]);
+  const turn = turnOf(fieldsOf(f, v), spanIn(f, v));
+  return rule && turn ? shiftRule(rule, turn, turn) : rule;
+}
 interface Moments {
   r: Repeats | null;
   days: Span[];
@@ -853,7 +865,7 @@ function propose(
     const at = spanIn(change.f, target.entity.values);
     const moves = move.length + take.length + add.length > 0;
     const values = {
-      ...(moves ? held(change.f, first?.to ?? at) : {}),
+      ...(moves ? held(fieldsOf(change.f, target.entity.values), first?.to ?? at) : {}),
       ...(named ? { [title]: titleOf(mail) } : {}),
     };
     return say(target, values, false, !!placed);
@@ -1174,17 +1186,19 @@ function followSeries(s: InvitationsService, said: FollowArgs, e: Mail): void {
   const now = () => lastOf(f, notesOf(store, e.entity.type, series.id.id, sid));
   if (!said.off) {
     const title = store.schema().types[e.entity.type]?.titleField ?? "";
-    const to = new Map(c.change.move.map((m) => [m.id, held(f, m.to)]));
+    const to = new Map(c.change.move.map((m) => [m.id, m.to]));
     for (const n of left) {
       if (!future.has(n.entity.id)) continue;
-      const next: Record<string, unknown> = { ...to.get(n.entity.id) };
+      const at = to.get(n.entity.id);
+      const next: Record<string, unknown> = at ? held(fieldsOf(f, n.entity.values), at) : {};
       if (titleOf(was) !== titleOf(mail) && n.entity.values[title] === titleOf(was))
         next[title] = titleOf(mail);
       const writes = { ...label(next), ...newPlace(store, said, n) };
       if (Object.keys(writes).length) store.update(n.entity.id, writes, meta);
     }
     const like = now() ?? e;
-    for (const day of c.change.add) copyOn(store, like, held(f, day), meta);
+    const its = fieldsOf(f, like.entity.values);
+    for (const day of c.change.add) copyOn(store, like, held(its, day), meta);
   }
   const last = now();
   if (!last) return;
@@ -1193,16 +1207,17 @@ function followSeries(s: InvitationsService, said: FollowArgs, e: Mail): void {
   const end = isoToDay(spanIn(f, last.entity.values).day) ?? 0;
   const ahead = left.some((n) => future.has(n.entity.id)) || c.change.add.length > 0;
   const goesOn = !said.off && ahead ? c.rule : null;
-  const rule = goesOn ?? parseRule(last.entity.values[series.rule.id]);
+  const rule = goesOn ?? ruleOf(f, last, series.rule.id);
   if (!rule) return;
   const { count: _c, ...pattern } = rule;
   const his = c.ends === null ? null : Math.max(end, isoToDay(c.ends) ?? end);
   const until = goesOn ? (his === null ? rule.until : Math.min(his, rule.until ?? his)) : end;
-  const written = formatRule({ ...pattern, ...(until == null ? {} : { until }) });
+  const next = { ...pattern, ...(until == null ? {} : { until }) };
   for (const n of notesOf(store, e.entity.type, series.id.id, sid)) {
     const mine = goesOn
       ? spanIn(f, n.entity.values).day >= dayToIso(todayIn(s.known.tz, s.known.now))
       : n === last || n.entity.id === last.entity.id;
+    const written = ownRule(next, turnOf(fieldsOf(f, n.entity.values), spanIn(f, n.entity.values)));
     if (mine && n.entity.values[series.rule.id] !== written)
       store.update(n.entity.id, label({ [series.rule.id]: written }), meta);
   }
@@ -1371,7 +1386,7 @@ export function followCard(
       if (id) values[id] = value;
     }
   if (c) {
-    Object.assign(values, held(f, first?.to ?? was));
+    Object.assign(values, held(fieldsOf(f, values), first?.to ?? was));
     values[def.titleField] =
       from && mail ? retitled(e, def.titleField, from, mail) : e.entity.values[def.titleField];
   }

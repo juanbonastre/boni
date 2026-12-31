@@ -5,7 +5,7 @@
  */
 import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import { calendarDefs, onlyTasks, repeatsOf, taskDoneField } from "./calendarStore.ts";
+import { calendarDefs, onlyTasks, repeatsOf, taskDoneField, zoneField } from "./calendarStore.ts";
 import { type DataType, listTypes } from "./data.ts";
 import { bankState } from "./money/bankState.ts";
 import type { SystemCollections } from "./systemCollections.ts";
@@ -21,6 +21,7 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
     const done = taskDoneField(store, t.id);
     const repeats = repeatsOf(store, t.id);
     const roles = rolesOf(store.schema(), t.id);
+    const zone = zoneField(store, t.id);
     // The roles its mother gives (changed at hers): the page shows them, never changes them here.
     const own = store.schema().types[t.id]?.roles ?? {};
     const given = (Object.keys(roles) as (keyof typeof roles)[]).filter((r) => own[r] !== roles[r]);
@@ -32,6 +33,8 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       // It keeps events too: a record is one of its tasks only once its box holds a value (D-140).
       ...(done && !onlyTasks(store, t.id) ? { events: true } : {}),
       ...(shown.has(t.id) ? { calendar: true } : {}),
+      // Where one of its events says its own time zone (D-141): its hours are that place's.
+      ...(zone ? { zoneField: zone } : {}),
       // How its events repeat: one of them changed or deleted asks which ones it is for (D-143).
       ...(repeats ? { repeats } : {}),
       // Its amounts have a sign, which its form gives (D-144): only of the one collection that form writes in.

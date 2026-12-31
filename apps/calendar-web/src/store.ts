@@ -19,8 +19,10 @@ import {
   type CollectionSnapshot,
   calendarDefs,
   civilFromDays,
+  columnToAdd,
   daysAround,
   diffRows,
+  EVENT_ZONE_COLUMN,
   type EventChange,
   editOccurrence,
   editSeries,
@@ -31,10 +33,10 @@ import {
   extendSeries,
   type FirstDay,
   generateCollectionSample,
+  homeZone,
   inSeries,
   isProposalId,
   keptIn,
-  keptZone,
   type Locale,
   linkExternals,
   type Model,
@@ -74,12 +76,14 @@ import {
   supportsTasks,
   systemTimeZone,
   todayIn,
+  toldIn,
   turnedBy,
   validateModel,
   type When,
   weekday,
   whenStartDay,
   withSchema,
+  zoneChange,
 } from "@boni/calendar";
 import { MAX_TEXT } from "@boni/entities";
 import { create } from "zustand";
@@ -500,6 +504,8 @@ export interface AppState {
    * from the external event in a calendar of the user's; `unlinkEvent` lets both be two again.
    */
   linkEvents: (id: string, externalId: string) => Promise<void>;
+  /** Gives an event a time zone of its own, or takes it away (null): the hours its detail says stay (D-141). */
+  setEventZone: (id: string, zone: string | null) => Promise<void>;
   createLinked: (externalId: string, calendarId: string) => Promise<string | null>;
   unlinkEvent: (id: string) => void;
   updateEvent: (id: string, patch: Partial<CalEvent>, scope?: Scope) => void;
@@ -760,22 +766,34 @@ function applyEdits(
       const had = first.get(sid);
       if (!had || at < had.at) first.set(sid, { id, at });
     }
+  const kept = (was: CalEvent, patch: Partial<CalEvent>) =>
+    patchFrom(was, patch, screen.tz, homeZone(screen.model, was.calendarId), hoursOf(was)?.tz);
+  const zones = (was: CalEvent | null) => ({
+    tz: screen.tz,
+    home: was ? homeZone(screen.model, was.calendarId) : undefined,
+  });
+  /** The days it moves in its own zone that whoever moved it did not see, by the clock they saw it by. */
+  const unseenDays = (was: CalEvent, to: When, patch: Partial<CalEvent> = {}): number => {
+    // In another zone it is still on the day it was seen on.
+    if (patch.zone !== undefined) return whenStartDay(to) - whenStartDay(was.when);
+    const seen = patch.when?.kind === "timed" ? patch.when.tz : (was.zone ?? screen.tz);
+    return turnedBy(was.when, to, seen);
+  };
   for (const { id, change } of items) {
     const head = first.get(seriesOf(id, change) ?? "");
     if (head && head.id !== id) continue;
     const prev = out;
     // Changed as the screen shows it, kept in the event's own zone.
     const was = change.patch ? resolveOccurrence(prev, id) : null;
-    const zone = was ? (hoursOf(was)?.tz ?? keptZone(screen.model, was.calendarId)) : undefined;
     const it: { id: string; change: EventChange } =
       was && change.patch
-        ? { id, change: { ...change, patch: patchFrom(was, change.patch, screen.tz, zone) } }
+        ? { id, change: { ...change, patch: kept(was, change.patch) } }
         : { id, change };
     const to = it.change.patch?.when;
-    const turned = was && to ? turnedBy(was.when, to, screen.tz) : 0;
+    const turned = was && to ? unseenDays(was, to, change.patch) : 0;
     // A note of a series kept as separate notes is a plain event with a `series`; anything else may be an occurrence.
     out = out.find((e) => e.id === it.id)?.series
-      ? editSeries(out, it.id, scope, { ...it.change, turned }, ctx)
+      ? editSeries(out, it.id, scope, { ...it.change, turned }, { ...ctx, ...zones(was) })
       : editOccurrence(out, it.id, scope, { ...it.change, turned }, ctx);
     if (it.change.patch?.when?.kind === "allday") keepHours(prev, out, it.id);
   }
@@ -1344,7 +1362,7 @@ export const useApp = create<AppState>((set, get) => {
               open,
               losing.typed,
               s.settings.tz,
-              keptZone(s.projector.model, open.calendarId),
+              homeZone(s.projector.model, open.calendarId),
             ),
           },
         },
@@ -1415,6 +1433,82 @@ export const useApp = create<AppState>((set, get) => {
       writeFailed(e);
       return false;
     }
+  };
+
+  /** The definitions with the column where the events of a calendar say their zone. */
+  const withZoneColumn = (view: CalendarView): Pick<Source, "collections" | "views"> => {
+    const { collections, views } = get();
+    // The calendars a split made share their definition's.
+    const mine = views.filter((v) => rootOf(v) === rootOf(view));
+    const added = new Map<string, string>();
+    const next = collections.map((c) => {
+      if (!mine.some((v) => v.collectionId === c.id)) return c;
+      const col = columnToAdd(c.columns, EVENT_ZONE_COLUMN);
+      added.set(c.id, col.id);
+      return c.columns.includes(col) ? c : { ...c, columns: [...c.columns, col] };
+    });
+    return {
+      collections: next,
+      views: views.map((v) => {
+        const timezone = mine.includes(v) ? added.get(v.collectionId) : undefined;
+        const when = { ...v.mapping.when, timezone };
+        return timezone ? { ...v, mapping: { ...v.mapping, when } as CalendarMapping } : v;
+      }),
+    };
+  };
+  /** The columns being asked for, by their collection: a second choice meanwhile waits for the same answer. */
+  const zoneColumns = new Map<string, Promise<boolean>>();
+  /**
+   * The calendar has where its events say their own zone (D-141): the column it had, or one the server adds now. When it
+   * could not be, that is said, nothing changes and it is false.
+   */
+  const ensureZoneColumn = (calendarId: string): Promise<boolean> => {
+    const find = () => get().views.find((v) => v.id === calendarId);
+    const view = find();
+    if (!view || view.readOnly) return Promise.resolve(false);
+    if (view.mapping.when.timezone) return Promise.resolve(true);
+    const here = () => {
+      const now = find();
+      if (now && !now.mapping.when.timezone) setDefinitions(withZoneColumn(now));
+      return !!now;
+    };
+    const { remote } = server;
+    if (get().source !== "server" || !remote) return Promise.resolve(here());
+    const { collectionId } = view;
+    const waiting = zoneColumns.get(collectionId);
+    if (waiting) return waiting;
+    const ask = async () => {
+      try {
+        const { column } = await remote.ensureZoneColumn(collectionId);
+        if (!column) throw new Error("no zone column");
+        return server.remote === remote && here();
+      } catch (e) {
+        console.error("no zone column", e);
+        const old = e instanceof RemoteError && e.status === 404;
+        // Not in another account, if it is another by now.
+        if (server.remote === remote)
+          get().showToast(old ? "event.zoneOldServer" : "event.zoneFailed");
+        return false;
+      } finally {
+        zoneColumns.delete(collectionId);
+      }
+    };
+    const asked = ask();
+    zoneColumns.set(collectionId, asked);
+    return asked;
+  };
+  /** Whether an event, or another of its series that may go with it, has a zone of its own. */
+  const saysZone = (id: string): boolean => {
+    const ev = get().getEvent(id);
+    const sid = ev?.series?.id;
+    return !!ev?.zone || (!!sid && get().data.events.some((e) => e.zone && e.series?.id === sid));
+  };
+  /** The last zone chosen for each event while its calendar gets the column: that one counts. */
+  const zoneChosen = new Map<string, object>();
+  /** The id by which the server knows an event this device made: another while it was on its way. */
+  const idHere = (id: string): string => {
+    const p = parseOccurrenceId(id);
+    return p ? occurrenceId(aliasOf(p.seriesId) ?? p.seriesId, p.day) : (aliasOf(id) ?? id);
   };
 
   const persistReminders = async (
@@ -2018,7 +2112,7 @@ export const useApp = create<AppState>((set, get) => {
       const s = get();
       const now = nowMs();
       const was = s.data.events.find((e) => e.id === id);
-      const kept = rule && was ? ruleFrom(was, rule, s.settings.tz) : rule;
+      const kept = rule && was ? ruleFrom(was, rule, was.zone ?? s.settings.tz) : rule;
       const changed = commit(
         setSeriesRuleOn(s.data.events, id, kept, newSeriesId(now), {
           newId: () => newEventId(now),
@@ -2209,7 +2303,7 @@ export const useApp = create<AppState>((set, get) => {
         created: now,
         updated: now,
       };
-      const ev = keptIn(made, keptZone(s.projector.model, calendarId));
+      const ev = keptIn(made, made.zone ?? homeZone(s.projector.model, calendarId));
       draftProps.clear();
       const rule = ev.recurrence;
       if (rule && s.supportsSeries(calendarId))
@@ -2314,6 +2408,25 @@ export const useApp = create<AppState>((set, get) => {
       });
     },
 
+    setEventZone: async (id, zone) => {
+      const told = (id: string) => {
+        const ev = resolveOccurrence(get().data.events, id);
+        return ev && toldIn(ev, get().settings.tz);
+      };
+      const was = told(id);
+      if (!was || get().isTimeLocked(id)) return;
+      const choice = {};
+      zoneChosen.set(id, choice);
+      const kept = zone === null || (await ensureZoneColumn(was.calendarId));
+      if (zoneChosen.get(id) !== choice) return;
+      zoneChosen.delete(id);
+      if (!kept) return;
+      // Its id may be another by now, and what it says too.
+      const now = idHere(id);
+      const ev = told(now);
+      if (ev) get().editEvents([now], zoneChange(ev, zone, get().settings.tz));
+    },
+
     unlinkEvent: (id) => get().updateEvents([id], { external: null }, "this"),
 
     updateEvent: (id, patch, scope = "all") => get().updateEvents([id], patch, scope),
@@ -2322,7 +2435,8 @@ export const useApp = create<AppState>((set, get) => {
       // Read-only calendars (subscriptions) are never edited, whatever the selection holds; nor is the time of a
       // record linked to an external event (its calendar rules it).
       const ids = all.filter(
-        (id) => !get().isLocked(id) && !("when" in patch && get().isTimeLocked(id)),
+        (id) =>
+          !get().isLocked(id) && !(("when" in patch || "zone" in patch) && get().isTimeLocked(id)),
       );
       if (ids.length === 0) return;
       const now = nowMs();
@@ -2463,7 +2577,7 @@ export const useApp = create<AppState>((set, get) => {
 
     hoursOf: (ev) => {
       const had = hoursOf(ev);
-      return had && { ...had, tz: get().settings.tz };
+      return had && { ...had, tz: ev.zone ?? get().settings.tz };
     },
 
     keepLost: () => {
@@ -2497,7 +2611,17 @@ export const useApp = create<AppState>((set, get) => {
         Object.assign(losing.typed, patch);
         return;
       }
-      const first = ids[0] ? get().getEvent(ids[0]) : null;
+      // To a calendar with nowhere to say an event's zone: that first, or the hours of the place would be lost.
+      const to = get().views.find((v) => v.id === patch.calendarId);
+      if (to && !to.mapping.when.timezone && ids.some(saysZone)) {
+        void ensureZoneColumn(to.id).then((ok) => {
+          if (ok) get().editEvents(ids.map(idHere), patch, over);
+        });
+        return;
+      }
+      const { tz } = get().settings;
+      const [one] = ids.map((id) => resolveOccurrence(get().data.events, id));
+      const first = one ? toldIn(one, tz) : null;
       // A series kept as notes: the rule is handled by creating or replacing the later notes.
       if (
         "recurrence" in patch &&
@@ -2546,11 +2670,8 @@ export const useApp = create<AppState>((set, get) => {
       const cfg = load<Settings>(SETTINGS_KEY).server;
       if (!half || !cfg || serverKey(cfg) !== server.shown) return;
       // By the ids the server gave: this window's go with it.
-      const now = (id: string) => {
-        const p = parseOccurrenceId(id);
-        return p ? occurrenceId(aliasOf(p.seriesId) ?? p.seriesId, p.day) : (aliasOf(id) ?? id);
-      };
-      const kept: KeptHalf = { account: server.shown, ids: half.ids.map(now), patch: half.patch };
+      const ids = half.ids.map(idHere);
+      const kept: KeptHalf = { account: server.shown, ids, patch: half.patch };
       getHost().storage.set(HALF_KEY, JSON.stringify(kept));
     },
 

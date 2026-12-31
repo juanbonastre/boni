@@ -204,6 +204,13 @@ slate `#94a3b8`.
 - **Time zone** (task 239): an event keeps its real moment. In another zone («Ajustes» › «Zona horaria») it shows at the
   hour it is there, on the day it falls there, in every view, in its detail and in its reminders; the detail says the
   zone its hours are told in. An hour typed or dragged is of the zone chosen. An all-day event is the same day everywhere.
+- **An event's own time zone** (task 388, D-141): the zone beside «Todo el día» is a button, muted, and in the text's
+  colour when it is the event's own. Its menu starts with a search (city, country or the zone's own name; Enter takes the
+  first found; with a finger the keyboard waits to be asked for) over «Tu zona (Madrid)», which takes it away, and the
+  usual ones; the list keeps its height whatever is found. The hours stay and are that place's. With one, the detail tells
+  that place's hours and, muted under them, «En Madrid: Jue 18 sept, 00:00–02:00»; the grid's block adds a line «18:00 en
+  Nueva York» where it fits, the phone's list says it after the hours, and so do its name and its reminder. Where both
+  clocks say the same nothing is added. With no connection, or a server from before, it says so and changes nothing.
 - **Second time zone:** its hours sit on the lines of the first's from the moment it is added; both zones' offsets are
   those of the days in view (today's when today is), so the weeks between two changes of hour read right.
 - **Shortcuts:** `T` today, `D` `W` `M` views, `1` to `9` N days, arrows or `J`/`K` previous and next, `N` or `/` palette,
