@@ -6,6 +6,7 @@
  * Everything here is taken from the mail as the connector kept it, by code: its sender (`senderOf`), whether his provider
  * vouches for them, and what they already had of its thread. A subject says nothing of whose a thread is.
  */
+
 import { createHash } from "node:crypto";
 import type { Duplex } from "node:stream";
 import {
@@ -21,6 +22,7 @@ import {
   type Val,
 } from "@boni/agent";
 import { type Label, modelMaySee } from "@boni/entities";
+import type { ListReaders } from "@boni/entities/shared";
 import { ImapDrafts, ImapError, plainAddress, replyMail, replySubject } from "@boni/mail";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { dayOf } from "./automations/mailCap.ts";
@@ -111,7 +113,7 @@ const boxOf = (box: ReplyBox): string => `${box.user}@${box.host}`.toLowerCase()
  * Who reads an answer to a mail that came through a list: everyone in it when its sender is the list's own address, as some
  * lists write it (`through`: the address that writes to it and its identifier, which is that address with a dot).
  */
-function listed(address: string, through: string): "one" | "everyone" | "unknown" {
+function listed(address: string, through: string): ListReaders {
   if (through === "-") return "unknown";
   return through.split(" ").some((x) => x === address || x === address.replace("@", "."))
     ? "everyone"

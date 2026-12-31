@@ -25,6 +25,7 @@
  * (P11) counts over the whole run of an origin it applies to (not `automation`: its cap is the run's own, AU-17).
  * A decision is passed on as it is: this module never turns a «no» into a «sí», and adds no rule.
  */
+
 import {
   decide,
   type Limits,
@@ -59,6 +60,7 @@ import {
   type WriteAction,
 } from "@boni/automations";
 import { join, type Label } from "@boni/entities";
+import type { AskedAction } from "@boni/entities/shared";
 import { type Level, reaches } from "@boni/store";
 
 /** The run's counters, as `decide` reads them. */
@@ -225,7 +227,7 @@ export function argsOf(call: PolicyCall, own: Label): Record<string, Val> {
 /** The origin of every run of an automation and of its test (P28, A-36): one, whoever starts it; `trust` is not read. */
 export const AUTOMATION: Origin = { kind: "automation", trust: "personal" };
 
-const WRITES: Readonly<Record<"create" | "update" | "trash", WriteAction>> = {
+const WRITES: Readonly<Record<AskedAction, WriteAction>> = {
   create: "create",
   update: "update",
   trash: "remove",

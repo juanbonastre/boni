@@ -1,5 +1,5 @@
 import { type DayClock, daysAsked, instantMs, isDayRange, spanOf, wallClock } from "./dates.ts";
-import { type DatabaseFilter, FILTER_OPS, type FilterItem, isFilterGroup } from "./page.ts";
+import { type DatabaseFilter, FILTER_OPS, type FilterItem, isFilterGroup } from "./filterShape.ts";
 
 /**
  * Notion's filter as the core reads it: a database view shows only the rows that match every item (a rule, or a

@@ -3,6 +3,7 @@
  * automations, the extensions and the mail's connection, each with what the owner let it do and what it can do now. What
  * the models see is not here: it is the collection's own level, beside this list, and every assistant's ceiling.
  */
+
 import { typesCalled } from "@boni/agent";
 import {
   AGENT_PARAMS,
@@ -17,8 +18,8 @@ import {
   watchOf,
 } from "@boni/automations";
 import { ancestors, type TypeDef } from "@boni/entities";
+import type { AccessKind } from "@boni/entities/shared";
 import {
-  type ActorKind,
   CONNECTION,
   hiddenBy,
   LEVELS,
@@ -44,7 +45,7 @@ import { getPage } from "./pages.ts";
 
 export interface Reached {
   actor: string;
-  kind: ActorKind;
+  kind: AccessKind;
   /** Null for the mail: the app says it in its language. */
   name: string | null;
   /** What it does here by itself: an assistant, whatever it is asked; the rest, what they declare. */
@@ -67,24 +68,24 @@ export interface Reached {
 }
 
 /** An extension's functions save what the owner accepts already seen, so it has no «propone»; the mail only writes. */
-const CHOICES: Partial<Record<ActorKind, readonly Level[]>> = {
+const CHOICES: Record<AccessKind, readonly Level[]> = {
   assistant: LEVELS,
   automation: ["none", "read", "propose", "write"],
   extension: ["none", "read", "write"],
   connection: ["none", "write"],
 };
-const optionsOf = (kind: ActorKind, most: Level): Level[] =>
-  (CHOICES[kind] ?? []).filter((l) => l !== most && reaches(most, l));
+const optionsOf = (kind: AccessKind, most: Level): Level[] =>
+  CHOICES[kind].filter((l) => l !== most && reaches(most, l));
 
 /** The same for a part. An extension's function has no «propone»; the mail writes a field, or a mail, or does not. */
-const PART_CHOICES: Partial<Record<ActorKind, readonly PartLevel[]>> = {
+const PART_CHOICES: Record<AccessKind, readonly PartLevel[]> = {
   assistant: PART_LEVELS,
   automation: PART_LEVELS,
   extension: ["none", "read"],
   connection: ["none"],
 };
-const partOptionsOf = (kind: ActorKind, most: Level): PartLevel[] =>
-  (PART_CHOICES[kind] ?? []).filter((l) => l !== most && reaches(most, l));
+const partOptionsOf = (kind: AccessKind, most: Level): PartLevel[] =>
+  PART_CHOICES[kind].filter((l) => l !== most && reaches(most, l));
 /** What tells a mail already in from a new one. */
 const MAIL_ID = "f_id_mensaje";
 
@@ -178,7 +179,7 @@ export function declared(store: UserStore, a: Automation, mailType: string | nul
 
 interface Source {
   actor: string;
-  kind: ActorKind;
+  kind: AccessKind;
   name: string | null;
   /** By the collection's id; every collection when it is one level. */
   most: Level | Map<string, Level>;
@@ -252,7 +253,7 @@ function sourcesOf(store: UserStore, around: Around): Source[] {
     .filter((a) => !around.devices || around.devices.has(a.id.slice(4)) || set.has(a.id))
     .map((a) => ({
       actor: a.id,
-      kind: a.kind,
+      kind: "assistant" as const,
       name: a.name ?? a.id.slice(4),
       most: "admin" as const,
     }));

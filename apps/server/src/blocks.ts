@@ -19,7 +19,8 @@ import {
 } from "@boni/views";
 import { recordUserRead, systemColumns } from "./audit.ts";
 import { asShown, ghostRows, madeOf, userTypes } from "./data.ts";
-import { isSystemCollection, type SystemCollections } from "./systemCollections.ts";
+import type { SystemCollections } from "./systemCollections.ts";
+import { isSystemCollection } from "./systemIds.ts";
 
 /**
  * The numbers and charts of a page's data blocks (the block catalogue's number, bar list and chart;

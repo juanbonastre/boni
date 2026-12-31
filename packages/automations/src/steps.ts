@@ -4,13 +4,15 @@
  * what the engine gives it (`StepContext`): none reads or writes a collection. The engine sets every row's `parent`
  * and `path`; an executor only says which input row each row out comes from, when its action pairs.
  */
+
 import { compareWords, join, type Label, type Labeled } from "@boni/entities";
 import { type DatabaseFilter, type FilterItem, matchesFilters } from "@boni/views";
 import { IN, paramsOf, paramValue, resultName } from "./catalogue.ts";
 import type { DateUnit } from "./effects.ts";
 import type { Executor, RowOut, StepContext, StepOutput } from "./engine.ts";
 import { StepFault } from "./failures.ts";
-import { isExpr, MAIN, OUT, type ParamValue } from "./format.ts";
+import { MAIN, OUT } from "./format.ts";
+import { isExpr, type ParamValue } from "./paramValue.ts";
 import type { Cell, FieldLabel, Row } from "./rows.ts";
 
 /** «Parar con error»: the run ends there, failed, with this message; no retry and no «Si falla» apply (AU-16). */

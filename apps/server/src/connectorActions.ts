@@ -11,7 +11,8 @@ import {
 } from "@boni/agent";
 import type { UserStore } from "@boni/store";
 import { extension, installed, setEnabled } from "./extensions.ts";
-import { MAIL_GUIDE_AT, MAIL_SETTINGS_AT, MailError, type Mails } from "./mail.ts";
+import type { Mails } from "./mail.ts";
+import { MAIL_GUIDE_AT, MAIL_SETTINGS_AT, MailError } from "./mailSettings.ts";
 import { keep } from "./runUndo.ts";
 
 /**

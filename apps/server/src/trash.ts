@@ -8,12 +8,14 @@
  * task 238, D-73); an automation's versions and a collection's columns are kept, so those two only come back. And in
  * how many pages a file is used, asked before it goes.
  */
+
 import { CONVERSATION, trashedTurns } from "@boni/agent";
+import type { TrashKind } from "@boni/entities/shared";
 import type { UserStore } from "@boni/store";
 import { DataError, trashedCollections, trashTypes, userTypes } from "./data.ts";
 
 export interface TrashItem {
-  kind: "row" | "page" | "conversation" | "automation" | "collection";
+  kind: TrashKind;
   id: string;
   title: string;
   /** Its own icon (a page's) or its collection's. */

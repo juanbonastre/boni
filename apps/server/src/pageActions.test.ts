@@ -651,6 +651,24 @@ describe("a table's view as a model writes it (task 76)", () => {
     expect(() => viewOf(def, { layout: "table", calc: { Horas: "eval" } })).toThrow();
     expect(() => viewOf(def, { layout: "table", pin: "Nada" })).toThrow();
   });
+  it("D-168 · names the box a list ticks by its property; another kind of property is refused", () => {
+    const box = {
+      id: "f_01m6p4ok00",
+      key: "comprado",
+      name: "Comprado",
+      type: "checkbox",
+      label: own,
+    };
+    const shop = { ...def, fields: [...def.fields, box] } as unknown as TypeDef;
+    expect(viewOf(shop, { layout: "list", box: "Comprado" })).toEqual({
+      layout: "list",
+      box: "f_01m6p4ok00",
+    });
+    for (const box of [true, false])
+      expect(viewOf(shop, { layout: "list", box })).toEqual({ layout: "list", box });
+    expect(() => viewOf(shop, { layout: "list", box: "Horas" })).toThrow();
+    expect(() => viewOf(shop, { layout: "list", box: "Nada" })).toThrow();
+  });
   it("names an advanced filter's rules by field, kept by id; one level only (task 75, D-58)", () => {
     expect(
       viewOf(def, {

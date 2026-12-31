@@ -1,10 +1,12 @@
 // The executors of «Transformar» and «Lógica» one by one (steps.ts), with a context built by hand: what each gives
 // for some rows, its edge cases (empty values, an empty list, money), and the labels of what it computes.
+
 import { join } from "@boni/entities";
 import { describe, expect, it } from "vitest";
 import { EXECUTORS, executorKey, type StepContext, type StepOutput } from "./engine.ts";
 import { resolve, type Scope } from "./expression.ts";
-import { MAIN, type ParamValue, type Step } from "./format.ts";
+import { MAIN, type Step } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import type { Row } from "./rows.ts";
 import { dates, OUTSIDE, OWN } from "./run.test-util.ts";
 import { compare } from "./steps.ts";

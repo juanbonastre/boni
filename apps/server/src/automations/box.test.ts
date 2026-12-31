@@ -2,6 +2,7 @@
 // docs/automatizaciones.md §5.4, §5.5, §6, §7). The box is apps/sandbox's own door (`startBox`), on a socket of the
 // test: a dev dependency of the server for its tests alone. The store has collections shaped like the user's, with
 // invented names other than the design's (generated ids, a relation, 3,000 rows), and no test calls a model.
+
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -44,7 +45,8 @@ import {
 import { startBox } from "@boni/sandbox-runner/src/server.ts";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { handLabel, serverRegistry } from "../actions.ts";
+import { serverRegistry } from "../actions.ts";
+import { handLabel } from "../ownerLabels.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import {
   acceptAutomationProposal,
@@ -54,13 +56,13 @@ import {
 import { answerOf, BOX_LIMITS, dateNames, requestOf, sandboxBox, zoneTable } from "./box.ts";
 import { AUTOMATION, runPolicy } from "./policy.ts";
 import { publish } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import { startRun } from "./runs.ts";
 import {
   automationView,
   createAutomation,
   keepDraft,
   previewExpression,
-  publishedOf,
   runDeps,
   type ServiceError,
   type TestAnswer,
