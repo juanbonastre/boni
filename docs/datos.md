@@ -1,5 +1,58 @@
 # Datos: cómo guarda Boni lo que sabe
 
+## Índice
+
+Una línea por apartado, para abrir solo el que hace falta y no el documento entero. Cada línea empieza por el título
+del apartado tal como está escrito: se busca (`grep -n '^### 4\.4 ' docs/datos.md`) y se lee desde ahí hasta el
+título siguiente. Tras el título van los puntos DT que el apartado define; un punto se busca por su número
+(`grep -n '^- \*\*DT-18\*\*' docs/datos.md`). Quien añade, quita o renombra un apartado cambia su línea aquí.
+
+- **Antes del 0** (lo que sigue a este índice): las fases construidas, de qué análisis y medidas sale el documento y qué otros amplía.
+- **0. Resumen**: el diseño en ocho puntos: cuatro clases de datos, un espacio es una carpeta, el historial como hechos, los actores, las interfaces, SQLite, la memoria y las fases.
+- **1. Lo que se pidió (2026-11-30)**: que escriban también agentes y automatizaciones, recoger todo lo posible, equipos más adelante, y un análisis sin partir de lo que hay.
+- **2. Lo que hay hoy (T-05)**: cómo se guardaba todo antes de este diseño, con lo que pesaba cada parte: registros, historial, procedencia, ficheros, permisos, copias.
+- **3. Lo que se toma de fuera, y sus trampas**: tabla de ideas (hechos por campo, diferencias de texto, mezcla, CRDT, Parquet, permisos), de dónde sale cada una y su trampa.
+- **4. El modelo**: solo sus nueve apartados, 4.1 a 4.9.
+  - **4.1 Cuatro clases de datos**: tabla de registros, observaciones, ficheros y derivados: qué necesita cada clase y dónde va; cuándo una observación pasa a registro.
+  - **4.2 Un espacio es una carpeta** (DT-30 a DT-33): las carpetas y ficheros de una cuenta, y las reglas de lo compartido: el nivel, los enlaces hacia fuera y las series de otras personas.
+  - **4.3 Registros: el historial como hechos** (DT-08 a DT-14): las tablas `changes`, `facts` y `prov`, los textos como empalmes, la procedencia en el hecho, deshacer con hechos nuevos y leer la historia por su índice.
+  - **4.4 Varios escritores: mezcla, Deshacer y «los cambios desde N»** (DT-15 a DT-18, DT-34, DT-35): la mezcla por campo, quién gana un choque, qué se puede deshacer, la lista de cambios por su número y la copia de un dispositivo.
+  - **4.5 Actores y permisos** (DT-19 a DT-22): la tabla de actores, el permiso como actor, ámbito y nivel, el menor de los dos, y lo derivado con el permiso más estricto.
+  - **4.6 Observaciones** (DT-23 a DT-26): qué es una serie, el mes abierto en SQLite y los cerrados en Parquet, el proceso de análisis, borrar un tramo y la retención.
+  - **4.7 Interfaces: el puente** (DT-27 a DT-29): las interfaces de una serie, promover una observación a registro y lo derivado en su propio fichero.
+  - **4.8 Ficheros y audio** (DT-01 a DT-06): los ficheros en disco por su huella, cómo se escriben, cuándo se borran, la copia diaria, y la forma que tendría el audio.
+  - **4.9 El motor: SQLite por espacio, y no Postgres como centro** (DT-36): la comparación de los dos, por qué SQLite, qué lo reabriría, y las lecturas largas en hilos de solo lectura.
+- **5. Recursos del servidor** (DT-07): cuánta memoria y disco quiere cada pieza, la fórmula de los topes según la máquina, y por qué DuckDB va en su proceso.
+- **6. Fases**: la tabla de fases, D1 a D7, con su criterio de hecho y su estado, y su orden; en sus apartados, cómo se construyó de D1 a D5.
+  - **6.1 D1: cómo se migra su almacén**: los pasos para sacar los ficheros de la base, la vuelta atrás, cómo quedó, lo medido, el despliegue y lo que falta.
+  - **6.2 D2: cómo se migra su historial**: los pasos para pasar `ops` a hechos, el plazo con las dos formas, la vuelta atrás, cómo quedó, lo medido, «Cuando falla» y lo que falta.
+  - **6.3 D3: cómo se mezcla y cómo se deshace**: la tabla de quién gana cada choque, quién escribe así, la tarjeta «Dos valores a la vez», «Deshacer lo que hizo…» y «Cuando falla».
+  - **6.4 D4: quién llega a cada colección, y hasta dónde**: las tablas de actores y permisos, qué puede cada uno en cada nivel, dónde se decide, varios actores a la vez y «Cuando falla».
+  - **6.5 D5: lo que Boni recoge solo**: la serie «Dónde has estado», sus filas y sus meses, el proceso de análisis, las estancias, quién la lee, la app, «Cuando falla» y lo medido.
+  - **6.6 Un campo, o una parte con filtro (tarea 283)**: limitar a un actor un campo o los registros de un filtro: los niveles, lo oculto como si no existiera, lo que aún se puede saber y «Cuando falla».
+- **7. Lo que se queda como está, y por qué**: lo que el diseño no toca: las tablas de registros, `system.db`, las políticas, la Bandeja, el índice de búsqueda, «Correos».
+- **8. Lo que no está medido**: lo que falta por medir de D1, D2 y D5 en el servidor real, los vectores y el audio, y una idea sin diseñar.
+- **9. Decisiones (tomadas el 2026-12-01)**: las ocho decisiones, con lo que se eligió, un ejemplo y lo que no se tomó: el motor, las migraciones, el historial, la memoria, los choques, la retención, lo grabado de otros y qué ve otra persona.
+- **10. Dónde se aparta de la dirección que vio el dueño**: los cambios frente a la primera dirección, cada uno con su punto DT o su apartado.
+- **11. D7: la copia en el dispositivo (diseño del 2026-12-24, tarea 282)**: qué partes están construidas; el diseño va en sus apartados, 11.1 a 11.10.
+  - **11.1 Lo que hay hoy (T-05)**: lo que las apps guardaban sin conexión antes de D7.
+  - **11.2 Qué verá**: tabla de lo que pasa sin conexión, antes y con D7, lo que se dice al volver la red, y Ajustes → «Disponible sin conexión».
+  - **11.3 Qué guarda cada dispositivo, y cuánto ocupa** (DT-41, DT-42): qué entra en la copia y qué no, en qué dispositivos, dónde se guarda, lo medido, el tope y quién puede leerla.
+  - **11.4 Cómo se mantiene al día** (DT-43, DT-44): la ruta `GET /api/data/copy`, lo que pide y contesta, cuándo se pide, y cómo se olvida lo que ya no se puede leer.
+  - **11.5 Leer y buscar sin red** (DT-45, DT-46): lo pendiente encima de la copia, decir lo que no está guardado, y cómo van «Buscar», las tablas y las cifras.
+  - **11.6 Escribir sin red, y cómo se junta** (DT-47 a DT-49): `unsent.json` y `made-offline.json`, las filas nuevas y borradas, los choques, lo rechazado, el orden de envío y cómo se construyó.
+  - **11.7 Trampas para quien lo construya**: lo que rompería los ficheros pendientes, los tres lectores que tienen, IndexedDB al cerrar y los hilos de Android.
+  - **11.8 Volver a una versión anterior** (DT-50): qué pasa si vuelve atrás la app, el servidor, sus datos o la forma de la copia.
+  - **11.9 Las partes, en orden** (DT-51, DT-52): las tres partes con sus pruebas, la copia al día con la app cerrada, lo guardado mientras llega lo del servidor, y «Cuando falla (D7)».
+  - **11.10 Lo que queda fuera, y lo que no se sabe**: lo que no funciona sin red, lo que se pesó y no se tomó, y lo que falta por medir.
+- **12. D6: compartir (diseño del 2026-12-30, tarea 372)**: por qué se separa en dar una respuesta, dar una colección y tener un aparato compartido, y su orden.
+  - **12.1 Lo que se decidió después, y qué cambia en D6**: tabla de lo decidido desde el 2026-12-01 (permisos, historial, chat, automatizaciones, copia, claves) y su efecto en D6.
+  - **12.2 Cómo lo hacen otros** (DT-55): Google Calendar, Notion, Immich y 1Password; y D6b, «Cuándo estás libre», con su «Cuando falla».
+  - **12.3 D6c: una colección con alguien** (DT-56, DT-57): la colección se queda en el almacén de su dueño, el nivel con que la abre otra cuenta y cómo queda lo que esa persona escribe.
+  - **12.4 Cómo entra otra persona, y D6a** (DT-53, DT-54): la cuenta y la red privada que necesita, lo que otra cuenta no encuentra, lo que es solo de quien lleva el servidor, y «Cuando falla (D6a)».
+  - **12.5 D6d: un dispositivo compartido** (DT-58, DT-59): los niveles de confianza de un aparato, marcarlo como compartido y elegir qué enseña.
+  - **12.6 Sin comprobar**: lo que falta por probar de D6: el modelo, compartir una máquina de la red, lo leído de otras aplicaciones y la zona horaria.
+
 **Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros), D2
 (historial), D3 (varios escritores), D4 (actores y permisos), D5 (observaciones) y D7 (la copia en el dispositivo);
 de D6, compartir, está la primera parte (§12)** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
