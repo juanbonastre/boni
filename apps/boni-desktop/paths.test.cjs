@@ -18,6 +18,13 @@ test("the page reaches only Boni's APIs through the shell", () => {
     "api/data/copy?since=120&mark=0f3a&look=9c1d&whole=t_nota&after=t_a%2Fb",
     // The deleted columns «Papelera» lists.
     "api/data/fields-trash",
+    // What is shared between two accounts, from each side (D-139).
+    "api/shares",
+    "api/shares/t_compras/2",
+    "api/shared",
+    "api/shared/2/t_compras/rows?after=1766400000000%2Ce_01abc",
+    "api/shared/2/t_compras/rows?mark=nI4-x_0f3aQ",
+    "api/shared/2/t_compras/rows/e_01abc/restore",
     "api/mail/guide",
     // What Boni records by itself (docs/datos.md §6.5): its section in Privacidad.
     "api/observations",
@@ -42,6 +49,7 @@ test("the page reaches only Boni's APIs through the shell", () => {
     "/api/v1/x",
     "api/export",
     "api/datax",
+    "api/sharedx",
     "boni/index.html",
     "api/data/files/upload?name=Factura (taller).pdf",
     "api/data/titled?title=Reunión (martes)",

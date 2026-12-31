@@ -33,6 +33,12 @@ class PathsTest {
         assertTrue(Paths.apiRequest("GET", "api/data/types/t_docencia/rows"))
         assertTrue(Paths.apiRequest("GET", "api/data/fields-trash"))
         assertTrue(Paths.apiRequest("GET", "api/data/copy?since=120&mark=0f3a&look=9c1d&whole=t_nota&after=t_a%2Fb"))
+        // What is shared between two accounts, from each side (D-139).
+        assertTrue(Paths.apiRequest("PUT", "api/shares/t_compras/2"))
+        assertTrue(Paths.apiRequest("GET", "api/shared"))
+        assertTrue(Paths.apiRequest("GET", "api/shared/2/t_compras/rows?after=1766400000000%2Ce_01abc"))
+        assertTrue(Paths.apiRequest("DELETE", "api/shared/2/t_compras/rows/e_01abc"))
+        assertFalse(Paths.apiRequest("GET", "api/sharedx"))
         assertTrue(Paths.apiRequest("GET", "api/mail"))
         // What Boni records by itself (docs/datos.md §6.5).
         assertTrue(Paths.apiRequest("GET", "api/observations"))
