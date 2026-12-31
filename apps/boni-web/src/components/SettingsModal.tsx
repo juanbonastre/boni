@@ -1,5 +1,6 @@
 import { CalendarCheck, Eye, EyeOff, Plus, Table2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { loadPageLinks } from "../automations/pagePress.ts";
 import { inAccount } from "../core/account.ts";
 import type { MailAuthserv, MailView, Visibility } from "../core/agent.ts";
 import { localeOf, moment } from "../core/format.ts";
@@ -56,6 +57,7 @@ import { BackRow, MenuRow, NextRow, PopButton } from "./Popover.tsx";
 import { SearchSetting } from "./SearchSetting.tsx";
 import { CopyFolder, ServerCopies } from "./ServerCopies.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
+import { SituationSettings } from "./SituationSettings.tsx";
 import { Sure } from "./Sure.tsx";
 import { type Section, settingsSections } from "./settingsSections.ts";
 import { offIsNull, useRead } from "./useRead.ts";
@@ -68,7 +70,12 @@ export function SettingsModal() {
   const close = () => openSettings(false);
   const focus = useDialogFocus<HTMLDivElement>();
   const offline = !!(host.desktop || host.phone);
-  const sections = settingsSections(settings);
+  const knows = useStore((s) => s.pageLinks?.knows);
+  const sections = settingsSections(settings, knows);
+  // What this server has may have changed since the app was opened (an update).
+  useEffect(() => {
+    if (configured(settings)) void loadPageLinks();
+  }, []);
   const asked = useStore((s) => s.settingsSection) as Section | null;
   const [chosen, setSection] = useState<Section>(asked ?? "account");
   const section: Section = sections.includes(chosen) ? chosen : "account";
@@ -169,6 +176,7 @@ export function SettingsModal() {
               {section === "mail" && <MailSettings />}
               {section === "banks" && <BankSettings />}
               {section === "notices" && <NoticesSettings />}
+              {section === "situations" && <SituationSettings />}
               {section === "data" && (
                 <>
                   {offline && <OfflineSettings />}

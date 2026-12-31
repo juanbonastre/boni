@@ -192,9 +192,10 @@ export async function freeOf(s: FreeSource, asked: FreeAsked): Promise<FreeAnswe
 
 /**
  * Whether an event with an hour takes him now, in the calendars that count for «Cuándo estás libre» (calls.ts). One from
- * outside that has not been read yet may have it: he is taken.
+ * outside that has not been read yet may have it: he is taken. `leaving`: one that ends within so long does not count, as
+ * he has just left it.
  */
-export async function busyNow(s: FreeSource): Promise<boolean> {
+export async function busyNow(s: FreeSource, leaving = 0): Promise<boolean> {
   const { now, tz } = s;
   const snap = await s.calendar.snapshot();
   const without = new Set(freePrefs(s.store).without);
@@ -204,7 +205,7 @@ export async function busyNow(s: FreeSource): Promise<boolean> {
   const today = todayIn(tz, now);
   return expandAll(events.filter(counts), ...daysAround(today, today)).some(
     ({ when, ...e }) =>
-      takesTime(e) && when.kind === "timed" && when.start <= now && now < when.end,
+      takesTime(e) && when.kind === "timed" && when.start <= now && now + leaving < when.end,
   );
 }
 

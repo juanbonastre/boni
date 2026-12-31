@@ -10,18 +10,24 @@ export type Section =
   | "mail"
   | "banks"
   | "notices"
+  | "situations"
   | "data"
   | "server"
   | "appearance"
   | "desktop";
 
-export function settingsSections(settings: ClientSettings): Section[] {
+/** `knows`: what the server said that it has (`PageLinks`), for a section that not every server has. */
+export function settingsSections(
+  settings: ClientSettings,
+  knows: readonly string[] = [],
+): Section[] {
   const linked = configured(settings);
   const offline = !!(host.desktop || host.phone);
   return [
     "account",
     // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
     ...(linked ? (["models", "ai", "decisions", "mail", "banks", "notices"] as const) : []),
+    ...(linked && knows.includes("situations") ? (["situations"] as const) : []),
     ...(linked && (host.saveExport || settings.backup || offline) ? (["data"] as const) : []),
     ...(linked ? (["server"] as const) : []),
     "appearance",

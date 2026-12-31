@@ -838,19 +838,27 @@ it("D-127 · he is taken during an event with an hour of any calendar that count
   const busy = (
     now: number,
     o: { events?: CalEvent[]; missing?: { id: string; name: string }[]; without?: string[] } = {},
+    leaving = 0,
   ) => {
     setFreePrefs(store, { start: "09:00", end: "21:00", min: 60, without: o.without ?? [] });
     const merged = (own: CalEvent[]) => ({
       events: [...own, ...(o.events ?? [])],
       missing: o.missing ?? [],
     });
-    return busyNow({ store, calendar: source, merged, external: [], tz: "Europe/Madrid", now });
+    return busyNow(
+      { store, calendar: source, merged, external: [], tz: "Europe/Madrid", now },
+      leaving,
+    );
   };
   // His own, at 16:00 of the 4th: its start is within and its end is not; what lasts all day takes no hours.
   expect(await busy(at("2027-01-04", 15, 59))).toBe(false);
   expect(await busy(at("2027-01-04", 16))).toBe(true);
   expect(await busy(at("2027-01-04", 17))).toBe(false);
   expect(await busy(at("2027-01-05", 10))).toBe(false);
+  // As he leaves it: what ends within half an hour is over for him, and what goes on after is not.
+  const half = 30 * 60_000;
+  expect(await busy(at("2027-01-04", 16, 29), {}, half)).toBe(true);
+  expect(await busy(at("2027-01-04", 16, 30), {}, half)).toBe(false);
   // Another's, once, and each week after.
   const nine = at("2027-01-04", 9, 30);
   const later = at("2027-01-18", 9, 30);

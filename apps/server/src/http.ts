@@ -67,6 +67,7 @@ import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
+import { byHand, forgetBegun, startedByIt, toldSign } from "./automations/situation.ts";
 import { BANK_ROUTES, bankRoutes } from "./bankRoutes.ts";
 import type { Banks } from "./banks.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
@@ -207,6 +208,13 @@ import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts
 import type { SecretKey } from "./secret.ts";
 import { changeSeries, writtenIn } from "./seriesEdit.ts";
 import { sharedMark, sharing } from "./shared.ts";
+import {
+  addSituation,
+  changeSituation,
+  removeSituation,
+  SITUATIONS,
+  situationsView,
+} from "./situations.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { openStream } from "./streams.ts";
 import { systemCollections } from "./systemCollections.ts";
@@ -276,6 +284,9 @@ const COPY_IDLE_MS = 120_000;
  *        app, which keeps them on another computer (copiesOut.ts, D-115; a personal device, on the tailnet only)
  *   GET  /api/data/devices -> { devices }: who has a session on the account · DELETE /api/data/devices/:id -> { closed,
  *        devices }: that device's ended, never the one that asks (D-137; a personal device, on the tailnet only)
+ *   GET · POST /api/data/situations · PUT · DELETE /api/data/situations/:id: his situations; PUT { now: { on, until } },
+ *        by his hand · POST /api/data/situations/signs { sign, state, ago, still }: one of his devices tells of what it
+ *        noticed, or repeats how it is (situations.ts, D-127)
  *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
@@ -607,9 +618,9 @@ export function makeApp(opts: ServerOptions): App {
         push: (account, device, message, o) =>
           push.tell(account, device, message, o).catch(() => false),
         reaches: (account, device) => push.tells(account, device),
-        busy: async (account) => {
+        busy: async (account, leaving) => {
           const source = freeSource(account, agentHost.tz);
-          return source ? busyNow(source) : false;
+          return source ? busyNow(source, leaving) : false;
         },
         tz: agentHost.tz,
         ...(opts.now ? { now: opts.now } : {}),
@@ -1437,6 +1448,48 @@ export function makeApp(opts: ServerOptions): App {
           if (route.startsWith("PUT") && !setLeftNotice(store, await bodyOf(req), now()))
             return send(res, 400, { error: "bad-request" });
           return send(res, 200, leftNoticeView(store, now(), zone));
+        }
+        // His situations (situations.ts, D-127): changed on a personal device, each sign told by the very device it is of.
+        if (url.pathname.startsWith("/api/data/situations")) {
+          const token = tokenOf(req) ?? "";
+          const device = sessionOf(db, token)?.device;
+          if (!device || !SITUATIONS.on) return send(res, 404, { error: "not-found" });
+          if (req.method !== "GET" && s.trust !== "personal")
+            return send(res, 403, { error: "personal-device-only" });
+          if (route === "POST /api/data/situations/signs") {
+            const o = { now: now(), zone: opts.agent.tz };
+            const r = await toldSign(store, device, await bodyOf(req), o);
+            return r === "bad" ? send(res, 400, { error: "bad-request" }) : send(res, 200, r);
+          }
+          const id = params.id;
+          const body = req.method === "POST" || req.method === "PUT" ? await bodyOf(req) : null;
+          const said = (body as { now?: unknown } | null)?.now;
+          const did =
+            req.method === "GET"
+              ? "ok"
+              : req.method === "DELETE"
+                ? removeSituation(store, id ?? "")
+                  ? "ok"
+                  : "gone"
+                : !id
+                  ? addSituation(store, device, body)
+                  : said !== undefined && Object.keys(body as object).length === 1
+                    ? await byHand(store, id, said, { now: now(), zone: opts.agent.tz })
+                    : changeSituation(store, device, id, body);
+          if (req.method === "DELETE" && did === "ok") forgetBegun(store, now());
+          if (did === "bad") return send(res, 400, { error: "bad-request" });
+          if (did === "gone") return send(res, 404, { error: "not-found" });
+          if (did === "taken" || did === "full") return send(res, 409, { error: did });
+          const signed = new Set(signedInDevices(db, s.user.id, token).map((d) => d.id));
+          return send(res, 200, {
+            ...(did === "ok" ? {} : { made: did.id }),
+            ...situationsView(store, {
+              me: device,
+              now: now(),
+              signedIn: (d) => signed.has(d),
+              starts: (of) => startedByIt(store, of),
+            }),
+          });
         }
         // His phone ringing to ask him something (calls.ts, D-127): each by the very device of the session.
         if (url.pathname === "/api/data/calls" || url.pathname.startsWith("/api/data/calls/")) {

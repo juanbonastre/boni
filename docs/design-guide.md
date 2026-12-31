@@ -1947,6 +1947,21 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the button that gives it (the microphone, the notices, the download of the voices with its «%», the screen over the lock),
   then «Probar una llamada», which rings in a few seconds and keeps nothing. Then the hours, how many a day and the time
   between two. A server or an app from before shows none of it.
+- **«Situaciones»** (task 373, D-127; `SituationSettings.tsx`, docs/llamadas.md §12; shown only where the server has them
+  turned on, `SITUATIONS`): a section of its own in Ajustes, after
+  Avisos. A line says what they are for; then each one with its name, what begins it («Al conectarse este móvil a: …», or
+  «Lo nota «pixel»» from elsewhere, or «La empiezas y la acabas tú») and how it stands with who says so («Ahora sí. Desde:
+  Hoy, 14:03. Lo dice el Bluetooth», «Ahora sí. La empezaste: … Acaba: …», «Ahora no…», «No se sabe si está pasando»). What
+  stops its sign takes the place of that last line, in `--bad`, with the button that mends it, but for one begun by hand, which keeps both.
+  Its first button is the one that corrects it, always one alone: «Empezar», «Acabar» (begun by hand) or «No es así» (by its sign;
+  the line then says when it would begin again). «Empezar» opens under the row «Hasta cuándo» (until he ends it, an hour, or
+  a set time) and closes with Esc. «Cambiar» opens the form in the
+  row's place, Esc leaves it, and the focus goes back to what opened it. «Con ella empieza: …» names its automations, and
+  «Eliminar», pressed twice, says there while it asks what will not start any more.
+  «Nueva situación» everywhere. The form: the
+  name, then, on the phone, what it connects to; with none chosen he begins it and ends it, and the form says so. Before Android's question, one line says what it is for and that the choice stays on the
+  phone; after it, the devices paired for calls or music as boxes, each a whole line of 44 px. «Crear» waits for a name. In an
+  automation, the trigger's «Situación» is a list with «Ver en Ajustes» beside it; with none, «Crear en Ajustes».
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears

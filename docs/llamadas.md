@@ -1,7 +1,7 @@
 # Boni llama
 
 Diseño (2026-12-30, tarea 373, regla D-127). **Construida la fase 1, a una hora** (2026-12-31, §11), sin probar aún en un
-teléfono; las otras dos (§9), no. Boni llama al móvil a una hora o al salir de un sitio, pregunta en voz alta lo que se
+teléfono; **de la fase 2, la del coche** (2026-12-31, §12), tampoco probada; salir de un sitio y la fase 3 (§9), no. Boni llama al móvil a una hora o al salir de un sitio, pregunta en voz alta lo que se
 le haya encargado y guarda lo que se le conteste. Se apoya en la conversación hablada (tarea 81, D-124), las automatizaciones (`automatizaciones.md`) y la serie «Dónde has estado»
 (`datos.md` §6.5).
 
@@ -54,8 +54,8 @@ escribe con este límite: solo las preguntas del paso, y solo como propuesta.
 - **Al llegar o salir de un sitio**: los que él ya nombró en «Dónde has estado». El móvil vigila solo los que usa una
   automatización encendida; para eso recibe su posición del servidor, donde ya está. Avisa de vuelta con «ha salido
   de…», sin coordenadas. Android puede tardar unos minutos en notarlo.
-- **Al conectarse a un aparato Bluetooth**, como el coche. Llega al momento y no necesita saber dónde está. Se elige
-  entre los ya emparejados, y al servidor solo va el nombre que él le ponga.
+- **Al conectarse a un aparato Bluetooth**, como el coche (hecho, §12). Llega al momento y no necesita saber dónde está.
+  Se elige entre los ya emparejados, y al servidor solo va el nombre que él le ponga a esa situación.
 - **Salir de un sitio, si va en el coche**: el móvil se conecta al coche antes de alejarse, y Android nota la salida
   después. Vale si está conectado al notarla o lo estuvo en los 30 minutos de antes. Lo decide el móvil. Es la opción
   recomendada para el ejemplo.
@@ -76,8 +76,8 @@ Son topes del código, no consejos al modelo. Se cambian en Ajustes → Avisos, 
   deja un aviso. Cuentan los calendarios marcados en «Cuándo estás libre» (DT-55); un evento que no ocupa, no. Si un
   calendario de fuera no se ha podido leer todavía, tampoco llama. Si acaba de salir del sitio, el evento que termina en los próximos 30 minutos no cuenta: es la clase de
   la que sale.
-- Si el móvil se pone solo en «No molestar» al conducir, no sonaría nunca. Al elegir el coche, el editor lo comprueba y
-  lo dice.
+- Si el móvil se pone solo en «No molestar» al conducir, no suena y queda el aviso. Android no deja saber de antemano que lo
+  hará, así que Boni no lo puede comprobar al elegir el coche.
 - Suena 30 segundos y no insiste: queda el aviso. «Ahora no» ofrece «En 15 minutos», «Esta tarde» y «Hoy no».
 - Tras tres seguidas sin contestar, la automatización se para y lo dice.
 - El aviso que queda dice «Boni quería preguntarte algo». La pregunta se ve al desbloquear.
@@ -143,7 +143,8 @@ Son topes del código, no consejos al modelo. Se cambian en Ajustes → Avisos, 
 
 1. **A una hora** (construida, §11). «Preguntar» con «Llamada», hablar y oír fuera de la página, la pantalla de llamada, los topes y el
    interruptor. Lleva la parte difícil: el móvil bloqueado.
-2. **Al salir de un sitio y con el coche.** Los dos disparadores y su condición.
+2. **Al salir de un sitio y con el coche.** Los dos disparadores y su condición. La del coche está construida (§12), como
+   una situación que otras cosas también pueden usar; la de salir de un sitio, no.
 3. **Propuestas.** Boni sugiere llamadas en la Bandeja, cuando las dos primeras lleven un mes de uso.
 
 Cada fase entra con sus pruebas y su parte de la fila D-127 de `principios.md`: solo llama lo que él encendió, dentro de
@@ -157,8 +158,10 @@ de vigilarlos, y si Android deja la pantalla completa a una aplicación instalad
 las llamadas propias y de sus avisos dice que existe; nada de esto se ha probado. De la fase 1 se sabe que suena y se
 puede contestar (2026-12-31); esa llamada se quedó muda, y de ahí salen el altavoz, el ruido y los motivos del §8, que en
 un teléfono están por probar. Falta además: que suene con el móvil dormido, que el micrófono se abra al contestar desde el coche o unos auriculares con Boni cerrado (si no se abre,
-Boni lo dice, cuelga y la pregunta espera en su aviso), y cómo se oye. De la pantalla nueva: el círculo con una voz de
-verdad, tocar una respuesta con ruido, girar el móvil a mitad y oírla con TalkBack.
+Boni lo dice, cuelga y la pregunta espera en su aviso), y cómo se oye. De la del coche: cuánto tarda en sonar desde que se
+conecta, si el sonido sale ya por el coche, que la conexión se note con Boni cerrado y tras reiniciar el móvil, que lo repita
+cada tres horas, y qué hace el modo de conducir: si pone «No molestar», no suena y queda el aviso, y Boni no lo puede saber antes. De la pantalla nueva: el
+círculo con una voz de verdad, tocar una respuesta con ruido, girar el móvil a mitad y oírla con TalkBack.
 
 ## 11. La fase 1, como está hecha
 
@@ -209,3 +212,78 @@ verdad, tocar una respuesta con ruido, girar el móvil a mitad y oírla con Talk
 - **Contestada desde otro sitio**, o apagadas las llamadas, el móvil deja de sonar.
 - **Encenderla** solo se puede en el móvil que va a sonar, que dice allí qué le falta y deja probar una llamada (siempre a la vista; si falta algo, dice qué), que no
   guarda nada y no vuelve a llamar. Desde cualquier otro dispositivo se ve, se cambia y se apaga. Un servidor o una app de antes no la enseñan.
+
+## 12. Al subirse al coche: las situaciones, como están hechas
+
+Que Boni sepa que él está en el coche es una pieza aparte: ni la llamada sabe del coche, ni la señal del coche sabe de
+llamadas. En medio hay una automatización suya. Es la primera parte de
+`situaciones.md`, que dice hacia dónde va lo demás; aquí, lo que hay.
+
+**Está apagado.** Un interruptor del código del servidor (`SITUATIONS` en `apps/server/src/situations.ts`), y no de Ajustes, lo tiene
+sin encender hasta que estén las demás partes de `situaciones.md`. Apagado, un servidor es como uno de antes: no hay
+«Situaciones» en Ajustes ni disparador, sus rutas no existen, no se mira nada suyo y a ningún modelo se le cuenta.
+
+- **Una situación es suya** (`apps/server/src/situations.ts`): el nombre que él le da («En el coche») y su señal, lo que
+  dice que empieza y que acaba. La lista nace vacía y ningún código conoce ninguna por su nombre. En código solo están
+  cerrados los tipos de señal; hoy hay uno, `bluetooth`: el móvil se conecta a un aparato, o a uno de varios, que él eligió
+  entre los ya emparejados para llamadas o música, que son las conexiones que Android le cuenta. Empieza con el primero que
+  se conecta y acaba al irse el último: un coche que solo corta la música sigue ahí. Se crea en Ajustes › Situaciones, en
+  el móvil que la va a notar; desde otro aparato personal se le cambia el nombre o se elimina, y si en otro móvil se eligen
+  aparatos, pasa a notarla ese. Sin elegir ninguno, o creada desde un ordenador, no tiene señal: la empieza y la acaba él. Hasta 30, con nombres de 60 letras y sin repetir. Cada una
+  dice qué automatizaciones empieza, y al ir a eliminarla avisa de que ya no empezarán.
+- **Qué sale del móvil** (`Signs.kt`): que una señal empezó o acabó, y hace cuánto. Qué aparatos son, su nombre y su
+  dirección se quedan en el móvil, y la dirección no llega ni a la página. Al cerrar la sesión se
+  borran (A-61), y al volver a entrar hay que elegirlos otra vez.
+- **El permiso.** Android pide «Dispositivos cercanos» (`BLUETOOTH_CONNECT`) solo cuando él va a elegir el aparato, con una
+  línea antes que dice para qué. Boni no busca aparatos ni se conecta a ninguno. Sin el permiso, o si lo quita después,
+  la situación dice qué falta y lo demás sigue igual. Mientras no haya ninguno elegido, la app no se entera de ninguna
+  conexión.
+- **Quién lo dice.** Solo el aparato personal donde se hizo la señal, con su sesión; la palabra de cualquier otro no cuenta. Lo
+  que manda cualquier otra aplicación del móvil tampoco: esos dos avisos de Android solo los puede mandar el sistema. Cómo
+  se llaman sus situaciones no se ve en un dispositivo compartido.
+- **A mano**, desde cualquier dispositivo personal. «Empezar» pregunta hasta cuándo: hasta que él la acabe, una hora o hasta
+  una hora concreta de las próximas 24 (el servidor acepta hasta 31 días). Llegada, acaba sola, salvo que su señal diga que sigue, aunque se sepa después.
+  «Acabar» la acaba. Lo que dice él gana a la señal, que mientras tanto solo se apunta. Empezar y acabar a mano cuentan como
+  los de una señal: empiezan lo que las espera, la primera vez de cada día.
+- **«No es así»** acaba la que dijo su señal. No cuenta como un final, porque no estaba pasando: nada empieza por ello, y una
+  llamada que aún no ha sonado se queda en aviso. No vuelve a empezar hasta que la señal se vaya y vuelva, y se lee por qué.
+- **Qué guarda el servidor**: si está pasando, desde cuándo, quién lo dice y cuándo supo del móvil por última vez. Va aparte
+  de la lista y fuera de la copia diaria (`LIVE`, en `packages/store/src/store.ts`). Nada de lo anterior, que sería un historial de sus movimientos.
+- **Doce horas sin saber del móvil**, pasara o no, y ya «no se sabe», que no empieza ni acaba nada. Un final cuenta solo si
+  se sabía que estaba pasando. Para que un viaje largo no se pierda, el móvil repite cada tres horas cómo está cada señal, y al
+  volver la red si pasaron más. Repetir no empieza ni acaba nada: solo corrige lo que se perdió. De la que no sabe (aparatos
+  recién elegidos que quizá ya estaban conectados, o sin el permiso) no dice nada. Al reiniciarse da por acabadas las que
+  estaban pasando: ninguna conexión sobrevive a eso, y si el coche sigue ahí se conecta otra vez.
+- **Qué recuerda una ejecución**: que la empezó una situación y cuándo, 30 días; o hasta que él elimina la situación. Después
+  dice «Ya no se guarda qué la inició», y no se reintenta ni se abre con sus datos. Una abierta, que espera una respuesta, lo olvida al acabar. A un
+  asistente conectado se le dice que fue una situación, nunca cuál.
+- **El disparador** «Cuando empieza o acaba una situación»: cuál, si al empezar o al acabar, los días y entre qué horas.
+  Empieza solo **la primera vez de cada día**, porque el coche se conecta otra vez en cada parada. Da la fecha, como
+  «Programada». Con una situación que ya no existe no se publica. Lo que pasó antes de publicarla o encenderla no cuenta.
+- **Sin red al arrancar**, el móvil lo guarda hasta un día y lo manda con la hora que fue. Hasta tres horas tarde, la
+  automatización corre; más tarde, «Ejecuciones» dice que se omitió. Cada señal se cuenta en el orden en que pasó.
+- **Lo que cambia en la llamada** cuando la empezó una situación: puede sonar hasta 30 minutos tarde; un evento que acaba en
+  menos de 30 minutos es del que viene, y no la para; y al ir a sonar se mira otra vez, de modo que si ya se bajó del coche
+  queda el aviso, aunque mientras tanto se haya cambiado el disparador. Si él la dejó para más tarde, suena a la hora que dijo. Todo lo demás del §5 sigue igual.
+- **Para otra clase de señal** (un sitio, unas horas, el calendario), antes de añadirla: la llamada tiene que mirar, al
+  publicar y otra vez al sonar, qué señales tiene la situación. Solo pueden hacer sonar el móvil su mano, el Bluetooth, un
+  sitio o unas horas; nunca algo que venga del calendario o de una automatización.
+
+**Queda para después** (`situaciones.md`): otras clases de señal, varias señales en una situación, quitarle la señal desde un
+ordenador, que una automatización la empiece, que la situación decida qué suena, y que una que empieza y acaba más de seis
+veces en una hora deje de iniciar nada un rato.
+
+**Cuando falla**
+
+- **Límites**: 30 situaciones y 60 letras de nombre; al llegar a 30 se dice y no se crea, y el campo no deja escribir más. Un final o un principio de hace más de
+  un día no se manda.
+- **Errores**: sin red, el móvil guarda la señal hasta un día (arriba); en Ajustes se dice y queda lo que él escribió. Con el
+  Bluetooth apagado al ir a elegir, se dice y se vuelve a mirar. Sin el permiso, la situación lo dice con «Permitir». Con la
+  sesión del móvil cerrada, dice que ya no lo puede decir, y él puede empezarla y acabarla a mano. Si «Empezar» o «No es
+  así» no llega, se dice y queda como estaba, con lo que él eligió. Con un servidor de antes, o apagado, no se enseña nada.
+- **Conflicto**: eliminada desde otro dispositivo mientras se cambiaba, se dice «Ya no existe» y se ven las que hay. Lo dicho a mano en un
+  dispositivo vale en todos, y los demás lo ven al volver a la app; una noticia de la señal anterior a eso, que llega después, no lo cambia. El
+  mismo aviso dos veces (el coche conecta las llamadas y la música por separado) cuenta una vez.
+- **Vacío**: sin ninguna, una frase dice para qué sirven y «Nueva situación»; en el disparador, «Crear en Ajustes». Sin
+  aparatos emparejados, se dice dónde emparejar uno.
+- **Móvil**: solo ahí se eligen los aparatos; lo demás se hace desde cualquier dispositivo personal.
