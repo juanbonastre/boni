@@ -3,12 +3,15 @@ import type { UploadAnswer } from "./core/uploads.ts";
 import type {
   ChosenFile,
   ClientSettings,
+  Downloaded,
   Host,
   LoginAnswer,
   PhoneNoticesState,
   RecorderState,
   ShellEvent,
+  VoiceFiles,
   VoiceGot,
+  WakeState,
 } from "./host.ts";
 
 /**
@@ -33,6 +36,8 @@ export interface AndroidNative {
   changeMade?(ops: string): string;
   /** Whether this app can turn speech into words (D-124); one built before it has no such method. */
   hasVoice?(): boolean;
+  hasSpeech?(): boolean;
+  hasWake?(): boolean;
 }
 
 type Answer = { ok: true; value: unknown } | { ok: false; code: string; message: string };
@@ -44,6 +49,13 @@ function base64(pcm: Int16Array<ArrayBuffer>): string {
   for (let i = 0; i < bytes.length; i += 0x8000)
     text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(text);
+}
+/** And back: a sentence's sound, as the bridge gives it. */
+function sound(text: string): Int16Array<ArrayBuffer> {
+  const all = atob(text);
+  const bytes = new Uint8Array(all.length);
+  for (let i = 0; i < all.length; i++) bytes[i] = all.charCodeAt(i);
+  return new Int16Array(bytes.buffer);
 }
 
 export function androidHost(native: AndroidNative): Host {
@@ -84,6 +96,22 @@ export function androidHost(native: AndroidNative): Host {
       native.call(id, method, JSON.stringify(args));
     });
 
+  const downloaded = (type: "voice" | "speech"): Downloaded => ({
+    state: () => call<VoiceFiles>(`${type}State`),
+    async get(progress) {
+      const heard = (e: ShellEvent) => {
+        if (e.type === type) progress(e.have, e.bytes);
+      };
+      listeners.add(heard);
+      try {
+        return await call<VoiceGot>(`${type}Get`);
+      } finally {
+        listeners.delete(heard);
+      }
+    },
+    cancel: () => void call(`${type}Cancel`).catch(() => undefined),
+    warm: () => void call(`${type}Warm`).catch(() => undefined),
+  });
   return {
     transport: {
       async request(method, path, body): Promise<TransportAnswer> {
@@ -185,21 +213,35 @@ export function androidHost(native: AndroidNative): Host {
     ...(native.hasVoice?.()
       ? {
           voice: {
-            state: () => call<{ ready: boolean; bytes: number; have: number }>("voiceState"),
-            async get(progress) {
-              const heard = (e: ShellEvent) => {
-                if (e.type === "voice") progress(e.have, e.bytes);
-              };
-              listeners.add(heard);
-              try {
-                return await call<VoiceGot>("voiceGet");
-              } finally {
-                listeners.delete(heard);
-              }
-            },
-            cancel: () => void call("voiceCancel").catch(() => undefined),
-            warm: () => void call("voiceWarm").catch(() => undefined),
+            ...downloaded("voice"),
             recognise: (pcm) => call<string>("voiceRecognise", base64(pcm)),
+            // An app from before does not know it, and has nothing else that listens.
+            microphone: (open) => call("voiceMicrophone", open).catch(() => null),
+          },
+        }
+      : {}),
+    ...(native.hasWake?.()
+      ? {
+          wake: {
+            state: () => call<WakeState>("wake"),
+            set: (on) => call<WakeState>("setWake", on),
+            choose: () => void call("wakeChoose").catch(() => undefined),
+            waits: () => call<boolean>("wakeWaits").catch(() => false),
+            take: async () => {
+              const said = await call<string | null>("wakeTake").catch(() => null);
+              return said === null ? null : sound(said);
+            },
+          },
+        }
+      : {}),
+    ...(native.hasSpeech?.()
+      ? {
+          speech: {
+            ...downloaded("speech"),
+            async speak(text, lang) {
+              const said = await call<{ pcm: string; rate: number }>("speechSpeak", text, lang);
+              return { pcm: sound(said.pcm), rate: said.rate };
+            },
           },
         }
       : {}),

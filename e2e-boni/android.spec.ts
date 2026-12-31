@@ -253,6 +253,38 @@ async function openAndroid(
               w.__notices = { ...now, own: a[0], state: "down", since: 0 };
             return w.__notices ?? null;
           }
+          // «Oye Boni» (D-124): what the phone has of it, and what was said after it, which is given once.
+          case "wake":
+          case "setWake":
+            w.__wake = {
+              ...((w.__wake ?? {
+                on: false,
+                assistant: false,
+                allowed: true,
+                seen: true,
+                hears: false,
+                times: [],
+              }) as object),
+              ...(method === "setWake" ? { on: a[0] } : {}),
+            };
+            return w.__wake;
+          case "wakeChoose":
+          case "voiceMicrophone":
+          case "voiceWarm":
+          case "speechWarm":
+            return null;
+          case "wakeWaits":
+            return !!w.__wakeSaid;
+          case "wakeTake": {
+            const said = w.__wakeSaid ?? null;
+            w.__wakeSaid = null;
+            return said;
+          }
+          case "voiceState":
+          case "speechState":
+            return { ready: true, bytes: 1, have: 1 };
+          case "voiceRecognise":
+            return "Compra pilas.";
           case "pictureReady":
             w.__pictureReady = [...((w.__pictureReady as unknown[] | undefined) ?? []), a[0]];
             return null;
@@ -266,6 +298,9 @@ async function openAndroid(
         }
       };
       w.boniAndroid = {
+        hasVoice: () => true,
+        hasSpeech: () => true,
+        hasWake: () => true,
         call(id: string, method: string, args: string) {
           const a = JSON.parse(args) as unknown[];
           // A file's id, another each time, apart from what is recorded of it (task 315).
@@ -1124,5 +1159,75 @@ test("DT-23: another phone's recording is taken over from this one; a phone that
   await expect(on).toBeChecked();
   expect((await calls(page)).filter((c) => c.startsWith("setRecorder")).at(-1)).toBe(
     "setRecorder [true]",
+  );
+});
+
+test("D-124 · «Oye Boni» is off until it is turned on in Privacidad, and says what the phone still needs", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await settings.getByRole("tab", { name: "Privacidad" }).tap();
+  const head = settings.getByRole("button", { name: "«Oye Boni»" });
+  await expect(head).toContainText("Apagado");
+  await head.tap();
+  const on = settings.getByRole("checkbox", { name: "Escuchar «Oye Boni»" });
+  await expect(on).not.toBeChecked();
+  await on.tap();
+  await expect(on).toBeChecked();
+  await expect(head).toContainText("Falta un paso");
+  await expect(settings).toContainText("Falta elegir Boni como asistente del móvil");
+  await settings.getByRole("button", { name: "Elegir asistente" }).tap();
+  expect((await calls(page)).filter((c) => c.startsWith("wakeChoose"))).toHaveLength(1);
+  // Chosen, and heard once: said when Boni is in front again.
+  const now = (wake: object) =>
+    page.evaluate((state) => {
+      const w = window as unknown as Record<string, unknown>;
+      w.__wake = { on: true, assistant: true, allowed: true, times: [Date.now()], ...state };
+      (w.__boniEvent as (j: string) => void)(JSON.stringify({ type: "wake" }));
+    }, wake);
+  await now({ seen: false, hears: false });
+  await expect(settings).toContainText("Sin su aviso a la vista, no escucha");
+  await now({ seen: true, hears: false });
+  await expect(head).toContainText("En pausa");
+  await now({ seen: true, hears: true });
+  await expect(head).toContainText("Escuchando");
+  await expect(settings).toContainText("Las últimas veces que la oyó: Hoy");
+  await page.screenshot({ path: "e2e-boni/screenshots/android-wake.png" });
+  await on.tap();
+  await expect(on).not.toBeChecked();
+});
+
+test("D-124 · opened by «Oye Boni», what was said right after it is heard, and the phone lets the microphone go", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // A second and a half of a voice after the phrase, as the phone hands it over; the microphone, a silent one.
+    const said = Int16Array.from({ length: 24_000 }, (_, i) => 9000 * Math.sin(i / 8));
+    const bytes = new Uint8Array(said.buffer);
+    (window as unknown as { __wakeSaid: string }).__wakeSaid = btoa(
+      Array.from(bytes, (b) => String.fromCharCode(b)).join(""),
+    );
+    navigator.mediaDevices.getUserMedia = async () =>
+      new AudioContext().createMediaStreamDestination().stream;
+  });
+  await openAndroid(page, { launch: "chat" });
+  await expect(page.locator(".chat-voice [role=status]")).toHaveText("Te escucho");
+  await expect
+    .poll(async () => (await calls(page)).filter((c) => c.includes('"POST","api/agent/turn"')))
+    .toHaveLength(1);
+  const all = await calls(page);
+  expect(all.find((c) => c.includes('"POST","api/agent/turn"'))).toContain("Compra pilas.");
+  // The phone's microphone is let go when the page's is open and has what the phone heard.
+  expect(all.filter((c) => /^(wakeTake|voiceMicrophone)/.test(c)).slice(0, 2)).toEqual([
+    "wakeTake []",
+    "voiceMicrophone [true]",
+  ]);
+  // Once: asked again, there is nothing.
+  await page.getByRole("button", { name: "Dejar de hablar" }).tap();
+  await expect(page.getByRole("button", { name: "Hablar", exact: true })).toBeVisible();
+  expect((await calls(page)).filter((c) => c.startsWith("voiceMicrophone")).at(-1)).toBe(
+    "voiceMicrophone [false]",
   );
 });

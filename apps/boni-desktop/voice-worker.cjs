@@ -26,7 +26,7 @@ process.parentPort.on("message", ({ data: { id, pcm } }) => {
     const stream = recogniser.createStream();
     stream.acceptWaveform({ samples, sampleRate: 16_000 });
     recogniser.decode(stream);
-    process.parentPort.postMessage({ id, text: recogniser.getResult(stream).text });
+    process.parentPort.postMessage({ id, answer: recogniser.getResult(stream).text });
   } catch (e) {
     process.parentPort.postMessage({ id, error: String(e?.message ?? e) });
   }

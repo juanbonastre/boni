@@ -367,6 +367,8 @@ export interface Options {
    * its download), and what it says of each piece in turn: null, that one fails; then nothing. None: an older shell.
    */
   voice?: { here: boolean; says?: (string | null)[] };
+  /** Its voice too: whether it is here, how long each sentence lasts, and whether it fails (`mute`). */
+  speech?: { here?: boolean; ms: number; mute?: boolean };
   /** How long accepting a proposal takes (ms; default as any request, 20). */
   acceptMs?: number;
   /**
@@ -5181,6 +5183,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 const said = opts.voice?.says?.shift();
                 if (said === null) throw new Error("ended");
                 return said ?? "";
+              },
+            }
+          : {}),
+        ...(opts.speech
+          ? {
+              speechState: async () => ({
+                ready: w.__speechHere ?? opts.speech?.here ?? true,
+                bytes: 128_774_318,
+                have: 0,
+              }),
+              speechGet: async () => {
+                w.__speechHere = true;
+                return "ready";
+              },
+              speechCancel: () => undefined,
+              speechWarm: () => undefined,
+              speechSpeak: async (text: string, lang: string) => {
+                record("__calls", `speechSpeak ${lang} ${text}`);
+                if (opts.speech?.mute) throw new Error("ended");
+                return { pcm: new ArrayBuffer((opts.speech?.ms ?? 0) * 16), rate: 8000 };
               },
             }
           : {}),
