@@ -338,3 +338,16 @@ export function forgetRuns(store: UserStore, now: number, forget: (run: string) 
   const left = all.filter((b) => (there.has(b.situation) && now - b.at < RUN_MS) || !forget(b.run));
   if (left.length < all.length) store.setSetting(RUNS, JSON.stringify(left));
 }
+
+/**
+ * Those going on now, for who asks whether to interrupt him (intention.ts); one that nobody knows of is not among them.
+ * `outside`: what says it is something that others write too, which may silence a notice and never hold it back.
+ */
+export const goingOn = (
+  store: UserStore,
+  now: number,
+): { id: string; name: string; since: number | null; outside: boolean }[] =>
+  listOf(store).flatMap((s) => {
+    const { on, since } = standing(s, now);
+    return on ? [{ id: s.id, name: s.name, since, outside: false }] : [];
+  });

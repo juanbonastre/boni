@@ -387,14 +387,14 @@ describe("the people steps (F15)", () => {
     });
     expect(where && "options" in where ? where.options : []).toEqual(["all", "desktop", "phone"]);
     expect(NOTIFY_WHERE).toEqual(["all", "desktop", "phone"]);
-    // No recipient: the one picker is «Una fila de…»'s «Colección» (AU-222).
+    // No recipient: the pickers are the situations a call rings in (D-171) and «Una fila de…»'s «Colección» (AU-222).
     for (const type of [NOTIFY_TYPE, REPLY_TYPE, ASK_TYPE])
       expect(
         specOf(type)
           ?.actions.flatMap((a) => a.params)
           .filter((p) => p.control === "picker")
           .map((p) => `${p.key}:${p.of}`),
-      ).toEqual(type === ASK_TYPE ? ["collection:collection"] : []);
+      ).toEqual(type === ASK_TYPE ? ["collection:collection", "callDuring:situation"] : []);
 
     const telling = (params: Record<string, unknown>) => {
       const s = sketch(149)

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { CallSettings, SituationView } from "../apps/boni-web/src/core/agent.ts";
+import type { CallSettings, Intention, SituationView } from "../apps/boni-web/src/core/agent.ts";
 import type { TypeDef } from "../packages/entities/src/schema.ts";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
@@ -423,6 +423,8 @@ export interface Options {
   calls?: Partial<CallSettings> | null;
   /** His situations (`/api/data/situations`, D-127), kept as they are changed. Default: a server that has none of it (its switch is off, or it is from before). */
   situations?: SituationView[];
+  /** Whether Boni may interrupt him and what did not sound (`/api/data/intention`, D-171), with `situations`; null: a device that is not his alone. */
+  intention?: Partial<Intention> | null;
   /**
    * Who else has a session on the account (`/api/data/devices`, D-137), after this device, kept here as the server keeps
    * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
@@ -1159,6 +1161,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       };
       let calls: CallSettings | null = null;
       let situations: SituationView[] | null = null;
+      let intention: Intention | null = null;
       let leftNotice: { on: boolean; at: string; next: number; zone: string } | null = null;
       let movedToday: unknown[] = [];
       const leftUndos = new Map<number, () => void>();
@@ -3730,6 +3733,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             200,
             JSON.stringify({ ...(method === "POST" ? { made: `s_${n}` } : {}), situations }),
           ];
+        }
+        // Whether Boni may interrupt him (the server's intention.ts): his word for now, and what a situation does.
+        if (p === "api/data/intention") {
+          if (!opts.situations) return [404, '{"error":"not-found"}'];
+          if (opts.intention === null) return [403, '{"error":"personal-device-only"}'];
+          intention ??= { now: null, rules: {}, missed: [], ...opts.intention };
+          if (method === "PUT") {
+            const b = body as { now?: Intention["now"]; situation: string; rule: object };
+            const { situation: id } = b;
+            if (b.now !== undefined) intention = { ...intention, now: b.now };
+            else if (!(situations ?? opts.situations).some((s) => s.id === id))
+              return [404, '{"error":"not-found"}'];
+            else {
+              const is = Object.entries({ ...intention.rules[id], ...b.rule }).filter(([, v]) => v);
+              const rules = { ...intention.rules, [id]: Object.fromEntries(is) };
+              intention = { ...intention, rules };
+            }
+          }
+          if (intention.now && intention.now.until <= Date.now()) intention.now = null;
+          return [200, JSON.stringify(intention)];
         }
         // Boni's calls (the server's calls.ts): turned on, it is this device that rings.
         if (p === "api/data/calls") {

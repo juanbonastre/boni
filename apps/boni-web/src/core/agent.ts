@@ -2930,6 +2930,73 @@ export interface SituationView {
   /** What tells of it, none when only his hand does, and on which device: `here`, this one; `reached`, it still has a session. */
   signs: { id: string; device: string; here: boolean; reached: boolean }[];
 }
+/** What a situation lets sound while it lasts (docs/situaciones.md §5, D-171); none, as always. */
+export const WHILE_CALLS = ["later", "notice", "no"] as const;
+export const WHILE_NOTICES = ["silent", "later", "no"] as const;
+export interface WhileRule {
+  calls?: (typeof WHILE_CALLS)[number];
+  notices?: (typeof WHILE_NOTICES)[number];
+}
+/** A call or a notice that did not sound: why, by its code, and how it was left. */
+export interface MissedNotice {
+  id: string;
+  at: number;
+  what: "call" | "notice";
+  /** A notice's text, painted as plain text; of a call, the name he gave it, or nothing. */
+  text: string;
+  how: string;
+  why: { by: string; name: string } | null;
+  about: { automation: string; run: string } | null;
+  /** It still waits, until then at most. */
+  until: number | null;
+}
+/** Whether Boni may interrupt him: his word for now, what each situation says, by its id, and what did not sound. */
+export interface Intention {
+  now: { mode: "quiet" | "open"; until: number } | null;
+  rules: Record<string, WhileRule>;
+  missed: MissedNotice[];
+}
+export type IntentionChange =
+  | { now: Intention["now"] }
+  | {
+      situation: string;
+      rule: { calls: WhileRule["calls"] | null } | { notices: WhileRule["notices"] | null };
+    };
+function parseIntention(b: unknown): Intention {
+  if (!isObj(b) || !isObj(b.rules) || !Array.isArray(b.missed))
+    throw new ApiError(502, "bad-answer", "bad-answer");
+  const n = isObj(b.now) ? b.now : null;
+  const mode = (["quiet", "open"] as const).find((m) => m === n?.mode);
+  return {
+    now: mode && typeof n?.until === "number" ? { mode, until: n.until } : null,
+    rules: Object.fromEntries(
+      Object.entries(b.rules).map(([id, r]) => {
+        const calls = isObj(r) && WHILE_CALLS.find((x) => x === r.calls);
+        const notices = isObj(r) && WHILE_NOTICES.find((x) => x === r.notices);
+        return [id, { ...(calls ? { calls } : {}), ...(notices ? { notices } : {}) }];
+      }),
+    ),
+    missed: b.missed.filter(isObj).flatMap((m): MissedNotice[] => {
+      const id = str(m.id, 200);
+      if (!id || typeof m.at !== "number") return [];
+      const { why, about } = m;
+      const by = isObj(why) && str(why.by, 40);
+      const [automation, run] = isObj(about) ? [str(about.automation, 80), str(about.run, 80)] : [];
+      return [
+        {
+          id,
+          at: m.at,
+          what: m.what === "call" ? "call" : "notice",
+          text: cut(m.text, 500),
+          how: str(m.how, 20) ?? "",
+          why: by ? { by, name: (isObj(why) && str(why.name, 80)) || "" } : null,
+          about: automation && run ? { automation, run } : null,
+          until: typeof m.until === "number" ? m.until : null,
+        },
+      ];
+    }),
+  };
+}
 /** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
 export interface SignedInDevice {
   id: string;
@@ -5560,6 +5627,9 @@ export class AgentApi {
       could: b.could === true,
     };
   };
+  /** Whether Boni may interrupt him and what did not sound (D-171), and a change of one thing of it. */
+  intention = async (change?: IntentionChange): Promise<Intention> =>
+    parseIntention(await this.call(change ? "PUT" : "GET", "", change, "api/data/intention"));
   /** His situations (D-127); each change gives them as they are after it. */
   situations = async () => (await this.situationsAt("GET", "")).situations;
   addSituation = (name: string, hand: boolean) =>

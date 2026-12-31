@@ -296,6 +296,9 @@ export function summaryWords(
     }
     switch (p.control) {
       case "picker":
+        // Several of his situations (D-171), by their names.
+        if (p.many && Array.isArray(v))
+          return v.map((id) => places?.("situation", String(id)) ?? "").join(", ");
         if (typeof v !== "string") return String(v);
         // A page and its block (AU-134) by their names once the app knows them; an id says nothing to him.
         if (

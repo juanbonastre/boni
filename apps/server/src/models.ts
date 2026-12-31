@@ -577,7 +577,7 @@ export class AccountModels {
     }
     store.setSetting(WARNED, month);
     const byCode = (why: string) => {
-      this.o.host.notify(account, figures.notice, "own");
+      this.o.host.notify(account, figures.notice, "own", undefined, true);
       console.log(`models ${account}: ${passed}: told by code (${why})`);
     };
     if (!there) {

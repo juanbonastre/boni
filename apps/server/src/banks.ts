@@ -175,6 +175,8 @@ export interface BanksOptions {
       text: string,
       opens: null,
       one: { id: string; ttl: number },
+      about?: undefined,
+      how?: "must" | null,
     ): Promise<boolean>;
   };
   tz: string;
@@ -892,7 +894,7 @@ export class Banks {
       });
   }
 
-  /** Told in his day: that a consent ends, a week and a day before; and, once a day at most, that more lines wait. */
+  /** Told in his day: that a consent ends, a week and a day before, whatever he is doing (D-171); and, once a day at most, that more lines wait. */
   private async notices(account: number): Promise<void> {
     const now = this.now();
     const hour = toLocal(now, this.o.tz).minute / 60;
@@ -900,9 +902,14 @@ export class Banks {
     if ((this.noticeAt.get(account) ?? 0) > now) return;
     const store = this.store(account);
     const s = bankState(store);
-    const say = async (id: string, text: string, done: (x: BankState) => void) => {
+    const say = async (
+      id: string,
+      text: string,
+      done: (x: BankState) => void,
+      how: "must" | null = null,
+    ) => {
       const taken = await this.o.host
-        .notifyOne(account, text, null, { id, ttl: 12 * 3600 })
+        .notifyOne(account, text, null, { id, ttl: 12 * 3600 }, undefined, how)
         .catch(() => false);
       if (taken) this.change(account, done);
       else this.noticeAt.set(account, now + NOTICE_RETRY_MS);
@@ -914,9 +921,10 @@ export class Banks {
       const mark = [...BANKS.tell].sort((a, b) => a - b).find((d) => days <= d);
       if (mark === undefined || c.told.some((d) => d <= mark)) continue;
       const text = endsText(c.bank.name, days, languageOf(store));
-      const told = await say(`bank-${c.id}-${mark}`, text, (x) => {
+      const done = (x: BankState) => {
         x.connections.find((y) => y.id === c.id)?.told.push(mark);
-      });
+      };
+      const told = await say(`bank-${c.id}-${mark}`, text, done, "must");
       if (!told) return;
     }
     const today = this.today();

@@ -77,6 +77,9 @@ Son topes del código, no consejos al modelo. Se cambian en Ajustes → Avisos, 
   la que sale.
 - Si el móvil se pone solo en «No molestar» al conducir, no suena y queda el aviso. Android no deja saber de antemano que lo
   hará, así que Boni no lo puede comprobar al elegir el coche.
+- Las horas y los eventos se los puede saltar él, y nadie más: con «Ahora sí», o con «Llamar también durante» y una
+  situación suya en esa pregunta. Y una situación puede hacer que la llamada espere, se quede en aviso o no suene
+  (`situaciones.md` §5, D-171; apagado con el resto de las situaciones). Los topes de cantidad valen siempre.
 - Suena 30 segundos y no insiste: queda el aviso. «Ahora no» ofrece «En 15 minutos», «Esta tarde» y «Hoy no».
 - Tras tres seguidas sin contestar, la automatización se para y lo dice.
 - El aviso que queda dice «Boni quería preguntarte algo». La pregunta se ve al desbloquear.
@@ -161,7 +164,7 @@ el modo de conducir: si pone «No molestar», no suena y queda el aviso, y Boni 
   móvil enseñaría la pregunta que la llamada calla. La tarjeta de la Bandeja, si la lleva, es la de siempre.
 - **Quién decide que suena** (`apps/server/src/calls.ts`): el servidor, por este orden: encendido, a menos de 15 minutos
   de su hora, dentro de las horas, tres al día, una hora desde la anterior, sin otra en marcha y sin un evento con hora
-  en el calendario. Las horas y el calendario se miran otra vez cuando el móvil dice que va a sonar. Lo que pregunta horas
+  en el calendario. Las horas y el calendario los mira `intention.ts`, que vale también para los avisos (D-171), y se miran otra vez cuando el móvil dice que va a sonar. Lo que pregunta horas
   después de la suya, porque antes esperó otra respuesta, no suena. Si algo no deja, queda el aviso «Boni quería
   preguntarte algo». Al encenderla nace de 9:00 a 21:00,
   tres al día y con una hora entre dos; se elige de una a cinco al día y de 30 minutos a tres horas.
@@ -244,7 +247,7 @@ sin encender hasta que estén las demás partes de `situaciones.md`. Apagado, un
   sitio o unas horas; nunca algo que venga del calendario o de una automatización.
 
 **Queda para después** (`situaciones.md`): otras clases de señal, varias señales en una situación, quitarle la señal desde un
-ordenador, que una automatización la empiece, que la situación decida qué suena, y que una que empieza y acaba más de seis
+ordenador, que una automatización la empiece, y que una que empieza y acaba más de seis
 veces en una hora deje de iniciar nada un rato.
 
 **Cuando falla**

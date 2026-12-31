@@ -351,6 +351,8 @@ const leftNotices = new LeftNotices({
 leftNotices.start();
 // His phone ringing to ask him something (calls.ts, D-127).
 agent.calls?.start(() => (agent.hasData ? listUsers(db).map((u) => u.id) : []));
+// What waited for a situation to end, or for his word for now, let go (noticeDoor.ts, D-171).
+agent.door.start(() => (agent.hasData ? listUsers(db).map((u) => u.id) : []));
 // What stopped working and could not be told yet, and what nothing else would try soon, tried again (health.ts).
 agent.health.start(
   () => listUsers(db).map((u) => u.id),
@@ -467,6 +469,7 @@ const stop = () => {
   void automationScheduler.close();
   void leftNotices.close();
   void agent.calls?.close();
+  agent.door.close();
   agent.close();
   server.close();
   publicServer?.close();

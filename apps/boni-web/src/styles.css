@@ -2185,6 +2185,36 @@ h3 + .access-title {
   justify-content: flex-end;
   gap: 8px;
 }
+/* «Mientras dura» (D-171), under its situation, and «Lo que no sonó» in «Avisos». */
+section:has(> .while) > .setting {
+  border-bottom: 0;
+}
+.while {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.while-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.while-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.missed {
+  margin: 20px 0;
+}
+.missed h4 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
 /* «Dispositivos» (D-137): who has a session on the account; a name may be as long as whoever wrote it wanted. */
 .devices {
   margin-top: 20px;
@@ -5240,6 +5270,11 @@ th.row-tools .add-col:hover {
 }
 .auto-call-pick > .link-btn {
   flex: none;
+}
+.auto-call-pick.many {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 .auto-call-fields > .auto-entry-field {
   align-self: stretch;

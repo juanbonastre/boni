@@ -1,6 +1,6 @@
 # Situaciones: qué está haciendo el dueño, y si quiere que Boni le interrumpa
 
-Diseño (2026-12-31, tarea 419; será la regla D-171, que entra con su prueba en la pieza 2). **Decidido el mismo día:
+Diseño (2026-12-31, tarea 419). La intención es la regla D-171, y cómo está hecha se cuenta en §5. **Decidido el mismo día:
 se construye entero y se estrena de una vez** (§9). Aún no hay nada a la vista. Amplía `llamadas.md` §4 y §5, «Dónde has estado» (`datos.md` §6.5) y los disparadores
 (`automatizaciones.md` §5.9), y cambia dos reglas, D-127 y D-99 (§8).
 
@@ -124,6 +124,37 @@ sitios. De los avisos no cuenta nada, porque el móvil no dice si se han leído.
 propone una regla en la Bandeja: «En el coche has aplazado las últimas cuatro llamadas. ¿Espero a que llegues?». «Sí»
 cambia la línea 4, a la vista; «No» calla esa propuesta. Es la clase 5 de `preferencias.md` §4, y se para con «Aprender». Tres «No es así» de la misma situación proponen revisar sus señales.
 
+### Cómo está hecha (pieza 2, tarea 424)
+
+Apagada, como todo lo demás, hasta la pieza 4. `apps/server/src/intention.ts` contesta si algo puede sonar y guarda lo que
+no sonó; `noticeDoor.ts` es la única puerta de los avisos, los del móvil y los del ordenador; `calls.ts` pregunta por las
+llamadas, y se queda con los topes. En la app: Ajustes › Avisos («Interrumpirme ahora» y «Lo que no sonó»), Ajustes ›
+Situaciones («Mientras dura») y «Llamar también durante» en «Añadir opción» de un «Preguntar» con «Llamada».
+
+Lo que el diseño dejaba abierto, y cómo se ha resuelto:
+
+- **Una llamada que espera** suena cuando acaba lo que la frenaba. Si la empezó una situación, suena solo si esa sigue en
+  curso, o si era la que la frenaba: «al subir al coche» con «En el coche: esperan a que acabe» suena al bajarse. A las doce
+  horas deja su aviso, sin sonido. Se mira otra vez cuando el móvil dice que va a sonar. Si varias esperaban a lo mismo,
+  suena una y las otras dejan su aviso: los topes valen siempre. Si preguntar falla, deja su aviso.
+- **Lo que esperó y nadie recoge** (sin móvil ni ordenador) se intenta otra vez cada diez minutos, hasta su plazo. Si el
+  servidor se para justo al decirlo, lo repite después; en el móvil sustituye al primero.
+- **Otra situación que dice «no»** mientras algo espera no lo tira: sigue esperando a que acaben las dos. Si su plazo se
+  pasa así, se queda solo en la lista.
+- **Varios que esperaban** llegan en uno, que abre «Lo que no sonó». El nombre de la situación solo lo lleva en un
+  dispositivo personal. Una pregunta que mientras tanto se contestó, o caducó, no se dice, y la lista lo cuenta.
+- **Los tres que no esperan** incluyen el aviso de que algo ha vuelto a funcionar y el de una automatización que falló.
+- **Su palabra para ahora** dura como mucho hasta la misma hora del día siguiente. «No me interrumpas» hace esperar; «Ahora
+  sí» suelta lo que esperaba y se salta también las horas y los eventos de las llamadas.
+- **«Llamar también durante»** la elige él y nadie más: un modelo o un asistente conectado ni la ven ni la cambian. No se salta «No me
+  interrumpas», que va antes. No vale con una situación que en ese momento diga un calendario escrito por otros.
+- **El aviso sin sonido** va, en el móvil, por un canal propio («Avisos sin sonido»), y en el ordenador sin sonido y con
+  urgencia baja. Cada app dice al servidor que sabe enseñarlo; a la que no lo dice no se le manda.
+- **Lo que se guarda**: las reglas de cada situación, con su id, y aparte, fuera de la copia diaria, su palabra para ahora
+  y lo que no sonó: siete días y 200 como mucho; al pasar de ahí se olvida antes lo más viejo que ya no espera, y si
+  todos esperan, el más viejo. Qué llamada espera tampoco va en la copia. Al
+  borrar una situación se van su regla y su nombre de la lista.
+
 **Lo que no pasa por aquí.** Un recordatorio suena a la hora que él puso, aunque no haya red. La respuesta a algo que
 acaba de pedir en la pantalla tampoco es una interrupción.
 
@@ -238,6 +269,20 @@ Vale para todas las piezas; cada una añade lo suyo antes de su primer PR.
 - **Móvil**: el Bluetooth y los sitios solo se eligen en el móvil que los nota; en el ordenador se ve cuál es y se puede
   quitar. Al cambiar de móvil, la situación queda «No se sabe» y pide elegir otra vez. Al cerrar la sesión, el móvil deja
   de escuchar y borra lo que esperaba (A-61).
+
+**De la intención (pieza 2):**
+
+- **Límites**: su palabra para ahora, 25 horas; lo que no sonó, siete días y 200. La lista enseña diez y «Ver los N».
+- **Errores**: si «No me interrumpas» o una regla no llega al servidor, se dice y queda como estaba. Sin red no se enseña
+  la lista y se puede reintentar. Un motivo que la app no conoce no se inventa: se dice solo cómo quedó. En un
+  dispositivo que no es solo suyo no se enseña nada de esto.
+- **Conflicto**: lo dicho en un dispositivo se ve en los otros al volver a la app. Cambiar las llamadas de una situación no
+  pisa lo que otro dispositivo cambió de sus avisos. Una situación borrada mientras se le ponía una regla: «Ya no existe».
+  En «Llamar también durante», una borrada se ve como «Ya no existe» y se puede quitar.
+- **Vacío**: «Nada en los últimos siete días».
+- **Móvil**: el aviso sin sonido sale por su canal, que él puede cambiar en Android sin tocar el de los demás; una app
+  anterior no lo recibe. La pantalla se lee entera a 360 px, y en el paso «Preguntar» se ve sin poder cambiarla.
+- **Deshacer**: su palabra para ahora se quita con «Quitarlo», y una regla con «Como siempre». Lo que ya sonó, no.
 
 ## 11. Lo que no se toma
 

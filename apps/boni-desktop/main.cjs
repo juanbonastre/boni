@@ -185,11 +185,13 @@ const live = createLive({
 // ---------- Boni's notices (task 62): a system notification for each, with the window open or only the tray ----------
 /** The notifications on screen, kept until clicked or closed (Electron drops the events of one it collected). */
 const notifications = new Set();
-function showNotice(text, screen) {
+function showNotice(text, screen, silent) {
   const body = noticeBody(text);
   // Nobody in: nothing of the account is said, though its stream were still open.
   if (!body || sessionEnded || !Notification.isSupported()) return;
-  const n = new Notification({ title: "Boni", body, icon: ICON });
+  // Without sound, and on Linux without taking the screen: low urgency goes straight to the system's list (D-171).
+  const quiet = silent ? { silent: true, urgency: "low" } : {};
+  const n = new Notification({ title: "Boni", body, icon: ICON, ...quiet });
   notifications.add(n);
   n.on("click", () => {
     notifications.delete(n);
@@ -198,7 +200,7 @@ function showNotice(text, screen) {
   });
   n.on("close", () => notifications.delete(n));
   n.show();
-  log("notice shown");
+  log(silent ? "notice shown, silent" : "notice shown");
 }
 /** Nobody is in: the notices still on the screen, or in the system's list, go (A-61). */
 function closeNotices() {

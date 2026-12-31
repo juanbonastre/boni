@@ -326,6 +326,9 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "POST /api/data/situations/signs": "tailnet",
   "PUT /api/data/situations/:id": "tailnet",
   "DELETE /api/data/situations/:id": "tailnet",
+  // Whether Boni may interrupt him, and what did not sound (intention.ts, D-171).
+  "GET /api/data/intention": "tailnet",
+  "PUT /api/data/intention": "tailnet",
   "GET /api/data/calls": "tailnet",
   "PUT /api/data/calls": "tailnet",
   "GET /api/data/calls/:id": "tailnet",
