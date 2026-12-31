@@ -1,19 +1,9 @@
 /** The colours of a list's values: Notion's, by name. A value with none takes its place's in a cycle. */
+import { OPTION_COLORS, type OptionColor, oneOf } from "@boni/entities/shared";
 import type { DataField } from "./agent.ts";
 
-/** Names the server takes too (data.ts, OPTION_COLORS). */
-export const OPTION_COLORS = [
-  "gray",
-  "brown",
-  "orange",
-  "yellow",
-  "green",
-  "blue",
-  "purple",
-  "pink",
-  "red",
-] as const;
-export type OptionColor = (typeof OPTION_COLORS)[number];
+export { OPTION_COLORS, type OptionColor };
+
 const CYCLE: readonly OptionColor[] = [
   "blue",
   "green",
@@ -32,6 +22,6 @@ export const colorVar = (c: OptionColor) => `var(--opt-${c})`;
 export function optionColorName(options: DataField["options"], id: string): OptionColor {
   const i = options?.findIndex((o) => o.id === id) ?? 0;
   const own = options?.[i]?.color;
-  return OPTION_COLORS.find((c) => c === own) ?? CYCLE[Math.max(0, i) % CYCLE.length] ?? "gray";
+  return oneOf(OPTION_COLORS, own) ?? CYCLE[Math.max(0, i) % CYCLE.length] ?? "gray";
 }
 export const optionColor = (f: DataField, id: string) => colorVar(optionColorName(f.options, id));

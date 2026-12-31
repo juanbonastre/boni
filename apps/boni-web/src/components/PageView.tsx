@@ -121,6 +121,7 @@ import {
   openPageWith,
   openRowsPanel,
   openScreen,
+  quickButtons,
   restoreFromTrash,
   runShortcut,
   type State,
@@ -1826,7 +1827,8 @@ function FormButton({ block }: { block: Extract<Block, { type: "action" }> }) {
       else toast(t("shortcut.gone"));
       return;
     }
-    const screen = block.screen ?? "capture-expense";
+    const { screen = NOT_CHOSEN } = block;
+    if (screen === NOT_CHOSEN) return toast(t("quick.notChosen"));
     if (mode === "empty") return openScreen(screen);
     void runShortcut({
       id: block.id,
@@ -1944,7 +1946,13 @@ function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) 
       const b = newBlock(
         choice.type,
         block.id,
-        catalogueOf(state.dataTypes, state.pages, controlsOf(blocks)),
+        catalogueOf(
+          state.dataTypes,
+          state.pages,
+          controlsOf(blocks),
+          null,
+          quickButtons(state.home),
+        ),
       );
       if (!b) return;
       // The name it starts with is kept as the user's own: in the app's language from the start (problem 525).

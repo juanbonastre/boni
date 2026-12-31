@@ -1,6 +1,7 @@
 // The catalogue's rules (docs/automatizaciones.md §5.9, §5.10) and the shape of its data: one test per rule, its id
 // in the name (`make check` reads them). The tests below without an id hold today: they are what lets
 // the canvas paint any step with the same controls and a test count its parameters (AU-75, F14b).
+
 import { describe, expect, it } from "vitest";
 import { cite, collection, ids, knowing, sketch } from "./automation.test-util.ts";
 import {
@@ -19,8 +20,9 @@ import {
 } from "./catalogue.ts";
 import type { Change, FindQuery } from "./effects.ts";
 import { CannotRun, resume } from "./engine.ts";
-import { ACTION, type Automation, MAIN, OUT, type ParamValue, type Step } from "./format.ts";
+import { ACTION, type Automation, MAIN, OUT, type Step } from "./format.ts";
 import { touches } from "./graph.ts";
+import type { ParamValue } from "./paramValue.ts";
 import { deps, OUTSIDE, OWN, outOf, policy, start, store } from "./run.test-util.ts";
 import { validate } from "./validate.ts";
 

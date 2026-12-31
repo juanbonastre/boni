@@ -56,6 +56,7 @@ export function catalogueOf(
           relation?: { target: string };
         }[];
         roles?: Readonly<Record<string, string>>;
+        quick?: { on: boolean; screen: string; name: string };
       }[]
     | null,
   pages: readonly { id: string; title: string }[] | null = [],
@@ -63,6 +64,8 @@ export function catalogueOf(
   controls: readonly CatalogueControl[] = [],
   /** The flows a button may start (D-60): those run by hand, with their form's names. */
   flows: readonly CatalogueFlow[] | null = null,
+  /** What there is in the «+» (`quickButtons`): all a server from before D-177 says of its form. */
+  noted: readonly { label: string; screen: string }[] = [],
 ): CatalogueData {
   // The roles the catalogue uses (D-20), when their fields are among the shown.
   const rolesOf = (t: {
@@ -84,7 +87,17 @@ export function catalogueOf(
         }
       : {};
   };
+  // A button may open any collection's form, in the «+» or not (D-177): those in it first.
+  const forms = (types ?? []).flatMap((t) => (t.quick ? [t.quick] : []));
+  const screens = [
+    ...forms.filter((q) => q.on),
+    ...noted
+      .filter((b) => !forms.some((q) => q.screen === b.screen))
+      .map((b) => ({ screen: b.screen, name: b.label })),
+    ...forms.filter((q) => !q.on),
+  ];
   return {
+    ...(types ? { screens: screens.map((q) => ({ value: q.screen, label: q.name })) } : {}),
     pages: (pages ?? []).map((p) => ({ value: p.id, label: p.title })),
     ...(flows ? { flows: [...flows] } : {}),
     ...(controls.length

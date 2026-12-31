@@ -24,6 +24,7 @@ import { seed } from "../seed.test-util.ts";
 import { acceptAutomationProposal, automationProposalView, proposalDoc } from "./assistant.ts";
 import { BONI_AUTHOR } from "./boni.ts";
 import { publish } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import { CREATE, docOf, ok, START, ZONE } from "./run.test-util.ts";
 import { settled, startRun } from "./runs.ts";
 import {
@@ -32,7 +33,6 @@ import {
   duplicateAutomation,
   keepDraft,
   open,
-  publishedOf,
 } from "./service.ts";
 import { setWebTools } from "./web.ts";
 

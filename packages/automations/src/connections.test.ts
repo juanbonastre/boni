@@ -2,6 +2,7 @@
 // format, validation and the narrowing of a read, with rows held here and filtered by the views' own `matchesFilters`.
 // What the server reads with it (S1) and a step's print (E3) are tested where they are built. Collection, field and
 // row values in them are invented and say nothing of anyone's data (D-14).
+
 import { type FilterItem, matchesFilters } from "@boni/views";
 import { describe, expect, it } from "vitest";
 import { collection, ids, knowing, sketch } from "./automation.test-util.ts";
@@ -19,7 +20,8 @@ import {
   permissions,
   type ReadAsk,
 } from "./connections.ts";
-import { FormatError, parseAutomation, type Step } from "./format.ts";
+import { parseAutomation, type Step } from "./format.ts";
+import { FormatError } from "./formatError.ts";
 import { type CodeContext, readCode } from "./javascript.ts";
 import { stepPrints } from "./partial.ts";
 import { validate } from "./validate.ts";

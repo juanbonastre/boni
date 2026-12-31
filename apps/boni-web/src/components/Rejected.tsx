@@ -5,12 +5,11 @@
  */
 import type { QueuedAction } from "../core/queue.ts";
 import { NO_WORDS, refusedWhy } from "../core/queue.ts";
-import { formOf } from "../core/shortcuts.ts";
 import {
-  CAPTURE_SCREEN,
   captureWords,
   correctRejected,
   dismissRejected,
+  formOfCapture,
   retryRejected,
   useStore,
 } from "../store.ts";
@@ -19,14 +18,14 @@ import { PopButton } from "./Popover.tsx";
 export function RejectedList({ done }: { done?: () => void }) {
   const t = useStore((s) => s.t);
   const rejected = useStore((s) => s.rejected);
-  const form = useStore((s) => formOf(s.screens[CAPTURE_SCREEN]));
-  const label = (id: string) => form?.fields.find((f) => f.id === id)?.label;
+  const screens = useStore((s) => s.screens);
   const act = (run: (i: QueuedAction) => unknown, item: QueuedAction) => () => {
     done?.();
     void run(item);
   };
   const why = (item: QueuedAction) => {
-    const said = refusedWhy(item, label);
+    const form = formOfCapture(item, screens);
+    const said = refusedWhy(item, (id) => form?.fields.find((f) => f.id === id)?.label);
     return said === NO_WORDS ? t("error.refused") : said;
   };
   return rejected.map((item) => (

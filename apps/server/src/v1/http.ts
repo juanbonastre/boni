@@ -220,7 +220,7 @@ export async function serveV1(
     if (!token) return err(res, 401, "unauthorized", "Falta la sesión: entra con tu usuario");
     const s = sessionUser(db, token);
     if (!s) return err(res, 401, "unauthorized", "La sesión ha terminado: vuelve a entrar");
-    const c: Caller = { account: s.user.id, device: s.device };
+    const c: Caller = { account: s.user.id, device: s.device, trust: s.trust };
     const id = params.id ?? "";
     svc.chartsById(c);
     svc.followCategories(c);

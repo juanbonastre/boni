@@ -122,6 +122,10 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
     { file: CAL_ACTIONS, test: TAB_TEST },
     { file: CAL_ACTIONS, test: CAL_MCP_TEST },
   ],
+  "schema.set_quick": [
+    { file: CAL_ACTIONS, test: TAB_TEST },
+    { file: CAL_ACTIONS, test: CAL_MCP_TEST },
+  ],
   "extensions.enable": [{ file: CAL_ACTIONS, test: EXT_TEST }],
   "connectors.mail_view": [{ file: MAIL, test: MAIL_ACTIONS_TEST }],
   "connectors.mail": [{ file: MAIL, test: MAIL_ACTIONS_TEST }],

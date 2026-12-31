@@ -11,6 +11,7 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { newId as entityId, MAX_LONGTEXT } from "@boni/entities";
+import type { OpenKind, OpenScreen } from "@boni/entities/shared";
 import {
   automationRowTarget,
   type ControlBlock,
@@ -363,7 +364,24 @@ import { forgetVoice, madeVoice } from "./voice.ts";
  * and follows the server's live changes.
  */
 
-export const CAPTURE_SCREEN = "capture-expense";
+/** The form of an expense, which other screens of the first Boni name; any other's is of a collection (D-177). */
+const EXPENSE_SCREEN = "capture-expense";
+/** What is noted down with a form: its button in the «+», in the tray and in a page («Formulario rápido», D-177). */
+export const quickButtons = (home: Screen | null): { label: string; screen: string }[] =>
+  (home?.components ?? []).flatMap((c) =>
+    c.type === "button" ? [{ label: c.label, screen: c.screen }] : [],
+  );
+/** The screen a capture was sent from: the one whose form sends that; a collection's form is called as what it sends. */
+const formIdOf = (item: QueuedAction, screens: Readonly<Record<string, Screen>>): string => {
+  const { action } = item.request;
+  return (
+    Object.keys(screens).find((id) => formOf(screens[id])?.submit.action === action) ??
+    (action.startsWith("capture-") ? action : EXPENSE_SCREEN)
+  );
+};
+/** The form of a refused one, for its fields' names; null when this device has not got it. */
+export const formOfCapture = (item: QueuedAction, screens: Readonly<Record<string, Screen>>) =>
+  formOf(screens[formIdOf(item, screens)]);
 const FILES = {
   widgets: "widgets.json",
   charts: "charts.json",
@@ -1706,14 +1724,19 @@ function applySettings(settings: ClientSettings) {
   setFormatLanguage(settings.language);
   set({ settings, t: same ? get().t : translator(settings.language) });
   if (!same) languageChanged();
-  const t = get().t;
-  hostRef.desktop?.setLabels(
-    Object.fromEntries(
+  sayTray();
+}
+/** The desktop's tray: its words in the app's language, and an entry for each form there is (D-177). */
+function sayTray() {
+  const { t, home } = get();
+  hostRef.desktop?.setLabels({
+    ...(mainWindow && home ? { forms: quickButtons(home) } : {}),
+    ...Object.fromEntries(
       ["open", "capture", "widgets", "autostart", "refresh", "settings", "quit", "copyLate"].map(
         (k) => [k, t(`tray.${k}`)],
       ),
     ),
-  );
+  });
 }
 
 /** Titles read in another language, with what was deleted for good said in this one. */
@@ -2057,6 +2080,21 @@ function launchView(screen: string): View | null {
   return null;
 }
 
+/** The launcher's or the tray's way to a form; open with something typed in it, that one stays (task 332). */
+function openCapture(id: string) {
+  const { panel, panelEdited } = get();
+  if (panel?.kind !== "screen" || panel.id !== id || !panelEdited) openScreen(id);
+}
+/** «Apuntar» of an app just opened from outside, which has not been told yet what there is to note down in. */
+async function firstCapture() {
+  const home = get().home ?? (await api.home().catch(() => null));
+  // Not even now: a form this device has kept.
+  const id = home
+    ? quickButtons(home)[0]?.screen
+    : Object.keys(get().screens).find((x) => x.startsWith("capture-"));
+  if (id) openCapture(id);
+  else toast(get().t(home ? "quick.none" : "error.offline"));
+}
 /** What the tray, a widget or a phone's launcher shortcut asks the main window to show. */
 export function navigate(screen: string) {
   if (screen.startsWith("note:")) {
@@ -2099,11 +2137,10 @@ export function navigate(screen: string) {
     fromOutside();
     if (onPhone()) showTab("home");
     else showToday();
-  } else if (screen === "capture") {
-    const { panel, panelEdited } = get();
-    // The form is open with something typed in it: that one (task 332).
-    if (panel?.kind !== "screen" || panel.id !== CAPTURE_SCREEN || !panelEdited)
-      openScreen(CAPTURE_SCREEN);
+  } else if (screen === "capture" || screen.startsWith("capture:")) {
+    const id = screen.slice("capture:".length) || quickButtons(get().home)[0]?.screen;
+    if (id) openCapture(id);
+    else void firstCapture();
   } else if (screen.startsWith("shortcut:")) {
     const sc = get().shortcuts.find((x) => x.id === screen.slice(9));
     // One that saves at once leaves what is open, and what is typed in it, as it is.
@@ -3023,20 +3060,47 @@ export async function loadScreen(id: string) {
   return screen;
 }
 
-/** The home screen (what can be captured), the capture form and its lists, ahead of use. */
+/** A form whose collection went goes from this device too; one that could not be read now stays. */
+const noScreen = (id: string) => (e: unknown) => {
+  if (!(e instanceof ApiError) || e.status !== 404) return null;
+  const { [id]: _gone, ...screens } = get().screens;
+  set({ screens });
+  void keep(FILES.screens, screens);
+  return null;
+};
+/** What the forms are made of, as the collections said it when they were last read. */
+let formsMark: string | undefined;
+/** Another form, name or column of one: what notes down is asked for again. */
+function formsIn(types: readonly DataType[]) {
+  const mark = JSON.stringify(types.map((d) => [d.quick, d.form, d.quick?.on && d.fields]));
+  const first = formsMark === undefined;
+  if (mark === formsMark) return;
+  formsMark = mark;
+  const { screens } = get();
+  if (!first || types.some((d) => d.form && !screens[d.form])) void prefetch();
+}
+/**
+ * The home screen (what can be noted down), and ahead of use every form there is a way to: its button, a shortcut,
+ * «Nuevo» in a collection that has one (D-144), or one this device had; each with its lists.
+ */
 async function prefetch() {
   try {
     const home = await api.home();
     set({ home });
+    sayTray();
     await keep(FILES.home, home);
-    const capture = await loadScreen(CAPTURE_SCREEN);
+    const { shortcuts, dataTypes, screens } = get();
+    const ids = new Set([
+      ...quickButtons(home).map((b) => b.screen),
+      ...shortcuts.map((x) => x.screen),
+      ...(dataTypes ?? []).flatMap((d) => d.form ?? []),
+      ...Object.keys(screens),
+    ]);
+    const forms = await Promise.all([...ids].map((id) => loadScreen(id).catch(noScreen(id))));
     const sources = new Set<string>();
-    for (const c of capture.components) {
-      if (c.type !== "form") continue;
-      for (const f of c.fields) {
+    for (const screen of forms)
+      for (const f of formOf(screen)?.fields ?? [])
         if ((f.type === "choice" || f.type === "multi_choice") && f.source) sources.add(f.source);
-      }
-    }
     await Promise.all([...sources].map((src) => askOptions(src).catch(() => undefined)));
   } catch {
     // offline: what the device kept is shown; next round
@@ -3311,7 +3375,7 @@ async function refusedHere() {
 /** A capture in words («Cajas, 21 €»), as the form's fields read it. */
 export function captureWords(item: QueuedAction): string {
   const { screens, settings } = get();
-  const form = formOf(screens[CAPTURE_SCREEN]);
+  const form = formOfCapture(item, screens);
   const { values } = item.request;
   if (form) return captured(form, values, settings.language);
   return [values.concept, values.amount].filter((v) => v != null && v !== "").join(", ");
@@ -3345,12 +3409,18 @@ export async function retryRejected(item: QueuedAction) {
  * column that went is no longer asked for, and one chosen that is not in its list any more leaves its field empty.
  */
 export async function correctRejected(item: QueuedAction) {
-  let screen = get().screens[CAPTURE_SCREEN];
+  const id = formIdOf(item, get().screens);
+  let screen: Screen | undefined = get().screens[id];
   let known = false;
   try {
-    screen = await loadScreen(CAPTURE_SCREEN);
+    screen = await loadScreen(id);
     known = true;
-  } catch {
+  } catch (e) {
+    // Its collection went: there is nowhere to correct it into (D-177). It stays where it is, to be discarded.
+    if (e instanceof ApiError && e.status === 404) {
+      noScreen(id)(e);
+      return toast(get().t("quick.gone"));
+    }
     // Without a connection, the form this device has; its lists may be of before, and take nothing out.
   }
   const form = formOf(screen);
@@ -3368,7 +3438,7 @@ export async function correctRejected(item: QueuedAction) {
   overPanel(() => {
     sideGivesWay();
     set({
-      panel: { kind: "screen", id: CAPTURE_SCREEN, values, again: item },
+      panel: { kind: "screen", id, values, again: item },
       ...FRESH_PANEL,
     });
   });
@@ -3932,6 +4002,8 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "cannot-mark-done") return t("inbox.noDoneBox");
   // A rehearsal's «Descartar» (§3.4): nothing of it was done.
   if (code === "not-saved") return t("agent.error.notSaved");
+  // What it was to change or read went before it got to it (D-163).
+  if (code === "tool-not-found") return t("agent.error.notFound");
   // An earlier turn the planner asked to take back (C1) that could not be, as the edited message's say it.
   if (code === "tool-cannot-undo") return t("agent.error.turnCannotUndo");
   if (code === "tool-busy") return t("agent.error.turnBusy");
@@ -4752,12 +4824,12 @@ export function inboxOrder(
 }
 
 /** The screens a server from before does not know, as one it does; `screen` says which it is to the others. */
-const SAID_AS: Readonly<Record<string, { kind: string; screen?: "today" | "memory" }>> = {
+const SAID_AS: Readonly<Record<string, { kind: OpenKind; screen?: OpenScreen }>> = {
   today: { kind: "home", screen: "today" },
   memory: { kind: "chat", screen: "memory" },
   // Another person's: Boni is told nothing of it, not even that it is open (D-139).
   shared: { kind: "home" },
-};
+} satisfies Record<Exclude<View["kind"], OpenKind>, { kind: OpenKind; screen?: OpenScreen }>;
 /** What filters the open collection now and its view does not keep (task 351): Boni's filter, the phone's, the search. */
 function filteredNow(s: State, type: string): Pick<OpenRef, "filter" | "search"> {
   const now = Object.values(s.tableNow).find((x) => x.type === type);
@@ -8384,6 +8456,57 @@ export async function setNotesInTree(type: string, notes: boolean) {
 }
 
 /**
+ * The quick forms being changed: how each is to be, how the server has it, and the last of its writes, which go one
+ * after the other.
+ */
+type Quick = NonNullable<DataType["quick"]>;
+const quickWrites = new Map<string, { quick: Quick; saved: Quick; sent: Promise<unknown> }>();
+const withQuicks = (types: DataType[]) =>
+  quickWrites.size
+    ? types.map((d) => {
+        const w = quickWrites.get(d.id);
+        return w ? { ...d, quick: w.quick } : d;
+      })
+    : types;
+/** «Formulario rápido» of a collection (D-177): what changes of it, on the screen at once. */
+export async function setQuick(
+  type: DataType,
+  change: { on?: boolean; label?: string; skip?: string[] },
+): Promise<boolean> {
+  const { t } = get();
+  const before = quickWrites.get(type.id);
+  const was = before?.quick ?? type.quick;
+  if (!was) return false;
+  const quick = {
+    ...was,
+    ...(change.on === undefined ? {} : { on: change.on }),
+    ...(change.label === undefined ? {} : { label: change.label }),
+    ...(change.skip ? { asks: was.may?.filter((f) => !change.skip?.includes(f)) } : {}),
+  };
+  const put = (q: Quick) =>
+    set({ dataTypes: get().dataTypes?.map((d) => (d.id === type.id ? { ...d, quick: q } : d)) });
+  // A list asked for before this is saved does not say it: until its last write is in, this stands.
+  const write = (before?.sent ?? Promise.resolve()).then(() => agent.setQuick(type.id, change));
+  const mine = { quick, saved: before?.saved ?? was, sent: write.catch(() => undefined) };
+  quickWrites.set(type.id, mine);
+  const last = () => quickWrites.get(type.id) === mine && quickWrites.delete(type.id);
+  put(quick);
+  try {
+    await write;
+  } catch (e) {
+    if (last()) put(mine.saved);
+    toast((await notDone(e)) ?? t("quick.failed"));
+    return false;
+  }
+  if (last()) await loadDataTypes();
+  else {
+    const next = quickWrites.get(type.id);
+    if (next) next.saved = quick;
+  }
+  return true;
+}
+
+/**
  * A collection's roles given or taken away (docs/clases.md §6): `roles` names only what changes; the toast's
  * «Deshacer» puts back what it had of its own.
  */
@@ -8425,8 +8548,9 @@ export async function loadDataTypes(): Promise<DataType[] | null> {
     // Boni's own records are not in the device's copy: those known here stay, and say themselves they cannot be read.
     if (isKept("types")) fresh = [...fresh, ...(get().dataTypes ?? []).filter((x) => x.system)];
     for (const type of viewsWere.keys()) if (!pendingViews.has(type)) viewsWere.delete(type);
-    const dataTypes = withViews(fresh);
+    const dataTypes = withQuicks(withViews(fresh));
     set({ dataTypes });
+    formsIn(dataTypes);
     sayLoaded("types", null);
     return dataTypes;
   } catch (e) {

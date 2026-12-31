@@ -4,6 +4,7 @@
  * and field. It is one run of the owner's hand, so it can be taken back too. The store does the work (undoBy.ts
  * there); what a run changed beside the log goes only with a run undone whole (runUndo.ts).
  */
+
 import { randomUUID } from "node:crypto";
 import {
   BODY,
@@ -13,8 +14,8 @@ import {
   UNDO_BY_MAX,
   type UserStore,
 } from "@boni/store";
+import { nameOfActor } from "./actorNames.ts";
 import { type AuditNames, names, seenAs } from "./audit.ts";
-import { nameOfActor } from "./systemCollections.ts";
 
 /** The runs of these undos: only one of them is taken back by `back`. */
 const RUN = "undo-by-";

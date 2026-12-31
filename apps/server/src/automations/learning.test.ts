@@ -4,6 +4,7 @@
 // The real store per test with data shaped like the user's, runs by hand through the real service, «Aceptar» and
 // «Rechazar» through the real routes of the Bandeja, a year of runs for the daily pass (A-15, its clock from
 // `@boni/pace`), and no model: the host has none.
+
 import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -19,6 +20,7 @@ import { runAction } from "../actions.ts";
 import { AgentHost, serveAgent } from "../agent.ts";
 import { auditActions } from "../audit.ts";
 import { DAY, lastSuggested, markSuggested, setLearning } from "../learning.ts";
+import { sha256 } from "../sha256.ts";
 import { withAutomationActions, withPublishActions, withRunActions } from "./actions.ts";
 import {
   type AcceptedLine,
@@ -42,6 +44,7 @@ import {
   unpause,
 } from "./learning.ts";
 import type { AutomationNotice } from "./notices.ts";
+import { publishedOf } from "./published.ts";
 import {
   CODE,
   CREATE,
@@ -65,7 +68,6 @@ import {
 } from "./run.test-util.ts";
 import { answerAsk, onRunEvent, runView, settled, undoAutomationRun } from "./runs.ts";
 import { AutomationScheduler } from "./scheduler.ts";
-import { publishedOf, sha256 } from "./service.ts";
 import { askCardId } from "./waits.ts";
 
 const files = folder("aprender");

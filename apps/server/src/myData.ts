@@ -7,6 +7,7 @@
  * deleted) and their Undo. Made on each read (a few dozen rows, so what changed a moment ago shows at once), never
  * stored, and outside the store's schema: no model and no assistant sees it.
  */
+
 import { createHash } from "node:crypto";
 import {
   branch,
@@ -34,14 +35,8 @@ import {
 } from "./data.ts";
 import { createPage, listPages, PageError, removePage, restorePage, updatePage } from "./pages.ts";
 import { timed } from "./perf.ts";
-import {
-  SYS_ACTIVITY,
-  SYS_CALLS,
-  SYS_DATA,
-  SYS_FLOWS_ID,
-  SYS_RUNS,
-  type SystemCollections,
-} from "./systemCollections.ts";
+import type { SystemCollections } from "./systemCollections.ts";
+import { SYS_ACTIVITY, SYS_CALLS, SYS_DATA, SYS_FLOWS_ID, SYS_RUNS } from "./systemIds.ts";
 import { usageOf, type Who } from "./usage.ts";
 
 const D = SYS.data;

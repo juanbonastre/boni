@@ -7,6 +7,7 @@ import {
   catalogueForAI,
   fitAfter,
   kindOf,
+  NOT_CHOSEN,
   newBlock,
   optionsOf,
 } from "./catalogue.ts";
@@ -241,12 +242,19 @@ describe("a page's buttons (D-60)", () => {
       does: "flow",
       flow: "resumen-del-mes-3fa9c1",
     });
+    // Of the first form there is; with none, it says so until one is chosen (D-177).
     expect(newBlock("action", "b_n", data)).toEqual({
       id: "b_n",
       type: "action",
-      label: "Apuntar gasto",
-      screen: "capture-expense",
+      label: "Botón",
+      screen: NOT_CHOSEN,
     });
+    expect(fitAfter({ ...asAction, does: "screen" }, "does", data).screen).toBe(NOT_CHOSEN);
+    const screens = [{ value: "capture-t_libro", label: "Libros" }];
+    const made = newBlock("action", "b_n", { ...data, screens });
+    expect(made).toMatchObject({ label: "Libros", screen: "capture-t_libro" });
+    // One that is not offered any more is not changed for another by a new name.
+    expect(fitAfter({ ...b, label: "Y" }, "label", { ...data, screens }).screen).toBe(b.screen);
     expect(catalogueForAI(data)).toContain("starts a flow");
     // The AI is told it cannot write one: a page's button is the user's (pageActions.ts `blockFrom`).
     expect(catalogueForAI(data)).toContain("never by you");

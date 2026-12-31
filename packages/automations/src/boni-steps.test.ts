@@ -5,6 +5,7 @@
 // They run the engine with a scripted port for Boni's code (`RunDeps.boni`), as the AI steps do with a scripted
 // model: this package imports no app (A-02), and no model is called. Collections are shaped like his (generated
 // keys, D-14); the mail is invented.
+
 import { type Label, label } from "@boni/entities";
 import { describe, expect, it } from "vitest";
 import { type AiPort, PIECE_SITES, type PieceCall } from "./ai.ts";
@@ -30,7 +31,8 @@ import {
 import { CATALOGUE, CATEGORIES, isTrigger, paramsOf, specOf } from "./catalogue.ts";
 import type { Connection } from "./connections.ts";
 import { CannotRun, type Execution, run } from "./engine.ts";
-import type { Automation, ParamValue, Step } from "./format.ts";
+import type { Automation, Step } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import { deps, OUTSIDE, OWN, policy, store } from "./run.test-util.ts";
 import { type ValidationContext, validate } from "./validate.ts";
 import { consentOf, lowerYes, stepChanges } from "./writes.ts";

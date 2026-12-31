@@ -8163,6 +8163,9 @@ textarea.db-input {
   font-size: 11.5px;
   line-height: 1.4;
 }
+.quick-help {
+  margin: 4px 8px 6px;
+}
 .protect-note {
   margin: 6px 8px;
 }
@@ -11751,7 +11754,8 @@ body.dragging-image * {
 .m-bottom-sheet .m-group {
   background: var(--bg);
 }
-.m-bottom-sheet .m-list + .m-add {
+.m-bottom-sheet .m-list + .m-add,
+.m-bottom-sheet .m-list + .m-hint {
   margin: 10px 0 18px;
 }
 .m-fab {
@@ -15109,6 +15113,7 @@ tr[data-boni-pointed] > td {
   gap: 6px;
   min-width: 0;
 }
+fieldset.choices,
 fieldset.auto-list {
   min-width: 0;
   margin: 0;

@@ -1,6 +1,7 @@
 // An «Agente» for the tests: a scripted planner behind the engine's port, through the real rounds of packages/agent
 // (imported by path, as the tests do: the package itself imports no provider and nothing of the agent, A-02), and an
 // automation «Inicio» → (a search) → «Analista» over collections shaped like his: generated keys and ids (D-14).
+
 import type { AgentRequest, Planner } from "../../agent/src/rounds.ts";
 import { runRounds } from "../../agent/src/rounds.ts";
 import type { AiPort } from "./ai.ts";
@@ -9,7 +10,8 @@ import type { Box, BoxJob, CodeRead, Evaluated, Fields } from "./box.ts";
 import type { CodeFailure } from "./code.ts";
 import type { Connection } from "./connections.ts";
 import { type Execution, type RunDeps, run } from "./engine.ts";
-import { ACTION, type Automation, type ParamValue, type Step } from "./format.ts";
+import { ACTION, type Automation, type Step } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import type { Cell } from "./rows.ts";
 import { deps, OWN } from "./run.test-util.ts";
 

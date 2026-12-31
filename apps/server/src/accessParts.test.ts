@@ -507,6 +507,7 @@ function calls(): [string, Record<string, unknown>][] {
       { page: ids.page, block: ids.table, view: { layout: "list", sort: { field: "horas" } } },
     ],
     ["notes_in_tree", { type: "plan", on: "true" }],
+    ["quick_form", { type: "plan", on: "true" }],
     ["set_description", { collection: "Planes", description: "Lo de la huerta" }],
     ["upload_file", { path: "notas/plan.txt", content_base64: "aG9sYQ==" }],
     ["extensions_test", { manifest: manifest("nueva", ["horas"]) }],

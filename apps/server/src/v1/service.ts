@@ -19,8 +19,17 @@ import {
 } from "@boni/views";
 import type { ListedRows } from "../blocks.ts";
 import type { ByName } from "../byName.ts";
+import { DataError } from "../data.ts";
 import { timed } from "../perf.ts";
-import { ACTION, captureScreen, LINK_SOURCE, SCREEN_ID, validateCapture } from "./capture.ts";
+import { type Noted, QuickForms } from "../quickForm.ts";
+import {
+  ACTION,
+  type CaptureContext,
+  captureScreen,
+  LINK_SOURCE,
+  SCREEN_ID,
+  validateCapture,
+} from "./capture.ts";
 import { CATALOG, Invalid, PALETTE, type V1ChartSpec } from "./contract.ts";
 import { asciiText, movementRecord, saidMovement, slug } from "./movement.ts";
 import type { DeletedChart, Shortcut, V1Store, Widget } from "./store.ts";
@@ -100,6 +109,18 @@ const result = (
 export interface Caller {
   account: number;
   device: string;
+  /** A device of others' too reaches the money's form alone, as before; none said, the server's own work. */
+  trust?: "personal" | "shared" | "ambient";
+}
+
+const mine = (c: Caller) => c.trust === undefined || c.trust === "personal";
+
+/** What a capture sent, read: what is wrong with it, or how it is written (`account`: an expense's, for the next one). */
+interface Read {
+  /** Whether what it is judged by could be read at all. */
+  readable: boolean;
+  wrong?: ActionResult;
+  noted?: Noted & { account?: string };
 }
 
 /** The states of a capture that is not saved and nobody goes on trying (`invalid` and `failed`: from before task 332). */
@@ -138,6 +159,8 @@ export interface V1Options {
   versionOf?: (account: number) => string | undefined;
   /** Whether the account keeps that view of that collection. */
   hasView?: (account: number, type: string, view: string) => boolean;
+  /** The account's quick forms (D-177), the money's alone with `moneyOnly`; null when it has no data in Boni. */
+  quickOf?: (account: number, moneyOnly: boolean) => QuickForms | null;
   /** Movements by their ids, as the collection's table shows them (a chart's rows). */
   rowsOf?: (account: number, ids: readonly string[], device: string) => ListedRows | null;
 }
@@ -158,6 +181,7 @@ export class V1Service {
   private storeVersion: V1Options["versionOf"];
   private hasView: V1Options["hasView"];
   private rowsOf: V1Options["rowsOf"];
+  private quickOf: V1Options["quickOf"];
 
   constructor(o: V1Options) {
     this.store = o.store;
@@ -169,6 +193,7 @@ export class V1Service {
     this.storeVersion = o.versionOf;
     this.hasView = o.hasView;
     this.rowsOf = o.rowsOf;
+    this.quickOf = o.quickOf;
     this.nowMs = o.now ?? Date.now;
   }
 
@@ -255,11 +280,20 @@ export class V1Service {
     }
   }
 
+  /** What an account notes down in, as far as this device reaches (`/api/data`: a personal one alone). */
+  private forms(c: Caller): QuickForms | null {
+    return this.quickOf?.(c.account, !mine(c)) ?? null;
+  }
+
   // ----- screens -----
   home(c: Caller) {
-    const comps: unknown[] = [
-      { type: "button", label: "Apuntar gasto", screen: SCREEN_ID, icon: "add", style: "primary" },
-    ];
+    // One for each collection he noted down in with a form (D-177): none, until he switches one on.
+    const comps: unknown[] = (this.forms(c)?.list() ?? []).map((q) => ({
+      type: "button",
+      ...q,
+      icon: "add",
+      style: "primary",
+    }));
     for (const ch of this.store.charts(c.account))
       if (ch.home)
         comps.push({
@@ -278,12 +312,15 @@ export class V1Service {
 
   screen(c: Caller, id: string) {
     if (id === "home") return this.home(c);
-    if (id === SCREEN_ID)
+    if (id === SCREEN_ID || this.forms(c)?.isMoney(id))
       return captureScreen(
         this.store.pref(c.account, c.device, "last_account"),
         this.moneyOf?.(c.account)?.links?.() ?? [],
         this.moneyOf?.(c.account)?.asks?.(),
+        this.forms(c)?.moneyName(),
       );
+    const screen = this.forms(c)?.screen(id);
+    if (screen) return screen;
     throw new NotFound(id);
   }
 
@@ -322,7 +359,11 @@ export class V1Service {
       source === "sources"
     )
       opts = this.valuesFromMovements(c, source);
-    else throw new NotFound(source);
+    else {
+      const rows = this.forms(c)?.options(source);
+      if (!rows) throw new NotFound(source);
+      opts = rows.map((r) => opt(r.id, r.label));
+    }
     if (key) {
       const words = key.split(/\s+/);
       opts = opts.filter((o) =>
@@ -720,7 +761,10 @@ export class V1Service {
       replaces?: string[];
     },
   ): ActionResult {
-    if (req.action !== ACTION) return result("error", `Accion desconocida: ${req.action}`);
+    const sends = QuickForms.sends(req.action);
+    if (req.action !== ACTION && !sends)
+      return result("error", `Accion desconocida: ${req.action}`);
+    if (sends && !mine(c)) return result("error", "Solo se puede desde un dispositivo personal");
     const prev = this.store.capture(c.account, req.client_id);
     // Refused and sent again, corrected: it is judged by what it says now (task 332).
     if (prev && REFUSED.has(prev.status)) this.store.discardCapture(c.account, req.client_id);
@@ -847,12 +891,100 @@ export class V1Service {
         }
       : null;
     // The day the user saved it, not the day the queue was written.
-    const today = createdAt ? createdAt.date : this.today();
+    const when = { createdAt, today: createdAt ? createdAt.date : this.today() };
+    const read = QuickForms.sends(cap.action)
+      ? this.readRecord(c, cap.action, req.values, when.today)
+      : this.readExpense(c, req.values, when);
+    // Sent before and told it was kept: the app has let go of its copy, so while it cannot be read (or this server does
+    // not write) it goes on waiting, never dropped nor judged without its lists (task 287).
+    if (!first && (!read.readable || !this.writable))
+      return result("queued", QUEUED_MESSAGE, { navigate: "home" });
+    if (read.wrong) return this.refuse(c, clientId, first, read.wrong);
+    if (!this.writable) {
+      this.store.discardCapture(c.account, clientId);
+      return result("error", "Este servidor no escribe notas (BONI_WRITE)");
+    }
+    const { noted } = read;
+    if (!noted) {
+      // Nowhere in Boni to write it to: nothing kept, so the app may send it again.
+      this.store.discardCapture(c.account, clientId);
+      return result(
+        "error",
+        QuickForms.sends(cap.action)
+          ? "Esta cuenta no tiene datos en Boni"
+          : "Esta cuenta no tiene movimientos en Boni",
+      );
+    }
+    const queued = result("queued", QUEUED_MESSAGE, { navigate: "home" });
+    let record: string;
+    try {
+      record = noted.write(cap.device, cap.record ?? undefined);
+    } catch (e) {
+      const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+      if (e instanceof DataError || (e instanceof StoreError && FOR_GOOD.includes(e.code)))
+        return this.refuse(c, clientId, first, result("error", `No se pudo escribir: ${msg}`));
+      // It could not be written now: written later by the outbox.
+      this.store.finishCapture(
+        c.account,
+        clientId,
+        "queued",
+        queued as unknown as Record<string, unknown>,
+        null,
+        msg,
+      );
+      return queued;
+    }
+    const res = result("ok", `Guardado: ${noted.said}`, { navigate: "home" });
+    this.store.finishCapture(
+      c.account,
+      clientId,
+      "written",
+      res as unknown as Record<string, unknown>,
+      record,
+      null,
+    );
+    if (noted.account !== undefined)
+      this.store.setPref(c.account, cap.device, "last_account", noted.account);
+    console.log(`v1: capture ${clientId} written`);
+    this.publish(c.account, noted.account === undefined ? "records" : "data");
+    return res;
+  }
+
+  /** One of a collection's quick form (D-177), read; what is wrong with it; or that it cannot be read now. */
+  private readRecord(
+    c: Caller,
+    action: string,
+    values: Record<string, unknown>,
+    today: string,
+  ): Read {
+    let forms: QuickForms | null = null;
+    try {
+      forms = this.forms(c) ?? null;
+    } catch {
+      // Not now: it is not known what it has.
+    }
+    if (!forms) return { readable: false };
+    const read = forms.read(action, values, today);
+    if (!read)
+      return { readable: true, wrong: result("error", "Esa colección ya no está en Boni") };
+    return "errors" in read
+      ? {
+          readable: true,
+          wrong: result("invalid", "Revisa los campos marcados", { field_errors: read.errors }),
+        }
+      : { readable: true, noted: read };
+  }
+
+  private readExpense(
+    c: Caller,
+    sent: Record<string, unknown>,
+    { createdAt, today }: Pick<CaptureContext, "createdAt" | "today">,
+  ): Read {
     let cats: string[] | null = null;
     let people: Map<string, string> | null = null;
     let links: (MoneyLink & { ids: Set<string> })[] | null = null;
     let asks: MoneyAsks | null = null;
-    let values = req.values;
+    let values = sent;
     try {
       const fin = this.fin(c);
       // Renamed while it waited, on a device or here: it is the same one (task 332).
@@ -867,15 +999,11 @@ export class V1Service {
       );
       // Only those the capture fills: a list may be long, and most name none.
       links = (fin.links?.() ?? [])
-        .filter((l) => l.id in req.values)
+        .filter((l) => l.id in sent)
         .map((l) => ({ ...l, ids: new Set(fin.linked?.(l.id).map((x) => x.id)) }));
     } catch {
       cats = people = links = asks = null;
     }
-    // Sent before and told it was kept: the app has let go of its copy, so while the money cannot be read (or this server
-    // does not write) it goes on waiting, never dropped nor judged without its categories (task 287).
-    if (!first && (cats === null || !this.writable))
-      return result("queued", QUEUED_MESSAGE, { navigate: "home" });
     const { draft, errors } = validateCapture(values, {
       categories: cats,
       people,
@@ -884,58 +1012,25 @@ export class V1Service {
       createdAt,
       today,
     });
-    if (!draft) {
-      return this.refuse(
-        c,
-        clientId,
-        first,
-        result("invalid", "Revisa los campos marcados", { field_errors: errors }),
-      );
-    }
-    if (!this.writable) {
-      this.store.discardCapture(c.account, clientId);
-      return result("error", "Este servidor no escribe notas (BONI_WRITE)");
-    }
-    if (cats === null) {
-      // No movements in Boni to write it to: nothing kept, so the app may send it again.
-      this.store.discardCapture(c.account, clientId);
-      return result("error", "Esta cuenta no tiene movimientos en Boni");
-    }
-    const queued = result("queued", QUEUED_MESSAGE, { navigate: "home" });
-    const movement = movementRecord(draft, today);
-    let record: string;
-    try {
-      const made = this.intoBoni?.(c.account, movement, cap.device, cap.record ?? undefined);
-      if (!made) throw new Error("this account has no movements in Boni");
-      record = made;
-    } catch (e) {
-      const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
-      if (e instanceof StoreError && FOR_GOOD.includes(e.code))
-        return this.refuse(c, clientId, first, result("error", `No se pudo escribir: ${msg}`));
-      // It could not be written now: written later by the outbox.
-      this.store.finishCapture(
-        c.account,
-        clientId,
-        "queued",
-        queued as unknown as Record<string, unknown>,
-        null,
-        msg,
-      );
-      return queued;
-    }
-    const res = result("ok", `Guardado: ${saidMovement(draft)}`, { navigate: "home" });
-    this.store.finishCapture(
-      c.account,
-      clientId,
-      "written",
-      res as unknown as Record<string, unknown>,
-      record,
-      null,
-    );
-    this.store.setPref(c.account, cap.device, "last_account", draft.account);
-    console.log(`v1: capture ${clientId} written`);
-    this.publish(c.account, "data");
-    return res;
+    const readable = cats !== null;
+    if (!draft)
+      return {
+        readable,
+        wrong: result("invalid", "Revisa los campos marcados", { field_errors: errors }),
+      };
+    if (!readable) return { readable };
+    return {
+      readable,
+      noted: {
+        account: draft.account,
+        said: saidMovement(draft),
+        write: (device, id) => {
+          const made = this.intoBoni?.(c.account, movementRecord(draft, today), device, id);
+          if (!made) throw new Error("this account has no movements in Boni");
+          return made;
+        },
+      },
+    };
   }
 
   /**

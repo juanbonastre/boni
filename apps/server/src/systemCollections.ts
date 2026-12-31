@@ -4,10 +4,12 @@ import type { Entity, FieldDef, FieldType, SelectOption, TypeDef } from "@boni/e
 import { label } from "@boni/entities";
 import { kindOf, type ModelCallUse, type RunMark, type RunRow, type UserStore } from "@boni/store";
 import { SYS } from "@boni/views";
+import { AUTOMATION, automationIn, nameOfActor } from "./actorNames.ts";
 import { aloneRuns } from "./autoAccept.ts";
 import { proposalNamed } from "./inboxCard.ts";
 import { timed } from "./perf.ts";
 import { leanRun, type MailSeen, type RunWhat, whatOf } from "./runInfo.ts";
+import { SYS_ACTIVITY, SYS_CALLS, SYS_RUNS } from "./systemIds.ts";
 
 /**
  * Boni's own records as collections (decided 2026-10-25, design audit: everything shown comes from collections):
@@ -19,24 +21,6 @@ import { leanRun, type MailSeen, type RunWhat, whatOf } from "./runInfo.ts";
  * Option ids are stable (a use's or a «Qué»'s by name, the rest by a hash of what they stand for), so a page's
  * filter on one keeps working as rows come and go. Days are UTC, as the audit groups them.
  */
-
-// Ids, fields and the «Qué» options are packages/views SYS (the template pages name them).
-export const SYS_CALLS = SYS.calls.id;
-export const SYS_ACTIVITY = SYS.activity.id;
-export const SYS_RUNS = SYS.runs.id;
-/** «Mis datos» (myData.ts): made apart, on each read, over these (it lists them too). */
-export const SYS_DATA = SYS.data.id;
-/** «Flujos» (flowsCollection.ts): made apart, on each read, from the account's flows. */
-export const SYS_FLOWS_ID = SYS.flows.id;
-export const SYSTEM_COLLECTIONS = [
-  SYS_CALLS,
-  SYS_ACTIVITY,
-  SYS_RUNS,
-  SYS_DATA,
-  SYS_FLOWS_ID,
-] as const;
-export const isSystemCollection = (id: string) =>
-  (SYSTEM_COLLECTIONS as readonly string[]).includes(id);
 
 /** «Qué» of an activity row: stable ids a page's filter names. */
 export const READ = SYS.activity.read;
@@ -93,13 +77,6 @@ const dayIn = (tz: string) => (ms: number) => {
   return `${y}-${pad2(m)}-${pad2(d)}`;
 };
 const shortModel = (id: string) => id.split("/").pop() || id;
-
-/** The name of who did something, when it has one that is not in how it is written: an automation, another account's person. */
-export function nameOfActor(store: UserStore, by: string): string | null {
-  const id = automationIn(by);
-  if (id !== null) return store.journal.automationName(id);
-  return kindOf(by) === "guest" ? store.access.nameOf(by) : null;
-}
 
 /** Who did something (`name`: `nameOfActor`), in words, as the app's audit says it (apps/boni-web Dash.tsx `whoName`). */
 export function whoName(by: string, name?: string | null): string {
@@ -217,9 +194,6 @@ type DayCount = {
   /** An automation's: how many of those were an AI's, by the actor its operations keep. */
   ai?: { writes: number; erased: number };
 };
-
-/** How an automation is named as an actor (packages/store access.ts `actorOf`). */
-const AUTOMATION = "automation:";
 
 /**
  * Boni's activity over the window as a running sum per account (task 43): counted once, then only the actions and
@@ -443,10 +417,6 @@ export function recentActivity(
     if (c.day >= first) add(c.by, c.type, c.reads, c.writes);
   return [...sum.values()];
 }
-
-/** The automation's id in an actor of `recentActivity`, or null for any other. */
-export const automationIn = (by: string): string | null =>
-  by.startsWith(AUTOMATION) ? by.slice(AUTOMATION.length) : null;
 
 /** An actor of the audit as «Mis datos» names it (F6): the user, an assistant, a model's use, or Boni's own work. */
 export function actorOf(

@@ -42,10 +42,18 @@ export interface TextField extends FieldBase {
   max_length?: number | null;
   multiline?: boolean;
   placeholder?: string | null;
+  /**
+   * The kind of column it fills («time», «datetime», «duration», «url», «email», «phone»): read as its cell's. A «date»
+   * is a day none is said of, which comes as a text for the apps from before D-177: here it is a date (`parseField`).
+   */
+  column?: string | null;
+  /** «now»: when it is noted down, until another is said. */
+  starts?: string | null;
 }
 
 export interface DateField extends FieldBase {
   type: "date";
+  /** An ISO date, "today" (the device's), or null: none until it is said. */
   default?: string | null;
 }
 
@@ -104,6 +112,8 @@ export interface FormComponent {
   type: "form";
   id: string;
   fields: FormField[];
+  /** Its fields are the ones chosen for it: none is folded away on the phone. */
+  flat?: boolean;
   submit: { action: string; label: string };
 }
 
@@ -286,6 +296,8 @@ const isObject = (v: unknown): v is Raw => typeof v === "object" && v !== null &
 export function parseField(raw: unknown): FormField {
   const o = isObject(raw) ? raw : {};
   const type = String(o.type ?? "");
+  if (type === "text" && o.column === "date")
+    return { ...o, type: "date", default: null } as unknown as FormField;
   if (FIELD_TYPES.has(type)) return o as unknown as FormField;
   return {
     type: "unknown",

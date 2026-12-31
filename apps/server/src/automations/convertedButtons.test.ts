@@ -4,10 +4,10 @@
 import { ensureSystemTypes } from "@boni/agent";
 import type { UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
-import { startAutomation } from "../buttons.ts";
 import { createPage, getPage } from "../pages.ts";
 import { convertFlows } from "./convert.ts";
 import { openToButtons } from "./convertedButtons.ts";
+import { startAutomation } from "./pageStart.ts";
 import { startableOf } from "./pages.ts";
 import { publish, setEnabled, versionsOf } from "./publish.ts";
 import { folder, HAND, NOW, OWNER } from "./run.test-util.ts";

@@ -128,7 +128,8 @@ import { inboxContext } from "./inboxCard.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
 import { changeLeft, modelOf, ownEvents } from "./leftUndone.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
-import { MailError, type Mails } from "./mail.ts";
+import type { Mails } from "./mail.ts";
+import { MailError } from "./mailSettings.ts";
 import { mcpAnswer } from "./mcp.ts";
 import { measuresView } from "./measures.ts";
 import { ServerMeasures } from "./measuring.ts";
@@ -163,6 +164,7 @@ import {
   updatePage,
 } from "./pages.ts";
 import { noteBeside, noteRequest, SLOW_REQUEST_MS } from "./perf.ts";
+import { QuickForms } from "./quickForm.ts";
 import { readFor, rowsRead } from "./reads.ts";
 import { ReadThreads } from "./readThreads.ts";
 import {
@@ -199,7 +201,8 @@ import { changeSeries, writtenIn } from "./seriesEdit.ts";
 import { sharedMark, sharing } from "./shared.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { openStream } from "./streams.ts";
-import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
+import { systemCollections } from "./systemCollections.ts";
+import { isSystemCollection, SYS_DATA } from "./systemIds.ts";
 import { leftOf, todayOf } from "./today.ts";
 import { emptyTrash, fileUses, missing, purged, purgeOne, trashOf } from "./trash.ts";
 import { typesShown } from "./typeList.ts";
@@ -569,9 +572,7 @@ export function makeApp(opts: ServerOptions): App {
       external.has(account, readAccount(db, key, account).externals, id);
     // Task 331: the notice of each day takes the very list of «Hoy», in the account's zone.
     agentHost.leftUndone = async (account) => {
-      const calendar = calendarOf({ id: account });
-      if (!calendar) return null;
-      return leftOf(agentHost.store(account), calendar, {
+      return leftOf(agentHost.store(account), calendarOf({ id: account }), {
         tz: agentHost.tz,
         now: (opts.now ?? Date.now)(),
         linked: (own) => external.linked(account, readAccount(db, key, account).externals, own),
@@ -652,7 +653,7 @@ export function makeApp(opts: ServerOptions): App {
       return createByName(store, type, { ...movement, values: kept }, device, id ? { id } : {});
     },
     outOfBoni: (account, record, device) => {
-      const store = moneyStore(account);
+      const store = opts.agent?.hasData ? opts.agent.store(account) : null;
       if (!store) return false;
       try {
         removeRow(store, record, device);
@@ -665,6 +666,14 @@ export function makeApp(opts: ServerOptions): App {
       const store = moneyStore(account);
       return store ? new StoreMoney(store) : null;
     },
+    quickOf: (account, moneyOnly) =>
+      opts.agent?.hasData
+        ? new QuickForms(
+            opts.agent.store(account),
+            opts.agent.mailTypeOf?.(account) ?? null,
+            moneyOnly,
+          )
+        : null,
     hasView: (account, type, id) =>
       !!opts.agent?.hasData && savedView(opts.agent.store(account), type, id) !== null,
     versionOf: (account) => {
@@ -1378,7 +1387,6 @@ export function makeApp(opts: ServerOptions): App {
               external.linked(s.user.id, readAccount(db, key, s.user.id).externals, own),
           };
           if (route === "GET /api/data/today") {
-            if (!calendar) return send(res, 200, { day: null, items: [], total: 0 });
             // Only to an app that knows what an event of an external calendar is: another would open it as a record.
             const calendars = url.searchParams.get("can") === "external" && externalsOf(s.user.id);
             const outside = calendars && {
@@ -1558,6 +1566,32 @@ export function makeApp(opts: ServerOptions): App {
             type: n.type(params.type ?? ""),
             on: b.notes,
           }));
+          return done === null ? undefined : send(res, 200, {});
+        }
+        if (route === "PUT /api/data/types/:type/quick") {
+          // {on, label, skip}: what changes of it; `skip`, the columns not asked for, by id, null for those chosen by none.
+          const b = await bodyOf(req);
+          const { on, label, skip } = b;
+          if (
+            (on !== undefined && typeof on !== "boolean") ||
+            (label !== undefined && typeof label !== "string") ||
+            (skip !== undefined &&
+              skip !== null &&
+              (!Array.isArray(skip) || skip.some((x) => typeof x !== "string")))
+          )
+            return send(res, 400, { error: "bad-request" });
+          const done = await hand(
+            "schema.set_quick",
+            (n) => ({
+              type: n.type(params.type ?? ""),
+              ...(on === undefined ? {} : { on }),
+              ...(label === undefined ? {} : { name: label }),
+              ...(skip === undefined
+                ? {}
+                : { skip: skip && (skip as string[]).map((f) => n.field(params.type, f)) }),
+            }),
+            { "unknown-type": "not-found" },
+          );
           return done === null ? undefined : send(res, 200, {});
         }
         if (route === "PUT /api/data/types/:type/roles") {

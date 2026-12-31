@@ -6,6 +6,7 @@
  * writes is «Preguntar» or nothing. What the block cannot say (two «Agente», instructions with data in them, limits by
  * field) is left as it is, for the editor.
  */
+
 import {
   CHAT_INSTRUCTIONS,
   CHAT_INSTRUCTIONS_BEFORE,
@@ -31,6 +32,7 @@ import { pageTypes } from "../pageChat.ts";
 import { getPage } from "../pages.ts";
 import { reachStore } from "./collections.ts";
 import { publishDoc } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import {
   BAD,
   type Hand,
@@ -38,7 +40,6 @@ import {
   keepDraft,
   NOT_FOUND,
   open,
-  publishedOf,
   type ServiceError,
 } from "./service.ts";
 

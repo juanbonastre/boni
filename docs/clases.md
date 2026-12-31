@@ -124,7 +124,7 @@ campos):
 
 | Interfaz | En la app | Papeles | Se usa en |
 |---|---|---|---|
-| *Fechable* | Calendario | `fecha` (o `inicio`), y si los tiene `hora`, `fin`, `zona` | el calendario, «Hoy», los avisos |
+| *Fechable* | Calendario | `fecha` (o `inicio`), y si los tiene `hora`, `fin`, `zona` | el calendario, «Hoy» (con *Completable*, también sin estar en el calendario, D-167), los avisos |
 | *Completable* | Tareas | `hecha` (una casilla) | las listas, «Hoy», las tareas del calendario |
 | *Importe* | Dinero | `importe`, `fecha` y `categoría` | las gráficas de dinero, la conciliación |
 
@@ -306,6 +306,42 @@ gasto, las gráficas de dinero, el banco y cerrar un mes ya no buscan una colecc
 - **Vacío:** sin ninguna colección con «Dinero» no hay formulario, y Ajustes → Bancos dice cómo tener una. Con una sola no
   hay nada que elegir y la fila no sale.
 - **Móvil:** la misma fila, en una columna.
+
+**Hecho, paso 3d (2026-12-31, tarea 417; D-177): el formulario rápido es de cualquier colección.** «Apuntar gasto» estaba en
+el «+» de todas las cuentas, tuvieran o no dónde apuntarlo. Ahora es una opción de cada colección
+(`apps/server/src/quickForm.ts`):
+- **Dónde se pone:** en la página de la colección, la píldora «Formulario rápido», junto a sus papeles: «Mostrar en el
+  «+»», cómo se llama allí y qué columnas pregunta. En el móvil, «Poner en el «+»» en «…» de la colección. Un asistente lo
+  hace con `quick_form`, con su Deshacer.
+- **Por defecto, apagado.** Una cuenta nueva no tiene ninguno. Los movimientos del primer Boni ya lo tenían y siguen
+  con él, sin migrar nada, hasta que se apague; si el dinero pasa a otra colección, su botón va con él.
+- **Dónde sale el encendido:** en «Apuntar» del «+», en el icono de la bandeja del escritorio (un submenú si hay
+  varios) y en los atajos. Apagarlo solo lo quita de ahí: un atajo o un botón de una página hechos con él siguen
+  abriendo su formulario.
+- **El botón de una página** elige entre los formularios de todas las colecciones, primero los del «+». Uno que nadie ha
+  elegido lo dice al pulsarlo; uno que ya no se ofrece se queda como estaba, nunca se cambia por otro.
+- **Qué pregunta:** sus columnas, el título primero y luego en su orden, cada una con el control de su tipo. Mientras no
+  se elija, las que sus filas no esconden; una columna nueva entra sola. Los archivos y las listas de días no se
+  preguntan. El día es hoy solo en la columna que hace de día; en otra, ninguno. Una app de antes pone hoy en todo día
+  del que no se dice nada, así que a ella esas columnas le llegan como un texto.
+- **Lo que se guarda** es una fila de la colección. Una casilla sin marcar no dice nada (D-140) y no se envía.
+- **La del dinero** sigue preguntando lo que el dinero necesita (D-144, D-169), también desde un atajo hecho antes de que
+  lo guardara: ahí solo se elige el nombre.
+- **Desde un aparato que no es solo suyo** se apunta un gasto, como hasta ahora, y en ninguna otra colección.
+- **Fuera:** «Banco» y el correo, que los llena Boni. Que el dueño componga un formulario que no salga de una colección.
+
+**Cuando falla (3d).**
+- **Límites:** un nombre de 60 letras como mucho; el campo no admite más y el servidor lo rechaza. Una lista de más de ocho
+  opciones se busca en vez de enseñarse entera.
+- **Errores:** si encenderlo o cambiarlo falla o no hay red, se dice y vuelve a como estaba. Lo que no encaja se dice en su
+  campo y lo escrito se queda. Sin conexión, lo apuntado espera y se guarda con el día en que se apuntó.
+- **Conflicto:** si la columna ya no está cuando llega lo que esperaba, se rechaza diciéndolo, nunca se guarda sin ella en
+  silencio; si es la colección la que ya no está, también. Con «Corregir» se abre con lo que queda, o dice que ya no hay
+  dónde. Dos cambios seguidos de sus casillas van uno detrás de otro; si dos aparatos eligen columnas a la vez, queda lo
+  que eligió el último.
+- **Vacío:** sin ninguno encendido, «Apuntar» dice cómo poner uno y «Nuevo atajo» no sale. Un formulario pregunta al menos
+  una columna.
+- **Móvil:** el formulario ocupa la pantalla con sus botones abajo; el nombre y las columnas se eligen en el ordenador.
 
 ## 7. Orden
 

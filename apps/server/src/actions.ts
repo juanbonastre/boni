@@ -15,7 +15,6 @@ import {
   type UndoWay,
   type Val,
 } from "@boni/agent";
-import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { withAccountActions } from "./accountActions.ts";
 import {
@@ -41,6 +40,7 @@ import { withFunctionSteps } from "./functionSteps.ts";
 import { withInboxActions } from "./inboxActions.ts";
 import { withInvitations } from "./invitationEvents.ts";
 import { withMoneyActions } from "./money/monthActions.ts";
+import { handLabel } from "./ownerLabels.ts";
 import { withPageActions } from "./pageActions.ts";
 import { withPieces } from "./pieces.ts";
 import { withKept } from "./runUndo.ts";
@@ -221,6 +221,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   // A collection's tabs and its notes in the sidebar tree (dataActions.ts).
   "PUT /api/data/types/:type/row-ui": ["schema.set_view"],
   "PUT /api/data/types/:type/tree": ["schema.set_tree"],
+  // Its form in the «+» (quickForm.ts, D-177).
+  "PUT /api/data/types/:type/quick": ["schema.set_quick"],
   // What a collection can do (docs/clases.md §6): Calendario, Tareas, Dinero, from its page.
   "PUT /api/data/types/:type/roles": ["schema.set_roles"],
 };
@@ -300,6 +302,7 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "POST /api/collections/color": "calendars.color",
   "POST /api/collections/definition": "calendars.edit",
   "PUT /api/data/types/:type/tree": "schema.set_tree",
+  "PUT /api/data/types/:type/quick": "schema.set_quick",
   "PUT /api/data/types/:type/roles": "schema.set_roles",
   "PUT /api/data/types/:type/name": "schema.rename_type",
   "PUT /api/data/types/:type/parent": "schema.move_type",
@@ -379,7 +382,7 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
   "POST /api/observations/:series/promote":
     "the event is made as the calendar makes its own (its defaults, where a split puts it), with what the series says",
   "POST /api/data/today":
-    "a task of the calendar ticked or put on today as Boni Calendar does it, one day of a series alone (leftUndone.ts)",
+    "a task, in a calendar or in none, ticked or put on today as Boni Calendar does it, one day of a series alone (leftUndone.ts)",
   "POST /api/data/series":
     "events of a series changed or deleted as Boni Calendar does it, each record by its own values (seriesEdit.ts)",
   "POST /api/apply":
@@ -466,10 +469,6 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
   automations_test: "it tries his draft and keeps nothing, answering facts: codes and counts",
   automations_runs: "it answers runs in the MCP's own words, codes and counts and no texts",
 };
-
-/** The owner's words, typed on his device: what a route's arguments are labelled as for the policy. */
-export const handLabel = (device: string): Label =>
-  label("user", "personal", [{ kind: "user-edit", id: `device:${device}` }]);
 
 /** The store as the owner's own hand reads it: all of it (the models' view hides what is closed to them). */
 export function handStore(store: UserStore): ReadStore {
@@ -810,6 +809,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   },
   "schema.set_view": "collection_view",
   "schema.set_tree": "notes_in_tree",
+  "schema.set_quick": "quick_form",
   "schema.set_roles": "set_roles",
   "connectors.mail_view": { why: "an assistant reads the mail Boni brought with query" },
   "connectors.mail": { why: "The owner's touch: his card, in his app (P21)" },

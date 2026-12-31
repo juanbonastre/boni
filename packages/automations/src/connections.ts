@@ -5,6 +5,7 @@
  * never lets a step do what the policy does not (the policy is asked for every read and every write all the same,
  * AU-161, AU-174).
  */
+
 import { type FilterItem, filterErrors, isFilterGroup } from "@boni/views";
 import { CREATE_CHOSEN } from "./boni.ts";
 import {
@@ -15,7 +16,9 @@ import {
   type CodeProblem,
   type WriteAction,
 } from "./code.ts";
-import { FormatError, isExpr, type ParamValue, type Step } from "./format.ts";
+import type { Step } from "./format.ts";
+import { FormatError } from "./formatError.ts";
+import { isExpr, type ParamValue } from "./paramValue.ts";
 import type { Cell } from "./rows.ts";
 import type { ValidationContext } from "./validate.ts";
 

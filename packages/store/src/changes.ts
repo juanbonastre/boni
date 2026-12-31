@@ -4,8 +4,10 @@
  * reads it (docs/automatizaciones.md AU-113, AU-117). A change says which record, which of its fields and who made it,
  * never a value: those are in the history (`UserStore.logPage`), read by whoever needs one.
  */
+
 import type { DatabaseSync } from "node:sqlite";
 import type { EntityId, TypeId } from "@boni/entities";
+import type { RunAction } from "@boni/entities/shared";
 import type { History } from "./history.ts";
 
 /** One change of a record. */
@@ -13,7 +15,7 @@ export interface Change {
   /** Its number: the store's version once it was made. */
   seq: number;
   at: number;
-  kind: "create" | "update" | "delete" | "restore";
+  kind: RunAction;
   target: EntityId;
   /** The collection the record is in now. */
   type: TypeId;

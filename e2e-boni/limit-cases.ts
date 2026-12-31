@@ -87,6 +87,13 @@ export function limitCases(automation: string): LimitCase[] {
   const no = (error: string, status = 400, more: Record<string, unknown> = {}) =>
     [status, { error, ...more }] as [number, Record<string, unknown>];
 
+  // Before the cases below give it more columns than its title.
+  add("PUT", "data/types/t_private_documentos/quick")(
+    "a quick form that asks for nothing",
+    { skip: ["f_title"] },
+    no("bad-hidden"),
+  );
+
   // ------------------------------------------------------------------ pages
   add("PUT", `pages/${PAGE}`)("a page's name as long as it may be", {
     title: x(PAGE_LIMITS.title),
@@ -508,6 +515,23 @@ export function limitCases(automation: string): LimitCase[] {
     "no role at all",
     { roles: {} },
     no("bad-argument"),
+  );
+  add("PUT", "data/types/t_libro/quick")("a quick form's name as long as it may be", {
+    on: true,
+    label: x(60),
+  })("a quick form's name over its limit", { label: x(61) }, no("too-long", 400, { max: 60 }))(
+    "a quick form that skips a column there is not",
+    { skip: ["f_nada"] },
+    no("unknown-field"),
+  )("a quick form neither on nor off", { on: 1 }, no("bad-request"))(
+    "a quick form that skips what is no list",
+    { skip: "f_fin" },
+    no("bad-request"),
+  )("a quick form as it was", { on: false, label: "", skip: null });
+  add("PUT", "data/types/t_nada/quick")(
+    "the quick form of a collection there is not",
+    { on: true },
+    no("not-found", 404),
   );
   add("PUT", "data/types/t_libro/row-ui")("as many views as it takes", { views: views(MAX_VIEWS) })(
     "a view too many",

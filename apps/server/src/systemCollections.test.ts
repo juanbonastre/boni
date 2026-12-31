@@ -10,13 +10,8 @@ import { CREATE, folder, made, ok, ran, START, ZONE } from "./automations/run.te
 import { setDeleted } from "./automations/service.ts";
 import { createRow, listTypes } from "./data.ts";
 import { typeId } from "./seed.test-util.ts";
-import {
-  SYS_DATA,
-  SYS_FLOWS_ID,
-  SYSTEM_COLLECTIONS,
-  systemCollections,
-  whoName,
-} from "./systemCollections.ts";
+import { systemCollections, whoName } from "./systemCollections.ts";
+import { SYS_DATA, SYS_FLOWS_ID, SYSTEM_COLLECTIONS } from "./systemIds.ts";
 
 /**
  * Boni's own records (calls to models, its activity, its runs) are dated by the account's day, as the blocks take

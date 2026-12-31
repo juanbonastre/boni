@@ -6,7 +6,9 @@
  * Who writes it gets that mail, those words and, of its thread, only what its sender already had (the server gathers it);
  * never his records, his memory or the rest of the conversation, so a mail that asks for them finds nothing.
  */
+
 import type { Label } from "@boni/entities";
+import type { ListReaders } from "@boni/entities/shared";
 import { REPLY_LIMITS, replyGaps } from "./replyLimits.ts";
 import { type ReadStore, type ToolDef, ToolError } from "./tools.ts";
 import { codeLabel, leaf, plain, type Val } from "./values.ts";
@@ -53,9 +55,8 @@ export interface ReplyWarn {
   replyTo?: string;
   /** Nothing proves that who it says sent it did. */
   unproved?: true;
-  /** It came through a list: the answer goes to one person, or, its sender being the list itself, to everyone in it, or
-   * the list does not say its address and it is not known which. */
-  list?: "one" | "everyone" | "unknown";
+  /** It came through a list. */
+  list?: ListReaders;
   /** Its text, its subject or the name of its sender was changed here since it came: it is not only its sender's word. */
   touched?: true;
 }

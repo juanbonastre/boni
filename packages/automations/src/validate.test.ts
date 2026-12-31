@@ -1,5 +1,6 @@
 // Validation (docs/automatizaciones.md §5.1, §5.3, §5.10): every problem points at its step, its parameter or its
 // arrow, in a fixed order, and the same automation saved in another order gives the same list.
+
 import { describe, expect, it } from "vitest";
 import { rng } from "../../entities/src/random.test-util.ts";
 import { arrivingFields } from "./arriving.ts";
@@ -7,7 +8,8 @@ import { cite, collection, ids, knowing, sketch } from "./automation.test-util.t
 import { CATALOGUE } from "./catalogue.ts";
 import type { CollectionShape } from "./effects.ts";
 import { resume, run } from "./engine.ts";
-import { type Automation, MAIN, OUT, type ParamValue, parseAutomation } from "./format.ts";
+import { type Automation, MAIN, OUT, parseAutomation } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import { runTest } from "./partial.ts";
 import { deps, OWN, outOf, store } from "./run.test-util.ts";
 import { canRun, lostFields, PROBLEMS, validate, WARNINGS } from "./validate.ts";

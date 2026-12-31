@@ -16,6 +16,7 @@ import {
 import { type DataType, listTypes } from "./data.ts";
 import { bankState } from "./money/bankState.ts";
 import { moneyIn } from "./money/places.ts";
+import { quickShown } from "./quickForm.ts";
 import type { SystemCollections } from "./systemCollections.ts";
 import { SCREEN_ID } from "./v1/capture.ts";
 
@@ -52,6 +53,8 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       // How its events repeat: one of them changed or deleted asks which ones it is for (D-143).
       ...(repeats ? { repeats } : {}),
       ...(signedField(store, t.id) ? { form: SCREEN_ID } : {}),
+      // Its form in the «+» (D-177), when it may have one: none of those Boni fills.
+      ...(t.id === mailType || t.id === banco ? {} : { quick: quickShown(store, t.id) }),
       // The mail's collection: what arrived, read only, opened as a mail (decided 2026-11-02; D-22).
       ...(t.id === mailType ? { readOnly: true, view: "mail" as const } : {}),
       // What the bank gave, as it came (docs/bancos.md §5).

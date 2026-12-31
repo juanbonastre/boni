@@ -18,9 +18,9 @@ import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { REPLY_LIMITS } from "../packages/agent/src/replyLimits.ts";
 import {
   DRAFT_MAX,
-  FormatError,
   parseAutomation as readAutomation,
 } from "../packages/automations/src/format.ts";
+import { FormatError } from "../packages/automations/src/formatError.ts";
 import { parsePackage } from "../packages/automations/src/packages.ts";
 import {
   type FunctionDoc,
@@ -937,6 +937,25 @@ const changedCalls = (b: Rec) =>
           : key === "gapMin" && [30, 60, 120, 180].includes(v as number),
   );
 
+/** «Formulario rápido» (`setQuick`, apps/server/src/quickForm.ts; the route's own reading, http.ts). */
+function changedQuick(type: Collection | undefined, b: Rec): Answer | null {
+  const names = Array.isArray(b.skip) && b.skip.every((x) => typeof x === "string");
+  if (
+    (b.on !== undefined && typeof b.on !== "boolean") ||
+    (b.label !== undefined && typeof b.label !== "string") ||
+    (b.skip !== undefined && b.skip !== null && !names)
+  )
+    return badRequest();
+  if (!type) return no(404, "not-found");
+  if (names && (b.skip as string[]).some((id) => !type.fields.some((f) => f.id === id)))
+    return bad("unknown-field");
+  const asks = type.fields.filter((f) => !["file", "dates"].includes(f.type));
+  if (names && !asks.some((f) => !(b.skip as string[]).includes(f.id))) return bad("bad-hidden");
+  return typeof b.label === "string" && b.label.trim().length > 60
+    ? bad("too-long", { max: 60 })
+    : null;
+}
+
 // ------------------------------------------------------------------ every request
 
 function askedData(method: string, p: string, b: Rec, held: Held): Answer | null {
@@ -982,6 +1001,8 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
     return held.kindOf(moved[1] as string) !== undefined && !typeOf(b.type as string)
       ? bad("bad-body")
       : null;
+  const quick = at(/^types\/([^/]+)\/quick$/);
+  if (quick && method === "PUT") return changedQuick(typeOf(quick[1]), b);
   const col = at(/^types\/([^/]+)(?:\/(name|parent|roles|fields)(?:\/([^/]+))?)?$/);
   const type = typeOf(col?.[1]);
   if (!col || !type) return null;

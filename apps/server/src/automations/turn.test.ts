@@ -133,7 +133,7 @@ function engine(
     store,
     registry: serverRegistry(),
     // As the server gives it while nothing has failed (A-53).
-    idle: () => ["server.failures", ...MONEY_ACTIONS],
+    idle: () => ["server.failures", "schema.set_quick", ...MONEY_ACTIONS],
     planner: fakePlanner(plans),
     reader: scriptedReader(reads),
     now: () => Date.now(),

@@ -142,6 +142,10 @@ export interface Options {
   boniNone?: boolean;
   /** Answer of POST actions: "ok", "invalid" or "offline". */
   action?: "ok" | "invalid" | "offline";
+  /** «Formulario rápido» (D-177) of each collection, by its id, as chosen; with none, it is off. */
+  quick?: Record<string, { on: boolean; label?: string; skip?: string[] }>;
+  /** Nothing is noted down in with a form, as an account that begins: not even an expense. */
+  noForms?: boolean;
   /** Captures the server said it kept and refused since (GET actions/refused), with why. */
   refusedCaptures?: {
     request: { client_id: string } & Record<string, unknown>;
@@ -1275,6 +1279,92 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         fields: { id: string; name: string; type: string }[];
         rowUi: { open: boolean; hidden: string[] };
       }[] = [];
+      // «Formulario rápido» as the server gives and answers it (apps/server/src/quickForm.ts): each collection's choice,
+      // what the app is told of it, and its form, of the columns it asks for.
+      const quicks = { ...opts.quick };
+      type Quickable = {
+        id: string;
+        name: string;
+        titleField?: string;
+        form?: string;
+        roles?: { date?: string };
+        system?: unknown;
+        rowUi?: { hidden: string[] };
+        fields: {
+          id: string;
+          name: string;
+          type: string;
+          options?: { id: string; name: string }[];
+          relation?: { target: string; many?: boolean };
+        }[];
+      };
+      const withQuick = <T extends object>(col: T) => {
+        const c = col as unknown as Quickable;
+        if (c.system || c.id === "t_01m6correo") return col;
+        const own = quicks[c.id] ?? { on: false };
+        const { on, label } = own;
+        const name = label ?? (c.form ? "Apuntar gasto" : c.name);
+        const said = { on, screen: c.form ?? `capture-${c.id}`, name, ...(label ? { label } : {}) };
+        if (c.form) return { ...col, quick: said };
+        const fits = c.fields.filter((f) => !["file", "dates"].includes(f.type));
+        const may = [
+          ...fits.filter((f) => f.id === c.titleField),
+          ...fits.filter((f) => f.id !== c.titleField),
+        ].map((f) => f.id);
+        const skip = own.skip ?? c.rowUi?.hidden ?? [];
+        return { ...col, quick: { ...said, asks: may.filter((id) => !skip.includes(id)), may } };
+      };
+      const quickable = () =>
+        [...userCols(), ...(opts.collections ?? []).map((c) => c.type)].map(
+          (c) =>
+            withQuick(c) as unknown as Quickable & {
+              quick: { on: boolean; screen: string; name: string; asks?: string[] };
+            },
+        );
+      const quickScreen = (id: string) => {
+        const c = quickable().find((x) => x.quick.screen === id && x.quick.asks);
+        if (!c) return null;
+        const fields = (c.quick.asks ?? []).flatMap((fid) => {
+          const f = c.fields.find((x) => x.id === fid);
+          if (!f) return [];
+          const base = { id: f.id, label: f.name, required: false, help: null, visible_when: null };
+          const list = (f.options ?? []).map((o) => ({ value: o.id, label: o.name, icon: null }));
+          if (f.id === c.titleField) return [{ ...base, type: "text", required: true }];
+          if (f.type === "number" || f.type === "money")
+            return [
+              { ...base, type: "amount", currency: f.type === "money" ? "EUR" : "", min: null },
+            ];
+          if (f.type === "checkbox") return [{ ...base, type: "toggle", default: false }];
+          if (f.type === "date")
+            return c.roles?.date === f.id
+              ? [{ ...base, type: "date", default: "today" }]
+              : [{ ...base, type: "text", column: "date", default: null }];
+          if (f.type === "select")
+            return [{ ...base, type: "choice", style: "chips", options: list }];
+          if (f.type === "relation")
+            return [
+              {
+                ...base,
+                type: f.relation?.many ? "multi_choice" : "choice",
+                source: `rows-${c.id}.${f.id}`,
+                searchable: true,
+                ...(f.relation?.many ? {} : { style: "dropdown" }),
+              },
+            ];
+          const typed = ["time", "datetime", "duration", "url", "email", "phone"].includes(f.type);
+          return [
+            {
+              ...base,
+              type: "text",
+              multiline: f.type === "longtext",
+              ...(typed ? { column: f.type, default: null } : {}),
+            },
+          ];
+        });
+        const form = { type: "form", id: "record", flat: true, fields };
+        const submit = { action: id, label: "Guardar" };
+        return { api_version: "1", id, title: c.quick.name, components: [{ ...form, submit }] };
+      };
       const parents: Record<string, string> = {};
       const eye: Record<string, boolean> = { t_libro: false, t_private_documentos: true };
       const treeNotes = [
@@ -3583,6 +3673,21 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         if (p === "api/data/usage")
           return [200, JSON.stringify(opts.usage ?? { days: 30, types: {} })];
+        const quickFor = /^api\/data\/types\/([^/]+)\/quick$/.exec(p);
+        if (quickFor && method === "PUT") {
+          const { on, label, skip } = (body ?? {}) as {
+            on?: boolean;
+            label?: string;
+            skip?: string[] | null;
+          };
+          const id = String(quickFor[1]);
+          const was = quicks[id] ?? { on: false };
+          const next = { ...was, ...(on === undefined ? {} : { on }) };
+          if (label !== undefined) next.label = label.trim() || undefined;
+          if (skip !== undefined) next.skip = skip ?? undefined;
+          quicks[id] = next;
+          return [200, "{}"];
+        }
         // A new column (task 40), or a relation drawn in a diagram (F6): on the collection, its id back. The books'
         // other columns are made below, as the server makes them (beside another, a copy: task 76).
         const fieldsOf = /^api\/data\/types\/([^/]+)\/fields$/.exec(p);
@@ -3778,7 +3883,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 ...money,
                 myType(),
                 flowsType(),
-              ],
+              ].map(withQuick),
             }),
           ];
         // The deleted columns, the latest first (data.ts `trashedColumns`).
@@ -5082,8 +5187,30 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (p.endsWith("/charts/restore"))
           return [200, JSON.stringify((body as { chart: unknown }).chart)];
         if (method === "DELETE") return [204, ""];
-        if (p.endsWith("/home")) return ok("home.json");
+        if (p.endsWith("/home")) {
+          const home = JSON.parse(examples["home.json"] as string) as {
+            components: { type: string }[];
+          };
+          const on = quickable().filter((c) => c.quick.on);
+          home.components = [
+            ...home.components.filter((c) => c.type === "button" && !opts.noForms),
+            ...on.map(({ quick }) => ({
+              type: "button",
+              label: quick.name,
+              screen: quick.screen,
+              icon: "add",
+              style: "primary",
+            })),
+            ...home.components.filter((c) => c.type !== "button"),
+          ];
+          return [200, JSON.stringify(home)];
+        }
         if (p.endsWith("/screens/capture-expense")) return ok("screen-capture-expense.json");
+        const form = /\/screens\/(capture-[^/]+)$/.exec(p)?.[1];
+        if (form) {
+          const screen = quickScreen(form);
+          return screen ? [200, JSON.stringify(screen)] : [404, examples["error.json"]!];
+        }
         // As the server gives a source's options: those that match `q`, `limit` at most (service.ts `options`).
         const source = /\/options\/([^/]+)$/.exec(p)?.[1];
         // What a source answers from now on (`window.__options`, by its name): something made meanwhile elsewhere.

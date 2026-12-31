@@ -2,6 +2,7 @@
  * (test) Whose words an automation says (AU-145, D-91, task 302): what leaves a run of one that came in a package, or of
  * a copy of it, is from outside where its words are in it, and only there; one of the owner's says his own.
  */
+
 import { ensureSystemTypes } from "@boni/agent";
 import {
   modelLabelOf,
@@ -14,6 +15,7 @@ import { join, type Label, label, plannerMaySee } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { afterAll, describe, expect, it } from "vitest";
 import { derivedLabel } from "../functions.ts";
+import { automationLabel } from "../ownerLabels.ts";
 import { createPage, getPage, updatePage } from "../pages.ts";
 import { typeId } from "../seed.test-util.ts";
 import { answerOf } from "./calls.ts";
@@ -35,7 +37,7 @@ import {
   type StepSpec,
   ZONE,
 } from "./run.test-util.ts";
-import { automationLabel, duplicateAutomation } from "./service.ts";
+import { duplicateAutomation } from "./service.ts";
 import { entering, leaving, saidOf, wordsOfPackage, wordsSource } from "./words.ts";
 
 const files = folder("words");

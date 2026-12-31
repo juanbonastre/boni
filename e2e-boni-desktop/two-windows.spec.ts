@@ -434,3 +434,41 @@ test("D-150 · a value added to a list from each at once: the two are there, and
   expect(await values()).toEqual(expect.arrayContaining(["Prestado", "A medias", "Regalado"]));
   await seenInBoth((p) => expect(cell(row(p, "Bestiario"), "estado")).toHaveText("Regalado"));
 });
+
+test("D-177 · a form switched on in the computer is in the phone's «+» at once: filled there it is a row here, and its Undo takes it out", async () => {
+  await booksInBoth();
+  // An account that has no money: nothing in the «+» until something is put there.
+  expect(
+    (await w.api("GET", "v1/screens/home")).components.map((c: { type: string }) => c.type),
+  ).not.toContain("button");
+  await w.one.getByRole("button", { name: "Formulario rápido" }).click();
+  await w.one.getByRole("menuitemcheckbox", { name: /^Mostrar en el/ }).click();
+  await w.one.getByRole("textbox", { name: "Cómo se llama" }).fill("Apuntar libro");
+  await w.one.getByRole("menuitemcheckbox", { name: /^lugar/ }).click();
+  const quick = async () => (await typeOf("t_libro")).quick;
+  await expect.poll(async () => (await quick()).asks).not.toContain("f_lugar");
+  expect(await quick()).toMatchObject({ on: true, name: "Apuntar libro" });
+  const size = w.two.viewportSize();
+  await w.two.setViewportSize({ width: 412, height: 860 });
+  await lookAt(w.two);
+  await w.two
+    .locator(".m-tabs")
+    .getByRole("button", { name: /^Inicio/ })
+    .click();
+  await w.two.locator(".m-fab").click();
+  await w.two.locator(".m-capture", { hasText: "Apuntar libro" }).click();
+  const form = w.two.locator(".m-sheet");
+  await expect(form.getByLabel("lugar")).toHaveCount(0);
+  await form.locator(".field input").first().fill("Pedro Páramo");
+  await form.getByLabel("paginas").fill("124");
+  await form.getByRole("radio", { name: "Pendiente" }).click();
+  await form.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(toast(w.two)).toContainText("Pedro Páramo");
+  await lookAt(w.one);
+  await expect(cell(row(w.one, "Pedro Páramo"), "paginas")).toHaveText("124");
+  await expect(cell(row(w.one, "Pedro Páramo"), "estado")).toHaveText("Pendiente");
+  await toast(w.two).getByRole("button", { name: "Deshacer" }).click();
+  await lookAt(w.one);
+  await expect(row(w.one, "Pedro Páramo")).toHaveCount(0);
+  if (size) await w.two.setViewportSize(size);
+});

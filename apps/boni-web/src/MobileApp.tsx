@@ -14,6 +14,7 @@ import {
   MoreVertical,
   PanelLeft,
   Pencil,
+  PencilLine,
   Pin,
   PinOff,
   Smartphone,
@@ -93,8 +94,10 @@ import {
   optionList,
   pinToHome,
   pressToast,
+  quickButtons,
   saveShortcut,
   sayCaptured,
+  setQuick,
   setRowHistory,
   showTab,
   submit,
@@ -348,7 +351,23 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
       icon: <UserPlus size={20} strokeWidth={1.8} />,
       run: () => askShare(def.id),
     };
-    return <More onClick={() => openMenu({ title: def.name, items: [share] })} />;
+    // In the «+» or not, from the phone too (D-177); its name and what it asks for, on the computer.
+    const { quick } = def;
+    const items = quick
+      ? [
+          {
+            label: t(quick.on ? "quick.takeOut" : "quick.put"),
+            icon: <PencilLine size={20} strokeWidth={1.8} />,
+            run: () =>
+              void setQuick(def, { on: !quick.on }).then(
+                (done) =>
+                  done && toast(t(quick.on ? "quick.isOut" : "quick.isIn", { name: quick.name })),
+              ),
+          },
+          share,
+        ]
+      : [share];
+    return <More onClick={() => openMenu({ title: def.name, items })} />;
   }
   if (view.kind !== "row" && view.kind !== "page") return null;
   const title =
@@ -792,7 +811,11 @@ function ScreenSheet({ screen }: { screen: Screen }) {
 const caretIn = (el: HTMLInputElement | null) => el?.focus();
 function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean }) {
   const t = useStore((s) => s.t);
-  const screen = useStore((s) => s.screens[initial.screen]);
+  const home = useStore((s) => s.home);
+  // A new one from the «+» says which form it fills, when there are several (D-177).
+  const forms = isNew && !Object.keys(initial.values).length ? quickButtons(home) : [];
+  const [screenId, setScreenId] = useState(initial.screen);
+  const screen = useStore((s) => s.screens[screenId]);
   const [label, setLabel] = useState(initial.label);
   const [mode, setMode] = useState(initial.mode);
   const [color, setColor] = useState(initial.color);
@@ -802,8 +825,8 @@ function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean 
   }, [label, mode, color]);
   const form = formOf(screen);
   useEffect(() => {
-    if (!screen) void loadScreen(initial.screen).catch(() => undefined);
-  }, []);
+    if (!screen) void loadScreen(screenId).catch(() => undefined);
+  }, [screenId]);
   if (!form) return <p className="muted m-sheet-pad">{t("chart.loading")}</p>;
   return (
     <div className="m-sheet-body">
@@ -864,8 +887,27 @@ function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean 
           ))}
         </div>
       </div>
+      {forms.length > 1 && (
+        <div className="field">
+          <span className="field-label">{t("shortcut.form")}</span>
+          <fieldset className="choices" aria-label={t("shortcut.form")}>
+            {forms.map((x) => (
+              <button
+                key={x.screen}
+                type="button"
+                aria-pressed={screenId === x.screen}
+                className={`choice${screenId === x.screen ? " on" : ""}`}
+                onClick={() => setScreenId(x.screen)}
+              >
+                {x.label}
+              </button>
+            ))}
+          </fieldset>
+        </div>
+      )}
       <h3 className="m-subhead">{t("shortcut.values")}</h3>
       <FormView
+        key={screenId}
         form={form}
         loadOptions={optionList}
         initial={initial.values}
@@ -894,6 +936,7 @@ function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean 
           try {
             await saveShortcut({
               ...initial,
+              screen: screenId,
               label: label.trim(),
               mode,
               color,
