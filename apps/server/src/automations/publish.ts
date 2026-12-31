@@ -461,7 +461,20 @@ export function publish(
       .sort();
     if (names.length) return { refused: "function-changed", names };
   }
-  const running = publishedOf(store, id);
+  return publishDoc(store, id, a, publishedOf(store, id), hand);
+}
+
+/**
+ * Makes `a` the version that runs, over `running`, or says why not. «Publicar», and a page's chat changed in its block
+ * (chatSettings.ts), which publishes over the version that runs without what the draft has unpublished.
+ */
+export function publishDoc(
+  store: UserStore,
+  id: string,
+  a: Automation,
+  running: ReturnType<typeof publishedOf>,
+  hand: Hand,
+): { version: number; enabled: boolean } | Extract<Refusal, { refused: "unchanged" | "blocked" }> {
   if (running && running.hash === docHash(a)) return { refused: "unchanged" };
   const blocks = [
     ...publishChecks(a, contextOf(store, id, running?.names ?? {})).blocks,

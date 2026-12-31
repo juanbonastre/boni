@@ -4,8 +4,10 @@
  * page (`fixtures.ts` bundles it), so it imports only what a browser can run. What the server checks in code no
  * browser can load is written here again, in the server's order; `limit-cases.ts` is run against both.
  */
+import { accountLabel, backAddress } from "../apps/server/src/bankLimits.ts";
 import { screenRefs } from "../apps/server/src/screenRefs.ts";
 import { Invalid, normalizeSpec } from "../apps/server/src/v1/contract.ts";
+import { chatChange } from "../packages/agent/src/chatChange.ts";
 import {
   DEFAULT_MODELS,
   modelsErrors,
@@ -24,6 +26,7 @@ import {
   functionProblems,
   parseFunctionDoc,
 } from "../packages/automations/src/savedFunctions.ts";
+import { APP_ID } from "../packages/banks/src/model.ts";
 import { isoToDay } from "../packages/calendar/src/codec.ts";
 import { MAX_NAME, MAX_OPTIONS, nameKey, sameName } from "../packages/entities/src/names.ts";
 import { joinClashes } from "../packages/entities/src/ops.ts";
@@ -647,6 +650,7 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
     (b.pinned === undefined || typeof b.pinned === "boolean") &&
     (b.flow === undefined || b.flow === ""),
   "POST chats": (b) => str(b.page, 80),
+  "PUT chats/:id": (b) => chatChange(b) !== null,
   // A button, or with `event` a control he changed or the page he opened, which has no block (AU-116).
   "POST press": (b) =>
     BUTTON.test(String(b.page ?? "")) &&
@@ -736,6 +740,20 @@ function changedMail(b: Rec): Answer | null {
   const long = (v: unknown, max: number) => typeof v === "string" && v.length > max;
   if (long(b.user, 320) || long(b.password, 500)) return bad("bad-login");
   return long(b.folder, 200) ? bad("bad-folder") : null;
+}
+
+/** «Ajustes → Bancos» (`saveApp` and `setAccount`, apps/server/src/banks.ts), in the server's order. */
+function changedBanks(what: string, b: Rec): Answer | null {
+  if (what === "app") {
+    if (!APP_ID.test(String(b.id ?? "").trim())) return bad("bad-app");
+    if (!backAddress(b.redirect)) return bad("bad-address");
+    return String(b.key ?? "").includes("PRIVATE KEY-----") ? null : bad("bad-key");
+  }
+  if (!what.startsWith("accounts/")) return null;
+  if (b.label !== undefined && !accountLabel(b.label)) return bad("bad-label");
+  if (b.from === undefined) return null;
+  const day = isoToDay(b.from);
+  return day === null || day > Date.now() / 86_400_000 + 1 ? bad("bad-day") : null;
 }
 
 /** An automation's draft (`draftOf`, apps/server/src/automations/service.ts): its size, then its format. */
@@ -1021,6 +1039,8 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
   if (p.startsWith("v1/")) return askedV1(`${method} ${p.slice("v1/".length)}`, b);
   if (!p.startsWith("agent/")) return null;
   const rest = p.slice("agent/".length);
+  if (rest.startsWith("banks/"))
+    return method === "PUT" ? changedBanks(rest.slice("banks/".length), b) : null;
   const auto = /^automations(?:\/([^/]+))?(?:\/(.+))?$/.exec(rest);
   if (auto) return askedAutomation(method, auto[1] ?? null, auto[2] ?? "", b, held);
   const models = rest.startsWith("models/")

@@ -348,6 +348,8 @@ export const DRAFT_WRITERS: Readonly<Record<string, "hand" | "outside">> = {
   convertFlows: "outside",
   // A page's new chat (newChat.ts, AU-137), Boni's document with every «Sí» lowered, and its route (agent.ts).
   newChat: "outside",
+  // The chat changed in its own block (chatSettings.ts, task 361): his hand, and it has no «Sí» to say.
+  saveChat: "hand",
   serveConversations: "outside",
   conversionReport: "outside",
   // The converted ones whose lists read as nothing, put right once (convertedLists.ts, task 356).

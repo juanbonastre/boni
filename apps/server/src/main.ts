@@ -10,6 +10,7 @@ import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
 import { AutomationScheduler } from "./automations/scheduler.ts";
 import { backupsKept, CopiesSeen, startBackups } from "./backups.ts";
+import { Banks } from "./banks.ts";
 import { CopiesOut } from "./copiesOut.ts";
 import { Feeds, makeFetcher } from "./feeds.ts";
 import { compactStores, startFileMoves } from "./fileMoves.ts";
@@ -22,7 +23,7 @@ import { memory, memoryLine } from "./memory.ts";
 import { AccountModels } from "./models.ts";
 import { note, noteBeside, noteDisk, watchSlowness } from "./perf.ts";
 import { ReadThreads } from "./readThreads.ts";
-import { Push, renewCalendars } from "./reminders.ts";
+import { ownPush, Push, renewCalendars } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
 import { SlowDays } from "./slowDays.ts";
 import { databasePaths, openServerDb } from "./startup.ts";
@@ -45,6 +46,10 @@ import { ServerUpdate } from "./update.ts";
  *   BONI_PUSH_HOSTS  hosts devices may register as UnifiedPush addresses, comma separated (e.g. the ntfy
  *                    server); push is off without it
  *   BONI_PUSH_TOKEN  sent as a bearer token when posting to them (an ntfy account that may write up* topics)
+ *   BONI_PUSH_READ_TOKEN  given to Boni's Android app, so that it receives its notices with no other app: an ntfy
+ *                    account that only reads up* topics (and those of BONI_PUSH_ALERTS), on the first of the hosts
+ *   BONI_PUSH_ALERTS  ntfy topics where the server's machine says that something is down, comma separated: the
+ *                    app shows them too, also with this server stopped   optional
  *   BONI_BACKUPS     daily copies to keep in backups/ next to the databases (system.db, and each account's
  *                    store, encrypted with the account's key)   default 14 (0: none)
  *   BONI_TRUSTED_PROXIES  addresses whose X-Forwarded-For is trusted besides loopback, comma separated (the
@@ -93,6 +98,12 @@ const push = hosts.length
   ? new Push(db, {
       hosts,
       ...(process.env.BONI_PUSH_TOKEN ? { token: process.env.BONI_PUSH_TOKEN } : {}),
+      own:
+        ownPush(hosts, {
+          key: process.env.BONI_PUSH_READ_TOKEN,
+          alerts: process.env.BONI_PUSH_ALERTS,
+          writes: process.env.BONI_PUSH_TOKEN,
+        }) ?? undefined,
     })
   : undefined;
 const tz = process.env.BONI_TZ ?? "Europe/Madrid";
@@ -306,6 +317,9 @@ agent.mailTypeOf = (account) => mails.state(account).type;
 // The owner's reading guide reaches the readers of mail in the conversation too (docs/correo.md §4.1, task 23).
 agent.readingGuideOf = (account) => mails.readingGuide(account);
 mails.start(() => listUsers(db));
+// The banks each account lets Boni read (banks.ts, docs/bancos.md): twice a day, read only.
+const banks = new Banks({ db, key, host: agent, tz });
+banks.start(() => (agent.hasData ? listUsers(db).map((u) => u.id) : []));
 // Each account's «Programada» automations (docs/automatizaciones.md AU-114): no model runs them, so they go on whether
 // or not the agent is on; only an account whose store is open has any (automations/scheduler.ts).
 const automationScheduler = new AutomationScheduler({
@@ -396,6 +410,7 @@ const app = makeApp({
   tz,
   agent,
   mails,
+  banks,
   update: new ServerUpdate(process.env.BONI_UPDATE || null),
   ...(measures ? { measures } : {}),
   ...(copiesSeen
@@ -446,6 +461,7 @@ const stop = () => {
   void checkpoints?.stop();
   app.close();
   void mails.close();
+  void banks.close();
   void automationScheduler.close();
   void leftNotices.close();
   agent.close();

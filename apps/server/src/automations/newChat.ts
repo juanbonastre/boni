@@ -2,7 +2,7 @@
  * A page's new chat («/Chat», D-61, AU-137): an automation of the person's from the start, on and published, with a
  * «Mensaje de chat» for that page, an «Agente» with Boni's instructions over the collections the page shows, and
  * «Responder». It is the document a chat of before became (`planToAutomation`), so both answer the same. The page's
- * «Chat» block names it by its id, and it is changed in «Automatizaciones».
+ * «Chat» block names it by its id, asks what it is for and changes it (chatSettings.ts); the rest, in «Automatizaciones».
  */
 import { chatPlan, newFlowId, type Plan, planToAutomation } from "@boni/agent";
 import { keptNames, lowerYes } from "@boni/automations";
@@ -10,7 +10,7 @@ import type { UserStore } from "@boni/store";
 import { pageTypes } from "../pageChat.ts";
 import { getPage } from "../pages.ts";
 import { type ChatView, chatView } from "./chatTurn.ts";
-import { collectionNamed } from "./collections.ts";
+import { collectionNamed, reachStore } from "./collections.ts";
 import { docHash } from "./publish.ts";
 import { triggerOf } from "./service.ts";
 
@@ -19,6 +19,8 @@ export function newChat(store: UserStore, page: string, now: number): ChatView |
   const p = getPage(store, page);
   if (!p || p.template) return null;
   const types = store.schema().types;
+  // One closed to the models is not connected: its «Agente» could read nothing of it, and no version is published with it.
+  const reach = reachStore(store, "UTC");
   const id = newFlowId(`chat ${p.title || page}`);
   const c = planToAutomation({
     id,
@@ -27,7 +29,9 @@ export function newChat(store: UserStore, page: string, now: number): ChatView |
     trigger: { chat: { page: p.id, welcome: "", buttons: [] } },
     from: "flow",
     chat: {
-      collections: pageTypes(store, p.spec.blocks).flatMap((t) => (types[t] ? [types[t].key] : [])),
+      collections: pageTypes(store, p.spec.blocks).flatMap((t) =>
+        types[t] && !reach.privateTo(types[t].key) ? [types[t].key] : [],
+      ),
     },
   });
   if (!c.complete) throw new Error("a new chat does not translate");

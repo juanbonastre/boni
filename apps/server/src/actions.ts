@@ -173,6 +173,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/agent/automations/packages/:pack/restore": ["automations.package"],
   // A page's chat (automations/newChat.ts, D-61) is an automation, made for its page.
   "POST /api/agent/chats": ["automations.create"],
+  "PUT /api/agent/chats/:id": ["automations.publish"],
   // A page's button (buttons.ts, D-60): the action it names, as a turn of the owner's, or its automation.
   "POST /api/agent/press": [
     "entities.create",
@@ -354,6 +355,8 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
   "PUT /api/data/rows/:id": "a row's change is its area's own by the row's kind: three actions",
   "DELETE /api/data/rows/:id": "a row's deletion is its area's own by the row's kind: four actions",
   "POST /api/agent/chats": "a page's chat is made with Boni's own document, published and on",
+  "PUT /api/agent/chats/:id":
+    "a page's chat changed in its block: only what the block shows, published over the version that runs",
   "POST /api/agent/press":
     "a page's button runs what it is set to do: one of four actions, chosen by the button",
   "POST /api/observations/:series/promote":
@@ -426,13 +429,14 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
     "the MCP's writer names properties by their names, makes an option that is missing and links by title, as an assistant; the core's refuses those",
   upload_file: "it receives the file's bytes and makes the note that keeps them",
   edit: "it changes a note's text by replacing a piece of it, which no action does",
-  append: "it adds to a note's text at its end, which no action does",
+  append:
+    "it finds the note by id or by its collection and title, and says when the text was there already",
   set_properties:
     "the MCP's writer names properties by their names, makes an option that is missing and links by title; the core's refuses those",
   trash: "it takes the note by id or by its collection and title, and says what went",
   set_description: "it changes only a collection's description, by its name",
   create_collection:
-    "it makes a collection with its fields in one call: schema.create_type and schema.add_field",
+    "it answers the properties it made and names what is wrong in one, over the same newCollection as schema.create_type",
   finanzas_import: "the money's import: many movements read from a bank's file, with their rules",
   finanzas_close: "the money's month closed: many movements updated at once",
   automations_describe:
@@ -516,6 +520,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/logout": "salir es del dueño",
   "POST /api/v1/login": "entrar es del dueño",
   "POST /api/v1/logout": "salir es del dueño",
+  "GET /api/push": "sus dispositivos",
   "PUT /api/push": "sus dispositivos",
   "DELETE /api/push": "sus dispositivos",
   "PUT /api/agent/visibility/:type": "el nivel de una colección para la IA (A-04)",
@@ -557,6 +562,17 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/agent/learning": "lo que Boni aprende solo (D-54)",
   "PUT /api/account/externals": "sus calendarios de fuera: su dirección es su clave (A-05)",
   "POST /api/mail/forget": "la cuenta de correo, su servidor y su contraseña (A-05)",
+  // The banks: a key, a consent at his bank, and what of it becomes his money. None of it is any model's to ask.
+  "PUT /api/agent/banks/app": "la clave con la que Boni lee sus bancos (A-05)",
+  "DELETE /api/agent/banks/app": "la clave con la que Boni lee sus bancos (A-05)",
+  "POST /api/agent/banks/link": "el permiso para leer un banco lo da él, en la web de su banco",
+  "DELETE /api/agent/banks/:id": "el permiso para leer un banco lo quita él",
+  "POST /api/agent/banks/sync": "lee sus bancos ahora: hay pocas lecturas al día",
+  "PUT /api/agent/banks/alone": "lo que Boni hace solo (docs/fiabilidad.md)",
+  "PUT /api/agent/banks/accounts/:key": "qué cuentas del banco lee Boni y desde cuándo",
+  "POST /api/agent/banks/enter": "lo que dio el banco pasa a ser dinero suyo cuando él lo dice",
+  "POST /api/agent/banks/lines/:id": "qué movimiento es cada línea del banco lo dice él",
+  "POST /api/agent/banks/undo": "deshace lo que él apuntó de sus bancos",
   "PUT /api/mail/authserv":
     "de qué servidor de correo se fía Boni para saber quién escribe un correo (AU-250): lo elige él",
   "POST /api/agent/extensions/:id/activate":
@@ -650,6 +666,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "schema.describe": "collections",
   "entities.create": "create",
   "entities.update": "set_properties",
+  "entities.append": "append",
   "entities.delete": "trash",
   "schema.create_type": "create_collection",
   "schema.add_field": {

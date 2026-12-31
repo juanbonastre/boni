@@ -2100,6 +2100,70 @@ button.refused {
 .setting-note {
   margin: 0 0 8px;
 }
+/* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
+.bank-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+.bank-steps .setting {
+  border-bottom: 0;
+}
+.bank-address {
+  overflow-wrap: anywhere;
+}
+.bank-file {
+  display: block;
+  max-width: 100%;
+  margin-top: 6px;
+}
+.bank {
+  margin: 12px 0;
+}
+.bank-name {
+  font-weight: 600;
+}
+.bank-ends {
+  color: var(--bad);
+}
+.bank-account {
+  padding-left: 12px;
+}
+.bank-how {
+  align-items: flex-end;
+}
+.bank-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.bank-lines > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.bank-line {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.bank-line-text {
+  overflow-wrap: anywhere;
+}
+.bank-line-amount {
+  font-variant-numeric: tabular-nums;
+}
+.bank-line-say {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  grid-column: 1 / -1;
+}
 /* «Borrar un tramo»: its two ends and the button in one line, or under each other where they do not fit. */
 .obs-cut {
   display: flex;
@@ -3519,6 +3583,11 @@ html.widget-page body {
   max-height: 14rem;
   overflow-y: auto;
   font-variant-numeric: tabular-nums;
+}
+.confirm-columns {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .confirm-value.ext {
   border-left: 2px solid var(--c4);
@@ -8137,9 +8206,14 @@ textarea.db-input {
 .memory-actions .btn[aria-disabled="true"] {
   opacity: 0.55;
 }
-.memory-words {
+.input.area.memory-words {
+  height: auto;
+  min-height: 72px;
   max-height: 40vh;
   field-sizing: content;
+}
+.m-app .input.area.memory-words {
+  min-height: 96px;
 }
 /* On «¿Lo recuerdo?»: the part of «Memoria» it goes to, said before the two. */
 .memory-where {
@@ -13708,6 +13782,74 @@ tr[data-boni-pointed] > td {
   align-items: center;
   gap: 6px;
   font-weight: 600;
+}
+.pchat-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pchat-change {
+  margin-left: auto;
+}
+/* What it is for, when it has no welcome: his own words, their first lines. */
+.pchat-for {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.pchat-purpose,
+.pchat-group,
+.pchat-button-words {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.pchat-purpose .field-help,
+.pchat-group .field-help {
+  margin: 0;
+}
+.pchat-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pchat-group > legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+/* As many lines as it says (`rows`), and more as they are written. */
+.pchat textarea.input,
+.pchat-settings textarea.input {
+  height: auto;
+  max-height: 40vh;
+  padding-block: 7px;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
+.pchat-purpose textarea.input {
+  min-height: calc(3lh + 16px);
+}
+.pchat-settings textarea.input {
+  min-height: calc(2lh + 16px);
+}
+.pchat-group .toggle-row {
+  white-space: normal;
+}
+.pchat-group > .btn {
+  align-self: flex-start;
+}
+.pchat-button {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.pchat-button-words {
+  flex: 1;
 }
 .pchat-welcome {
   margin: 0;

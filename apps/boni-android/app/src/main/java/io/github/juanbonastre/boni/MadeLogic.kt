@@ -169,6 +169,8 @@ object MadeLogic {
         if (sent.isNotEmpty()) body.put("sent", JSONArray(sent.map { v ->
             JSONObject().put("values", v.opt("values")).put("body", v.opt("body"))
         }))
+        // The names of this version and of those that went before, the last first (`versionNames` in core/made.ts, D-119).
+        body.put("ids", JSONArray((listOf(row) + sent.reversed()).map { "$id@${it.optLong("at")}" }))
         return UnsentLogic.Request("POST", "api/data/types/${enc(type)}/rows", body)
     }
 

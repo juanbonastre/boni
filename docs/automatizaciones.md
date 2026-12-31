@@ -3475,6 +3475,52 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   `e2e-boni-desktop/automations-before.spec.ts`, «AU-137 · …»). Lo que encontró: al panel del bloque, donde está
   «Abrir la automatización», solo se llegaba al añadirlo; ahora tiene «Modificar…» en su asa, como los demás, y lee el
   chat cada vez que se abre (uno recién creado pasa a ser una automatización con su primer mensaje).
+  Hecho el 2026-12-30 (tarea 361): **el chat de una página es para algo concreto** (D-113), y se dice y se cambia en la
+  propia página, también después de usarlo.
+  - **Al ponerlo**, lo primero que enseña el bloque es «¿Para qué es este chat?», con un ejemplo, y su nombre. Lo que se
+    escribe son las «Instrucciones» de su «Agente». «Ahora no» lo deja sin ellas: el bloque dice que aún no tiene
+    instrucciones, ofrece «Decir para qué es», y contesta igual, como los que ya había (los de antes nacieron con las de
+    Boni, que no cuentan como dichas).
+  - **Su nombre** es el de la automatización: sale en la cabecera del bloque y sobre la barra de su conversación.
+  - **Su panel** («Cambiar este chat» en la cabecera, o «Modificar…» en el asa) tiene el nombre, para qué es, la
+    bienvenida, hasta seis botones, lo que puede ver (las filas de cada colección que enseña la página: «No la lee», «La lee»
+    o «La lee y propone añadir o cambiar»; las cifras de los bloques van con «Leer sus cifras», también las de una que no
+    lee) y lo que puede hacer en la página (leer sus cifras, proponer un valor, proponer un bloque).
+    «Guardar» publica una versión nueva sobre la que corre, con solo eso cambiado, por las mismas comprobaciones que
+    «Publicar» (`publishDoc`), y pone lo mismo en el borrador; lo que el borrador tuviera sin publicar sigue sin
+    publicar. La versión y el borrador se guardan juntos, o ninguno. Nada de aquí puede ser un «Sí» (A-46), y una
+    colección que la página no enseña no se puede dar (P26): si ya la leía, porque se le dio en el editor, solo se puede
+    dejar igual o quitar.
+  - **Una colección cerrada a la IA** (AU-166) no se conecta al poner el chat, sale como «Cerrada a la IA: no la lee», sin
+    nada que elegir, y si se cerró después el siguiente «Guardar» la suelta: con ella no se podría publicar.
+  - **Lo que el panel no sabe decir es del editor** y no se toca: los límites por campo o por fila de una colección salen
+    como «Lo que dice su automatización»; unas instrucciones con datos (`{{ … }}`), o dos «Agente», se cambian allí.
+  - **Las normas de Boni para una página** (`PAGE_PROMPT`, `packages/agent/src/rounds.ts`) van aparte de las instrucciones,
+    iguales para todos los chats que pueden hacer algo en su página (con las tres cosas quitadas no van, ni la página): qué hace cada herramienta de la página, que una cifra se cita y nunca se escribe, y que un
+    cambio está propuesto y no hecho hasta el «Sí». Con ellas el modelo recibe lo que la página enseña, bloque a bloque, por
+    su id y sin sus cifras, y los controles por su nombre (`PagePort.shows`), cada parte con su etiqueta: un título de fuera
+    va como referencia y no tapa el bloque. En una página de más de 100 bloques van primero los que cuentan o cambian algo, y
+    se dice cuántos quedan fuera. Antes no lo recibía, así que no podía saber qué bloque pedir. No está
+    probado con un modelo de verdad.
+
+  Cuando falla (el chat en su bloque y en su panel):
+  - **Límites**: nombre 80 caracteres, instrucciones 4.000, bienvenida 400, seis botones de 40 y 300. Pasado uno, su caja
+    dice cuántos lleva y «Guardar» no se puede pulsar: nada se corta.
+  - **Errores**: si el servidor no lo guarda, o no hay conexión, lo dice y lo escrito sigue ahí. Si a la automatización le
+    falta algo para publicarse, lo dice y se abre desde el panel. Si su borrador tiene sin publicar un cambio en lo mismo, no lo pisa: lo dice y
+    no guarda nada. Desde un dispositivo que no es personal no se cambia.
+  - **Conflicto**: cambiado en otra pestaña o en el editor, «Guardar» no pisa nada, aunque el panel se cierre y se
+    vuelva a abrir entre medias (lo escrito recuerda sobre qué versión se empezó): lo dice, enseña lo que dice ahora y deja
+    lo escrito aquí, que el siguiente «Guardar» pone encima. La pregunta del bloque sigue ahí con lo escrito. Solo se manda lo que se ha
+    tocado.
+  - **Vacío**: sin instrucciones, lo de arriba; sin bienvenida, el bloque enseña para qué es; un botón con las dos cajas
+    vacías no se guarda, y con una sola no deja guardar. Mientras falte algo, lo dice sobre «Guardar».
+  - **Recarga y cierre**: cerrar el panel (Esc) no pierde lo escrito, vuelve al abrirlo; al recargar, el navegador pregunta
+    (no si el bloque ya no está en la página abierta).
+  - **Móvil**: igual, con el panel como hoja. Con un servidor de antes, el panel solo lleva a la automatización.
+
+  La prueba: `apps/server/src/automations/chatSettings.test.ts`, `apps/server/src/automations/page.test.ts` («AU-137 D-62 ·
+  the model of a page's chat is told…»), `apps/boni-web/src/core/pageChatEdit.test.ts` y `e2e-boni/page-chat.spec.ts`.
 - **AU-222** (F16, hecho) · Dentro de una conversación, lo que una automatización pregunta y lo que responde se
   ve en esa conversación. Un «Preguntar» de una ejecución que empezó en un chat (el de una página, o el asistente al
   ejecutarla) es una tarjeta en ese chat y no una fila de la Bandeja (lo que AU-42 dejó para esta fase), con las

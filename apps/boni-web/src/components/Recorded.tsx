@@ -378,12 +378,15 @@ function CutStretch({
     if (!(await change(() => agentApi.cutSeries(s.id, span.from, span.to)))) return;
     toast(t("obs.cut.done"), {
       label: t("toast.undo"),
-      run: async () => {
-        // The newest of that stretch: the one just made.
-        const now = (await agentApi.recorded()).series.find((x) => x.id === s.id);
-        const last = now?.trash.find((c) => c.from === span.from);
-        if (last) await change(() => agentApi.restoreCut(last.id));
-      },
+      run: () =>
+        void change(async () => {
+          // The newest of that stretch: the one just made. Gone from the trash, it is said and the series shown as it is.
+          const now = (await agentApi.recorded()).series.find((x) => x.id === s.id);
+          const last = now?.trash.find((c) => c.from === span.from);
+          if (last) return agentApi.restoreCut(last.id);
+          toast(t("memory.gone"));
+          return now ?? s;
+        }),
     });
   };
   const field = (k: "from" | "to") => (

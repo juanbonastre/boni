@@ -144,6 +144,10 @@ class AndroidBridge(
             if (a.getBoolean(0)) activity?.askLocation()
             Recorder.get(context).set(a.getBoolean(0))
         }
+        // Who brings Boni's notices to this phone (OwnPush, D-114). Not in the test copy, which never registers for them.
+        "notices" -> if (context.resources.getBoolean(R.bool.test_copy)) null else OwnPush.said(context)
+        "setNotices" -> activity?.let { Notices.choose(it, a.getBoolean(0)) }
+        "openBattery" -> OwnPush.askBattery(context).let { null }
         "openPermissions" -> {
             val page = Uri.fromParts("package", context.packageName, null)
             context.startActivity(
@@ -208,7 +212,8 @@ class AndroidBridge(
             "chooseFiles", "setRecorder" -> Lane.OWNER
             // Told by how it begins: what a request carries may be long, and this runs on the page's own call.
             "request" -> if (args.startsWith(REACHES)) Lane.REACH else Lane.NETWORK
-            "login", "logout" -> Lane.NETWORK
+            // Who brings the notices is chosen once the server says what it gives (OwnPush.ask).
+            "login", "logout", "setNotices" -> Lane.NETWORK
             else -> Lane.PHONE
         }
 

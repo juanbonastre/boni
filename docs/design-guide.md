@@ -328,6 +328,11 @@ slate `#94a3b8`.
   the last). In the dialog, «Cae» chooses among the same for a repetition by months. One of these put on another day goes
   on by the weekday and the week of that day, and one that is «the day after the second Tuesday» (another zone's clock)
   says so and is kept. In the detail the repetition is read whole, on two lines where one is not enough (the phone).
+- **Several days of the month** (task 365, D-116): under «Cae» there are two more, «varios martes» and «varios días». The
+  chosen one opens its buttons under it: «1.º» to «4.º» and «Último», or a grid of the numbers, seven to a row, and
+  «Último» (36 px under a finger). The event's own day is on and cannot be taken off; a line under them says so, and that
+  a month without a 29th, 30th or 31st skips it. It reads «Cada mes, el segundo y el cuarto martes». The event put on
+  another day takes the others with it («el segundo y el cuarto miércoles»).
 - **Tasks:** an event can be switched to Task in the detail or the context menu; tasks show a checkbox in the card,
   also a task of the whole day (its bar in the week's all-day row and in the month) and a month chip, where the box
   takes the place of the colour dot; a click on the box marks it done or not (task 44). A
@@ -1187,15 +1192,25 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   nothing to press; its name stays above. The same on the phone.
 - **A page's chat** (task 87, F11, D-61; `components/PageChatBlock.tsx`, `components/Chat.tsx` `ChatMode`;
   `docs/sistema.md` §4.6 point 6): «Chat de la página» in «/» and «+» puts a «Chat» block on the page, a quiet card as
-  wide as its column: a speech-bubble icon and «Chat», its welcome (while empty, one saying it answers with the figures it
-  computes), its buttons in a row (each writes its text as the owner's message; the text is its tooltip) and a bar with
-  «Escribe a este chat…» and a send arrow. Writing there opens a new conversation in Boni's floating window (on the
+  wide as its column: a speech-bubble icon and the chat's name, with «Cambiar este chat» (sliders) at the right, its
+  welcome (with none, what it is for in its owner's words, three lines at most), its buttons in a row (each writes its
+  text as the owner's message; the text is its tooltip) and a bar with «Escribe a este chat…» and a send arrow.
+  **It is for one thing** (D-113, task 361): just put, the card has in place of the welcome and the bar the question
+  «¿Para qué es este chat?», a box of three lines with the caret in it and an example as its placeholder, one line of
+  help, «Nombre», «Guardar» and «Ahora no». Without an answer it says «Este chat aún no tiene instrucciones: contesta sobre
+  lo que muestra la página.» with the link «Decir para qué es», and the bar works. Writing there opens a new conversation in Boni's floating window (on the
   phone, which has no window, in «Boni»: Back returns to the page; task 297; one that could not be sent stays written
-  in the block), in the chat's mode: over the composer a chip «Chat de «Gastos»» with «×» («Salir del modo de este chat»), and the
-  conversation goes on there. Its panel («Modificar…» in the block's handle, as any
-  block's) has «Bienvenida», «Botones» (a name and what it writes, up to six, «Añadir
-  botón»), «Instrucciones del agente» («Restablecer las de Boni» once changed) and «Lo que puede hacer» (the fixed
-  list, one checkbox each), and «Guardar» («Guardado»; a save made elsewhere first says so). Switched off in «Automatizaciones», it says
+  in the block), in the chat's mode: over the composer a chip with the chat's name (its page is the tooltip) and «×»
+  («Salir del modo de este chat»), and the conversation goes on there. Its panel (the sliders, or «Modificar…» in the
+  block's handle, as any block's) has «Nombre», «Para qué es», «Bienvenida», «Botones» (each in a frame, what it says and
+  what it writes, up to six, «Añadir botón»), «Lo que puede ver» (a list per collection of the page: «No la lee», «La lee»,
+  «La lee y propone añadir o cambiar»; «Lo que dice su automatización» when its editor set something finer; one
+  closed to the AI has no list, only «Cerrada a la IA: no la lee»; under them, one line says that the page's figures go with
+  «Leer sus cifras») and «Lo que
+  puede hacer en la página» (three switches, and «Nada cambia sin un «Sí» en su tarjeta.»); then «Guardar», disabled
+  until something changed and fits (and saying what is still to be written, on a line over it), with «Descartar cambios» beside it meanwhile, and «Abrir la automatización» for the
+  rest. Why it could not be saved goes over the buttons, in red; a text over its limit says how long it is under its box.
+  Closed with Esc, what was typed is there when it opens again. Switched off in «Automatizaciones», it says
   «apagado» and its bar and buttons are disabled; its automation gone, the block says «Este chat ya no existe.». In
   «Automatizaciones» it shows as any other, its trigger «Mensaje de chat» fixed and its step named «Agente». Every word of it, and of what
   it answers, is plain text. A figure in its answer that is a block's total or count (D-62; «Gastaste 312,40 € en 14
@@ -1203,14 +1218,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   and the rows panel with the values the figure was read with, whatever the page holds now. A block the chat would add
   comes first as a confirmation card, «¿Añadir bloque?», its settings by their names, one row each («Bloque: Cifra»,
   «Colección: Movimiento», «Qué cuenta: La suma», «De: Importe», «Periodo: Desde siempre»), never a text of code; «Sí,
-  añadir bloque» adds it, and the run's Undo takes it away. «Añadir bloques a la página» is one more checkbox in
-  «Lo que puede hacer» (a chat made before keeps its list until the owner ticks it).
-  **Once it is an automation** (F16 S2c, AU-137): its panel says «Este chat es una automatización: lo que dice, lo que
-  puede hacer y sus ejecuciones se cambian en Automatizaciones.» and has only «Abrir la automatización», which opens it on the canvas; the block's
-  welcome, buttons and on/off are what its published version says. A message looks as before; what its run would
+  añadir bloque» adds it, and the run's Undo takes it away.
+  **It is an automation** (F16 S2c, AU-137): the block's words, buttons and on/off are what its published version says. A
+  message looks as before; what its run would
   change comes as the same confirmation card in the conversation (a value of the page included, titled «Cambiar valor»),
   which «Sí» accepts only from a personal device and «No» declines; the chat is in the list of automations, and each
-  message is a row of its «Ejecuciones». A chat whose «Agente» reads its figures stays as above until part 2.
+  message is a row of its «Ejecuciones».
 - **Boni's template pages** (design audit, 2026-10-25; `packages/views/src/templates.ts`,
   `components/TemplatePill.tsx`): «Uso de la IA» (spending, calls, what the AIs read and changed, spending by day, by
   model, calls by use), «Actividad» (reads and changes, by day, who, in which collection, the table of Boni's activity,
@@ -1792,6 +1805,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   repeats is there once, for its last time only: that one ticked, moved or deleted, no older one takes its place, and the
   rest of the series is not touched. One at the time of an outside event has no «Pasar a hoy». Five are shown and the
   rest wait behind «Ver 7 más» (the server gives 30 and how many there are); with none, nothing is said.
+- **«Recibir los avisos sin otra aplicación»** (task 358, `PhoneNotices.tsx`, D-114): only on the phone, first in Ajustes ›
+  **Avisos**, and only when the server gives what it needs. A switch with what it costs in its help (a fixed, silent
+  notification) and under it how it is, in `--muted`: «Conectado», «Conectando…», «Sin conexión desde: Hoy, 20:30», or
+  that the notices server does not take the key. Off, who brings them now, or that nobody does. While Android's battery
+  saving can stop it, a row under it says so with «Permitir», which opens the system's own question; allowed, the row goes.
+  Outside the app: a fixed notification of the lowest kind Android allows (channel «Conexión de los avisos», no sound, at
+  the end of the list) that says only whether it is connected, and a channel «Avisos del servidor» for what the server's machine
+  says (what it marks as minor, silent, in «Novedades del servidor»), with its own title and text as plain text.
 - **«Avisarme de lo que quedó sin hacer»** (task 331, `NoticesSettings.tsx`, A-17): in Ajustes › **Avisos**, a switch, off
   until it is turned on, and under it, once on, «Hora» (every half hour; 09:00 at first) with «Siguiente: Hoy, 20:30» in
   `--muted`, and whose hour it is when the server is in another zone («Es la hora de Asia/Tokyo»). It is the account's, the same on
@@ -2079,7 +2100,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   **confirmation** is a card with an `--accent` border holding only the code's components: the action as a question,
   each argument with its real value in full (scrolling, never cut), a calendar by its name beside its id («Quitar
   calendario»: «Viajes»; task 95), a proposal of the Bandeja with its day and time after it in `--muted`
-  («· jueves, 20 de noviembre, 21:30», the code's words from the proposed record), where it came from ("Viene de fuera · un correo")
+  («· jueves, 20 de noviembre, 21:30», the code's words from the proposed record), a new collection's columns one per line
+  under «Propiedades», each with its kind in `--muted` as a table's menu names it and a list's options after it («Color ·
+  Lista: Tinto, Blanco»; task 374, D-128), where it came from ("Viene de fuera · un correo")
   and its warnings in `--bad` (invisible or direction-changing characters, shown as `⟦U+202E⟧`, as in a file's name wherever it is read, `core/fileName.ts`, mixed alphabets, an
   international domain with its real name, long text). Its accept button waits 0.7 s and changes side with every
   confirmation, so nothing is accepted out of habit. One asked again (task 276) says why: «Modificada» after its title when
@@ -2207,7 +2230,7 @@ AU-222). Who answers it or puts it away is what the server
 - **Settings** (Boni): one section at a time, chosen in a column on the left (tabs along the top on a phone or a narrow
   window, in as many lines as they take, so every one is seen; the arrows, Home and End go through them and Tab stops at
   the open one). Every tab's title is as tall and its rows at least 44 px, every field is the app's `.input`, and no tab
-  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Avisos, Tus datos,
+  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Bancos, Avisos, Tus datos,
   Apariencia, Escritorio (only those that apply).
   It opens on Cuenta, which asks for the server's address on the desktop and Android only: in a browser it is the page's
   own. **Apariencia**: the theme, the language and, in the desktop app only, «Tamaño» (−, the
@@ -2254,8 +2277,20 @@ AU-222). Who answers it or puts it away is what the server
   closed disclosures «Quién llega» and «Borrar un tramo» (two dates with their hours; what is in it is counted before
   «Borrar»), and the deleted stretches, each with the days left and «Recuperar». Keeping less deletes for good: «Guardar
   menos», then «¿Para siempre? Pulsa otra vez». What the phone does not allow is said with a button to its permissions.
+  **Bancos** (docs/bancos.md §7): with no application, the four steps as a numbered list, the return address with
+  «Copiar» in the second, the key's file in the last; a file with no id in its name asks for it. With it, the country and
+  the bank as two selects and «Conectar»; the bank's site opens outside, and a row says it waits («Dejar de esperar»)
+  until the consent is seen by itself. With a bank, in this order: whether an account is the one his movements call
+  otherwise («Sí, es esa»); what waits, «Abrir «Banco»» and «Apuntar N» (a toast with «Deshacer»), «Ver cuáles» closed,
+  «Dudosos» and «Repetidos» open, each line with its words, day, account, amount on the right and its buttons under it;
+  «Apuntar solo»; each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
+  accounts, each with its switch, its last reading (and how many movements were not understood) or why there was none, and
+  «Cómo se apunta» closed; «Leer ahora»; «Conectar otro banco» and «Aplicación y clave», closed. «Cambiar la clave», in the
+  last, opens the key's file under it with the focus there, and keeps the banks. What cannot be taken back («Desconectar», «Quitar») asks once
+  more in its own place, with the focus on the one that does it, and «Cancelar» gives it back. The bank's words are
+  always plain text.
   **Correo**: not connected, server (empty, «imap.example.com» as its example), folder, user and app password, and "Conectar", which
-  tries the connection before anything is kept (a wrong password is said under the form); on a phone one field per row,
+  tries the connection before anything is kept (a wrong password, or a folder that is not there, is said under the form); on a phone one field per row,
   the user's with the keyboard for addresses; what is typed stays, in memory only, until
   it connects or «Cancelar». Connected: who, the last
   check and how many mails, and "Comprobar ahora"; then «Autenticación» (AU-250), a row with a select: «Ninguno» (the
@@ -2264,8 +2299,10 @@ AU-222). Who answers it or puts it away is what the server
   a picked server no longer among those mails stays selected, disabled in the list, and a muted line says that until
   it appears again Boni always asks; with no server in his mail the select is disabled and a line says so; a pick
   saves at once with a toast «Autenticación guardada»; under it three closed groups, each with a summary on its right:
-  "Colecciones de destino" (the marked ones; open when none is marked, as it needs doing): one switch per collection
-  tasks from mail may go to, never "Correos" itself nor a hidden one; "Guía de lectura" (docs/nucleo.md 7.4b; summary
+  "Colecciones de destino" (the marked ones, or «Sin guardar: …»; open when none is marked, as it needs doing): one switch per
+  collection tasks from mail may go to, never "Correos" itself nor a hidden one, and one primary button that sends them
+  all at once, «Empezar a leer» the first time and «Guardar colecciones» after (D-117; what is typed in the guide and not
+  saved goes with them); what is marked or typed and not sent outlives another tab and closing Ajustes, in memory; "Guía de lectura" (docs/nucleo.md 7.4b; summary
   "Con indicaciones · Reglas: n · Ejemplos: n"): "Tus indicaciones" (a textarea over the whole row, "Guardar" enabled
   only when it changed), one row per rule (sender, what it does, "Quitar"; a long address breaks rather than overflow)
   and a row to add one (address or @domain taking the room; the action select and "Añadir" wrap under it when
@@ -2276,8 +2313,10 @@ AU-222). Who answers it or puts it away is what the server
   indicaciones", focused, for him to rewrite and save; no rule is added and it is not suggested again) and "Añadir a
   la guía"; "Más
   opciones": "Volver a leer" (a days select, 1 to 30, and "Leer": that mail is read again and its pending proposals
-  are replaced; a toast says how many mails) and the mailbox with "Cambiar" and "Desconectar". The password is never
-  shown again. Once «Leer correo» is an automation (F16 S2b, AU-249), the collections and the guide are its steps'
+  are replaced; a toast says how many mails) and the mailbox with "Cambiar" and "Desconectar", pressed twice («¿Seguro?
+  Pulsa otra vez», D-73). The password is never shown again. While the first check goes on, or the one that starts «Leer
+  correo», the pane reads the mailbox every 3 s for a minute at most, so what came of it shows by itself. A mailbox
+  disconnected from another device is said («El buzón ya no está conectado.») and the form comes back. Once «Leer correo» is an automation (F16 S2b, AU-249), the collections and the guide are its steps'
   panels: under who and the last check one row «Leer correo» with «Abrir» (it opens the automation;
   `automations.read`) takes the place of "Colecciones de destino" and "Guía de lectura", and "Más opciones"
   stays as it is.

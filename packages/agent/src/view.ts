@@ -11,18 +11,19 @@ export interface Handle {
   $handle: string;
   kind: "text" | "number" | "boolean" | "list" | "record" | "null" | "value";
   integrity: string;
+  /** Absent of what the owner keeps from the models, as `fields` is: how long a title is says something of it. */
   size?: number;
   fields?: string[];
 }
 
 function shape(v: Val): Pick<Handle, "kind" | "size" | "fields"> {
-  // How many of what the owner keeps from the models, or how long, is something of them: asked with one condition after another, a
-  // value is found by halves.
-  if (v.t === "list") return { kind: "list", ...(v.label.noModel ? {} : { size: v.items.length }) };
+  // Of what the owner keeps from the models, nothing: how many there are, how long a text is or whether there is one at
+  // all is something of them, and asked with one condition after another a value is found by halves.
+  if (v.label.noModel) return { kind: v.t === "list" ? "list" : "value" };
+  if (v.t === "list") return { kind: "list", size: v.items.length };
   if (v.t === "rec") return { kind: "record", fields: Object.keys(v.fields) };
   const x = v.value;
-  if (typeof x === "string")
-    return { kind: "text", ...(v.label.noModel ? {} : { size: [...x].length }) };
+  if (typeof x === "string") return { kind: "text", size: [...x].length };
   if (typeof x === "number") return { kind: "number" };
   if (typeof x === "boolean") return { kind: "boolean" };
   if (x === null) return { kind: "null" };
@@ -31,7 +32,12 @@ function shape(v: Val): Pick<Handle, "kind" | "size" | "fields"> {
 
 export function toPlannerView(v: Val, path: string): Json {
   if (!plannerMaySee(v.label))
-    return { $handle: path, integrity: v.label.integrity, ...shape(v) } as unknown as Json;
+    return {
+      $handle: path,
+      // Who wrote what he keeps from the models is something of it too.
+      integrity: v.label.noModel ? "closed" : v.label.integrity,
+      ...shape(v),
+    } as unknown as Json;
   if (v.t === "v") return v.value;
   if (v.t === "list") return v.items.map((item, i) => toPlannerView(item, `${path}[${i}]`));
   return Object.fromEntries(

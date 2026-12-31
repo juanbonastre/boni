@@ -32,11 +32,17 @@ import {
 import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts";
 import { type BodyPart, bodySender } from "./bodyPart.ts";
 import { formatLanguage } from "./format.ts";
-import { type DropRow, type NewRow, sentBefore } from "./made.ts";
+import { type DropRow, type NewRow, sentBefore, versionNames } from "./made.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./mapLayout.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
 import { parseRecorded, parseSeries } from "./observations.ts";
 import { startOnce } from "./once.ts";
+import {
+  CHAT_ABILITIES,
+  type ChatAbility,
+  type ChatLevel,
+  type PageChatEdit,
+} from "./pageChatEdit.ts";
 import {
   type FeedProblem,
   type PageLinks,
@@ -126,6 +132,8 @@ export interface ConfirmRow {
   when?: { day: string; start?: string };
   /** What the proposal of an automation's run would change: said as its card in the Bandeja says it. */
   asks?: RunAsks;
+  /** A new collection's columns (D-128), each with its kind and, a list, its options. */
+  columns?: { name: string; type: string; options?: string[] }[];
   /** What the card of a proposal says of it now, worded as its card in the Bandeja (`inbox.state.*`). */
   word?: (typeof CARD_STATES)[number];
 }
@@ -196,6 +204,8 @@ export interface Notice {
   code: string;
   rule?: string;
   n?: number;
+  /** Where the turn put what he said, by the names he gave (D-128); `n`, how many there are in all. */
+  in?: string[];
 }
 /** A model that answered in place of the chosen one (`of`), whose provider refused the account: why, a fixed code. */
 export interface OtherModel {
@@ -235,7 +245,7 @@ export interface ConversationSummary {
   /** A page's chat it is answered in (D-61): its flow; "" for an ordinary conversation. */
   flow: string;
 }
-/** A page's chat (D-61, AU-137): the automation it is, its page and what it says. */
+/** A page's chat (D-61, AU-137): the automation it is, its page, what it says and what it is for (task 361). */
 export interface PageChat {
   flow: string;
   version: number;
@@ -244,6 +254,13 @@ export interface PageChat {
   welcome: string;
   buttons: { label: string; text: string }[];
   enabled: boolean;
+  /** What it is for, in the owner's words; "" while nobody has said it. */
+  instructions: string;
+  /** Its instructions carry data: they are changed in its editor. */
+  fixed: boolean;
+  /** Each collection it may see and what it does with it; null from a server that does not change a chat in its block. */
+  sees: { collection: string; name: string; level: ChatLevel; shown: boolean }[] | null;
+  does: ChatAbility[];
 }
 /** A turn of a conversation as the server keeps it. */
 export interface TurnView extends TurnResult {
@@ -683,6 +700,8 @@ export interface RuleSaid {
   byWeekday: number[];
   /** Monthly: which of the month's `byWeekday` it is (1 to 5), -1 the last. */
   nth: number | null;
+  /** Monthly, on several days: each the `n`th of its weekday `wd`, or the day `n` itself; -1, the last. */
+  on: { n: number; wd: number | null }[] | null;
   until: string | null;
 }
 export interface FollowSaid {
@@ -707,6 +726,19 @@ const optMatch = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v
 const timesOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
 /** The longest place and link of an event that a card paints. */
 const PLACE = 2600;
+/** Several days of a month, whole or not at all: some of them would be another repetition. */
+function monthDays(v: unknown): RuleSaid["on"] {
+  if (!Array.isArray(v) || !v.length || v.length > 40) return null;
+  const whole = (n: unknown, from: number, to: number): n is number =>
+    typeof n === "number" && Number.isInteger(n) && n >= from && n <= to;
+  const days = v.flatMap((x): NonNullable<RuleSaid["on"]> => {
+    const { n, wd } = isObj(x) ? x : {};
+    const last = n === -1;
+    if (wd === null) return last || whole(n, 1, 31) ? [{ n: n as number, wd }] : [];
+    return whole(wd, 0, 6) && (last || whole(n, 1, 5)) ? [{ n: n as number, wd }] : [];
+  });
+  return days.length === v.length ? days : null;
+}
 function parseInvitation(v: unknown): InvitationSaid | null {
   if (!isObj(v)) return null;
   const [day, time] = (optStr(v.until, 16) ?? "").split(" ");
@@ -728,6 +760,7 @@ function parseInvitation(v: unknown): InvitationSaid | null {
                 (d): d is number => Number.isInteger(d) && d >= 0 && d < 7,
               ),
               nth: [1, 2, 3, 4, 5, -1].find((n) => n === rule.nth) ?? null,
+              on: monthDays(rule.on),
               until: optMatch(rule.until, DAY_RE),
             }
           : null,
@@ -2579,12 +2612,26 @@ export function parseConfirmView(v: unknown): ConfirmView | null {
             },
           }
         : {}),
+      ...columnsOf(r.columns),
       ...cardWord(r.word),
     });
   }
   return { tool, title, rows };
 }
 
+/** A new collection's columns, all of them or none: a card never shows only some of what it asks. */
+const columnsOf = (v: unknown): Pick<ConfirmRow, "columns"> => {
+  if (!Array.isArray(v) || !v.length) return {};
+  const columns = v.flatMap((x) => {
+    const name = isObj(x) ? str(x.name, 80) : null;
+    const type = isObj(x) ? str(x.type, 20) : null;
+    if (!isObj(x) || !name || !type) return [];
+    if (!Array.isArray(x.options)) return [{ name, type }];
+    const options = x.options.filter((o): o is string => typeof o === "string");
+    return options.length === x.options.length ? [{ name, type, options }] : [];
+  });
+  return columns.length === v.length ? { columns } : {};
+};
 /** A proposal's word, only one this app knows. */
 const cardWord = (v: unknown): Pick<ConfirmRow, "word"> => {
   const word = CARD_STATES.find((x) => x === v);
@@ -2657,6 +2704,7 @@ export function parseTurn(v: unknown): TurnResult {
       code: str(n.code, 40) ?? "",
       ...(typeof n.rule === "string" ? { rule: n.rule.slice(0, 10) } : {}),
       ...(typeof n.n === "number" ? { n: n.n } : {}),
+      ...(Array.isArray(n.in) ? { in: strs(n.in) } : {}),
     })),
     ...(others.length ? { instead: others } : {}),
     error: typeof v.error === "string" ? v.error.slice(0, 80) : null,
@@ -2699,6 +2747,29 @@ function parsePageChat(v: unknown): PageChat | null {
           : [],
       ),
     enabled: v.enabled !== false,
+    instructions: typeof v.instructions === "string" ? v.instructions : "",
+    fixed: v.fixed === true,
+    sees: Array.isArray(v.sees)
+      ? v.sees.flatMap((x) =>
+          isObj(x) && typeof x.collection === "string"
+            ? [
+                {
+                  collection: x.collection,
+                  name: typeof x.name === "string" ? x.name : x.collection,
+                  level:
+                    x.level === "no" ||
+                    x.level === "read" ||
+                    x.level === "ask" ||
+                    x.level === "closed"
+                      ? x.level
+                      : "own",
+                  shown: x.shown === true,
+                },
+              ]
+            : [],
+        )
+      : null,
+    does: CHAT_ABILITIES.filter((x) => Array.isArray(v.does) && v.does.includes(x)),
   };
 }
 
@@ -4288,6 +4359,13 @@ export class AgentApi {
     const b = await this.call("GET", `chats/${encodeURIComponent(flow)}`);
     return isObj(b) ? parsePageChat(b.chat) : null;
   }
+  /** What changed of it, over the version its block was showing: the chat as it is then. */
+  async savePageChat(flow: string, version: number, change: PageChatEdit): Promise<PageChat> {
+    const b = await this.call("PUT", `chats/${encodeURIComponent(flow)}`, { version, ...change });
+    const c = isObj(b) ? parsePageChat(b.chat) : null;
+    if (!c) throw new ApiError(0, "bad-answer", "bad answer");
+    return c;
+  }
   /** To the trash. How many questions of an automation that waits in it went to the Bandeja (AU-222). */
   deleteConversation = async (id: string): Promise<number> => {
     const b = await this.call("DELETE", `conversations/${encodeURIComponent(id)}`);
@@ -5347,7 +5425,14 @@ export class AgentApi {
         `/${encodeURIComponent(type)}/rows`,
         // `copy`: a server gone back to one that knows no ids is asked for the duplicate of a row it has not, and refuses
         // it; it would make a row of its own, and another when this one is sent again.
-        { id, copy: id, values, ...(body ? { body } : {}), ...(sent.length ? { sent } : {}) },
+        {
+          id,
+          copy: id,
+          values,
+          ...(body ? { body } : {}),
+          ...(sent.length ? { sent } : {}),
+          ids: versionNames(e),
+        },
         "api/data/types",
       ),
     );
@@ -5355,15 +5440,16 @@ export class AgentApi {
   /** A change made without network: joined with what the row is now, and what clashes is not written over (DT-48). */
   offerRow = async (
     id: string,
-    w: Pick<RowWrite, "values"> & Partial<Pick<RowWrite, "body" | "was" | "seen">>,
+    w: Pick<RowWrite, "values"> & Partial<Pick<RowWrite, "body" | "was" | "seen" | "ids">>,
     entry: string,
     bodyWas?: readonly string[],
   ) => {
-    const { values, body, was, seen } = w;
+    const { values, body, was, seen, ids } = w;
     const what = {
       offer: true,
       entry,
       values,
+      ...(ids ? { ids } : {}),
       ...(was ? { was } : {}),
       ...(seen ? { seen } : {}),
       ...(body !== undefined ? { body, ...(bodyWas ? { bodyWas } : {}) } : {}),
@@ -5383,7 +5469,7 @@ export class AgentApi {
       undefined,
       "api/data/rows",
     );
-    return { asked: isObj(b) && b.asked === true };
+    return { asked: isObj(b) && b.asked === true, back: isObj(b) && b.back === true };
   };
   /** Another row like `copy`, with its values and its text, named `title`. */
   copyRow = (type: string, copy: string, title: string) => this.newRow(type, { copy, title });
@@ -5398,11 +5484,13 @@ export class AgentApi {
     was?: Record<string, DataValue[]>,
     bodyWas?: readonly string[],
     seen?: Record<string, string>,
+    ids?: Record<string, string[]>,
   ) => {
     const put = async (text: { body?: string; bodyPart?: BodyPart }) => {
       const what = {
         values,
         ...text,
+        ...(ids ? { ids } : {}),
         ...(was ? { was } : {}),
         ...(seen ? { seen } : {}),
         ...(body !== undefined && bodyWas ? { bodyWas } : {}),
@@ -5522,11 +5610,16 @@ export class AgentApi {
   /** What «Buscar» (Ctrl+K) finds among the records and pages by the words typed (task 169). */
   dataSearch = async (q: string) =>
     parseFound(await this.call("GET", `?q=${queryValue(q)}`, undefined, "api/data/search"));
-  deleteRow = async (id: string) =>
-    void (await this.call("DELETE", `/${encodeURIComponent(id)}`, undefined, "api/data/rows"));
+  /** `entry`: the name of this deletion, for the server to know it if it comes late (D-119). */
+  deleteRow = async (id: string, entry?: string) => {
+    const q = entry ? `?entry=${encodeURIComponent(entry)}` : "";
+    await this.call("DELETE", `/${encodeURIComponent(id)}${q}`, undefined, "api/data/rows");
+  };
   /** `collection`: the name of its collection, when that was deleted too and came back with it (task 244). */
-  restoreRow = async (id: string): Promise<{ collection?: string } | undefined> => {
-    const r = await this.call("POST", `/${encodeURIComponent(id)}/restore`, {}, "api/data/rows");
+  /** `over`: the name of the deletion it takes back, which may still be on its way. */
+  restoreRow = async (id: string, over?: string): Promise<{ collection?: string } | undefined> => {
+    const what = over ? { over } : {};
+    const r = await this.call("POST", `/${encodeURIComponent(id)}/restore`, what, "api/data/rows");
     return isObj(r) && typeof r.collection === "string" ? { collection: r.collection } : {};
   };
   /** A part of a collection with its own level: added (no id), changed or removed. */
@@ -5773,6 +5866,13 @@ export class AgentApi {
       withdrawn: isObj(b) && typeof b.withdrawn === "number" ? b.withdrawn : 0,
     };
   };
+  /** «Ajustes → Bancos» (core/banks.ts reads what it answers). `quiet`: asked by the screen itself while it waits. */
+  banks = (
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    body?: unknown,
+    quiet = false,
+  ) => this.call(method, path, body, "api/agent/banks", quiet);
   forgetMail = async () => void (await this.call("POST", "/forget", {}, "api/mail"));
   /** Where a mail of the collection opens in its webmail (task 68): Gmail's own address of it, or null. */
   mailWebmail = async (id: string): Promise<string | null> => {

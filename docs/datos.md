@@ -169,7 +169,9 @@ enteros en `ops`: son pocos y pequeños. Las etiquetas de un registro se leen de
 - **DT-13** (D2, hecho) · La migración del historial sigue los pasos del §6.2: copia antes, conversión por
   tramos, comprobación registro a registro, las dos formas escritas a la vez durante un plazo y vuelta atrás probada.
 - **DT-14** (D2, hecho) · La historia de un registro se lee por su índice, nunca recorriendo la tabla (A-47), y
-  se mide con el volumen del dueño antes de publicarse (A-15).
+  se mide con el volumen del dueño antes de publicarse (A-15). Los cambios se leen de uno en uno, y ninguno se queda
+  dos veces en memoria, como está en `ops` y ya leído: la historia de un texto de 95 KB cambiado 400 veces pedía más
+  de 200 MB de los 256 del servidor y ahora pide unos 110 (tarea 382).
 
 **De dónde sale la forma de los textos.** Es la de los programas que guardan versiones (un texto entero y, detrás, una
 cadena de diferencias con tope): Mercurial midió que limitar la cadena a 15 cuesta un 6 % más de sitio y a 10 un 15 %,
@@ -1364,9 +1366,20 @@ cambio.
   números se repiten, y el mismo puede ser de otro.
 - **Un id cogido se cambia también en lo que espera en `unsent.json`**: una fila del servidor cambiada aquí puede
   nombrar la nueva.
-- **Conocido y dejado así**: si él vuelve a un valor de antes en una fila hecha aquí, y una petición vieja con otra
-  palabra suya llega al servidor después que la nueva, queda la vieja. Es suya, está en el historial, y con red pasa lo
-  mismo; distinguirla pediría un número de orden en cada petición.
+- **Lo que llega tarde no gana a lo que se hizo después** (D-119, tarea 368). Volver a un valor de antes deja en la fila lo
+  mismo que la petición vieja dice que había (`was`), así que ni `was` ni el registro la distinguen. Cada escritura lleva
+  por eso un nombre por campo (`ids`): el suyo y, detrás, los de aquellas a las que sustituye. El servidor recuerda
+  noventa días los nombres de las que ya hizo y de las sustituidas (`settled_writes`, solo nombres): lo que llega con uno de
+  esos no se escribe, y se contesta con la fila como está. Es la clave de idempotencia de siempre más la lista de lo que
+  se sustituye; un número de orden por dispositivo pediría un contador que sobreviva a dos ventanas, a Android con la app
+  cerrada y a un reloj atrasado. El nombre acaba en la huella de lo que se escribió: si no casa con lo que viene (una app
+  de antes que juntó algo encima), no cuenta como hecho. Una fila creada aquí usa como nombre el instante de cada versión;
+  un borrado, su `entry`, que «Deshacer» manda al restaurar (`over`) y retira ese borrado una sola vez; uno por el que la
+  Bandeja preguntó tampoco se hace cuando llega el primero. Un gasto deshecho o corregido antes de llegar deja su
+  `client_id` apuntado como deshecho. Sin `ids` (una app de antes) todo sigue como estaba, y un servidor de antes no los
+  lee. Conocido y dejado así: «Descartar» algo que espera no retira la petición que ya salió, así que si llega después se
+  hace; y un «Deshacer» que llega el último devuelve la fila aunque otro dispositivo la recuperara y la borrara de nuevo
+  entretanto (vuelve a la vista, no se pierde nada).
 - **«Cerrar sesión» cuenta lo que espera en todas las ventanas** (tarea 320), cada página o fila una vez: se van todas
   con la cuenta. Se lee de la lista de cada una en el equipo (`everyUnsent`).
 - **Lo que el servidor rechaza está en el equipo antes de volver a enviarse** (D-65, tarea 320): entre un choque y la
@@ -1414,7 +1427,7 @@ cambio.
 ### 11.8 Volver a una versión anterior
 
 - **DT-50** (D7, hecho) · Se puede volver atrás en la app o en el servidor sin perder nada escrito y sin tocar el
-  almacén: D7 no cambia ninguna tabla.
+  almacén: D7 no cambia ninguna tabla (la tarea 368 añadió después `settled_writes`, §11.6).
 
 | Vuelve atrás | Qué pasa |
 |---|---|

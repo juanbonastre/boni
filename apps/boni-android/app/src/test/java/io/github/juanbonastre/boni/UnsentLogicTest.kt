@@ -223,6 +223,17 @@ class UnsentLogicTest {
     }
 
     @Test
+    fun task368EachFieldKeepsTheNamesOfItsWritesTheLastFirst() {
+        val first = row("e_1", 10, JSONObject().put("a", "B").put("b", "1")).put("ids", JSONObject("""{"a":["x"],"b":["x"]}"""))
+        // `c` was answered: it is not in it any more, and neither are its names.
+        val second = row("e_1", 20, JSONObject().put("a", "C")).put("ids", JSONObject("""{"a":["y","x"],"c":["w"]}"""))
+        val both = UnsentLogic.joined(first, second)
+        assertBody("""{"a":["y","x"],"b":["x"]}""", both.getJSONObject("ids"))
+        for (offers in listOf(true, false))
+            assertBody("""{"a":["y","x"],"b":["x"]}""", UnsentLogic.requestOf(both, offers)!!.body!!.getJSONObject("ids"))
+    }
+
+    @Test
     fun task245ANotesTextGoesWithWhatItWasMadeOn() {
         fun text(at: Long, body: String, made: String?) = row("r1", at, JSONObject()).put("body", body)
             .also { if (made != null) it.put("bodyMade", JSONObject(made)) }

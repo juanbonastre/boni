@@ -127,6 +127,11 @@ export type UnsentWrite = {
       late?: true;
       /** Which write it is to the server, sent more than once: the same while anything of it waits. */
       entry?: string;
+      /**
+       * Of each field (`body`, its text), the names of its writes, the last first: the one that goes, then those it
+       * takes the place of, which may still be on their way (D-119, `named`).
+       */
+      ids?: Record<string, string[]>;
     }
   | { kind: "new-page"; parent: string | null }
 );
@@ -192,7 +197,7 @@ export const rowWrite = (
 });
 
 /** What a row's write has beside what it writes, for what is left of it or takes its place: of several, in order. */
-export const lateOf = (...of: RowWrite[]): Pick<RowWrite, "late" | "entry" | "seen"> => {
+export const lateOf = (...of: RowWrite[]): Pick<RowWrite, "late" | "entry" | "seen" | "ids"> => {
   const entry = of.find((w) => w.entry)?.entry;
   let seen: Record<string, string> = {};
   // A field written again is as it was seen the last time.
@@ -201,12 +206,57 @@ export const lateOf = (...of: RowWrite[]): Pick<RowWrite, "late" | "entry" | "se
       ...Object.fromEntries(Object.entries(seen).filter(([f]) => !(f in w.values))),
       ...w.seen,
     };
+  let ids: Record<string, string[]> = {};
+  // Those of what it writes: a field that is out of it was answered, and written again it is another write.
+  for (const w of of)
+    ids = idsOf(
+      ids,
+      Object.fromEntries(
+        Object.entries(w.ids ?? {}).filter(([f]) =>
+          f === "body" ? w.body !== undefined : f in w.values,
+        ),
+      ),
+    );
   return {
     ...(of.some((w) => w.late) ? { late: true } : {}),
     ...(entry ? { entry } : {}),
     ...(Object.keys(seen).length ? { seen } : {}),
+    ...(Object.keys(ids).length ? { ids } : {}),
   };
 };
+/** More names of a field's writes than these are not kept: the oldest go. */
+const MOST_IDS = 100;
+/** The names of an earlier write and of a later one, joined: the later's first. */
+function idsOf(a: Record<string, string[]>, b: Record<string, string[]>): Record<string, string[]> {
+  const out = { ...a };
+  for (const [f, l] of Object.entries(b))
+    out[f] = [...new Set([...l, ...(a[f] ?? [])])].slice(0, MOST_IDS);
+  return out;
+}
+/**
+ * A row's write with the name of what goes of each field (`ids`): given as he writes it, and as it is sent if it had
+ * none. A name ends in the mark of what it was given to: the
+ * same thing sent again keeps its own, and what says something else gets another, in front of those it takes the place
+ * of. The server looks at the mark too, so a write is never taken for one that said another thing. Of the user's own
+ * rows alone.
+ */
+export function named(w: RowWrite, newName: () => string): RowWrite {
+  if (!/^e_/.test(w.id)) return w;
+  const ids = { ...w.ids };
+  const all = [
+    ...Object.entries(w.values).map(([f, v]) => [f, JSON.stringify(v ?? null)] as const),
+    ...(w.body === undefined ? [] : [["body", w.body] as const]),
+  ];
+  let name = "";
+  for (const [f, said] of all) {
+    const mark = `.${textMark(said)}`;
+    const had = ids[f] ?? [];
+    if (had[0]?.endsWith(mark)) continue;
+    name ||= newName();
+    ids[f] = [`${name}${mark}`, ...had].slice(0, MOST_IDS);
+  }
+  return name ? { ...w, ids } : w;
+}
 /** A row's write with how the columns of `type` were as it was written; as it is where the server did not say it. */
 export const seenAs = (w: RowWrite, type: { id: string; seq?: number } | undefined): RowWrite =>
   type?.seq === undefined || !/^e_/.test(w.id)
@@ -468,6 +518,11 @@ export function failedAgain(
  * (kept by an app before task 209) has an empty one, so it is joined with what the server has, never written over it.
  */
 function checked(w: KeptWrite, made: boolean): KeptWrite {
+  if (w.kind === "row" && w.ids !== undefined) {
+    const { ids, ...rest } = w;
+    const its = ids && typeof ids === "object" ? Object.values(ids) : [null];
+    if (!its.every((l) => Array.isArray(l) && l.every((x) => typeof x === "string"))) w = rest;
+  }
   if (w.kind === "row" && w.bodyMade !== undefined) {
     const { bodyMade: m, ...rest } = w;
     const ok =
