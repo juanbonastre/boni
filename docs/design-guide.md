@@ -3115,7 +3115,7 @@ AU-222). Who answers it or puts it away is what the server
   under it in `--bad`), one row per input (name, type, a remove icon button), «Añadir entrada», its code in the same
   editor and «Borrar»; «Añadir herramienta» under the list, up to 8, and «Añadir de «Funciones»» when he has any (AU-147): one of those says «Funciones» in its line, opens to be read and is only taken away here. «Modelo» is a closed select, the same in an «Agente» and in the readers, asked by the
   step's kind of call (§5.16, AU-238): first «El de la cuenta · claude-…» (the account's row of that kind, by the
-  model's name without the provider), then an optgroup «Etiquetas» (each «Barato · m-ejemplo», or disabled with
+  model's name without the provider; in the «Revisora», the one that reviews, AU-245), then an optgroup «Etiquetas» (each «Barato · m-ejemplo», or disabled with
   «Sin modelo» or «Caducada», AU-241) and an optgroup «Modelos» (the models offered for that kind); a choice no
   longer offered reads «… · no disponible». «Conexiones» is the «Código»'s table with «Leer» a select «No / Sí», each cell's limits under
   its select in 12 px `--muted` («hasta 20», «1 campo · hasta 5»), and «Conectar» (ghost, small, a menu of the

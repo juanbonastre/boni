@@ -39,6 +39,7 @@ import {
   type ChatMessage,
   type CodeContext,
   type CodeProblem,
+  callKindOf,
   callsOf,
   callTrigger,
   chatStart,
@@ -49,7 +50,6 @@ import {
   type FieldLabel,
   type GivenAnswer,
   isChangeType,
-  isReaderType,
   isSame,
   type KeptNames,
   keptNames,
@@ -196,8 +196,8 @@ export function contextOf(
 /**
  * What stops publishing an AI step that only the server can tell (AU-166, AU-199, AU-241): a «Modelo» that would not
  * answer now — a model's id the gate no longer offers for the step's kind (AU-235), a tag «Sin modelo» or whose model
- * has an old evaluation (AU-238) — as `param.value` on `model` (a version already published keeps its own while its
- * key exists, PR 490 choice 6); and a collection no model may read connected to an «Agente» (`connection.notAllowed`
+ * has an old evaluation (AU-238), in Boni's pieces too (AU-245) — as `param.value` on `model` (a version already
+ * published keeps its own while its key exists, PR 490 choice 6); and a collection no model may read connected to an «Agente» (`connection.notAllowed`
  * with `why: "private"`, on `connections`). Both are errors of the step; `blocking` keeps those a trigger reaches.
  */
 export function aiProblems(store: UserStore, a: Automation): Problem[] {
@@ -206,16 +206,15 @@ export function aiProblems(store: UserStore, a: Automation): Problem[] {
   const out: (Problem | CodeProblem)[] = [];
   const reach = reachStore(store, "UTC");
   for (const step of [...a.steps].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))) {
-    const agent = step.type === AGENT_TYPE;
-    if (!agent && !isReaderType(step.type)) continue;
+    const kind = callKindOf(step.type);
+    if (!kind) continue;
     const model = step.params.model;
     if (typeof model === "string" && model !== "") {
-      const kind = agent ? "agent" : "reading";
       const r = m.models.resolveModel(m.account, kind, model);
       if ("refused" in r || !m.models.offered(m.account, r.id, kind))
         out.push({ code: "param.value", severity: "error", step: step.id, param: "model" });
     }
-    if (agent)
+    if (step.type === AGENT_TYPE)
       for (const c of step.connections ?? [])
         if (reach.privateTo(c.collection))
           out.push({

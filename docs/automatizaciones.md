@@ -4164,8 +4164,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   y ese informe nunca entran en el repositorio. Solo se despliega si todas coinciden o su diferencia es una de «Lo
   que cambia». No se corren los dos motores a la vez en su cuenta de verdad: doblaría las llamadas a modelos y
   retrasaría lo que quiere usar. La prueba: `apps/server/src/automations/convert.test.ts`.
-  Desde la tarea 154 (§5.16): qué «Modelo» lleva cada paso convertido lo dice AU-245 (ninguno, salvo
-  la «Revisora» de una cuenta cuyo «Revisor» no es su «Lector»).
+  Desde la tarea 154 (§5.16): qué «Modelo» lleva cada paso convertido lo dice AU-245 (ninguno).
   Hecho en S1 (`apps/server/src/automations/convert.ts`): se convierten por código los flujos del dueño que se inician
   a mano o a su hora; los de Boni y los que inicia otra cosa (un correo, el chat de página) siguen siendo flujos
   hasta S2. Lo que no se puede convertir queda apagado con su aviso, como dice la regla (decidido el 2026-12-03: una
@@ -4971,7 +4970,7 @@ Dos cosas de los usos se quedan, porque no eran de la pantalla:
 | «Agente» (`planner`) | La fila «De la cuenta · Agente» | La parte «Agente» de la evaluación de ese modelo | El chat y cada «Agente» sin modelo elegido: siguen con él, por «El de la cuenta» |
 | «Lector» (`reader`) | La fila «De la cuenta · Lectura» | La parte «Lectura» de la evaluación de ese modelo | Los lectores sin modelo elegido y los de un turno: siguen con él |
 | «Decisor» (`decider`) | La fila «De la cuenta · Decisión» | La evaluación del modelo de decisión, entera | La pieza «Decisora»: sigue con él. Un `classify` de un flujo suyo, convertido, pasa a leerlo «Lectura» (AU-245) |
-| «Revisor» (`reviewer`) | Ninguna fila. Si era otro modelo que el «Lector», la conversión lo deja escrito en la pieza «Revisora» (AU-245) | La parte «Lectura» (son sus mismos casos; de dos resultados, el más nuevo) | Lo que revisa lee con «Lectura» |
+| «Revisor» (`reviewer`) | Ninguna fila. Si era otro modelo que el «Lector», la «Revisora» sin «Modelo» sigue con él y su paso lo dice (AU-245) | La parte «Lectura» (son sus mismos casos; de dos resultados, el más nuevo) | Lo que revisa lee con «Lectura» |
 
 **Lo que se miró fuera (ideas, nada copiado).** n8n no tiene usos ni modelo de la cuenta: cada agente lleva colgado
 su modelo con su credencial, y para elegir entre varios hay un nodo aparte con reglas en orden (gana la primera).
@@ -5111,7 +5110,7 @@ explica nada dentro de la app: son nombres y valores.
   Un paso con «El de la cuenta» se publica siempre que su fila tenga modelo, como hoy.
   «Decisión» solo sale cuando hay cargado un modelo de decisión con su evaluación o el servidor trae uno; sin
   ella, o si falla, decide la lectura, como hoy. La usa la pieza «Decisora» (AU-127). No hay fila «Revisor»: las
-  piezas que revisan leen con «Lectura». Cambiar una fila cambia desde la siguiente ejecución lo que hacen todas
+  piezas que revisan leen con «Lectura» (salvo un «Revisor» elegido antes, AU-245). Cambiar una fila cambia desde la siguiente ejecución lo que hacen todas
   las automatizaciones y conversaciones que no eligieron, y «Cambiar» lo dice con su cuenta («La usan 6
   automatizaciones») antes de guardar. Que estas filas existan se decidió así (decisión 22). Las pruebas:
   `apps/server/src/models.test.ts` («AU-236 · a step and a conversation that chose nothing use the account's row
@@ -5229,30 +5228,42 @@ explica nada dentro de la app: son nombres y valores.
   Los ids que guardan las conversaciones y los pasos no se reescriben: son los mismos. El campo `roles` de hoy se
   queda como estaba, para la vuelta atrás y para el motor de antes mientras siga dentro (decisión 21); las rutas
   por uso de hoy (`…/models/roles/:uso`) siguen contestando a la versión de escritorio anterior hasta la entrega
-  que trae la pantalla nueva. Si su «Revisor» de hoy es otro modelo que su «Lector», el motor de antes lo sigue
-  usando hasta la conversión, y la conversión lo deja escrito en el paso (AU-245). Las pruebas:
+  que trae la pantalla nueva. Si su «Revisor» de hoy es otro modelo que su «Lector», la «Revisora» lo sigue
+  usando mientras su paso no tenga «Modelo» (AU-245). Las pruebas:
   `apps/server/src/models.test.ts` («AU-244 · with settings shaped like a person's, every use, conversation and
   step answers with the same connection and model before and after, every model is offered where it was and
   nowhere else, twice run changes nothing, and the keys are not read»).
-- **AU-245** (FM, en parte) · Lo que lleva de modelo un paso convertido (F16, AU-150, AU-223). Los flujos de hoy
-  no guardan modelo en sus pasos: lo ponía el uso. La conversión no escribe «Modelo» en ningún paso («El de la
-  cuenta»), con una excepción: la pieza «Revisora», cuando el «Revisor» de la cuenta es otro modelo que su
-  «Lector», lleva el id de ese modelo, para que revise el mismo de siempre y se vea en su paso. Lo dice una
-  función de `models.ts` (`modelRefOf(cuenta, uso)`: nada para «Agente», «Lector» y «Decisor»; nada o un id para
-  «Revisor»), que la conversión llama en el servidor; el traductor puro (`planToAutomation`) no escribe modelos.
-  Las versiones «De: Boni» de las automatizaciones de Boni no llevan modelo nunca (son las mismas para toda
-  cuenta). La pieza «Decisora» sigue llamando a «De la cuenta · Decisión». Un `classify` de un flujo suyo se
-  convierte en «Clasificar» (AU-223), que es una lectura: si la cuenta tiene un modelo de decisión, hoy ese
-  `classify` lo contesta él y convertido lo contesta la lectura; es una línea de «Lo que cambia» (AU-224) que la
-  conversión tiene que decir. Las pruebas: `apps/server/src/models.test.ts` («AU-245 · the model a converted step
-  carries: none for the agent, the reader and the decider, and the reviewer's own only when it differs from the
-  reader's»).
-  Lo que se construyó en la F16 es otra cosa: la conversión no llama a `modelRefOf`, y la «Revisora» nace sin «Modelo»
-  como los demás pasos. Sin él revisa con el «Revisor» que la cuenta tenía. Con un
-  «Modelo» elegido en su paso, revisa ese; hasta la tarea 402 el paso lo ofrecía y la ejecución no lo
-  miraba (`apps/server/src/mail.test.ts`, «AU-245 · the «Modelo» he chose for the «Revisora»…»).
-  Falta: decir bien cuál revisa cuando el «Revisor» de la cuenta es otro modelo que su «Lector». En ese caso el paso
-  dice «El de la cuenta» con el nombre del «Lector», y el mapa no dice ninguno en «Revisar instrucciones».
+- **AU-245** (FM, hecho) · Lo que lleva de modelo un paso convertido (F16, AU-150, AU-223) y con cuál revisa la
+  «Revisora». Los flujos de antes no guardaban modelo en sus pasos: lo ponía el uso. La conversión no escribe «Modelo» en
+  ningún paso («El de la cuenta»), y las versiones «De: Boni» de las automatizaciones de Boni no llevan modelo nunca (son
+  las mismas para toda cuenta). La pieza «Decisora» sigue llamando a «De la cuenta · Decisión». Un `classify` de un
+  flujo suyo se convierte en «Clasificar» (AU-223), que es una lectura: si la cuenta tiene un modelo de decisión, antes
+  ese `classify` lo contestaba él y convertido lo contesta la lectura; es una línea de «Lo que cambia» (AU-224) que la
+  conversión tiene que decir.
+  La «Revisora» revisa con el «Modelo» de su paso. Sin él, con la fila «Lectura», como toda pieza que lee (AU-236), con
+  una excepción: si la cuenta había elegido un «Revisor» que era otro modelo que su «Lector», revisa con ese mientras su
+  clave esté. Nunca con el «Revisor» que trae el servidor: hasta la tarea 412 lo hacía aunque la fila
+  «Lectura» fuera otra, y sus decisiones iban a un modelo que la cuenta no había elegido. Cuál es lo dice un solo sitio
+  de `models.ts` (`reviewerRole`, que usan la llamada y `answerOf`), y por eso el paso («El de la cuenta · …») y el mapa,
+  en «Revisar instrucciones», nombran el que de verdad revisa; con un «Modelo» en el paso publicado, el mapa nombra ese.
+  «Publicar» comprueba el «Modelo» de las piezas de Boni como el de cualquier paso (AU-199, AU-241), cada una con su
+  clase de llamada. Una versión nueva de Boni no se para por un «Modelo» que ya corría (AU-221). Las pruebas:
+  `apps/server/src/models.test.ts` («AU-236 · AU-245 · the «Revisora» with no «Modelo»…»), `apps/server/src/mail.test.ts`
+  («AU-245 · the «Modelo» he chose for the «Revisora»…»), `apps/server/src/automations/ai.test.ts` («AU-245 ·
+  «Publicar» checks…»), `apps/server/src/automations/mail.test.ts` («AU-221 · AU-245 · …»),
+  `apps/server/src/flowMap.test.ts` y `apps/boni-web/src/core/modelChoices.test.ts` (las de AU-245), y en pantalla
+  `e2e-boni/automations-mail-panels.spec.ts` («AU-245 · the «Revisora»'s «Modelo» names…»).
+
+  Cuando falla (AU-245):
+
+  - **Límites**: ninguno nuevo; el paso y el mapa dicen un solo modelo.
+  - **Errores**: sin red, o con un servidor anterior que no dice cuál revisa, el paso dice «El de la cuenta» sin nombre,
+    nunca el del «Lector» en su lugar. Un «Modelo» del paso sin su clave para la revisión con su motivo, y el mapa no
+    lo nombra.
+  - **Conflicto**: la fila «Lectura» cambiada en otra ventana vale desde la revisión siguiente; el paso abierto dice la
+    nueva al abrirlo otra vez, y el mapa al leerse de nuevo.
+  - **Vacío**: con «Lectura» «Sin modelo» nadie revisa en su lugar, el paso no da nombre y el mapa no nombra ninguno.
+  - **Móvil**: el «Modelo» se lee y no se cambia, como todo el lienzo (AU-74).
 
 **Cuando el proveedor rechaza la cuenta (tarea 133, 2026-12-23, A-54).** Sin saldo, con el límite de gasto alcanzado o
 con la clave rechazada, un proveedor no contesta a nada hasta que alguien lo arregla, y todo lo que usa sus modelos
@@ -5335,7 +5346,7 @@ modelo no hay cifra, como hoy; después, lo que costó la última queda junto a 
 
 | PR | Qué | Antes de | Estado |
 |---|---|---|---|
-| **M1** Servidor y núcleo | La lista, las etiquetas, «De la cuenta», la evaluación del modelo (`evalModel` y la puerta de AU-235), `resolveModel`, la migración (AU-244), la ruta de opciones con `planners` como su caso, el valor `tag:` en el catálogo y en `aiProblems`, `modelRefOf` (AU-245), el mapa, y las rutas por uso de hoy contestando igual. Sin pantalla: en la app no cambia nada | La conversión de la F16 (su S1), que llama a `modelRefOf` y cuyo informe en seco compara modelos | en main (#521) |
+| **M1** Servidor y núcleo | La lista, las etiquetas, «De la cuenta», la evaluación del modelo (`evalModel` y la puerta de AU-235), `resolveModel`, la migración (AU-244), la ruta de opciones con `planners` como su caso, el valor `tag:` en el catálogo y en `aiProblems`, con qué modelo revisa la «Revisora» (AU-245), el mapa, y las rutas por uso de hoy contestando igual. Sin pantalla: en la app no cambia nada | La conversión de la F16 (su S1), cuyo informe en seco compara modelos | en main (#521) |
 | **M2** Pantallas | Ajustes → Modelos, el desplegable «Modelo» del paso, el chip del chat, a ancho de teléfono; la guía de diseño; quita las rutas por uso si ya no hay quien las pida | El despliegue de la F16, para que salga todo en una entrega | en main (#530, con su revisión de conformidad; sus dos hallazgos medios, la cuenta de automatizaciones en la pregunta de AU-241 y las opciones que se quedaban viejas en el chip y en «Modelo», en el PR de las tareas 139, 149 y 150); las rutas por uso y `planners` se quedan (la versión de escritorio anterior las pide) |
 
 M1 no toca lo que construye ahora la F16 (su parte pura no escribe modelos) y puede ir en paralelo con ella. M2 toca
@@ -6915,7 +6926,7 @@ un punto «hecho» o «en parte» sin una prueba que corra con su número en el 
 | **F17** Páginas | Nombres de bloques, eventos, quién puede iniciarla («Páginas»), pasos de «Página», bloques con datos de una automatización, el menú de fila | En una página, un botón «Calcular» toma el mes y la categoría de dos controles y pinta una gráfica con lo que calcula una automatización; otro, «Explicar», se los pasa a un «Agente» y su respuesta sale en un texto de la página. Desde el primer PR (tarea 87, 2026-12-24) el criterio se cumple. Desde el segundo PR (2026-12-24), un control que cambia o la página que se abre también la inician (AU-131), y «Leer valores» y «Poner valor» trabajan con los controles (AU-134). Desde el tercero (2026-12-24): «Abrir página» y las páginas en el Mapa (AU-134), el nombre de un bloque puesto a mano (AU-130), los bloques con datos de una automatización (AU-135) y el menú de una fila (AU-138). `$page` se deja fuera, con su porqué (AU-132), y el registro único lo leen ya las pantallas (AU-139); el asistente y el MCP, desde la F18 | en main |
 | **F18** Más maneras | «Cuando cambia una colección» con sus topes, «Al subir un archivo», «Falla una automatización», «Llamar automatización», «Esperar», «Por tandas» | Los dos ejemplos de la tarea 88: el aviso por un movimiento grande llega una vez, y marcar hecha una tarea que se repite crea la siguiente con Deshacer; un ciclo no se puede publicar. Desde el primer PR (tarea 88, 2026-12-24): «Llamar automatización» y «Devolver», «Falla una automatización», «Esperar» y «Por tandas» (AU-112, AU-116, AU-118, AU-119), así que un ciclo ya no se puede publicar. Desde el segundo PR (2026-12-24), el asistente ejecuta las que lo permiten (AU-142) y él y el MCP leen la lista única de lo que las inicia (AU-139). Desde el tercero (2026-12-24): «Cuando cambia una colección» (AU-113) y «Al subir un archivo» (AU-117), así que los dos ejemplos de la tarea 88 se cumplen | en main |
 | **F19** Lo demás | Paquetes (tarea 89), «Pedir a Boni», «Escribir con IA», plantillas, funciones guardadas | Pide en el editor «añade un aviso si se pasa del presupuesto» y acepta el cambio marcado paso a paso. Desde el primer PR (tarea 89, 2026-12-24): plantillas y funciones guardadas (AU-146, AU-147). Desde el segundo PR (2026-12-24): los paquetes (AU-145), y Ajustes → Extensiones ya no está. Desde el tercero (2026-12-30): «Pedir a Boni» y «Escribir con IA» (AU-141, AU-39), probados con un modelo de verdad. Queda la conciliación como paquete, que espera su comprobación sobre una copia de los datos del dueño | en curso |
-| **FM** Modelos | «Modelos» sin usos (§5.16): una lista de modelos cargados, etiquetas, «De la cuenta», una evaluación por modelo, el «Modelo» de un paso con un modelo o una etiqueta, y el cambio desde los cuatro usos sin perder nada | En Ajustes → Modelos ve sus modelos de hoy en una lista, sin usos; pone «Barato» a dos, la elige en un «Clasificar» y «Lo que hizo» dice cuál contestó; su chat y sus automatizaciones siguen con el mismo modelo que antes. Revisión de la fase (2026-12-04, tarea 154; `docs/agents/conformance.md`): todo su código está; 12 de 14 puntos hechos. Salvo, de otras fases: que las propuestas de «Pedir a Boni» pasen por `keepOwnModels` (AU-243, con AU-141 en la F19) y que la conversión escriba el modelo de la «Revisora» con `modelRefOf` (AU-245, en la F16) | en main |
+| **FM** Modelos | «Modelos» sin usos (§5.16): una lista de modelos cargados, etiquetas, «De la cuenta», una evaluación por modelo, el «Modelo» de un paso con un modelo o una etiqueta, y el cambio desde los cuatro usos sin perder nada | En Ajustes → Modelos ve sus modelos de hoy en una lista, sin usos; pone «Barato» a dos, la elige en un «Clasificar» y «Lo que hizo» dice cuál contestó; su chat y sus automatizaciones siguen con el mismo modelo que antes. Revisión de la fase (2026-12-04, tarea 154; `docs/agents/conformance.md`): todo su código está; 12 de 14 puntos hechos. Salvo, de otras fases: que las propuestas de «Pedir a Boni» pasen por `keepOwnModels` (AU-243, con AU-141 en la F19); con qué modelo revisa la «Revisora» (AU-245) se terminó en la tarea 412 | en main |
 
 El lienzo (F14b) se enseña al dueño en cuanto se puede tocar, antes de seguir: si la forma no le vale, se cambia ahí y
 no cuatro fases después.
@@ -7305,8 +7316,8 @@ los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar�
       (AU-236). Prueba: `apps/server/src/models.test.ts` («AU-236 · a step and a conversation that chose nothing
       use the account's row of their kind…»).
     - «Revisor» desaparece: lo que revisa lee con «Lectura». Si su «Revisor» de hoy es otro modelo que su «Lector»,
-      la conversión lo deja escrito en la pieza «Revisora» (AU-245). Prueba: `apps/server/src/models.test.ts`
-      («AU-245 · the model a converted step carries…»).
+      la «Revisora» sigue con él y su paso lo dice (AU-245). Prueba: `apps/server/src/models.test.ts`
+      («AU-236 · AU-245 · the «Revisora» with no «Modelo»…»).
 23. **En una etiqueta con dos modelos, si el primero falla no entra el segundo.** El diseño de «Modelos» sin usos
     (tarea 154) preguntó si, cuando el modelo de una etiqueta no contesta (el proveedor caído, el tiempo agotado),
     entra el siguiente de la etiqueta, con la recomendación de que no. **Decidido el 2026-11-18: la recomendada** (la

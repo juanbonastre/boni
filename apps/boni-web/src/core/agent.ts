@@ -1875,6 +1875,8 @@ export interface ModelsList {
 export interface ModelChoices {
   kind: ModelKind;
   account: { value: string | null; answers: string | null };
+  /** The model «El de la cuenta» is for the «Revisora», who may have her own (AU-245); absent: the server does not say. */
+  reviewer?: string | null;
   tags: {
     id: string;
     name: string;
@@ -1917,6 +1919,8 @@ export interface MapNode extends MapNodeLike {
   cost: number;
   models: string[];
   roles: string[];
+  /** The models that would answer it now, by their ids: what is read of a node with no roles (AU-245). */
+  answers?: string[];
   proposals: number;
   accepted: number;
   /** The Bandeja: rejected in the period, and waiting now. */
@@ -2054,6 +2058,7 @@ export function parseMap(b: unknown): MapView | null {
       cost: numOf(n.cost),
       models: strs(n.models, 8).map((m) => m.slice(0, 80)),
       roles: strs(n.roles, 8).filter((r) => /^[a-z]{1,20}$/.test(r)),
+      answers: strs(n.answers, 8).map((m) => m.slice(0, 200)),
       proposals: numOf(n.proposals),
       accepted: numOf(n.accepted),
       rejected: numOf(n.rejected),
@@ -2408,6 +2413,7 @@ export function parseModelChoices(b: unknown): ModelChoices | null {
   return {
     kind,
     account: { value: nullStr(a.value), answers: nullStr(a.answers) },
+    ...("reviewer" in b ? { reviewer: nullStr(b.reviewer) } : {}),
     tags: tagsIn(b.tags).flatMap((t) => {
       const id = nullStr(t.id, 40);
       return id
