@@ -1,4 +1,5 @@
 import type { Ability, StepsGraph } from "@boni/automations";
+import type { Repeats, Scope } from "@boni/calendar";
 import {
   type ControlBlock,
   type DatabaseFilter,
@@ -53,6 +54,7 @@ import {
 } from "./pageLinks.ts";
 import { type ControlRef, type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { type MadeOf, madeIn } from "./screenReads.ts";
+import { repeatsFrom } from "./series.ts";
 import { parseTalks, type TalksFound } from "./talkFound.ts";
 import type { RowWrite } from "./unsent.ts";
 import { tracked } from "./wait.ts";
@@ -3766,6 +3768,26 @@ export interface DataType {
   form?: string;
   /** It keeps events too (D-140): a record is one of its tasks only once that box holds a value. */
   events?: true;
+  /** How its events repeat, where its calendar keeps it (core/series.ts). */
+  repeats?: Repeats;
+}
+/** What is asked of the server about a day of a repeated event (apps/server/src/seriesEdit.ts). */
+export interface SeriesAsked {
+  rows: { id: string; day?: string }[];
+  scope: Scope;
+  values?: Record<string, DataValue>;
+  was?: Record<string, DataValue[]>;
+  /** Its name: sent twice, it is done once. */
+  entry: string;
+  /** The id of the record it may make. */
+  make: string;
+}
+export interface SeriesChange {
+  undo: number[];
+  gone: string[];
+  made: string[];
+  /** How many records it left another way. */
+  n: number;
 }
 export interface ProtectionRule {
   id: string;
@@ -3833,6 +3855,7 @@ export interface TrashedColumn {
 
 function parseDataType(v: unknown): DataType | null {
   if (!isObj(v) || typeof v.id !== "string" || !Array.isArray(v.fields)) return null;
+  const repeats = repeatsFrom(v.repeats);
   return {
     id: v.id,
     ...(typeof v.parent === "string" ? { parent: v.parent } : {}),
@@ -3870,6 +3893,7 @@ function parseDataType(v: unknown): DataType | null {
         }
       : {}),
     ...(v.calendar === true ? { calendar: true } : {}),
+    ...(repeats ? { repeats } : {}),
     rules: Array.isArray(v.rules)
       ? v.rules.flatMap((r): ProtectionRule[] =>
           isObj(r) && typeof r.id === "string" && filterErrors(r.filter).length === 0
@@ -5086,9 +5110,12 @@ export class AgentApi {
     );
     return isObj(b) && typeof b.undo === "number" ? b.undo : null;
   };
-  /** A change of his made by hand, taken back: its operations (409 when it changed since). */
-  undoHand = async (seqs: number[]) =>
-    void (await this.call("POST", "undo", { seqs }, "api/data/audit/"));
+  /**
+   * A change of his made by hand, taken back: its operations (409 when it changed since). `rows`: it says what
+   * each record is left as, for the device's copy (offline/sent.ts).
+   */
+  undoHand = async (seqs: number[], rows = false) =>
+    void (await this.call("POST", "undo", { seqs, ...(rows ? { rows } : {}) }, "api/data/audit/"));
   /** Who changed something since a moment, and all one of them did since, taken back (DT-17); `dry`: only what it would do. */
   undoByActors = async (since: number) =>
     parseActors(await this.call("GET", `undo-by?since=${since}`, undefined, "api/data/audit/"));
@@ -5483,6 +5510,20 @@ export class AgentApi {
     const b = await this.call("POST", path, what, "api/data/today");
     const undo = isObj(b) && Array.isArray(b.undo) ? b.undo : [];
     return undo.filter((n): n is number => Number.isInteger(n));
+  };
+  /**
+   * A day of a repeated event changed (`values`, over `was`) or deleted, and those of its series that he says; what it
+   * did, for its «Deshacer».
+   */
+  changeSeries = async (ask: SeriesAsked, tz: string): Promise<SeriesChange> => {
+    const path = `?tz=${encodeURIComponent(tz)}`;
+    const b = await this.call("POST", path, ask, "api/data/series");
+    const list = (v: unknown) => (Array.isArray(v) ? v : []);
+    const ids = (v: unknown) => list(v).filter((x): x is string => typeof x === "string");
+    if (!isObj(b)) throw new ApiError(502, "bad-answer", "bad-answer");
+    const undo = list(b.undo).filter((n): n is number => Number.isInteger(n));
+    const n = Array.isArray(b.rows) ? b.rows.length : undo.length;
+    return { undo, gone: ids(b.gone), made: ids(b.made), n };
   };
   /** A collection's rows, the latest changed first: a part of them, `next` the `after` of the one that follows. */
   dataRows = async (type: string, after?: string) => {
