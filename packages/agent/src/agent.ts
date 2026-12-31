@@ -1103,6 +1103,11 @@ export interface Would {
   view?: ConfirmView;
 }
 
+/** What he types to a question, at most. */
+const ANSWER_MAX = 500;
+/** An answer without its last word when that one may be cut: half an address is another. */
+const uncut = (said: string): string =>
+  said.length < ANSWER_MAX ? said : said.split(/(\s+)/).slice(0, -1).join("");
 const neutral = label("user", "public", []);
 /**
  * The control label (docs/nucleo.md, 4.2): who decided that a step runs. It carries the integrity
@@ -3723,42 +3728,52 @@ export class Agent {
 
   /**
    * The address of a page as he wrote it (D-154): the plan only says which, and the letters are taken from his own words,
-   * those of this message or of an earlier one of the conversation that he wrote from a device of his. A value from a page
-   * or a mail that says one of them names nothing: it goes on being theirs, and the policy refuses it. So it does with a
-   * piece of an address he wrote, which is another address (`bank.example.org` of `my-bank.example.org`), as a model's.
-   * `now`: it is of this message and the plan says it outright, not by something it read (a condition, his screen); and
-   * the message says no more of them than a turn reads, or which few of many would be the model's to choose.
+   * whole: those of this message, of what he typed to a question, or of an earlier message of the conversation, from a
+   * device of his. Any other is a model's for the policy, which refuses it: one a page or a mail says, though it is one of
+   * his, a piece of his (`bank.example.org/a` of `my-bank.example.org/a`), and one kept in a record, where nothing says
+   * any more whether he wrote it or a plan put it together with something of his. `now`: it is of this message and the
+   * plan says it outright, not by something it read (a condition, his screen); and the message says no more of them than a
+   * turn reads, or which few of many would be the model's to choose.
    */
   private hisPage(st: RunState, args: Record<string, Val>) {
     const given = args.url;
     const address = pageAddress(given);
     if (!address || given?.t !== "v") throw new ToolError("page-address-shape");
     const from = given.label;
-    const said = addressesIn(st.turn.text);
     const plans = from.integrity === "user" || from.integrity === "model";
+    const said = addressesIn(st.turn.text);
     const now =
-      said.includes(address) &&
-      said.length <= PAGE_LIMITS.perTurn &&
+      plans &&
       !given.derived &&
       from.sensitivity === "public" &&
-      plans;
+      said.includes(address) &&
+      said.length <= PAGE_LIMITS.perTurn;
+    const typed = (replies: readonly { component: string; data: Record<string, Val> }[]) =>
+      replies.flatMap(({ component, data: { control, answer } }) =>
+        component === "asked" &&
+        control &&
+        plain(control) === "text" &&
+        answer?.label.integrity === "user"
+          ? // One cut at its limit may end half way through an address, which would be another.
+            [uncut(String(plain(answer)))]
+          : [],
+      );
     const wrote = [
       st.turn.text,
-      ...this.historyOf(st)
-        .filter((h) => (h.requestLabel?.integrity ?? "user") === "user")
-        .map((h) => h.request),
+      ...typed(st.replyVals),
+      ...this.historyOf(st).flatMap((h) => [
+        ...((h.requestLabel?.integrity ?? "user") === "user" ? [h.request] : []),
+        ...typed(h.replies),
+      ]),
     ];
     const his =
       plans && modelMaySee(from) && wrote.some((text) => addressesIn(text).includes(address));
-    const letters = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
-    const piece = letters(String(plain(given)));
-    const cut = !his && plans && wrote.some((text) => letters(text).includes(piece));
     const url: Val = his
       ? leaf(address, this.quoteLabel(st))
       : {
           ...given,
           value: address,
-          label: cut ? { ...from, integrity: "model" } : from,
+          label: from.integrity === "external" ? from : { ...from, integrity: "model" },
         };
     return { args: { ...args, url }, now };
   }
@@ -5672,7 +5687,7 @@ export class Agent {
     let v: Val | null = null;
     if ("text" in a) {
       if (control !== "text") return wrong();
-      v = leaf(a.text.slice(0, 500), his);
+      v = leaf(a.text.slice(0, ANSWER_MAX), his);
     } else if ("record" in a) {
       if (control !== "choice") return wrong();
       v = this.rowOfOptions(items, a.record);

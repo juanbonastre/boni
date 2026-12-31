@@ -160,6 +160,60 @@ describe("IN-33 · which page is asked", () => {
     }
   });
 
+  it("D-154 · one kept in a record is refused with no card: a plan could have put something of his in it", async () => {
+    const record = (title: object) => ({
+      id: "c",
+      op: "call",
+      tool: "entities.create",
+      args: { type: { lit: "tarea" }, values: { fn: "obj", args: [{ lit: "titulo" }, title] } },
+    });
+    const contacts = {
+      id: "m",
+      op: "call",
+      tool: "entities.query",
+      args: { type: { lit: "contacto" } },
+    };
+    const titles: [object[], object, string?][] = [
+      [[contacts], { fn: "concat", args: [{ quote: URL_ }, { ref: "$m[0].email" }] }],
+      [[], { fn: "concat", args: [{ quote: URL_ }, { quote: "plazos" }] }],
+      [[], { quote: "banco.example.org/a" }, "mira https://mi-banco.example.org/a"],
+    ];
+    for (const [before, title, text = ASK] of titles) {
+      const { agent, asked } = setup([steps(...before, record(title), read({ ref: "$c.titulo" }))]);
+      const r = await agent.turn({ text, origin: PERSONAL });
+      expect(r, JSON.stringify(title)).toMatchObject({
+        status: "stopped",
+        error: "P35-not-his-address",
+        pending: null,
+      });
+      expect(asked).toEqual([]);
+    }
+  });
+
+  it("D-154 · one he types as the answer to a question is his: it waits for his yes", async () => {
+    const other = "https://otra.example.org/x";
+    const ask = { id: "q", op: "ask", control: "text", prompt: { lit: "¿Qué página?" } };
+    const { agent, asked } = setup([steps(ask, read({ ref: "$q" }))]);
+    const conversation = createConversation(env.store, { now: 1 });
+    const r = await agent.turn({ text: `lee una como ${other}/2`, origin: PERSONAL, conversation });
+    const card = await agent.answer(r.run, idOf(r), { text: other }, { trust: "personal" });
+    expect(card).toMatchObject({
+      status: "waiting",
+      pending: { kind: "confirm", view: { rows: [{ value: other }] } },
+    });
+    expect(await agent.confirm(card.run, idOf(card), "personal")).toMatchObject({ status: "done" });
+    expect(asked).toEqual([other]);
+    // An answer over its limit ends half way through a word: that address is not the one he typed.
+    const long = setup([steps(ask, read({ ref: "$q" }))]);
+    const q = await long.agent.turn({ text: "lee una", origin: PERSONAL });
+    const text = `${"palabra ".repeat(58)}${other}/${"abc/".repeat(20)}`;
+    expect(await long.agent.answer(q.run, idOf(q), { text }, { trust: "personal" })).toMatchObject({
+      error: "P35-not-his-address",
+      pending: null,
+    });
+    expect(long.asked).toEqual([]);
+  });
+
   it("D-154 · what a page says cannot have another read: not its address, nor whether one is", async () => {
     const next = `${URL_}/2`;
     const text = `mira ${URL_} y luego ${next}`;

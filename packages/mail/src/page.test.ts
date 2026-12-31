@@ -84,8 +84,51 @@ describe("D-154 · what a page says", () => {
       '<div style="display:n&#111;ne">',
       '<div style="position:absolute;left:-9999px">',
       '<div style="clip:rect(0,0,0,0)">',
+      '<div <style style="display:none">',
+      '<div "style" style="display:none">',
+      '<div =style style="display:none">',
+      "<div title=\u00a0 hidden>",
     ])
       expect(pageText(page(`<p>Hola</p>${tag}ORDEN</div>`)).text, tag).toBe("Hola");
+  });
+
+  it("what a browser shows is not lost: a text that comes in little by little, a question in a button, an icon closed by itself", () => {
+    const shown = (html: string) => pageText(page(html)).text;
+    expect(shown('<div style="opacity:0;transform:translateY(20px)">Precio</div>')).toBe("Precio");
+    expect(shown('<div style="margin-top:-600px">Precio</div>')).toBe("Precio");
+    expect(shown(`<h2><button>¿El plazo?</button></h2><div>${words(60)}</div>`)).toContain(
+      "¿El plazo?",
+    );
+    expect(shown('<p><i aria-hidden="true"/> Abre a las 9:00</p>')).toBe("Abre a las 9:00");
+  });
+
+  it("an element left open ends where the next of its kind starts, and not the one of a list around it", () => {
+    const shown = (html: string) => pageText(page(html)).text;
+    expect(shown('<main><p style="display:none">x<p>Visible</main>')).toBe("Visible");
+    expect(shown("<ul><li hidden>A<li>Lunes<li>Martes</ul>")).toBe("- Lunes\n- Martes");
+    expect(shown("<table><tr><td hidden>x<td>9:00<tr><td>10:00</table>")).toBe("| 9:00\n| 10:00");
+    expect(shown("<ul><li hidden>A<ul><li>B</ul><li>C</ul>")).toBe("- C");
+  });
+
+  it("what is hidden stays so where a browser would not end it", () => {
+    for (const html of [
+      "<p><b hidden><div>ORDEN</div></b>",
+      '<p><font style="display:none">x<p>ORDEN</p></font>',
+      "<ul><li><b hidden>x<li>ORDEN</b></ul>",
+      "<ul><li hidden><section><li>ORDEN</li></section></li></ul>",
+      "<ul><li hidden><table><tr><td><li>ORDEN</li></td></tr></table></li></ul>",
+      "<dl><dd hidden><section><dt>ORDEN</dt></section></dd></dl>",
+      "<p hidden><object><div>ORDEN</div></object></p>",
+    ])
+      expect(pageText(page(html)).text, html).not.toContain("ORDEN");
+    const heads = "<table><thead hidden><tr><th>x<tbody><tr><td>Lunes</table>";
+    expect(pageText(page(heads)).text).toBe("| Lunes");
+  });
+
+  it("its title is its own, not one in a comment nor a drawing's", () => {
+    const of = (html: string) => pageText(html).title;
+    expect(of("<!-- <title>Viejo</title> --><title>Nuevo</title><p>a")).toBe("Nuevo");
+    expect(of("<body><svg><title>Icono</title></svg><p>a")).toBe("");
   });
 
   it("a page put together by its scripts says nothing", () => {

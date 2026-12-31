@@ -423,7 +423,8 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
   - **qué página**: la que él escribe. El plan dice cuál y el código copia sus letras del mensaje: de este, y sale sin
     preguntar si nada suyo se ha leído antes; o de uno anterior de la conversación, y entonces la enseña entera en una
     tarjeta. La que pone un modelo, un correo, una web o el buscador no se pide, ni con tarjeta: en una dirección larga nadie
-    ve lo que va escondido. Tampoco un trozo de la suya, que es otra dirección. Boni dice que la pegue él. Con dos o tres en
+    ve lo que va escondido. Tampoco un trozo de la suya, que es otra dirección, ni la guardada en un dato, donde ya no se sabe
+    si la escribió él o la montó un plan con algo suyo dentro. Boni dice que la pegue él. Con dos o tres en
     un mensaje, cuáles y en qué orden lo dice el plan: solo van a sitios que él ha escrito;
   - **quién la lee**: un lector sin herramientas (`answer_about`, `summarize`, `rewrite`, `extract_tasks`), con lo que lee
     cualquier lector: la pregunta y lo que el plan le da, y sin salida hacia fuera. El modelo que planifica no ve ni el texto ni el título. Lo que el lector escribe es de fuera:
@@ -434,7 +435,7 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
   cliente estrecho, `askWeb` pide la página sin galletas y solo la sigue dentro de su sitio, que con «www.» o sin él es el mismo
   (`packages/net`); a otro sitio no va, y lo dice. El texto lo saca `pageText`, en `packages/mail`, con la misma pieza que ya leía
   los correos en HTML: lo que la página marca como suyo (`main`, `article`), si no su cuerpo sin menús ni pie, y nunca lo
-  que esconde con `hidden` o con su propio estilo (las hojas de estilo no se miran). **No añade nada al servidor**: ni programa, ni biblioteca, ni contenedor. Topes (`PAGE_LIMITS`): 3 MB la
+  que esconde con `hidden` o con su propio estilo (ni las hojas de estilo ni la transparencia se miran). **No añade nada al servidor**: ni programa, ni biblioteca, ni contenedor. Topes (`PAGE_LIMITS`): 3 MB la
   página, 60.000 letras su texto (unas diez mil palabras; de una más larga se lee el principio y se dice), 20 segundos, tres páginas
   por mensaje y cincuenta al día, contadas al salir. Cuesta una llamada al modelo que lee, como cualquier lectura. El
   interruptor es el de buscar, que ahora se llama «Salir a internet desde el chat»; leer no necesita la clave de OpenRouter.

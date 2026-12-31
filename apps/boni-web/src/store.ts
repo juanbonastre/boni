@@ -3846,7 +3846,7 @@ export const modelSilent = (code: string): boolean =>
 const REPLY_ERROR =
   /^tool-reply-(not-a-mail|closed|no-sender|no-reply|gone|changed|left-day|other-box|other-text|unsure|auth|no-drafts|refused|mailbox|off|say|turn|day|text|gap)$/;
 const PAGE_ERROR =
-  /^(?:tool-page-|P35-)(off|turn|day|moved|loop|private|certificate|silent|large|pdf|type|empty|not-his-address|external-page|kept-from-models)$/;
+  /^(?:tool-page-|P35-)(off|turn|day|moved|loop|private|certificate|silent|large|pdf|type|empty|not-his-address|external-page|kept-from-models|page-device)$/;
 export function agentErrorText(t: T, code: string): string {
   if (code === "agent-off") return t("agent.error.off");
   if (code === "page-changed") return t("button.start.page-changed");

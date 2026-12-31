@@ -128,6 +128,7 @@ import {
   type RunRequest,
   resumePublished,
   runPublished,
+  wasOverheard,
 } from "./publish.ts";
 import {
   ASKED_STEP,
@@ -1221,7 +1222,7 @@ async function callInside(
     label: c.fields.label,
     fields: c.fields.fields,
     path: c.path,
-    ...(inChat ? { chat: true as const } : {}),
+    ...(inChat || hand.overheard ? { chat: true as const } : {}),
   };
   const request = { trigger, fields: c.fields.json };
   store.journal.createAutomationRun({
@@ -1270,7 +1271,8 @@ function wait(
   const inChat = (startedInChat(store, run, e) && !deleted) || (!alone && asksInTurn(store, run));
   if (!inChat) {
     const r = store.journal.automationRun(run);
-    notifyAsks(store, id, run, e, automationLabel(id), (r && docOf(store, r)?.name) || "");
+    const name = (r && docOf(store, r)?.name) || "";
+    notifyAsks(store, id, run, e, automationLabel(id), name, r?.startedBy);
   }
   store.journal.waitAutomationRun(run, {
     ms,
@@ -1429,7 +1431,14 @@ async function carryOn(
       answers[step] = ask.questions.map((_, i) => got[String(i)] ?? null);
     }
   }
-  const hand: RunHand = { device: r.device ?? "", now: Date.now(), trust: "personal", zone };
+  const hand: RunHand = {
+    device: r.device ?? "",
+    now: Date.now(),
+    trust: "personal",
+    zone,
+    // What it calls asks too (`callInside`).
+    ...(wasOverheard(kept, answers) ? { overheard: true as const } : {}),
+  };
   store.journal.resumeAutomationRun(run);
   told(store, { automation: id, run, state: "running" });
   let n = Object.keys(kept.steps).length;
@@ -1516,15 +1525,15 @@ export type AskGiven =
   | { date: string }
   | { file: string };
 
-/** What a question was answered with, as the Bandeja and «Ejecuciones» send it; null when it is none of them. */
-export function askGivenOf(b: unknown): AskGiven | null {
+/** What a question was answered with, as the Bandeja and «Ejecuciones» send it (`most`: the longest text); null when it is none of them. */
+export function askGivenOf(b: unknown, most = 500): AskGiven | null {
   if (!b || typeof b !== "object") return null;
   const g = b as Record<string, unknown>;
   if (typeof g.yes === "boolean") return { yes: g.yes };
   if (Number.isInteger(g.choice)) return { choice: g.choice as number };
   if (Array.isArray(g.choices) && g.choices.length <= 100 && g.choices.every(Number.isInteger))
     return { choices: g.choices as number[] };
-  if (typeof g.text === "string" && g.text.length > 0 && g.text.length <= 500)
+  if (typeof g.text === "string" && g.text.length > 0 && g.text.length <= most)
     return { text: g.text };
   if (typeof g.number === "number" && Number.isFinite(g.number)) return { number: g.number };
   if (typeof g.date === "string" && g.date.length === 10) return { date: g.date };
@@ -1679,7 +1688,14 @@ function answerPlace(
       hand.now,
       given ?? undefined,
     );
-  step[String(place.i)] = value === null ? null : { value, by: answerLabel(hand) };
+  step[String(place.i)] =
+    value === null
+      ? null
+      : {
+          value,
+          by: answerLabel(hand),
+          ...(hand.overheard ? { overheard: true as const } : {}),
+        };
   answers[place.step] = step;
   const whole = ask.questions.every((_, i) => String(i) in step);
   store.journal.setAutomationWaitAnswers(place.run, JSON.stringify(answers), whole);
@@ -1715,6 +1731,8 @@ export interface RunAsk {
   until: number;
   questions: RunQuestion[];
   mayAnswer: boolean;
+  /** «Llamada» is in its «Por dónde» (calls.ts). */
+  byCall: boolean;
 }
 
 /** The questions a run waits for (AU-247), step by step, in the order of its steps; empty for one that waits not. */
@@ -1741,6 +1759,7 @@ export function runAsks(store: UserStore, run: string, trust: Trust): RunAsk[] {
       answered: String(i) in (answers[step] ?? {}),
     })),
     mayAnswer: mayAnswer(ask, trust),
+    byCall: !!ask.via?.includes("call"),
   }));
 }
 

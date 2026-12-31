@@ -56,6 +56,7 @@ const PAGE_BLOCK = new Set([
 const PAGE_LINES = new Set(["tr", "li", "dt", "dd", "option"]);
 /** What a page has around what it says: its menus, its foot, its buttons. */
 const AROUND = new Set(["nav", "footer", "aside", "button", "select", "dialog", "menu", "iframe"]);
+const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
 const AROUND_ROLES =
   /^(?:navigation|banner|contentinfo|complementary|search|dialog|alertdialog|menu|menubar|toolbar)$/i;
 const HIDDEN =
@@ -114,11 +115,25 @@ export function decodeEntities(s: string): string {
   });
 }
 
-/** The attributes this file goes by. */
+/** An attribute of a mail's tag by its name: its value, "" when it has none, null when the tag does not have it. */
+const attrOf = (name: string) => {
+  const re = new RegExp(`\\s${name}(?:\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+))?`, "i");
+  return (tag: string): string | null => {
+    const m = re.exec(tag);
+    return m ? (m[1] ?? "").replace(/^["']|["']$/g, "") : null;
+  };
+};
+const styleOf = attrOf("style");
+const hiddenOf = attrOf("hidden");
+/** Those a page's tag is gone by. */
 type Attrs = Partial<Record<"style" | "hidden" | "aria-hidden" | "role", string>>;
 const ATTRS = new Set(["style", "hidden", "aria-hidden", "role"]);
-const ATTR = /([^\s"'<>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>][^\s>]*))?/g;
-/** Those a tag has, from after its name: by their names, never a word inside another's value; the first of two alike. */
+const ATTR =
+  /([^\t\n\f\r />][^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*("[^"]*"|'[^']*'|[^\t\n\f\r >]*))?/g;
+/**
+ * Those a page's tag has, from after its name, told apart as a browser does (junk between them is a name of its own): by
+ * their names, never a word inside another's value; the first of two alike.
+ */
 function attrsOf(tag: string, from: number): Attrs {
   const found: Attrs = {};
   ATTR.lastIndex = from;
@@ -144,7 +159,44 @@ function styleSaid(style: string): string {
 }
 /** Of a page, more that is not seen: taken off the screen, or cut to nothing. */
 const AWAY =
-  /(?:left|top|text-indent|margin-left)\s*:\s*-(?:\d{4}|[5-9]\d\d)|clip(?:-path)?\s*:\s*(?:rect\(\s*0|inset\(\s*(?:50|100)%)/i;
+  /(?:^|;)\s*(?:(?:left|top|text-indent|margin-left)\s*:\s*-(?:\d{4}|[5-9]\d\d)|clip(?:-path)?\s*:\s*(?:rect\(\s*0|inset\(\s*(?:50|100)%))/i;
+/** Nor is a page's text hidden for being clear: many show it so, a little at a time, as one goes down them. */
+const CLEAR = /opacity\s*:/gi;
+/** What the next one of its kind closes when nothing closed it (HTML lets its end be left out), and what holds it. */
+const NEXT = new Map<string, [closes: string[], within: string[]]>([
+  ["li", [["li"], ["ul", "ol", "menu", "td", "th"]]],
+  ...["td", "th"].map(
+    (t) =>
+      [
+        t,
+        [
+          ["td", "th"],
+          ["tr", "table"],
+        ],
+      ] as const,
+  ),
+  ["tr", [["tr"], ["table"]]],
+  ...["dt", "dd"].map((t) => [t, [["dt", "dd"], ["dl"]]] as const),
+  ["option", [["option"], ["select"]]],
+  ...["thead", "tbody", "tfoot"].map((t) => [t, [["thead", "tbody", "tfoot"], ["table"]]] as const),
+] as [string, [string[], string[]]][]);
+const PARAGRAPH: [string[], string[]] = [["p"], ["td", "th", "table", "button", "caption"]];
+/** Opened inside a paragraph, they end it. */
+const ENDS_P = new Set(
+  "p div ul ol dl menu h1 h2 h3 h4 h5 h6 table section article main nav header footer aside form fieldset pre blockquote hr details figure figcaption address".split(
+    " ",
+  ),
+);
+/** What holds what is in it: nothing opened inside closes what is around. */
+const HOLDS = new Set(
+  "table caption object marquee applet template button section article main nav header footer aside form fieldset figure figcaption details summary blockquote center pre".split(
+    " ",
+  ),
+);
+/** These go on after what they are in ends: a hidden one hides on. */
+const GOES_ON = new Set("a b big code em font i nobr s small strike strong tt u".split(" "));
+/** How far up an element left open is looked for: a page's own nest far less. */
+const UP = 30;
 /** What the head of a page may hold: anything else is already its body, also with no `</head>` before. */
 const HEAD_TAGS = new Set(
   "head title meta link style script base noscript template basefont bgsound noframes".split(" "),
@@ -190,6 +242,7 @@ function visible(html: string, page: boolean) {
   let mainDepth = 0;
   let hidden = 0;
   let gathered = 0;
+  let title: string | null = null;
   const plain = html.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
   // What a page says it is written in («<!doctype html>», «<?xml …?>») is nothing it says.
   const src = page ? plain.replace(/<[!?][^<>]{0,500}>/g, "") : plain;
@@ -230,6 +283,14 @@ function visible(html: string, page: boolean) {
     const tag = (m[2] as string).toLowerCase();
     if (blocks.has(tag) && hiddenDepth === 0 && !(page && closing && PAGE_LINES.has(tag)))
       put("\n");
+    /** Closes what the next of its kind closes, unless it is of another list or table around this one. */
+    const next = ([closes, within]: [string[], string[]]) => {
+      for (let i = stack.length - 1; i >= 0 && i >= stack.length - UP; i--) {
+        const { tag: of, hide } = stack[i] as (typeof stack)[number];
+        if (closes.includes(of)) return close(of);
+        if (within.includes(of) || HOLDS.has(of) || (hide && GOES_ON.has(of))) return;
+      }
+    };
     const close = (name: string) => {
       while (open.get(name)) {
         const s = stack.pop() as (typeof stack)[number];
@@ -244,22 +305,37 @@ function visible(html: string, page: boolean) {
       close(tag);
       continue;
     }
-    if (page && open.get("head") && !HEAD_TAGS.has(tag)) close("head");
+    if (page) {
+      if (open.get("head") && !HEAD_TAGS.has(tag)) close("head");
+      if (open.get("p") && ENDS_P.has(tag)) next(PARAGRAPH);
+      const ends = NEXT.get(tag);
+      if (ends) next(ends);
+    }
     if (VOID.has(tag)) continue;
     // In a page «<div/>» opens as «<div>» does; only a drawing ends itself.
-    if ((!page || DRAWN.has(tag)) && whole.slice(0, -1).trimEnd().endsWith("/")) continue;
-    const attrs = attrsOf(whole, (m[0] as string).length);
-    const style = page ? styleSaid(attrs.style ?? "") : (attrs.style ?? "");
+    const selfClosed = whole.slice(0, -1).trimEnd().endsWith("/");
+    if ((!page || DRAWN.has(tag)) && selfClosed) continue;
+    const attrs = page ? attrsOf(whole, (m[0] as string).length) : {};
+    const style = page
+      ? styleSaid(attrs.style ?? "").replace(CLEAR, "clear:")
+      : (styleOf(whole) ?? "");
     const hide =
       SKIP.has(tag) ||
       HIDDEN.test(style) ||
-      attrs.hidden !== undefined ||
-      (page && (AWAY.test(style) || attrs["aria-hidden"]?.toLowerCase() === "true"));
+      (page
+        ? attrs.hidden !== undefined ||
+          AWAY.test(style) ||
+          // An icon written «<i aria-hidden="true"/>» means to hide itself, not what comes after.
+          (!selfClosed && attrs["aria-hidden"]?.toLowerCase() === "true")
+        : hiddenOf(whole) !== null);
     if (page) {
       const role = attrs.role ?? "";
       // The head of the site is around what a page says; the one of an article has its title and its day.
       const around =
-        AROUND.has(tag) || AROUND_ROLES.test(role) || (tag === "header" && mainDepth === 0);
+        // The button that opens an answer is its question.
+        (AROUND.has(tag) && !(tag === "button" && HEADINGS.some((h) => open.get(h)))) ||
+        AROUND_ROLES.test(role) ||
+        (tag === "header" && mainDepth === 0);
       const main = tag === "main" || tag === "article" || role.toLowerCase() === "main";
       // The cells of a row are told apart, as they are on the page, and so is each thing of a list.
       if (hiddenDepth === 0 && !hide) {
@@ -279,12 +355,14 @@ function visible(html: string, page: boolean) {
     const ends = page && tag === "head" ? undefined : END_OF.get(tag);
     if (ends) {
       ends.lastIndex = at;
+      const from = at;
       at = ends.exec(src)?.index ?? src.length;
       re.lastIndex = at;
+      if (page && tag === "title") title ??= src.slice(from, Math.min(at, from + 1_000));
     }
   }
   if (!stopped) text(src.slice(at));
-  return { out, places, hidden, cut };
+  return { out, places, hidden, cut, title: title ?? "" };
 }
 
 const tidy = (pieces: readonly string[]): string =>
@@ -309,18 +387,15 @@ const MAIN_SHARE = 1 / 3;
  * What a web page says (docs/internet.md IN-33): its title, and the text of the part it marks as its own (`main`,
  * `article`), else of its body without its menus and its foot, else all that shows. The marks a browser would act on
  * (scripts, frames, forms) are left out as text is, and so is what it hides with `hidden` or with a style of its own; its
- * stylesheets are not read, so what those hide is. `cut`: it was longer than is read.
+ * stylesheets are not read, nor how clear it is, so what those hide is. `cut`: it was longer than is read.
  */
 export function pageText(html: string): { title: string; text: string; cut: boolean } {
-  const { out, places, cut } = visible(html, true);
+  const { out, places, cut, title: named } = visible(html, true);
   const from = (least: Place) => tidy(out.filter((_, i) => (places[i] as Place) >= least));
   const main = from(2);
   const rest = from(1);
   const body = main.length >= MAIN_MIN && main.length >= rest.length * MAIN_SHARE ? main : rest;
   const text = body.length >= MAIN_MIN ? body : from(0);
-  const open = /<title(?:\s[^<>]{0,200})?>/i.exec(html);
-  const at = open ? open.index + open[0].length : 0;
-  const end = open ? html.indexOf("<", at) : 0;
-  const title = tidy([decodeEntities(html.slice(at, end < 0 ? at : Math.min(end, at + 1_000)))]);
+  const title = tidy([decodeEntities(named)]);
   return { title: title.replaceAll("\n", " "), text, cut };
 }

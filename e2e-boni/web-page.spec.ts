@@ -136,6 +136,7 @@ test("D-154 · why a page was not read is said in words", async ({ page }) => {
     ["tool-page-address-key", "La dirección lleva algo que parece una clave"],
     ["P35-not-his-address", "solo lee direcciones que escribes tú"],
     ["P35-external-page", "no deciden qué páginas lee Boni"],
+    ["P35-page-device", "desde un dispositivo personal tuyo"],
     ["P35-kept-from-models", "que has cerrado a los modelos"],
   ] as const;
   await openApp(page, "/?still", {

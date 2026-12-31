@@ -79,6 +79,10 @@ describe("what an answer says as a page (IN-33)", () => {
       web(old('<meta charset="nadie-lo-conoce">'), "text/html"),
     ])
       expect(readPage(a).text).toBe("Matrícula: año ñ");
+    // One letter cut in two spoils itself alone, and the mark a text starts with counts over what is said of it.
+    const torn = Buffer.concat([Buffer.from("<p>Matrícula: año ñ"), Buffer.from([0xc3])]);
+    expect(readPage(web(torn, "text/html")).text).toBe("Matrícula: año ñ\ufffd");
+    expect(readPage(web("\ufeff<p>año</p>", "text/html; charset=iso-8859-1")).text).toBe("año");
     const wide = Buffer.from("\ufeff<!doctype html><p>año</p>", "utf16le");
     expect(readPage(web(wide, "text/html")).text).toBe("año");
     expect(readPage(web('<meta charset="utf-16"><p>año</p>', "text/html")).text).toBe("año");

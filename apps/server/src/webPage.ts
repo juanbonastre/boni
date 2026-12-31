@@ -40,10 +40,15 @@ const WHY: Readonly<Record<WebError["code"], string>> = {
 /** The character set a page says of itself, when its answer says none: in its first letters, as browsers look for it. */
 const META = /<meta\s[^<>]{0,300}?charset\s{0,5}=\s{0,5}["']?([a-z0-9_-]{2,40})/i;
 
+/** What a text may start with to say how it is written: over anything else that says it. */
+const MARKS: readonly [Buffer, string][] = [
+  [Buffer.from([0xef, 0xbb, 0xbf]), "utf-8"],
+  [Buffer.from([0xff, 0xfe]), "utf-16le"],
+  [Buffer.from([0xfe, 0xff]), "utf-16be"],
+];
 /** The bytes as text: by what the answer says, by what the page says, else UTF-8, else the Windows of before. */
 function decoded(type: string, body: Buffer): string {
-  const [a, b] = body;
-  const mark = a === 0xff && b === 0xfe ? "utf-16le" : a === 0xfe && b === 0xff ? "utf-16be" : null;
+  const mark = MARKS.find(([bytes]) => body.subarray(0, bytes.length).equals(bytes))?.[1];
   const meta = META.exec(body.subarray(0, 2_048).toString("latin1"))?.[1];
   const said =
     mark ??
@@ -56,6 +61,10 @@ function decoded(type: string, body: Buffer): string {
     } catch {
       // Not that one, or one nobody knows.
     }
+  // A letter cut in two does not make the rest of the page another's: more whole ones than broken say it is UTF-8.
+  const most = new TextDecoder("utf-8").decode(body);
+  const broken = most.split("\ufffd").length - 1;
+  if ((most.match(/[\u0080-\ufffc]/g)?.length ?? 0) > broken) return most;
   return new TextDecoder("windows-1252").decode(body);
 }
 
@@ -73,7 +82,10 @@ export function readPage(answer: WebAnswer): PageRead {
     throw new ToolError(`page-status-${answer.status}`);
   const mime = (answer.type.split(";")[0] as string).trim().toLowerCase();
   const html = mime === "text/html" || mime === "application/xhtml+xml";
-  if (mime === "application/pdf" || answer.body.subarray(0, 5).toString("latin1") === "%PDF-")
+  if (
+    mime === "application/pdf" ||
+    /^(?:ï»¿)?\s{0,20}%PDF-/.test(answer.body.subarray(0, 40).toString("latin1"))
+  )
     throw new ToolError("page-pdf");
   if (!html && mime !== "" && !mime.startsWith("text/")) throw new ToolError("page-type");
   const raw = decoded(answer.type, answer.body);

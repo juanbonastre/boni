@@ -9,8 +9,8 @@ const ADDRESS_MAX = 2000;
 const BARE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]\S*)?$/i;
 /** A site's name as the browser reads it: letters and digits, no comma of an address joined to another. */
 const HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
-const AFTER = new Set([...".,;:!?)]}>»”\"'…*"]);
-const BEFORE = new Set([..."([{<«“\"'¿¡*"]);
+const AFTER = new Set([...".,;:!?)]}>»”\"'…*`"]);
+const BEFORE = new Set([..."([{<«“\"'¿¡*`"]);
 
 export interface Address {
   /** As the browser reads it. */
