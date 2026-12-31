@@ -19,6 +19,7 @@ import {
 import { clockRows } from "./invitationWhen.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { sitesOf } from "./sites.ts";
+import { nameOfActor } from "./systemCollections.ts";
 
 /** The source of the «Ejemplos» of a «Lectora» (packages/automations ai.ts), as a proposal keeps it. */
 export const EXAMPLE = `${EXAMPLE_SOURCE.kind}:${EXAMPLE_SOURCE.id}`;
@@ -673,10 +674,14 @@ export function inboxContext(
 
 /** The origin of a run that is an assistant's proposal, through the MCP (DT-20). */
 export const ASSISTANT_RUN = "assistant";
-/** The assistant that made a proposal, by its name; null when another did. */
+/** The origin of one that is a proposal of someone a collection is shared with (D-139); its device, their actor. */
+export const GUEST_RUN = "guest";
+/** The assistant that made a proposal, or the person he shares with, by its name; null when another did. */
 function assistantOf(store: UserStore, p: ProposalRow): string | null {
   const run = store.journal.run(p.run);
-  return run?.origin === ASSISTANT_RUN ? run.device : null;
+  if (!run?.device) return null;
+  if (run.origin === GUEST_RUN) return nameOfActor(store, run.device) ?? run.device;
+  return run.origin === ASSISTANT_RUN ? run.device : null;
 }
 
 /**

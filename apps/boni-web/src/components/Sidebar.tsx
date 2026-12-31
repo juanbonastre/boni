@@ -46,12 +46,14 @@ import {
   showChat,
   showFlows,
   showMap,
+  showShared,
   showToday,
   toggleFold,
   useStore,
 } from "../store.ts";
 import { CollectionTree, RenameInput } from "./CollectionTree.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
+import { useSharedWithMe } from "./SharedView.tsx";
 import { SidebarEdge } from "./SidebarEdge.tsx";
 import { pressSidebar } from "./sidebarOver.ts";
 import { type Thing, ThingIcon } from "./ThingIcon.tsx";
@@ -146,6 +148,7 @@ export function Sidebar({ over = false, width }: { over?: boolean; width: number
       </div>
       <div className="sidebar-scroll" hidden={!inAccount(settings)}>
         <RecentSection open={!folded.includes("recent")} toggle={() => fold("recent")} />
+        <SharedSection open={!folded.includes("shared")} toggle={() => fold("shared")} />
         {(pages !== null || tree !== null) && (
           <>
             <SectionHead
@@ -229,6 +232,40 @@ export function SectionHead({
       </button>
       {add}
     </div>
+  );
+}
+
+/** «Compartido contigo»: what other people of this server share with this account; nothing, no section. */
+function SharedSection({ open, toggle }: { open: boolean; toggle: () => void }) {
+  const t = useStore((s) => s.t);
+  const view = useStore((s) => s.view);
+  const list = useSharedWithMe();
+  if (!list.length) return null;
+  return (
+    <>
+      <SectionHead name={t("shared.section")} open={open} toggle={toggle} />
+      {open && (
+        <ul className="nav-list" aria-label={t("shared.section")}>
+          {list.map((c) => {
+            const on = view.kind === "shared" && view.owner === c.owner.id && view.type === c.id;
+            return (
+              <li key={`${c.owner.id}:${c.id}`}>
+                <button
+                  type="button"
+                  className={`nav-row${on ? " active" : ""}`}
+                  title={`${c.name} · ${c.owner.name}`}
+                  onClick={() => showShared(c)}
+                >
+                  <ThingIcon of={c} size={14} none={Database} className="page-icon" />
+                  <span className="nav-name">{c.name}</span>
+                  <span className="shared-owner">{c.owner.name}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
   );
 }
 

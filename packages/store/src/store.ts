@@ -1508,6 +1508,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     const prev = schema;
     const kept = op.op === "set_parent" ? closings() : null;
     schema = r.schema;
+    access.reshaped(prev);
     /** The columns whose values say something else now: the filters that ask for them no longer read. */
     const said = new Set<string>();
     if (op.op === "set_parent")
@@ -2900,7 +2901,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const who = `CASE WHEN r.automation IS NOT NULL THEN 'automation:' || r.automation WHEN ${paged} THEN 'user:' || o.device
         ELSE coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END) END`;
       const hand = `(o.run IS NULL
-        AND ((o.actor = 'user' AND (o.by IS NULL OR o.by LIKE 'user:%')) OR ${paged}))`;
+        AND ((o.actor = 'user' AND (o.by IS NULL OR o.by LIKE 'user:%' OR o.by LIKE 'account:%')) OR ${paged}))`;
       // What a record deleted for good had done to it says nothing any more: only that it was.
       const where = ["o.seq < ?", `NOT ${history.goneSql}`];
       const args: (string | number)[] = [before ?? Number.MAX_SAFE_INTEGER];

@@ -7,6 +7,299 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-31 (seventy-fifth) — server 0.8.151 · Boni desktop 0.4.118 · Boni Calendar desktop 0.8.45 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, that an event can have its own time zone and one day of a repeated event is changed by itself,
+that Boni dictates and talks, searches the internet and prepares the answer to a mail, that the phone can receive the notices
+without another application, that the bank's movements can come in by themselves, and that a collection can be shared.
+All that reaches outside or listens is off, or does nothing, until its owner turns it on.
+
+Needs:
+- In this order: the server, Boni's desktop app, Boni Calendar's on the computer, and on the phone Boni and Boni Calendar, all
+  on the same day.
+- **It goes over 0.8.149 (release 73) and over 0.8.150 (release 74)**: both were tried. Whoever has 73 does not install 74 first.
+- The server, 0.8.151. From «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the owner's
+  one-time code. No copy by hand, because the piece copies the databases with the server stopped.
+- **The databases gain columns and a table, and lose nothing**: three steps in each account's store and three in the accounts'.
+  Cut halfway they were done whole at the next start.
+- Its first start leaves every automation in the present format: one that had gone back to the old one is again its
+  automation, with its switch as it was. Over 73 it also puts right those that read a list as nothing (release 74).
+- Boni desktop 0.4.118 and Boni Calendar desktop 0.8.45, after the server, with one button: «Actualizar», in Boni's «Ajustes →
+  Escritorio». An AppImage goes on being replaced by hand.
+- Boni Android 0.2.783 and Boni Calendar Android 0.1.305, from main, through Obtainium.
+- With an older server the new apps go on as until now: what is new says that the server has to be updated, or is not there.
+- What needs something more on the server, and only for whoever wants it: the notices without another application (two settings),
+  the owner's Claude plan in the chat (a container and a sign-in) and the bank (four steps on its screen). Nothing else waits
+  for them.
+- **The history's old form is emptied by itself** some days after the move of release 64, whatever version runs. It was tried
+  with this one, cut halfway too: nothing changes in what is seen, and from then on no release before 64 can be put back.
+- **Going back to 0.8.149 or 0.8.150 is possible at any time**, and nothing written is lost. What changes while it runs
+  is this:
+  - **everything shared is closed**: the other person reaches nothing, and it is open again with this one. What they had
+    written stays, under their name in the history;
+  - each collection keeps the level for the AI that it had, but a new one is born visible to it, though «Todas las colecciones»
+    says another thing; with this one it is again as all;
+  - the reminders chosen for all the calendars are not sent; an account that did not keep the server sees its update again;
+  - what was deleted stays deleted, and the «Papelera» does not list the automations and collections.
+- Before putting an older app back, let it send what waits. On Android an older app needs this one uninstalled, and what
+  waited goes with it.
+
+Not verified: the apps on a real phone, with the notices of its own connection, «Oye Boni» and the voice; a real bank; the
+owner's Claude plan, which needs their sign-in; two people on two devices over a private network; the owner's own store,
+mail and disk. With a real model, for lack of credit: half of the cases of the automations it writes, the suggestions that
+learn from corrections but for one case, «cuándo estoy libre» asked in the chat, the reading of what is on the screen, and
+the whole evaluation of the planner and of the reader. The conversation, the search, the web a mail asks for and the answers
+to mails were tried and hold.
+
+What it brings:
+- Boni Calendar: an event can have its own time zone, as a flight the one of the place it leaves from. In its detail, press
+  the zone beside «Todo el día» and search for the city: the hour you see is that place's from then on.
+  - The calendar puts it at the moment it is for you and adds the hour there («18:00 en Nueva York»): in the week, in the
+    phone's list and in its reminder. Its detail says both.
+  - It stays when the event repeats, goes to another calendar, is changed by its invitation or your own zone changes, and
+    it goes in the account's copy, in the column «Zona horaria».
+- Deleting or changing one day of a repeated event in Boni asks which ones it is for, as Boni Calendar does: only this
+  one, this and the following, or all. From a table, its page, «Hoy» and the phone, with several chosen, and without a
+  connection. One «Deshacer» brings back exactly what went.
+- Boni Calendar: undoing a change to «Solo este evento» brings it back to its day also when another day of the series had
+  been changed before. Until now it could vanish, in the calendars that keep a series as one record. Undo also takes back
+  a second label put on an event.
+- The phone receives Boni's notices, and Boni Calendar's, without the ntfy app and without going through Google: Boni keeps
+  a connection of its own in the background, also after the phone restarts. Ajustes → Avisos → «Recibir los avisos sin otra
+  aplicación» turns it on and says whether it is connected. Android shows a fixed, silent notification while it is on.
+- What the server's machine says when something of it stops can reach the same place, also with Boni's server stopped.
+- With the ntfy app installed nothing changes until the switch is turned on. Keep that app until a night or two with the
+  new way have gone well: battery and delivery with the phone asleep can only be seen on a real phone.
+- The microphone in Boni's bar, on the computer and on the phone: press it, talk, and what you say is written in the box at
+  each pause. Correct it if you want and send it yourself. The same button, Enter or Escape ends it.
+- Your own computer or phone turns the voice into text, at no cost: no sound is kept or leaves it. The first time it offers
+  a download of 488 MB (670 MB on the disk), which goes on from where it was if it is cut.
+- The microphone is open only while its button is lit. It closes by itself when you leave the conversation, hide Boni or
+  say nothing for 30 seconds.
+- Talk with Boni: with the box empty, the send button is «Hablar». Say what you want, stop, and it goes by itself; Boni
+  answers aloud. Speak over it, say «Para» or press «Callar» and it is quiet. It is the same conversation, with the same
+  permissions: a confirmation is still a touch on the screen, never a word.
+- Boni's voice is your own device's too, at no cost and with no sound sent anywhere: a download of 129 MB more.
+- «Oye Boni», on Android: say it and Boni opens and listens, from what you say right after it. It is off until you turn it
+  on in Ajustes → Privacidad, and Android asks you to choose Boni as the phone's assistant, in place of the one you have.
+- Your phone listens for that phrase alone: what sounds before it is not kept, not turned into words and not sent. A
+  notice is there all the time it listens, with «Apagar»; with the phone locked, it asks you to unlock it first, and you talk
+  after that.
+- Ask Boni something that is not in your data («¿a qué hora cierra la biblioteca?») and it searches the internet: the answer
+  comes with its pages under it, and one opens with a tap. Your own words go out at once; when Boni has to write the
+  phrase, you see it whole first, can correct it, and nothing goes out without your yes. The search gets that phrase and
+  the date, nothing else of yours.
+- It uses your OpenRouter key, one or two cents of a dollar a question, thirty a day at most. «Ajustes → Privacidad» has its
+  switch, with today's searches and their cost; «Modelos» counts them in the month and its budget.
+- Automations have a new step, «Consultar una web»: at its hour, or when you run it, it reads an address you wrote and gives
+  what the site answers as rows (JSON, CSV or text) for the steps after it. The day can go in the address. You allow each
+  address once, by hand, and «Publicar» says which sites it asks. Nothing of your data goes in the request.
+- «Ajustes → Privacidad» has a switch for all of them, with the sites each automation asks.
+- A mail has «Preparar respuesta»: say what you want to answer («el jueves me va bien») and Boni writes it. The card shows
+  whom it goes to and the whole text, which you can correct; «Dejar en Borradores» puts it in the drafts of your mailbox,
+  inside the conversation, and you send it from your mail. Boni sends nothing. In the chat, «contéstale que…» gives the
+  same card.
+- It goes only to whoever sent that mail. The card says when nobody has proved who that was, when the mail asked to be
+  answered at another address, and which addresses in the text neither you nor the mail had given. What Boni does not know
+  is left as a gap for you to fill, and it takes nothing from the rest of your data.
+- **A mail that asks for something you do in a website of yours brings a button that opens it.** Tell Boni once, with its
+  address («Las guardias las apunto en https://guardias.example.org»), and say «Sí» to its card: it stays in «Memoria»,
+  under «Hechos», where you can correct it or take it out. When a mail asks for something done there, its card in the Bandeja has «Abrir
+  guardias.example.org».
+  - The address is always the one you told Boni, never one in the mail: a link in a mail can be a trap. The model that reads
+    your mail is not given the address either, only what you said of the website.
+  - Boni now always asks before remembering something with a web address in it, also when they are your words: they may come
+    from a mail you pasted.
+  - A website you had told Boni of before counts once you save it again in «Memoria».
+  - Only for mails read from now on; «Volver a leer» brings it to one already read.
+  - How well it chooses with a real model is still to be measured.
+- **A mail that arrives just as Boni looks at a mailbox for the first time is no longer missed.** It happened only with
+  mail servers that do not say where the mailbox ends.
+- **Your bank's movements, by themselves** («Ajustes → Bancos»): Boni reads your accounts twice a day through Enable
+  Banking, a regulated service that is free for your own accounts. It only reads; nothing in it can move money.
+  - What the bank gives is kept as it came in a collection of its own, «Banco». From there you enter it into your
+    movements with one button, or let it enter by itself; everything can be undone.
+  - What you had noted by hand, or imported from a statement, is joined and never repeated. When Boni cannot tell which
+    one it is, it asks.
+  - It tells you seven days and one day before the bank's permission ends (180 days at most), and renewing it keeps
+    everything.
+  - To start: the four steps are on that screen. Statements go on working as before.
+- A collection that a connector fills (the mail's, «Banco») no longer offers «Nuevo».
+- A collection can be shared with another account of the server: «Compartir…» in its menu (on the phone, in its «…»). You
+  choose the person, whether they only see it, propose changes that wait in your Bandeja, or change it, and which columns
+  they see. They find it in «Compartido contigo», on the computer and on the phone.
+  - Nothing else of yours shows, nor any sign of it: links to other collections, files, the collections inside it and its
+    history are never shared, and a column you add later is hidden until you tick it. «Dejar de compartir» closes it at once, and
+    so does the trash: a collection or a column back from it is not shared until you say so.
+  - What they do is under their name in the history, and is undone as anything else.
+  - The other person needs an account on the server and access to your private network, which are made apart. Their
+    assistant, their automations and the copy without network do not reach what is shared, and nobody gets notices of it yet.
+- «Hoy» has a new button, «Cuándo estás libre»: the days you choose, with the hours nothing in your calendars takes, as a text
+  you can change and copy to send to somebody (on Android, also share). It says nothing of what you have; what only you
+  should know is told apart. You can also ask for it in the conversation.
+  - It counts every calendar, those closed to the models too, so no model reads your hours.
+- A second account on the server is now apart from the first one in everything: it finds
+  nothing of the first's by any route or tool, does not spend the server's model keys, and neither sees nor starts the
+  server's update. It is the ground for sharing with somebody.
+  - The accounts there are today go on as they were. If one is somebody else's, `cli.ts keeps-server <name> off`.
+- The design of sharing (`docs/datos.md` §12): an answer about when you are free, a collection with somebody, and a
+  shared device, each apart.
+- **Boni puts what you tell it where it belongs.** It looks first for something of yours about the same thing, then for the
+  collection that fits; when two fit equally, it asks.
+  - It can add text at the end of a task or a note, without touching what was there.
+  - When nothing fits, it proposes a new collection on a card, with its columns and the options of its lists. Nothing is made
+    without your «Sí», also when you ask for the collection yourself.
+  - When its answer does not say where it put something, a line does: «Guardado en «Ideas».»
+  - «Deshacer lo que hizo» takes back a new collection together with what was saved in it. Until now it failed.
+  - How well it chooses with a real model is not measured yet.
+- «Hoy» shows the events of your external calendars among the rest, in their hour and with their calendar's name: in Boni
+  on the computer, in Inicio on the phone and in both «Hoy» widgets. They have no box, and pressing one opens it in Boni
+  Calendar. A calendar whose events have not come yet is said by its name.
+- «Buscar» finds them too, after your own records. Without a connection it says those calendars are not on the device.
+- One rule says what is a task everywhere: a meeting in a collection that keeps events too no longer waits in the phone's
+  «Pendientes», and a task made with «Nuevo» in a collection of tasks has its box in «Hoy» from the start. Nothing stored
+  changes.
+- «Nuevo» in the movements opens the form of «Apuntar gasto», on the computer too: Gasto or Ingreso first, the day and the
+  account already set. An expense of 14,50 is kept as an expense and lowers the balance; before, it was kept as income.
+  Movements already kept are not touched: one entered from the table without its minus still counts as income until it is
+  corrected.
+- An automation with changes you have not published says «Con cambios» in the list, and leaving its editor says it once, with
+  «Publicar» there. «Publicar» rests when there is nothing to publish.
+- «Papelera» has the automations and the collections you delete too, each with «Restaurar». They are not deleted forever:
+  «Vaciar» leaves them.
+- «Lecturas de las IAs» counts only what the AIs read, no longer what you opened.
+- A proposal for an appointment that has not started no longer offers «Hecha».
+- In the sidebar, showing a collection's notes has an icon of a list that unfolds instead of an eye, and «Borrar colección»
+  is off, saying what it has inside, until it is empty.
+- Writing «/colección» in a page finds the tables.
+- What the AI sees is chosen once for all the collections («Ajustes → Privacidad», «Todas las colecciones»). Under it are
+  only the ones that are different, with «Otra colección» to find any other by its name. Every collection keeps the level
+  it had. Choosing a more open level for all says first how many collections it opens.
+- A collection can be «Como todas», or as the one it is in, from Settings and from its own page. A new one is as all. One
+  chosen «Visible» stays visible when all are closed.
+- A private collection has «Desbloquear…» in Settings, which goes to its page; a page open behind Settings says at once a
+  level changed there; and a collection's number of elements is the same in Settings, in its table and on the map.
+- Boni Calendar's reminders are chosen once for all the calendars («Ajustes → Avisos», «Todos los calendarios»). Under
+  them are only the calendars that are different, with «Otro calendario» to add one and an ✕ to take one back to the rest.
+  Every calendar goes on reminding as it did: until one is chosen for all, nothing new reminds.
+- A calendar's own reminders are in its properties, each with «Como todos», and the menu's «Avisos…» opens them there. An
+  external calendar has those same properties: name, address, colour, its copy and its reminders.
+- «Ajustes → Privacidad» keeps its name and has two headings: «Lo que Boni recoge solo» and «IA», over what the AI may see
+  of each collection.
+- Ajustes › Cuenta has «Dispositivos»: every device with a session on the account, and «Cerrar sesión» for any but the one
+  in use, such as a lost phone's. It is out at once, gets no more notices, and deletes what it had kept as soon as it
+  reaches the server.
+- Ajustes › Cuenta › «Dispositivos» says which app each one is, Boni or Boni Calendar. A session from before says it once
+  that app is opened again.
+- Closing a device's session also stops what it had asked and was still on its way, such as a message to Boni half done.
+- Boni Calendar on Android keeps its session encrypted, with a key that never leaves the phone. Updating the app does not
+  sign out: the session it already had is encrypted the first time the new version opens.
+- Boni's desktop app keeps the server's backups on the computer too, by itself while it is open: the last fourteen days,
+  encrypted, bringing only what is new. «Ajustes → Tus datos» has the switch, the folder, when they were last brought up
+  to date and what they take. A notice says so if a week goes by without it.
+- With that folder and the server's key the whole of Boni can be recovered on another machine; the key is never copied with
+  them. The first time brings everything (about as much as the server's backups folder takes).
+- Ajustes → Correo: disconnecting the mailbox and connecting it again no longer makes a second «Correos» with the same mail
+  and files twice: it goes on from where it was. A mailbox just connected or changed brings in only its recent mail,
+  not all since 1 November.
+- «Colecciones de destino» are marked first and sent together with «Empezar a leer»: before, «Leer correo» started with
+  the first one and the rest were lost. «Desconectar» is pressed twice.
+- What fails there is said in words (a folder that does not exist, a mailbox disconnected from another device), what is
+  typed is not lost on changing tab, and the first check shows its mail without going out and in.
+- Memoria: on the computer, the box to correct something long shows it whole.
+- Nothing changes in the apps: the design for Boni to ask a web address on its own, to search the internet from the chat and
+  to leave replies in his mail's drafts is written (`docs/internet.md`), with a study of browsers made for agents, search
+  services and how they fail (§2). The three decisions are taken (§9); the first two can still be changed.
+- A widget on the phone's home screen with a view you saved, as on the computer: put «Una lista de Boni» there and choose
+  one, for example the payments still to come by their day. It shows the rows that fit, the same and in the same order as
+  its table, with their amount and day, and how many more there are.
+  - Press a row and it opens in Boni; press its name and the view does. Make it larger and more rows fit; hold it to
+    choose another view. There can be several.
+  - It always says the hour it is of, and a press on that hour asks again. Without a connection it keeps the last list.
+  - A view you delete says so. On signing out nothing of it is left on the phone, and it is back when you sign in.
+  - The views are saved on the computer, with «Añadir vista»; nothing is ticked from this widget.
+- Boni Calendar no longer shows invented events and tasks. With nobody signed in, on the phone, on the computer and in a
+  browser, there is only the screen to sign in; signing in, signing out and a session that ends show the account's
+  calendar or nothing. The published apps do not have the invented calendar in them any more.
+- «Restablecer datos de ejemplo» is gone from Boni Calendar's settings.
+- The old format of the automations is gone: its editor («Formato anterior»), its engine and its place in the list and on
+  the map. Everything runs as «Automatizaciones», the ones Boni brings for the mail and the budget included.
+  - «Volver al formato anterior» and «Convertir otra vez» are not offered any more. One that had gone back is again its
+    automation, with its switch as it was; if its flow was turned off, deleted or changed meanwhile, it is off.
+  - A page's button that started an old flow starts the automation it became, which is opened to pages by itself.
+  - The panel of a page's «Chat» only opens its automation, where its instructions and what it may do are changed.
+  - A question or a confirmation that an old flow left waiting is closed as «Caducada». Its proposals in the Bandeja stay.
+  - Nothing is deleted: the old flows and their runs stay kept in the account, and a copy from before is still converted
+    when it is opened.
+  - The «Solo» switch is not in «Decisiones» any more: what an automation may do without asking is in the «Permiso» of
+    its steps.
+- The card of what «Leer correo» found says again the words of the mail it comes from and the short note the reading
+  left, when there is one. Accepted, the note is kept as the record's text.
+- Boni Calendar does what each control says:
+  - The «Todo el día» row says «+N más» when a day has more than five, and lists them; they were cut without a word.
+  - Searching an event and pressing Enter opens it; it made another one with that name. «N» still makes one by writing it.
+  - The pencil makes an event at once; it opened the search.
+  - «Avisos…» of a calendar goes to that calendar, and «Propiedades…» of an external one opens its own; they went to the
+    first of the list and to an empty form.
+  - Done tasks come after what is to be done, in the month and in the «Todo el día» row.
+  - «Mostrar todos los calendarios» is there with any calendar hidden, and «Eliminar» is off in an external event.
+- In Boni, a proposal that cannot be marked done says why in words.
+- Ajustes → Modelos → «Añadir modelo» offers Claude directly with your own Anthropic key: Haiku 5.5, Sonnet 5.6, Opus 5.6
+  and Fable 5.2, each with its price. Put the key in «Claves» («Anthropic (directa)»), add the model and press «Evaluar»;
+  the calls count in the month's spending at those prices. The API credit that comes with a Claude Max plan pays for them.
+- Nothing in the apps changes. Every package Boni is built with was checked against its registry and the public list of
+  malware, and from now on a new version waits three days before it can be used, comes only from the registry with its
+  hash, and what an assistant obeys on opening the repository is known file by file. pnpm, minimatch and tar are on
+  versions with their security fixes.
+- Nothing changes in the apps: the design for Boni to call the phone at an hour, or on leaving a place by car, and ask
+  what it was told to ask is written (`docs/llamadas.md`): what it uses, its limits, how it is seen and switched off.
+- Reading the whole history of a long note takes half the memory in the server while it is still read from the history's
+  old form: one of 95 KB changed 400 times came close to all the server has. Nothing changes on the screen.
+- An event can repeat on several days of each month: «el segundo y el cuarto martes», or «el día 1 y el 15». In Boni
+  Calendar, «Repetir» → «Personalizado…», by months, has «varios martes» and «varios días». Boni can write one too.
+- An invitation or an .ics that repeats like that is kept with all its days. Until now only its first day was.
+- In a collection the AI «solo sabe que existe», Boni's own acts no longer tell what it says. An answer that depends on it
+  («¿he escrito hoy en el diario?») is shown to you as always, but the next message of the chat does not carry it to the
+  model.
+  - Whatever Boni would create or change because of it asks for your «Sí» first, on a card, also where it would have done
+    it at once. With your «Sí» it is a record like any other. In a list with some rows closed that way, the open ones are
+    changed at once, as before, and it asks for the closed ones.
+- With a slow or cut connection, a change that reaches the server late no longer wins over what you did after it: a cell
+  put back to what it said, a note's text taken out, a deleted row brought back, or an expense undone while it was still
+  on its way, all stay as you left them.
+- The chat you put on a page («/Chat») is now for one thing: the first it asks is what it is for, and your words are its
+  instructions. It has a name of its own, in its header and in its conversations. One that has no instructions yet says so,
+  offers to write them and still answers.
+- A page's chat is changed on the page itself, also after using it: its name, what it is for, its welcome, its buttons,
+  what it can see of the page's collections and what it can do. «Guardar» publishes it. What it wants to change still asks
+  first.
+- The model that answers in a page's chat now knows which blocks and controls the page has, so it can read the right figure.
+- Nothing in the apps changes. The Android apps are signed apart from where they are built, so no library ever runs
+  beside the key, and every Android library is checked against its written hash before it is used.
+- What was typed in a column deleted elsewhere is no longer lost when the app closes just as the server refuses it: it is
+  in the notice, with «Restaurar», when it opens again.
+- Boni learns better from what you correct. When you reject or change what an «Agente» of yours proposed, «Revisar
+  instrucciones» can now suggest **examples** for that step, besides a new text: what came in and what should be saved.
+  «Ver el cambio» shows them whole, with how many of your other cases the step gets right with them and without them.
+  Nothing is learnt until you press «Aceptar» and publish.
+- An «Agente» has a new option, «Ejemplos» («Añadir opción»): up to five, written by you or accepted from a suggestion.
+- An example never carries text from outside, such as a mail: it shows «…» in its place.
+- The chat can answer with the Claude plan you already pay, through Claude Code on your server and signed in as you. It is off
+  until you turn it on in Ajustes → Modelos → «Tu plan de Claude», and then the chat's model menu offers Claude Opus 5.6,
+  Sonnet 5.6 and Haiku 5.5 «de tu plan». It spends your plan's limits and adds nothing to the month's spending. Automations
+  and the reading of mail go on with the models you had.
+- In a page's table, `Tab` in a row's last cell goes to the next row, or makes one after the row just written. Before, it
+  landed on the row's bin and Enter deleted the row. The bin is still reached with the arrows and in the row's menu.
+- A new number, bar list or chart starts with no collection chosen and asks for it («Elegir datos»). Before, it could be
+  born in red and leave the page unsaved. A block half made no longer stops its page from being saved.
+- In Boni Calendar, the pencil and the phone's «+» make the event in the days in sight: today when it is one of them, else
+  the first.
+- A rejected proposal can be brought back to the Bandeja from Registro, with «Restaurar», also once its notice is gone.
+- «Buscar» finds the sections of Ajustes by their names («Privacidad», «Avisos»), and «Exportar» in the browser.
+- After «Entrar», the Ajustes window closes and the app is there.
+- On a collection, Esc only closes what is open (a menu, a panel, the ticked rows). Before, it left for «Mis datos» or for
+  the collection it is inside. From a row it still goes back to its table.
+
 ## 2026-12-30 (seventy-fourth) — server 0.8.150 · Boni desktop 0.4.115 · Boni Calendar desktop 0.8.43 · Boni Android
 
 What it brings is, above all, that Boni works on the phone without network also with the VPN on, that one chat sees

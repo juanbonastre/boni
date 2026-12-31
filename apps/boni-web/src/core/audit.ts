@@ -395,9 +395,11 @@ export function parseUndoneBy(b: unknown): UndoneBy {
 }
 
 /** What kind of actor a `by` is (for its colour and the filters). */
-export function actorKind(by: string): "model" | "mcp" | "user" | "boni" {
+export function actorKind(by: string): "model" | "mcp" | "user" | "guest" | "boni" {
   if (by.startsWith("model:")) return "model";
   if (by.startsWith("mcp:")) return "mcp";
   if (by.startsWith("user:")) return "user";
+  // Another account of the server, in a collection shared with it (D-139).
+  if (by.startsWith("account:")) return "guest";
   return "boni";
 }

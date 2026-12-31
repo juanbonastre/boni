@@ -24,6 +24,10 @@ export function screenName(s: State, phone: boolean): string {
       return t("audit.title");
     case "memory":
       return t("memory.title");
+    case "shared":
+      return (
+        s.shared?.list.find((c) => c.owner.id === view.owner && c.id === view.type)?.name ?? ""
+      );
     case "allPages":
       return t("nav.notes");
     case "today":

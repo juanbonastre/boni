@@ -169,7 +169,7 @@ function changes(
         // A package's automation has its name from who made it; an assistant gives its own.
         who: by.flow
           ? leaf(by.flow.name, by.flow.outside ? outside : code)
-          : leaf(by.device, by.by === "assistant" ? outside : code),
+          : leaf(by.device, by.by === "assistant" || by.by === "guest" ? outside : code),
         undone: leaf(back, code),
       },
       code,

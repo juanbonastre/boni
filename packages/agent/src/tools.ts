@@ -243,11 +243,11 @@ export interface FlowStarter {
  * and journal (the core knows no app, A-02): facts the code keeps, never a model's word.
  */
 export interface RecordOrigin {
-  /** Who made it: a flow's run, the conversation, the user, an assistant by the MCP, an import, the mail's connector,
-   * or Boni's own code. */
-  by: "flow" | "chat" | "user" | "assistant" | "import" | "connector" | "boni";
+  /** Who made it: a flow's run, the conversation, the user, an assistant by the MCP, another account's person he shares
+   * the collection with, an import, the mail's connector, or Boni's own code. */
+  by: "flow" | "chat" | "user" | "assistant" | "guest" | "import" | "connector" | "boni";
   at: number;
-  /** The user's device, or the assistant's name. */
+  /** The user's device, or the name of the assistant or of the other person. */
   device: string | null;
   /**
    * The flow or the automation whose run made or proposed it. `outside`: its name is of whoever made the package it came

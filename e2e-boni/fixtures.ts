@@ -10,6 +10,7 @@ import { resolveTemplateLinks, templatePage } from "../packages/views/src/templa
 import { boniEngine, boniTypes } from "./boni-records.ts";
 import { type MoneyEdits, moneyEngine, moneyTypes } from "./money-records.ts";
 import type { Held } from "./server-rules.ts";
+import type { SharedSeed, SharesSeed } from "./shared-rules.ts";
 
 /** The server's documented answers (`api/examples`): the fake server below answers with them. */
 const DIR = join(import.meta.dirname, "..", "apps", "boni-web", "api", "examples");
@@ -433,6 +434,10 @@ export interface Options {
     | null;
   /** «Cuándo estás libre» (`/api/data/free`, task 372): what only he is told, and his calendars; null: a server before it. */
   free?: { aside?: string[]; calendars?: { id: string; name: string }[] } | null;
+  /** Collections others share with this account (`/api/shared`, D-139), kept as they are changed; null: a server before it. */
+  shared?: SharedSeed[] | null;
+  /** What it shares with others and with whom it can (`/api/shares`). */
+  shares?: Partial<SharesSeed>;
   /** How many were left undone, the ones the server leaves out too. */
   leftTotal?: number;
   /**
@@ -624,7 +629,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
   await page.addInitScript(
     ({ examples, opts, pages, boni, money }) => {
       const w = window as unknown as Record<string, unknown>;
-      const { refusal, sameName, nameWith, nameKey, kept, textMark, placeOf } =
+      const { refusal, sameName, nameWith, nameKey, kept, textMark, placeOf, sharedServer } =
         w.__serverRules as typeof import("./server-rules.ts");
       const record = (key: string, v: string) => {
         const list = (w[key] as string[] | undefined) ?? [];
@@ -2443,6 +2448,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         );
         const left = all.filter((x) => !putAway.has(x));
         return left.length ? { shown: left.join(" ") } : {};
+      };
+      /** `shared` of the same: another one when what others share with this account changes; nothing with none. */
+      const theirsMark = (): { shared?: string } => {
+        const said = opts.shared ? sharedAnswer("GET", "api/shared", null)?.[1] : undefined;
+        return said && said !== '{"collections":[]}' ? { shared: textMark(said) } : {};
       };
       /** `names` of the rows and of what changed: a higher one after any automation is published (task 335). */
       const namesMark = () => autos.reduce((n, a) => n + (a.versions.at(-1)?.n ?? 0), 0);
@@ -4674,6 +4684,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (no) record("__bodies", `${method} ${path.split("?")[0]} ${JSON.stringify(body)}`);
         return no;
       };
+      const sharedAnswer = sharedServer(
+        opts.shared ?? [],
+        { people: [], shares: [], keeps: true, ...opts.shares },
+        () => held().collections,
+      );
       let refusedLater = opts.refusedCaptures ?? [];
       const answer = (method: string, path: string, body?: unknown): [number, string] | null => {
         const p = path.split("?")[0]!;
@@ -4787,7 +4802,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (since.includes("$types"))
             return [
               200,
-              JSON.stringify({ version: rowLog.length, full: true, types: {}, ...shownMark() }),
+              JSON.stringify({
+                version: rowLog.length,
+                full: true,
+                types: {},
+                ...shownMark(),
+                ...theirsMark(),
+              }),
             ];
           const ids = since.filter((id) => !id.startsWith("$"));
           const t_libro = {
@@ -4811,6 +4832,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                       : {},
                   }),
               ...shownMark(),
+              ...theirsMark(),
             }),
           ];
         }
@@ -4818,6 +4840,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           rowLog.push("$types");
         if (method !== "GET" && p.startsWith("api/pages") && !/\/(shown|feed)/.test(p))
           rowLog.push("$page");
+        const sharedNow = opts.shared === null ? null : sharedAnswer(method, path, body);
+        if (sharedNow) return sharedNow;
         const leftNow = leftAnswer(method, p, body);
         if (leftNow) return leftNow;
         const remembered = memoryAnswer(method, p, path, body);
@@ -5551,9 +5575,12 @@ export async function openInTree(page: Page, name: string): Promise<void> {
   const list = page.locator(".sidebar").getByRole("list", { name: /^(Páginas|Pages)$/ });
   const item = list.getByRole("button", { name, exact: true });
   const unfold = list.getByRole("button", { name: /^(Mostrar subpáginas|Show subpages): Boni$/ });
-  // Boni's branch unfolds by itself when one of its pages is the one open; else it is unfolded here.
-  await item.or(unfold).first().waitFor();
-  if (!(await item.isVisible())) await unfold.click();
+  // Boni's branch unfolds by itself when one of its pages is the one open, which may come just after the tree is drawn:
+  // then what unfolds it is no longer there to press, and it is looked at again. Else it is unfolded here.
+  await expect(async () => {
+    if (!(await item.isVisible())) await unfold.click({ timeout: 1000 });
+    await expect(item).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
   await item.click();
 }
 

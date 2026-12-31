@@ -45,7 +45,7 @@ import { userTypes } from "./data.ts";
 import { getPage, listPages } from "./pages.ts";
 import { timed } from "./perf.ts";
 import { whatOf } from "./runInfo.ts";
-import { recentActivity, runsOf, SYSTEM_DAYS } from "./systemCollections.ts";
+import { nameOfActor, recentActivity, runsOf, SYSTEM_DAYS } from "./systemCollections.ts";
 
 export type MapKind =
   | "connector"
@@ -774,6 +774,12 @@ function makeMap(
       if (a.writes)
         edge({ from: id, to: colId(a.type), kind: "writes", n: a.writes, outside: false });
       if (a.reads) edge({ from: colId(a.type), to: id, kind: "reads", n: a.reads, outside: false });
+    } else if (a.by.startsWith("account:")) {
+      // Who he shares the collection with (shared.ts).
+      const id = `actor:${a.by}`;
+      node({ id, kind: "actor", name: nameOfActor(store, a.by), code: "guest" });
+      if (a.writes)
+        edge({ from: id, to: colId(a.type), kind: "writes", n: a.writes, outside: false });
     } else if (a.by === "import") {
       node({ id: "actor:import", kind: "actor", name: null, code: "import" });
       if (a.writes)

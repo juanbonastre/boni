@@ -5,11 +5,16 @@ export {
   actorOf,
   CONNECTION,
   canLimit,
+  canShow,
   type Grant,
+  guestActor,
   hidesSome,
   kindOf,
   MODELS,
   type Permission,
+  SHARE_LEVELS,
+  type Share,
+  type ShareLevel,
   wholeOf,
 } from "./access.ts";
 export {

@@ -9,7 +9,7 @@ import { V1Store } from "./v1/store.ts";
  * is not forgotten between changes (decided 2026-10-25).
  */
 describe("principles (docs/principios.md)", () => {
-  it("D-02: system.db keeps only accounts, devices, sessions and keys; the first Boni's tables only shrink", () => {
+  it("D-02: system.db keeps only accounts, devices, sessions, keys and who shares with whom; the first Boni's tables only shrink", () => {
     const db = openDb(":memory:");
     new V1Store(db);
     const tables = (
@@ -21,8 +21,17 @@ describe("principles (docs/principios.md)", () => {
     )
       .map((t) => t.name)
       .sort();
-    // The server's own: who may enter and with which key. Everything of the user goes in their store.
-    const server = ["account_data", "accounts", "data_keys", "devices", "push", "sessions"];
+    // The server's own: who may enter and with which key; `shares`, which account reaches a collection of another's by
+    // its id (D-139). Everything of the user goes in their store.
+    const server = [
+      "account_data",
+      "accounts",
+      "data_keys",
+      "devices",
+      "push",
+      "sessions",
+      "shares",
+    ];
     // Inherited from the first Boni (API v1), to move into each user's store (plan PR 16): never a new one.
     const inherited = [
       "v1_captures",

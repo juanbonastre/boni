@@ -263,6 +263,7 @@ import { type OnScreen, ScreenReads } from "./core/screenReads.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { isTextBlock, rangeIds, withBlocksBack } from "./core/selection.ts";
 import { kindsOf, LAST_KNOWN, lastKnown, repeating } from "./core/series.ts";
+import type { OwnShares, SharedCollection } from "./core/shared.ts";
 import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcuts.ts";
 import { quick, wasCut, watchTransport } from "./core/slow.ts";
 import { addStep, clearSteps, lastStepAt, lastStepIsValue, runStep } from "./core/steps.ts";
@@ -419,6 +420,8 @@ export type View =
   | { kind: "today" }
   /** «Memoria» (docs/preferencias.md §4): what Boni remembers of him, to correct it or take it out. */
   | { kind: "memory" }
+  /** A collection someone else shared with this account (docs/datos.md §12.3): who, and which of theirs. */
+  | { kind: "shared"; owner: number; type: string }
   /**
    * «Automatizaciones» (docs/automatizaciones.md §5.7): Boni's collection of them with its views («Tabla», «Mapa»);
    * `automation`: one in its editor (F14b), null for «Nueva»'s empty canvas; `map`: the map opened on something («Ver en el
@@ -769,6 +772,12 @@ export interface State {
    * was taken out elsewhere while he was writing on it.
    */
   memories: { of: string; list: MemoryItem[]; gone: MemoryItem[] } | null;
+  /** What others share with this account, whose it is said to; null until asked, or with a server from before. */
+  shared: { of: string; list: SharedCollection[] } | null;
+  /** What it shares with others, and with whom it can. */
+  shares: ({ of: string } & OwnShares) | null;
+  /** The collection whose «Compartir» is open. */
+  sharing: string | null;
   /** A record's History, opened from its page (the desktop's button) or the phone's «…». */
   rowHistory: boolean;
   /** Notes written past the longest text there is, by row: not saved, and kept here until they fit (task 217). */
@@ -1448,6 +1457,9 @@ export const useStore = create<State>(() => ({
   todayLeftTotal: 0,
   todayMissing: null,
   memories: null,
+  shared: null,
+  shares: null,
+  sharing: null,
   rowHistory: false,
   longNotes: {},
   pages: null,
@@ -1607,7 +1619,7 @@ const placeNow = (): string => {
  * A toast that says a change made and offers to take it back: with its «Deshacer», or with Ctrl+Z in the same place
  * once the toast is gone (task 219). `place`, where it was asked for: the server may answer once the user is elsewhere.
  */
-function toastUndo(
+export function toastUndo(
   text: string,
   undo: () => unknown,
   place = placeNow(),
@@ -4663,9 +4675,11 @@ export function inboxOrder(
 }
 
 /** The screens a server from before does not know, as one it does; `screen` says which it is to the others. */
-const SAID_AS: Readonly<Record<string, { kind: string; screen: "today" | "memory" }>> = {
+const SAID_AS: Readonly<Record<string, { kind: string; screen?: "today" | "memory" }>> = {
   today: { kind: "home", screen: "today" },
   memory: { kind: "chat", screen: "memory" },
+  // Another person's: Boni is told nothing of it, not even that it is open (D-139).
+  shared: { kind: "home" },
 };
 /** What filters the open collection now and its view does not keep (task 351): Boni's filter, the phone's, the search. */
 function filteredNow(s: State, type: string): Pick<OpenRef, "filter" | "search"> {
@@ -4732,7 +4746,7 @@ export function refsOf(s: State): ScreenRefs {
       ...(v.kind === "flows" && v.automation ? { automation: v.automation } : {}),
       ...(run ? { run } : {}),
       ...(v.kind === "collection" && v.type ? filteredNow(s, v.type) : {}),
-      ...(said ? { screen: said.screen } : {}),
+      ...(said?.screen ? { screen: said.screen } : {}),
     },
     // The Bandeja's cards when they are on the screen: its panel, or its own screen.
     inbox:
@@ -6495,6 +6509,7 @@ async function startPages() {
   });
   void loadTree();
   void loadDataTypes();
+  void loadShared();
   const before = get().view;
   const pages = await loadPages();
   read = true;
@@ -8514,6 +8529,7 @@ export function originText(t: T, o: Origin): string {
   if (o.by === "user")
     return o.device ? t("origin.user.on", { device: o.device, when }) : t("origin.user", { when });
   if (o.by === "assistant") return t("origin.assistant", { name: o.device ?? "", when });
+  if (o.by === "guest") return t("origin.guest", { name: o.device ?? "", when });
   return t(`origin.${o.by}`, { when });
 }
 
@@ -10004,7 +10020,7 @@ export async function deleteRows(
   // One day of a repeated event: which ones go (D-143). What Boni takes back of its own asks nothing.
   const days = new Map(ids.map((id) => [id, dayOpened(id)]));
   const its = quiet ? [] : await repeatedOf(type, ids);
-  const scope = its.length ? await askSeries("delete", type, its, ids.length) : null;
+  const scope = its.length ? await askSeries("delete", type, its, ids.length, days) : null;
   if (its.length && !scope) return false;
   if (!(await mayDeleteFiles(type, ids))) return false;
   going?.();
@@ -10024,13 +10040,14 @@ export async function deleteRows(
   const lot = OWN(type) ? 1 : 10;
   let failed = "";
   let done: SeriesHere | null = null;
+  const from = get().view;
   if (series) {
     const of = ids.map((id) => ({ id, ...(days.get(id) ? { day: days.get(id) } : {}) }));
     try {
       done = await sendSeries(type, { of, scope });
       gone.push(...done.gone);
     } catch (e) {
-      toast(await seriesNot(type, e));
+      toast(await seriesNot(type, e, from));
       return false;
     }
   }
@@ -10063,7 +10080,7 @@ export async function deleteRows(
   if (open) leaveRow(open);
   const wasBeside = beside && gone.includes(beside.id) && get().side?.id === beside.id;
   if (wasBeside) closePanel();
-  if (done) void seriesShown(type);
+  if (done) void seriesShown(type, from);
   else rowsChanged(type);
   void loadTree();
   // From its own page, the place left for: Ctrl+Z is pressed there now.
@@ -10072,11 +10089,12 @@ export async function deleteRows(
     const left: string[] = [];
     const again: string[] = [];
     let why: unknown = null;
+    const from = get().view;
     if (done)
       try {
         await done.undo();
         for (const id of ids) isBack(id);
-        void seriesShown(type);
+        void seriesShown(type, from);
       } catch (e) {
         // Out of reach it can be asked for again; changed since, it is said once.
         if (unreached(e)) addStep(place, { undo: () => back(ids) });
@@ -10274,18 +10292,22 @@ async function repeatedOf(type: string, ids: readonly string[]): Promise<DataRow
   return rows.flatMap((r) => (r && repeatsHere(type, r) ? [r] : []));
 }
 
-/** Which ones it is for, asked as Boni Calendar does; null: it was let go. `its`: of the `n`, those that repeat. */
+/**
+ * Which ones it is for, asked as Boni Calendar does; null: it was let go. `its`: of the `n`, those that repeat; `days`:
+ * the day opened of each, the same that is sent.
+ */
 function askSeries(
   kind: "edit" | "delete",
   type: string,
   its: readonly DataRow[],
   n: number,
+  days: ReadonlyMap<string, string | undefined>,
 ): Promise<Scope | null> {
   const [one] = its;
   const def = get().dataTypes?.find((x) => x.id === (one?.type ?? type));
   const alone = n === 1 && one && def?.repeats;
   const first = alone ? recordDay(alone, one.values) : null;
-  const day = alone ? (dayOpened(one.id) ?? (first === null ? null : dayToIso(first))) : null;
+  const day = alone ? (days.get(one.id) ?? (first === null ? null : dayToIso(first))) : null;
   const title = alone ? String(one.values[def.titleField] ?? "") : "";
   const past = kind === "delete" && its.some((r) => repeatsHere(type, r) === "each");
   get().seriesAsk?.answer(null);
@@ -10476,11 +10498,12 @@ function rowLater(
   rowEverywhere({ ...row, updated: Date.now() }, Object.keys(values));
 }
 
-/** After a change of a series: what shows any of its events is read again. */
-async function seriesShown(type: string) {
-  // The day opened of one in a single record may be another record now, or none: from here on it is its next one.
+/** After a change of a series: what shows any of its events is read again. `from`: what was open when it was asked. */
+async function seriesShown(type: string, from: View) {
+  // The day opened of one in a single record may be another record now, or none: from here on it is its next one. One
+  // opened while the answer came is the one the person is looking at, and stays.
   const { view: open } = get();
-  if (open.kind === "row" && open.day) set({ view: { ...open, day: undefined } });
+  if (open === from && open.kind === "row" && open.day) set({ view: { ...open, day: undefined } });
   // One of them may be in another collection than the one on the screen.
   rowsChanged();
   await Promise.all([loadRows(type), loadTree()]);
@@ -10489,10 +10512,10 @@ async function seriesShown(type: string) {
     if (v?.type) void rowAgain(v.type, v.id);
 }
 /** Why it was not done, in words. */
-async function seriesNot(type: string, e: unknown): Promise<string> {
+async function seriesNot(type: string, e: unknown, from: View): Promise<string> {
   if (!(e instanceof ApiError && e.code === "changed"))
     return (await notDone(e)) ?? whyNot(e, "row");
-  void seriesShown(type);
+  void seriesShown(type, from);
   return get().t("series.moved");
 }
 
@@ -10533,7 +10556,7 @@ async function changeOfSeries(
   // Put back where it was (a card in its own column), nothing is changed.
   if (same(values, was)) return false;
   shown(values, was);
-  const scope = await askSeries("edit", type, [row], 1);
+  const scope = await askSeries("edit", type, [row], 1, new Map([[id, day]]));
   const one = repeatsHere(type, row) === "one";
   if (!scope || (scope === "this" && !one)) {
     shown(was, values);
@@ -10542,6 +10565,7 @@ async function changeOfSeries(
   }
   const over = Object.fromEntries(fields.map((f) => [f, [had(f)]]));
   let done: SeriesHere;
+  const from = get().view;
   try {
     done = await sendSeries(type, {
       of: [{ id, ...(day ? { day } : {}) }],
@@ -10558,24 +10582,25 @@ async function changeOfSeries(
     } else if (
       !(await holdColumns(id, { [field]: values[field] ?? null }, e, get().dataTypes ?? []))
     )
-      toast(await seriesNot(type, e));
+      toast(await seriesNot(type, e, from));
     return false;
   }
   // Its record goes on with the others: what was written is in another now.
   if (one && done.made.length) shown(was, values);
-  await seriesShown(type);
+  await seriesShown(type, from);
   const name = get()
     .dataTypes?.find((x) => x.id === (row.type ?? type))
     ?.fields.find((f) => f.id === field)?.name;
   const t = get().t;
   const back = async () => {
+    const from = get().view;
     try {
       await done.undo();
     } catch (e) {
       if (unreached(e)) addStep(place, { undo: back });
       toast(e instanceof ApiError && e.status === 409 ? t("log.cannotUndo") : whyNot(e, "row"));
     }
-    await seriesShown(type);
+    await seriesShown(type, from);
   };
   toastUndo(
     // Of one in a single record, how many it reached is not known: it may have no end.
@@ -13425,12 +13450,21 @@ function shownIn(got: RowChanges) {
   set((s) => ({ shownTick: s.shownTick + 1 }));
 }
 
+/** What others share with this account, which is in their stores and not in this one's version (D-139). */
+let sharedMark: string | undefined;
+function sharedIn(got: RowChanges) {
+  if (got.shared === sharedMark) return;
+  sharedMark = got.shared;
+  void loadShared();
+}
+
 /** The version as the lists are about to be read, for what changes from then on. A server from before says none. */
 async function learnVersion() {
   // Past any version: it answers its own and reads nothing.
   const got = await agent.dataChanges([], Number.MAX_SAFE_INTEGER).catch(() => null);
   listsAt = got?.version ?? null;
   shownMark = got?.shown;
+  sharedMark = got?.shared;
 }
 
 /**
@@ -13449,7 +13483,10 @@ async function catchUp() {
   try {
     const rows = get().recent.filter((r) => r.kind === "row");
     const got = await agent.dataChanges([...new Set(rows.map((r) => r.type))], listsAt);
-    if (got) shownIn(got);
+    if (got) {
+      shownIn(got);
+      sharedIn(got);
+    }
     if (!got || (got.version === listsAt && !listsMissed)) return;
     listsAt = got.version;
     listsMissed = false;
@@ -13915,6 +13952,35 @@ let todayFrom = 0;
 export const memoriesKey = (s: Pick<State, "settings">) =>
   `${s.settings.serverUrl}|${s.settings.user}`;
 export const showMemory = () => set({ view: { kind: "memory" }, panel: null });
+export const showShared = (c: Pick<SharedCollection, "owner" | "id">) =>
+  set({ view: { kind: "shared", owner: c.owner.id, type: c.id }, panel: null });
+/** What others share with this account, for the sidebar; a server from before has none. Not reached, what there was stays. */
+export async function loadShared() {
+  if (!configured(get().settings)) return;
+  const of = memoriesKey(get());
+  try {
+    const list = await agent.sharedWithMe();
+    if (of === memoriesKey(get())) set({ shared: { of, list } });
+  } catch {
+    // Asked again as the window comes back to the front.
+  }
+}
+export const askShare = (type: string | null) => set({ sharing: type });
+/** What it shares with others; null when it could not be read. */
+export async function loadShares(): Promise<OwnShares | null> {
+  if (!configured(get().settings)) return null;
+  const of = memoriesKey(get());
+  try {
+    const shares = await agent.shares();
+    sharesNow(of, shares);
+    return shares;
+  } catch {
+    return null;
+  }
+}
+export function sharesNow(of: string, shares: OwnShares) {
+  if (of === memoriesKey(get())) set({ shares: { of, ...shares } });
+}
 /**
  * «Memoria»: what Boni remembers. Why it could not be read («old»: a server from before it), or null. What was read
  * stays while it cannot be read again.

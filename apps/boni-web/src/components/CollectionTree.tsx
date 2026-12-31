@@ -14,6 +14,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  UserPlus,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Tree, TreeCollection } from "../core/agent.ts";
@@ -22,6 +23,7 @@ import { number } from "../core/format.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import type { T } from "../i18n.ts";
 import {
+  askShare,
   deleteCollection,
   loadTree,
   newCollection,
@@ -204,6 +206,14 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
           }}
         />
       )}
+      <MenuRow
+        icon={<UserPlus {...I} />}
+        label={t("shared.menu")}
+        onClick={() => {
+          close();
+          askShare(c.id);
+        }}
+      />
       <MenuRow
         icon={<MapIcon {...I} />}
         label={t("map.show")}
