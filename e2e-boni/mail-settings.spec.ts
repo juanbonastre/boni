@@ -205,6 +205,19 @@ test("a mailbox never checked is read again for a minute, and then no more", asy
   );
 });
 
+test("D-173 · in an account with no collection, it says where they are made and goes there, instead of a list with nothing to mark", async ({
+  page,
+}) => {
+  await mailbox(page, {
+    "GET api/agent/visibility": [{ types: [] }],
+    "GET api/mail": [NEW],
+  });
+  await expect(modal(page)).toContainText("No hay ninguna colección que la IA pueda usar");
+  await button(page, "Mis datos").click();
+  await expect(modal(page)).toHaveCount(0);
+  await expect(page.locator(".all-pages, .my-data").first()).toBeVisible();
+});
+
 test("a reload with collections marked and not sent asks first; marked back as they are saved, it does not wait", async ({
   page,
 }) => {
@@ -243,6 +256,22 @@ test("a rule the server refuses leaves what was typed to be mended, and the word
 
 test.describe("on a phone, in English", () => {
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+  test("D-173 · with no collection yet, the line that says so, with no button, as a phone has no «Mis datos»", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      language: "en",
+      agent: { "GET api/agent/visibility": [{ types: [] }], "GET api/mail": [NEW] },
+    });
+    await page.getByRole("button", { name: "Settings" }).tap();
+    await tab(page, "Mail").tap();
+    await expect(modal(page)).toContainText("There is no collection the AI may use");
+    await expect(button(page, "My data")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      360,
+    );
+  });
+
   test("what the pane says and asks is in English and fits: not saved, start, pressed twice, disconnected elsewhere", async ({
     page,
   }) => {

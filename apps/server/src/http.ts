@@ -67,6 +67,7 @@ import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
+import { byHand, forgetBegun, startedByIt, toldSign } from "./automations/situation.ts";
 import {
   deleteAutomationRow,
   deletedAutomationRows,
@@ -136,6 +137,7 @@ import { ServerMeasures } from "./measuring.ts";
 import { changeMemory, forgetMemory, memoriesView } from "./memories.ts";
 import { memory } from "./memory.ts";
 import { categoryCalled } from "./money/collections.ts";
+import { keepMoney, moneyIn, toColumns } from "./money/places.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
 import { Analysis, AnalysisFailed, limitsFrom } from "./observations/analysis.ts";
 import { Keeper } from "./observations/keeper.ts";
@@ -150,6 +152,18 @@ import {
   putRow,
   takeDropBack,
 } from "./offlineWrites.ts";
+import {
+  createView,
+  getView,
+  listViews,
+  placeView,
+  removeView,
+  restoreView,
+  updateView,
+  ViewError,
+  viewDetail,
+  viewUses,
+} from "./ownViews.ts";
 import {
   copyPage,
   createPage,
@@ -197,6 +211,13 @@ import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts
 import type { SecretKey } from "./secret.ts";
 import { changeSeries, writtenIn } from "./seriesEdit.ts";
 import { sharedMark, sharing } from "./shared.ts";
+import {
+  addSituation,
+  changeSituation,
+  removeSituation,
+  SITUATIONS,
+  situationsView,
+} from "./situations.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { openStream } from "./streams.ts";
 import { systemCollections } from "./systemCollections.ts";
@@ -232,13 +253,17 @@ const COPY_IDLE_MS = 120_000;
  *   PUT  /api/account/prefs     { prefs }      -> { updated }
  *   PUT  /api/account/externals { externals }  -> { updated } (stored encrypted)
  *   GET  /api/external?id=X[&fresh=1] -> { text, at }: that external calendar, downloaded by the server
- *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count, tasks }], undated: [{ type, name, icon, tasks }] }
- *        (collections with a day and no calendar, and those with a field for one that is not chosen as their day)
- *   POST /api/collections/add { type } -> { id } (with BONI_WRITE): the collection as a calendar
+ *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count, tasks }], undated: [{ type, name, icon, tasks, days }] }
+ *        (collections with a day and no calendar, and those with a field for one, `days`, and none chosen)
+ *   POST /api/collections/add { type, day? } -> { id } (with BONI_WRITE): the collection as a calendar; `day`, the
+ *        field it goes by when none is chosen yet
  *   POST /api/collections/remove { id } -> { type } (with BONI_WRITE): the calendar's definition gone, its records kept;
  *        added again (its collection's `type`), it is as it was
  *   POST /api/collections/split { id, field | null } -> { version } (with BONI_WRITE): one calendar per value of the
  *        field; the version is the first whose snapshot has the change, here and in the two below
+ *   POST /api/collections/done { id, box?: field id | null | { new: name }, all?: true | false | null, look?: "strike" |
+ *        "dim" | "plain" | null } -> { version } (with BONI_WRITE): what marks a calendar's entries done, whether every
+ *        one has it and how a done one looks, kept in the collection its tasks are in (D-173)
  *   POST /api/collections/color { id, color } -> { version } (with BONI_WRITE): a calendar's colour, kept in its definition
  *   POST /api/collections/definition { id, name?, was?, set?: [{ id, name?, type?, options? }], remove?: [ids],
  *        external?: id | null } -> { version, over? } (`over`: the name replaced, when it is not `was`) | 400 { error }
@@ -266,6 +291,9 @@ const COPY_IDLE_MS = 120_000;
  *        app, which keeps them on another computer (copiesOut.ts, D-115; a personal device, on the tailnet only)
  *   GET  /api/data/devices -> { devices }: who has a session on the account · DELETE /api/data/devices/:id -> { closed,
  *        devices }: that device's ended, never the one that asks (D-137; a personal device, on the tailnet only)
+ *   GET · POST /api/data/situations · PUT · DELETE /api/data/situations/:id: his situations; PUT { now: { on, until } },
+ *        by his hand · POST /api/data/situations/signs { sign, state, ago, still }: one of his devices tells of what it
+ *        noticed, or repeats how it is (situations.ts, D-127)
  *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
@@ -386,6 +414,8 @@ export const carriesFile = (method: string | undefined, url: string): boolean =>
  * The server's state and routes. The tailnet entry and the public one are two servers over the same
  * app, so a change made through one reaches the live streams of the other. Failed logins are each entry's own.
  */
+/** What the views he built refuse because of what is there (409). */
+const VIEW_CONFLICTS = new Set(["stale", "taken", "too-many", "too-many-views", "unreadable"]);
 /** Data errors that say the request clashes with what is there (409), not that it is malformed. */
 // «locked»: a private collection lowered away from its own page (myData.ts says it as the protection route does).
 const CONFLICTS = new Set([
@@ -404,6 +434,12 @@ const CONFLICTS = new Set([
   "stale",
   "unreadable",
 ]);
+
+/** The name of a checkbox asked for with a collection's role («Casilla nueva»), `{ new: name }`; undefined, it is not that. */
+const newBox = (v: unknown): string | undefined => {
+  const name = v && typeof v === "object" && "new" in v ? v.new : undefined;
+  return typeof name === "string" && name.trim() ? name : undefined;
+};
 
 /** The changes a request has just made, for the device to know them as its own when it deletes (DT-48). */
 const madeSince = (store: UserStore, from: number) =>
@@ -595,9 +631,9 @@ export function makeApp(opts: ServerOptions): App {
         push: (account, device, message, o) =>
           push.tell(account, device, message, o).catch(() => false),
         reaches: (account, device) => push.tells(account, device),
-        busy: async (account) => {
+        busy: async (account, leaving) => {
           const source = freeSource(account, agentHost.tz);
-          return source ? busyNow(source) : false;
+          return source ? busyNow(source, leaving) : false;
         },
         tz: agentHost.tz,
         ...(opts.now ? { now: opts.now } : {}),
@@ -626,26 +662,29 @@ export function makeApp(opts: ServerOptions): App {
     };
   }
   const v1store = new V1Store(db);
-  /** The account's store when it keeps its movements in Boni (the collection Movimiento). */
+  /** The account's store when it keeps its movements in Boni. */
   const moneyStore = (account: number) => {
     if (!opts.agent?.hasData) return null;
     const store = opts.agent.store(account);
-    return store.schema().types.t_movimiento ? store : null;
+    return moneyIn(store).movements ? store : null;
   };
   const v1 = new V1Service({
     store: v1store,
     tz,
     writable,
-    // "Apuntar gasto": the movement goes into Boni as a record of Movimiento.
+    // "Apuntar gasto": the movement goes into Boni as a record of the collection of his money.
     intoBoni: (account, movement, device, id) => {
       const store = moneyStore(account);
-      if (!store) return null;
+      const type = store && moneyIn(store).movements;
+      if (!store || !type) return null;
       if (id && store.get(id, { body: false })) return id;
-      const values = { ...sharedKind(store, "t_movimiento"), ...movement.values };
+      keepMoney(store);
+      const values = { ...sharedKind(store, type), ...movement.values };
       const { category } = values;
       if (typeof category === "string")
         values.category = categoryCalled(store, category) ?? category;
-      return createByName(store, "t_movimiento", { ...movement, values }, device, id ? { id } : {});
+      const kept = toColumns(store, type, values);
+      return createByName(store, type, { ...movement, values: kept }, device, id ? { id } : {});
     },
     outOfBoni: (account, record, device) => {
       const store = moneyStore(account);
@@ -670,7 +709,7 @@ export function makeApp(opts: ServerOptions): App {
     },
     rowsOf: (account, ids, device) => {
       const store = moneyStore(account);
-      const def = store?.schema().types.t_movimiento;
+      const def = store?.schema().types[moneyIn(store).movements ?? ""];
       if (!store || !def) return null;
       const rows = ids.flatMap((id) => store.get(id)?.entity ?? []);
       const { date, amount, category } = rolesOf(store.schema(), def.id);
@@ -683,8 +722,13 @@ export function makeApp(opts: ServerOptions): App {
   if (opts.agent)
     opts.agent.savedChart = (account, id) => {
       const spec = v1.savedChart(account, id);
+      const money = spec && opts.agent && moneyIn(opts.agent.store(account)).movements;
       return spec
-        ? { spec, collection: "t_movimiento", over: (money) => v1.computeOver(money, spec) }
+        ? {
+            spec,
+            collection: money ?? "",
+            over: (money) => v1.computeOver(money, spec),
+          }
         : null;
     };
   const hasMoney = () => listUsers(db).some((u) => moneyStore(u.id) !== null);
@@ -1418,6 +1462,48 @@ export function makeApp(opts: ServerOptions): App {
             return send(res, 400, { error: "bad-request" });
           return send(res, 200, leftNoticeView(store, now(), zone));
         }
+        // His situations (situations.ts, D-127): changed on a personal device, each sign told by the very device it is of.
+        if (url.pathname.startsWith("/api/data/situations")) {
+          const token = tokenOf(req) ?? "";
+          const device = sessionOf(db, token)?.device;
+          if (!device || !SITUATIONS.on) return send(res, 404, { error: "not-found" });
+          if (req.method !== "GET" && s.trust !== "personal")
+            return send(res, 403, { error: "personal-device-only" });
+          if (route === "POST /api/data/situations/signs") {
+            const o = { now: now(), zone: opts.agent.tz };
+            const r = await toldSign(store, device, await bodyOf(req), o);
+            return r === "bad" ? send(res, 400, { error: "bad-request" }) : send(res, 200, r);
+          }
+          const id = params.id;
+          const body = req.method === "POST" || req.method === "PUT" ? await bodyOf(req) : null;
+          const said = (body as { now?: unknown } | null)?.now;
+          const did =
+            req.method === "GET"
+              ? "ok"
+              : req.method === "DELETE"
+                ? removeSituation(store, id ?? "")
+                  ? "ok"
+                  : "gone"
+                : !id
+                  ? addSituation(store, device, body)
+                  : said !== undefined && Object.keys(body as object).length === 1
+                    ? await byHand(store, id, said, { now: now(), zone: opts.agent.tz })
+                    : changeSituation(store, device, id, body);
+          if (req.method === "DELETE" && did === "ok") forgetBegun(store, now());
+          if (did === "bad") return send(res, 400, { error: "bad-request" });
+          if (did === "gone") return send(res, 404, { error: "not-found" });
+          if (did === "taken" || did === "full") return send(res, 409, { error: did });
+          const signed = new Set(signedInDevices(db, s.user.id, token).map((d) => d.id));
+          return send(res, 200, {
+            ...(did === "ok" ? {} : { made: did.id }),
+            ...situationsView(store, {
+              me: device,
+              now: now(),
+              signedIn: (d) => signed.has(d),
+              starts: (of) => startedByIt(store, of),
+            }),
+          });
+        }
         // His phone ringing to ask him something (calls.ts, D-127): each by the very device of the session.
         if (url.pathname === "/api/data/calls" || url.pathname.startsWith("/api/data/calls/")) {
           const calls = opts.agent.calls;
@@ -1551,21 +1637,27 @@ export function makeApp(opts: ServerOptions): App {
           return done === null ? undefined : send(res, 200, {});
         }
         if (route === "PUT /api/data/types/:type/roles") {
-          // {roles: {role: field id | null}}: the page's controls name fields by id, the action by name.
+          // {roles: {role: field id | null, done: {new: name}}, ticks: {all, look}}: the page's controls name fields by
+          // id, the action by name.
           const b = await bodyOf(req);
-          const raw = b.roles;
+          const raw = b.roles ?? (b.ticks === undefined ? null : {});
           if (!raw || typeof raw !== "object" || Array.isArray(raw))
             return send(res, 400, { error: "bad-request" });
           const fields = Object.entries(raw as Record<string, unknown>);
-          if (fields.some(([, f]) => f !== null && typeof f !== "string"))
+          const isNew = (r: string, f: unknown) => r === "done" && !!newBox(f);
+          if (fields.some(([r, f]) => f !== null && typeof f !== "string" && !isNew(r, f)))
             return send(res, 400, { error: "bad-request" });
           const done = await hand(
             "schema.set_roles",
             (n) => ({
               type: n.type(params.type ?? ""),
               roles: Object.fromEntries(
-                fields.map(([r, f]) => [r, f === null ? null : n.field(params.type, String(f))]),
+                fields.map(([r, f]) => [
+                  r,
+                  f === null || typeof f === "object" ? f : n.field(params.type, String(f)),
+                ]),
               ),
+              ...(b.ticks === undefined ? {} : { ticks: b.ticks }),
             }),
             { "unknown-type": "not-found" },
           );
@@ -2096,6 +2188,53 @@ export function makeApp(opts: ServerOptions): App {
       }
     }
     if (
+      route === "GET /api/views" ||
+      route === "POST /api/views" ||
+      route === "POST /api/views/:id/tab" ||
+      route === "PUT /api/views/:id" ||
+      route === "GET /api/views/:id" ||
+      route === "DELETE /api/views/:id" ||
+      route === "POST /api/views/:id/restore"
+    ) {
+      // The views he built (ownViews.ts, docs/vistas.md): read by any device of the account, saved by a personal one's hand.
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (!opts.agent?.hasData) return send(res, 503, { error: "no-store" });
+      const store = opts.agent.store(s.user.id);
+      if (route === "GET /api/views") {
+        const uses = viewUses(store);
+        const views = listViews(store).map((v) => ({ ...v, uses: uses.get(v.id)?.length ?? 0 }));
+        return send(res, 200, { views });
+      }
+      if (s.trust !== "personal" || s.scope)
+        return send(res, 403, { error: "personal-device-only" });
+      const id = params.id ?? "";
+      const body = route.startsWith("GET ") || route.startsWith("DELETE ") ? {} : await bodyOf(req);
+      try {
+        if (route === "GET /api/views/:id") return send(res, 200, viewDetail(store, id));
+        if (route === "DELETE /api/views/:id") {
+          removeView(store, id, url.searchParams.get("base"), s.device);
+          return send(res, 200, { ok: true });
+        }
+        if (route === "POST /api/views/:id/restore" && purged(store, id))
+          return send(res, 404, { error: "purged" });
+        if (route === "POST /api/views/:id/restore")
+          return send(res, 200, { view: restoreView(store, id, s.device) });
+        if (route === "POST /api/views") return send(res, 200, createView(store, body, s.device));
+        if (route === "PUT /api/views/:id")
+          return send(res, 200, updateView(store, id, body, s.device));
+        return send(res, 200, placeView(store, id, body));
+      } catch (e) {
+        if (!(e instanceof ViewError)) throw e;
+        const status = STATUS[e.code] ?? (VIEW_CONFLICTS.has(e.code) ? 409 : 400);
+        return send(res, status, {
+          error: e.code,
+          // Changed elsewhere since he saw it: as it is now.
+          ...(e.code === "stale" ? { view: getView(store, id) } : {}),
+        });
+      }
+    }
+    if (
       route === "GET /api/mail" ||
       route === "PUT /api/mail" ||
       route === "POST /api/mail/check" ||
@@ -2432,8 +2571,13 @@ export function makeApp(opts: ServerOptions): App {
         if (!writable) return send(res, 403, { error: "read-only" });
         const b = await bodyOf(req);
         if (typeof b.type !== "string") return send(res, 400, { error: "bad-request" });
+        // With no day chosen yet, which of its dates it goes by (D-173).
+        const { day } = b;
+        if (day !== undefined && typeof day !== "string")
+          return send(res, 400, { error: "bad-request" });
         const r = await calendarAction(user, "calendars.add", (n) => ({
           type: n.type(b.type as string),
+          ...(day === undefined ? {} : { day: n.field(b.type as string, day) }),
         }));
         if (!("out" in r)) return r.status;
         return send(res, 200, { id: (r.out as { id: string }).id });
@@ -2592,6 +2736,37 @@ export function makeApp(opts: ServerOptions): App {
                 field: n.field(n.calendarType(b.id as string), field),
               }
             : {}),
+        }));
+        return "out" in r ? send(res, 200, { version: calendar.changed() }) : r.status;
+      }
+      case "POST /api/collections/done": {
+        // D-173: what marks its entries done: {id, box?: a checkbox's id | null | {new: name}, all?, look?}.
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        const { box, all, look } = b;
+        const asked = [box, all, look].some((x) => x !== undefined);
+        if (
+          typeof b.id !== "string" ||
+          !asked ||
+          !(box === undefined || box === null || typeof box === "string" || newBox(box))
+        )
+          return send(res, 400, { error: "bad-request" });
+        const store = (opts.agent as NonNullable<typeof opts.agent>).store(user.id);
+        const type = argNames(store).taskType(b.id);
+        if (!type) return send(res, 404, { error: "no-such-calendar" });
+        const r = await calendarAction(user, "schema.set_roles", (n) => ({
+          type: n.type(type),
+          ...(box === undefined
+            ? {}
+            : { roles: { done: typeof box === "string" ? n.field(type, box) : box } }),
+          ...(all === undefined && look === undefined
+            ? {}
+            : {
+                ticks: {
+                  ...(all === undefined ? {} : { all }),
+                  ...(look === undefined ? {} : { look }),
+                },
+              }),
         }));
         return "out" in r ? send(res, 200, { version: calendar.changed() }) : r.status;
       }

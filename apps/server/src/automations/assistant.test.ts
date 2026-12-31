@@ -507,6 +507,37 @@ describe("an automation proposed by a model (F16)", () => {
     ).toBe(404);
   });
 
+  it("AU-143 · D-176 · of a turn that looked before it answered, what it did is a draft too, without what it answered that day; one that only looked is not saved", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const looked = async (text: string, ...calls: { name: string; args: object }[]) => {
+      plans.push(...calls.map((c, i) => ({ text: "", calls: [{ id: `t${i}`, ...c }] })));
+      plans.push({ text: "Listo.", calls: [] });
+      const r = await host
+        .agent(1)
+        .turn({ text, origin: { kind: "turn", trust: "personal" }, looks: true });
+      expect(r.status).toBe("done");
+      return send(token, "POST", `/api/agent/runs/${r.run}/automation`, { name: text });
+    };
+    const list = { name: "entities_query", args: { type: "pedido" } };
+    const create = {
+      name: "entities_create",
+      args: { type: "pedido", values: { nota: "mirado" } },
+    };
+    const r = await looked("mira mis pedidos y apunta otro", list, create);
+    expect(r.body).toEqual({ automation: expect.any(String) });
+    const draft = open(store, r.body.automation as string)?.automation;
+    expect(JSON.stringify(draft?.steps)).toContain("mirado");
+    expect(JSON.stringify(draft)).not.toContain("Listo.");
+    expect(yeses(draft)).toBe(0);
+    const before = store.journal.automations().length;
+    expect(await looked("¿cuántos pedidos tengo?", list)).toMatchObject({
+      status: 400,
+      body: { error: "only-looked" },
+    });
+    expect(store.journal.automations()).toHaveLength(before);
+  });
+
   it("AU-144 · `automations_describe` gives the catalogue, the collections by key, the triggers and the published documents, never a draft", async () => {
     const store = host.store(1);
     const mine = his("Publicada");

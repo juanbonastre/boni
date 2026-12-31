@@ -1,6 +1,8 @@
 package io.github.juanbonastre.boni
 
 import java.text.Normalizer
+import java.util.concurrent.Future
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -24,6 +26,10 @@ class Cutter {
     var silentMs = 0
         private set
 
+    /** How much voice there was in all, or what sounded as one. */
+    var voiceMs = 0
+        private set
+
     /** The pieces that end with what is given now, each a stretch of voice with its rests. */
     fun push(more: ShortArray, count: Int = more.size): List<ShortArray> {
         val all = rest + more.copyOf(count)
@@ -37,6 +43,9 @@ class Cutter {
         return out
     }
 
+    /** What is being said now, with no end to it yet, and it goes on; null when nothing is. */
+    fun now(): ShortArray? = if (voiced >= LEAST) joined(kept) else null
+
     /** What was being said when it was stopped, if anything was. */
     fun end(): ShortArray? = take(kept.size)
 
@@ -49,6 +58,7 @@ class Cutter {
         kept.add(Frame(x, level, voice))
         silentMs = if (voice) 0 else silentMs + 20
         if (voice) {
+            voiceMs += 20
             voiced++
             quiet = 0
             if (voiced >= LEAST) heard = true
@@ -71,7 +81,10 @@ class Cutter {
         kept = ArrayList(kept.subList(n, kept.size))
         voiced = kept.count { it.voice }
         quiet = 0
-        if (piece.count { it.voice } < LEAST) return null
+        return if (piece.count { it.voice } < LEAST) null else joined(piece)
+    }
+
+    private fun joined(piece: List<Frame>): ShortArray {
         val out = ShortArray(piece.sumOf { it.x.size })
         var at = 0
         for (f in piece) {
@@ -93,6 +106,139 @@ class Cutter {
         private const val FAINT = 0.004
         private const val RISE = 1.005
     }
+}
+
+/**
+ * When what he says is whole. In a quiet place, when he rests. Where there is noise there is no rest to hear, and it would
+ * go on listening for as long as it can: there the words tell it, read again and again while they come. It ends when no
+ * more of them come, or when the noise had none. Times are of what has been listened to, in ms.
+ */
+class Turn(private val waitMs: Long, private val longestMs: Long) {
+    /** With noise, how much longer than a rest no new word has to come: in his own words, he may draw one out. */
+    private val steadyMs = if (longestMs > CallTalk.SHORT_MS) 2_000L else 700L
+
+    /** Something kept sounding with no word in it, or after his last one. */
+    var noisy = false
+        private set
+
+    /** What he said, as last read. */
+    var text = ""
+        private set
+
+    /** It ended because there was no more to come, and `text` is the whole of it. */
+    var whole = false
+        private set
+
+    private var words = ""
+    private var since = 0L
+    private var read = 0L
+
+    /** The words so far, of what had been listened to at `at`. */
+    fun words(text: String, at: Long) {
+        val now = Heard.plain(text)
+        if (now != words) {
+            words = now
+            since = at
+        }
+        read = at
+        this.text = text
+    }
+
+    /** Whether to stop listening, at `at`. `all`: what was heard is read whole, with nothing on its way. */
+    fun over(at: Long, cutter: Cutter, all: Boolean): Boolean {
+        val rest = Heard.rest(text)
+        val rested = all && cutter.silentMs >= rest
+        whole = when {
+            !cutter.heard -> at >= waitMs
+            // A noise that was no word: he has still to begin.
+            rested -> words.isNotEmpty() || at >= waitMs
+            words.isEmpty() -> read >= waitMs + AGAIN_MS
+            else -> read - since >= rest + steadyMs
+        }
+        val over = whole || at >= longestMs
+        if (over) noisy = if (words.isEmpty()) read > 0 && cutter.voiceMs >= NOISE_MS else whole && !rested
+        return over
+    }
+
+    companion object {
+        /** From one reading of what is being said to the next. */
+        const val AGAIN_MS = 1_200L
+
+        /** A knock is no noise that keeps anyone from being heard. */
+        private const val NOISE_MS = 2_000
+    }
+}
+
+/** One listening: the sound goes in, `read` makes words of a piece of it in its own time, and it says when he is done. */
+class Listening(waitMs: Long, longestMs: Long, private val read: (ShortArray) -> Future<String>) {
+    private val cutter = Cutter()
+    private val turn = Turn(waitMs, longestMs)
+    private val heard = ArrayList<Future<String>>()
+
+    /** What is being said, read before it ends, and up to when: with noise, it may never end by itself. */
+    private var early: Future<String>? = null
+    private var earlyAt = 0L
+    private var samples = 0L
+
+    val ms get() = samples * 1000 / Cutter.RATE
+
+    /** Nothing but silence came, not even the faint sound that any microphone gives. */
+    var flat = true
+        private set
+    val noisy get() = turn.noisy
+
+    /** The next sound; true when there is no more to listen to. */
+    fun push(x: ShortArray, count: Int): Boolean {
+        samples += count
+        flat = flat && (0 until count).all { x[it].toInt() == 0 }
+        val pieces = cutter.push(x, count)
+        if (pieces.isNotEmpty()) early = null
+        pieces.forEach { heard.add(read(it)) }
+        val all = heard.all { it.isDone }
+        val now = early
+        if (all && now?.isDone != false) {
+            if (now != null) turn.words(joined(heard + now) { it.get() }, earlyAt)
+            else if (heard.isNotEmpty()) turn.words(joined(heard) { it.get() }, ms)
+            if (cutter.silentMs < Heard.rest("") && ms - earlyAt >= Turn.AGAIN_MS) {
+                cutter.now()?.let {
+                    earlyAt = ms
+                    early = read(it)
+                }
+            }
+        }
+        return turn.over(ms, cutter, all)
+    }
+
+    /** What he said, once it is over; `wait` waits for what is still being read. */
+    fun text(wait: (Future<String>) -> String): String {
+        if (turn.whole) return turn.text
+        cutter.end()?.let { heard.add(read(it)) }
+        return joined(heard, wait)
+    }
+
+    private fun joined(all: List<Future<String>>, wait: (Future<String>) -> String) =
+        all.joinToString(" ") { wait(it) }.replace(Regex("\\s+"), " ").trim()
+}
+
+/** How loud a moment of sound is, for the call's screen to move with it (`CallOrb`). */
+object Loudness {
+    /** Of `count` samples, from 0, a quiet room, to 1, a voice close by. */
+    fun of(count: Int, sample: (Int) -> Int): Float {
+        if (count <= 0) return 0f
+        var sum = 0.0
+        for (i in 0 until count) sample(i).let { sum += it.toDouble() * it }
+        val db = 20 * log10(sqrt(sum / count).coerceAtLeast(1.0) / 32_768)
+        return ((db - QUIET) / (LOUD - QUIET)).coerceIn(0.0, 1.0).toFloat()
+    }
+
+    /** Of the sound that Boni says (16 bits, little endian), around the frame that is heard now. */
+    fun at(pcm: ByteArray, frame: Int, count: Int): Float {
+        val n = minOf(count, pcm.size / 2 - frame)
+        return of(n) { (pcm[(frame + it) * 2].toInt() and 0xff) or (pcm[(frame + it) * 2 + 1].toInt() shl 8) }
+    }
+
+    private const val QUIET = -50.0
+    private const val LOUD = -15.0
 }
 
 /** What the words heard are. */
@@ -156,5 +302,8 @@ object Heard {
 
     /** How long he has to be silent for what he said to be whole. */
     fun rest(said: String): Int =
-        if (plain(said).split(" ").last() in HANGING || Regex("[,…]\\s*$").containsMatchIn(said)) 3_000 else 1_300
+        if (Regex("[,…]\\s*$").containsMatchIn(said)) 3_000
+        // A «sí» alone is not the «si» that something follows.
+        else if (yesOrNo(said) == null && plain(said).split(" ").last() in HANGING) 3_000
+        else 1_300
 }

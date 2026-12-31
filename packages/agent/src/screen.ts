@@ -70,11 +70,11 @@ export function withScreenActions(r: ToolRegistry): ToolRegistry {
     area: "screen",
     title: "Abrir",
     describe:
-      'Open ONE thing on the user\'s screen, lit: a collection (its key from "schema"), a record (a record a tool or "screen" gave, whole), a place ("inbox", "flows", "log" or "data"), a run (a run\'s id as a tool gave it) or an automation (its id); map: true opens it on the map of «Automatizaciones» («Ver en el mapa»: a run drawn on it with the step that stopped it lit). When he asks to open, show or go to something',
+      'Open ONE thing on the user\'s screen, lit: a collection (its key from "schema"), a record (a record a tool or "screen" gave, whole), a place ("inbox", "flows", "log", "data" or "views": the views he built, where each is used and its versions), a run (a run\'s id as a tool gave it) or an automation (its id); map: true opens it on the map of «Automatizaciones» («Ver en el mapa»: a run drawn on it with the step that stopped it lit). When he asks to open, show or go to something',
     args: {
       collection: { role: "type", describe: "a collection's key" },
       record: { role: "entity", describe: "a record a tool or the screen gave, whole" },
-      place: { role: "option", describe: '"inbox", "flows", "log" or "data"' },
+      place: { role: "option", describe: '"inbox", "flows", "log", "data" or "views"' },
       run: { role: "target", describe: "a run's id, as a tool gave it" },
       automation: {
         role: "option",

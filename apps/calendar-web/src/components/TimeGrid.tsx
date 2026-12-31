@@ -35,6 +35,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { doneClass } from "../doneLook.ts";
 import { type DayIndex, isDoneDay } from "../engine/dayIndex.ts";
 import { eventHours, eventName, eventThere } from "../eventName.ts";
 import { useCalendarMap, useDayIndex, useNow } from "../hooks.ts";
@@ -454,7 +455,7 @@ export function TimeGrid() {
                   tabIndex={-1}
                   aria-label={eventName(ev, settings.locale, settings.h24)}
                   title={ev.title || undefined}
-                  className={`bar ${selectedIds.includes(s.id) ? "selected" : ""} ${s.id === newId && !ev.title ? "draft" : ""} ${s.clippedStart ? "cut-start" : ""} ${s.clippedEnd ? "cut-end" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""}`}
+                  className={`bar ${selectedIds.includes(s.id) ? "selected" : ""} ${s.id === newId && !ev.title ? "draft" : ""} ${s.clippedStart ? "cut-start" : ""} ${s.clippedEnd ? "cut-end" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""} ${ev.isTask ? "task" : ""} ${doneClass(ev, calMap)}`}
                   style={
                     {
                       "--c": cal?.color ?? "#888",
@@ -715,6 +716,7 @@ const DayColumn = memo(function DayColumn(p: DayColumnProps) {
             cols={l.cols}
             span={l.span}
             color={p.calMap.get(ev.calendarId)?.color ?? "#888"}
+            done={doneClass(ev, p.calMap)}
             color2={ev.linked ? p.calMap.get(ev.linked.calendarId)?.color : undefined}
             selected={p.selectedIds.includes(ev.id)}
             dragging={p.dragId === ev.id}
@@ -804,6 +806,8 @@ const EventBlock = memo(function EventBlock(p: {
   color: string;
   /** The colour of the external calendar a linked record follows (task 50). */
   color2?: string;
+  /** `doneClass`. */
+  done: string;
   selected: boolean;
   dragging: boolean;
   draft: boolean;
@@ -828,7 +832,7 @@ const EventBlock = memo(function EventBlock(p: {
       type="button"
       tabIndex={-1}
       aria-label={eventName(ev, p.locale, p.h24)}
-      className={`ev ${p.selected ? "selected" : ""} ${p.dragging ? "dragging" : ""} ${p.draft ? "draft" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""} ${seg.continuesBefore ? "cut-top" : ""} ${seg.continuesAfter ? "cut-bottom" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
+      className={`ev ${p.selected ? "selected" : ""} ${p.dragging ? "dragging" : ""} ${p.draft ? "draft" : ""} ${ev.isTask ? "task" : ""} ${p.done} ${seg.continuesBefore ? "cut-top" : ""} ${seg.continuesAfter ? "cut-bottom" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
       data-id={ev.id}
       // Several at once leave no room for the words.
       title={[ev.title, eventHours(ev, p.h24, p.locale), there].filter(Boolean).join("\n")}

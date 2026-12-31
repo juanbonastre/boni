@@ -53,6 +53,10 @@ const TABLE_TEST =
 /** A page's values (F11, task 87): a control, the blocks that read it, its value set by name. */
 const VALUE_TEST =
   "«enséñame solo Café en Gastos del mes»: a control of the category, the number reading it, its value set by the record's title, and Undo takes it back";
+/** What a page already has, changed by talking (D-170). */
+const BLOCKS = "apps/server/src/pageEditActions.test.ts";
+const BLOCKS_TEST =
+  "«la cifra, en gráfica; la tabla, en tablero y a su lado; y sin título»: one turn changes, moves and takes off, and its Undo takes it all back";
 const INBOX_TEST =
   "«acepta estas dos»: the Bandeja's cards on the screen, accepted on a card that names them, and one rejected";
 /** «Datos», «Automatizaciones» and «Corregir» (F10, part 2). */
@@ -84,6 +88,11 @@ const EXT_TEST =
   "«desactiva la extensión del correo»: his touch on the card, never alone or in a flow, and Undo switches it back";
 const MAIL_ACTIONS_TEST =
   "«lee también Gestiones, y escribe en la guía…»: the owner's touch on the mail's settings and guide, the mail brought and read again from his turn, and Undo of the run";
+const VIEWS = "apps/server/src/ownViews.test.ts";
+const DRAFT_TEST =
+  "«hazme una vista de mis libros»: it is shown with its slots filled, and nothing is saved";
+const USED_TEST =
+  "the chat reads the ones he has and uses one in a tab and in a page's table, by its name";
 const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "calendar.free": [{ file: FREE, test: FREE_TEST }],
   "money.month": [{ file: MONTH, test: MONTH_TEST }],
@@ -171,6 +180,8 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
     { file: SCREEN, test: LIT_TEST },
   ],
   "screen.scroll": [{ file: SCREEN, test: LIT_TEST }],
+  "screen.draft_view": [{ file: VIEWS, test: DRAFT_TEST }],
+  "views.list": [{ file: VIEWS, test: USED_TEST }],
   "files.read": [
     {
       file: "apps/server/src/fileActions.test.ts",
@@ -185,6 +196,9 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "pages.create": [{ file: ACTIONS, test: PAGE_TEST }],
   "pages.add_block": [{ file: ACTIONS, test: PAGE_TEST }],
   "pages.set_view": [{ file: ACTIONS, test: TABLE_TEST }],
+  "pages.change_block": [{ file: BLOCKS, test: BLOCKS_TEST }],
+  "pages.move_block": [{ file: BLOCKS, test: BLOCKS_TEST }],
+  "pages.remove_block": [{ file: BLOCKS, test: BLOCKS_TEST }],
   "pages.set_value": [{ file: ACTIONS, test: VALUE_TEST }],
   "pages.update": [{ file: ACTIONS, test: TABLE_TEST }],
   "pages.figures": [

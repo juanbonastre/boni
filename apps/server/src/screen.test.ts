@@ -339,6 +339,7 @@ describe("the screen as data (F9, task 85)", () => {
       page: page.id,
       block: "go",
       title: "Apuntar",
+      does: "screen",
     });
     expect(JSON.stringify(pointed)).not.toContain("Forged");
     // A line says only that it is one; a block or a page that is not there, that it is gone.
@@ -1077,6 +1078,36 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
         n: 0,
       }),
     ).toEqual({ kind: "closed" });
+  });
+
+  it("D-168 · of a list that ticks its rows, the box it goes by; of one that has none or is no list, nothing", () => {
+    const { store, typeOf } = world();
+    const libro = typeOf("libro");
+    const own = label("own", "personal", [{ kind: "user-edit", id: "x" }]);
+    store.applySchema(
+      {
+        op: "add_field",
+        type: libro.id,
+        field: { id: "f_visto", key: "visto", name: "Visto", type: "checkbox", label: own },
+      },
+      { actor: "user" },
+    );
+    const boxOf = (view: object) => {
+      const views = [{ id: "v_a", name: "Lista", ...view }];
+      store.setSetting(`ui/row/${libro.id}`, JSON.stringify({ views }));
+      const open = { kind: "collection", id: libro.id, view: "v_a" };
+      const got = plain(screenOf(store, { open, inbox: [], chosen: [] }) as Val) as {
+        open: { view: Record<string, unknown> };
+      };
+      return got.open.view.box;
+    };
+    expect(boxOf({ layout: "list", box: "f_visto" })).toBe("visto");
+    expect(boxOf({ layout: "table", box: "f_visto" })).toBeUndefined();
+    expect(boxOf({ layout: "list", box: false })).toBeUndefined();
+    expect(boxOf({ layout: "list", box: true })).toBeUndefined();
+    const roles = { done: "f_visto" };
+    store.applySchema({ op: "set_roles", type: libro.id, roles }, { actor: "user" });
+    expect(boxOf({ layout: "list", box: true })).toBe("visto");
   });
 
   it("«¿qué estoy viendo?» with nothing pointed: the open collection's view with its filters, what is in view, the focus and the panel", () => {

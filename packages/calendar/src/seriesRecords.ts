@@ -7,7 +7,7 @@
 
 import { parseRule } from "./codec.ts";
 import { type Collection, makeModel, type Row, type WhenMapping } from "./collections.ts";
-import type { CalEvent, PropValue } from "./model.ts";
+import type { CalEvent, PropValue, When } from "./model.ts";
 import { eventToRow, rowToEvent } from "./projection.ts";
 import { occurrenceDays, occurrenceId, occurrencesBefore } from "./recurrence.ts";
 import {

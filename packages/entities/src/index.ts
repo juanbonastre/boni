@@ -59,6 +59,8 @@ export {
 export { optionAs, placeOf, valueAs } from "./places.ts";
 export {
   allTasks,
+  DONE_LOOKS,
+  type DoneLook,
   type Interface,
   interfacesOf,
   ROLE_TYPES,
@@ -67,6 +69,8 @@ export {
   type Roles,
   rolesOf,
   rolesProblem,
+  type Ticks,
+  ticksOf,
 } from "./roles.ts";
 export { conversationOf, type SaidLine, type SaidPart, turnLines } from "./said.ts";
 export {

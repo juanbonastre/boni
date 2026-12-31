@@ -67,6 +67,8 @@ export interface PageLinks {
   events: boolean;
   /** Every automation that runs; null from a server that has none of the steps of calls.ts (F18). */
   callable: Callable[] | null;
+  /** His situations (D-127); null from a server without them. */
+  situations: { id: string; name: string }[] | null;
   /** What else the server knows, by its key (`rows`, `feeds`, `open`, `names`): nothing of the rest is offered. */
   knows: readonly string[];
   /** The blocks that take their data from each automation, by its id (AU-135). */
@@ -167,6 +169,11 @@ export function pageLinksOf(x: unknown): PageLinks {
                 },
               ]
             : [],
+        )
+      : null,
+    situations: Array.isArray(o.situations)
+      ? list(o.situations).flatMap((s) =>
+          typeof s.id === "string" ? [{ id: s.id, name: text(s.name) }] : [],
         )
       : null,
     knows: words(o.knows),

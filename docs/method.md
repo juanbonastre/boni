@@ -1,7 +1,7 @@
 # The method this project follows
 
 Method: metodo at 90c63e5 (set up 2026-12-04)
-Last audit: 2026-12-31 · method 90c63e5 · release 2026-12-31 (seventy-sixth) · 38 done, 7 partly, 0 missing, 0 does not apply
+Last audit: 2026-12-31 · method 90c63e5 · release 2026-12-31 (seventy-seventh) · 38 done, 7 partly, 0 missing, 0 does not apply
 
 The method is the owner's way of working written as text: numbered practices (M-01 to M-45), each with its rule, its
 why, the layer that imposes it and the fact that checks it, plus the audit and the procedures to start a project and
@@ -97,14 +97,15 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-31 · method · docs/agents/usability-review.md · the usability review has two more ways of looking, a menu of words alone and people using the app for a purpose, with what each costs, and every brief forbids the `mcp__` tools by name; the words show where a proposal is worse for a third of the cost, only the running app finds the faults, and an evaluator with one of those tools wrote to the owner
 - 2026-12-31 · project · docs/agents/calendar.md · which records of a calendar are tasks when the box is empty (D-140), and how Boni opens an external event there (task 386)
 - 2026-12-31 · project · docs/agents/calendar.md · an event can have its own time zone (D-141): which functions tell it and change it
+- 2026-12-31 · project · docs/agents/calendar.md · which box marks a calendar's entries done, and how a done one looks, are the collection's own choice (D-173, task 421)
 
 ## Last audit
 
-The audit of the seventy-sixth release, on this repository's commit `7f07884`, against the method's `90c63e5`, which has not
-moved. Two tasks came in since the seventy-fifth, audited whole the same day on `9669909` by an agent that had built none
-of it, and no way-of-working file changed: so the script's facts were compared on both commits and only the four rows that
-moved were read again (M-03, M-24, M-36 and M-44), by the session that prepared the release. The facts of the others are
-still those of `9669909`.
+The audit of the seventy-seventh release, on this repository's commit `96a32042`, against the method's `90c63e5`, which has
+not moved. The seventy-fifth was audited whole the same day on `9669909`, by an agent that had built none of it, and no
+way-of-working file has changed since: so the script's facts were compared with the seventy-sixth's and only the five rows
+that moved were read again (M-03, M-16, M-24, M-36 and M-44), by the session that prepared the release, which built one of
+the tasks in it (411). The facts of the others are still those of `9669909`.
 
 Against the last audit (38 done, 7 partly), no row changed state. Lines sent to the method in this release: none (one of
 2026-12-31, on the usability review, waits for the next change of the method). What it lacks here is in the rows that are not
@@ -114,7 +115,7 @@ done, all of them task 226 of the queue.
 |---|---|---|---|
 | M-01 | done | `AGENTS.md` 107 lines (105 before); `CLAUDE.md` imports it with `@AGENTS.md`; the numbered steps are in the `change-cycle` skill; test «AGENTS.md stays short», last green in CI on `9669909` (M-08) | |
 | M-02 | done | `make map` and its 2 tests, green on `9669909`; 9 lines in `map-pending.json` (the same) | |
-| M-03 | done | 287 rules with a row (285 before); test «principles name files that exist», green on `7f07884` | |
+| M-03 | done | 306 rules with a row (287 before); test «principles name files that exist», green on `96a32042` | |
 | M-04 | done | `AGENTS.md`, «Where things are», names Boni's MCP for the owner's data, the queue and his machines; hosts and home paths 0; machine names not looked for in this clone (M-25) | |
 | M-05 | done | the 6 guides of `docs/agents/` named in `AGENTS.md` with when to read each (4 before); 4 files in `.claude/rules/`, all with `paths:` | |
 | M-06 | partly | the rule in `AGENTS.md` («One task of the queue, one branch») and in step 1 of `change-cycle`; since this batch `brief-session` says that the coordinator gives the number of a task and the id of a rule; `AGENTS.md` asks for a first line that says what an open task waits for. Sixteen open tasks of the batch read: the first line of nine agrees with what happened; three (386, 392, 359) still say that they are being built or next, though in main, two (389, 393) open with their criterion and not with their state, and two (363, 390) say less than has happened | the clause «at most one task «now»», and the title and first line rewritten at each event for every task, not only for one that waits; or the owner's word that they are not needed |
@@ -127,7 +128,7 @@ done, all of them task 226 of the queue.
 | M-13 | done | auto-merge allowed; the last 20 merged had it; the rule is step 11 of `change-cycle`, and step 12 says that a change many build on goes in first, alone. The 2 open ones without it wait on purpose: 277 for this release to be out (T-20) and 279, which changes CI, for the owner's go-ahead | |
 | M-14 | partly | `AGENTS.md` says when a task is «en main» and when the session marks it «hecha», as the practice now does. `main` is green on `9669909`. Its `check` had failed on `c914a0af`, `4405f31e` and `384f9384`, always on the D-143 test «this is its first day…» of `offline/series.test.ts`: a race of the app, mended by 278. One change (260) went in before the mend, since the two were on their way at once | a red `main` mended before the next merge; the last point of `docs/agents/conformance.md`, which still speaks of «the owner's own trial», worded as `AGENTS.md` |
 | M-15 | done | both desktop suites in CI, green on `9669909`; seed `e2e/server-data.ts`; the server's tests bound requests over a year of runs and calls; one table of cases runs against the real server and the simulated one (T-28); guide `docs/agents/tests.md` | |
-| M-16 | done | 22 tests that do not run (28 before), all listed; 15 T-16 tests, green on `9669909`; `counts` exits 0 | |
+| M-16 | done | 3 tests that do not run (22 before), all listed; 15 T-16 tests, green on `96a32042`; `counts` exits 0 | |
 | M-17 | done | `ci-plan.mjs`; 14 tests, green on `9669909` | |
 | M-18 | done | required checks `check,e2e`; 10 of 10 jobs of `ci.yml` with a time limit, and every job of the other 4 workflows, the new signing jobs included; only pull requests' runs are cancelled | |
 | M-19 | done | the queue in the Makefile; 2 tests of the order, green on `9669909` | |
@@ -135,7 +136,7 @@ done, all of them task 226 of the queue.
 | M-21 | done | `screens.yml`; 19 captures | |
 | M-22 | done | no evaluation in the workflows; the rows A-33, A-38 and D-53 name the caps' tests; the batch's new callers run on request (the answer to a mail, three in a turn and forty a day, D-146; the chat on a plan, D-126) or inside an automation's limits (D-118); `scripts/real-models.test.mjs` takes the keys out (T-29), green on `9669909` | |
 | M-23 | done | `counts` exits 0, and CI's lint is green on `9669909`; tests alone 2 (the same), accessibility 66 (67 before), date arithmetic 103 (104 before) | |
-| M-24 | done | 287 rules: 198 named by a running test (196 before), 89 held by the baseline | |
+| M-24 | done | 306 rules: 217 named by a running test (198 before), 89 held by the baseline | |
 | M-25 | partly | personal data, secrets and quotes 0; 14 T-17 tests, green on `9669909`; the 53 commits since the last release have a noreply author; mail addresses and machine names not looked for in this clone. The practice now asks for no link to the session in a commit: 16 of the 53 carry one (6 of 14 before), and so does the body of pull request 244; T-17 says it too, by a setting, and no check refuses it | the refusal of that link in `commit-rules.mjs` and in the check of a pull request's text |
 | M-26 | done | the rule in `AGENTS.md` and in steps 3 and 4 of `change-cycle`; 15 of the last 20 pull requests say what they extend (15 before) | |
 | M-27 | done | `make rules` exits 0 | |
@@ -147,7 +148,7 @@ done, all of them task 226 of the queue.
 | M-33 | done | the 6 documents over 100,000 characters open with an index, `docs/datos.md` too since pull request 262; `explorer` on Sonnet 5.6 low, as the practice now asks | |
 | M-34 | done | `AGENTS.md`, «How a session works»: the report's first line; the brief's points in `brief-session` | |
 | M-35 | done | `scripts/changelog.mjs` from `lint`, green on `9669909`; T-20 tests, green on `9669909`; the release collects the 45 that waited, and no pull request since the last one wrote `CHANGELOG.md` | |
-| M-36 | partly | version step in `ci.yml`, for both web apps, green on `7f07884`; Boni desktop 0.4.119 (0.4.118 released), raised once in the batch, as the practice and step 7 of `change-cycle` ask; the batch before raised it three times | one raise per batch: the first pull request raises the version and the rest leave it, which nothing checks |
+| M-36 | partly | version step in `ci.yml`, for both web apps, green on `96a32042`; Boni desktop 0.4.120 (0.4.119 released) and Boni Calendar desktop 0.8.46 (0.8.45 released), each raised once in the batch, as the practice and step 7 of `change-cycle` ask | one raise per batch: the first pull request raises the version and the rest leave it, which nothing checks |
 | M-37 | done | `docs/method.md` with its 2 lines and 4 headings | |
 | M-38 | done | `scripts/method.mjs` from `lint`, green on `9669909`; the way-of-working files changed since the last release are in its 10 new lines; 54 «Changes» lines (44 before); M-38 tests, green on `9669909` | |
 | M-39 | done | «Last audit:» names the newest release of `CHANGELOG.md`, the seventy-fourth; M-39 tests, green on `9669909` | |
@@ -155,5 +156,5 @@ done, all of them task 226 of the queue.
 | M-41 | done | the line of 2026-12-30 in `docs/method.md` (task 289): the instructions follow the vendor's guides for the current models; `AGENTS.md` names its present model since 2026-12-22 | |
 | M-42 | done | actions not pinned 0; 5 of 5 workflows with `permissions:`; the 3 images by version and digest; only the job that publishes may write, and since this batch the Android signing key is in a job of its own; T-24 tests, green on `9669909` | |
 | M-43 | partly | `docs/agents/project.md` holds the instructions, the settings and the environment, and `CLAUDE.md` the lines for threads; not verified: that the project's settings hold the same text. Its «State» still calls the browser suites in the cloud unverified, though pull request 266 ran three browser specs from a cloud container | the text compared with the project's settings; «State» brought up to date |
-| M-44 | done | guide `docs/agents/outside-review.md`, named in `AGENTS.md`; `scripts/supply.test.mjs` (5 D-130 tests and one of T-24), green on `7f07884`. The review of 2026-12-30 is in its task's note with its counts. Nothing came from outside since the seventy-fifth release (the lockfile, the images and the Android libraries are the same). What the seventy-fifth brought was reviewed for it: 497 package versions against 235,089 entries of the public list, none in it; the 30 new ones and the 9 of the subscription's box with the registry's hash; the speech library and the two models downloaded, with the hash the code asks for; the two new actions at the version they say; no hidden character in what an assistant reads | |
+| M-44 | done | guide `docs/agents/outside-review.md`, named in `AGENTS.md`; `scripts/supply.test.mjs` (5 D-130 tests and one of T-24), green on `96a32042`. The review of 2026-12-30 is in its task's note with its counts. Since the seventy-sixth release only Robolectric and what it needs came from outside, for the Android unit tests and not in the app: 41 new packages, none in the public list of malware; the hashes of 51 of its 76 files compared with Maven Central's, all equal, and the four of androidx and 21 of Robolectric's own modules compared only by the task that brought them. The lockfile and the images are the same. What the seventy-fifth brought was reviewed for it: 497 package versions against 235,089 entries of the public list, none in it; the 30 new ones and the 9 of the subscription's box with the registry's hash; the speech library and the two models downloaded, with the hash the code asks for; the two new actions at the version they say; no hidden character in what an assistant reads | |
 | M-45 | done | guide `docs/agents/usability-review.md`, named in `AGENTS.md`; the last review's numbers are in it: 103 findings, 46 claims, 5 refuted, 4 planted; two more ways of looking since | |

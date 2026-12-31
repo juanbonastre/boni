@@ -17,6 +17,8 @@ import {
   refOf,
   refTo,
   type Setting,
+  setHeight,
+  setWidth,
   valueRefErrors,
   WIDTHS,
 } from "@boni/views";
@@ -25,7 +27,6 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { buttonStarting, loadPageLinks, newFromPage } from "../automations/pagePress.ts";
 import { catalogueOf } from "../core/blocks.ts";
 import type { Shortcut } from "../core/contract.ts";
-import { setHeight, setWidth } from "../core/grid.ts";
 import { blockTitle } from "../core/ownNames.ts";
 import { buttonStarts } from "../core/pageLinks.ts";
 import { PALETTE, toneOf } from "../core/palette.ts";
@@ -206,7 +207,7 @@ export function BlockPanel({ id }: { id: string }) {
   const filter = section("filter");
   return (
     <>
-      <div ref={body} className="panel-body form block-panel">
+      <div ref={body} className="panel-body form block-panel" data-boni-action="pages.change_block">
         {block.type === "chat" && (
           <div className="block-panel-sec">
             <PageChatSettings key={block.flow} flow={block.flow} />
@@ -295,6 +296,7 @@ export function BlockPanel({ id }: { id: string }) {
         <button
           type="button"
           className="btn danger"
+          data-boni-action="pages.remove_block"
           onClick={() => {
             closePanel();
             deleteBlocks([id], t("block.removed"));

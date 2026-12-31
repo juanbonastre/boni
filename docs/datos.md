@@ -50,14 +50,14 @@ título siguiente. Tras el título van los puntos DT que el apartado define; un 
   - **12.2 Cómo lo hacen otros** (DT-55): Google Calendar, Notion, Immich y 1Password; y D6b, «Cuándo estás libre», con su «Cuando falla».
   - **12.3 D6c: una colección con alguien** (DT-56, DT-57): la colección se queda en el almacén de su dueño, el nivel con que la abre otra cuenta y cómo queda lo que esa persona escribe.
   - **12.4 Cómo entra otra persona, y D6a** (DT-53, DT-54): la cuenta y la red privada que necesita, lo que otra cuenta no encuentra, lo que es solo de quien lleva el servidor, y «Cuando falla (D6a)».
-  - **12.5 D6d: un dispositivo compartido** (DT-58, DT-59): los niveles de confianza de un aparato, marcarlo como compartido y elegir qué enseña.
+  - **12.5 D6d: los dispositivos de la cuenta, y uno compartido** (DT-58, DT-59): los niveles de confianza de un aparato, y por qué no se construye uno que miren varios.
   - **12.6 Sin comprobar**: lo que falta por probar de D6: el modelo, compartir una máquina de la red, lo leído de otras aplicaciones y la zona horaria.
 
 **Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros), D2
-(historial), D3 (varios escritores), D4 (actores y permisos), D5 (observaciones) y D7 (la copia en el dispositivo);
-de D6, compartir, falta solo el dispositivo compartido (§12)** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
-medidas: la 176 (qué pesa el almacén real) y la 178 (dónde guardar observaciones; `docs/rendimiento.md`, «Dónde
-guardar las observaciones»).
+(historial), D3 (varios escritores), D4 (actores y permisos), D5 (observaciones), D6 (compartir)
+y D7 (la copia en el dispositivo); un dispositivo que miren varios no se construye (§12.5)** (§6). Ninguna empieza sin
+su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos medidas: la 176 (qué pesa el almacén real) y la 178
+(dónde guardar observaciones; `docs/rendimiento.md`, «Dónde guardar las observaciones»).
 
 Extiende `docs/nucleo.md` §5 («Almacén») y §7.7 («Registro y deshacer»), `docs/clases.md` §6 («Interfaces») y lo que
 ven los modelos (`ai_access`, `zones`, `ai_rules`). No cambia el motor del agente ni el de políticas (`docs/nucleo.md`
@@ -451,7 +451,7 @@ hecha un agente que no la construyó compara su sección con el cambio (`docs/ag
 | **D6a** Otra cuenta en el servidor | Lo que es de una cuenta y lo que es de la máquina (§12.4) | Otra cuenta no encuentra nada suyo, no gasta sus claves de IA y no ve ni puede empezar la actualización del servidor | en main |
 | **D6b** Cuándo está libre | Una respuesta sobre su tiempo, sin dar sus datos (§12.2) | Pide cuándo puede quedar la semana que viene, ve el texto tal como saldrá y lo envía él | en main |
 | **D6c** Una colección con alguien | Un nivel para otra persona, y quitárselo (§12.3) | Comparte una colección con una segunda cuenta y los dos la cambian; lo demás suyo no lo ve la otra | en main |
-| **D6d** Un dispositivo compartido | Un aparato que miran otros enseña solo lo elegido (§12.5) | Marca una tableta como compartida, elige qué enseña, y ahí no hay nada más ni se puede confirmar nada | pendiente |
+| **D6d** Los dispositivos de la cuenta | Verlos y cerrar la sesión de uno; el que miran varios no se construye (§12.5) | Pierde el móvil y cierra su sesión desde el ordenador | en main |
 | **D7** Copia en el dispositivo | La copia local y su sincronía | Abre la app sin red, busca y edita; al volver, lo suyo entra mezclado por campo (diseño: §11) | en main |
 
 D3 necesita D2; D4, D3; D7, D3 y D4. D5, D6 y D7 no dependen una de otra. Van D5, D7 y D6 (2026-12-24; D6 en cuatro partes desde
@@ -965,6 +965,10 @@ las reglas de los modelos.
   tarjeta en la Bandeja: puede haber una por cada registro.
 - En la respuesta por días del MCP (`timeline`), a quien no ve algún campo de una colección del calendario sus registros se
   le dicen por el día y la hora que sí ve, sin sus repeticiones: dónde los pone el calendario del dueño diría lo oculto.
+  El día y la hora son los de aquí, como en el calendario: los de la zona del evento, si puede leerla, o la de su calendario
+  (tarea 414). Lo que ningún calendario tiene, porque su condición lo deja fuera o porque está en una colección dentro de otra
+  cuyo calendario no se reparte, se dice por sus propios campos, a quien sea. La condición se mira con lo que puede leer
+  quien pregunta: un enlace a un registro oculto es, para él, uno vacío.
 - Un calendario separado por una relación tiene uno por cada registro de la otra colección, con su título. A un asistente, y a
   los modelos del chat, solo se le nombran los de registros que lee enteros: ni los ocultos, ni los de una colección
   o una regla cerradas a la IA, tampoco si la conversación los nombró antes de cerrarla (tarea 414). Si no queda ninguno que
@@ -972,6 +976,12 @@ las reglas de los modelos.
   elige entre los libres de los que se le nombran: saltarse uno diría que hay más. El dueño los tiene todos en Boni Calendar.
 - De un registro que estuvo oculto y ya no lo está, su historial no enseña lo que tenía entonces.
 - Una propuesta de un asistente sobre lo que ya no puede ver deja de salir en su Bandeja; en la del dueño sigue.
+- Una propuesta que espera se lee con las reglas del registro que sería (D-175, `wouldBe.ts`): si al aceptarla quedaría
+  uno que una regla cierra a los modelos, o lo es ya el que cambia, no se le dice a otro asistente, ni a los lectores de
+  correo ni a la «Revisora»; la conversación sabe a lo sumo que espera una, sin su título. El asistente que la hizo la
+  sigue viendo, salvo la que cambia un registro que ya no puede leer (el punto de antes). La que nombra un registro, una
+  colección, una columna o una opción que ya no se encuentra cuenta como cerrada donde haya algo cerrado; de una ya
+  decidida cuentan también lo que se corrigió al aceptarla y lo que se guardó. De una tarjeta que pide varios registros solo se dice cuántos, como hasta ahora.
 
 **Lo que aún se puede saber**, y por qué se deja:
 
@@ -1732,6 +1742,15 @@ calendario externo sí las quita: el fichero no dice cuál de los invitados es �
 horas del día, los días de la semana, el rato más corto y los calendarios que no cuentan se eligen en la misma ventana y
 quedan para la vez siguiente y para la conversación.
 
+**Un asistente conectado** también puede preguntarlo (`free_time` del MCP), y se le contestan otras horas: las que salen de
+lo que él ya puede leer, los mismos registros que le da `timeline`, con las horas, los días, el rato más corto y los calendarios
+que el dueño eligió. Ni lo cerrado ni los calendarios externos entran, así que una hora puede salir libre sin estarlo. Por eso cada respuesta lo
+avisa, dice qué colecciones contó y manda a mirar «Cuándo estás libre»; el aviso es siempre el mismo, haya algo cerrado o no,
+porque decirlo solo cuando lo hay sería decir que lo hay. De los eventos no da nada. Con un campo de la colección oculto para él,
+cada registro cuenta por las horas que sí lee, sin sus repeticiones (§6.6), y si no lee cuándo acaba, el resto de
+ese día no se da por libre; si no lee a qué hora empieza, para él es de todo el día y no quita horas. Qué colecciones cuentan
+sale de los calendarios como están definidos, nunca de sus registros: un valor oculto no cambia la respuesta.
+
 **Cuando falla (D6b)**
 
 - **Límites**: 31 días de una vez, y ninguno pasado; los ratos empiezan y acaban en cuartos de hora. De lo que dura todo el
@@ -1836,18 +1855,20 @@ Quien lleva el servidor tiene la llave de todos los almacenes: a quien entre hay
 - **Móvil**: no aplica, porque no hay pantalla nueva. En «Servidor», la otra cuenta lee que se actualiza a mano; las
   palabras propias van con D6c, que es cuando habrá otra cuenta.
 
-### 12.5 D6d: un dispositivo compartido
+### 12.5 D6d: los dispositivos de la cuenta, y uno compartido
+
+**Un dispositivo compartido no se construye (decidido el 2026-12-31): no hay ni se espera una tableta o una tele con Boni
+que usen varios.** Si un día la hay, se empieza por lo que sigue, mirando antes cómo lo resuelven otras aplicaciones.
 
 Está a medias: hay tres niveles de confianza y el servidor ya no deja confirmar ni abrir colecciones desde uno que no
 sea personal, pero ninguna app dice qué clase de aparato es al entrar y nada llama a `setTrust`. Todos quedan como
 personales, también un navegador por la entrada pública (decidido: se queda así).
 
-- **DT-58** (D6d, en parte) · En Ajustes se ven los dispositivos con la sesión abierta; se cierra la de uno, y se marca
-  como compartido. Bajarlo es inmediato y vacía su copia; volver a hacerlo personal se hace desde otro que lo sea.
-  Hecho: verlos y cerrar la de uno, solo desde un dispositivo personal (tarea 383, D-137). Falta marcarlo, sobre esa
-  misma lista («Dispositivos», en Ajustes › Cuenta).
-- **DT-59** (D6d, pendiente) · Un dispositivo compartido enseña solo las páginas elegidas para él, empieza sin ninguna, no
-  confirma nada y su chat no lee lo demás.
+- **DT-58** (D6d, hecho) · En Ajustes › Cuenta se ven los dispositivos con la sesión abierta y se cierra la de uno, solo desde
+  un dispositivo personal (tarea 383, D-137). Marcar uno como compartido iría sobre esa misma lista: bajarlo sería inmediato
+  y vaciaría su copia, y volver a hacerlo personal se haría desde otro que lo sea.
+- **DT-59** (D6d, descartado) · Un dispositivo compartido enseñaría solo las páginas elegidas para él, empezaría sin ninguna,
+  no confirmaría nada y su chat no leería lo demás: no hay ninguno.
 
 Es de su cuenta y para su casa: no sustituye a D6c, y D6c no lo necesita.
 

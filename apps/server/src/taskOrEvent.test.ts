@@ -231,6 +231,55 @@ describe("what is a task and what an event (D-140)", () => {
     await send({ ...old, title: "Comprar dos entradas", Hecha: null }, version);
     expect(entity()?.type).toBe("t_evento");
   });
+
+  it("D-173 · what he chooses in a calendar that keeps its tasks in another collection is that one's, and «Hoy» and the calendar follow it", async () => {
+    const { store, call, day } = await account(NOTES);
+    const views = async () =>
+      (await call<{ views: { id: string; ticks?: Any }[] }>("GET", "/api/snapshot")).views;
+    const ticks = async (id: string) => (await views()).find((v) => v.id === id)?.ticks;
+    expect(await ticks("agenda")).toEqual({
+      ...{ field: "f_hecha", choices: [{ id: "f_hecha", name: "Hecha" }], all: true },
+      of: "Tarea",
+    });
+    await call("POST", "/api/collections/done", { id: "agenda", look: "plain" });
+    expect(store.schema().types.t_tarea?.ticks).toEqual({ look: "plain" });
+    expect(store.schema().types.t_agenda?.ticks).toBeUndefined();
+    // The meetings have an end, so one with its box never touched was none of his tasks: now all are.
+    expect(titles((await day()).left.items)).not.toContain("Reunión de ayer");
+    expect(await ticks("reuniones")).toMatchObject({ all: false });
+    await call("POST", "/api/collections/done", { id: "reuniones", all: true });
+    expect(await ticks("reuniones")).toMatchObject({ all: true });
+    expect(titles((await day()).left.items)).toContain("Reunión de ayer");
+    // How its done ones look is said to «Hoy» and, as it is ticked, to what was left undone; another's is not.
+    await call("POST", "/api/collections/done", { id: "reuniones", look: "dim" });
+    const { items, left } = await day();
+    const looks = (list: { type: string; look?: string }[]) =>
+      Object.fromEntries(list.map((x) => [x.type, x.look]));
+    expect(looks([...items, ...left.items] as never)).toMatchObject({
+      t_tarea: "plain",
+      t_reuniones: "dim",
+    });
+    // Given by a collection above it, it is said where it is chosen.
+    const by = { actor: "user" } as const;
+    store.applySchema({ op: "set_roles", type: "t_tarea", roles: { done: null } }, by);
+    store.applySchema(
+      {
+        op: "add_field",
+        type: "t_agenda",
+        field: {
+          ...{ id: "f_lista", key: "lista", name: "Lista", type: "checkbox" },
+          label: store.schema().types.t_agenda?.label as never,
+        },
+      },
+      by,
+    );
+    store.applySchema({ op: "set_roles", type: "t_agenda", roles: { done: "f_lista" } }, by);
+    expect(await ticks("agenda")).toMatchObject({ field: "f_lista", from: "Agenda", of: "Tarea" });
+    const { types } = await call<{ types: Any[] }>("GET", "/api/data/types");
+    expect(types.find((t) => t.id === "t_tarea")).toMatchObject({
+      givenRoles: expect.arrayContaining(["done"]),
+    });
+  });
 });
 
 describe("the events of his external calendars (task 386)", () => {

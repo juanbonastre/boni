@@ -26,8 +26,7 @@ import {
   reviewedSteps,
 } from "../../src/automations/agentReview.ts";
 import { learnAnswer } from "../../src/automations/learning.ts";
-import type { AutomationModels } from "../../src/automations/modelsOf.ts";
-import { wireAutomationModels } from "../../src/automations/modelsOf.ts";
+import { type AutomationModels, wireAutomationModels } from "../../src/automations/modelsOf.ts";
 import { made, NOW, ok, ran, START, ZONE } from "../../src/automations/run.test-util.ts";
 import { seed } from "../../src/seed.test-util.ts";
 

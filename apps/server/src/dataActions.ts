@@ -15,34 +15,38 @@ import {
   type Val,
 } from "@boni/agent";
 import {
+  DONE_LOOKS,
   type FieldId,
   type FieldType,
   join,
   type Label,
   ROLES,
   type Role,
+  type Ticks,
   type TypeDef,
   theCalled,
 } from "@boni/entities";
 import { type OpMeta, StoreError, type UserStore } from "@boni/store";
-import { BY_ROLES, byRoles } from "./calendarStore.ts";
+import { BY_ROLES } from "./calendarStore.ts";
 import {
+  addColumn,
   changeColumn,
   DataError,
   type DataWho,
   deleteCollection,
+  freeColumn,
   moveCollection,
   moveRow,
   ROW_UI,
   removeColumn,
   renameCollection,
-  rowUiOf,
   setNotesInTree,
   setRowUi,
   TREE_UI,
+  tabsOf,
 } from "./data.ts";
 import { viewOf } from "./pageActions.ts";
-import { rolesToSet } from "./roles.ts";
+import { goByRoles } from "./roles.ts";
 
 /**
  * The actions of the area «Datos» that the core's tools did not have (docs/sistema.md §4.1, F10): renaming, moving
@@ -65,6 +69,8 @@ const serviceOf = (s: unknown): DataService => {
   return s as DataService;
 };
 const code = codeLabel("data");
+const isMap = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
 const low = (l: Label) => l.integrity === "model" || l.integrity === "external";
 const text = (v: Val | undefined): string => {
   const x = v ? plain(v) : null;
@@ -318,7 +324,7 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
     service: "data",
     title: "Guardar vista",
     describe:
-      'Save a view of one of the owner\'s collections as one of its tabs, by its name (the same name: that tab changed): view {"lit": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "hide": [...], "order": [...], "filter": [...], "calc": {field: "count" | "sum" | "average" | ...}, "pin": field, "wrap": [...]}} by its fields\' keys; remove true (and no view): that tab taken out',
+      'Save a view of one of the owner\'s collections as one of its tabs, by its name (the same name: that tab changed): view {"lit": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": field | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [...], "order": [...], "filter": [...], "own": {"view", "slots"} (with "layout": "own": drawn with one of his views, of views.list), "calc": {field: "count" | "sum" | "average" | ...}, "pin": field, "wrap": [...]}} by its fields\' keys; remove true (and no view): that tab taken out',
     args: {
       type,
       name: { role: "content", required: true, describe: "the tab's name" },
@@ -333,14 +339,14 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
       // A plan says it with `remove`; the MCP also with view null.
       if (raw === null && !a.view && !(a.remove && plain(a.remove) === true))
         throw new ToolError("bad-argument");
-      const views = rowUiOf(s.store, def.id).views;
+      const views = tabsOf(s.store, def.id);
       const at = views.findIndex((v) => v.name.toLowerCase() === name.toLowerCase());
       let next = views;
       if (raw === null) {
         if (at < 0) throw new ToolError("no-such-view");
         next = views.filter((_, i) => i !== at);
       } else {
-        const view = viewOf(def, raw, false, c.store);
+        const view = viewOf(def, raw, false, c.store, views[at]?.own);
         const id = views[at]?.id ?? `v_${Date.now().toString(36)}${views.length}`;
         const saved = { ...view, id, name };
         next = at < 0 ? [...views, saved] : views.map((v, i) => (i === at ? saved : v));
@@ -360,32 +366,61 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
     area: "data",
     service: "data",
     title: "Papeles",
-    describe: `Give a collection's fields the roles the apps use it by (docs/clases.md §6: Calendario, Tareas, Dinero, Lugar, Personas), or take them away: roles {role: the field's key, or null to take it away}; roles: ${ROLES.join(", ")}. A day ("date") or an instant ("start"), not both; "time", "endTime" and "endDate" go with "date", "end" with "start"; "done" is a checkbox; "amount" a number and, with a day, makes it money; "lat" and "lon" (numbers) go together, "accuracy" (metres) with them; "who" is a relation, a text, an email or a phone. A role its mother gives stays hers`,
+    describe: `Give a collection's fields the roles the apps use it by (docs/clases.md §6: Calendario, Tareas, Dinero, Lugar, Personas), or take them away: roles {role: the field's key, or null to take it away}; roles: ${ROLES.join(", ")}. A day ("date") or an instant ("start"), not both; "time", "endTime" and "endDate" go with "date", "end" with "start"; "done" is a checkbox; "amount" a number and, with a day, makes it money; "lat" and "lon" (numbers) go together, "accuracy" (metres) with them; "who" is a relation, a text, an email or a phone. A role its mother gives stays hers. "done" may be {new: "a name"}, a checkbox made for it. ticks: what is chosen of the box of its tasks: all, whether every record is something to do (true) or only those whose box holds a value (false: the rest are events); look, how a done one looks: ${DONE_LOOKS.join(", ")}; null: as Boni does by itself`,
     args: {
       type,
-      roles: { role: "definition", required: true, describe: "{role: field key or null}" },
+      roles: { role: "definition", describe: '{role: field key or null; done: {new: "a name"}}' },
+      ticks: {
+        role: "definition",
+        describe: `{all: true, false or null; look: ${DONE_LOOKS.join(", ")} or null}`,
+      },
     },
     run(c, a) {
       const s = serviceOf(c.service);
       const def = typeOf(c.store, a.type);
-      const raw = a.roles ? plain(a.roles) : null;
-      if (!raw || typeof raw !== "object" || Array.isArray(raw))
-        throw new ToolError("bad-argument");
+      const raw = a.roles ? plain(a.roles) : {};
+      const ticks = a.ticks ? plain(a.ticks) : {};
+      if (!isMap(raw) || !isMap(ticks)) throw new ToolError("bad-argument");
       const roles: Partial<Record<Role, FieldId | null>> = {};
-      for (const [r, v] of Object.entries(raw as Record<string, unknown>)) {
+      let made: string | null = null;
+      for (const [r, v] of Object.entries(raw)) {
         if (!(ROLES as string[]).includes(r)) throw new ToolError("bad-role");
-        roles[r as Role] = v === null ? null : fieldOf(def, leaf(v as never, code)).id;
+        // A box of its own made with the role: one change, that Undo takes back whole.
+        if (r === "done" && isMap(v)) made = text(leaf(v.new as never, deepLabel(a.roles as Val)));
+        else roles[r as Role] = v === null ? null : fieldOf(def, leaf(v as never, code)).id;
       }
-      if (!Object.keys(roles).length) throw new ToolError("bad-argument");
+      const { all, look, ...other } = ticks;
+      if (
+        Object.keys(other).length ||
+        !(all === undefined || all === null || typeof all === "boolean") ||
+        !(look === undefined || look === null || (DONE_LOOKS as readonly unknown[]).includes(look))
+      )
+        throw new ToolError("bad-ticks");
+      const chosen = {
+        ...(all === undefined ? {} : { all }),
+        ...(look === undefined ? {} : { look }),
+      };
+      if (made === null && !Object.keys(roles).length && !Object.keys(chosen).length)
+        throw new ToolError("bad-argument");
       try {
         s.store.batch(() => {
-          // The account's first role (D-64): until now its calendars went by their definitions, so what those say
-          // becomes their roles first (as `cli.ts roles --apply`), and going by roles hides none of them.
-          if (!byRoles(s.store))
-            for (const f of rolesToSet(s.store).found)
-              s.store.applySchema({ op: "set_roles", type: f.type, roles: f.roles }, s.meta);
-          s.store.applySchema({ op: "set_roles", type: def.id, roles }, s.meta);
-          if (s.store.setting(BY_ROLES) !== "1") s.store.setSetting(BY_ROLES, "1");
+          goByRoles(s.store, s.meta);
+          if (made !== null)
+            roles.done = wrap(() =>
+              addColumn(
+                s.store,
+                def.id,
+                { name: freeColumn(s.store, def.id, made as string), type: "checkbox" },
+                who(s, [a.roles], code),
+              ),
+            ).id;
+          if (Object.keys(roles).length)
+            s.store.applySchema({ op: "set_roles", type: def.id, roles }, s.meta);
+          if (Object.keys(chosen).length)
+            s.store.applySchema(
+              { op: "set_ticks", type: def.id, ticks: chosen as Partial<Ticks> },
+              s.meta,
+            );
         });
       } catch (e) {
         // What does not fit the branch (a day and an instant, a field in two roles…): the core's reason, as a code.

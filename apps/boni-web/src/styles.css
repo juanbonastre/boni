@@ -2143,6 +2143,48 @@ h3 + .access-title {
 .setting-note {
   margin: 0 0 8px;
 }
+/* «Situaciones» (Ajustes): one being written, and the phone's paired devices, each a whole line to touch. */
+.situation-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 8px 0 16px;
+}
+.situation-form > label,
+.situation-form fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.situation-form fieldset > .btn {
+  align-self: flex-start;
+}
+.situation-form .situation-device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.situation-device input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.situation-new {
+  margin-top: 12px;
+}
+.situation-form-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 /* «Dispositivos» (D-137): who has a session on the account; a name may be as long as whoever wrote it wanted. */
 .devices {
   margin-top: 20px;
@@ -2532,8 +2574,11 @@ html.widget-page body {
 .day-title:focus-visible {
   outline-offset: -2px;
 }
-.day-line.done .day-title {
+/* What is done looks as its collection says (D-173): struck through, or `look-dim` (faded alone) or `look-plain`. */
+.day-line.done:not(.look-plain) .day-title {
   color: var(--muted);
+}
+.day-line.done:not(.look-dim, .look-plain) .day-title {
   text-decoration: line-through;
 }
 /* Whose an event of an external calendar is; its name first, when both do not fit. */
@@ -7786,6 +7831,352 @@ textarea.db-input {
   cursor: default;
   min-height: 110px;
 }
+/* A view of his own (docs/vistas.md): its cards, by their size, or a line each across the whole width. */
+.own-cards {
+  --own: 220px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--own), 100%), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.own-cards.s {
+  --own: 150px;
+}
+.own-cards.l {
+  --own: 320px;
+}
+.own-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.own-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.own-rows > .own-item {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+.own-item.menu-open {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+.own-item.beside {
+  border-color: var(--accent);
+  background: linear-gradient(var(--beside), var(--beside)) var(--surface);
+}
+.own-beside {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.own-title {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+button.own-title {
+  padding: 4px 0;
+  text-align: left;
+}
+/* Its value starts where the pieces do. */
+.own-item .db-card-title .db-cell,
+.own-item .own-value .db-cell,
+.own-item .own-value .db-ro {
+  padding-inline: 0;
+}
+.own-item .db-card-name {
+  padding-left: 0;
+}
+.own-value.strong .db-cell,
+.own-value.strong .db-ro {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.own-value.small .db-cell,
+.own-value.small .db-ro {
+  color: var(--muted);
+  font-size: 12px;
+}
+.own-image {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 120px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--hover);
+}
+.own-image.s {
+  height: 72px;
+}
+.own-image.l {
+  height: 200px;
+}
+.own-rows .own-image {
+  width: 72px;
+  height: 72px;
+}
+.own-rows .own-image.s {
+  width: 48px;
+  height: 48px;
+}
+.own-rows .own-image.l {
+  width: 112px;
+  height: 112px;
+}
+.own-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.own-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.own-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.own-row > .own-bar {
+  flex: 1 1 80px;
+}
+.own-stars {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  color: var(--line-strong);
+}
+.own-stars .on {
+  color: var(--opt-yellow);
+  fill: currentColor;
+}
+.own-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.own-bar-line {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--hover);
+}
+.own-bar-line > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+.own-bar-says {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.own-note {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.own-note.strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.own-note.small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.own-line {
+  display: block;
+  height: 1px;
+  background: var(--line);
+}
+.own-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.own-slots {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+}
+.own-slots label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+/* The one Boni draws in the conversation, not saved yet. */
+.draft-view {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.draft-view h4,
+.draft-view p {
+  margin: 0;
+}
+.draft-view .own-cards {
+  --own: 150px;
+}
+.draft-slots summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.draft-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.draft-why {
+  color: var(--bad);
+  font-size: 13px;
+}
+/* «Tus vistas»: the list on the left and the one chosen beside it; on the phone, one after the other. */
+.modal.your-views {
+  width: min(860px, 94vw);
+  height: min(680px, 86vh);
+}
+.yv {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.yv-list {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 2px;
+  width: 230px;
+  padding: 12px 10px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+}
+.yv-list p {
+  margin: 0;
+  padding: 4px 10px 8px;
+  font-size: 13px;
+}
+.yv-list button,
+.yv-rows button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.yv-rows button {
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.yv-list button:hover,
+.yv-rows button:hover {
+  background: var(--hover);
+}
+.yv-list button.on,
+.yv-rows button[aria-current="true"] {
+  background: var(--accent-soft);
+}
+.yv small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.yv-one {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px 20px 20px;
+  overflow: auto;
+}
+.yv-one > * {
+  flex: none;
+  margin: 0;
+}
+.yv-head,
+.yv-back,
+.yv-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.yv-head h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.yv-back p,
+.yv-foot p {
+  flex: 1 1 180px;
+  margin: 0;
+  font-size: 13px;
+}
+.yv-one h4 {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.yv-sample .own-cards {
+  --own: 150px;
+}
+.yv-rows {
+  padding: 0;
+  list-style: none;
+}
+.yv-foot {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.m-app .modal.your-views {
+  width: 100%;
+  height: 100%;
+}
+.m-app .yv-list {
+  flex: 1;
+  width: auto;
+  border-right: 0;
+}
+.m-app .yv-list button,
+.m-app .yv-rows button {
+  min-height: 48px;
+  justify-content: center;
+}
+.m-app .yv-rows button {
+  align-content: center;
+  justify-content: flex-start;
+}
+.m-app .yv-one {
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+}
 .db-list {
   display: flex;
   flex-direction: column;
@@ -7832,6 +8223,20 @@ textarea.db-input {
 }
 .db-list-row .db-card-title {
   position: static;
+}
+/* A list that goes by a box (D-168): what it shows, over it; the box, before each name; what is done, struck. */
+.db-shown {
+  align-self: flex-start;
+  margin: 4px 0 8px;
+}
+.db-list-row > .db-tick {
+  margin: 0 8px;
+}
+.db-list-row.done:not(.look-plain) .db-card-title :is(.db-cell, .db-ro) {
+  color: var(--muted);
+}
+.db-list-row.done:not(.look-dim, .look-plain) .db-card-title :is(.db-cell, .db-ro) {
+  text-decoration: line-through;
 }
 .db-calendar {
   display: flex;
@@ -8271,8 +8676,10 @@ textarea.db-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.today-title.done {
+.today-title.done:not(.look-plain) {
   color: var(--muted);
+}
+.today-title.done:not(.look-dim, .look-plain) {
   text-decoration: line-through;
 }
 .today-of {
@@ -11535,8 +11942,10 @@ body.dragging-image * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.m-item-title.done {
+.m-item-title.done:not(.look-plain) {
   color: var(--muted);
+}
+.m-item-title.done:not(.look-dim, .look-plain) {
   text-decoration: line-through;
 }
 .m-item-sub {

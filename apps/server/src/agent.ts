@@ -28,6 +28,7 @@ import {
   REPLY_TOOL,
   ROLES,
   type Role,
+  readStore,
   SEARCH_LIMITS,
   SEARCH_TOOL,
   ToolError,
@@ -156,6 +157,7 @@ import { closesMonths } from "./money/month.ts";
 import { MONEY_ACTIONS, type MoneyService } from "./money/monthActions.ts";
 import type { Dated } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
+import { viewsTold } from "./ownViewActions.ts";
 import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.ts";
 import { activate, previousVersion, proposals, reject, revert } from "./proposals.ts";
 import { acceptProblem } from "./proposalTimes.ts";
@@ -657,6 +659,13 @@ export class AgentHost {
         registry: this.registry,
         leaves: leaving,
         planner: p.planner,
+        // A turn that waited for his «Sí» over a restart goes on with the model its conversation has, or with none.
+        plannerOf: (turn) => {
+          const c = turn.conversation && conversation(this.store(account), turn.conversation);
+          return c && c.model
+            ? (this.plannerFor?.(account, c.model, turn.origin.trust) ?? null)
+            : null;
+        },
         reader: p.reader,
         ...(p.decider ? { decider: p.decider } : {}),
         ...(p.reviewer ? { reviewer: p.reviewer } : {}),
@@ -683,6 +692,8 @@ export class AgentHost {
           zone: this.tz,
           box: () => this.turnBox,
         }),
+        // The views he built, for the one he asks for to be one of them when it can (docs/vistas.md).
+        views: (said) => viewsTold(readStore(this.store(account), Date.now, this.tz), said),
         // The steps «Función» and «Aplicar cambios» (task 93): this account's store, and the box.
         functions: (store, callers) => ({
           store: () => store,
@@ -796,6 +807,7 @@ export class AgentHost {
         store,
         figures: (page: string, block: string) =>
           blockFigures(store, page, block, { zone: this.tz }),
+        presses: () => !run.limited,
         meta: {
           actor: "agent",
           run: run.run,
@@ -1149,6 +1161,9 @@ export class AgentHost {
     this.lives.set(this.liveKey(account, id), live);
     return (e) => {
       if (e.type === "start") live.run = e.run;
+      // The answer as it is written goes apart, whole each time: an app from before counts the events it knows (D-176).
+      if (e.type === "text" || e.type === "reply") live.text = e.type === "text" ? e.text : "";
+      if (e.type === "text") return;
       if (e.type === "end" || e.type === "waiting") live.done = true;
       if (live.events.length < LIVE_EVENTS) live.events.push(e);
     };
@@ -1158,11 +1173,12 @@ export class AgentHost {
     account: number,
     id: string,
     after: number,
-  ): { events: LiveEvent[]; done: boolean } | null {
+  ): { events: LiveEvent[]; done: boolean; text?: string } | null {
     this.liveSweep();
     const live = this.lives.get(this.liveKey(account, id));
     if (!live) return null;
-    return { events: live.events.slice(Math.max(0, after)), done: live.done };
+    const { events, done, text } = live;
+    return { events: events.slice(Math.max(0, after)), done, ...(text ? { text } : {}) };
   }
   /** The run of the turn `id` of this account, once it started. */
   liveRun(account: number, id: string): string | null {
@@ -1268,6 +1284,8 @@ interface Live {
   run: string | null;
   done: boolean;
   at: number;
+  /** The answer as far as it is written. */
+  text?: string;
 }
 const LIVE_MS = 15 * 60_000;
 const LIVE_EVENTS = 500;
@@ -1706,6 +1724,7 @@ async function turnAsked(
     conversation: c.id,
     live: host.told(started, live ? host.liveStart(who.account, live) : null),
     ...(planner ? { planner } : {}),
+    ...(host.models?.looks(who.account) ? { looks: true } : {}),
     ...(screen ? { screen } : {}),
     ...(chips.length ? { chips } : {}),
     ...(corrects ? { corrects } : {}),

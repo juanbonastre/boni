@@ -53,6 +53,7 @@ import {
   publishChecks,
   readCode,
   readEdit,
+  SITUATION_TYPE,
   type Step,
   type StepTypeSpec,
   validate,
@@ -62,6 +63,7 @@ import {
 import { type Label, plannerMaySee } from "@boni/entities";
 import { languageOf, type UserStore } from "@boni/store";
 import { declared } from "../accessList.ts";
+import { SITUATIONS } from "../situations.ts";
 import { askModel, dayIn } from "./ai.ts";
 import { boniOwn, mailHooksOf } from "./boni.ts";
 import { callables } from "./calls.ts";
@@ -390,7 +392,9 @@ async function askChange(t: Turn): Promise<AskAnswer> {
       (s) =>
         mine.has(s.type) ||
         // A mail's steps, only to who receives mail: with no mailbox they would never run.
-        (s.type in STEP_ABOUT && (mail || !MAIL_TYPES.includes(s.type))),
+        (s.type in STEP_ABOUT &&
+          (mail || !MAIL_TYPES.includes(s.type)) &&
+          (SITUATIONS.on || s.type !== SITUATION_TYPE)),
     ).map(told),
     collections: collectionsFor(t, context),
     automations: callables(store)

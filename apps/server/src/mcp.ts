@@ -2,11 +2,10 @@ import { randomUUID } from "node:crypto";
 import {
   type Decision,
   decide,
-  fieldByName,
   fieldSaid,
   leaf,
-  namedValue,
   plain,
+  type ReadStore,
   readStore,
   readWhole,
   rec,
@@ -94,28 +93,37 @@ import { offerClashes } from "./clashes.ts";
 import { createCollection, DataError } from "./data.ts";
 import { CATALOGUE, installed } from "./extensions.ts";
 import type { FailuresOf } from "./failureActions.ts";
+import { freeAskable, freeSeen, MOST_FREE_DAYS } from "./free.ts";
 import { applyChangeSet, callFunction, decideApply, dryRun, runTests } from "./functions.ts";
-import { type InboxCard, type InboxContext, inboxCard, inboxContext } from "./inboxCard.ts";
+import {
+  ASSISTANT_RUN,
+  type InboxCard,
+  type InboxContext,
+  inboxCard,
+  inboxContext,
+} from "./inboxCard.ts";
 import { fitArgs, unknownIn } from "./mcpArgs.ts";
 import { modelMeasures, type StoreMeasures } from "./measures.ts";
 import { bankFeed } from "./money/bankState.ts";
-import { BOOK, CATEGORIES } from "./money/book.ts";
-import { RULES } from "./money/collections.ts";
 import { moneyKept } from "./money/month.ts";
+import { bookOf, moneyIn } from "./money/places.ts";
 import { type MoneyFiles, reconcileClose, reconcileImport } from "./money/service.ts";
 import { FILES, storeFiles } from "./money/storeFiles.ts";
 import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } from "./noteParts.ts";
 import type { SeriesTold } from "./observations/service.ts";
 import { type Dated, datedRecords, localText, MAX_DATED_DAYS } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, runOf } from "./origin.ts";
+import { VIEW_TYPE } from "./ownViews.ts";
 import { leftOfBlock, leftOfView, NO_VALUE, UnfitError } from "./pageActions.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { proposals, propose } from "./proposals.ts";
 import type { McpRead } from "./reads.ts";
 import { keptTypes, undoable, undoKept } from "./runUndo.ts";
 import { codeHash } from "./sandbox.ts";
+import { blockFigures } from "./screen.ts";
 import type { Slow, SlowView } from "./slowDays.ts";
 import { type ServerUpdate, UpdateError, type UpdateRun, VERSION } from "./update.ts";
+import { proposalRows, type Unknown } from "./wouldBe.ts";
 
 /**
  * Boni's MCP server (decided 2026-10-22: everything done through vault-mcp moves to Boni). The assistants that
@@ -339,7 +347,8 @@ function view(c: Ctx) {
     const props: Record<string, unknown> = {};
     if (!opaque)
       for (const f of fields(t)) {
-        const v = shown(f, s.entity.values[f.id]);
+        const its = s.entity.values[f.id];
+        const v = shown(f, t.id === "page" && f.id === "f_spec" ? pageToldOf(c, its) : its);
         if (v !== null && v !== undefined && v !== "") props[f.name] = v;
       }
     // The audit: the fields it got (a relation's entries by their titles), its text or not.
@@ -862,7 +871,7 @@ function hiddenKeys(c: Ctx, collection: string): ReadonlySet<string> {
  * Whether a proposal says nothing of what is hidden by parts from this assistant (§6.6): the record it would make or
  * leave is not one of those hidden from it, and it writes no hidden field.
  */
-function partOpen(c: Ctx, proposal: string): boolean {
+function partOpen(c: Ctx, proposal: string, rowOf: ReturnType<typeof proposalRows>): boolean {
   const row = c.base.journal.proposal(proposal);
   // A run that asks for many, or for one of them: its count and its words are of whatever rows there are.
   const asked = row ? runOf(row) : null;
@@ -871,40 +880,27 @@ function partOpen(c: Ctx, proposal: string): boolean {
       asked.counts.every((x) => !hidesIn(c, x.collection)) &&
       !readsHidden(automationsCtx(c), asked.automation, asked.version)
     );
-  const kept = row?.args as
-    | { values?: Record<string, Partial<Val> & { value?: unknown }> }
-    | undefined;
-  const args: Record<string, unknown> = Object.fromEntries(
-    Object.entries(kept?.values ?? {}).map(([k, x]) => [k, x?.t ? plain(x as Val) : x?.value]),
-  );
-  const types = c.base.schema().types;
-  // The answer to a mail is of that mail.
-  const of = args.id ?? args.mail;
-  const about = typeof of === "string" ? c.base.get(of, { body: false }) : null;
-  const kinds = Object.values(types);
-  const byKey = kinds.find((x) => x.key === args.type || x.id === args.type);
-  const [t, ...more] = about
-    ? [types[about.entity.type]]
-    : byKey
-      ? [byKey]
-      : called(kinds, String(args.type), (x) => ({ name: x.name, key: x.key }));
+  const who = [whoOf(c)];
+  // With nothing kept from it there is nothing to look for.
+  if (!c.base.access.limited(who)) return true;
+  const w = row && rowOf(row);
+  if (!w) return true;
   // It may be one it is not told of.
-  if (more.length) return false;
-  const limits = t && c.base.access.limits([whoOf(c)], t.id);
-  if (!t || !limits?.hides) return true;
-  const said = args.values && typeof args.values === "object" ? Object.entries(args.values) : [];
-  const values: Record<string, unknown> = { ...about?.entity.values };
-  const ro = readStore(c.base, c.now, c.tz);
-  for (const [k, x] of said) {
-    const live = t.fields.filter((y) => !y.archived);
-    const f = live.find((y) => y.key === k || y.id === k || y.name === k) ?? fieldByName(t, k);
-    if (limits.field(f?.id ?? BODY) === "none") return false;
-    // A column renamed since, or gone: it may be the one that is hidden.
-    if (!f && k !== BODY && k !== "body") return false;
-    if (!f) continue;
-    values[f.id] = namedValue(ro, f, x);
-  }
-  return limits.record({ values: values as StoredEntity["entity"]["values"] }) !== "none";
+  const known = ({ oneOf }: Unknown) =>
+    (oneOf.length ? oneOf : Object.values(c.base.schema().types)).every(
+      (t) => c.base.access.granted(who, t.id) !== "none" && !c.base.access.limits(who, t.id)?.hides,
+    );
+  if ("oneOf" in w) return known(w);
+  // Where it takes its record is a collection it may not know of either.
+  if (w.to && !known(w.to)) return false;
+  // A change of the collection itself is of none of its records.
+  if (w.bare) return true;
+  const limits = c.base.access.limits(who, w.type.id);
+  if (!limits?.hides) return true;
+  if (w.writes.some((f) => limits.field(f) === "none")) return false;
+  // A column renamed since, or gone: it may be the one that is hidden.
+  if (w.lost || w.unsure.length) return false;
+  return limits.record({ values: w.values }) !== "none";
 }
 
 /** What the owner keeps from the models: a closed or opaque Movimientos or Deudas is not reconciled here either. */
@@ -912,7 +908,7 @@ function moneyOpen(c: Ctx, apply: boolean): void {
   const kept = moneyKept(c.base);
   if (kept === "money")
     throw new ToolFail("Movimientos or Deudas are kept from the models (Privacidad)");
-  for (const t of BOOK) {
+  for (const t of bookOf(c.base)) {
     const def = c.store.schema().types[t];
     if (def && apply) mustDo(c, def);
   }
@@ -924,9 +920,12 @@ function moneyOpen(c: Ctx, apply: boolean): void {
   // What the owner lets this one do, in all it goes through: what is inside them, the names and rules it goes by, the
   // statements (DT-20).
   const schema = c.store.schema();
+  const { categories, rules } = moneyIn(c.base);
   for (const [root, writes] of [
-    ...BOOK.map((t) => [t, apply] as const),
-    ...[CATEGORIES, RULES, FILES, ...(banco ? [banco] : [])].map((t) => [t, false] as const),
+    ...bookOf(c.base).map((t) => [t, apply] as const),
+    ...[categories, rules, FILES, banco]
+      .filter((t): t is string => !!t)
+      .map((t) => [t, false] as const),
   ])
     for (const id of schema.types[root] ? branch(schema, root) : []) {
       const parts = c.base.access.limits([whoOf(c)], id);
@@ -974,6 +973,7 @@ export const MCP_READS: ReadonlySet<string> = new Set([
   "automations_describe",
   "automations_test",
   "automations_runs",
+  "views_list",
   "guide",
   "collections",
   "search",
@@ -983,12 +983,16 @@ export const MCP_READS: ReadonlySet<string> = new Set([
   "inbox",
   "recent_changes",
   "timeline",
+  "free_time",
   "server_status",
   "server_measures",
   "server_failures",
   "extensions_describe",
 ]);
 const PROPOSES = new Set(["extensions_propose", "extensions_test"]);
+/** Said with every answer of `free_time`, the same whether something is kept from who asks or not (DT-55). */
+const MAY_BE_BUSY =
+  "Only the collections in `counted`, and of them only the calendars he chose and what you may read. His external calendars and anything he keeps from you are never in it, and you are always told so, whether there is any or not: he may be busy in an hour that is free here. «Cuándo estás libre», in «Hoy» of his app, counts everything.";
 const scopeOf = (name: string): Scope =>
   MCP_READS.has(name) ? "read" : PROPOSES.has(name) ? "extensions:propose" : "write";
 const mayUse = (c: Ctx, name: string) => !c.scope || c.scope.includes(scopeOf(name));
@@ -1015,11 +1019,21 @@ const ACTION_TOOLS: readonly {
   action: string;
   description: string;
   required: string[];
+  /** What its answer is under, when the action answers a list. */
+  as?: string;
   /** Arguments that may be null (to the top). */
   nullable?: string[];
   /** What an argument may come as, when it is not a text alone. */
   kinds?: Record<string, readonly string[]>;
 }[] = [
+  {
+    name: "views_list",
+    action: "views.list",
+    description:
+      'The views the owner built by talking to Boni: drawings of a row that fit any collection, each with its id, name, slots (what each takes) and pieces (view). To use one in a tab or in a page\'s table, collection_view or pages_set_view with {"layout": "own", "own": {"view": id, "slots": {slot: property}}}. Look here before asking for a view of his to be made: a new one, or a change to one, he asks Boni for in its chat, sees it drawn and saves it himself.',
+    required: [],
+    as: "views",
+  },
   {
     name: "pages_create",
     action: "pages.create",
@@ -1031,7 +1045,28 @@ const ACTION_TOOLS: readonly {
     name: "pages_add_block",
     action: "pages.add_block",
     description:
-      'Adds a block at the end of a page, as the owner does with «/». block: a text {"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text"} or {"type": "divider"}; or what reads a collection, by its name and its properties\' names: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": property}, a chart {"type": "graph", ..., "groupBy": property or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField", "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "groupSpan": "week" | "month" (by a date; else each day), "hide": [properties], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" for an option (a select or a relation property), "value"}: a number, bar list or chart names it as "filterValue": "$<its name>" or "period": "$<its name>" (a month control), a table\'s rule as {"field", "op", "from": "<its name>"}.',
+      'Adds a block at the end of a page, as the owner does with «/». block: a text {"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text"} or {"type": "divider"}; or what reads a collection, by its name and its properties\' names: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": property}, a chart {"type": "graph", ..., "groupBy": property or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField", "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": property | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [properties], "filter": [{"field", "op", "value"}], "own": {"view", "slots"} (with "layout": "own": drawn with one of views_list)}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" for an option (a select or a relation property), "value"}: a number, bar list or chart names it as "filterValue": "$<its name>" or "period": "$<its name>" (a month control), a table\'s rule as {"field", "op", "from": "<its name>"}. Or a button he presses {"type": "action", "label", "does": "action", "action": "entities.create" | "entities.update" | "entities.delete", "collection", "set": {property: value} and, to change or delete, "record": "$<name of a control over a relation to that collection>"}, one that opens a page {"type": "action", "label", "does": "page", "to": page id}, or a link {"type": "link", "title", "to": page id}; a value of set may be "$<a control\'s name>", and pass: {a control of that page: value} gives it values.',
+    required: ["page", "block"],
+  },
+  {
+    name: "pages_change_block",
+    action: "pages.change_block",
+    description:
+      'Changes one block of a page (block: the id pages_add_block gave, or its title). set: only what changes, with the names pages_add_block writes it with (a chart\'s "shape", a text\'s "text", a table\'s "view": {"group"}, a button\'s "label"); null leaves a setting out, the rest stays. "type" turns a text into another text, and a number, a bar list or a chart into another of those; "width" is 1 to 12 (12: the whole page), "height" "s" | "m" | "l".',
+    required: ["page", "block", "set"],
+  },
+  {
+    name: "pages_move_block",
+    action: "pages.move_block",
+    description:
+      'Puts a block of a page elsewhere on it, with what is nested under it (alone, into a column). where: "above", "below", "left" or "right" of another block (by: its id or its title), or "start" or "end" of the page. "left" and "right" make columns side by side; above or below a block that is in a column goes in that column.',
+    required: ["page", "block", "where"],
+  },
+  {
+    name: "pages_remove_block",
+    action: "pages.remove_block",
+    description:
+      "Takes a block off a page, with what is nested under it (its rows stay in their collection). A control that other blocks follow goes after them.",
     required: ["page", "block"],
   },
   {
@@ -1093,7 +1128,7 @@ const ACTION_TOOLS: readonly {
     name: "collection_view",
     action: "schema.set_view",
     description:
-      'Saves a view of a collection as one of its tabs, by its name (the same name changes that tab): view {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "hide": [properties], "order": [properties], "filter": [{"field", "op", "value"}], "calc": {property: "count" | "sum" | "average" | "min" | "max" | "earliest" | "latest" | "checked" | ...}, "pin": property, "wrap": [properties]}; view null takes the tab out.',
+      'Saves a view of a collection as one of its tabs, by its name (the same name changes that tab): view {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "box": property | true (in a list, the checkbox that marks a row done; true: the one its collection says), "hide": [properties], "order": [properties], "filter": [{"field", "op", "value"}], "own": {"view", "slots"} (with "layout": "own": drawn with one of views_list), "calc": {property: "count" | "sum" | "average" | "min" | "max" | "earliest" | "latest" | "checked" | ...}, "pin": property, "wrap": [properties]}; view null takes the tab out.',
     required: ["type", "name"],
     nullable: ["view"],
     kinds: { remove: ["boolean"] },
@@ -1110,8 +1145,8 @@ const ACTION_TOOLS: readonly {
     name: "set_roles",
     action: "schema.set_roles",
     description:
-      'Gives a collection\'s properties the roles the apps use it by, or takes them away (roles: {role: its property, or null}): "date" (a day) or "start" (an instant) puts it in Boni Calendar\'s list to add, with "time", "endTime", "endDate" or "end"; "done" (a checkbox) makes its records tasks; "amount" (a number) with a day, and "category", makes it money.',
-    required: ["type", "roles"],
+      'Gives a collection\'s properties the roles the apps use it by, or takes them away (roles: {role: its property, or null}): "date" (a day) or "start" (an instant) puts it in Boni Calendar\'s list to add, with "time", "endTime", "endDate" or "end"; "done" (a checkbox, or {new: "a name"} for one made now) makes its records tasks; "amount" (a number) with a day, and "category", makes it money. ticks ({all, look}) says of that box what the owner asks for: all, whether every record is something to do (true) or only those whose box holds a value, the rest being events (false); look, how a done one looks: "strike", "dim" or "plain"; null, as Boni does by itself.',
+    required: ["type"],
   },
   {
     name: "server_failures",
@@ -1131,7 +1166,7 @@ const ACTION_TOOLS: readonly {
     name: "calendars_add",
     action: "calendars.add",
     description:
-      "Shows one of the owner's collections with a date as a calendar in Boni Calendar (type: its key), with the first colour free.",
+      "Shows one of the owner's collections with a date as a calendar in Boni Calendar (type: its key), with the first colour free. day: for a collection whose day nobody has chosen, the property its records go by, a date.",
     required: ["type"],
   },
   {
@@ -1276,6 +1311,9 @@ const TO_DO: Record<string, string> = {
   "ambiguous-value": "several have that name: give its exact name, or its id",
   "no-such-page": "there is no such page, or it is one of Boni's own: the id pages_create gave",
   "no-such-block": "that page has no such block or control",
+  "ambiguous-block": "several blocks of the page are called that: give its id",
+  "no-room":
+    "that row of columns has no room beside it: put the block above or below, or make the others narrower (width)",
   "no-such-view": "that collection has no tab of that name",
   "no-such-calendar": "there is no such calendar: its id, as calendars gives it",
   "bad-reminders":
@@ -1288,6 +1326,7 @@ const TO_DO: Record<string, string> = {
   "select-needs-options": "a list needs 1 to 50 options",
   "bad-role": "not one of the roles",
   "bad-roles": "those properties do not fit those roles together",
+  "bad-ticks": 'ticks is {all: true, false or null, look: "strike", "dim", "plain" or null}',
   "not-a-candidate": "it has no day or instant to be a calendar by, or it is one already",
   "not-found": "there is nothing with that id for you",
   "not-writable": "it is not writable for a model",
@@ -1311,6 +1350,39 @@ function saidCode(e: { code: string }): string {
           ? TO_DO[e.code]
           : "it was refused, and nothing was changed";
   return `${e.code}: ${why}`;
+}
+
+/**
+ * What an action reads for this assistant. A view of the owner's says, by its name and its slots, what the collection it
+ * was made for is like: with that one out of its reach, or below «lee», the view is not there either (docs/vistas.md).
+ */
+function viewsItMayKnow(c: Ctx): ReadStore {
+  const ro = readStore(c.store, c.now, c.tz);
+  const kept = (e: StoredEntity) =>
+    e.entity.type !== VIEW_TYPE || readsMade(c, String(e.entity.values.f_for ?? ""));
+  return {
+    ...ro,
+    get(id, ...rest) {
+      const e = ro.get(id, ...rest);
+      return e && kept(e) ? e : null;
+    },
+    list: (type, ...rest) => ro.list(type, ...rest).filter(kept),
+  };
+}
+/** `made`: the collections it was made for, more than one when it was made from another view. */
+const readsMade = (c: Ctx, made: string): boolean =>
+  made
+    .split(" ")
+    .every((type) => !type || reaches(c.base.access.granted([whoOf(c)], type), "read"));
+/** What a page is made of, without what a table says of a view this assistant may not know: the names of its slots. */
+function pageToldOf(c: Ctx, raw: unknown): unknown {
+  if (typeof raw !== "string" || !raw.includes('"own"')) return raw;
+  const known = viewsItMayKnow(c);
+  return JSON.stringify(
+    JSON.parse(raw, (key, x) =>
+      key === "own" && typeof x?.view === "string" && !known.get(x.view) ? undefined : x,
+    ),
+  );
 }
 
 function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
@@ -1355,11 +1427,17 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
       try {
         const out = await def.run(
           {
-            store: readStore(c.store, c.now, c.tz),
+            store: viewsItMayKnow(c),
             service: {
               store: c.base,
               seen: c.store,
               meta,
+              figures: (page: string, block: string) =>
+                blockFigures(c.store, page, block, { zone: c.tz }),
+              presses: (type: string | null) =>
+                type === null
+                  ? !c.base.access.limited([whoOf(c)])
+                  : reaches(c.base.access.granted([whoOf(c)], type), "write"),
               ...(c.failures ? { failures: c.failures } : {}),
             },
           } as never,
@@ -1368,6 +1446,7 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
         );
         // One that answers with a key alone (a collection's, a property's) says it as such.
         const did = plain(out);
+        if (t.as) return { [t.as]: did };
         return { ...(typeof did === "string" ? { key: did } : (did as object)), run: c.run };
       } catch (e) {
         if (e instanceof ToolError) throw new ToolFail(saidCode(e));
@@ -1789,6 +1868,12 @@ const TOOLS: Tool[] = [
         const e = id === null ? null : v.ro.get(id);
         return id === null || (!!e && !Object.values(e.labels).some((l) => l.noModel));
       };
+      const rowOf = proposalRows(c.base);
+      // What it proposed itself it goes on seeing, whatever the row would be closed by (D-175).
+      const mine = (id: string) => {
+        const by = c.base.journal.run(c.base.journal.proposal(id)?.run ?? "");
+        return by?.origin === ASSISTANT_RUN && by.device === c.device;
+      };
       // Each card checked again now, as the Bandeja shows it (task 73): its day and its state word.
       // Over the store as it has it: its day is compared with no record hidden from it.
       const ctx = c.inbox?.(c.store) ?? inboxContext(c.store, { now: c.now() });
@@ -1797,10 +1882,10 @@ const TOOLS: Tool[] = [
           // One that carries what the models may not have is not there, as one of an opaque collection.
           .filter(
             (p) =>
-              !p.closed &&
+              (!p.closed || (!!p.byRow && mine(p.id))) &&
               seen(p.type) &&
               open(aboutOf(p.id)) &&
-              partOpen(c, p.id) &&
+              partOpen(c, p.id, rowOf) &&
               words.every((w) => fold(p.title).includes(w)),
           )
           .slice(0, limit)
@@ -2120,6 +2205,7 @@ const TOOLS: Tool[] = [
           base: c.base,
           store: c.store,
           whole: v.whole,
+          as: [whoOf(c)],
           types: v.types(),
           calendars: c.dated,
           tz: c.tz,
@@ -2162,6 +2248,67 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: "free_time",
+    actions: ["calendar.free"],
+    description: `When the owner is free on some days (at most ${MOST_FREE_DAYS}): the hours of each day that no event or timed task of his calendars takes, and nothing about them. Counted from only what you may read, as timeline gives it, between the hours and on the days he gives in his app; what lasts all day takes no hours. He may be busy in an hour said to be free: give him \`beware\` with the answer, and tell nobody else an hour he has not looked at.`,
+    inputSchema: obj(
+      {
+        from: { type: "string", description: "The first day, 'YYYY-MM-DD'" },
+        to: { type: "string", description: "The last day, included ('YYYY-MM-DD')" },
+        start: {
+          type: "string",
+          description: "From this hour of each day (HH:MM), only when he says it",
+        },
+        end: {
+          type: "string",
+          description: "To this hour of each day (HH:MM; 00:00 is midnight), only when he says it",
+        },
+        minutes: {
+          type: "number",
+          description: "The shortest time worth saying (15 to 720), only when he says it",
+        },
+      },
+      ["from", "to"],
+    ),
+    async call(c, a) {
+      const [from, to] = [a.from, a.to].map((x) =>
+        typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? isoToDay(x) : null,
+      );
+      if (from === null || from === undefined || to === null || to === undefined || to < from)
+        throw new ToolFail("from and to: two days, 'YYYY-MM-DD'");
+      if (to - from >= MOST_FREE_DAYS)
+        throw new ToolFail(`at most ${MOST_FREE_DAYS} days at a time`);
+      for (const k of ["start", "end"] as const)
+        if (a[k] !== undefined && !freeAskable(k, a[k])) throw new ToolFail(`${k}: an hour, HH:MM`);
+      if (a.minutes !== undefined && !freeAskable("min", a.minutes))
+        throw new ToolFail("minutes: a whole number, 15 to 720");
+      const v = view(c);
+      const free = await freeSeen(
+        {
+          base: c.base,
+          store: c.store,
+          whole: v.whole,
+          as: [whoOf(c)],
+          types: v.types(),
+          calendars: c.dated,
+          tz: c.tz,
+          now: c.now(),
+          open: (t) => v.level(t) === "visible",
+        },
+        {
+          from,
+          to,
+          ...(a.start === undefined ? {} : { start: a.start as string }),
+          ...(a.end === undefined ? {} : { end: a.end as string }),
+          ...(a.minutes === undefined ? {} : { min: a.minutes as number }),
+        },
+      );
+      if (!free)
+        throw new ToolFail("those days are over, or no hour is left between start and end");
+      return { ...free, beware: MAY_BE_BUSY };
+    },
+  },
+  {
     name: "trash",
     actions: ["entities.delete"],
     description:
@@ -2188,6 +2335,10 @@ const TOOLS: Tool[] = [
       for (const s of targets)
         if (v.level(s.entity.type) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
           throw new ToolFail(`${s.entity.id}: not writable for a model`);
+      // One of his views (docs/vistas.md) is saved, changed and taken away by his hand alone.
+      for (const s of targets)
+        if (s.entity.type === VIEW_TYPE)
+          throw new ToolFail(`${s.entity.id}: a view he built is his to take away, in Boni`);
       const types = c.store.schema().types;
       const typeOf = (s: StoredEntity) => types[s.entity.type] as TypeDef;
       const asks = targets.filter(

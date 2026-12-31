@@ -46,6 +46,29 @@ describe("the agent, with a planner that behaves", () => {
     expect(JSON.stringify(req?.input)).toContain("entities.aggregate");
   });
 
+  it("D-172 · what does not change between turns goes first and the request last, and it reasons little", async () => {
+    env = makeEnv();
+    const planner = fakePlanner([
+      {
+        version: 1,
+        steps: [{ id: "r", op: "reply", component: "text", data: { template: lit("Sí") } }],
+      },
+    ]);
+    const agent = env.agent(planner);
+    await agent.turn({ text: "¿estás?", origin: PERSONAL });
+    await agent.turn({ text: "otra cosa, ¿qué hora es?", origin: PERSONAL });
+    const [one, two] = planner.requests;
+    const keys = Object.keys(one?.input as object);
+    expect(keys.slice(0, 2)).toEqual(["tools", "schema"]);
+    expect(keys.at(-1)).toBe("request");
+    expect(one?.effort).toBe("low");
+    // Most of the second request starts exactly as the first: what a provider keeps and does not charge whole again.
+    const [a, b] = [JSON.stringify(one?.input), JSON.stringify(two?.input)];
+    let same = 0;
+    while (same < a.length && a[same] === b[same]) same++;
+    expect(same / a.length).toBeGreaterThan(0.95);
+  });
+
   it("a checkbox nobody has ticked is unticked: counted and found by «equals: false», and not by true (task 129)", async () => {
     env = makeEnv();
     const sys = { actor: "import" as const };

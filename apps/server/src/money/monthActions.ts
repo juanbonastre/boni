@@ -24,7 +24,7 @@ import { type By, languageOf, type OpMeta, type UserStore } from "@boni/store";
 import { closedLabel } from "../automations/closed.ts";
 import { rowOf } from "../fileActions.ts";
 import { bankFeed } from "./bankState.ts";
-import { BOOK, CATEGORIES, titleOf } from "./book.ts";
+import { titleOf } from "./book.ts";
 import {
   type Answer,
   broughtList,
@@ -45,6 +45,7 @@ import {
   settleBankLine,
   settleMovements,
 } from "./monthWrites.ts";
+import { bookOf, moneyIn } from "./places.ts";
 import { planBring } from "./service.ts";
 import { storeFiles } from "./storeFiles.ts";
 
@@ -85,7 +86,12 @@ const code: Label = { ...codeLabel("money"), sensitivity: "sensitive" };
  */
 function hides(store: UserStore, seen: ReadStore): boolean {
   const all = { deep: true, body: false };
-  return [...BOOK, CATEGORIES, ...peopleTypes(store), bankFeed(store)?.type].some((t) => {
+  return [
+    ...bookOf(store),
+    moneyIn(store).categories,
+    ...peopleTypes(store),
+    bankFeed(store)?.type,
+  ].some((t) => {
     if (!t || !store.schema().types[t]) return false;
     const rows = seen.list(t, all);
     return (

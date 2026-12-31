@@ -62,6 +62,7 @@ export function withoutField<V extends DatabaseView>(view: V, field: string): V 
     calc: calc.length ? Object.fromEntries(calc) : undefined,
     group: view.group === field ? undefined : view.group,
     date: view.date === field ? undefined : view.date,
+    box: view.box === field ? undefined : view.box,
     pin: view.pin === field ? undefined : view.pin,
   };
   for (const k of Object.keys(next) as (keyof V)[]) if (next[k] === undefined) delete next[k];

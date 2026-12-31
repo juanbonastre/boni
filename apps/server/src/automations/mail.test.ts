@@ -36,7 +36,7 @@ import {
 } from "@boni/automations";
 import { join, label } from "@boni/entities";
 import type { AuthResults } from "@boni/mail";
-import { clock, measure, measureAsync, TIMED, under } from "@boni/pace";
+import { measure, measureAsync, TIMED, under } from "@boni/pace";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { SYS } from "@boni/views";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -302,7 +302,10 @@ function proposal(
     id: o.id,
     run: `r_${o.id}`,
     tool: "entities.create",
-    args: { values: {}, origins: [] },
+    args: {
+      values: { type: { value: o.collection }, values: { value: { title: o.title } } },
+      origins: [],
+    },
     view: {
       tool: "entities.create",
       title: "Crear",
@@ -1760,10 +1763,8 @@ describe("mail as an automation (§5.17)", () => {
           }
         });
         // Listing: the first page and one deep in the year, by the index.
-        const t = clock();
-        const page = ok(runsOf(s, MAIL_FLOW, {}));
-        const listMs = clock() - t;
-        expect(page.runs).toHaveLength(50);
+        const page = measure(() => ok(runsOf(s, MAIL_FLOW, {})), { on: "cpu" });
+        expect(page.value.runs).toHaveLength(50);
         const deep = measure(() => ok(runsOf(s, MAIL_FLOW, { before: ids[1_000] as string })), {
           on: "cpu",
         });
@@ -1781,7 +1782,7 @@ describe("mail as an automation (§5.17)", () => {
           { on: "clock" },
         );
         expect(start.value.run.state).toBe("done");
-        under(listMs, 40, "clock", "the first page of 11,000 runs");
+        under(page, 40, "the first page of 11,000 runs");
         under(deep, 40, "a page deep in 11,000 runs");
         under(failed, 200, "the failed ones of 11,000 runs");
         under(trim, 200, "one trim of 200 of 11,000 runs");
@@ -2245,6 +2246,25 @@ describe("mail as an automation (§5.17)", () => {
       expect(pending).not.toContain("De otro remitente");
       expect(pending).not.toContain("Mezclado");
       expect(pending).not.toContain("Corregido");
+      // Nor what waits to be a row his rules close to the models (D-175).
+      const named = [{ field: "f_title", op: "contains", value: "Pendiente 1" }];
+      const rule = s.setAiRule({ type: typeId("tarea"), filter: named, level: "opaque" }, "t");
+      await runMailPiece(
+        s,
+        hooks,
+        piece("boni.mailReader", rowOf(s, id), {
+          values: { modules: ["tasks", "events"] },
+          read: async (r) => {
+            seen.push(r);
+            return { answer: reading([]), label: MAIL };
+          },
+        }),
+        undefined,
+      );
+      s.removeAiRule(rule, "t");
+      const told = seen[1]?.texts.slice(1).map((t) => t.value) ?? [];
+      expect(told).toHaveLength(14);
+      expect(told.filter((t) => t.startsWith("Pendiente 1"))).toEqual([]);
 
       // The request the model gets: the mail between markers, the pending titles between their own.
       const req = pieceRequest(

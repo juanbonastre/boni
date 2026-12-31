@@ -45,6 +45,8 @@ import {
   READER_PARAMS,
   REVIEWER_TYPE,
   ROW_FIELD,
+  SITUATION_PARAMS,
+  SITUATION_TYPE,
   START_FROM,
   type Step,
   type StepSettings,
@@ -202,6 +204,7 @@ import type { FilterValueSlot } from "./FilterEditor.tsx";
 import { Part } from "./Part.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 import { RecordValue } from "./RecordValue.tsx";
+import { SituationPicker } from "./SituationPicker.tsx";
 
 type Apply = (f: (s: EditorState) => EditorState) => void;
 
@@ -274,7 +277,9 @@ function ValueControl(p: ControlProps) {
   const { param, value, set, path, label, marked } = p;
   const held = useControlOf(v.step);
   // A field named by its key, with no fields known (ChoiceControl), is not a value to cite into.
-  if (param.control !== "value") return <FixedValue {...p} run={run} />;
+  // Nor are a situation's hours: nothing arrives at what starts.
+  if (param.control !== "value" || v.step.type === SITUATION_TYPE)
+    return <FixedValue {...p} run={run} />;
   return (
     <ValueBox
       value={value}
@@ -1125,6 +1130,8 @@ function PickerControl({ param, value, set, label, marked }: ControlProps) {
         marked={marked}
       />
     );
+  if (param.of === "situation")
+    return <SituationPicker value={now} set={set} label={label} marked={!!marked} />;
   const place = placeOf(param);
   if (place)
     return (
@@ -1976,6 +1983,9 @@ export function AutomationStepView({
                 ))}
                 {step && param.key === ASK_PARAMS.via && calling && asksByCall(step) && (
                   <CallsOff />
+                )}
+                {step?.type === SITUATION_TYPE && param.key === SITUATION_PARAMS.to && (
+                  <p className="muted small">{t("situations.starts")}</p>
                 )}
                 {param.key === START_FROM && <StartedByButtons id={state.id} />}
                 {param.key === START_FROM && <CalledBy id={state.id} />}

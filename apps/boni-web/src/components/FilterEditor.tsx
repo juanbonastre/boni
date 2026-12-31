@@ -1,4 +1,5 @@
 /** A filter's rules: how one is written and edited, by itself or in a group, wherever a collection is filtered. */
+
 import {
   addDays,
   type ControlBlock,

@@ -6,7 +6,7 @@
 import type { Label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { type HistoryTurn, history } from "./conversations.ts";
-import type { Step } from "./plan.ts";
+import type { Plan, Step } from "./plan.ts";
 import { type Closed, closedNow, UNNAMED_READS } from "./tools.ts";
 import { goesBy } from "./turnEngine.ts";
 import { eachField, type Val } from "./values.ts";
@@ -67,6 +67,8 @@ export function repliesTold(replies: HistoryTurn["replies"]): HistoryTurn["repli
 const decides = (plan: unknown): boolean => {
   const steps = (plan as { steps?: unknown } | null)?.steps;
   if (!Array.isArray(steps)) return false;
+  // A turn as a loop (D-176): all it did after a look was chosen by what it had seen.
+  if ((plan as Plan).looks) return true;
   try {
     return (steps as Step[]).some(
       (s) => goesBy(s) || (s.op === "call" && Object.keys(s.args).some((k) => LOOKS_FOR.has(k))),

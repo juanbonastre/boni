@@ -1,11 +1,18 @@
 import { boundedFetch, isTooLong } from "./answerBody.ts";
 import { apiSchema, charged, jsonIn, ProviderError, refusedCode } from "./anthropic.ts";
-import type { CallOptions, ModelProvider, ModelRequest, ModelResponse } from "./providers.ts";
+import type {
+  CallOptions,
+  ChatCall,
+  ChatMessage,
+  ModelProvider,
+  ModelRequest,
+  ModelResponse,
+} from "./providers.ts";
 
 /**
  * A provider over the OpenAI-compatible chat API (docs/nucleo.md, 7.10): OpenRouter, OpenAI, and the
- * local or self-hosted servers that speak it (llama.cpp, Ollama, vLLM). No SDK and never with tools,
- * like the Anthropic one: the planner answers with the plan as JSON text (`validatePlan` decides), a
+ * local or self-hosted servers that speak it (llama.cpp, Ollama, vLLM). No SDK. In a turn as a loop (`chat`) the model
+ * may ask for tools, which only the code runs, and its words come as it writes them; otherwise the planner answers with the plan as JSON text (`validatePlan` decides), a
  * reader fills its schema through `response_format` when the model supports it, and the code checks
  * every answer again anyway (`checkReaderOutput`).
  *
@@ -47,6 +54,7 @@ export interface OpenAIOptions {
   fetch?: typeof fetch;
 }
 
+const KEEP = { cache_control: { type: "ephemeral" } } as const;
 const OPENROUTER = /(^|\.)openrouter\.ai$/;
 
 /** The error's `type` in an OpenAI-shaped body (`{"error":{"type":…}}`), or null; OpenRouter sends none. */
@@ -59,9 +67,113 @@ function errorType(text: string): string | null {
   }
 }
 
+interface WireUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  cost?: number;
+}
+const usageOf = (u: WireUsage | undefined) => ({
+  input: u?.prompt_tokens ?? 0,
+  output: u?.completion_tokens ?? 0,
+  // OpenRouter says what it charged (credits = dollars).
+  ...(typeof u?.cost === "number" && Number.isFinite(u.cost) ? { cost: u.cost } : {}),
+});
+
+/** A tool the model asked for, its arguments as the text they came in. */
+interface AskedTool {
+  id: string;
+  name: string;
+  json: string;
+}
+const callWire = (c: AskedTool) => ({
+  id: c.id,
+  type: "function",
+  function: { name: c.name, arguments: c.json || "{}" },
+});
+function argsRead(c: AskedTool): ChatCall {
+  try {
+    return { id: c.id, name: c.name, args: JSON.parse(c.json || "{}") };
+  } catch {
+    return { id: c.id, name: c.name, args: null };
+  }
+}
+/** A message of the loop as this API takes it; the model's own as it came, reasoning included, when `by` wrote it. */
+function wireOf(m: ChatMessage, by: string): object[] {
+  if (m.role === "user") return [{ role: "user", content: m.text }];
+  if (m.role === "results")
+    return m.results.map((r) => ({
+      role: "tool",
+      tool_call_id: r.id,
+      content: JSON.stringify(r.json),
+    }));
+  if (m.raw?.by === by) return [m.raw.content as object];
+  const calls = m.calls.map((c) => callWire({ ...c, json: JSON.stringify(c.args ?? {}) }));
+  return [
+    { role: "assistant", content: m.text || null, ...(calls.length ? { tool_calls: calls } : {}) },
+  ];
+}
+
+/** A streamed answer read whole (server-sent events), with its words told to `onText` as they come. */
+async function heardIn(res: Response, onText?: (soFar: string) => void) {
+  const out = {
+    text: "",
+    calls: [] as AskedTool[],
+    reasoning: [] as unknown[],
+    usage: undefined as WireUsage | undefined,
+    finish: null as string | null,
+    error: null as string | null,
+    model: undefined as string | undefined,
+  };
+  const at = new Map<number, AskedTool>();
+  const line = (l: string) => {
+    if (!l.startsWith("data:")) return;
+    const said = l.slice(5).trim();
+    if (!said || said === "[DONE]") return;
+    // biome-ignore lint/suspicious/noExplicitAny: read field by field, each checked as it is taken.
+    let d: any;
+    try {
+      d = JSON.parse(said);
+    } catch {
+      return;
+    }
+    if (d.usage) out.usage = d.usage;
+    if (typeof d.model === "string") out.model = d.model;
+    if (d.error) out.error = String(d.error.message ?? "failed");
+    const choice = d.choices?.[0];
+    if (typeof choice?.finish_reason === "string") out.finish = choice.finish_reason;
+    const delta = choice?.delta ?? {};
+    if (Array.isArray(delta.reasoning_details)) out.reasoning.push(...delta.reasoning_details);
+    for (const c of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+      const i = typeof c.index === "number" ? c.index : at.size;
+      const one = at.get(i) ?? { id: "", name: "", json: "" };
+      at.set(i, one);
+      if (typeof c.id === "string" && c.id) one.id = c.id;
+      if (typeof c.function?.name === "string") one.name += c.function.name;
+      if (typeof c.function?.arguments === "string") one.json += c.function.arguments;
+    }
+    if (typeof delta.content === "string" && delta.content) {
+      out.text += delta.content;
+      onText?.(out.text);
+    }
+  };
+  const decoder = new TextDecoder();
+  let rest = "";
+  for await (const chunk of res.body ?? []) {
+    const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");
+    rest = lines.pop() ?? "";
+    for (const l of lines) line(l.trim());
+  }
+  line(rest.trim());
+  out.calls = [...at.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([i, c]) => ({ ...c, id: c.id || `call_${i}` }));
+  return out;
+}
+
 export class OpenAIProvider implements ModelProvider {
   id: string;
   privacy: ModelProvider["privacy"];
+  chats = true;
   private o: OpenAIOptions;
   /** Learned: no provider of this model takes `reasoning`, so it is not asked for again. */
   private noReasoning = false;
@@ -77,7 +189,109 @@ export class OpenAIProvider implements ModelProvider {
     this.privacy = o.privacy ?? (local ? "local" : "external-api");
   }
 
+  /** Sends `body` and reads the answer with `read`; what goes wrong on the way, as the closed codes. */
+  private async post<T>(
+    body: object,
+    call: CallOptions,
+    read: (res: Response) => Promise<T>,
+  ): Promise<{ res: Response; value: T }> {
+    const late = AbortSignal.timeout(this.o.timeoutMs ?? 300_000);
+    try {
+      const res = await boundedFetch(this.o.fetch)(
+        `${this.o.baseURL.replace(/(?<!\/)\/+$/, "")}/chat/completions`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {}),
+          },
+          body: JSON.stringify(body),
+          signal: call.signal ? AbortSignal.any([late, call.signal]) : late,
+        },
+      );
+      return { res, value: await read(res) };
+    } catch (e) {
+      if (call.signal?.aborted) throw new ProviderError("aborted");
+      if (isTooLong(e)) throw new ProviderError("bad-body");
+      const name = (e as { name?: string }).name;
+      throw new ProviderError(name === "TimeoutError" ? "timeout" : "network");
+    }
+  }
+
+  /** One answer of a turn as a loop (loop.ts), its words told as they come. */
+  private async chat(
+    req: ModelRequest,
+    { tools, end }: NonNullable<ModelRequest["chat"]>,
+    call: CallOptions,
+  ): Promise<ModelResponse> {
+    const router = this.id === "openrouter";
+    const by = `${this.id}/${this.o.model}`;
+    // Claude's models keep what they have read only when asked; the others do it by themselves.
+    const claude = router && this.o.model.startsWith("anthropic/");
+    const body: Record<string, unknown> = {
+      model: this.o.model,
+      max_tokens: req.maxTokens,
+      stream: true,
+      stream_options: { include_usage: true },
+      messages: [
+        {
+          role: "system",
+          // Kept apart from the conversation, so the next turn, which tells it otherwise, reads it again for little.
+          content: claude ? [{ type: "text", text: req.system, ...KEEP }] : req.system,
+        },
+        ...(req.input as ChatMessage[]).flatMap((m) => wireOf(m, by)),
+      ],
+      tools: tools.map((t) => ({ type: "function", function: t })),
+      ...(end ? { tool_choice: "none" } : {}),
+      ...(router && req.effort && !this.noReasoning ? { reasoning: { effort: req.effort } } : {}),
+      ...(claude ? KEEP : {}),
+      ...(router && this.o.zdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
+    };
+    const { res, value } = await this.post(
+      body,
+      call,
+      async (r): Promise<string | Awaited<ReturnType<typeof heardIn>>> =>
+        r.ok ? heardIn(r, call.onText) : r.text(),
+    );
+    if (typeof value === "string") {
+      if (
+        "reasoning" in body &&
+        [400, 422].includes(res.status) &&
+        /reasoning|effort/i.test(value)
+      ) {
+        this.noReasoning = true;
+        return this.chat(req, { tools, ...(end ? { end } : {}) }, call);
+      }
+      // Not every model asks for tools: whoever called goes the other way.
+      if ([400, 404, 422].includes(res.status) && /\btools?\b|tool_choice/i.test(value))
+        throw new ProviderError("no-tools", value.slice(0, 500));
+      throw new ProviderError(
+        refusedCode(res.status, errorType(value), value),
+        value.slice(0, 500),
+      );
+    }
+    const { usage, error, finish, text, calls, reasoning } = value;
+    const used = usageOf(usage);
+    const paid = (e: ProviderError) => (usage ? charged(e, used) : e);
+    if (error) throw paid(new ProviderError("failed", error.slice(0, 500)));
+    if (finish === "length") throw paid(new ProviderError("max-tokens"));
+    if (finish === "content_filter") throw paid(new ProviderError("refusal"));
+    if (finish === null) throw paid(new ProviderError("bad-body"));
+    const content = {
+      role: "assistant",
+      content: text || null,
+      ...(calls.length ? { tool_calls: calls.map(callWire) } : {}),
+      ...(reasoning.length ? { reasoning_details: reasoning } : {}),
+    };
+    return {
+      json: { text, calls: calls.map(argsRead), raw: { by, content } },
+      usage: used,
+      model: value.model ?? this.o.model,
+    };
+  }
+
   async complete(req: ModelRequest, call: CallOptions = {}): Promise<ModelResponse> {
+    if (req.chat) return this.chat(req, req.chat, call);
     // The planner (`structured: false`): a JSON object, as a preference. A reader: its schema, as configured.
     const planner = req.structured === false;
     const format = planner
@@ -120,7 +334,9 @@ export class OpenAIProvider implements ModelProvider {
           : {}),
       ...(this.id === "openrouter" && this.o.reasoning === "off" && !this.noReasoning
         ? { reasoning: { enabled: false } }
-        : {}),
+        : this.id === "openrouter" && req.effort && !this.noReasoning
+          ? { reasoning: { effort: req.effort } }
+          : {}),
       // OpenRouter: only to a provider that honours a reader's format, and (zdr) keeps nothing.
       ...(this.id === "openrouter" && ((format !== "none" && !planner) || this.o.zdr)
         ? {
@@ -131,36 +347,14 @@ export class OpenAIProvider implements ModelProvider {
           }
         : {}),
     };
-    let res: Response;
-    let text: string;
-    try {
-      res = await boundedFetch(this.o.fetch)(
-        `${this.o.baseURL.replace(/(?<!\/)\/+$/, "")}/chat/completions`,
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            ...(this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {}),
-          },
-          body: JSON.stringify(body),
-          signal: call.signal
-            ? AbortSignal.any([AbortSignal.timeout(this.o.timeoutMs ?? 300_000), call.signal])
-            : AbortSignal.timeout(this.o.timeoutMs ?? 300_000),
-        },
-      );
-      text = await res.text();
-    } catch (e) {
-      if (call.signal?.aborted) throw new ProviderError("aborted");
-      if (isTooLong(e)) throw new ProviderError("bad-body");
-      const name = (e as { name?: string }).name;
-      throw new ProviderError(name === "TimeoutError" ? "timeout" : "network");
-    }
+    const { res, value: text } = await this.post(body, call, (r) => r.text());
     // OpenRouter routes only to providers that take every parameter asked for: none takes `reasoning`, ask without.
     if (
       "reasoning" in body &&
       ((res.status === 404 && /support all parameters|no endpoints/i.test(text)) ||
-        // A model that always reasons refuses to be asked not to (Sonnet and Opus 5.6 among them, 2026-12-30).
-        (res.status === 400 && /reasoning is mandatory/i.test(text)))
+        // A model that always reasons refuses to be asked not to (Sonnet and Opus 5.6 among them, 2026-12-30), and one may
+        // refuse how much (D-172): before the format below, whose refusals are worded alike.
+        ((res.status === 400 || res.status === 422) && /reasoning|effort/i.test(text)))
     ) {
       this.noReasoning = true;
       return this.complete(req, call);
@@ -200,14 +394,7 @@ export class OpenAIProvider implements ModelProvider {
       // The provider's body, not the model's answer (task 132): the evaluation says it under «Proveedor».
       throw new ProviderError("bad-body", text.slice(0, 500));
     }
-    const usage = {
-      input: data.usage?.prompt_tokens ?? 0,
-      output: data.usage?.completion_tokens ?? 0,
-      // OpenRouter says what it charged (credits = dollars).
-      ...(typeof data.usage?.cost === "number" && Number.isFinite(data.usage.cost)
-        ? { cost: data.usage.cost }
-        : {}),
-    };
+    const usage = usageOf(data.usage);
     // What came back is charged, whatever is wrong with it (D-109); without its count, nothing says it was.
     const paid = (e: ProviderError) => (data.usage ? charged(e, usage) : e);
     // OpenRouter can answer 200 with an error from the provider it routed to.

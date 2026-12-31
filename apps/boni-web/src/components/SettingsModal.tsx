@@ -1,5 +1,6 @@
 import { CalendarCheck, Eye, EyeOff, Plus, Table2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { loadPageLinks } from "../automations/pagePress.ts";
 import { inAccount } from "../core/account.ts";
 import type { MailAuthserv, MailView, Visibility } from "../core/agent.ts";
 import { localeOf, moment } from "../core/format.ts";
@@ -32,6 +33,7 @@ import {
   saveSettings,
   setLearning,
   setWidgetHidden,
+  showAllPages,
   showAutomation,
   suggestedDevice,
   TODAY_WIDGET,
@@ -56,6 +58,7 @@ import { BackRow, MenuRow, NextRow, PopButton } from "./Popover.tsx";
 import { SearchSetting } from "./SearchSetting.tsx";
 import { CopyFolder, ServerCopies } from "./ServerCopies.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
+import { SituationSettings } from "./SituationSettings.tsx";
 import { Sure } from "./Sure.tsx";
 import { type Section, settingsSections } from "./settingsSections.ts";
 import { offIsNull, useRead } from "./useRead.ts";
@@ -68,7 +71,12 @@ export function SettingsModal() {
   const close = () => openSettings(false);
   const focus = useDialogFocus<HTMLDivElement>();
   const offline = !!(host.desktop || host.phone);
-  const sections = settingsSections(settings);
+  const knows = useStore((s) => s.pageLinks?.knows);
+  const sections = settingsSections(settings, knows);
+  // What this server has may have changed since the app was opened (an update).
+  useEffect(() => {
+    if (configured(settings)) void loadPageLinks();
+  }, []);
   const asked = useStore((s) => s.settingsSection) as Section | null;
   const [chosen, setSection] = useState<Section>(asked ?? "account");
   const section: Section = sections.includes(chosen) ? chosen : "account";
@@ -169,6 +177,7 @@ export function SettingsModal() {
               {section === "mail" && <MailSettings />}
               {section === "banks" && <BankSettings />}
               {section === "notices" && <NoticesSettings />}
+              {section === "situations" && <SituationSettings />}
               {section === "data" && (
                 <>
                   {offline && <OfflineSettings />}
@@ -999,7 +1008,31 @@ function MailSettings() {
                   }
                   defaultOpen={types !== null && (changed || !names(mail.collections))}
                 >
-                  <p className="muted small setting-note">{t("mail.collections.help")}</p>
+                  {/* An account with none yet: where one is made, not a list with nothing to mark (D-173). */}
+                  {types !== null && !offered.length ? (
+                    <div className="setting">
+                      <div className="setting-label">
+                        <span className="muted small">{t("mail.collections.empty")}</span>
+                      </div>
+                      {/* A phone has no «Mis datos». */}
+                      {!phoneLayout() && (
+                        <div className="setting-control">
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => {
+                              openSettings(false);
+                              showAllPages();
+                            }}
+                          >
+                            {t("nav.notes")}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="muted small setting-note">{t("mail.collections.help")}</p>
+                  )}
                   {offered.map((v) => (
                     <div className="setting" key={v.id}>
                       <div className="setting-label">{v.name}</div>

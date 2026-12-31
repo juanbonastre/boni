@@ -25,6 +25,62 @@ data class CallAsked(
 )
 
 /**
+ * Where a call is heard: the phone starts one at the ear's own speaker, where nobody hears it with the phone in the hand.
+ * So it is the loudspeaker, and the ear's while the phone is at the ear. His headset, his car and what he picks himself
+ * with «Altavoz» are left as they are.
+ */
+class CallSound {
+    /** He picked it. */
+    @Volatile var chosen = false
+
+    /** A headset or the car had it: gone, it does not go out loud by itself. */
+    private var others = false
+
+    /** It is where it is to be: until then the first word would be lost. */
+    @Volatile var settled = false
+        private set
+
+    /**
+     * The route to ask for, of those in `mask`, or null when `route` is well as it is. With a headset or the car there, the
+     * phone may be about to give it to them: until `waited`, nothing is asked for.
+     */
+    fun wants(route: Int, mask: Int, near: Boolean, waited: Boolean): Int? {
+        if (route != EAR && route != LOUD) others = true
+        if (!chosen && !others && !waited && mask and (EAR or LOUD).inv() != 0) return null
+        val to = if (near && mask and EAR != 0) EAR else LOUD
+        val well = chosen || others || route == to || mask and to == 0
+        settled = well
+        return if (well) null else to
+    }
+
+    companion object {
+        /** `CallAudioState`'s own. */
+        const val EAR = 1
+        const val LOUD = 8
+
+        /** For the phone to give the call to a headset or the car. */
+        const val GIVEN_MS = 1_500L
+    }
+}
+
+/** Whether what is played moves: a phone that does not let it be heard takes it, and stands still. */
+class CallPlayed(private var since: Long) {
+    private var at = 0
+
+    fun stuck(now: Long, head: Int): Boolean {
+        if (head != at) {
+            at = head
+            since = now
+        }
+        return now - since >= STILL_MS
+    }
+
+    private companion object {
+        const val STILL_MS = 3_000L
+    }
+}
+
+/**
  * Boni's calls (docs/llamadas.md, D-127), with nothing of Android in it: what the server's messages must be to count, and
  * what is told to it. The server decides whether and when it rings (apps/server/src/calls.ts); the phone, whether it can.
  */

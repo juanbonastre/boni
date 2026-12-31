@@ -10,6 +10,7 @@ import { FAILURE_TYPE, FROM_AUTOMATIONS } from "./calls.ts";
 import { CHANGE_TYPE, UPLOAD_TYPE } from "./changes.ts";
 import type { Automation, Step } from "./format.ts";
 import { START_FROM } from "./pageShow.ts";
+import { SITUATION_TYPE } from "./situation.ts";
 
 /** «La pueden iniciar» (AU-111), beside pages and other automations: the assistant, when he asks for it (AU-142). */
 export const FROM_ASSISTANT = "assistant";
@@ -34,6 +35,8 @@ export const STARTERS = {
   change: { trigger: CHANGE_TYPE, open: null },
   /** A file put in a collection (AU-117). */
   upload: { trigger: UPLOAD_TYPE, open: null },
+  /** A situation of his begins or ends (D-127). */
+  situation: { trigger: SITUATION_TYPE, open: null },
   /** A mail that arrives. */
   mail: { trigger: BONI_TRIGGERS.mail, open: null },
   /** A message in a page's chat. */

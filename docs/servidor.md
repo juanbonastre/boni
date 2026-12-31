@@ -793,17 +793,27 @@ Boni y Boni Calendar se actualizan juntas desde Boni (Ajustes → Escritorio), c
   `apt`. Boni se vuelve a abrir solo, en la bandeja si estaba ahí; con algo escrito que no se guarda en ningún sitio, espera
   a que se pulse «Reiniciar ahora». Si Boni Calendar estaba abierto, el programa nuevo se lo dice y también se reinicia,
   en cuanto no se esté escribiendo en él. Uno de antes de esta versión no lo entiende: la primera se instala a mano, las dos.
+- **Si la ventana de la contraseña no sale** (2026-12-31, tarea 422, D-174). La abre el escritorio, no Boni, y encima de
+  todo. Pero la de Cinnamon necesita quedarse con el teclado y el ratón: si los tiene otro programa (un menú abierto, una
+  máquina virtual) no se abre, y `pkexec` contesta lo mismo que si alguien la hubiera cerrado. En las primeras
+  6.4, al momento; en las siguientes, tras dos intentos más, a un segundo uno de otro; desde la 6.8 es una ventana de otra clase, que no lo necesita. Boni
+  lo distingue por lo que tardó: menos de medio segundo no la ha visto nadie, y la vuelve a pedir cada dos segundos, hasta
+  ocho veces en total; menos de cuatro puede que sí, y la pide una vez más. Mientras, la fila dice que se cierren los
+  menús abiertos. Si no hay manera, dice que no salió, o que el sistema no tiene quien la pida, y nunca que no se
+  escribió. Lo descargado se queda hasta que se instala: al reintentar, también tras cerrar Boni, solo se comprueba.
 - **Qué se dice.** Un aviso al abrir Boni o cuando su servidor vuelve, una vez por versión y ventana. Cómo va lo guarda la
-  app, no la página: se puede cerrar Ajustes y volver, y cómo acabó se dice también con Ajustes cerrado.
+  app, no la página: se puede cerrar Ajustes y volver, y cómo acabó se dice también con Ajustes cerrado. Si no se
+  pudo pedir la contraseña con Boni detrás de otro programa, lo dice un aviso del sistema, que lleva a la fila.
 - **Lo que no hace.** No actualiza sin que se pulse, ni una app que no esté instalada como paquete (el AppImage, una
   ejecutada desde el código).
 
 Cuando falla:
 - **Límites**: 400 MB por archivo (más no es el publicado, y se dice así), 60 s sin recibir nada (una conexión lenta tarda lo
   que necesite; pasado eso, «no se pudo descargar») y 60 s de espera a otro programa que esté instalando («el sistema no
-  pudo»).
-- **Errores**: sin conexión, sin publicar todavía, un archivo que no es el publicado, la contraseña cancelada o `apt` que se
-  niega: se dice cuál, y siguen las versiones de antes. Si `apt` falla con uno solo, vale lo que haya quedado instalado: se
+  pudo»). La contraseña se pide ocho veces como mucho, dos si la ventana pudo verse. Lo descargado y no instalado ocupa
+  sitio hasta la siguiente vez, o hasta que se instale a mano.
+- **Errores**: sin conexión, sin publicar todavía, un archivo que no es el publicado, la ventana de la contraseña cerrada, una que no
+  llegó a salir, nadie en el sistema que la pida, el permiso negado o `apt` que se niega: se dice cuál, y siguen las versiones de antes. Si `apt` falla con uno solo, vale lo que haya quedado instalado: se
   termina de configurar, se dice que falta el otro y el botón sigue. Una app a medio instalar se dice y se ofrece otra vez.
 - **Conflicto**: una actualización a la vez, desde cualquier ventana, y todas ven cómo va. Lo que se estuviera escribiendo se
   guarda como al salir de la app; lo que no se puede guardar hace esperar al reinicio.

@@ -44,6 +44,7 @@ import {
   closedToAi,
   filterReads,
   kindOf,
+  languageOf,
   levelRank,
   type OpMeta,
   reaches,
@@ -188,6 +189,15 @@ export function rowUiOf(store: UserStore, typeId: string): RowUi {
  * they were made from in `was`. Boni's own tables keep
  * only their widths and their views (their rows neither open nor fold).
  */
+/** A collection's tabs as the app shows them: with none kept, its table, which a new one goes beside. */
+export function tabsOf(store: UserStore, typeId: string): SavedView[] {
+  const { views } = rowUiOf(store, typeId);
+  if (views.length) return views;
+  // The app's own id for it (store.ts, `FIRST_VIEW`).
+  const name = languageOf(store) === "en" ? "Table" : "Tabla";
+  return [{ id: "v_inicio", name, layout: "table" }];
+}
+
 export function setRowUi(
   store: UserStore,
   typeId: string,
@@ -1412,6 +1422,13 @@ const columnOwner = (store: UserStore, type: string): TypeDef => {
   if (!def) throw new DataError("not-found");
   return def;
 };
+/** The name for a column to be made in that collection: the one asked for, with a number after it if there is one so called. */
+export function freeColumn(store: UserStore, type: string, name: string): string {
+  const def = columnOwner(store, type);
+  let free = nameOf(name);
+  for (let n = 2; free && taken(store, def, free); n++) free = nameWith(nameOf(name), ` ${n}`);
+  return free;
+}
 const columnOf = (def: TypeDef, field: string) => {
   const f = def.fields.find((x) => x.id === field && !x.archived && !x.hidden);
   if (!f) throw new DataError("not-found");
@@ -1578,8 +1595,9 @@ export function addColumn(
   store: UserStore,
   type: string,
   body: unknown,
-  device?: string,
+  who?: Who,
 ): { id: string } {
+  const device = typeof who === "object" ? who.meta.device : who;
   const def = columnOwner(store, type);
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const from =
@@ -1598,7 +1616,7 @@ export function addColumn(
   if (!name || !(COLUMN_TYPES.includes(kind) || target)) throw new DataError("bad-body");
   if (taken(store, def, name)) throw new DataError("taken");
   const at = from ? besideAt(def, { field: from.id, side: "right" }) : besideAt(def, b.beside);
-  const l = label("user", def.sensitivity, [{ kind: "user-edit", id: device ?? "?" }]);
+  const l = editLabel(who, def.sensitivity);
   // A field's id is unique in its branch and its mothers (a daughter has her mother's fields), and among the columns of
   // other names anywhere: one collection inside another, two of one id would be one column.
   const schema = store.schema();
@@ -1632,7 +1650,7 @@ export function addColumn(
     store.batch(() => {
       store.applySchema(
         { op: "add_field", type, field, ...(at === undefined ? {} : { at }) },
-        meta(device),
+        meta(who),
       );
       if (from) store.access.carryField(type, from.id, id, `user:${device ?? "app"}`);
       // A duplicate holds what the original holds, record by record, each value with where it came from (in the
@@ -1643,7 +1661,7 @@ export function addColumn(
           if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length))
             continue;
           const was = labels[from.id];
-          store.update(e.id, { [id]: { value: v, label: was ? join(was, l) : l } }, meta(device));
+          store.update(e.id, { [id]: { value: v, label: was ? join(was, l) : l } }, meta(who));
         }
     }),
   );

@@ -2,19 +2,25 @@ import { compareWords, MAX_NAME } from "@boni/entities";
 import {
   addDays,
   automationRowTarget,
+  boxRules,
   type ControlBlock,
   DAY_GROUPS,
   type DatabaseView,
   dataRowTarget,
   dayOf,
   type FilterItem,
+  filterErrors,
+  filtersBox,
   groupable,
   groupRows,
   isFilterGroup,
   isoWeekday,
+  type ListShow,
   liveRules,
   mapNodeOfRow,
   matchesFilters,
+  type OwnViewSpec,
+  opensOn,
   PAGE_LIMITS,
   rulesWithValues,
   runRowTarget,
@@ -47,6 +53,7 @@ import {
   Play,
   Plus,
   Search,
+  Shapes,
   SlidersHorizontal,
   Table2,
   Trash2,
@@ -73,6 +80,7 @@ import {
   type DataRow,
   type DataType,
   type DataValue,
+  doneClass,
   fieldEditable,
   isGone,
   isPurged,
@@ -95,6 +103,16 @@ import { titleShown } from "../core/fileName.ts";
 import { dateFormat, day, localeOf, moment, tidy } from "../core/format.ts";
 import { fold, hasWords, wordsOf } from "../core/formLogic.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
+import {
+  asList,
+  boxesOf,
+  eventsBy,
+  keptBox,
+  lookBy,
+  phoneBox,
+  rowBox,
+  viewBox,
+} from "../core/listBox.ts";
 import { mothersFor } from "../core/mothers.ts";
 import { newRowValues } from "../core/newRow.ts";
 import { optionColor } from "../core/optionColor.ts";
@@ -109,16 +127,19 @@ import { rowsAreFiles } from "../core/uploads.ts";
 import { fieldsInOrder } from "../core/viewColumns.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
+import { ownDrawn, useOwnViews } from "../ownViews.ts";
 import {
   addFieldValue,
   addRow,
   agentApi,
+  chosenShow,
   decideGhost,
   deleteRows,
   duplicateRow,
   editCell,
   forgetRowLeft,
   knowTitles,
+  listFilters,
   loadDataTypes,
   loadRest,
   loadRows,
@@ -175,8 +196,11 @@ import {
 } from "./FilterEditor.tsx";
 import { focusBack, gridKeys, isTyping, writing } from "./gridKeys.ts";
 import { BoniMap, DataDiagram } from "./Later.tsx";
+import { ListShown, tickRow } from "./ListShown.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { tellApart } from "./mentionLines.ts";
+import { OnlyHere, OwnSlots } from "./OwnSlots.tsx";
+import { OwnPieces, ownClass } from "./OwnView.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
@@ -205,18 +229,26 @@ const LAYOUTS: Layouts = [
   { id: "list", icon: <List size={14} strokeWidth={1.8} /> },
   { id: "gallery", icon: <LayoutGrid size={14} strokeWidth={1.8} /> },
   { id: "calendar", icon: <CalendarIcon size={14} strokeWidth={1.8} /> },
+  // One he built with Boni (docs/vistas.md): offered by its name, in the list of his own.
+  { id: "own", icon: <Shapes size={14} strokeWidth={1.8} /> },
   // The collection with her daughters and what a relation joins to it, and who reads and writes each (F6).
   { id: "diagram", icon: <Network size={14} strokeWidth={1.8} /> },
 ];
 
 const NO_IDS: readonly string[] = [];
 const isList = (layout: DatabaseView["layout"]) => layout === "table" || layout === "list";
+/** Why his view does not draw the rows, that go as a gallery meanwhile. */
+export const NOT_DRAWN = {
+  gone: "views.gone",
+  newer: "views.newer",
+  missed: "views.missed",
+} as const;
 
 export function DatabaseBlock({
   source,
   name,
   view,
-  onView,
+  onView: keepView,
   named = true,
   views,
   controls,
@@ -226,7 +258,8 @@ export function DatabaseBlock({
   /** What its page calls it, over its collection's name (AU-130). */
   name?: string;
   view: DatabaseView;
-  onView: (v: DatabaseView) => void;
+  /** `name`: the one of his own view it is drawn with, for a tab still named by its layout. */
+  onView: (v: DatabaseView, name?: string) => void;
   /** The page's controls, when it is a page's table: its rules may read them. */
   controls?: readonly ControlBlock[];
   /**
@@ -244,6 +277,8 @@ export function DatabaseBlock({
   const lang = useStore((s) => s.settings.language);
   const types = useStore((s) => s.dataTypes);
   const type = types?.find((x) => x.id === source);
+  // Made a list, it goes by a box from the start (D-168).
+  const onView = (v: DatabaseView) => keepView(v.layout === view.layout ? v : asList(type, v));
   const server = !!table && !!type && !type.system;
   const asked = useStore((s) => (server && table ? s.tables[table] : undefined));
   const whole = useStore((s) => s.rows[source]);
@@ -255,8 +290,7 @@ export function DatabaseBlock({
   const again = async () => {
     // Without the collections, what the table asks is not known: it asks by itself once they come.
     if (!types && !(await loadDataTypes())) return;
-    if (server && table)
-      await loadTableRows(table, source, view.filter, controls ?? NO_CONTROLS, true);
+    if (server && table) await loadTableRows(table, source, filter, controls ?? NO_CONTROLS, true);
     else if (!table) await loadRows(source, true);
   };
   const allRows = useStore((s) => s.rows);
@@ -276,15 +310,37 @@ export function DatabaseBlock({
   const [query, setQuery] = useState<string | null>(null);
   // What it looks for is on the screen for Boni too: he sees those rows and no others (task 351).
   const looks = (query ?? "").trim();
-  useEffect(() => {
-    if (!looks) return;
-    setTableNow(tableKey, { type: source, search: looks, rules: [] });
-    return () => setTableNow(tableKey, null);
-  }, [looks, source, tableKey]);
   const drop = useFileDrop(source);
   const also = view.layout === "calendar" ? (view.also ?? []) : [];
   // Boni's filter (F9, `screen.filter`): over the view's while its collection is on screen, never saved.
   const boni = useBoniFilter(source);
+  // A list that goes by a box (D-168) shows what is to do, what is done or all of it, unless its filter, or Boni's,
+  // says it. It is one more rule of what is asked: a page's table asks the server for it, with the rest.
+  const box = type && viewBox(type, view);
+  const boxed = !!box && !boni && !filtersBox(view.filter, box.id);
+  const events = !!type && eventsBy(type, box);
+  const listKey = table ?? source;
+  // Counted, not kept: the same choice in another view, by another box, is drawn again too.
+  const [, setChosen] = useState(0);
+  const show = boxed ? (chosenShow(listKey, box.id) ?? opensOn(events)) : "all";
+  const onShow = (s: ListShow) => {
+    if (box) listFilters.set(listKey, { box: box.id, show: s });
+    setChosen((n) => n + 1);
+  };
+  const shownRules = useMemo(
+    () => (box ? boxRules(box.id, show, events) : []),
+    [box?.id, show, events],
+  );
+  const filter = useMemo(
+    () => (shownRules.length ? [...(view.filter ?? []), ...shownRules] : view.filter),
+    [shownRules, view.filter],
+  );
+  // What the table leaves out and its view does not say is on the screen for Boni too (task 351).
+  useEffect(() => {
+    if (!looks && !shownRules.length) return;
+    setTableNow(tableKey, { type: source, search: looks, rules: shownRules });
+    return () => setTableNow(tableKey, null);
+  }, [looks, shownRules, source, tableKey]);
   // What changes elsewhere shows while the table is open (task 211), its calendar's other collections' too.
   useEffect(() => {
     const stops = [source, ...also].map(watchRows);
@@ -298,10 +354,12 @@ export function DatabaseBlock({
   }, [source]);
   // A page's table waits for the collections to know whether its rows are the server's; asked again when what
   // its rules ask changes (a control set, a rule edited).
-  const ask = server ? tableAsk(source, view.filter, controls ?? NO_CONTROLS) : "";
+  // With as many rules as a filter takes, the server is asked for the view's alone: what the list shows is picked here.
+  const ofServer = filterErrors(filter ?? [], true).length ? view.filter : filter;
+  const ask = server ? tableAsk(source, ofServer, controls ?? NO_CONTROLS) : "";
   useEffect(() => {
     if (!table || !types) return;
-    if (server) void loadTableRows(table, source, view.filter, controls ?? NO_CONTROLS);
+    if (server) void loadTableRows(table, source, ofServer, controls ?? NO_CONTROLS);
     else void loadRows(source, true);
   }, [table, source, !!types, server, ask]);
   useEffect(() => {
@@ -332,15 +390,28 @@ export function DatabaseBlock({
     [all, titles, q, type, lang],
   );
   // A rule from a control takes what it holds now; one holding nothing filters nothing (D-59).
-  const own = view.filter && controls ? rulesWithValues(view.filter, controls) : view.filter;
+  const own = filter && controls ? rulesWithValues(filter, controls) : filter;
   const rules = boni ? [...(own ?? []), ...boni.rules] : own;
-  const kept = useMemo(
-    () => sortRows(filterRows(found, type, rules), type, view, titles),
-    [found, titles, type, JSON.stringify(rules), JSON.stringify(view.sort), deviceToday()],
-  );
+  const kept = useMemo(() => {
+    const some = filterRows(found, type, rules);
+    // With no order of its own, a list that ticks goes as the phone's: what is to do, the soonest first; the rest from
+    // today on, then what is past; or by its title.
+    return type && box && !view.sort
+      ? phoneSections(type, some, { todo: show === "todo" }).flatMap((s) => s.rows)
+      : sortRows(some, type, view, titles);
+  }, [
+    found,
+    titles,
+    type,
+    box?.id,
+    show,
+    JSON.stringify(rules),
+    JSON.stringify(view.sort),
+    deviceToday(),
+  ]);
   // What was just added stays in sight, first, until the view asks for something else (task 219): a rule that says no
   // value («mayor que 10») would hide it, and an order could leave it below the rows loaded.
-  const asks = JSON.stringify([source, view.filter, view.sort, view.layout, q, ask]);
+  const asks = JSON.stringify([source, filter, view.sort, view.layout, q, ask]);
   const [added, setAdded] = useState<{ asks: string; ids: string[] }>({ asks, ids: [] });
   const steady = useSteadyRows(section, kept, asks);
   const sorted = useMemo(() => {
@@ -371,6 +442,9 @@ export function DatabaseBlock({
       )
     : [];
   const titleField = type?.fields.find((f) => f.id === type.titleField);
+  // Drawn with a view of his own (docs/vistas.md): it, or why it is a gallery.
+  const ownKnown = useOwnViews(view.layout === "own");
+  const drawn = view.layout === "own" ? ownDrawn(ownKnown, view.own) : null;
   // Boni's own records have no diagram: they are not the user's data (F6); «Mis datos» is all of it, and
   // «Automatizaciones»' diagram is Boni's map (docs/sistema.md §4.4).
   const flows = type?.id === SYS.automations.id;
@@ -400,7 +474,12 @@ export function DatabaseBlock({
     try {
       if (await newFiles(source, values)) return false;
       // It takes what the filter asks for (109): «estado es Bloqueada» makes a blocked one.
-      const start = { ...(type ? newRowValues(type, rules, deviceToday()) : {}), ...values };
+      const start = {
+        ...(type ? newRowValues(type, rules, deviceToday()) : {}),
+        // Made while «Pendientes» is what the list shows, it is a task there, though it keeps events too (D-140).
+        ...(box && events && show === "todo" ? { [box.id]: false } : {}),
+        ...values,
+      };
       // Money is noted down with its form, which asks whether it is spent or earned (D-144).
       if (await newByForm(source, start, data?.titles)) return false;
       const row = await addRow(source, start, server ? table : undefined);
@@ -475,9 +554,9 @@ export function DatabaseBlock({
             </h3>
           ) : null}
           {views ? (
-            <ViewTabs views={views} layouts={layouts} />
+            <ViewTabs type={type} views={views} layouts={layouts} />
           ) : (
-            <LayoutTab view={view} onView={onView} layouts={layouts} />
+            <LayoutTab type={type} view={view} onView={onView} layouts={layouts} />
           )}
           <div className="db-tools">
             {type && (
@@ -571,6 +650,10 @@ export function DatabaseBlock({
           />
         ) : null}
         <TableFiles type={source} />
+        {typeof drawn === "string" && drawn !== "waiting" && (
+          <p className="db-hint">{t(NOT_DRAWN[drawn])}</p>
+        )}
+        {boxed && <ListShown show={show} onShow={onShow} />}
         {view.layout === "diagram" && flows ? (
           // «Automatizaciones»: Boni's map; the ones its filter or its search leaves out are not on it.
           <BoniMap
@@ -602,11 +685,14 @@ export function DatabaseBlock({
           <PhoneRows
             def={type}
             sections={firstRows(
-              view.sort ? [{ key: "all", rows: sorted }] : phoneSections(type, sorted),
+              view.sort || (box && show === "todo")
+                ? [{ key: "all", rows: sorted }]
+                : phoneSections(type, sorted),
               limit,
             )}
             titles={data.titles}
             hide={view.hide}
+            box={phoneBox(type, view) ?? null}
             inside
           />
         ) : view.layout === "table" ? (
@@ -665,13 +751,26 @@ export function DatabaseBlock({
             ]}
             onAdd={add}
           />
+        ) : drawn && typeof drawn === "object" && view.own ? (
+          <OwnCards
+            type={type}
+            rows={rows}
+            spec={drawn.spec}
+            slots={view.own.slots}
+            titles={data.titles}
+            fresh={fresh}
+          />
+        ) : drawn === "waiting" ? (
+          <div className="db-loading">{t("chart.loading")}</div>
         ) : (
           <CardsView
             type={lookOnly ? readOnlyOf(type) : type}
             rows={rows}
-            fields={shown.filter((f) => f.id !== titleField?.id)}
+            fields={shown.filter((f) => f.id !== titleField?.id && f.id !== box?.id)}
             titles={data.titles}
-            gallery={view.layout === "gallery"}
+            box={box}
+            looked={shownRules.length > 0 || !!q || liveRules(rules ?? []).length > 0}
+            gallery={view.layout === "gallery" || view.layout === "own"}
             fresh={fresh}
           />
         )}
@@ -843,9 +942,11 @@ type OptionsPanel =
   | "filter"
   | "sort"
   | "group"
+  | "box"
   | "date"
   | "also"
-  | "system";
+  | "system"
+  | "slots";
 
 /**
  * A view's settings (its icon; «Opciones» until task 69), as Notion's «⋯» of a view (decided 2026-11-03, task 41:
@@ -863,7 +964,7 @@ function ViewOptions({
 }: {
   type: DataType;
   view: DatabaseView;
-  onView: (v: DatabaseView) => void;
+  onView: (v: DatabaseView, name?: string) => void;
   /** Its saved views (task 69): this one's name, duplicate and delete here too. */
   views?: ViewsControl;
   layouts: Layouts;
@@ -879,6 +980,7 @@ function ViewOptions({
       ? type.fields.filter((f) => f.id !== type.titleField && groupable(f))
       : selects;
   const dates = type.fields.filter((f) => f.type === "date" || f.type === "datetime");
+  const boxes = boxesOf(type);
   const props = type.fields.filter((f) => f.id !== type.titleField);
   const others = (allTypes ?? []).filter(
     (x) => x.id !== type.id && x.fields.some((f) => f.type === "date" || f.type === "datetime"),
@@ -888,15 +990,19 @@ function ViewOptions({
     (list.find((f) => f.id === id) ?? list[0])?.name ?? "";
   const count = (n: number) => (n ? String(n) : "");
   const saved = views?.list.find((v) => v.id === views.active);
+  const { list: owns } = useOwnViews(view.layout === "own");
+  const ownSpec = view.layout === "own" && owns?.find((v) => v.id === view.own?.view)?.spec;
   const LABEL: Record<Exclude<OptionsPanel, "main">, string> = {
     layout: t("db.layout"),
     props: t("db.opt.properties"),
     filter: t("db.opt.filter"),
     sort: t("db.opt.sort"),
     group: t("db.opt.group"),
+    box: t("db.opt.box"),
     date: t("db.opt.date"),
     also: t("db.alsoShow"),
     system: t("sys.title"),
+    slots: t("views.slots"),
   };
   const head =
     panel === "main" ? null : (
@@ -930,7 +1036,8 @@ function ViewOptions({
             <NextRow
               label={LABEL.layout}
               value={
-                layouts.find((l) => l.id === view.layout)?.name ?? t(`db.layouts.${view.layout}`)
+                (view.layout === "own" && owns?.find((v) => v.id === view.own?.view)?.name) ||
+                (layouts.find((l) => l.id === view.layout)?.name ?? t(`db.layouts.${view.layout}`))
               }
               onClick={() => setPanel("layout")}
             />
@@ -946,6 +1053,16 @@ function ViewOptions({
               value={count(rules.length)}
               onClick={() => setPanel("filter")}
             />
+            {ownSpec && (
+              <NextRow
+                label={LABEL.slots}
+                value={t("views.slotsFilled", {
+                  n: ownSpec.slots.filter((s) => view.own?.slots[s.id]).length,
+                  all: ownSpec.slots.length,
+                })}
+                onClick={() => setPanel("slots")}
+              />
+            )}
             {view.layout !== "diagram" && (
               <NextRow
                 label={LABEL.sort}
@@ -962,6 +1079,13 @@ function ViewOptions({
                     : chosen(view.group, selects)
                 }
                 onClick={() => setPanel("group")}
+              />
+            )}
+            {view.layout === "list" && boxes.length > 0 && (
+              <NextRow
+                label={LABEL.box}
+                value={viewBox(type, view)?.name ?? t("db.opt.noBox")}
+                onClick={() => setPanel("box")}
               />
             )}
             {view.layout === "calendar" && dates.length > 0 && (
@@ -1021,10 +1145,24 @@ function ViewOptions({
         ) : panel === "layout" ? (
           <div className="menu-list">
             {head}
-            <LayoutTiles
-              layouts={layouts}
-              current={view.layout}
-              onPick={(layout) => onView({ ...view, layout })}
+            <LayoutTiles close={close} type={type} layouts={layouts} view={view} onPick={onView} />
+          </div>
+        ) : panel === "slots" && ownSpec && view.own ? (
+          <div className="menu-list scroll">
+            {head}
+            <OwnSlots
+              type={type}
+              spec={ownSpec}
+              slots={view.own.slots}
+              onSlots={(slots) =>
+                view.own && onView({ ...view, own: { view: view.own.view, slots } })
+              }
+            />
+            <OnlyHere
+              close={close}
+              type={type.id}
+              own={view.own}
+              onOwn={(own) => onView({ ...view, own })}
             />
           </div>
         ) : panel === "filter" ? (
@@ -1074,6 +1212,15 @@ function ViewOptions({
                   ))}
                 </>
               )}
+            {panel === "box" &&
+              [...boxes, null].map((f) => (
+                <MenuRow
+                  key={f?.id ?? ""}
+                  label={f?.name ?? t("db.opt.noBox")}
+                  on={viewBox(type, view)?.id === f?.id}
+                  onClick={() => onView({ ...view, box: keptBox(type, f ?? undefined) })}
+                />
+              ))}
             {panel === "date" &&
               dates.map((f) => (
                 <MenuRow
@@ -3777,14 +3924,50 @@ function CardBody({
 
 /** The least a list keeps for its titles, in px, and each value's column. */
 const LIST_TITLE = 220;
+/** The column of the box a list goes by. */
+const TICK = 32;
 const listWidth = (f: DataField) =>
   f.type === "checkbox" ? 40 : f.type === "datetime" ? 180 : Math.min(widthOf(f, false), 150);
+
+/** A row's box in a list that goes by it. An event among tasks has none (D-140): its place stays empty. */
+function RowTick({
+  type,
+  row,
+  box,
+  titles,
+  onTick,
+}: {
+  type: DataType;
+  row: DataRow;
+  box: DataField;
+  titles: Record<string, string>;
+  onTick: () => void;
+}) {
+  const t = useStore((s) => s.t);
+  if (!rowBox(type, row, box)) return <span />;
+  const name = titleOf(type, row) || t("page.untitled");
+  return (
+    <input
+      type="checkbox"
+      className="db-check db-tick"
+      checked={row.values[box.id] === true}
+      disabled={!fieldEditable(type, box.id, row)}
+      aria-label={`${box.name}: ${name}`}
+      onChange={() => {
+        onTick();
+        tickRow(type, row, box, titles);
+      }}
+    />
+  );
+}
 
 function CardsView({
   type,
   rows,
   fields,
   titles,
+  box: tick,
+  looked,
   gallery,
   fresh,
 }: {
@@ -3792,6 +3975,10 @@ function CardsView({
   rows: DataRow[];
   fields: DataField[];
   titles: Record<string, string>;
+  /** The box a list goes by: before each row's name, ticking it marks the row done (D-168). */
+  box?: DataField;
+  /** Something is left out of it: empty, it does not say that there is nothing. */
+  looked: boolean;
   gallery: boolean;
   fresh: string | null;
 }) {
@@ -3801,6 +3988,7 @@ function CardsView({
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
   const some = rows.length > 0;
+
   useLayoutEffect(() => {
     const el = box.current;
     if (gallery || !el) return;
@@ -3809,15 +3997,29 @@ function CardsView({
     ro.observe(el);
     return () => ro.disconnect();
   }, [gallery, some]);
+  // Ticked, a row leaves a list of what is to do and takes the focus with it: the next one's box has it, or the last's,
+  // or with none left what the list shows, so that the keyboard goes on.
+  const ticked = useRef<{ row: number; list: Element | null } | null>(null);
+  useLayoutEffect(() => {
+    const at = ticked.current;
+    ticked.current = null;
+    if (at === null || (document.activeElement && document.activeElement !== document.body)) return;
+    const boxes = [...(box.current?.querySelectorAll<HTMLElement>(".db-tick") ?? [])];
+    const next =
+      boxes[at.row] ?? boxes.at(-1) ?? at.list?.querySelector<HTMLElement>(".db-shown .on");
+    next?.focus({ preventScroll: true });
+  }, [rows]);
   // Where nothing is added there is no «Nuevo» to press (the table's own line says why it is empty).
   if (!some)
-    return type.system && !type.editable ? null : <p className="db-hint">{t("db.empty")}</p>;
+    return type.system && !type.editable ? null : (
+      <p className="db-hint">{t(tick && looked ? "db.noMatches" : "db.empty")}</p>
+    );
   // A list's values in columns (175, 176): the ones a row has, each as wide as its kind needs, as many as fit beside
   // the title in the view's order; the rest wait for a wider window instead of being cut.
   const inList: DataField[] = [];
   // «Automatizaciones» on the phone says what starts each and its state under its name, where they fit (task 222).
   const under = type.id === SYS.automations.id && phoneLayout();
-  let left = under ? Number.POSITIVE_INFINITY : room - LIST_TITLE;
+  let left = under ? Number.POSITIVE_INFINITY : room - LIST_TITLE - (tick ? TICK : 0);
   for (const f of gallery ? [] : fields) {
     if (rows.every((r) => blank(r.values[f.id]))) continue;
     left -= listWidth(f);
@@ -3827,7 +4029,7 @@ function CardsView({
   const grid = gallery
     ? { "--cards": rows.length }
     : {
-        "--columns": `minmax(0, 1fr) ${inList.map((f) => `${listWidth(f)}px`).join(" ")}`,
+        "--columns": `${tick ? `${TICK}px ` : ""}minmax(0, 1fr) ${inList.map((f) => `${listWidth(f)}px`).join(" ")}`,
       };
   return (
     <div
@@ -3836,14 +4038,25 @@ function CardsView({
       // A gallery: how many cards, for a collection's own page to be as wide as them (styles.css).
       style={grid as React.CSSProperties}
     >
-      {rows.map((r) => (
+      {rows.map((r, i) => (
         <div
           key={r.id}
           data-row={r.id}
-          className={`${gallery ? "db-card" : "db-list-row"}${cards.open === r.id ? " menu-open" : ""}${beside === r.id ? " beside" : ""}`}
+          className={`${gallery ? "db-card" : "db-list-row"}${doneClass(!!tick && r.values[tick.id] === true, tick && lookBy(type, tick))}${cards.open === r.id ? " menu-open" : ""}${beside === r.id ? " beside" : ""}`}
           {...pointRow(t, type, r)}
           onContextMenu={cards.onMenu(r)}
         >
+          {tick && (
+            <RowTick
+              type={type}
+              row={r}
+              box={tick}
+              titles={titles}
+              onTick={() => {
+                ticked.current = { row: i, list: box.current?.closest(".db") ?? null };
+              }}
+            />
+          )}
           <CardBody
             type={type}
             row={r}
@@ -3856,6 +4069,106 @@ function CardsView({
         </div>
       ))}
       {cards.node}
+    </div>
+  );
+}
+
+/** The rows as a view of his own draws them (docs/vistas.md §2): a card or a line each, its values changed in place. */
+export function OwnCards({
+  type,
+  rows,
+  spec,
+  slots,
+  titles,
+  fresh = null,
+  inside = false,
+}: {
+  type: DataType;
+  rows: readonly DataRow[];
+  spec: OwnViewSpec;
+  slots: Readonly<Record<string, string>>;
+  titles: Record<string, string>;
+  fresh?: string | null;
+  /** Only shown, as the conversation shows a drawing: nothing in it is pressed nor changed. */
+  inside?: boolean;
+}) {
+  const t = useStore((s) => s.t);
+  const cards = useCardMenu(type, fresh);
+  const beside = useRowBeside();
+  if (!rows.length) return <p className="db-hint">{t(inside ? "views.noRows" : "db.empty")}</p>;
+  // Under a thumb its name opens it and only its boxes are changed here, as in the phone's lists.
+  const thumb = phoneLayout();
+  const read = readOnlyOf({ ...type, readOnly: true });
+  const title = type.fields.find((f) => f.id === type.titleField);
+  const nameOf = (r: DataRow) =>
+    titleOf(type, r) || <span className="db-empty">{t("page.untitled")}</span>;
+  return (
+    <div
+      className={`${ownClass(spec)}${inside ? " inside" : ""}`}
+      style={{ ["--cards" as string]: rows.length }}
+    >
+      {rows.map((r) => (
+        <div
+          key={r.id}
+          className={`own-item${cards.open === r.id ? " menu-open" : ""}${beside === r.id && !inside ? " beside" : ""}`}
+          {...(inside
+            ? {}
+            : { "data-row": r.id, ...pointRow(t, type, r), onContextMenu: cards.onMenu(r) })}
+        >
+          <OwnPieces
+            spec={spec}
+            slots={slots}
+            type={type}
+            row={r}
+            title={
+              inside || !title ? (
+                <strong className="own-title">{nameOf(r)}</strong>
+              ) : thumb ? (
+                <button
+                  type="button"
+                  className="own-title db-title-open"
+                  onClick={() => void openRow(r.type ?? type.id, r.id)}
+                >
+                  {nameOf(r)}
+                </button>
+              ) : (
+                <div className="own-title db-card-title">
+                  {cards.renaming === r.id ? (
+                    <TextCell
+                      row={r.id}
+                      field={title}
+                      value={r.values[title.id] ?? null}
+                      startEditing
+                      onDone={cards.done}
+                      onSave={(v, from) => void editCell(type.id, r.id, title.id, v, from)}
+                    />
+                  ) : (
+                    <Cell
+                      type={type}
+                      field={title}
+                      row={r}
+                      titles={titles}
+                      empty={t("page.untitled")}
+                    />
+                  )}
+                  <OpenButton type={type} row={r} />
+                </div>
+              )
+            }
+            value={(f) => (
+              <Cell
+                type={inside || (thumb && f.type !== "checkbox") ? read : type}
+                field={f}
+                row={r}
+                titles={titles}
+                // Only to be looked at: what is named in it opens nothing either.
+                onSave={inside ? () => undefined : undefined}
+              />
+            )}
+          />
+        </div>
+      ))}
+      {!inside && cards.node}
     </div>
   );
 }
