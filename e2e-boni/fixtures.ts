@@ -339,6 +339,8 @@ export interface Options {
       automations: { name: string; template: boolean }[];
     } & Record<string, unknown>;
     made?: Record<string, unknown>;
+    /** His own views that can go in one. */
+    views?: { id: string; name: string }[];
     stays?: unknown[];
   } | null;
   /** F16 P1 (AU-225): when the band was closed (the account's setting), or absent while it shows. */
@@ -1962,6 +1964,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 .filter((a) => !a.deleted && !a.boni)
                 .map((a) => ({ id: a.id, name: a.doc.name })),
               pages: pages.map((p) => ({ id: p.id, title: p.title, icon: p.icon ?? "" })),
+              views: opts.packages?.views,
             },
           });
         if (opts.sharedDevice) return ok({ refused: "not-personal" });

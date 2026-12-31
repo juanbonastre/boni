@@ -10,7 +10,9 @@ Tarea 418, elegido el 2026-12-31: Boni pinta siempre con sus piezas, y el JavaSc
 | 3 | «Tus vistas»: dónde se usa cada una, volver a una versión, cambiarla en todas partes o «Solo aquí»; también por el MCP | Hecha, §3 |
 | 4 | Cálculos en JavaScript y botones que cambian su fila | Hecha, §4 |
 | 4b | Botones que arrancan una automatización con su fila | Hecha, §5 |
-| 5 | Widgets y paquetes | Por diseñar |
+| 5a | Una vista propia en un widget del ordenador | Hecha, §6 |
+| 5b | Vistas propias en un paquete | Hecha, §7 |
+| 6 | Una vista propia en los widgets del teléfono | Por diseñar |
 
 ## 1. Qué es una vista propia
 
@@ -224,3 +226,70 @@ vistas»: la que se elige se abre en su pestaña, al lado de la lista, y el mism
 - **Móvil:** igual, con el dedo. Las automatizaciones no se crean ahí (AU-74).
 - **En una colección con otras dentro,** el botón arranca con una fila solo si la automatización pide una fila de la colección de esa fila.
 - **Una Boni de antes** no lee una vista con uno de estos botones: enseña la galería y lo dice (§2.3).
+
+## 6. Fase 5a: una vista propia en un widget del ordenador
+
+### 6.1 Qué se ve
+
+El widget «Vista guardada» de una pestaña con una vista propia enseña sus fichas, con sus piezas, en vez de una línea por
+fila. Se añade donde los demás (Ajustes → Escritorio → «Añadir widget» → «Vista guardada»). Es para mirar: un clic en
+cualquier parte de una ficha abre su fila en Boni. Los botones de la vista no salen, porque un widget se pulsa sin querer;
+están al abrirla.
+
+### 6.2 Cómo se hace
+
+- `viewFirst.ts` (servidor) elige las filas y su orden, como con las demás vistas. Con una vista propia añade su dibujo
+  (`own`) y, de cada fila, el título y las columnas que llenan sus huecos. La línea de siempre va también, para una app de
+  antes. El widget no pregunta nada más de la colección. La imagen de un archivo relacionado va aparte, ya como ese archivo. La marca de la respuesta cambia con el dibujo.
+- `ViewCard.tsx` pinta con `OwnCards`, el mismo de las colecciones, sin botones ni lo que solo ellos calculan
+  (`withoutButtons`). Los cálculos y las imágenes se piden como en la app.
+
+### 6.3 Cuando falla
+
+- **Límites:** 30 filas, y luego «Se muestran 30 de 42». En un widget estrecho va una ficha por línea.
+- **Errores:** sin servidor se queda lo último, también al reiniciar, y dice de cuándo es. Sin la caja de los cálculos, su
+  sitio enseña «…», se dice una vez y el resto se ve.
+- **Conflicto:** no lo hay: solo lee.
+- **Permisos:** como los demás: en un dispositivo compartido no enseña nada ni guarda nada, y al salir de la cuenta se
+  borra lo que guardaba.
+- **Vacío:** sin filas dice «No hay nada en esta vista.» Una pieza sin valor no sale.
+- **Borrado:** con la vista propia en la papelera, el widget enseña las líneas de siempre, y las fichas vuelven con ella.
+- **Versiones:** una app de antes, o un dibujo que esta no sabe leer, enseña las líneas de siempre.
+- **Móvil:** el widget «Una lista de Boni» sigue con sus líneas. Android no deja poner ahí las piezas de la app; haría falta
+  un dibujo hecho por la app, como el de las gráficas.
+
+## 7. Fase 5b: una vista propia en un paquete
+
+### 7.1 Qué se ve
+
+Al crear un paquete (`docs/automatizaciones.md` AU-145) se pueden elegir también vistas propias, y las que usa una página elegida
+van solas. Antes de instalar uno se ve cada vista dibujada con una fila inventada, donde cada valor es el nombre de su hueco; el
+código de sus cálculos, y lo que cambia o inicia cada botón. Después sale en «Tus vistas» con «De: nombre del paquete».
+
+### 7.2 Cómo se hace
+
+- **El archivo** gana `views`: identificador, nombre y dibujo. Un dibujo nombra huecos, no colecciones, así que una vista puede ir
+  sola. Con vistas se escribe con el formato 2, para que un Boni de antes diga que es de uno más nuevo. Sin ellas sigue siendo el 1.
+- **Al leerlo** pasa por las mismas comprobaciones que lo que dibuja un modelo (`ownViewErrors`, `calcErrors`), y ningún texto suyo
+  puede esconder controles ni darse la vuelta. Mirarlo no hace ningún cálculo.
+- **Una página del paquete** solo puede unir un hueco a una columna que el archivo dice; si no, se rechaza. Si un botón de la vista
+  cambia filas, se dice en la página, como con sus demás botones.
+- **De lo que va escrito en el dibujo** se quita el identificador de una fila o de una automatización, y se dice.
+- **Qué automatización inicia un botón** no va en el archivo, y si va se quita: la elige el dueño (D-170, AU-116). Al crearlo se dice.
+- **Sus textos son de fuera.** Ningún modelo ni asistente sabe de una vista de un paquete, ni de una copia de ella, ni del nombre de la
+  pestaña que la usa, aunque luego cambie de diseño: por ese nombre, para ellos no hay ninguna. El dueño la elige a mano. Lo recuerda `f_for` (`VIEW_FROM_OUTSIDE`), que una copia hereda.
+- **Instalar y quitar** siguen siendo todo o nada, con «Deshacer», y piden un dispositivo personal.
+
+### 7.3 Cuando falla
+
+- **Límites:** 20 vistas por paquete. Si con ellas se pasa de las 100 de la cuenta, no se instala nada y se dice. Tampoco vuelven con
+  «Deshacer» si ya no caben.
+- **Errores:** una vista que no se sabe leer hace que el archivo cuente como dañado y dice cuál es.
+- **Conflicto:** una vista con el mismo dibujo que una del dueño es la suya. Con el mismo nombre y otro dibujo llega con otro nombre. Si
+  algo cambia mientras lo mira, no se instala y se vuelve a enseñar.
+- **Permisos:** no puede traer un botón que inicie algo del dueño, ni leer más que la fila donde se ponga.
+- **Vacío:** un paquete puede ser solo una vista.
+- **Borrado:** «Quitar» lleva a la Papelera las vistas que no usa ninguna pestaña ni página de las que quedan, ni otro paquete que
+  traiga la misma. Las demás se quedan, y se dice. Al crear un paquete, una página cuya vista ya no está deja fuera ese bloque, y también se dice.
+- **Versiones:** con un servidor de antes no se ofrecen vistas al crear.
+- **Móvil:** se ven y se usan las instaladas. Crear, instalar y quitar siguen solo en el ordenador (AU-74).

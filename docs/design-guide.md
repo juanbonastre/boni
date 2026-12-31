@@ -938,6 +938,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     of a board, its columns one after another, as the board has them. What Boni proposes and is not yet accepted is not
     there: it is in the table and in the Bandeja.
   - 30 rows at most, and then «Se muestran 30 de 42». None: «No hay nada en esta vista.»
+  - One drawn with a view of his own (task 418, D-170; docs/vistas.md §6) shows its cards, 130 px or wider, as many as fit
+    beside one another, instead of lines. A press anywhere in one opens its row; the drawing's buttons are not there.
   - What it shows without the server says so along its foot. A view that was deleted leaves only its name and «Esta vista
     ya no existe»; on a device made a shared one, «Solo se ve en un dispositivo personal».
   - **On Android** (`ListWidget.kt`, `ListRules.kt`) it is «Una lista de Boni» in the launcher's list, 4 × 3 cells and
@@ -2733,13 +2735,14 @@ AU-222). Who answers it or puts it away is what the server
   13 px and 600, what is under them of normal weight. «Quitar» acts at once, and its notice has «Deshacer» and says
   where its automations and pages went, and what stays and why; coming back, it says when they are off.
   Each of the next two is a window in its place, and closing it goes back to the list:
-  - **«Crear paquete»**: name, «Para qué sirve», his automations and pages with a box each, and «Como plantilla» beside an
+  - **«Crear paquete»**: name, «Para qué sirve», his automations, pages and own views with a box each, and «Como plantilla» beside an
     automation chosen. «Continuar» shows «Contenido de «…»» by kind, «No se incluye» and «Cambios» when there are, and a
     note on `--surface-2` that what is written in the steps goes; «Atrás» keeps what he chose, and «Guardar archivo» is the
     system's own way to keep a file.
   - **«Instalar «…»»**: all it will do, before anything is done: the automations with what starts each and «Lo que podrá
     hacer», under «Llegan sin publicar…»; the templates; each collection with «Usar la mía» / «Crear otra» when his would
-    do, or why it will not; the pages, each with what its buttons change («Con un botón: Crea filas en …»); the functions.
+    do, or why it will not; the pages, each with what its buttons change («Con un botón: Crea filas en …»); his own views (D-170), each drawn over a made-up row whose values are
+    the names of its slots, with its code folded and a line per button; the functions.
     An automation with a «Acción de Boni» says so under what it could do. A choice asks the server again, and «Instalar» waits for it. What is
     wrong is said in the foot in `--bad`: with «Reintentar» when nobody answered, with «Elegir otro archivo» when the file is no good.
 

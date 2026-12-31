@@ -27,6 +27,7 @@ import {
   theCalled,
 } from "@boni/entities";
 import { type OpMeta, StoreError, type UserStore } from "@boni/store";
+import type { SavedView } from "@boni/views";
 import { BY_ROLES } from "./calendarStore.ts";
 import {
   addColumn,
@@ -341,7 +342,9 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
       if (raw === null && !a.view && !(a.remove && plain(a.remove) === true))
         throw new ToolError("bad-argument");
       const views = tabsOf(s.store, def.id);
-      const at = views.findIndex((v) => v.name.toLowerCase() === name.toLowerCase());
+      // A tab is called as the view it draws with, or did: one the models are not told of is not there by its name.
+      const told = (v: SavedView) => !v.own || c.store.get(v.own.view) !== null;
+      const at = views.findIndex((v) => v.name.toLowerCase() === name.toLowerCase() && told(v));
       let next = views;
       if (raw === null) {
         if (at < 0) throw new ToolError("no-such-view");
@@ -354,7 +357,10 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
       }
       const out = setRowUi(s.store, def.id, { views: next });
       if ("error" in out) throw new ToolError(out.error);
-      return leaf({ collection: typeName(def), views: out.views.map((v) => v.name) }, code);
+      return leaf(
+        { collection: typeName(def), views: out.views.filter(told).map((v) => v.name) },
+        code,
+      );
     },
   });
   r.register({

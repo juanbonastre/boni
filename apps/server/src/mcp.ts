@@ -71,6 +71,7 @@ import {
   filterRulesOf,
   isFilterGroup,
   matchesFilters,
+  OWN_LIMITS,
   ruleFits,
 } from "@boni/views";
 import { ACTIONS } from "./actions.ts";
@@ -1651,11 +1652,16 @@ const TOOLS: Tool[] = [
         .join(" ");
       // One the models only know to exist is not found by its words: which words find it says what it holds. What was
       // said to Boni is for his own apps (D-93), and no name opens it here (`typeNamed`).
-      const types = Object.keys(v.whole.schema().types).filter((id) => !isTurn({ id }));
+      // The owner's views are views_list's: one this assistant may not know would take the place of a note.
+      const types = Object.keys(v.whole.schema().types).filter(
+        (id) => !isTurn({ id }) && id !== VIEW_TYPE,
+      );
+      const views = type === VIEW_TYPE ? viewsItMayKnow(c) : null;
       return v.whole
-        .search(q, { ...(type ? { type } : { types }), limit })
-        .map((id) => v.ro.get(id))
+        .search(q, { ...(type ? { type } : { types }), limit: views ? OWN_LIMITS.views : limit })
+        .map((id) => (views ?? v.ro).get(id))
         .filter((s): s is StoredEntity => !!s)
+        .slice(0, limit)
         .map((s) => v.asNote(s, false));
     },
   },

@@ -66,7 +66,9 @@ export async function loadView(v: ViewOf) {
     if (!over) return useShownView.setState({ missed: failedOf(e) });
     // Its names stay, for the widget to say which view is gone; none of its rows, here nor on the device. With no
     // `mark`: made again as it was, nothing of it has changed, and its rows have to come.
-    const list = over === "gone" && had ? { ...had, mark: "", rows: [], total: 0 } : null;
+    const { own: _drawn, ...names } = had ?? {};
+    const list =
+      over === "gone" && had ? ({ ...names, mark: "", rows: [], total: 0 } as ViewFirst) : null;
     useShownView.setState({ ...NOTHING, list, over });
     if (list) await keep(viewFile(v), { of, at: Date.now(), list, gone: true } satisfies Kept);
     else await deviceFiles.remove(viewFile(v)).catch(() => undefined);

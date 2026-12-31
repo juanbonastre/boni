@@ -1,4 +1,4 @@
-/** Which package an automation, a collection or a page came in, by what the store keeps of the installed ones (AU-145). */
+/** Which package an automation, a collection, a page or a view came in, by what the store keeps of the installed ones (AU-145). */
 import type { AutomationPackageRow, UserStore } from "@boni/store";
 import type { PackageKept } from "./packages.ts";
 import { PACKAGE_BY } from "./words.ts";
@@ -17,12 +17,13 @@ export function keptOf(row: Pick<AutomationPackageRow, "doc">): PackageKept | nu
   return k?.made && Array.isArray(k.templates) ? (k as PackageKept) : null;
 }
 
-/** By the id of a collection or a page, the package that made it, while it is installed. */
+/** By the id of a collection, a page or a view, the package that made it, while it is installed. */
 export function packageOf(store: UserStore): Map<string, string> {
   const out = new Map<string, string>();
   for (const p of store.journal.automationPackages()) {
     const made = keptOf(p)?.made;
-    for (const id of [...(made?.collections ?? []), ...(made?.pages ?? [])]) out.set(id, p.id);
+    for (const id of [...(made?.collections ?? []), ...(made?.pages ?? []), ...(made?.views ?? [])])
+      out.set(id, p.id);
   }
   return out;
 }

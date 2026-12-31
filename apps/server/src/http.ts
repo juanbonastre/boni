@@ -953,8 +953,8 @@ export function makeApp(opts: ServerOptions): App {
         case "GET /api/agent/automations/packages":
           return automation("automations.read", { id: "packages", part: "packages" });
         case "POST /api/agent/automations/packages/file": {
-          const { name, about, automations, pages } = await bodyOf(req);
-          const chosen = { name, about, automations, pages };
+          const { name, about, automations, pages, views } = await bodyOf(req);
+          const chosen = { name, about, automations, pages, ...(views ? { views } : {}) };
           return automation("automations.package", { do: "file", ...chosen });
         }
         case "POST /api/agent/automations/packages/preview": {
