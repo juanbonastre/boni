@@ -96,4 +96,15 @@ describe("noticesFor", () => {
     );
     expect(list.map((n) => n.at)).toEqual([at(DAY, 9, 50), at(DAY, 10)]);
   });
+
+  it("D-141 · one with its own zone says its hour there beside the one here", () => {
+    setLocale("es");
+    const list = noticesFor([ev("Vuelo", { zone: "America/New_York" })], () => d, {
+      now: at(DAY, 8),
+      tz: TZ,
+      h24: true,
+      locale: "es",
+    });
+    expect(list[0]?.body).toMatch(/10:00–11:00 \(04:00 en Nueva York\)/);
+  });
 });

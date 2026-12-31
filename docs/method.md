@@ -96,6 +96,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-30 · project · docs/agents/project.md · the page no longer repeats the number of pnpm, which `package.json` says and pnpm fetches by itself
 - 2026-12-31 · method · docs/agents/usability-review.md · the usability review has two more ways of looking, a menu of words alone and people using the app for a purpose, with what each costs, and every brief forbids the `mcp__` tools by name; the words show where a proposal is worse for a third of the cost, only the running app finds the faults, and an evaluator with one of those tools wrote to the owner
 - 2026-12-31 · project · docs/agents/calendar.md · which records of a calendar are tasks when the box is empty (D-140), and how Boni opens an external event there (task 386)
+- 2026-12-31 · project · docs/agents/calendar.md · an event can have its own time zone (D-141): which functions tell it and change it
 
 ## Last audit
 

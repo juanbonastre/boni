@@ -3727,6 +3727,8 @@ export interface DataType {
   givenRoles?: string[];
   /** Boni Calendar shows it as a calendar (what taking its day away stops). */
   calendar?: boolean;
+  /** The field where one of its events says its own time zone, the one of its hours (D-141). */
+  zoneField?: string;
   /** A collection a connector fills (the mail's): shown, never edited (D-22). */
   readOnly?: boolean;
   /** Its rows open as a mail (who, to whom, when, the text) instead of as a page. */
@@ -3859,6 +3861,7 @@ function parseDataType(v: unknown): DataType | null {
         }
       : {}),
     ...(v.calendar === true ? { calendar: true } : {}),
+    ...(typeof v.zoneField === "string" ? { zoneField: v.zoneField } : {}),
     rules: Array.isArray(v.rules)
       ? v.rules.flatMap((r): ProtectionRule[] =>
           isObj(r) && typeof r.id === "string" && filterErrors(r.filter).length === 0

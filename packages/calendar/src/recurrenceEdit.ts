@@ -52,7 +52,8 @@ export function moveSeriesWhen(master: When, from: When, to: When): When {
       const day = Math.floor(minutes / 1440);
       return { day, minute: minutes - day * 1440 };
     };
-    return timedSpan(at(start), at(start + length), master.tz);
+    // Put in another zone, so is the whole series; only moved, each of its events keeps the one it has.
+    return timedSpan(at(start), at(start + length), to.tz === from.tz ? master.tz : to.tz);
   }
   // The kind changed (timed <-> all-day): the new shape, as many days from the master's as from this occurrence's.
   const days = whenStartDay(master) - whenStartDay(from);

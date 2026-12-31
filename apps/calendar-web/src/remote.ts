@@ -283,6 +283,11 @@ export class Remote {
     return this.post("/api/collections/link-column", { collectionId });
   }
 
+  /** The column its events say their own time zone in, added to its definition if missing (D-141). */
+  ensureZoneColumn(collectionId: string): Promise<{ column: string | null }> {
+    return this.post("/api/collections/zone-column", { collectionId }, inTime());
+  }
+
   /**
    * What Boni records by itself, for the days shown (docs/datos.md §6.5). Asked by the app every few minutes: no line at
    * the top for it (I-15).

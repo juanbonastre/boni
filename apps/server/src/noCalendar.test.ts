@@ -121,6 +121,7 @@ const OF_A_CALENDAR = [
   "POST /api/collections/color",
   "POST /api/collections/definition",
   "POST /api/collections/link-column",
+  "POST /api/collections/zone-column",
 ];
 
 describe("an account with no calendar (task 338)", () => {

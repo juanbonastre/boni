@@ -5,7 +5,7 @@
  */
 import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import { calendarDefs, onlyTasks, taskDoneField } from "./calendarStore.ts";
+import { calendarDefs, onlyTasks, taskDoneField, zoneField } from "./calendarStore.ts";
 import { type DataType, listTypes } from "./data.ts";
 import { bankState } from "./money/bankState.ts";
 import type { SystemCollections } from "./systemCollections.ts";
@@ -18,6 +18,7 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
     if (t.system) return t;
     const done = taskDoneField(store, t.id);
     const roles = rolesOf(store.schema(), t.id);
+    const zone = zoneField(store, t.id);
     // The roles its mother gives (changed at hers): the page shows them, never changes them here.
     const own = store.schema().types[t.id]?.roles ?? {};
     const given = (Object.keys(roles) as (keyof typeof roles)[]).filter((r) => own[r] !== roles[r]);
@@ -29,6 +30,8 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       // It keeps events too: a record is one of its tasks only once its box holds a value (D-140).
       ...(done && !onlyTasks(store, t.id) ? { events: true } : {}),
       ...(shown.has(t.id) ? { calendar: true } : {}),
+      // Where one of its events says its own time zone (D-141): its hours are that place's.
+      ...(zone ? { zoneField: zone } : {}),
       // The mail's collection: what arrived, read only, opened as a mail (decided 2026-11-02; D-22).
       ...(t.id === mailType ? { readOnly: true, view: "mail" as const } : {}),
       // What the bank gave, as it came (docs/bancos.md §5).

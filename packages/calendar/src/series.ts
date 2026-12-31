@@ -1,9 +1,10 @@
-import type { CalEvent, Recurrence } from "./model.ts";
+import type { CalEvent, Recurrence, When } from "./model.ts";
 import { occurrenceDays } from "./recurrence.ts";
 import { type EventChange, moveSeriesWhen, type Scope } from "./recurrenceEdit.ts";
 import { moveRule } from "./rule.ts";
-import { shiftWhenByDays, whenStartDay } from "./shift.ts";
-import { addMonths, type CivilDay, weekday } from "./time.ts";
+import { patchFrom, toldIn, zoneChange } from "./seen.ts";
+import { shiftWhenByDays, timedSpan, whenStartDay } from "./shift.ts";
+import { addMonths, type CivilDay, toLocal, weekday } from "./time.ts";
 
 /**
  * Series kept as separate notes. Every note of a series is a plain event with the same `series.id`
@@ -21,6 +22,9 @@ export interface SeriesContext {
   newId: () => string;
   now: number;
   today: CivilDay;
+  /** The zone of whoever makes the change, and that of the hours of the events with none of their own (D-141). */
+  tz?: string;
+  home?: string;
 }
 
 const startDay = (e: CalEvent): CivilDay => whenStartDay(e.when);
@@ -218,6 +222,29 @@ const lastDay = (left: readonly CalEvent[]): CivilDay => Math.max(...left.map(st
 const jsonEq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
+ * Where a note goes when the one that was changed with it has another zone, and the change is not a move but its zone or
+ * its first hours: each keeps, or gets, the hours its own detail shows (D-141). Null for any other change.
+ */
+function inOwnZone(
+  e: CalEvent,
+  to: When,
+  { zone }: Partial<CalEvent>,
+  { tz, home }: SeriesContext,
+): When | null {
+  if (to.kind !== "timed" || !tz || !home) return null;
+  if (zone !== undefined && e.when.kind === "timed")
+    return patchFrom(e, zoneChange(toldIn(e, tz), zone, tz), tz, home).when ?? null;
+  if (zone !== undefined || e.when.kind !== "allday") return null;
+  const [from, till] = [toLocal(to.start, to.tz), toLocal(to.end, to.tz)];
+  const day = whenStartDay(e.when);
+  return timedSpan(
+    { day, minute: from.minute },
+    { day: day + till.day - from.day, minute: till.minute },
+    e.zone ?? home,
+  );
+}
+
+/**
  * Applies an edit or a deletion of event `id` to the notes of its series.
  *  - this: only that note; following: it and the later ones; all: every note (for a deletion, those
  *    from today on, plus the one asked for: past notes are history).
@@ -272,8 +299,19 @@ export function editSeries(
     const { props: _p, ...generic } = rest;
     const next: CalEvent = { ...e, ...generic, updated: ctx.now };
     if (newWhen) next.when = e === target ? newWhen : moveSeriesWhen(e.when, target.when, newWhen);
+    const apart =
+      newWhen && (e.zone ?? null) !== (target.zone ?? null) && inOwnZone(e, newWhen, rest, ctx);
+    if (apart) {
+      next.when = apart;
+      const days = startDay(next) - startDay(e);
+      if (days && e.series?.rule)
+        next.series = {
+          ...e.series,
+          rule: moveRule(e.series.rule, startDay(e), startDay(next), days).rule,
+        };
+    }
     // Its rule goes to the days it moved to, or the notes made later would fall on the old ones.
-    if (e.series?.rule && scope !== "this" && (dayDelta || change.turned)) {
+    else if (e.series?.rule && scope !== "this" && (dayDelta || change.turned)) {
       const to = moveRule(e.series.rule, day, day + dayDelta, change.turned);
       next.series = { ...e.series, rule: to.rule };
       // «The second Tuesday» put on a Wednesday: each month's own.

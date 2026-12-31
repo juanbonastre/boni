@@ -116,6 +116,11 @@ export interface CalEvent {
   location: string;
   description: string;
   props: Record<string, PropValue>;
+  /**
+   * The time zone chosen for this event (a flight's, the place it leaves from), when it is not its calendar's (D-141).
+   * Null in a change takes it away.
+   */
+  zone?: string | null;
   /** Its calendar says it leaves its hours free (iCalendar's TRANSP), as Google's «Disponible»: only from an external one. */
   transparent?: true;
   /** Tasks show a checkbox instead of looking like a plain event. */

@@ -7,11 +7,13 @@ import {
   isExternalId,
   isProposalId,
   type ReminderDefaults,
+  seenIn,
   todayIn,
   toLocal,
   upcomingAlerts,
 } from "@boni/calendar";
 import { dayText } from "./dateText.ts";
+import { eventThere } from "./eventName.ts";
 import { t } from "./i18n.ts";
 
 /**
@@ -86,6 +88,8 @@ export function noticesFor(
       const s = toLocal(ev.when.start, tz);
       const e = toLocal(ev.when.end, tz);
       when += `, ${formatMinute(s.minute, h24, locale)}–${formatMinute(e.minute, h24, locale)}`;
+      const there = eventThere(seenIn(ev, tz), h24, locale);
+      if (there) when += ` (${there})`;
     } else when += `, ${t("notice.allDay", undefined, locale)}`;
     return {
       id: a.id,

@@ -38,6 +38,7 @@ import { formatNumber, type Key, t } from "../i18n.ts";
 import { nearestFirst } from "../nearest.ts";
 import { recurrenceLabel } from "../recurrence.ts";
 import { useApp } from "../store.ts";
+import { TIMEZONES } from "../zones.ts";
 import { DesktopSettings } from "./DesktopSettings.tsx";
 import { ExternalSettings } from "./ExternalSettings.tsx";
 import { ChoicePicker, DraftInput } from "./fields.tsx";
@@ -93,30 +94,6 @@ export function Modal({
     </div>
   );
 }
-
-const TIMEZONES = [
-  "Europe/Madrid",
-  "Europe/London",
-  "Europe/Paris",
-  "Europe/Berlin",
-  "Europe/Lisbon",
-  "Europe/Moscow",
-  "America/New_York",
-  "America/Chicago",
-  "America/Denver",
-  "America/Los_Angeles",
-  "America/Mexico_City",
-  "America/Bogota",
-  "America/Sao_Paulo",
-  "America/Argentina/Buenos_Aires",
-  "Asia/Tokyo",
-  "Asia/Shanghai",
-  "Asia/Kolkata",
-  "Asia/Dubai",
-  "Australia/Sydney",
-  "Pacific/Auckland",
-  "UTC",
-];
 
 interface Section {
   id: "look" | "time" | "data" | "external" | "reminders" | "desktop";

@@ -279,6 +279,18 @@ async function walkEverything(page: Page): Promise<string[]> {
   await page.locator(".scope-options .btn").first().click();
   await page.waitForTimeout(150);
   await check("toast");
+
+  // Last, as the event goes to its hour there and the view with it: one of the zones with the longest names.
+  await (await inView(page, ".ev", "Clase IPM")).click();
+  await page.locator(".detail-panel .tz-chip").click();
+  await check("time zone menu");
+  await page.locator(".zone-menu input").fill("ho chi minh");
+  await check("time zone search");
+  await page.keyboard.press("Enter");
+  // The class repeats: all of it goes, and its detail stays.
+  await page.locator(".modal .scope-options .btn").nth(2).click();
+  await page.locator(".detail-panel .here-line").waitFor();
+  await check("detail with its own time zone");
   return issues;
 }
 
@@ -314,6 +326,13 @@ test.describe("on a phone", () => {
       await page.locator(".ev", { hasText: "Clase FUP" }).last().tap();
       await page.waitForTimeout(200);
       await check("sheet");
+      await page.locator(".popover .tz-chip").tap();
+      await check("time zone menu");
+      await page.locator(".zone-menu input").fill("ho chi minh");
+      await page.locator(".zone-menu .menu-item").first().tap();
+      await page.locator(".modal .scope-options .btn").nth(2).tap();
+      await page.locator(".popover .here-line").waitFor();
+      await check("sheet with its own time zone");
       await page.keyboard.press("Escape");
       await page.locator(".view-picker .pill").tap();
       await check("view menu");
