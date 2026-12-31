@@ -106,7 +106,7 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
       <BottomSheet title={t("create.where")} close={close} back={() => setStep("what")}>
         <ul className="m-group m-sheet-list">
           {(types ?? [])
-            .filter((d) => !d.system)
+            .filter((d) => !d.system && !d.readOnly)
             .map((d) => (
               <li key={d.id} className="m-item">
                 <button

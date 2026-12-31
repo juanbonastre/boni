@@ -35,6 +35,8 @@ export interface SourceRef {
     | "vault"
     /** A file of the account (a bank statement among its attachments). */
     | "file"
+    /** An account Boni reads by itself at the bank (docs/bancos.md), by the key it is kept under. */
+    | "bank"
     | "mail"
     | "web"
     | "ical"

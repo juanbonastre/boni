@@ -83,6 +83,7 @@ class Shell private constructor(context: Context) {
         CopyWorker.cancel(app)
         ChartWidget.signedOut(app)
         TodayWidget.signedOut(app)
+        OwnPush.signedOut(app)
         ListWidget.signedOut(app)
         Notices.clear(app)
         // A launcher that refuses its entries does not keep the session open.
@@ -296,6 +297,18 @@ class Shell private constructor(context: Context) {
             Log.w(MainActivity.TAG, "push address not registered: ${e.message}")
             false
         }
+    }
+
+    /** No app of the phone brings its notices: the server stops counting on it. */
+    fun forgetPush() {
+        val (server, token) = target() ?: return
+        asked(server, token, "DELETE", "api/push", null)
+    }
+
+    /** Where the notices server is and its key, for a phone that receives its notices itself (OwnPush); null, not reached. */
+    fun ownPush(): HttpAnswer? {
+        val (server, token) = target() ?: return null
+        return asked(server, token, "GET", "api/push", null)
     }
 
     // ---------- what was typed and has no answer yet (`unsent.json`, UnsentLogic) ----------

@@ -11,7 +11,6 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
-import org.unifiedpush.android.connector.UnifiedPush
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -80,10 +79,7 @@ class AndroidBridge(private val activity: MainActivity, private val web: WebView
             if (cfg != null) {
                 activity.runOnUiThread {
                     activity.askNotificationPermission()
-                    // The distributor (ntfy) if there is one; without it the app still syncs every few hours.
-                    UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { ok ->
-                        if (ok) UnifiedPush.register(activity)
-                    }
+                    ServerSync.receive(activity)
                 }
             }
             null

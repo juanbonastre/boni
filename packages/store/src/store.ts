@@ -2039,6 +2039,28 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     );
   }
 
+  /**
+   * How a new collection is taken back: removed whole; or, once something was saved in it, out of the tree as one he
+   * deletes, since what is in the trash still names it (D-128). With a record alive in it, or a collection in use
+   * inside, it is left alone: that is a later change. The same when it is one brought back that goes out again.
+   */
+  function collectionBack(
+    op: Extract<SchemaOp, { op: "remove_type" | "archive_type" }>,
+    seq: number,
+  ): SchemaOp {
+    const r = db
+      .prepare(
+        "SELECT count(*) AS n, count(CASE WHEN deleted IS NULL THEN 1 END) AS alive FROM entities WHERE type = ?",
+      )
+      .get(op.type) as { n: number; alive: number };
+    const inside = Object.values(schema.types).filter((t) => t.parent === op.type);
+    if (r.alive > 0 || inside.some((t) => !t.archived))
+      throw new StoreError("conflict", `"${op.type}" changed since operation ${seq}`, op.type);
+    return r.n > 0 || inside.length > 0
+      ? { op: "archive_type", type: op.type, archived: true }
+      : op;
+  }
+
   const opRow = (seq: number) =>
     db.prepare("SELECT seq, kind, target, run, undoes FROM ops WHERE seq = ?").get(seq) as
       | OpRow
@@ -2091,7 +2113,13 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       }
       case "schema": {
         const { op: back, values } = put ?? (before as unknown as SchemaBefore);
-        return doSchema(back.op === "set_parent" ? ownBack(back) : back, meta, seq, values);
+        const way =
+          back.op === "set_parent"
+            ? ownBack(back)
+            : back.op === "remove_type" || (back.op === "archive_type" && back.archived)
+              ? collectionBack(back, seq)
+              : back;
+        return doSchema(way, meta, seq, values);
       }
       case "purge":
         throw new StoreError("undo", `"${op.target}" was deleted for good`, op.target);

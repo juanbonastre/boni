@@ -189,6 +189,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         visible = true
         if (gone && !stopped) recreate()
+        ServerSync.look(this)
     }
 
     override fun onStop() {

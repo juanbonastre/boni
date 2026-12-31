@@ -19,7 +19,7 @@ import {
 } from "@boni/calendar";
 
 /** What an app has to read (`RULES_READ`) to understand a repetition. */
-const needs = (rule: Recurrence | null): number => (rule?.nth ? 2 : 1);
+const needs = (rule: Recurrence | null): number => (rule?.on ? 3 : rule?.nth ? 2 : 1);
 
 export interface KeptRules {
   /** The row a change is of, by the server's id: as it is now, or as it went to the trash. */
@@ -34,7 +34,21 @@ const dayOf = (row: Row, m: CalendarMapping): number | null => {
   const v = row.values[m.when.kind === "split" ? m.when.date : m.when.start];
   return typeof v === "string" ? isoToDay(v.slice(0, 10)) : null;
 };
-const written = (v: PropValue | undefined): boolean => typeof v === "string" && v.trim() !== "";
+/**
+ * Whether what the app sent as the repetition is one it could have chosen, and not what it had: nothing (it reads none),
+ * the same text (from `RULES_READ` 2 on it gives back what it cannot read), or what it reads in days told by their
+ * number without the mark that has it refuse them (written by hand or by an assistant): each month, no more.
+ */
+const chosen = (sent: PropValue | undefined, had: PropValue | undefined): boolean => {
+  const [now, was] = [sent, had].map((v) => (typeof v === "string" ? v.trim() : ""));
+  if (!now || now === was) return false;
+  const told = (v = "") => {
+    const rule = parseRule(v);
+    return rule && formatRule(rule);
+  };
+  const halfRead = told(was?.replace(/;?BYMONTHDAY=[^;]*/i, ""));
+  return !halfRead || told(now) !== halfRead;
+};
 
 /** The changes of a device that reads the repetitions up to `reads`, with the ones it could not read kept. */
 export function keepRules(
@@ -58,8 +72,12 @@ export function keepRules(
     const column = m.series?.rule ?? m.recurrence;
     // Another repetition chosen there, or a record that is no longer of that series, is his change.
     const same = !m.series || String(c.row.values[m.series.id] ?? "") === had.series;
+    const hadIn = had.m.series?.rule ?? had.m.recurrence ?? "";
     const kept =
-      !!column && !!m.series === !!had.m.series && same && !written(c.row.values[column]);
+      !!column &&
+      !!m.series === !!had.m.series &&
+      same &&
+      !chosen(c.row.values[column], was.values[hadIn]);
     const by = kept ? (dayOf(c.row, m) ?? 0) - (dayOf(was, had.m) ?? 0) : 0;
     if (by && had.series) moved.set(had.series, [...(moved.get(had.series) ?? []), by]);
     return { c, had, by, kept };

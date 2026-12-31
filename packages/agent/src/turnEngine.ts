@@ -140,6 +140,12 @@ export const TURN_STEPS = [
   "tool",
   /** The translator could not say all of it (`Conversion.complete`), or what a page's button binds (`turnBound`). */
   "translation",
+  /**
+   * The models only know that something of his exists (`someOpaque`), and the plan decides or computes with what it
+   * reads (a condition, a list walked, a function, a value by its place): step by step the agent sees each value it
+   * goes by, so it knows from where on the turn went by something closed (D-133).
+   */
+  "closed",
   /** The engine refused the translator's document before anything ran (`CannotRun`). */
   "invalid",
 ] as const;
@@ -188,7 +194,9 @@ export function turnRoute(
   id: string,
   rowCollection?: (id: string) => string | null,
   turnField?: (collection: string, name: string) => boolean,
+  opaque = false,
 ): TurnRoute {
+  if (opaque && plan.steps.some(goesBy)) return stepsRoute(plan, limits, id, "closed");
   const t = translated(plan, registry, limits, id, rowCollection, turnField);
   return t.engine === "new" ? t : stepsRoute(plan, limits, id, t.reason, t.detail);
 }
@@ -434,6 +442,16 @@ export function turnDetail(what: string): string {
     /^[a-z][A-Za-z0-9_]*(?:\*[A-Za-z0-9_*]+)?(?:[.:@-][A-Za-z0-9_*]+)*$/.test(what)
     ? what
     : "other";
+}
+
+/**
+ * Whether what a step does goes by a value it cites: a condition, a list walked, a function or a part of a value, and
+ * any value a call, a reader or a question is given, which may refuse it. An answer that only shows one whole does not.
+ */
+export function goesBy(s: Step): boolean {
+  const by = (e: Expr, inFn = s.op !== "reply"): boolean =>
+    "fn" in e ? e.args.some((a) => by(a, true)) : "ref" in e && (inFn || /[.[]/.test(e.ref));
+  return s.when !== undefined || s.each !== undefined || valuesOf(s).some((e) => by(e));
 }
 
 /** Every expression of a step but its condition: what it acts on, says or walks. */

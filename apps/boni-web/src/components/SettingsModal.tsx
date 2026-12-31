@@ -38,6 +38,7 @@ import {
 } from "../store.ts";
 import { AiLevels } from "./AiLevels.tsx";
 import { AppsUpdate } from "./AppsUpdate.tsx";
+import { BankSettings } from "./BankSettings.tsx";
 import { ACCENT } from "./Chart.tsx";
 import { Disclosure, Loading } from "./Disclosure.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
@@ -66,6 +67,7 @@ export function SettingsModal() {
     | "ai"
     | "decisions"
     | "mail"
+    | "banks"
     | "notices"
     | "data"
     | "server"
@@ -74,7 +76,7 @@ export function SettingsModal() {
   const sections: Section[] = [
     "account",
     // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
-    ...(linked ? (["models", "ai", "decisions", "mail", "notices"] as const) : []),
+    ...(linked ? (["models", "ai", "decisions", "mail", "banks", "notices"] as const) : []),
     ...(linked && (host.saveExport || settings.backup || offline) ? (["data"] as const) : []),
     ...(linked ? (["server"] as const) : []),
     "appearance",
@@ -167,6 +169,7 @@ export function SettingsModal() {
               {section === "ai" && <AiLevels />}
               {section === "decisions" && <Decisions />}
               {section === "mail" && <MailSettings />}
+              {section === "banks" && <BankSettings />}
               {section === "notices" && <NoticesSettings />}
               {section === "data" && (
                 <>
