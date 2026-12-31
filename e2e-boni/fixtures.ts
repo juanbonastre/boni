@@ -195,7 +195,7 @@ export interface Options {
   /**
    * Automations of the new format the account has (F14b, docs/automatizaciones.md §5.7): served by the routes of
    * apps/server/src/automations/routes.ts as the server keeps them (made, read, kept, duplicated, deleted and
-   * restored here) and listed in «Automatizaciones» before the flows of before. `trigger`: its first step's type.
+   * restored here) and listed in «Automatizaciones». `trigger`: its first step's type.
    * `steps` and `arrows`, a whole draft instead (C2); `places`, the boxes the server keeps of it (AU-05).
    */
   automations?: {
@@ -290,7 +290,7 @@ export interface Options {
      * list (`GET automations/conversion`), with its runs since `at` and those of them that failed.
      */
     conversion?: {
-      state: "converted" | "reverted" | "kept";
+      state: "converted" | "kept";
       at: number;
       changes?: string[];
       skipped?: number;
@@ -399,6 +399,8 @@ export interface Options {
   left?: (Record<string, unknown> & { id: string; day: string; time: string | null })[];
   /** Its notice of each day (`/api/data/left-notice`, task 331), kept as it is changed; null: a server before it. */
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
+  /** «Cuándo estás libre» (`/api/data/free`, task 372): what only he is told, and his calendars; null: a server before it. */
+  free?: { aside?: string[]; calendars?: { id: string; name: string }[] } | null;
   /** How many were left undone, the ones the server leaves out too. */
   leftTotal?: number;
   /**
@@ -1104,6 +1106,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const memoryUndos = new Map<number, Memory[]>();
       // «Hoy» as apps/server/src/leftUndone.ts changes it; each change's «Deshacer» is what there was before it.
       let left = structuredClone(opts.left ?? null);
+      let freePrefs = {
+        start: "09:00",
+        end: "21:00",
+        days: [0, 1, 2, 3, 4, 5, 6],
+        min: 60,
+        without: [] as string[],
+      };
       let leftNotice: { on: boolean; at: string; next: number; zone: string } | null = null;
       let movedToday: unknown[] = [];
       const leftUndos = new Map<number, () => void>();
@@ -1625,11 +1634,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         return [200, rowOf(id)];
       };
-      // «Flujos» (apps/server/src/flowsCollection.ts): a row per flow the agent's list has (its `GET api/agent/flows`),
-      // a change to a row done to its flow with the server's rules (Boni's keep their name and are never deleted).
+      // «Automatizaciones» (apps/server/src/flowsCollection.ts): a row per automation (AU-61), the newest first; never
+      // a draft parsed.
       const FL = "t_sys_flujos";
-      const FR = "sys_flow_";
-      // The automations of the new format (AU-61): their rows first, the newest first; never a draft parsed.
       const AR = "sys_auto_";
       type AutoHere = {
         id: string;
@@ -1662,7 +1669,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         /** F14d P2: its runs (each view asked counted, for `advancing`) and the draft's pins (AU-93). */
         runs: (FakeRun & { seenAt?: number })[];
         pins: Record<string, { at: number; out: Record<string, number>; stale: boolean }>;
-        /** F16 P1: one of Boni's, and the conversion it came from (its state changes with «⋯»). */
+        /** F16 P1: one of Boni's, and the conversion it came from. */
         boni?: boolean;
         conversion?: NonNullable<Options["automations"]>[number]["conversion"];
       };
@@ -1953,6 +1960,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         // As the server says them (`TRIGGER_NAMES`).
         const said: Record<string, string> = {
           manual: "Disparado por el usuario",
+          "boni.mail": "Llega un correo",
           "boni.mailbox": "Llega correo al buzón",
           "boni.decisions": "Cuando tus decisiones lo piden",
           "boni.spending": "El gasto llega al aviso",
@@ -2590,24 +2598,6 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         // A shared device sees and tests; every other touch is refused (decision 13, http.ts).
         if (opts.sharedDevice && method !== "GET" && rest !== "/test")
           return [403, '{"error":"personal-device-only"}'];
-        // «Volver al formato anterior» and «Convertir otra vez» (decision 21): off with the flow running, or again with
-        // its switch as it was before going back (conversion.ts); no version changes. Every touch:
-        // `window.__autoConversion`.
-        if (rest === "/conversion" && method === "POST") {
-          const req = (body ?? {}) as { do?: unknown };
-          record("__autoConversion", `${id} ${String(req.do)}`);
-          const c = a.conversion as (typeof a.conversion & { wasOn?: boolean }) | undefined;
-          if (!c || c.state === "kept") return gone;
-          if (req.do === "back") {
-            if (c.state === "converted") c.wasOn = a.enabled;
-            c.state = "reverted";
-            a.enabled = false;
-          } else if (req.do === "again") {
-            if (c.state === "reverted") a.enabled = c.wasOn ?? true;
-            c.state = "converted";
-          } else return bad;
-          return [200, JSON.stringify({ state: c.state, enabled: a.enabled })];
-        }
         // «Pedir a Boni» and «Escribir con IA» (asking.ts): over the draft it has, and nothing is kept.
         if (rest === "/ask") {
           if (method !== "POST") return bad;
@@ -2620,12 +2610,6 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           const { steps, arrows, outside = [] } = said;
           return [200, JSON.stringify({ automation: { ...a.doc, steps, arrows }, outside })];
         }
-        // While the flow of before runs, it is neither published nor switched (`publish.ts`).
-        if (
-          a.conversion?.state === "reverted" &&
-          (rest === "/enabled" || (rest === "/publish" && method === "POST"))
-        )
-          return [200, '{"refused":"reverted"}'];
         // «Publicar» (AU-96): what the screen shows of the draft; publishing it by its `rev`, the first turning it on
         // (AU-194). Every publish asked: `window.__autoPublish`.
         const running = runningOf(a);
@@ -3310,51 +3294,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         return bad;
       };
-      type FlowHere = {
-        id: string;
-        name: string;
-        version: number;
-        trigger: Record<string, unknown>;
-        by: string;
-        enabled: boolean;
-        steps: number;
-        runs: number;
-        last: number | null;
-      };
-      let flowsHere: FlowHere[] | null = null;
-      const flowsGone: FlowHere[] = [];
-      const flowsNow = (): FlowHere[] => {
-        flowsHere ??= JSON.parse(
-          JSON.stringify(
-            ((opts.agent?.["GET api/agent/flows"]?.[0] as { flows?: unknown[] } | undefined)
-              ?.flows ?? []) as FlowHere[],
-          ),
-        ) as FlowHere[];
-        return flowsHere;
-      };
       let flowsUi: { open: boolean; hidden: string[]; views?: unknown[] } = {
         open: false,
         hidden: [],
-      };
-      const DAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-      const flowWords = (on: Record<string, unknown>) => {
-        if (typeof on.created === "string") {
-          const named = [correos, libros, ...madeCols].find(
-            (c) => (c as { key?: string }).key === on.created,
-          );
-          return `Llega a ${named?.name ?? on.created}`;
-        }
-        const sch = on.schedule as { every?: string; at?: string; day?: number } | undefined;
-        if (sch) {
-          const at = sch.at ?? "08:00";
-          if (sch.every === "hour")
-            return at.slice(3) === "00" ? "Cada hora" : `Cada hora a y ${at.slice(3)}`;
-          if (sch.every === "week") return `Cada ${DAYS[sch.day ?? 1]} a las ${at}`;
-          return `Cada día a las ${at}`;
-        }
-        // Boni's «Aviso del presupuesto» (the server's `triggerWords`).
-        if (on.spending === "warn") return "El gasto llega al aviso";
-        return "Disparado por el usuario";
       };
       const wordId = (w: string) => `o_disp_${w.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
       const autoRows = () =>
@@ -3380,7 +3322,6 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             ? { byBoni: true }
             : {}),
         }));
-      const flowRows = () => [...autoRows(), ...oldFlowRows()];
       const deletedAutoRows = () =>
         autos
           .filter((a) => a.deleted)
@@ -3393,25 +3334,6 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             },
             updated: a.updated,
           }));
-      const oldFlowRows = () =>
-        flowsNow()
-          .slice()
-          .sort(
-            (a, z) => Number(z.enabled) - Number(a.enabled) || a.name.localeCompare(z.name, "es"),
-          )
-          .map((f) => ({
-            id: `${FR}${f.id}`,
-            values: {
-              f_titulo: f.name,
-              f_disparador: wordId(flowWords(f.trigger)),
-              f_estado: f.enabled ? "o_estado_encendido" : "o_estado_apagado",
-              f_de: f.by === "preset" ? "o_de_boni" : "o_de_tu",
-              f_ejecuciones: f.runs,
-              ...(f.last !== null ? { f_ultima: new Date(f.last).toISOString() } : {}),
-            },
-            updated: f.last ?? 0,
-            ...(f.by === "preset" ? { fixed: ["f_titulo"] } : {}),
-          }));
       // As apps/server/src/flowsCollection.ts makes it (AU-60, AU-61): six columns.
       const flowsType = () => ({
         id: FL,
@@ -3419,12 +3341,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         name: "Automatizaciones",
         icon: "⚡",
         titleField: "f_titulo",
-        count: flowsNow().length + liveAutos().length,
+        count: liveAutos().length,
         level: "private",
         rules: [],
         rowUi: flowsUi,
         system: true,
-        editable: ["f_titulo", "f_estado"],
+        editable: [],
         fields: [
           { id: "f_titulo", key: "titulo", name: "Nombre", type: "text" },
           {
@@ -3432,12 +3354,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             key: "disparador",
             name: "Se inicia",
             type: "select",
-            options: [
-              ...new Set([
-                ...liveAutos().map(autoTrigger),
-                ...flowsNow().map((f) => flowWords(f.trigger)),
-              ]),
-            ].map((w) => ({ id: wordId(w), name: w })),
+            options: [...new Set(liveAutos().map(autoTrigger))].map((w) => ({
+              id: wordId(w),
+              name: w,
+            })),
           },
           {
             id: "f_estado",
@@ -3465,40 +3385,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ],
       });
       const flowsAnswer = (method: string, p: string, body?: unknown): [number, string] | null => {
-        const values = ((body ?? {}) as { values?: Record<string, unknown> }).values ?? {};
-        const rowOf = (id: string) =>
-          JSON.stringify({ row: flowRows().find((r) => r.id === id) ?? null });
         if (p === `api/data/types/${FL}/rows` && method === "GET")
           return [
             200,
             JSON.stringify({
-              rows: flowRows(),
+              rows: autoRows(),
               titles: {},
               truncated: false,
               ghosts: [],
               columns: {},
             }),
           ];
-        if (p === `api/data/types/${FL}/rows` && method === "POST") {
-          const n = flowsNow().length + flowsGone.length + 1;
-          const name =
-            typeof values.f_titulo === "string" && values.f_titulo
-              ? values.f_titulo
-              : "Nuevo flujo";
-          const id = `nuevo-flujo-${n}`;
-          flowsNow().push({
-            id,
-            name,
-            version: 1,
-            trigger: { manual: true },
-            by: "user",
-            enabled: false,
-            steps: 0,
-            runs: 0,
-            last: null,
-          });
-          return [200, rowOf(`${FR}${id}`)];
-        }
         if (p === `api/data/types/${FL}/row-ui`) {
           flowsUi = { ...flowsUi, ...((body ?? {}) as Partial<typeof flowsUi>) };
           return [200, JSON.stringify(flowsUi)];
@@ -3514,31 +3411,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           else return [400, '{"error":"read-only"}'];
           return [200, "{}"];
         }
-        const m = /^api\/data\/rows\/(sys_flow_[^/]+?)(\/restore)?$/.exec(p);
-        if (!m) return null;
-        const id = m[1] as string;
-        const fid = id.slice(FR.length);
-        if (m[2] && method === "POST") {
-          const i = flowsGone.findIndex((f) => f.id === fid);
-          if (i >= 0) flowsNow().push(...flowsGone.splice(i, 1));
-          return [200, "{}"];
-        }
-        const f = flowsNow().find((x) => x.id === fid);
-        if (!f) return [404, '{"error":"not-found"}'];
-        if (method === "DELETE") {
-          if (f.by === "preset") return [400, '{"error":"flow-boni-delete"}'];
-          flowsGone.push(...flowsNow().splice(flowsNow().indexOf(f), 1));
-          return [200, "{}"];
-        }
-        for (const [k, v] of Object.entries(values)) {
-          if (k === "f_titulo") {
-            if (f.by === "preset") return [400, '{"error":"flow-boni-name"}'];
-            f.name = String(v ?? "").trim() || f.name;
-            f.version++;
-          } else if (k === "f_estado") f.enabled = v === "o_estado_encendido";
-          else return [400, '{"error":"read-only"}'];
-        }
-        return [200, rowOf(id)];
+        return null;
       };
       /** The fields of a write that are none of what the app knows they had, never written over (data.ts). */
       const changedSince = (row: (typeof rows)[number], body: unknown): string[] => {
@@ -3701,6 +3574,40 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             leftNotice.next = next.getTime();
           }
           return [200, JSON.stringify(leftNotice)];
+        }
+        // «Cuándo estás libre» (the server's free.ts): the days and hours asked for, said as the server says them; what
+        // it works them out from is the server's own test.
+        if (p === "api/data/free") {
+          if (opts.free === null) return [404, '{"error":"not-found"}'];
+          const b = (body ?? {}) as Record<string, unknown>;
+          if (method === "PUT") {
+            const next = { ...freePrefs, ...b };
+            const hour = (h: unknown) =>
+              typeof h === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
+            const bad =
+              !Object.keys(b).length ||
+              Object.keys(b).some((k) => !(k in freePrefs)) ||
+              !hour(next.start) ||
+              !hour(next.end) ||
+              (next.end !== "00:00" && next.end <= next.start) ||
+              !next.days.length;
+            if (bad) return [400, '{"error":"bad-request"}'];
+            freePrefs = next;
+            return [200, "{}"];
+          }
+          const asked = new URLSearchParams(path.split("?")[1] ?? "");
+          const [from, to] = [asked.get("from") ?? "", asked.get("to") ?? ""];
+          if (to < from || to < today || Date.parse(to) - Date.parse(from) > 30 * 86_400_000)
+            return [400, '{"error":"bad-request"}'];
+          return [
+            200,
+            JSON.stringify({
+              text: `Puedo quedar:\n- ${from}: de ${freePrefs.start} a 12:00\n- ${to}: de 16:00 a ${freePrefs.end}`,
+              aside: opts.free?.aside ?? [],
+              prefs: freePrefs,
+              calendars: opts.free?.calendars ?? [],
+            }),
+          ];
         }
         if (p === "api/data/today")
           return opts.today === null
@@ -4808,7 +4715,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const packed = /^api\/agent\/automations\/packages(?:\/([^/]+))?(\/restore)?$/.exec(p);
         if (packed) return packageAnswer(method, packed[1] ?? "", !!packed[2], body);
         const automation =
-          /^api\/agent\/automations(?:\/([^/]+))?(\/draft|\/layout|\/duplicate|\/restore|\/test(?:\/rows|\/sample|\/preview)?|\/publish|\/versions(?:\/\d+)?|\/enabled|\/ask|\/run|\/runs(?:\/[^/]+(?:\/rows|\/retry|\/undo|\/pin|\/asked|\/answer)?)?|\/pins\/[^/]+|\/learning|\/conversion)?$/.exec(
+          /^api\/agent\/automations(?:\/([^/]+))?(\/draft|\/layout|\/duplicate|\/restore|\/test(?:\/rows|\/sample|\/preview)?|\/publish|\/versions(?:\/\d+)?|\/enabled|\/ask|\/run|\/runs(?:\/[^/]+(?:\/rows|\/retry|\/undo|\/pin|\/asked|\/answer)?)?|\/pins\/[^/]+|\/learning)?$/.exec(
             p,
           );
         if (automation)
@@ -4879,7 +4786,6 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             .replace(/\/runs\/[^/]+$/, "/runs/:id")
             .replace(/\/visibility\/[^/]+$/, "/visibility/:type")
             .replace(/\/access\/[^/]+$/, "/access/:type")
-            .replace(/\/decisions\/[^/]+$/, "/decisions/:area")
             .replace(/\/extensions\/[^/]+\/(activate|reject|revert)$/, "/extensions/:id/$1")
             .replace(/\/extensions\/(?!proposals$)[^/]+$/, "/extensions/:id")
             .replace(/\/models\/roles\/[^/]+$/, "/models/roles/:role")
@@ -4891,8 +4797,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             .replace(/\/live\/[^/]+$/, "/live/:id")
             .replace(/\/origin\/[^/]+$/, "/origin/:id")
             .replace(/\/chats\/[^/]+$/, "/chats/:id")
-            .replace(/\/flows\/(?!catalog$|check$)[^/]+$/, "/flows/:id")
-            .replace(/\/flows\/[^/]+\/(enabled|revert|run|test|draft)$/, "/flows/:id/$1")
+            .replace(/\/banks\/(accounts|lines)\/[^/]+$/, "/banks/$1/:id")
+            .replace(/\/banks\/c\d+$/, "/banks/:id")
             .replace(/\/mail\/webmail\/[^/]+$/, "/mail/webmail/:id")}`;
           // «Modelo»'s choices by kind of call (§5.16): `GET api/agent/models/choices?kind=reading` when a test gives
           // that kind its own answers, else the same for every kind.
@@ -4900,9 +4806,6 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             p === "api/agent/models/choices" ? `${key}?${path.split("?")[1] ?? ""}` : null;
           if (byKind && opts.agent?.[byKind]?.length) key = byKind;
           const list = opts.agent?.[key];
-          // A flow's draft kept as the server keeps it (task 80), unless a test says otherwise.
-          if (!list?.length && key === "PUT api/agent/flows/:id/draft")
-            return [200, JSON.stringify({ draft: { ...(body as object), updated: Date.now() } })];
           // Unscripted, a server without the list: what is said goes in the device's own conversation.
           if (!list?.length && key === "POST api/agent/conversations")
             return [404, '{"error":"not-found"}'];
@@ -5096,7 +4999,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       ): Promise<[number, string] | null> => {
         const p = path.split("?")[0]!;
         const own = /^api\/data\/types\/(t_sys_[a-z]+)\/rows$/.exec(p);
-        // «Mis datos» and «Flujos» are made apart (myRows, flowRows), as on the server.
+        // «Mis datos» and «Automatizaciones» are made apart (myRows, autoRows), as on the server.
         if (own && method === "GET" && own[1] !== "t_sys_datos" && own[1] !== "t_sys_flujos")
           return [200, JSON.stringify(await call("list", own[1]))];
         const spent = /^api\/data\/types\/([a-z0-9_]+)\/rows$/.exec(p);

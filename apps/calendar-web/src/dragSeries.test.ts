@@ -1,3 +1,4 @@
+// @vitest-environment-options { "url": "http://localhost/?sample" }
 /**
  * Several events of one series dragged together, each with the ones after it (task 244) or with all (task 254): the whole series moves once,
  * whichever of them was dragged.
@@ -180,6 +181,37 @@ describe("a series that ends, or ends sooner, says what went (task 258)", () => 
       recurrence: { freq: "weekly", interval: 2, count: 1 },
     });
     expect(app().toast).toMatchObject({ text: "events.deleted", params: { n: 2 } });
+  });
+
+  it("D-116 · in one record, from an event that is not its first: left with only its own day, it is that one each month", async () => {
+    await app().disconnectServer();
+    const [first, third] = [20_788, 20_802];
+    expect([first, third].map(dayToIso)).toEqual(["2026-12-01", "2026-12-15"]);
+    const one = {
+      ...(app().data.events.find((e) => !e.recurrence) as CalEvent),
+      id: "e_una",
+      when: { kind: "allday" as const, startDay: first, endDay: first },
+      series: undefined,
+      recurrence: {
+        freq: "monthly" as const,
+        interval: 1,
+        on: [
+          { n: 1, wd: null },
+          { n: 15, wd: null },
+        ],
+      },
+    };
+    const said = (id: string) => {
+      useApp.setState({ data: { ...app().data, events: [one] } });
+      app().editEvents([id], { recurrence: { freq: "monthly", interval: 1 } });
+      return app().data.events.find((e) => e.id === "e_una")?.recurrence;
+    };
+    expect(said(`e_una~${third}`)).toEqual({
+      freq: "monthly",
+      interval: 1,
+      on: [{ n: 15, wd: null }],
+    });
+    expect(said(`e_una~${first}`)).toEqual({ freq: "monthly", interval: 1 });
   });
 
   it("the last one of its series, with none after it, says nothing", () => {

@@ -57,7 +57,6 @@ export function TopBar() {
           : t("view.days", { n: nDays });
 
   const compact = useApp((s) => s.compact);
-  const sample = useApp((s) => s.source === "sample");
   const offline = useApp((s) => s.source === "server" && s.remote.status === "offline");
   const unsent = useApp((s) => s.unsent);
   // What is shown is the last copy, and what is changed waits: said while it lasts (task 215).
@@ -100,8 +99,6 @@ export function TopBar() {
             {compact ? briefYear : shown}
           </span>
         </h1>
-        {/* Without a server the calendar is the invented sample, made anew at every start. */}
-        {sample && <span className="title-note">{t("sample.notSaved")}</span>}
         {cut && (
           <span className="title-note" role="status" title={cut}>
             {cut}

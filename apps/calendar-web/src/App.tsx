@@ -2,7 +2,7 @@
  * The calendar app's shell: the top bar, the sidebar and the grid or the month, the dialogs and menus, the phone
  * layout, and the work done at start (reading the data, external calendars, reminders).
  */
-import { timedSpan, toLocal, whenStartDay } from "@boni/calendar";
+import { whenStartDay } from "@boni/calendar";
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { nowMs } from "./clock.ts";
@@ -15,6 +15,7 @@ import { Part } from "./components/Part.tsx";
 import { ScopeModal } from "./components/RecurrenceModals.tsx";
 import { SelectionBar } from "./components/SelectionBar.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
+import { SignIn } from "./components/SignIn.tsx";
 import { TimeGrid } from "./components/TimeGrid.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { WeekList } from "./components/WeekList.tsx";
@@ -32,6 +33,7 @@ import {
   releaseFocus,
 } from "./host.ts";
 import { t } from "./i18n.ts";
+import { newEventNow } from "./newEvent.ts";
 import { noticesFor } from "./notifications.ts";
 import { daysShown, remoteNow, SERVER_TOKEN_KEY, useApp, useVisible, weekIsList } from "./store.ts";
 import { useWhere, WHERE_EVERY_MS } from "./where.ts";
@@ -183,7 +185,7 @@ function useShortcuts() {
       }
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        s.set({ paletteOpen: true });
+        s.set({ paletteOpen: true, paletteNew: false });
         findInApp(".palette-input")?.focus();
         return;
       }
@@ -240,10 +242,10 @@ function useShortcuts() {
       else if (k === "ArrowRight" || k === "k" || k === "K") s.step(1);
       else if (k === "n" || k === "N") {
         e.preventDefault();
-        s.set({ paletteOpen: true });
+        s.set({ paletteOpen: true, paletteNew: true });
       } else if (k === "/") {
         e.preventDefault();
-        s.set({ paletteOpen: true });
+        s.set({ paletteOpen: true, paletteNew: false });
       } else if (k === "?") s.set({ helpOpen: true });
       else if (k === "[") s.toggleSidebar();
       else if ((k === "Delete" || k === "Backspace") && s.selectedIds.length > 0) {
@@ -390,19 +392,6 @@ function useCompact() {
     const s = useApp.getState();
     if (s.compact && s.sidebarOpen) s.set({ sidebarOpen: false });
   }, [seq]);
-}
-
-/** New event at the next whole hour today (phone: the floating button). */
-function newEventNow() {
-  const s = useApp.getState();
-  const tz = s.settings.tz;
-  const now = toLocal(nowMs(), tz);
-  const start = Math.min(23 * 60, Math.ceil(now.minute / 60) * 60);
-  const end = Math.min(1440, start + s.settings.defaultDuration);
-  const id = s.addEvent({
-    when: timedSpan({ day: now.day, minute: start }, { day: now.day, minute: end }, tz),
-  });
-  s.showEvent(id, now.day);
 }
 
 /**
@@ -557,19 +546,84 @@ function useNetwork() {
   }, []);
 }
 
+/** What is said in passing, also as an account leaves; or the event another device took away, with what was typed in it. */
+function Notice() {
+  const toast = useApp((s) => s.toast);
+  const lost = useApp((s) => s.lost);
+  return (
+    <Part quiet on={toast ?? lost}>
+      {toast && (
+        <Toast key={toast.id}>
+          <span className="toast-text">{t(toast.text as never, toast.params)}</span>
+          {(toast.undo || toast.back) && (
+            <button
+              type="button"
+              onClick={() => {
+                useApp.getState().undo(toast.undo);
+                useApp.getState().clearToast();
+              }}
+            >
+              {t("event.undo")}
+            </button>
+          )}
+        </Toast>
+      )}
+      {/* No other notice takes its place for good: what was typed is nowhere else. */}
+      {!toast && lost && (
+        <div className="toast" role="status">
+          <span className="toast-text">
+            {lost.ev.title
+              ? t("event.deletedElsewhere", { title: lost.ev.title })
+              : t("event.deletedElsewhere.untitled")}
+          </span>
+          <button type="button" onClick={() => useApp.getState().keepLost()}>
+            {t("event.keep")}
+          </button>
+          <button
+            type="button"
+            className="toast-close"
+            title={t("event.close")}
+            onClick={() => useApp.getState().forgetLost()}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+    </Part>
+  );
+}
+
 export function App() {
   useTheme();
   useNetwork();
   useCompact();
+  useNotifications();
+  useTrayLabels();
+  useFocusOnPress();
+  const out = useApp((s) => s.source === "none");
+  const compact = useApp((s) => s.compact);
+  const touch = useTouch();
+  const locale = useApp((s) => s.settings.locale);
+  void locale; // re-render everything when the language changes
+  if (!out) return <Calendar />;
+  return (
+    <div className={`app signed-out ${compact ? "compact" : ""} ${touch ? "touch" : ""}`}>
+      <Part>
+        <SignIn />
+      </Part>
+      <Notice />
+    </div>
+  );
+}
+
+/** The calendar of whoever is signed in. */
+function Calendar() {
   useLeaveBehind();
   useExternalRefresh();
   useWhereRefresh();
-  useNotifications();
-  useTrayLabels();
   useShortcuts();
   useClickAway();
   useModifierClass();
-  useFocusOnPress();
   useContextMenuTrigger();
   const view = useApp((s) => s.view);
   const listed = useApp(weekIsList);
@@ -588,8 +642,6 @@ export function App() {
   const paletteOpen = useApp((s) => s.paletteOpen);
   const helpOpen = useApp((s) => s.helpOpen);
   const schemaId = useApp((s) => s.schemaCalendarId);
-  const toast = useApp((s) => s.toast);
-  const lost = useApp((s) => s.lost);
   const locale = useApp((s) => s.settings.locale);
   void locale; // re-render everything when the language changes
 
@@ -659,45 +711,7 @@ export function App() {
           <HelpModal />
         </Part>
       )}
-      <Part quiet on={toast ?? lost}>
-        {toast && (
-          <Toast key={toast.id}>
-            <span className="toast-text">{t(toast.text as never, toast.params)}</span>
-            {(toast.undo || toast.back) && (
-              <button
-                type="button"
-                onClick={() => {
-                  useApp.getState().undo(toast.undo);
-                  useApp.getState().clearToast();
-                }}
-              >
-                {t("event.undo")}
-              </button>
-            )}
-          </Toast>
-        )}
-        {/* No other notice takes its place for good: what was typed is nowhere else. */}
-        {!toast && lost && (
-          <div className="toast" role="status">
-            <span className="toast-text">
-              {lost.ev.title
-                ? t("event.deletedElsewhere", { title: lost.ev.title })
-                : t("event.deletedElsewhere.untitled")}
-            </span>
-            <button type="button" onClick={() => useApp.getState().keepLost()}>
-              {t("event.keep")}
-            </button>
-            <button
-              type="button"
-              className="toast-close"
-              title={t("event.close")}
-              onClick={() => useApp.getState().forgetLost()}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        )}
-      </Part>
+      <Notice />
     </div>
   );
 }

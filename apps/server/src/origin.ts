@@ -23,9 +23,9 @@ import { aloneByProposal, aloneRuns } from "./autoAccept.ts";
 import { changeStartOf } from "./automations/calls.ts";
 import { type RunProposalView, triggerMail } from "./automations/proposal.ts";
 import { packaged } from "./automations/words.ts";
+import { MAIL_FLOW } from "./boniIds.ts";
 import { takenTitle } from "./clashes.ts";
 import { mapOwnerOf } from "./flowMap.ts";
-import { MAIL_FLOW } from "./flows.ts";
 import { ASSISTANT_RUN, rowsOf, whenOf } from "./inboxCard.ts";
 import { clockRows } from "./invitationWhen.ts";
 import { mailOfRun } from "./mailReview.ts";
@@ -363,6 +363,8 @@ export function pendingFacts(
       const when = whenOf(p, type, clockRows(store, type, rowsOf(p)));
       const asks = asked && asked.row === undefined ? runAsks(store, asked) : null;
       // It names collections: with one the models may not see, no model reads it.
+      // A turn that went by something closed to them made it (D-133): neither.
+      const decided = (p.args as { closed?: unknown }).closed === true;
       const hidden = !!asks?.counts.some((c) => c.collection !== "" && !seen.has(c.collection));
       return {
         id: p.id,
@@ -382,7 +384,8 @@ export function pendingFacts(
         // The run its card hangs from draws nothing: the automation's own is on the map.
         run: asked ? null : (run?.id ?? null),
         // Of a memory, also what was closed since it was asked: its title is its words, whole.
-        ...(hidden || closedToModels(p, p.tool === "memory.save" ? store : undefined)
+        ...(decided ? { decided: true as const } : {}),
+        ...(hidden || decided || closedToModels(p, p.tool === "memory.save" ? store : undefined)
           ? { closed: true as const }
           : {}),
       };

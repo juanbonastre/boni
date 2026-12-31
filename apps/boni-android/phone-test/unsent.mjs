@@ -20,6 +20,8 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+// Its server never asks a real model with a key of this shell (T-29).
+import "../../../packages/faults/src/realModels.ts";
 
 const PKG = "io.github.juanbonastre.boni.prueba";
 const REAL = "io.github.juanbonastre.boni";

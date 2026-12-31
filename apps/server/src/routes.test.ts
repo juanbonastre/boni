@@ -133,7 +133,8 @@ describe("A-03 · the server's two entries", () => {
     // The agent's, none of them public either.
     // The agent's and «Modelos»' (served under /api/agent/models from models.ts).
     // «Automatizaciones»' are served from http.ts, each as its action (automations/actions.ts).
-    const ag = ["./agent.ts", "./models.ts", "./http.ts"]
+    // The banks', from bankRoutes.ts.
+    const ag = ["./agent.ts", "./models.ts", "./http.ts", "./bankRoutes.ts"]
       .map((f) => readFileSync(new URL(f, import.meta.url), "utf8"))
       .join("\n");
     const agRoutes = [...ag.matchAll(/case "((?:GET|POST|PUT|DELETE) \/api\/agent\/[^"]*)"/g)].map(
@@ -168,6 +169,18 @@ describe("A-03 · the server's two entries", () => {
     expect(knownRoute("GET", "/api/v1/charts/gasto%20mes")).toBe("GET /api/v1/charts/:id");
     expect(knownRoute("GET", "/api/una nota inventada")).toBeNull();
     expect(knownRoute("GET", "constructor")).toBeNull();
+  });
+
+  it("D-114 · the key that reads the notices is given on the tailnet alone", async () => {
+    const { token } = (await (await login(tailnet)).json()) as { token: string };
+    const headers = { authorization: `Bearer ${token}` };
+    // This server has no notices server: on the tailnet the route says so; on the public entry there is no route.
+    const own = await fetch(`${tailnet}/api/push`, { headers });
+    expect([own.status, await own.json()]).toEqual([404, { error: "no-push" }]);
+    expect(allowed("GET /api/push", "public")).toBe(false);
+    const outside = await fetch(`${pub}/api/push`, { headers });
+    expect(await outside.json()).not.toEqual({ error: "no-push" });
+    expect(outside.status).toBeGreaterThanOrEqual(400);
   });
 
   it("serves the calendar's routes and the web app on both, as today", async () => {

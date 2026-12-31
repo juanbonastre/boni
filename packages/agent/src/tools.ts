@@ -7,7 +7,13 @@ import {
   join,
   type Label,
   label,
+  MAX_NEW_COLUMNS,
+  NEW_COLUMN_TYPES,
+  NewCollectionError,
+  type NewColumn,
   nameTaken,
+  newCollection,
+  newColumn,
   newId,
   newOption,
   plannerMaySee,
@@ -32,6 +38,7 @@ import {
   wholeOf,
 } from "@boni/store";
 import {
+  appendMarkdown,
   type DatabaseFilter,
   type DayClock,
   matchesFilters,
@@ -39,6 +46,7 @@ import {
   wallClock,
 } from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
+import { TURN } from "./conversations.ts";
 import { type MemoryPart, memoryPart } from "./memories.ts";
 import { namedAddresses } from "./namedAddresses.ts";
 import { type OwnRecords, ownRecords } from "./ownRecords.ts";
@@ -75,12 +83,12 @@ export const EFFECTS = [
   "schema",
   "memory",
   "notify",
-  // Runs one of the user's flows or automations (docs/flujos.md F4, AU-142): only from his turn, confirmed (P8).
+  // Runs one of the user's automations (AU-142): only from his turn, confirmed (P8).
   "flow",
-  // Saves a flow a model wrote (docs/flujos.md F5): it is only proposed; it is saved when the user accepts it (P19).
+  // Saves an automation a model wrote (AU-140): it is only proposed; it is saved when the user accepts it (P19).
   "flow_save",
-  // A piece of Boni (docs/sistema.md §4.2): Boni's own code as a step of a flow (the guide's rules, a mail's
-  // invitation, folding a thread…). It runs only in a flow (P20); the server gives it what it works with.
+  // A piece of Boni (docs/sistema.md §4.2): Boni's own code as a step of an automation (the guide's rules, a mail's
+  // invitation, folding a thread…). It runs only in one (P20); the server gives it what it works with.
   "piece",
   // The owner's touch (docs/sistema.md §4.1, F10): what only he decides, prepared by a model and confirmed by him on a card
   // the code paints from the real arguments (accepting or rejecting what waits in the Bandeja). Only from his own
@@ -126,7 +134,7 @@ export const ARG_ROLES = [
   "proposal",
   // One of the user's pages, by its id (`pages.*`): the card names it by its title.
   "page",
-  // A JSON object given as it is (a flow's trigger and plan, `flows.save`): the plan language lets {"lit": {...}}
+  // A JSON object given as it is (an automation's trigger and plan, `automations.create`): the plan language lets {"lit": {...}}
   // only here, and the tool checks it whole.
   "definition",
   // Something on the screen or a run, as the screen or a tool gave it (`screen.*`): never a model's own id.
@@ -166,6 +174,11 @@ export interface ReadStore {
    */
   list(type: string, opts?: { deep?: boolean; body?: boolean }): StoredEntity[];
   search(text: string, opts?: { type?: string; limit?: number }): string[];
+  /**
+   * Whether one of these collections holds a record the models only know to exist: what is found there tells of it. Only
+   * the models' view has it (`readStore`): to his own hand and his code nothing is closed.
+   */
+  opaqueIn?(types: readonly string[]): boolean;
 }
 /** Writes made by a tool: each value with its own label, the run's meta, P17 applied. */
 export interface Writer {
@@ -175,16 +188,24 @@ export interface Writer {
   remove(id: string): void;
 }
 export interface SchemaWriter {
-  createType(key: string, name: string, l: Label): Val;
+  /**
+   * A collection made whole (`newCollection`, D-128), once the owner said yes to its card: what goes in it is then his
+   * to tell the models, as a memory he accepted (A-11).
+   */
+  createType(c: NewCollectionSaid, l: Label): Val;
   /** `options`: the names of a select's options (text separated by commas, or a list of text). */
   addField(type: string, key: string, name: string, kind: FieldType, l: Label, options?: Val): Val;
 }
+/** A new collection as a call says it: its mother by the name a model knows her by, its columns read (`columnsSaid`). */
+export interface NewCollectionSaid {
+  name: string;
+  about: string;
+  inside?: string;
+  title?: string;
+  columns: readonly NewColumn[];
+}
 export interface MemoryWriter {
   save(text: Val, extra: Label): Val;
-}
-/** Saves a flow the user accepted (`flows.save`, docs/flujos.md F5): its id and version. */
-export interface FlowWriter {
-  save(def: { flow: string | null; name: string; trigger: unknown; plan: unknown }): Val;
 }
 /**
  * Why a proposal could not be decided: it changed since, it no longer waits, only his hand opens it, its card's word is
@@ -209,11 +230,9 @@ export interface InboxDecider {
   reject(proposal: string): Val;
 }
 /**
- * What a turn may start, once the user confirmed it (P8): one of his flows of before (`flows.run`, docs/flujos.md F4), or
- * one of his automations that lets the assistant (`automations.run`, AU-142). What came of it.
+ * What a turn may start, once the user confirmed it (P8): one of his automations that lets the assistant (`automations.run`, AU-142). What came of it.
  */
 export interface FlowStarter {
-  run(flow: Val, inputs: Val | undefined): Promise<Val>;
   start(automation: Val, fields: Val | undefined): Promise<Val>;
 }
 /**
@@ -256,6 +275,8 @@ export interface PendingProposal {
   run: string | null;
   /** What it carries comes from something the owner keeps from the models: no model reads its title. */
   closed?: true;
+  /** Something he keeps from them decided that it was made (`RunState.closed`): no model is told that it waits. */
+  decided?: true;
   /** The changes a run of an automation asked for, when it is their proposal: only his card reads them, never a model. */
   asks?: RunAsks;
 }
@@ -311,7 +332,7 @@ export interface Caps {
   notify: { store: ReadStore; notifier: Notifier };
   /** `service`: given to the owner's hand, which starts one of his automations by his own way (P25); never in a turn. */
   flow: { store: ReadStore; flows: FlowStarter; service?: unknown };
-  flow_save: { store: ReadStore; flows: FlowWriter };
+  flow_save: { store: ReadStore };
   /** What the server gives Boni's pieces for this account (opaque here: the core knows no app, A-02), and the
    * proposals this run has made so far. */
   piece: { pieces: unknown; proposals: () => readonly string[]; dry: boolean };
@@ -340,6 +361,11 @@ export interface ToolDef<E extends Effect = Effect> {
    */
   alwaysConfirm?: boolean;
   /**
+   * In the owner's own turn it is his card first, though its effect would be done at once there (P10): what it makes is
+   * for him to see whole. An assistant of the MCP, which has no card, does it as its effect says.
+   */
+  cardInTurn?: boolean;
+  /**
    * How it is undone (`UndoWay`), or why there is nothing to undo (`none`). Every action that changes something says
    * it; one that only reads needs not.
    */
@@ -364,6 +390,16 @@ export interface ToolDef<E extends Effect = Effect> {
     c: { store: ReadStore; service?: unknown },
     args: Readonly<Record<string, Val>>,
   ): Readonly<Record<string, string>>;
+  /**
+   * What its card says of an argument that is several things in one text (a new collection's columns), read by its own
+   * code: the app words it, and the text stays as the row's value.
+   */
+  shows?(args: Readonly<Record<string, Val>>): Readonly<Record<string, { columns: NewColumn[] }>>;
+  /**
+   * What the steps after it get when it was only proposed, instead of the proposal's id: a new collection's name, so that
+   * what goes in it is proposed for it, and accepted after it (D-128).
+   */
+  proposed?(args: Readonly<Record<string, Val>>): Val | undefined;
   /** How the confirmation names the action ("Borrar", "Enviar correo"). */
   title: string;
   /** A piece that changes something (the inbox): «Probar» says what it would do instead of running it. */
@@ -392,6 +428,12 @@ export interface ToolDef<E extends Effect = Effect> {
    * says which collections it reads, so its page can say what it reaches (`accessList.ts`).
    */
   wide?: boolean;
+  /**
+   * What it gives is only for him to see (`calendar.free`, DT-55): a plan may put it whole in a text reply and nowhere
+   * else. With a condition, a function or a write on it, whether a step ran or what it left would tell a model what it
+   * is. The names are the parts that may go in a text he sends to somebody (`copy`).
+   */
+  onlyShown?: readonly string[];
   /**
    * It saves what an automation's run proposed (AU-193): only the owner's acceptance of that proposal runs it (origin
    * `accepted`, P28), and its removals are the confirmation P5 asks for (`Call.ofRun`). Any other origin is refused.
@@ -493,11 +535,53 @@ export class ToolRegistry {
       objects: Object.entries(t.args)
         .filter(([, a]) => a.role === "definition")
         .map(([n]) => n),
+      ...(t.onlyShown ? { onlyShown: t.onlyShown } : {}),
     };
   }
 }
 
 // ---------------------------------------------------------------- entities as values
+
+/**
+ * A new collection's columns as a model writes them, «Autor: text; Estado: select (Por leer, Leído)»: one is its name,
+ * its kind and, for a list, its options. What does not read so is refused, never guessed.
+ */
+export function columnsSaid(text: Json): NewColumn[] {
+  if (text === null || text === "") return [];
+  if (typeof text !== "string") throw new ToolError("bad-argument");
+  // Cut at «;» and at each line, but not inside a list's options.
+  const cut = [""];
+  let inside = false;
+  for (const ch of text) {
+    if (ch === "(" || ch === ")") inside = ch === "(";
+    if (!inside && (ch === ";" || ch === "\n")) cut.push("");
+    else cut[cut.length - 1] += ch;
+  }
+  const parts = cut.map((p) => p.trim()).filter(Boolean);
+  if (parts.length > MAX_NEW_COLUMNS) throw new ToolError("too-many-columns");
+  const columns = parts.map((p) => {
+    // Its kind is after a colon; its name may have one, or a parenthesis («Nota (1-5): number»).
+    for (let i = p.indexOf(":"); i > 0; i = p.indexOf(":", i + 1)) {
+      const m = /^([a-z]+)\s*(?:\(([^)]*)\))?$/.exec(p.slice(i + 1).trim());
+      if (!m) continue;
+      const options = m[2]?.split(",").filter((o) => o.trim());
+      try {
+        return newColumn({
+          name: p.slice(0, i),
+          type: m[1] as string,
+          ...(options ? { options } : {}),
+        });
+      } catch (e) {
+        if (e instanceof NewCollectionError) throw new ToolError(e.code);
+        throw e;
+      }
+    }
+    throw new ToolError("bad-columns");
+  });
+  if (columns.some((c, i) => columns.findIndex((x) => sameName(x.name, c.name)) !== i))
+    throw new ToolError("column-taken");
+  return columns;
+}
 
 /** A flow's name is the owner's, or Boni's: he saved it (D-41); a package's automation's, of whoever made it. */
 const flowName = (f: NonNullable<RecordOrigin["flow"]>): Val =>
@@ -509,9 +593,11 @@ const flowName = (f: NonNullable<RecordOrigin["flow"]>): Val =>
 /**
  * A proposal waiting in the Bandeja as a model may see it (`inbox.pending`, and the screen's cards, F9): its title as
  * a reader's words from what it read (from outside), its collection by the name a model knows it by, when, who, the
- * record that started it and its run; never what it would write. Null for one whose collection the models may not see.
+ * record that started it and its run; never what it would write. Null for one whose collection the models may not see,
+ * and for one that is there for something closed to them.
  */
 export function pendingVal(p: PendingProposal, store: ReadStore): Val | null {
+  if (p.decided) return null;
   const code = codeLabel("inbox");
   const types = store.schema().types;
   const def = p.type ? types[p.type] : undefined;
@@ -840,6 +926,25 @@ const clockOf = (c: Caps["read"]): DayClock => {
 };
 
 /**
+ * The label of a record's field for what goes by it: its value's, or, of one the models only know to exist, closed also
+ * when it has no such value, since that it has none is something of it.
+ */
+const labelIn = (s: StoredEntity, field: string): Label | undefined =>
+  s.labels[field] ?? (s.labels[BODY]?.noModel ? s.labels[BODY] : undefined);
+
+/**
+ * The rows found, cut to `limit`. Cut among some closed to the models (`l`), which ones are left is something of those,
+ * so each is closed as a record; the ones that are open anyway stay so when nothing is cut.
+ */
+function cutRows(rows: Val[], limit: number, l: Label): Val {
+  const cut = l.noModel && rows.length > limit;
+  return list(
+    rows.slice(0, limit).map((r) => (cut ? { ...r, label: { ...r.label, noModel: true } } : r)),
+    l,
+  );
+}
+
+/**
  * The records `field` with `equals` or `contains` and `where` keep, both holding, and the labels the decision read: of
  * every record, those of every field compared, kept or not (what is left out says something too).
  */
@@ -854,7 +959,7 @@ function matching(
   const read: Label[] = [];
   const reads = (field: string, rows: readonly StoredEntity[]) => {
     for (const s of rows) {
-      const l = s.labels[field];
+      const l = labelIn(s, field);
       if (l) read.push(l);
     }
   };
@@ -907,7 +1012,7 @@ function ordered(
   );
   return {
     rows: sorted.map((r) => by.get(r.id) as StoredEntity),
-    read: rows.flatMap((s) => s.labels[f.id] ?? []),
+    read: rows.flatMap((s) => labelIn(s, f.id) ?? []),
   };
 }
 
@@ -986,8 +1091,10 @@ export function coreTools(): ToolRegistry {
       const { store } = c;
       const { def, rows, label } = queried(store, a, clockOf(c));
       const limit = optNum(a.limit, 50, 200);
-      return list(
-        rows.slice(0, limit).map((s) => entityVal(store.get(s.entity.id) ?? s, def)),
+      // One more than fit, to know that it is cut: a text is read only for those given back.
+      return cutRows(
+        rows.slice(0, limit + 1).map((s) => entityVal(store.get(s.entity.id) ?? s, def)),
+        limit,
         label,
       );
     },
@@ -1082,6 +1189,8 @@ export function coreTools(): ToolRegistry {
       const out: Val[] = [];
       for (const p of origin.pending()) {
         if (out.length >= limit) break;
+        // Words asked of a title closed to the models would say what it says by whether it is found (D-133).
+        if (words.length && p.closed) continue;
         if (!words.every((w) => fold(p.title).includes(w))) continue;
         const v = pendingVal(p, store);
         if (v) out.push(v);
@@ -1189,7 +1298,7 @@ export function coreTools(): ToolRegistry {
               ? v.amount
               : 0;
         total += n;
-        const l = s.labels[f.id];
+        const l = labelIn(s, f.id);
         if (l) read.push(l);
       }
       return leaf(
@@ -1226,7 +1335,8 @@ export function coreTools(): ToolRegistry {
       const others = Object.keys(store.schema().types).filter((id) => !isTurn({ id }));
       const ids = store.search(str(a.text), {
         ...(def ? { type: def.id } : { types: others }),
-        limit: days ? 500 : limit,
+        // One more, to know that it is cut.
+        limit: days ? 500 : limit + 1,
       });
       const types = store.schema().types;
       let items = ids.map((id) => store.get(id)).filter((s): s is StoredEntity => s !== null);
@@ -1234,19 +1344,17 @@ export function coreTools(): ToolRegistry {
         const from = (now ?? Date.now)() - days * 86_400_000;
         items = items
           .filter((s) => s.entity.created >= from)
-          .sort((x, y) => y.entity.created - x.entity.created)
-          .slice(0, limit);
+          .sort((x, y) => y.entity.created - x.entity.created);
       }
-      // Which entities matched says something about their text: the list carries their labels.
-      const l = items.length
-        ? join(
-            codeLabel("search"),
-            ...items.map((s) => deepLabel(entityVal(s, types[s.entity.type]))),
-          )
-        : codeLabel("search");
-      return list(
-        items.map((s) => entityVal(s, types[s.entity.type])),
-        l,
+      const rows = items.slice(0, limit + 1).map((s) => entityVal(s, types[s.entity.type]));
+      // Which entities matched says something about their text: the list carries their labels. So does which did not:
+      // where some are closed to the models, that none of those was found is theirs too (D-133).
+      const found = rows.slice(0, limit).map(deepLabel);
+      const l = join(codeLabel("search"), ...found);
+      return cutRows(
+        rows,
+        limit,
+        store.opaqueIn?.(def ? [def.id] : others) ? { ...l, noModel: true } : l,
       );
     },
   });
@@ -1331,6 +1439,34 @@ export function coreTools(): ToolRegistry {
     },
   });
   r.register({
+    name: "entities.append",
+    icon: "PencilLine",
+    undo: ["run"],
+    effect: "write",
+    area: "data",
+    title: "Añadir texto",
+    describe:
+      "Add text at the end of a record's own text (its body), which stays as it was: an idea or a detail for a task or a note already there",
+    args: {
+      id: { role: "entity", required: true, describe: "entity id" },
+      text: { role: "content", required: true, describe: "what to add, on a line of its own" },
+    },
+    run({ store, writer }, a, extra) {
+      const id = str(a.id);
+      const s = store.get(id);
+      if (!s || s.entity.deleted !== undefined) throw new ToolError("not-found");
+      const had = s.labels[BODY];
+      // One they know only to exist keeps its text from them, so nothing they write is joined to it.
+      if (had?.noModel || Object.values(s.labels).some((l) => l.noModel))
+        throw new ToolError("not-writable");
+      const text = str(a.text).trim();
+      if (!text) throw new ToolError("bad-argument");
+      const l = deepLabel(a.text as Val);
+      const body = leaf(appendMarkdown(s.entity.body ?? "", text), had ? join(had, l) : l);
+      return writer.update(id, rec({ body }, codeLabel("append")), extra, s.entity.version);
+    },
+  });
+  r.register({
     name: "entities.delete",
     icon: "Trash",
     undo: ["trash"],
@@ -1351,18 +1487,39 @@ export function coreTools(): ToolRegistry {
     undo: ["run"],
     effect: "schema",
     area: "data",
-    title: "Crear tipo",
+    title: "Crear colección",
     describe:
-      'A new type; it already has its title field "titulo" (add the others with schema.add_field)',
+      "A new collection, only when none there is fits: the user sees it whole on a card and says yes. It gives its key, for the entities.create after it",
+    // What a model thinks of making is for him to see whole first (D-128): his structure, not one more record.
+    cardInTurn: true,
     args: {
-      key: { role: "value", required: true, describe: "ASCII key, e.g. libro" },
       name: { role: "content", required: true, describe: "name the owner reads, e.g. Libros" },
+      about: { role: "content", required: true, describe: "one sentence: what goes in it" },
+      columns: {
+        role: "content",
+        describe: `its properties besides the title, few, as one text: "Autor: text; Estado: select (Por leer, Leído); Fin: date". Kinds: ${NEW_COLUMN_TYPES.join(", ")}`,
+      },
+      title: { role: "content", describe: "its title's name, when «Título» does not do" },
+      inside: { role: "type", describe: "the collection it goes inside, whose fields it has too" },
     },
+    shows(a): Record<string, { columns: NewColumn[] }> {
+      const columns = a.columns ? columnsSaid(plain(a.columns)) : [];
+      return columns.length ? { columns: { columns } } : {};
+    },
+    proposed: (a) => a.name,
     run({ schema }, a, extra) {
+      const given = Object.values(a).map(deepLabel);
+      const some = (v: Val | undefined) => (v && plain(v) !== null ? str(v) : undefined);
+      const [title, inside] = [some(a.title), some(a.inside)];
       return schema.createType(
-        str(a.key),
-        str(a.name),
-        join(deepLabel(a.key as Val), deepLabel(a.name as Val), extra),
+        {
+          name: str(a.name),
+          about: str(a.about).trim(),
+          columns: a.columns ? columnsSaid(plain(a.columns)) : [],
+          ...(title !== undefined ? { title } : {}),
+          ...(inside !== undefined ? { inside } : {}),
+        },
+        join(extra, ...given),
       );
     },
   });
@@ -1410,53 +1567,6 @@ export function coreTools(): ToolRegistry {
     args: { text: { role: "content", required: true, describe: "what to remember" } },
     run({ memory }, a, extra) {
       return memory.save(a.text as Val, extra);
-    },
-  });
-  r.register({
-    name: "flows.run",
-    icon: "Play",
-    undo: { none: "what the flow did, its own run's Undo takes back" },
-    effect: "flow",
-    area: "flows",
-    title: "Ejecutar automatización",
-    describe:
-      'Run one of the user\'s flows of before (input "flows": its id and the names its form asks for); the user confirms it',
-    args: {
-      flow: { role: "option", required: true, describe: "the flow's id" },
-      inputs: {
-        role: "content",
-        describe: "the form's values by name, obj(name, value, ...), when its form asks for some",
-      },
-    },
-    run({ flows }, a) {
-      return flows.run(a.flow as Val, a.inputs);
-    },
-  });
-  r.register({
-    name: "flows.save",
-    icon: "Workflow",
-    undo: ["version"],
-    effect: "flow_save",
-    area: "flows",
-    title: "Proponer automatización",
-    describe:
-      'Propose a flow for the user, a plan that runs on its own trigger: it waits in his inbox until he accepts it. trigger: {"lit": {"manual": true, "inputs": [{"name": "..."}]}} (by hand, with a form) or {"lit": {"schedule": {"every": "day" | "week" | "hour", "at": "HH:MM", "day": 0-6}}}; plan: {"lit": {"version": 1, "steps": [...]}} in this same plan language, its form\'s names and $today (on a schedule) as refs; flow: the id of one of "flows" to change',
-    args: {
-      flow: { role: "option", describe: "the id of the flow it changes (none: a new one)" },
-      name: { role: "content", required: true, describe: "the flow's name, in a few words" },
-      trigger: { role: "definition", required: true, describe: "what starts it" },
-      plan: { role: "definition", required: true, describe: "what it does" },
-    },
-    run({ flows }, a) {
-      const name = plain(a.name as Val);
-      const flow = a.flow ? plain(a.flow) : null;
-      if (typeof name !== "string") throw new ToolError("bad-argument");
-      return flows.save({
-        flow: typeof flow === "string" ? flow : null,
-        name,
-        trigger: a.trigger ? plain(a.trigger) : null,
-        plan: a.plan ? plain(a.plan) : null,
-      });
     },
   });
   r.register({
@@ -1573,10 +1683,8 @@ export interface CapsContext {
   net?: Net;
   /** The audit action a change is made in (its operations name it). */
   action?: number;
-  /** How this run starts a flow of the user's (the agent's, docs/flujos.md F4). */
+  /** How this run starts an automation of the user's (the agent's, AU-142). */
   flows?: FlowStarter;
-  /** How an accepted flow is saved (the agent's, docs/flujos.md F5). */
-  flowWriter?: FlowWriter;
   /** What the server gives Boni's pieces for this account (docs/sistema.md §4.2). */
   pieces?: unknown;
   /** What the server gives the steps that run an extension's function (task 93), for this account. */
@@ -1671,6 +1779,11 @@ export function levelsNow(store: UserStore): (s: StoredEntity) => AiLevel {
   return (s) => levelOf(s, v);
 }
 
+/** Whether the models only know that something of his exists: values code reads for them and they never get. */
+export const someOpaque = (store: UserStore): boolean =>
+  Object.values(store.aiAccess()).includes("opaque") ||
+  store.aiRules().some((r) => r.level === "opaque");
+
 /** What the owner keeps from the models now (`closedNow`). */
 export interface Closed {
   /** Whether he keeps anything: with nothing closed there is nothing to ask. */
@@ -1693,6 +1806,7 @@ export const UNNAMED_READS: ReadonlySet<string> = new Set([
   "pages.read",
   "entities.dated",
   "entities.changes",
+  "calendar.free",
 ]);
 
 /**
@@ -1750,6 +1864,19 @@ export function closedNow(store: UserStore): Closed {
 }
 
 /**
+ * A turn of the conversation keeps its replies whole, each value with its label inside: with one closed to the models
+ * among them, the turn is closed too. Read by its id, it would say what no model was given when it was made.
+ */
+function saidClosed(s: StoredEntity | null): StoredEntity | null {
+  if (s?.entity.type !== TURN) return s;
+  const labels = { ...s.labels };
+  for (const [k, x] of Object.entries(s.entity.values))
+    if (typeof x === "string" && x.includes('"noModel":true'))
+      labels[k] = { ...(labels[k] ?? codeLabel("store")), noModel: true };
+  return { ...s, labels };
+}
+
+/**
  * The read-only view, as the models may see it (the owner's choice, read on every call so a change applies at once).
  * Each entity has a level: its collection's (`store.aiAccess()`), or, when it matches one of the collection's
  * rules (`store.aiRules()`, Notion's filters), the most closed of the rules it matches. A `restricted` or
@@ -1774,7 +1901,7 @@ export function readStore(
     if (!s) return null;
     const level = levelOf(s, v);
     if (closedToAi(level)) return null;
-    if (level === "visible") return v.own.told(s);
+    if (level === "visible") return saidClosed(v.own.told(s));
     const labels: Record<string, Label> = {};
     for (const k of [...Object.keys(s.entity.values), ...Object.keys(s.labels), BODY])
       labels[k] = kept(s.labels[k]);
@@ -1811,6 +1938,19 @@ export function readStore(
       const v = snapshot();
       if (o?.type && !typeShown(o.type, v)) return [];
       return searchOnly(store, text, o, (s) => found(s, v) !== null && v.own.says(s, text));
+    },
+    opaqueIn: (types) => {
+      const v = snapshot();
+      const ruled = v.rules.filter((r) => r.level === "opaque");
+      return types.some((type) => {
+        if (!typeShown(type, v)) return false;
+        if (v.levels[type] === "opaque" || v.floor[type] === "opaque") return true;
+        const line = [type, ...ancestors({ types: v.types }, type)];
+        return (
+          ruled.some((r) => line.includes(r.type)) &&
+          store.list(type, { body: false }).some((s) => levelOf(s, v) === "opaque")
+        );
+      });
     },
   };
 }
@@ -2045,31 +2185,39 @@ export function makeCaps(c: CapsContext): Caps {
     return def;
   };
   const schema: SchemaWriter = {
-    createType(raw, name, l) {
-      const asked = keyFor(raw, name);
-      const has = (types: Record<string, TypeDef>) =>
-        Object.values(types).some((t) => t.key === asked);
-      // Its name and its key are used once, among those the models know of: one they do not is not told by this (DT-22).
+    createType(c0, l) {
+      // Among those the models know of: one they do not is not told by this (DT-22).
       const seen = ro.schema().types;
-      const known = Object.values(seen).filter((t) => !t.system && !t.archived);
-      if (has(seen) || nameTaken(known, name)) throw new ToolError("type-exists");
-      // The key of one they do not know of stays its own: this one gets letters after it, and is found by its name too.
-      const key = has(c.store.schema().types)
-        ? `${asked.slice(0, 35)}_${newId("t", c.now()).slice(-4)}`
-        : asked;
-      const title = fieldDef("titulo", titleColumn(c.store), "text", l);
-      const def: TypeDef = {
-        id: newId("t", c.now()),
-        key,
-        name: (lowIntegrity(l) ? neutralize(name) : name).slice(0, 80),
-        fields: [title],
-        titleField: title.id,
-        sensitivity: "personal",
-        schemaVersion: 1,
-        label: l,
-      };
+      const said = (x: string) => (lowIntegrity(l) ? neutralize(x) : x);
+      const mother = c0.inside === undefined ? undefined : typeByKey(ro, c0.inside);
+      let def: TypeDef;
+      try {
+        def = newCollection(
+          c.store.schema().types,
+          {
+            name: said(c0.name),
+            title: c0.title?.trim() ? said(c0.title) : titleColumn(c.store),
+            description: said(c0.about),
+            ...(mother ? { mother } : {}),
+            columns: c0.columns.map((x) => ({
+              ...x,
+              name: said(x.name),
+              ...(x.options ? { options: x.options.map(said) } : {}),
+            })),
+          },
+          l,
+          {
+            knows: (t) => !!seen[t],
+            letters: () => newId("t", c.now()).slice(-4),
+            described: l.integrity === "model" ? { ...l, integrity: "user" } : l,
+          },
+        );
+      } catch (e) {
+        if (!(e instanceof NewCollectionError)) throw e;
+        throw new ToolError(e.code === "taken" ? "type-exists" : e.code);
+      }
       wrap(() => c.store.applySchema({ op: "create_type", type: def }, meta));
-      return leaf(key, l);
+      return leaf(def.key, l);
     },
     addField(typeKey, raw, name, kind, l, options) {
       const def = typeByKey(ro, typeKey);
@@ -2196,19 +2344,11 @@ export function makeCaps(c: CapsContext): Caps {
     flow: {
       store: ro,
       flows: c.flows ?? {
-        run: () => Promise.reject(new ToolError("no-flows")),
         start: () => Promise.reject(new ToolError("no-flows")),
       },
       ...(c.service !== undefined ? { service: c.service } : {}),
     },
-    flow_save: {
-      store: ro,
-      flows: c.flowWriter ?? {
-        save: () => {
-          throw new ToolError("no-flows");
-        },
-      },
-    },
+    flow_save: { store: ro },
     piece: { pieces: c.pieces ?? null, proposals: c.proposals ?? (() => []), dry: !!c.dry },
     screen: { store: ro },
     touch: {

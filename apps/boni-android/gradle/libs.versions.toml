@@ -7,7 +7,7 @@ activity = "1.9.3"
 # 2.9.x: built for compileSdk 34/35 and Kotlin 2.0 like this app (2.10+ need newer tools).
 work = "2.9.1"
 junit = "4.13.2"
-json = "20240303"
+json = "20260719"
 # Kept at 3.0.x like Boni Calendar's: built with Kotlin 2.0 and compileSdk 35 like this app (3.1+ need newer tools).
 unifiedpush = "3.0.10"
 # The Tink the connector decrypts notices with (its own dependency), for the unit test that opens a sealed notice.

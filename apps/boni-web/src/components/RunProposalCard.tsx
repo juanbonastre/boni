@@ -89,8 +89,11 @@ export function RunProposalCard({ p, asked }: { p: Proposal; asked: RunProposal 
   const [again, setAgain] = useState(false);
   const typeOf = (key: string) => (types ?? []).find((d) => d.key === key);
   const names = (key: string) => typeOf(key)?.name;
+  // `$body` is the record's text: the note a reading left (task 357).
   const fieldName = (collection: string, key: string) =>
-    typeOf(collection)?.fields.find((f) => f.key === key)?.name ?? key;
+    key === "$body"
+      ? t("inbox.note")
+      : (typeOf(collection)?.fields.find((f) => f.key === key)?.name ?? key);
   const rows = all ?? asked.first;
   const stale = failed?.code === "stale";
 

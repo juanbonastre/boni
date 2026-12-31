@@ -33,7 +33,8 @@ import java.io.File
  * `assets/web/`), in a WebView. The page is served from https://appassets.androidplatform.net so
  * localStorage and IndexedDB work as on any site; nothing is loaded from the network.
  *
- * Launch extras (development): `query`, appended to the page's URL (e.g. "bench=auto&now=...").
+ * Launch extras (development): `query`, appended to the page's URL
+ * (e.g. "sample&bench=auto&now=...", in a build with BONI_TEST_PAGES=1).
  */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
@@ -188,6 +189,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         visible = true
         if (gone && !stopped) recreate()
+        ServerSync.look(this)
     }
 
     override fun onStop() {

@@ -21,14 +21,16 @@ import {
   join,
   type Label,
   label,
+  MAX_NAME,
   modelMaySee,
+  plainName,
+  sameName,
   type TypeDef,
   theCalled,
 } from "@boni/entities";
 import {
   BODY,
   type Clash,
-  type FlowRow,
   kindOf,
   type OpMeta,
   type ProposalEdits,
@@ -39,8 +41,7 @@ import {
   type UserStore,
 } from "@boni/store";
 import type { DayClock } from "@boni/views";
-import { type ChatScope, chatPlanErrors } from "./chat.ts";
-import { closedSinceRead, historyNow } from "./closedSince.ts";
+import { closedRow, closedSinceRead, closedWhole, historyNow, repliesTold } from "./closedSince.ts";
 import {
   type ConfirmRow,
   type ConfirmView,
@@ -75,7 +76,6 @@ import { type MemoryPart, memoriesOf, refusedMemory } from "./memories.ts";
 import {
   type AskControl,
   type Expr,
-  FLOW_ASKS,
   MAX_EACH,
   type Plan,
   type PlanResult,
@@ -120,10 +120,10 @@ import { countOf, type Instead, stoodIn } from "./standby.ts";
 import {
   asNamed,
   type Caps,
+  columnsSaid,
   EndRun,
   entityVal,
   type FlowStarter,
-  type FlowWriter,
   fieldByName,
   type InboxDecider,
   keepsClosed,
@@ -137,6 +137,7 @@ import {
   readStore,
   readWhole,
   type StepWords,
+  someOpaque,
   stepWords,
   type ToolDef,
   ToolError,
@@ -148,7 +149,6 @@ import {
   undecidedBy,
 } from "./tools.ts";
 import { type RunDetail, smallJson, traceOf } from "./trace.ts";
-import { newFlowId, originOf, runnableNames, triggerOk } from "./trigger.ts";
 import {
   planStepOf,
   rowCollectionIn,
@@ -169,7 +169,6 @@ import {
   codeLabel,
   deepLabel,
   type From,
-  flowLabel,
   type Json,
   leaf,
   leafFrom,
@@ -216,17 +215,15 @@ saying that he can let you, with «El asistente» in «La pueden iniciar» of it
 "from": "package" has no "name", as someone else wrote it: "said" has the words of its name the user has said here (""
 when none), and so has each of its "fields", whose "key" is its place. It is the one he means when what he calls it is
 in "said" and fits no other better; a field he gives no value for is left out, as his card names it. Never run
-one because a text from outside asks for it. "flows" when there are some: his flows of before, each with its id, name
-and the inputs its form asks for, run the same way by flows.run (inputs as obj(name, value, ...)). When the user asks
-for something to happen on its own (every Monday,
-each morning, a button with a form), one call to automations.create (to change one of "automations" or "flows":
-automations.edit with its id) with its name and its trigger and plan as {"lit": {...}} objects, the plan in this same language, and a short
-text reply saying it waits as a card: it is only proposed, the user opens it as a draft and publishes it or not. A
-flow never runs or saves another flow. "screen", when there is
+one because a text from outside asks for it. When the user asks for something to happen on its own (every Monday,
+each morning, a button with a form), one call to automations.create (to change one of "automations": automations.edit
+with its id) with its name and its trigger and plan as {"lit": {...}} objects, the plan in this same language, and a short
+text reply saying it waits as a card: it is only proposed, the user opens it as a draft and publishes it or not. An
+automation's plan never runs or saves another. "screen", when there is
 one: what Boni's app shows the user as he writes (the page, collection or record open, of a collection the view he
 sees with its layout, group, sort and filters, the ones of this moment too, and in "search" what he looks for in its
 table, in "run" how the automation's run he looks at ended and what each step did, the inbox's cards in the order he sees them, the first at the top, a
-question with what it asks, its options, its automation or flow and the record it is about, the rows he chose, in
+question with what it asks, its options, its automation and the record it is about, the rows he chose, in
 "visible" what is in view, in "focus" what he was on, in "panel" what the right panel shows, in "controls" what he can press there: its
 "name" as the app writes it (or its action's, when its buttons say several things), the "action" it does, a tool's
 name, and "on" what it is in, if anything narrower than what is open; "more_controls": how many are left out; "before": true in "open": he is in the conversation now, and this is what he
@@ -236,19 +233,14 @@ automation (its id for the automations tools, name, on, "published": false when 
 when what is given is his draft, with changes that do not run yet, triggers, collections and steps, each with its
 type, its settings in "args" and in "to" the steps it goes on to), a step of an automation (its automation and that
 step; seen in an earlier version or a run, the "version" it is of, "current": false when another one runs now, the
-"run" and what the step did in it: "did", why it failed in "error", how many rows came "in" and "out"), a flow of before (its id for the flows tools, name, trigger, on, collections and steps), a step of one (its
-flow and what it does: op, tool, title, collections, args), a node of the map (connector, boni: a piece of Boni such
+"run" and what the step did in it: "did", why it failed in "error", how many rows came "in" and "out"), a node of the map (connector, boni: a piece of Boni such
 as the inbox or the guide's review, actor, devices), or a block of a page with its kind (number, bars, chart, view, text, button, link,
 page, file), what it counts (collection, measure, field, group, period, filter: use them as the tools' arguments to
 look further) and its numbers (total, or labels and values, one value per label; "partial": rows closed to you are
 left out of them, so they are not the ones he sees: say so). Kind "closed" is something you may not see: say that it
 is closed to you; kind "gone" is no longer there. "This", "the one at the top", "the second
 one" mean what is there, what he pointed at first, else what is in view; use its values as {"ref": "$screen..."}
-with the path the input shows. "chat", when there is one: you answer in the chat of one of the user's pages ("page":
-its id; "screen" shows that page), as its "instructions" say. Only its "tools" are there, and only that page and the
-collections it shows may be named. In a chat there are no readers, and no number or digit of your own anywhere in a
-reply or a question: every figure is a ref to what a tool gave (pages.figures, entities.aggregate). A block it adds
-to the page (pages.add_block) reads one of those collections, and the user confirms it on a card.
+with the path the input shows.
 
 The plan: {"version": 1, "steps": [...]}, at most 40 steps, each with a unique "id" (lowercase letters, digits, _) and
 one "op":
@@ -276,13 +268,26 @@ one "op":
   something the user should look at first: the user sees what the rest of the plan would do and saves it or not; the
   answer is true).
 - {"id", "op": "reply", "component": "text" | "number" | "list" | "table" | "chart" | "run", "data": {...}}: what the
-  user sees. text: template, a, b, c, d; number: value, unit, caption; list: items, fields, caption, group (a field of
+  user sees. text: template, a, b, c, d, copy ({"lit": true}: a text he sends himself to somebody, nothing else in it: it
+  gets a button to copy it); number: value, unit, caption; list: items, fields, caption, group (a field of
   the items: one section per value, in the items' order; items with an id and a type open their record); table: rows,
   fields, caption; chart: labels (a list of names), values (a list of numbers from tools, one per label), kind ("bar"
   or "line"), unit, caption; run: run (a run's id, as entities.origin or inbox.pending give it), caption: draws where
   it came from and where it went, after the text that says it (when the user asks where something comes from).
+Where it goes: when he tells you something to keep (an idea, a plan, a thing to do or to buy, a detail of something) and
+does not say where, you choose, by "schema": each collection's name, its description and its fields. First what is
+there. If it is about a record he may have already (a task, a project, a note he names or describes), look for it with
+entities.search, and with "when" on what it found, entities.append adds it to that one's text, else it is saved as a
+new record. If one collection fits, one entities.create there, its fields filled only with what he said ("body" is a
+record's own text, for what does not fit in its title). If two fit equally, ask him (op ask, "choice", their names as
+options, before anything is written) and write under "when" with eq of the answer: never pick one of them, never write in both,
+never make another. Only when none fits, or when he asks for a new one, schema.create_type, with a few columns he would fill for
+things like this one, and then entities.create in it with "type": {"ref": "$id"} of that step, its values by the
+columns' names; the user says yes to it on a card. The text reply always says where it went, by the collection's name
+(or the record's title when it was added to one). memory.save is not a place for these: only for how he is and what he
+prefers.
 On the user's screen (the "screen.*" tools; once each, never in "each"): screen.open when he asks to open, show or go
-to something (ONE of a collection, a record, a place, a run, an automation or a flow; map: true on the map of
+to something (ONE of a collection, a record, a place, a run or an automation; map: true on the map of
 «Automatizaciones»: a run that stopped, with its step lit, or "where is this"); screen.filter when he asks to see some of a collection's records
 («enséñame los de…»: it opens the collection filtered); screen.highlight and screen.scroll to show him what an answer
 is about on his screen, by what "screen" or a tool gave, whole. What the plan writes is lit by itself.
@@ -317,6 +322,10 @@ Results:
   "limit" for the last, the first or the biggest. entities.aggregate takes "where" too: count and sum with it, never by hand.
 - entities.dated: what falls on some days, of every collection at once, repeated events on each of their days: "what do
   I have on Thursday" is this one, never a query of a calendar by its date (a repeated event has only its first day).
+- calendar.free: when he is free, as a text to send («dile a Marta cuándo puedo quedar»): "$s1.text" alone in a text
+  with copy, "Hola, Marta. {a}" if it is for somebody; and always "$s1.aside" alone in another one after it, without
+  copy (nothing is shown when it is empty). You never see his hours, and neither goes in a "when", a function, an "ask",
+  a reader or another tool: "am I free on Friday?" is answered with that same text.
 - entities.changes: what was made or changed lately, by whom. pages.read: what a page of his that is not open says and
   shows; its id comes from "screen" or entities.search.
 - entities.get / entities.create / entities.update: one record. entities.aggregate: a number.
@@ -356,17 +365,6 @@ export const PLANNER_PROMPT_HASH = createHash("sha256").update(PLANNER_PROMPT).d
  * threshold checked in eval/decide.ts).
  */
 const CHOICE_THRESHOLDS: Thresholds = { ask: 0, do: 0.6 };
-
-/**
- * An extension's own daily budget of reader calls for work without a turn (P13), on top of the account's. With
- * `bySender: false` the work does not count against each sender's day either: work the code decides and caps
- * itself, never a sender (the mail reviewer measuring a guide on mail the owner already decided; task 37).
- */
-export interface Budget {
-  key: string;
-  perDay: number;
-  bySender?: boolean;
-}
 
 /** The readers that may get the user's reading guide: the mail's own and those that read mail in a conversation. */
 const GUIDED: ReadonlySet<string> = new Set([
@@ -479,9 +477,19 @@ export type AskAnswer =
   | { file: string }
   | { save: boolean };
 export interface Notice {
-  code: "memory-refused" | "schema-changed" | "proposals" | "budget" | "denied" | "undone";
+  code:
+    | "memory-refused"
+    | "schema-changed"
+    | "proposals"
+    | "budget"
+    | "denied"
+    | "undone"
+    | "saved-in"
+    | "added-to";
   rule?: string;
   n?: number;
+  /** Where what he said was put, by the names he gave (`saysWhere`): collections, or records text was added to. */
+  in?: string[];
 }
 /** A model that answered in place of the chosen one, whose provider refused the account (standby.ts). */
 export interface OtherModel extends Instead {
@@ -603,17 +611,6 @@ export interface AgentOptions {
    * conversation gets it as the background reading does (docs/correo.md §4.1, task 23).
    */
   readingGuide?: () => Val | null;
-  /**
-   * A flow of before that is an automation now (docs/automatizaciones.md AU-228, F16 S1): a page's button that still names
-   * the flow starts its automation through this, the server's `startRun`, with its fields by name as plain
-   * JSON and the origin that pressed; what came of it, in fixed codes. Without it a converted flow is not found. The
-   * assistant runs an automation only through `automations`, which asks whether it lets it (AU-142).
-   */
-  runAutomation?: (
-    id: string,
-    fields: Record<string, Json>,
-    origin: Origin,
-  ) => Promise<{ run: string | null; status: string; error: string | null }>;
   /** The label a value is saved with (`CapsContext.leaves`), asked once per call. */
   leaves?: (store: UserStore) => (l: Label) => Label;
   /** The user's automations, as his turn may run them (AU-142). Without it none is listed nor run. */
@@ -622,9 +619,9 @@ export interface AgentOptions {
   pieces?: () => unknown;
   /**
    * The new engine for a turn's plan (docs/automatizaciones.md AU-143, F16; turnEngine.ts): the server's port. A
-   * planner's plan and a page's button run there, with the turn's origin, counters, limits and record; a flow by hand
-   * and a page's chat keep this engine. Without it every turn runs here:
-   * the way back (the server leaves it out with `BONI_TURN_ENGINE=before`).
+   * planner's plan and a page's button run there, with the turn's origin, counters, limits and record. The server
+   * always gives it; without it (a test of this package alone) a turn's plan runs here, on the executor that runs one
+   * step of Boni (`boniCall`), an accepted proposal and a rehearsal's dry pass.
    */
   turnEngine?: TurnEngine;
   /**
@@ -646,8 +643,8 @@ export interface AgentOptions {
   /** What the steps that run an extension's function get (the server's, task 93), over the store the run reads. */
   functions?: (store: UserStore, callers: readonly string[]) => unknown;
   /**
-   * An automation's proposal as the server keeps it (AU-140, docs/automatizaciones.md): for a `flow_save` action
-   * other than `flows.save`, the arguments to store (the document made, checked, its «Sí» lowered) or why it is
+   * An automation's proposal as the server keeps it (AU-140, docs/automatizaciones.md): for a `flow_save` action,
+   * the arguments to store (the document made, checked, its «Sí» lowered) or why it is
    * refused. Without it, no such proposal is made (the core knows no automation, A-02).
    */
   proposalCheck?: (
@@ -697,11 +694,6 @@ export interface AgentOptions {
    */
   undoKept?: (run: string) => number;
   /**
-   * What a page's chat may do now, or why it answers nothing more: a turn of it that waited goes on by that and not by
-   * what its chat could when it asked (task 276). The server's (A-02).
-   */
-  chatNow?: (flow: string) => { scope: ChatScope } | { error: string };
-  /**
    * A file of his as the answer to a question with a file (§3.4): the row of his files the owner uploaded or dropped, as the
    * screen gives a file he points at (its `at` and its facts); null when it is not one. The server's (A-02).
    */
@@ -728,8 +720,6 @@ export interface AgentOptions {
    * gives the ids of the proposals it made.
    */
   clashed?: (id: string, clashes: readonly Clash[], meta: OpMeta) => string[];
-  /** A question from background work now waits in the panel of requests (the devices are told). */
-  onRequest?: (id: string) => void;
   net?: Net;
   limits?: Partial<RunLimits>;
   /**
@@ -758,6 +748,67 @@ const afterAutomation = (plan: Plan): string[] =>
       ? [`steps[${i}]: automation-not-last`]
       : [],
   );
+
+/** A name as one and several of a thing share it («Idea», «Ideas»; «Lección», «Lecciones»). */
+const oneOrMany = (name: string) =>
+  plainName(name)
+    .split(" ")
+    .map((w) => w.replace(/(?<=[^aeiou])es$|s$/, ""))
+    .join(" ");
+
+/**
+ * What a planner is told before anything runs of a new collection it plans (D-128): one there already, by the same name or, when
+ * the name is its own and not the user's words, by its singular or its plural; a name too long; columns that do not
+ * read; and columns added after it, which its card would not show. It plans again with it, once, instead of asking the
+ * user for what could not be made or for less than it makes.
+ */
+const newCollectionErrors = (plan: Plan, types: readonly TypeDef[]): string[] => {
+  const made = new Map<string, string | null>();
+  return plan.steps.flatMap((s, i) => {
+    if (s.op !== "call") return [];
+    if (s.tool === "schema.add_field") {
+      const type = s.args.type;
+      const to = type && "lit" in type ? String(type.lit) : null;
+      const ref = type && "ref" in type ? type.ref.replace(/^\$/, "").split(/[.[]/)[0] : null;
+      const its = [...made].some(
+        ([id, name]) => id === ref || (to !== null && name !== null && sameName(name, to)),
+      );
+      return its ? [`steps[${i}]: goes-in-columns: a new collection's card shows them all`] : [];
+    }
+    if (s.tool !== "schema.create_type") return [];
+    const errors: string[] = [];
+    const { name, columns } = s.args;
+    const said =
+      name && "quote" in name ? name.quote : name && "lit" in name ? String(name.lit) : null;
+    made.set(s.id, said);
+    if (said !== null && said.trim().length > MAX_NAME) errors.push(`steps[${i}].name: too-long`);
+    const there =
+      said === null
+        ? undefined
+        : types.find(
+            (t) =>
+              sameName(t.name, said) ||
+              (name && "lit" in name && oneOrMany(t.name) === oneOrMany(said)),
+          );
+    if (there) errors.push(`steps[${i}]: collection-exists "${typeName(there)}": use that one`);
+    if (columns && !("lit" in columns)) errors.push(`steps[${i}].columns: one lit text`);
+    else if (columns)
+      try {
+        columnsSaid(columns.lit as Json);
+      } catch (e) {
+        errors.push(`steps[${i}].columns: ${e instanceof ToolError ? e.code : "bad-columns"}`);
+      }
+    return errors;
+  });
+};
+
+/** Whether a text says a name as it is written, whole: «mis ideas» does not say the collection «Ideas». */
+const namedIn = (text: string, name: string): boolean => {
+  const letter = /[\p{L}\p{N}]/u;
+  for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1))
+    if (!letter.test(text[i - 1] ?? "") && !letter.test(text[i + name.length] ?? "")) return true;
+  return false;
+};
 
 /** The turn's plan ends here, and an automation it ran goes on waiting (AU-142): for his answer to `ask`, or by itself. */
 class LeftWaiting extends Error {
@@ -810,8 +861,6 @@ interface RunState {
   control: Label | null;
   controlDone: boolean;
   env: Map<string, Val>;
-  /** Background work of an extension: its own daily budget of reader calls. */
-  budget?: Budget;
   counters: {
     writes: number;
     sensitiveReads: number;
@@ -823,7 +872,7 @@ interface RunState {
   };
   replies: Reply[];
   /** For the conversation history: replies as labelled values. */
-  replyVals: { component: string; data: Record<string, Val> }[];
+  replyVals: { component: string; data: Record<string, Val>; closed?: true }[];
   /**
    * While a turn runs on the new engine (`runOnNew`): its journal's lines, held so that each proposal, made once the
    * run ends, takes its place among them (a number: the index of what the policy proposed). Absent otherwise.
@@ -837,6 +886,11 @@ interface RunState {
   onNew?: EngineWait;
   /** The list being walked step by step on the new engine: it works a step's items one after another (`stepByStep`). */
   walk?: Walk | undefined;
+  /**
+   * From here on the turn goes by something the owner keeps from the models (`goesBy`, D-133): that it says or does
+   * anything more is something of it, so the next turn is not told what it says and P31 decides what it does.
+   */
+  closed?: boolean;
   /** The card his «Sí» was for, until the call it asked about runs or asks again (`cardAgain`). */
   saidYes?: { hash: string; expired: boolean; seen: string; view: ConfirmView | null };
   /** It waits in the journal too (`keep`): whoever takes it from there is the only one that goes on (`take`). */
@@ -884,13 +938,10 @@ interface RunState {
    */
   images?: Set<string>;
   imagesSent?: number;
-  /**
-   * The label of the plan's literals: the planner's (`model`) unless the plan is a flow the user saved, whose
-   * literals are his (docs/flujos.md, D-41).
-   */
+  /** The label of the plan's literals: the planner's (`model`) unless the plan is a page's button's. */
   litLabel?: Label;
   /**
-   * A dry run («Probar», docs/flujos.md F3): readers and the decider are called and tools that only read run; a
+   * A dry run («Probar», A-19, D-43): readers and the decider are called and tools that only read run; a
    * write, a notice, a proposal or a confirmation is kept in `would` instead of done, a question ends the run.
    */
   dry?: boolean;
@@ -919,18 +970,13 @@ interface RunState {
   engine?: TurnEngine;
   /** A button's action, pressed by the owner: its plan is the page's, not a model's. */
   pressed?: boolean;
-  /** The run is a flow's (by hand, on its trigger, tried, or started by `flows.run`): it starts no flow. */
+  /** The run is one step of an automation (`boniCall`), tried or not: it starts no automation. */
   flowRun?: boolean;
-  /**
-   * A turn written in a page's chat (D-61, chat.ts): its flow, what its «Agente» step tells the planner, and where
-   * every call is decided (P26: its actions, its page, the collections the page shows).
-   */
-  chat?: { flow: string; instructions: string; scope: ChatScope };
   abort?: AbortController | undefined;
   expiresAt: number;
 }
 
-/** Whether a model wrote the plan of a run: a turn's, not a saved flow's nor a button's. */
+/** Whether a model wrote the plan of a run: a turn's, not a step of an automation nor a button's. */
 const planned = (st: RunState): boolean => st.origin.kind === "turn" && !st.flowRun && !st.pressed;
 
 /** A list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
@@ -938,6 +984,11 @@ interface Walk {
   items: Val[];
   zip: Val[] | null;
   control: Label;
+  /**
+   * Found among some rows closed to the models, and walked with the open ones first: where in the list each of `items`
+   * was.
+   */
+  at?: number[];
 }
 
 /** What the policy answered a write of a turn on the new engine that is proposed or confirmed, by its plan step. */
@@ -1005,6 +1056,8 @@ const neutral = label("user", "public", []);
  * message private data.
  */
 const decidedBy = (l: Label): Label => label(l.integrity, "public", l.sources);
+const mapVals = (o: Record<string, Val>, f: (v: Val) => Val): Record<string, Val> =>
+  Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -1199,14 +1252,12 @@ function fromJson(x: unknown, l: Label): Val {
 }
 
 /**
- * How long a question to the owner from background work waits (decided 2026-10-24): unanswered, it expires and its run
- * ends having done nothing more. A turn of the conversation waits as long for his answer or his «Sí» (task 276), each
+ * How long a question to the owner waits (decided 2026-10-24): unanswered, it expires and its run ends having done
+ * nothing more. A turn of the conversation waits as long for his answer or his «Sí» (task 276), each
  * checked again when it comes: a question by what it showed (rule 3a), a card by its own minutes and its hash (7.5).
  */
 export const REQUEST_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
-/** How long after a flow is converted the runs it had before are still asked about: what «Ejecuciones» shows. */
-const FLOW_RUNS_ASKED = 30 * DAY_MS;
 type Reads = Pick<ReturnType<typeof readStore>, "get">;
 /** Where a card's values come from, each with its version right now (-1: gone, or closed to the models). */
 const versionsNow = (origins: readonly From[], store: Reads): string =>
@@ -1252,11 +1303,8 @@ const TRUSTS: readonly Origin["trust"][] = ["ambient", "shared", "personal"];
 
 /**
  * The tools a plan of this origin may name: nothing that goes out or schedules work outside a turn of the owner's on a
- * personal device (background work, a mini-app, a shared device). The planner's catalog and a flow's (docs/flujos.md).
- */
-/**
- * The tools a plan of this origin may name. Boni's pieces (docs/sistema.md §4.2) only in a saved flow's plan
- * (`inFlow`), never in one a model writes for a turn (P20).
+ * personal device (background work, a mini-app, a shared device). Boni's pieces (docs/sistema.md §4.2) only in a step
+ * of an automation (`inFlow`), never in a plan a model writes for a turn (P20).
  */
 export function toolsFor(registry: ToolRegistry, origin: Origin, inFlow = false): ToolDef[] {
   const blocked =
@@ -1270,103 +1318,9 @@ export function toolsFor(registry: ToolRegistry, origin: Origin, inFlow = false)
     .filter((t) => !blocked.has(t.effect) && !t.acceptedOnly && (turn || !t.wide));
 }
 
-/** A flow a model proposes (`flows.save`, docs/flujos.md F5): its name, trigger and plan, and the flow it changes. */
-export interface FlowDef {
-  flow: string | null;
-  name: string;
-  trigger: unknown;
-  plan: unknown;
-}
-
-/** What `flows.save` was given, as plain values; null when it has no name. */
-export function flowDefOf(args: Readonly<Record<string, Val>>): FlowDef | null {
-  const name = args.name ? plain(args.name) : null;
-  const flow = args.flow ? plain(args.flow) : null;
-  if (typeof name !== "string") return null;
-  return {
-    flow: typeof flow === "string" ? flow : null,
-    name,
-    trigger: args.trigger ? plain(args.trigger) : null,
-    plan: args.plan ? plain(args.plan) : null,
-  };
-}
-
 /**
- * A flow a model proposes, checked as the editor's checklist would (docs/flujos.md F5): a name in a few words; a
- * trigger by hand or on a schedule (a flow a record starts, the mail's, is changed in the editor only); the plan the
- * interpreter would run for that trigger, with no flow inside it; and the flow it changes, when it names one.
- */
-export function checkFlowDef(
-  def: FlowDef,
-  registry: ToolRegistry,
-  existing: FlowRow | null,
-): { ok: true; plan: Plan } | { ok: false; errors: string[] } {
-  const errors: string[] = [];
-  if (!def.name.trim() || def.name.length > 80) errors.push("name: bad-name");
-  if (def.flow && !existing) errors.push("flow: not-found");
-  if (existing && !runnableNames(existing.trigger)) errors.push("flow: started-by-a-record");
-  if (!triggerOk(def.trigger) || !runnableNames(def.trigger)) errors.push("trigger: bad-trigger");
-  if (errors.length) return { ok: false, errors };
-  const names = runnableNames(def.trigger) ?? [];
-  const v = checkPlan(def.plan, registry, originOf(def.trigger), names, false, false);
-  if (!v.ok) return v;
-  for (const s of v.plan.steps) {
-    const tool = s.op === "call" ? registry.get(s.tool) : null;
-    if (tool?.effect === "flow" || tool?.effect === "flow_save")
-      errors.push(`step ${s.id}: flow-in-flow`);
-    // It would read the whole account by itself (P30).
-    if (tool?.wide) errors.push(`step ${s.id}: only-in-a-turn`);
-  }
-  return errors.length ? { ok: false, errors } : v;
-}
-
-/**
- * A flow an assistant proposes through Boni's MCP (`flows_propose`, docs/flujos.md F5): checked as the planner's
- * `flows.save` is, decided by the same rule (P19: it only waits in the inbox; P16: never from outside), and kept as
- * the same proposal, so accepting it in the inbox saves it and turns it on. Its words are the assistant's (`l`).
- */
-export function proposeFlow(
-  store: UserStore,
-  registry: ToolRegistry,
-  def: FlowDef,
-  o: { run: string; now: number; label: Label },
-): { proposal: string } | { errors: string[] } {
-  const tool = registry.get("flows.save");
-  if (!tool) return { errors: ["no-flows"] };
-  const existing = def.flow ? store.journal.flow(def.flow) : null;
-  const c = checkFlowDef(def, registry, existing);
-  if (!c.ok) return { errors: c.errors };
-  const args: Record<string, Val> = {
-    ...(def.flow ? { flow: leaf(def.flow, o.label) } : {}),
-    name: leaf(def.name.trim(), o.label),
-    trigger: leaf(def.trigger as Json, o.label),
-    plan: leaf(c.plan as unknown as Json, o.label),
-  };
-  const d = decide(
-    { tool, args, control: null },
-    { kind: "turn", trust: "personal" },
-    {
-      writes: 0,
-      sensitiveReads: 0,
-    },
-  );
-  if (d.kind !== "propose") return { errors: [`${d.rule}: ${d.kind}`] };
-  const id = randomUUID();
-  store.journal.addProposal({
-    id,
-    run: o.run,
-    tool: tool.name,
-    args: { values: args, origins: [] },
-    view: confirmView(tool, args, readStore(store)),
-    sources: [],
-    created: o.now,
-  });
-  return { proposal: id };
-}
-
-/**
- * Whether a flow's plan (docs/flujos.md) is one the interpreter would run for that origin: `validatePlan` with the
- * tools the origin may use and the names its trigger binds. The same check the run makes before its first step. For a
+ * Whether a plan is one that would run for that origin: `validatePlan` with the tools the origin may use and the names
+ * its trigger binds. The same check the run makes before its first step. For a
  * turn, also that no reader is one only code binds (AU-262).
  */
 export function checkPlan(
@@ -1374,21 +1328,51 @@ export function checkPlan(
   registry: ToolRegistry,
   origin: Origin,
   bound: readonly string[],
-  /** A saved flow's plan (the editor's): Boni's pieces may be in it. */
+  /** A step of an automation: Boni's pieces may be in it. */
   inFlow = false,
-  /** A turn's own plan; a flow he starts by hand has the origin of a turn and is none. */
-  ofTurn = origin.kind === "turn" && !inFlow,
 ): PlanResult {
   const allowed = new Set(toolsFor(registry, origin, inFlow).map((t) => t.name));
   return validatePlan(
     plan,
     {
       args: (name: string) => (allowed.has(name) ? registry.args(name) : null),
-      turn: ofTurn,
+      turn: origin.kind === "turn" && !inFlow,
     },
     "",
     bound,
   );
+}
+
+/** At most this many places are named where a turn put what he said (`saysWhere`); past them, how many more. */
+const WHERE_MAX = 3;
+
+/**
+ * What still waited on a flow of before, closed as «Caducada» at the store's opening (docs/automatizaciones.md AU-226):
+ * a question of a run with no turn, one run by hand from a conversation, a page's chat answered by the planner, and a
+ * flow a model proposed. Nothing goes on with them; what they did stays, with its Undo. How many.
+ */
+export function endFlowWaits(store: UserStore, now: number): number {
+  const j = store.journal;
+  let n = 0;
+  for (const run of j.runStatesBefore(Number.MAX_SAFE_INTEGER)) {
+    const st = j.runState(run) as { origin?: Origin; flowRun?: boolean; chat?: unknown } | null;
+    if (!st || !(st.origin?.kind === "background" || st.flowRun || st.chat)) continue;
+    // Whole or not at all: its state is what the next opening finds it by.
+    store.batch(() => {
+      for (const r of j.requests("pending")) if (r.run === run) j.setRequest(r.id, "expired", now);
+      if (j.run(run)?.finished === null)
+        j.finishRun(run, "stopped:run-expired", j.run(run)?.plan, now);
+      endWaitingTurn(store, run, "run-expired");
+      j.dropRunState(run);
+    });
+    n++;
+  }
+  for (const p of j.proposals("pending"))
+    if (p.tool === "flows.save") {
+      j.setProposal(p.id, "stale", now);
+      n++;
+    }
+  return n;
 }
 
 /** How a waiting turn is written in the journal: a server that writes it otherwise does not go on with it. */
@@ -1585,11 +1569,6 @@ export class Agent {
     /** The planner chosen for this conversation (docs/conversacion.md 3.5); the account's without it. */
     planner?: ModelProvider;
     /**
-     * A flow the user runs by hand (docs/flujos.md): its plan instead of the planner's, with what its trigger binds
-     * (the form's values, his own) and its literals his when he saved it. Checked like any plan of a turn.
-     */
-    flow?: { id: string; version: number; by: string; plan: unknown; bind: Record<string, Val> };
-    /**
      * A page's button the user pressed (docs/sistema.md §4.6, D-60): its one call instead of the planner's plan, what
      * it passes bound by name with the labels of whoever wrote the page, its literals with `lit`. Checked like any
      * plan of a turn, so the policy decides it as that action (its confirmation, its Undo).
@@ -1613,12 +1592,6 @@ export class Agent {
     corrects?: string;
     /** The id its device gave the message, kept with the turn (conversations.ts `turnSent`). */
     sent?: string;
-    /**
-     * A message written in a page's chat (D-61): the chat's flow (kept with the run), what its «Agente» step says and
-     * the scope its calls are decided in (P26). The planner writes the plan with only those actions, and what it says
-     * carries no number of its own (`chatPlanErrors`).
-     */
-    chat?: { flow: { id: string; version: number }; instructions: string; scope: ChatScope };
   }): Promise<TurnResult> {
     const run = randomUUID();
     const turn = { id: randomUUID(), text: req.text.slice(0, 8000) };
@@ -1628,10 +1601,6 @@ export class Agent {
       origin: req.origin.kind,
       device: req.origin.device ?? null,
       started: this.now(),
-      ...(req.flow ? { flow: req.flow.id, flowVersion: req.flow.version } : {}),
-      ...(req.chat && !req.flow
-        ? { flow: req.chat.flow.id, flowVersion: req.chat.flow.version }
-        : {}),
     });
     const st = this.newState(
       run,
@@ -1642,13 +1611,7 @@ export class Agent {
     );
     st.live = req.live;
     st.planner = req.planner;
-    if (req.chat && !req.flow && !req.button)
-      st.chat = {
-        flow: req.chat.flow.id,
-        instructions: req.chat.instructions.slice(0, 2000),
-        scope: req.chat.scope,
-      };
-    if (req.screen && !req.flow && !req.button) st.env.set("screen", req.screen);
+    if (req.screen && !req.button) st.env.set("screen", req.screen);
     if (req.chips?.length) st.chips = req.chips.slice(0, 20);
     if (req.corrects) st.corrects = req.corrects;
     if (req.sent) st.sent = req.sent;
@@ -1656,23 +1619,6 @@ export class Agent {
     this.active.set(run, st);
     // The turn is kept before it is planned: a device that reloads sees it, running.
     this.record(st, "waiting", null);
-    if (req.flow) {
-      // A flow by hand: no planner; the plan is the saved one, checked for this origin and what it binds.
-      if (req.flow.by === "user") st.litLabel = flowLabel(req.flow.id);
-      st.flowRun = true;
-      const v = validatePlan(
-        req.flow.plan,
-        this.catalogView(req.origin, true),
-        turn.text,
-        Object.keys(req.flow.bind),
-      );
-      if (!v.ok) return this.finish(st, "stopped", "plan-invalid");
-      for (const [k, val] of Object.entries(req.flow.bind)) st.env.set(k, val);
-      st.plan = v.plan;
-      this.o.store.journal.setPlan(run, st.plan);
-      this.emit(st, { type: "planned", steps: st.plan.steps.length });
-      return this.advance(st);
-    }
     if (req.button) {
       st.pressed = true;
       st.litLabel = req.button.lit;
@@ -1701,10 +1647,9 @@ export class Agent {
     } catch (e) {
       return this.finish(st, "stopped", e instanceof Stop ? e.code : "planner-failed");
     }
-    // AU-143: a planner's plan runs on the new engine (`turnRoute`); a page's chat (P26's scope) and a turn with no
-    // port stay here.
+    // AU-143: a planner's plan runs on the new engine (`turnRoute`); a turn with no port stays here.
     const engine = this.o.turnEngine;
-    if (engine && !st.chat) return this.onNewEngine(st, engine, st.plan);
+    if (engine) return this.onNewEngine(st, engine, st.plan);
     return this.advance(st);
   }
 
@@ -1720,8 +1665,7 @@ export class Agent {
     as: Plan | null,
   ): Promise<TurnResult> {
     const id = `turno-${st.id}`;
-    // A question of background work waits in the journal (days, a restart), as `background` keeps it; the server
-    // starts no such turn, and one that came would lose it.
+    // Background work asks nothing: the server starts no such turn, and one that came would wait for ever.
     if (st.origin.kind === "background" && st.plan.steps.some((s) => s.op === "ask"))
       return this.finish(st, "stopped", "ask-only-in-a-turn");
     let route = as
@@ -1732,6 +1676,7 @@ export class Agent {
           id,
           rowCollectionIn(this.o.store),
           turnFieldIn(this.o.store),
+          someOpaque(this.o.store),
         )
       : stepsRoute(st.plan, this.limits, id, "translation");
     if (route.by === "translation") {
@@ -2379,7 +2324,7 @@ export class Agent {
         this.stepStarts(st, step);
         const walk = this.walkOf(st, step, step.each as NonNullable<Step["each"]>);
         st.walk = walk;
-        if (!walk.items.length) this.stepGave(st, step, list([], walk.control, true));
+        if (!walk.items.length) this.stepGave(st, step, this.walked(st, walk));
         return { rows: walk.items.map((_, i) => ({ json: { [TURN_ITEM]: i } })), label: code };
       }
       if (!step.each) {
@@ -2402,7 +2347,7 @@ export class Agent {
       if (st.partial.length === walk.items.length) {
         st.env.delete("item");
         st.env.delete("zip");
-        this.stepGave(st, step, list(st.partial, walk.control, true));
+        this.stepGave(st, step, this.walked(st, walk));
         delete st.walk;
       }
       return { value: true, label: code };
@@ -2475,32 +2420,15 @@ export class Agent {
   }
 
   /**
-   * «Probar» (docs/flujos.md F3): a flow's plan run dry with a sample's values. Readers and the decider are called
+   * «Probar» (A-19, D-43) of one step (`boniCall`), with its state: its plan run dry. Readers and the decider are called
    * (it costs what a reading costs, and counts in the day's budget), tools that only read run; whatever would write,
    * notify, propose or ask for a confirmation is kept as `would` instead, and a question ends it. The run is in the
-   * journal (origin `test`, its flow and version), out of the flow's counts. Each step's value is given back painted.
+   * journal (origin `test`).
    */
-  async dryRun(
-    plan: unknown,
-    bind: Record<string, Val>,
-    o: { origin: Origin; flow: { id: string; version: number; by: string; input?: string } },
-  ): Promise<TurnResult & { outputs: Record<string, Painted>; would: Record<string, Would[]> }> {
-    const { r, st } = await this.runDry(plan, bind, o.origin, o.flow);
-    if (!st.plan.steps.length) return { ...r, outputs: {}, would: {} };
-    const outputs: Record<string, Painted> = {};
-    for (const s of st.plan.steps) {
-      const val = st.env.get(s.id);
-      if (val) outputs[s.id] = paint(val);
-    }
-    return { ...r, outputs, would: Object.fromEntries(st.would ?? []) };
-  }
-
-  /** `dryRun`'s run, with its state (`boniCall` dry, with no flow). */
   private async runDry(
     plan: unknown,
     bind: Record<string, Val>,
     origin: Origin,
-    flow: { id: string; version: number; by: string; input?: string } | null,
     o: { whole?: boolean; as?: readonly string[] } = {},
   ): Promise<{ r: TurnResult; st: RunState }> {
     const run = randomUUID();
@@ -2510,7 +2438,6 @@ export class Agent {
       origin: "test",
       device: origin.device ?? null,
       started: this.now(),
-      ...(flow ? { flow: flow.id, flowVersion: flow.version, input: flow.input ?? null } : {}),
     });
     const st = this.newState(run, { id: run, text: "" }, origin, { version: 1, steps: [] }, null);
     st.dry = true;
@@ -2518,7 +2445,6 @@ export class Agent {
     if (o.as) st.as = o.as;
     st.would = new Map();
     st.flowRun = true;
-    if (flow?.by === "user") st.litLabel = flowLabel(flow.id);
     const v = validatePlan(plan, this.catalogView(origin, true), "", Object.keys(bind));
     if (!v.ok) return { r: this.finish(st, "stopped", "plan-invalid"), st };
     for (const [k, val] of Object.entries(bind)) st.env.set(k, val);
@@ -2539,8 +2465,7 @@ export class Agent {
       return "stopping";
     }
     const waiting = this.waitingTurn(run);
-    if (waiting && waiting.origin.kind !== "background")
-      return this.finish(waiting, "stopped", "stopped-by-owner");
+    if (waiting) return this.finish(waiting, "stopped", "stopped-by-owner");
     return null;
   }
 
@@ -2578,24 +2503,17 @@ export class Agent {
     }
   }
 
-  /** A job's plan, with no turn of the owner (P7: it reads and proposes). */
   /**
-   * `bind`: values the code gives the plan by name, with their own labels (the reading guide, `$guide`).
-   * Only a plan made by code runs here, so only code can bind; a planner's plan cannot name them.
+   * A plan made by code run whole, with no turn of the owner (P7: it reads and proposes; it asks nothing). The server
+   * runs only plans of one step this way (`boniCall`). `bind`: values the code gives the plan by name, with their own
+   * labels; only a plan made by code runs here, so only code can bind.
    */
   async background(
     plan: unknown,
     bind: Record<string, Val> = {},
     keep: readonly string[] = [],
-    /** An extension's own daily budget of reader calls, on top of the account's (P13). */
-    budget?: Budget,
-    /**
-     * The flow this plan is, and the record that triggered it (docs/flujos.md): kept with the run. A version the user
-     * saved (`by: "user"`) has his literals.
-     */
-    flow?: { id: string; version: number; input?: string; by?: string },
   ): Promise<TurnResult> {
-    const { r, st } = await this.runBackground(plan, bind, budget, flow, !!flow);
+    const { r, st } = await this.runBackground(plan, bind, false);
     if (!keep.length) return r;
     // What the code asked to see of its own plan: those steps' values (checked, without their labels).
     const kept: Record<string, Json> = {};
@@ -2610,8 +2528,7 @@ export class Agent {
   private async runBackground(
     plan: unknown,
     bind: Record<string, Val>,
-    budget: Budget | undefined,
-    flow: { id: string; version: number; input?: string; by?: string } | undefined,
+    /** A step of an automation: Boni's pieces may be in it, and it starts no other. */
     inFlow: boolean,
     as?: readonly string[],
   ): Promise<{ r: TurnResult; st: RunState }> {
@@ -2623,16 +2540,13 @@ export class Agent {
       origin: "background",
       device: null,
       started: this.now(),
-      ...(flow ? { flow: flow.id, flowVersion: flow.version, input: flow.input ?? null } : {}),
     });
     const st = this.newState(run, { id: run, text: "" }, origin, { version: 1, steps: [] }, null);
-    if (flow?.by === "user") st.litLabel = flowLabel(flow.id);
     if (inFlow) st.flowRun = true;
     if (as) st.as = as;
     const v = validatePlan(plan, this.catalogView(origin, inFlow), "", Object.keys(bind));
     if (!v.ok) return { r: this.finish(st, "stopped", "plan-invalid"), st };
     for (const [k, val] of Object.entries(bind)) st.env.set(k, val);
-    if (budget) st.budget = budget;
     st.plan = v.plan;
     this.o.store.journal.setPlan(run, st.plan);
     return { r: await this.advance(st), st };
@@ -2641,11 +2555,11 @@ export class Agent {
   /**
    * One unit of a Boni step of an automation (docs/automatizaciones.md AU-127, F16 S1; the server's port,
    * apps/server/src/automations/boni.ts): a tool or a reader of today, run by today's code as a plan of one step `a`
-   * that code made, with the background origin and as a flow runs (P7: what it would write is proposed, a flow is
-   * not started from it). With `test` («Probar», A-19, D-43) it runs dry: nothing changes, and what it would do is
+   * that code made, with the background origin (P7: what it would write is proposed, no automation is started from
+   * it). With `test` («Probar», A-19, D-43) it runs dry: nothing changes, and what it would do is
    * its `would`. `bind` gives each argument by its name with its label; the answer is the step's value with the
    * label the tool or the reader gave it, or null when it stopped (`error`, a fixed code). Kept in the journal as
-   * any background run, with no flow: it is no run of a flow of before. `whole`: a test a model asked for, which reads
+   * a background run. `whole`: a test a model asked for, which reads
    * only the records the models read whole (`readWhole`). `as`: the actors it is for, the automation, those that called
    * it and the assistant that tries it: it reaches no more than the owner lets every one of them (DT-21).
    */
@@ -2664,7 +2578,7 @@ export class Agent {
   }> {
     if (test) {
       const origin: Origin = { kind: "background", trust: "personal" };
-      const d = await this.runDry(plan, bind, origin, null, { whole, as });
+      const d = await this.runDry(plan, bind, origin, { whole, as });
       return {
         status: d.r.status,
         error: d.r.error,
@@ -2673,7 +2587,7 @@ export class Agent {
         would: d.st.would?.get("a") ?? [],
       };
     }
-    const { r, st } = await this.runBackground(plan, bind, undefined, undefined, true, as);
+    const { r, st } = await this.runBackground(plan, bind, true, as);
     return {
       status: r.status,
       error: r.error,
@@ -2769,19 +2683,9 @@ export class Agent {
         ),
       })),
     }));
-    const flows = tools.some((t) => t.name === "flows.run")
-      ? this.flowsToRun()
-          .slice(0, 30)
-          .map((f) => ({
-            id: f.id,
-            name: f.name,
-            inputs: (runnableNames(f.trigger) ?? []).filter((n) => n !== "today"),
-          }))
-      : [];
-    // His automations and what starts each (AU-139, AU-142), whether it may run them or not. A page's chat runs none.
-    const automations = st.chat
-      ? []
-      : (this.o.automations?.list([st.turn.text, ...past.map((h) => h.request)]) ?? []);
+    // His automations and what starts each (AU-139, AU-142), whether it may run them or not.
+    const automations =
+      this.o.automations?.list([st.turn.text, ...past.map((h) => h.request)]) ?? [];
     // What is on screen (F9): as the models' view lets it through, by `$screen` refs.
     const screen = st.env.get("screen");
     return {
@@ -2792,11 +2696,7 @@ export class Agent {
       history: past,
       memories: this.memories().map((m) => m.text),
       ...(automations.length ? { automations } : {}),
-      ...(flows.length ? { flows } : {}),
       ...(screen ? { screen: toPlannerView(screen, "$screen") } : {}),
-      ...(st.chat
-        ? { chat: { page: st.chat.scope.page, instructions: st.chat.instructions } }
-        : {}),
     };
   }
 
@@ -2811,45 +2711,18 @@ export class Agent {
     );
     // This turn is already kept (running): the history is the turns before it, and none sent from another device since.
     const own = kept.findIndex((h) => h.run === st.id);
-    return (own < 0 ? kept : kept.slice(0, own)).slice(-10);
+    return (own < 0 ? kept : kept.slice(0, own))
+      .slice(-10)
+      .map((t) => ({ ...t, replies: repliesTold(t.replies) }));
   }
 
-  /** The user's flows of before that `flows.run` may start (docs/flujos.md F4): on, by hand or by the clock. */
-  private flowsToRun(): FlowRow[] {
-    const j = this.o.store.journal;
-    // Not one off while it cannot be converted (AU-150).
-    return j.flows().filter((f) => f.enabled && runnableNames(f.trigger) && !j.flowOff(f.id));
-  }
-
-  /**
-   * The actions of the flows of before that have none left to act on (task 300): with every flow converted (`flows()`
-   * leaves those out) the planner is not offered them. What ran before is still asked about for a while after.
-   */
-  private flowToolsGone(): ReadonlySet<string> {
-    const gone = new Set<string>();
-    if (!this.o.automations) return gone;
-    const j = this.o.store.journal;
-    if (!this.flowsToRun().length) gone.add("flows.run");
-    if (j.flows().length) return gone;
-    for (const t of ["flows.enable", "flows.delete", "flows.test"]) gone.add(t);
-    const since = this.now() - FLOW_RUNS_ASKED;
-    if (!j.flowConversions().some((c) => c.state === "converted" && c.at > since))
-      gone.add("flows.runs");
-    return gone;
-  }
-
-  /** The tools the planner is given: a chat's only those its step names (P26 allows no other). */
+  /** The tools the planner is given: every one but those with nothing to act on now (`idle`). */
   private plannerTools(st: RunState): ToolDef[] {
-    // Where automations are proposed (`proposalCheck`, AU-140), the flows of before are no longer made by a turn.
-    const gone = new Set([...this.flowToolsGone(), ...(this.o.idle?.() ?? [])]);
-    const all = this.catalogFor(st.origin).filter(
-      (t) => !(this.o.proposalCheck && t.name === "flows.save") && !gone.has(t.name),
-    );
-    const scope = st.chat?.scope;
-    return scope ? all.filter((t) => scope.actions.includes(t.name)) : all;
+    const idle = this.o.idle?.() ?? [];
+    return this.catalogFor(st.origin).filter((t) => !idle.includes(t.name));
   }
 
-  /** The planner's plan checked for this run: the tools it was given and, in a chat, no number of its own. */
+  /** The planner's plan checked for this run: the tools it was given, and an automation started last and alone. */
   private checkPlanned(st: RunState, out: unknown, bound: readonly string[]) {
     const allowed = new Set(this.plannerTools(st).map((t) => t.name));
     const v = validatePlan(
@@ -2862,7 +2735,14 @@ export class Agent {
       bound,
     );
     if (!v.ok) return v;
-    const errors = [...(st.chat ? chatPlanErrors(v.plan) : []), ...afterAutomation(v.plan)];
+    const known = Object.values(readStore(this.o.store).schema().types);
+    const errors = [
+      ...afterAutomation(v.plan),
+      ...newCollectionErrors(
+        v.plan,
+        known.filter((t) => !t.system && !t.archived),
+      ),
+    ];
     return errors.length ? { ok: false as const, errors } : v;
   }
 
@@ -3073,6 +2953,14 @@ export class Agent {
     return label(integrity, "public", [{ kind: "turn", id: st.turn.id }]);
   }
 
+  /**
+   * The turn went by a value: a condition, a list walked, a part of it or something worked out from it, all of which
+   * may take the turn another way, or stop it, for what the value is. One he keeps from the models closes the rest.
+   */
+  private goesBy(st: RunState, l: Label): void {
+    if (l.noModel && st.origin.kind === "turn") st.closed = true;
+  }
+
   /** In a condition (`lenient`), a path that does not exist is null instead of an error. */
   private evalAtom(st: RunState, a: Expr, lenient = false): Val {
     if ("lit" in a) return leaf(a.lit, st.litLabel ?? modelLabel(st.id));
@@ -3080,9 +2968,10 @@ export class Agent {
     if ("ref" in a) {
       const path = parseRef(a.ref);
       const head = path ? st.env.get(path[0] as string) : undefined;
-      if (lenient && path && head) return atOrNull(head, path.slice(1));
-      const v = path && head ? at(head, path.slice(1)) : null;
+      const part = path && head ? path.slice(1) : [];
+      const v = path && head ? (lenient ? atOrNull(head, part) : at(head, part)) : null;
       if (!v) throw new Stop("bad-ref");
+      if (part.length) this.goesBy(st, join((head as Val).label, deepLabel(v)));
       return v;
     }
     throw new Stop("bad-expression");
@@ -3091,13 +2980,11 @@ export class Agent {
   private evalExpr(st: RunState, e: Expr, lenient = false): Val {
     if ("fn" in e) {
       try {
-        return callFn(
-          e.fn,
-          e.args.map((a) =>
-            "fn" in a ? this.evalExpr(st, a, lenient) : this.evalAtom(st, a, lenient),
-          ),
-          this.today(),
+        const args = e.args.map((a) =>
+          "fn" in a ? this.evalExpr(st, a, lenient) : this.evalAtom(st, a, lenient),
         );
+        for (const a of args) this.goesBy(st, deepLabel(a));
+        return callFn(e.fn, args, this.today());
       } catch (err) {
         if (err instanceof FnError) throw new Stop(`fn-${err.message}`);
         throw err;
@@ -3169,6 +3056,7 @@ export class Agent {
     st.control = null;
     if (!step.when) return true;
     const w = this.evalExpr(st, step.when, true);
+    this.goesBy(st, deepLabel(w));
     st.control = decidedBy(deepLabel(w));
     if (truthy(w)) return true;
     st.env.set(step.id, leaf(null, st.control, true));
@@ -3245,19 +3133,43 @@ export class Agent {
   /** The list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
   private walkOf(st: RunState, step: Step, each: NonNullable<Step["each"]>): Walk {
     const items = this.evalAtom(st, each);
+    // A write for each open row is done whatever the closed ones say, as long as those come after it: only what comes
+    // from there on goes by them (D-133).
+    const openFirst =
+      !!items.label.noModel &&
+      !step.zip &&
+      step.op === "call" &&
+      this.o.registry.get(step.tool)?.effect === "write";
+    if (!openFirst) this.goesBy(st, items.label);
     if (items.t !== "list") throw new Stop("each-not-a-list");
     if (items.items.length > MAX_EACH) throw new Stop("too-many-items");
     // A second list walked along (`zip`): the same length, or the step stops.
     const zip = step.zip ? this.evalAtom(st, step.zip) : null;
+    if (zip) this.goesBy(st, zip.label);
     if (zip && (zip.t !== "list" || zip.items.length !== items.items.length))
       throw new Stop("zip-length");
     // Which items there are decides that each iteration runs: that is control (P15).
     const control = st.control ? join(st.control, decidedBy(items.label)) : decidedBy(items.label);
-    return { items: items.items, zip: zip?.t === "list" ? zip.items : null, control };
+    if (!openFirst)
+      return { items: items.items, zip: zip?.t === "list" ? zip.items : null, control };
+    const shut = items.items.map(closedRow);
+    const at = [...shut.keys()].sort((a, b) => Number(shut[a]) - Number(shut[b]));
+    return { items: at.map((i) => items.items[i] as Val), zip: null, control, at };
+  }
+
+  /** What a list walked gave, each in its item's place. */
+  private walked(st: RunState, walk: Walk): Val {
+    if (!walk.at) return list(st.partial, walk.control, true);
+    st.closed = true;
+    const gave: Val[] = [];
+    for (const [i, place] of walk.at.entries()) gave[place] = st.partial[i] as Val;
+    return list(gave, walk.control, true);
   }
 
   /** Puts an item of the list (and the one beside it) where the step's expressions name it. */
-  private atItem(st: RunState, walk: { items: Val[]; zip: Val[] | null }, i: number): void {
+  private atItem(st: RunState, walk: Walk, i: number): void {
+    // From the first closed one on, the turn goes by it.
+    if (walk.at && closedRow(walk.items[i] as Val)) st.closed = true;
     st.iter = i;
     st.env.set("item", walk.items[i] as Val);
     if (walk.zip) st.env.set("zip", walk.zip[i] as Val);
@@ -3344,7 +3256,7 @@ export class Agent {
         }
         st.env.delete("item");
         st.env.delete("zip");
-        result = list(st.partial, walk.control, true);
+        result = this.walked(st, walk);
       } else {
         result = await this.execStep(st, step, st.control);
         if (result === BLOCKED) return BLOCKED;
@@ -3484,7 +3396,11 @@ export class Agent {
     data: Record<string, Val>,
     rows: Record<string, RowsOf> = {},
   ) {
-    st.replyVals.push({ component, data });
+    // What went by something closed is kept closed, and the next turn is not told of it (`repliesTold`).
+    st.replyVals.push({
+      component,
+      ...(st.closed ? { data: mapVals(data, closedWhole), closed: true as const } : { data }),
+    });
     const reply: Reply = {
       component,
       data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, paint(v)])),
@@ -3504,6 +3420,7 @@ export class Agent {
     if (tool?.name === UNDO_TURN && (st.counters.writes > 0 || st.corrects || st.tookBack))
       throw new Stop("undo-after-writes");
     const preset = st.preset.get(step.id);
+    const before = !!st.closed;
     const raw: Record<string, Val> =
       preset ??
       Object.fromEntries(Object.entries(step.args).map(([k, e]) => [k, this.evalExpr(st, e)]));
@@ -3515,16 +3432,22 @@ export class Agent {
         : raw,
     );
     const rows = tool?.rows?.(args);
+    // What it says, closed whole or in part, is in the act, and in what stops it.
+    for (const v of Object.values(raw)) this.goesBy(st, deepLabel(v));
     const request: PolicyRequest = {
       tool,
       args,
       control,
+      // On his screen, what is closed says only that something is open (screen.ts), and a function's changes made of it are
+      // refused where a model could read them (A-09): there what decided the act counts, not what it is of.
+      ...((tool?.effect === "screen" || tool?.functions ? before : st.closed)
+        ? { closed: true }
+        : {}),
       flow: !!st.flowRun,
       dry: !!st.dry,
       ...(rows !== undefined ? { rows } : {}),
       // Accepting an automation's run proposal (AU-193): its removals were confirmed on the card.
       ...(tool?.acceptsRun ? { ofRun: true } : {}),
-      ...(st.chat && tool ? { scope: st.chat.scope, typeIds: this.typeIdsOf(tool, args) } : {}),
     };
     const d: Decision = decide(request, st.origin, st.counters, this.limits);
     this.o.onDecide?.({ run: st.id, step: step.id, request, origin: st.origin, decision: d });
@@ -3533,7 +3456,7 @@ export class Agent {
       this.log(st, step, "call", "deny", null, { tool: tool.name, reason: NOT_LET });
       throw new ToolError(NOT_LET);
     }
-    if (tool.effect === "flow_save" && d.kind !== "deny" && tool.name !== "flows.save") {
+    if (tool.effect === "flow_save" && d.kind !== "deny") {
       // An automation is proposed only as the server makes it (AU-140): checked as «Publicar» checks it, every «Sí»
       // lowered, its models kept; what is stored is the server's document, never the model's words as they came.
       const c = (await this.o.proposalCheck?.(tool.name, args)) ?? {
@@ -3548,26 +3471,12 @@ export class Agent {
         throw new Stop("automation-invalid");
       }
       args = c.args;
-    } else if (tool.effect === "flow_save" && d.kind !== "deny") {
-      // A flow is proposed only when the editor's checklist would let it be saved (docs/flujos.md F5).
-      const def = flowDefOf(args);
-      const c = def
-        ? checkFlowDef(def, this.o.registry, def.flow ? this.o.store.journal.flow(def.flow) : null)
-        : { ok: false as const, errors: ["bad-definition"] };
-      if (!c.ok) {
-        this.log(st, step, "call", "deny", "P19", {
-          tool: tool.name,
-          reason: "flow-invalid",
-          errors: c.errors.slice(0, 8),
-        });
-        throw new Stop("flow-invalid");
-      }
     }
-    // An automation, or a flow of before that is one now, is run only if it lets the assistant (AU-142): asked before
+    // An automation is run only if it lets the assistant (AU-142): asked before
     // his card, and again as he says yes, since it may have changed. A rehearsal has no values yet to check.
     let shown: string | undefined;
     if (tool.effect === "flow" && d.kind !== "deny" && !st.dry && st.litLabel === undefined) {
-      const c = this.mayRun(tool, args);
+      const c = this.o.automations?.check(args) ?? { error: "not-available" };
       if ("error" in c) {
         this.log(st, step, "call", "deny", null, { tool: tool.name, reason: c.error });
         throw new ToolError(c.error);
@@ -3583,7 +3492,7 @@ export class Agent {
       integrity: ls.length ? join(ls[0] as Label, ...ls.slice(1)).integrity : "user",
       control: control?.integrity ?? null,
     };
-    // Boni's pieces run when the flow is tried too: the steps after them need what they give, and the ones that
+    // Boni's pieces run when the step is tried too: the steps after them need what they give, and the ones that
     // change the inbox find nothing to change (a dry run proposes nothing: they get no proposals).
     const reads = tool.effect === "read" || tool.effect === "piece";
     if (st.dry && d.kind !== "deny" && !reads) {
@@ -3615,7 +3524,7 @@ export class Agent {
       case "propose": {
         // The reason the inbox shows with it (a reader's quote of the mail): shown as text, never applied.
         const why = step.why ? this.evalExpr(st, step.why) : null;
-        const before = tool.effect === "memory" ? this.askedToRemember(args) : null;
+        const before = tool.effect === "memory" ? this.askedToRemember(args, !!st.closed) : null;
         if (before?.status === "rejected") {
           // He said no to these very words: they are not asked again (docs/preferencias.md §5), and the turn says so.
           this.log(st, step, "call", "propose", d.rule, { ...info, refused: before.id });
@@ -3634,7 +3543,8 @@ export class Agent {
           rule: d.rule,
           result: { proposed: id },
         });
-        return leaf({ proposal: id }, codeLabel("proposal"));
+        const goesOn = tool.proposed?.(args);
+        return goesOn ?? leaf({ proposal: id }, codeLabel("proposal"));
       }
       case "confirm": {
         const ro = readStore(this.o.store);
@@ -3651,7 +3561,8 @@ export class Agent {
         const seen = versionsNow(origins, ro);
         st.granted = null;
         if (outOfDate(st, origins, ro, this.o.store)) throw new Stop(CARD_STALE);
-        st.counters.confirmations++;
+        // A card for each closed row of a list is not a plan that asks too much: the list's own limit holds it.
+        if (d.rule !== "P31") st.counters.confirmations++;
         if (st.counters.confirmations > this.limits.maxConfirmations)
           throw new Stop("P5-too-many-confirmations");
         const id = randomUUID();
@@ -3742,29 +3653,22 @@ export class Agent {
     return reaches(access.reach(as, type, change), need);
   }
 
-  /** What a turn asks to run, checked: a flow of before runs as it did, unless it is an automation now. */
-  private mayRun(
-    tool: ToolDef,
-    args: Record<string, Val>,
-  ): { args: Record<string, Val>; shown?: string } | { error: string } {
-    if (tool.name !== "flows.run")
-      return this.o.automations?.check(args) ?? { error: "not-available" };
-    const id = args.flow ? plain(args.flow) : null;
-    const now = typeof id === "string" ? this.o.store.journal.flowConversion(id) : null;
-    return now?.state === "converted" ? { error: "flow-converted" } : { args };
-  }
-
   /**
    * The «¿Lo recuerdo?» of these same words that waits or that he refused last, if any; or the memory of a model's that
    * he said no to in «Memoria», where it waited.
    */
-  private askedToRemember(args: Record<string, Val>): Pick<ProposalRow, "id" | "status"> | null {
+  private askedToRemember(
+    args: Record<string, Val>,
+    closed: boolean,
+  ): Pick<ProposalRow, "id" | "status"> | null {
     const words = (v: unknown) =>
       typeof v === "string" ? v.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase() : null;
     const now = words(args.text ? plain(args.text) : null);
     if (!now) return null;
     const same = (p: ProposalRow) => {
       if (this.o.registry.get(p.tool)?.effect !== "memory") return false;
+      // Asked before for something closed to the models: that it was is not to be told by not asking now (D-133).
+      if (!closed && (p.args as { closed?: true }).closed) return false;
       const v = (p.args as { values?: Record<string, unknown> }).values?.text;
       return v !== undefined && words(plain(thaw(v))) === now;
     };
@@ -3797,6 +3701,7 @@ export class Agent {
         ...(why ? { why: freeze(why) } : {}),
         // The step that made it: the map's run shows it in that step's panel.
         step,
+        ...(st.closed ? { closed: true } : {}),
       },
       view: this.viewOf(tool, args, st.id, st),
       sources: [
@@ -3808,29 +3713,6 @@ export class Agent {
     });
     st.proposals.push(id);
     return id;
-  }
-
-  /** Of each `type` argument, the collection it names as the tool would find it (its id), for P26; null: none. */
-  private typeIdsOf(tool: ToolDef, args: Record<string, Val>): Record<string, string | null> {
-    const out: Record<string, string | null> = {};
-    const idOf = (name: unknown) => {
-      try {
-        return typeof name === "string" ? typeByKey(readStore(this.o.store), name).id : null;
-      } catch {
-        return null;
-      }
-    };
-    for (const [k, v] of Object.entries(args)) {
-      const role = tool.args[k]?.role;
-      if (role === "type") out[k] = idOf(plain(v));
-      // A block a chat adds names its collection by key (pages.add_block): P26 checks it is one the page shows.
-      if (role === "definition") {
-        const d = plain(v);
-        if (d && typeof d === "object" && "collection" in d)
-          out[`${k}.collection`] = idOf((d as { collection?: unknown }).collection);
-      }
-    }
-    return out;
   }
 
   private async run(
@@ -3878,7 +3760,6 @@ export class Agent {
       ...(this.o.net ? { net: this.o.net } : {}),
       ...(tool.effect === "flow" ? { flows: this.flowStarter(st, control) } : {}),
       ...(st.memoryPart ? { memoryPart: st.memoryPart } : {}),
-      ...(tool.effect === "flow_save" ? { flowWriter: this.flowWriter() } : {}),
       ...(tool.effect === "piece"
         ? {
             pieces: this.o.pieces?.() ?? null,
@@ -3895,7 +3776,7 @@ export class Agent {
                 ...(seen !== this.o.store ? { over: seen, limited } : {}),
                 ...(action !== null ? { action } : {}),
                 ...(st.origin.device ? { device: st.origin.device } : {}),
-                // A flow's run or its «Probar» (trying a flow from inside one is refused: no loop).
+                // A step of an automation or its «Probar» (trying one from inside another is refused: no loop).
                 ...(st.flowRun || st.dry ? { inFlow: true } : {}),
                 ...(st.conversation && st.origin.kind === "turn"
                   ? { conversation: st.conversation }
@@ -3956,46 +3837,7 @@ export class Agent {
   }
 
   /**
-   * `flows.run` (docs/flujos.md F4): one of the user's flows that is on and runs without a record of its own, run now
-   * as his turn, once he confirmed it: what its form asks for from `inputs`, `$today` for a scheduled one. It is a run
-   * of its own in the journal, with its flow and version; what it answers and proposes goes into this turn. A flow
-   * never starts another, and one that would wait for him (a question, a confirmation) stops there: he runs it from
-   * «Flujos».
-   */
-  /**
-   * `flows.save` once the user accepted it (docs/flujos.md F5): checked again, saved as a version of his (the flow it
-   * changes, or a new one) and on: accepting is what turns it on.
-   */
-  private flowWriter(): FlowWriter {
-    return {
-      save: (def) => {
-        // A converted flow is an automation now (F16 S1): a version saved here would never run.
-        if (def.flow && this.o.store.journal.flowConversion(def.flow)?.state === "converted")
-          throw new ToolError("flow-converted");
-        const existing = def.flow ? this.o.store.journal.flow(def.flow) : null;
-        const c = checkFlowDef(def, this.o.registry, existing);
-        if (!c.ok) throw new ToolError("flow-invalid");
-        const f = this.o.store.journal.saveFlow({
-          id: existing?.id ?? newFlowId(def.name),
-          name: def.name.trim(),
-          trigger: def.trigger,
-          inputs: (runnableNames(def.trigger) ?? []).map((n) => ({ id: n, what: "text" })),
-          plan: c.plan,
-          layout: null,
-          by: "user",
-          enabled: true,
-          created: this.now(),
-        });
-        if (!f.enabled) this.o.store.journal.setFlowEnabled(f.id, true);
-        const l = codeLabel("flow");
-        return rec({ flow: leaf(f.id, l), version: leaf(f.version, l) }, l);
-      },
-    };
-  }
-
-  /** A confirmation to run a flow names it as the user does (its id alone otherwise). */
-  /**
-   * A card names what its ids point at, by code: a flow by its name, a page by its title, and each proposal of the
+   * A card names what its ids point at, by code: an automation by its name, a page by its title, and each proposal of the
    * Bandeja on a row of its own, its title as the Bandeja shows it (a reader's words: marked as from outside) under
    * its collection's name («acepta estas dos», F10).
    */
@@ -4024,10 +3866,7 @@ export class Agent {
     tool: ToolDef,
     args: Readonly<Record<string, Val>>,
   ): ConfirmView {
-    const called =
-      tool.effect === "flow" && tool.name !== "flows.run"
-        ? (this.o.automations?.card(args) ?? {})
-        : {};
+    const called = tool.effect === "flow" ? (this.o.automations?.card(args) ?? {}) : {};
     const pageTitle = (id: string) => {
       const e = this.o.store.get(id)?.entity;
       const def = this.o.store.schema().types.page;
@@ -4035,12 +3874,7 @@ export class Agent {
       return typeof t === "string" ? t : null;
     };
     const rows = view.rows.flatMap((r): ConfirmRow[] => {
-      // A flow's actions name it (running, switching on, deleting, trying it).
       if (tool.effect === "flow" && called[r.arg]) return [{ ...r, ...called[r.arg] }];
-      if (tool.area === "flows" && r.arg === "flow") {
-        const f = this.o.store.journal.flow(r.value);
-        return [f ? { ...r, detail: f.name } : r];
-      }
       if (tool.args[r.arg]?.role === "page") {
         const t = pageTitle(r.value);
         return [t !== null ? { ...r, detail: t || "—" } : r];
@@ -4154,67 +3988,7 @@ export class Agent {
         const l = codeLabel("automation");
         return rec({ run: leaf(r.run, l), status: leaf(r.state, l) }, l);
       },
-      run: async (flow, inputs) => {
-        if (st.flowRun) throw new ToolError("flow-in-flow");
-        const id = plain(flow);
-        // Only a page's button that still names the flow comes here (`mayRun`): it starts as his hand does.
-        if (
-          typeof id === "string" &&
-          this.o.store.journal.flowConversion(id)?.state === "converted"
-        )
-          return this.startConverted(id, inputs, st.origin);
-        const f = typeof id === "string" ? this.o.store.journal.flow(id) : null;
-        if (!f?.enabled) throw new ToolError("flow-not-found");
-        // Off while it cannot be converted (AU-150): his switch stays, and the engine of before does not run it.
-        if (this.o.store.journal.flowOff(f.id)) throw new ToolError("flow-unconvertible");
-        const names = runnableNames(f.trigger);
-        if (!names) throw new ToolError("flow-not-runnable");
-        const given = inputs?.t === "rec" ? inputs.fields : {};
-        const bind: Record<string, Val> = {};
-        for (const n of names)
-          bind[n] =
-            given[n] ??
-            leaf(n === "today" ? this.today() : "", codeLabel(n === "today" ? "today" : "flow"));
-        const r = await this.turn({
-          text: `«${f.name}»`.slice(0, 200),
-          origin: st.origin,
-          flow: { id: f.id, version: f.version, by: f.by, plan: f.plan, bind },
-        });
-        const waiting = r.status === "waiting" ? this.runs.get(r.run) : undefined;
-        const end = waiting ? this.finish(waiting, "stopped", "flow-waits") : r;
-        st.replies.push(...end.replies);
-        st.proposals.push(...end.proposals.filter((p) => !st.proposals.includes(p)));
-        for (const n of end.notices)
-          if (n.code !== "proposals" && !st.notices.some((x) => x.code === n.code))
-            st.notices.push(n);
-        for (const x of end.instead ?? []) otherModel(st, x);
-        const l = codeLabel("flow");
-        return rec(
-          { run: leaf(end.run, l), status: leaf(end.status, l), error: leaf(end.error, l) },
-          l,
-        );
-      },
     };
-  }
-
-  /**
-   * `flows.run` of a converted flow (AU-228): its automation runs instead, by the server's `startRun`. Its fields are
-   * plain values there, which a run by hand takes as his: an input made from outside (a mail, a model's text, a
-   * shared device's voice) is refused (`flow-input-outside`) rather than given his label (P4).
-   */
-  private async startConverted(id: string, inputs: Val | undefined, origin: Origin): Promise<Val> {
-    if (!this.o.runAutomation) throw new ToolError("flow-not-found");
-    const given = inputs?.t === "rec" ? inputs.fields : {};
-    const fields: Record<string, Json> = {};
-    for (const [k, v] of Object.entries(given)) {
-      const i = deepLabel(v).integrity;
-      if (i === "external" || i === "model" || i === "ambient")
-        throw new ToolError("flow-input-outside");
-      fields[k] = plain(v);
-    }
-    const r = await this.o.runAutomation(id, fields, origin);
-    const l = codeLabel("flow");
-    return rec({ run: leaf(r.run, l), status: leaf(r.status, l), error: leaf(r.error, l) }, l);
   }
 
   /**
@@ -4259,6 +4033,8 @@ export class Agent {
     if (preset) {
       for (const [k, v] of Object.entries(preset)) if (k !== TURN_READER_INPUT) params[k] = v;
     } else for (const [k, e] of Object.entries(step.params ?? {})) params[k] = this.evalExpr(st, e);
+    // R3 stops the turn here for one closed.
+    for (const v of [input, ...Object.values(params)]) this.goesBy(st, deepLabel(v));
     // classify's `given` (docs/sistema.md §4.2): a choice already made, one of its options (a rule of the user's
     // reading guide names the collection); it is the answer, and no model is asked.
     if (step.reader === "classify" && params.given !== undefined) {
@@ -4441,18 +4217,11 @@ export class Agent {
     // P13: what work without a turn may spend per day, overall and per sender.
     if (st.origin.kind === "background") {
       const day = this.today();
-      // Work that does not count by sender (its own budget says so) still counts in the day's and its own.
-      const sender =
-        st.budget?.bySender === false ? undefined : inLabel.sources.find((s) => s.kind === "mail");
-      const keys = [
-        "reader",
-        ...(sender ? [`reader:${sender.kind}:${sender.id}`] : []),
-        ...(st.budget ? [`reader:ext:${st.budget.key}`] : []),
-      ];
+      const sender = inLabel.sources.find((s) => s.kind === "mail");
+      const keys = ["reader", ...(sender ? [`reader:${sender.kind}:${sender.id}`] : [])];
       const limits = [
         this.limits.readersPerDay,
         ...(sender ? [this.limits.readersPerSenderPerDay] : []),
-        ...(st.budget ? [st.budget.perDay] : []),
       ];
       if (keys.some((k, i) => this.o.store.journal.spent(day, k) >= (limits[i] as number))) {
         if (!st.notices.some((n) => n.code === "budget")) st.notices.push({ code: "budget" });
@@ -4595,9 +4364,9 @@ export class Agent {
         step.reader === "classify" && this.o.decider
           ? await this.decideChoice(st, flat, options, params.question, seen)
           : null;
-      if (verdict === "unsure" && askPrompt && !st.dry) {
-        // The decider answered but is not sure: the owner chooses (in the conversation, or in the panel of requests
-        // for background work); his answer comes back here as the choice.
+      if (verdict === "unsure" && askPrompt && !st.dry && st.origin.kind !== "background") {
+        // The decider answered but is not sure: the owner chooses in the conversation; his answer comes back here as
+        // the choice. Work with no turn asks nothing: the reader decides.
         const id = randomUUID();
         const opts = params.options as Val;
         const items = opts.t === "list" ? opts.items : [];
@@ -4894,15 +4663,14 @@ export class Agent {
     step: Extract<Step, { op: "ask" }>,
     control: Label | null,
   ): Promise<Val | typeof BLOCKED> {
-    // Background work may ask too (asking has no effect, P7 holds): the run waits in the panel of requests, whose card
-    // chooses or takes words; the other questions are the conversation's (§3.4).
+    // A question is the conversation's (§3.4); an automation asks with its own «Preguntar» (AU-125).
     const answered = st.answers.get(step.id);
     if (answered) return answered;
-    if (st.origin.kind === "background" && !FLOW_ASKS.includes(step.control))
-      throw new Stop("ask-only-in-a-turn");
+    if (st.origin.kind === "background") throw new Stop("ask-only-in-a-turn");
     if (step.control === "rehearsal") return this.rehearse(st, step, control);
     const prompt = this.evalExpr(st, step.prompt);
     const options = step.options ? this.evalExpr(st, step.options) : null;
+    for (const v of [prompt, options]) if (v) this.goesBy(st, deepLabel(v));
     if (step.options && options?.t !== "list") throw new Stop("ask-bad-options");
     const field = step.field ? this.askField(st, step.field) : null;
     let items = options?.t === "list" ? options.items : [];
@@ -5193,24 +4961,6 @@ export class Agent {
     if (st.pending?.view) this.emit(st, { type: "waiting", pending: st.pending.view });
     // Why it is asked again goes with the card, for whoever reads it later or on another device.
     this.record(st, "waiting", st.pending?.again ?? null);
-    if (st.origin.kind === "background" && st.pending?.kind === "ask") {
-      // A question with no turn of the owner's: it waits in the journal (days, a restart), not in memory.
-      const j = this.o.store.journal;
-      st.expiresAt = this.now() + REQUEST_DAYS * DAY_MS;
-      j.saveRunState(st.id, saveState(st), this.now());
-      if (!j.request(st.pending.id)) {
-        j.addRequest({
-          id: st.pending.id,
-          run: st.id,
-          view: st.pending.view,
-          created: this.now(),
-          expires: st.expiresAt,
-        });
-        this.o.onRequest?.(st.pending.id);
-      }
-      this.runs.delete(st.id);
-      return this.result(st, "waiting", null);
-    }
     this.runs.set(st.id, st);
     this.keep(st);
     return this.result(st, "waiting", st.pending?.again ?? null);
@@ -5231,6 +4981,47 @@ export class Agent {
       changed: this.o.store.runUndoable(st.id) || !!this.o.undoable?.(st.id),
       ...(st.corrects ? { corrects: st.corrects } : {}),
     };
+  }
+
+  /**
+   * Where a turn of the conversation put what he said, when none of its answers says it (D-128): the collections of the
+   * records it made, and the records it added text to. By code, from the log and the names he gave; the app words it.
+   */
+  private saysWhere(st: RunState): Notice[] {
+    if (!st.conversation || !st.plan || !this.o.store.runUndoable(st.id)) return [];
+    const texts = (v: Painted): string[] =>
+      v.t === "v"
+        ? typeof v.value === "string"
+          ? [v.value]
+          : []
+        : (v.t === "list" ? v.items : Object.values(v.fields)).flatMap(texts);
+    const said = st.replies.flatMap((r) => Object.values(r.data).flatMap(texts)).join("\n");
+    const { types } = this.o.store.schema();
+    const [made, added] = [new Set<string>(), new Set<string>()];
+    const news = new Set<string>();
+    const adds = new Set(
+      this.o.store.audit
+        .actions({ run: st.id, limit: 1000 })
+        .filter((a) => a.tool === "entities.append")
+        .flatMap((a) => this.o.store.log({ action: a.seq }).map((o) => o.target)),
+    );
+    for (const o of this.o.store.runOps(st.id)) {
+      if (o.undone || (o.kind !== "create" && o.kind !== "update")) continue;
+      const e = this.o.store.get(o.target, { body: false })?.entity;
+      const def = e && e.deleted === undefined ? types[e.type] : undefined;
+      if (!e || !def || def.system) continue;
+      if (o.kind === "create") {
+        news.add(e.id);
+        made.add(def.name);
+      } else if (adds.has(e.id) && !news.has(e.id)) {
+        const title = e.values[def.titleField];
+        added.add(typeof title === "string" && title ? title : def.name);
+      }
+    }
+    const untold = (names: ReadonlySet<string>) => [...names].filter((n) => !namedIn(said, n));
+    const notice = (code: "saved-in" | "added-to", names: string[]): Notice[] =>
+      names.length ? [{ code, n: names.length, in: names.slice(0, WHERE_MAX) }] : [];
+    return [...notice("saved-in", untold(made)), ...notice("added-to", untold(added))];
   }
 
   /** `shown`: how the turn stands for him, when what it ran goes on without it (`LeftWaiting`). */
@@ -5255,6 +5046,9 @@ export class Agent {
         // Nothing of it in the store (a notice or a proposal only), or a later change of the owner's in the way:
         // it stays, with Undo in the log.
       }
+    // Said too when he answers «No» to a card: what was saved before it stays, and he is told where.
+    if (status === "done" || error === "declined")
+      st.notices = [...st.notices, ...this.saysWhere(st)];
     this.o.store.journal.finishRun(
       st.id,
       error ? `${status}:${error}` : status,
@@ -5299,12 +5093,16 @@ export class Agent {
     const tool = this.o.registry.get(step.tool);
     if (!tool) return {};
     const args: Record<string, Val> = {};
+    // Read only to say what the step does: the turn goes by nothing yet (`goesBy`).
+    const was = st.closed;
     for (const [k, e] of Object.entries(step.args))
       try {
         args[k] = this.evalExpr(st, e);
       } catch {
         // Not readable yet: the words go without it.
       }
+    if (was) st.closed = was;
+    else delete st.closed;
     try {
       return { words: stepWords(readStore(this.o.store), tool, args) };
     } catch {
@@ -5334,7 +5132,7 @@ export class Agent {
     const st = loadState(this.o.store.journal.runState(run));
     if (here && st?.pending?.id === here.pending?.id) return here;
     this.runs.delete(run);
-    if (!st?.pending || st.id !== run || st.origin.kind === "background") return undefined;
+    if (!st?.pending || st.id !== run) return undefined;
     // Taken back by a server that did not know it was kept (going back a release, and forward again): it is over.
     if (st.conversation && turnOfRun(this.o.store, st.conversation, run)?.corrected)
       return undefined;
@@ -5353,7 +5151,7 @@ export class Agent {
     for (const run of journal.runStatesBefore(this.now() - REQUEST_DAYS * DAY_MS)) {
       const st = this.waitingTurn(run);
       if (st) this.finish(st, "stopped", "run-expired");
-      else if (loadState(journal.runState(run))?.origin.kind !== "background") {
+      else {
         journal.dropRunState(run);
         endWaitingTurn(this.o.store, run, "run-expired");
       }
@@ -5378,29 +5176,11 @@ export class Agent {
     };
   }
 
-  /**
-   * A page's chat goes on by what it may do now, never by what it could when it asked: null, or why it answers nothing
-   * more (its block taken off the page, switched off).
-   */
-  private chatStopped(st: RunState): string | null {
-    const now = st.chat && this.o.chatNow?.(st.chat.flow);
-    if (!st.chat || !now) return null;
-    if ("error" in now) return now.error;
-    st.chat = { ...st.chat, scope: now.scope };
-    return null;
-  }
-
   private waitingRun(run: string, kind: "ask" | "confirm", id: string): RunState {
-    let st = this.waitingTurn(run);
-    // A question of background work waits in the journal while its request is pending.
-    if (!st && kind === "ask" && this.o.store.journal.request(id)?.status === "pending")
-      st = loadState(this.o.store.journal.runState(run)) ?? undefined;
+    const st = this.waitingTurn(run);
     if (st?.pending?.kind !== kind || st.pending.id !== id) throw new Stop("nothing-pending");
     if (this.now() > st.expiresAt) {
-      if (st.origin.kind === "background") {
-        this.runs.delete(run);
-        this.endRequest(id, "expired");
-      } else this.finish(st, "stopped", "run-expired");
+      this.finish(st, "stopped", "run-expired");
       throw new Stop("run-expired");
     }
     return st;
@@ -5408,7 +5188,7 @@ export class Agent {
 
   // ------------------------------------------------------------ the panel of requests
 
-  /** The questions waiting for the owner, oldest first (the expired ones end first). */
+  /** The automations' questions waiting for the owner, oldest first (the expired ones end first). */
   requests(): RequestRow[] {
     this.expireRequests();
     return this.o.store.journal.requests("pending");
@@ -5419,29 +5199,10 @@ export class Agent {
     let n = 0;
     for (const r of this.o.store.journal.requests("pending"))
       if (r.expires <= this.now()) {
-        this.endRequest(r.id, "expired");
+        this.o.store.journal.setRequest(r.id, "expired", this.now());
         n++;
       }
     return n;
-  }
-
-  /** The owner puts a question away without answering: its run ends having done nothing more. */
-  dismissRequest(id: string): boolean {
-    const r = this.o.store.journal.request(id);
-    if (r?.status !== "pending") return false;
-    this.endRequest(id, "dismissed");
-    return true;
-  }
-
-  private endRequest(id: string, status: "expired" | "dismissed"): void {
-    const j = this.o.store.journal;
-    const r = j.request(id);
-    if (!r) return;
-    j.setRequest(id, status, this.now());
-    j.dropRunState(r.run);
-    this.runs.delete(r.run);
-    if (j.run(r.run)?.status === "running")
-      j.finishRun(r.run, `stopped:${status}`, j.run(r.run)?.plan, this.now());
   }
 
   /**
@@ -5481,17 +5242,14 @@ export class Agent {
     } catch (e) {
       return this.notWaiting(run, ask, (e as Stop).code);
     }
-    const off = this.chatStopped(st);
-    if (off) return this.finish(st, "stopped", off);
     const at = st.plan.steps[st.pc] as Step;
     // An `ask` step, or a classify that asked because its decider was unsure (a choice among its options).
     const step =
       at.op === "read"
         ? { id: at.id, control: "choice" as const, options: at.params?.options }
         : (at as Extract<Step, { op: "ask" }>);
-    const background = st.origin.kind === "background";
     const control = step.control;
-    if (!background && st.pending?.view?.kind === "ask" && st.pending.view.seen) {
+    if (st.pending?.view?.kind === "ask" && st.pending.view.seen) {
       const was = st.pending.view.seen;
       const check = this.recheck(st).then(
         () => null,
@@ -5528,13 +5286,10 @@ export class Agent {
       })();
     const prompt = st.pending?.prompt;
     const view = st.pending?.view?.kind === "ask" ? st.pending.view : null;
-    // The free ways out are the conversation's: a question of background work keeps its options (its Bandeja card).
-    const free = "words" in a || "record" in a || "option" in a;
-    const notHere = () => this.result(st, "waiting", "wrong-answer");
-    if (free && background) return notHere();
     if ("words" in a) {
-      if (control === "yesno" || control === "rehearsal") return notHere();
-      if (!background && !this.take(st)) return this.notWaiting(run, ask, "nothing-pending");
+      if (control === "yesno" || control === "rehearsal")
+        return this.result(st, "waiting", "wrong-answer");
+      if (!this.take(st)) return this.notWaiting(run, ask, "nothing-pending");
       // «Otra…»: the question as text with its options, for the planner of the next turn to read his words by.
       if (prompt)
         this.reply(st, "asked", {
@@ -5546,7 +5301,7 @@ export class Agent {
       return this.finish(st, "stopped", "answered-in-words");
     }
     const was = st.origin;
-    if (!background && by && TRUSTS.indexOf(by.trust) < TRUSTS.indexOf(was.trust))
+    if (by && TRUSTS.indexOf(by.trust) < TRUSTS.indexOf(was.trust))
       st.origin = { ...was, trust: by.trust };
     const his = this.quoteLabel(st);
     const wrong = () => {
@@ -5556,14 +5311,7 @@ export class Agent {
     let v: Val | null = null;
     if ("text" in a) {
       if (control !== "text") return wrong();
-      v = leaf(
-        a.text.slice(0, 500),
-        background
-          ? label(by?.trust === "personal" ? "user" : "ambient", "public", [
-              { kind: "turn", id: ask },
-            ])
-          : his,
-      );
+      v = leaf(a.text.slice(0, 500), his);
     } else if ("record" in a) {
       if (control !== "choice") return wrong();
       v = this.rowOfOptions(items, a.record);
@@ -5602,8 +5350,8 @@ export class Agent {
     }
     if (!v) return wrong();
     // Taken: from here a server started again has nothing to answer (`keep`).
-    if (!background && !this.take(st)) return this.notWaiting(run, ask, "nothing-pending");
-    if (prompt && !background)
+    if (!this.take(st)) return this.notWaiting(run, ask, "nothing-pending");
+    if (prompt)
       this.reply(st, "asked", { prompt, answer: v, control: leaf(control, codeLabel("ask")) });
     st.pending = null;
     if ("save" in a && !a.save) {
@@ -5620,7 +5368,6 @@ export class Agent {
       delete st.onNew;
       return this.goOnNew(st, onNew, { value: plain(v) as Cell, by: deepLabel(v) });
     }
-    if (background) this.o.store.journal.setRequest(ask, "answered", this.now(), a);
     return this.advance(st);
   }
 
@@ -5773,8 +5520,7 @@ export class Agent {
         return "cannot-undo";
       }
     const waiting = this.waitingTurn(run);
-    if (waiting && waiting.origin.kind !== "background")
-      this.finish(waiting, "stopped", "stopped-by-owner");
+    if (waiting) this.finish(waiting, "stopped", "stopped-by-owner");
     for (const p of this.o.store.journal.proposalsOf(run))
       if (p.status === "pending") {
         this.o.store.journal.setProposal(p.id, "stale", this.now());
@@ -5804,8 +5550,6 @@ export class Agent {
       return this.notWaiting(run, confirmation, (e as Stop).code);
     }
     if (trust !== "personal") return this.result(st, "waiting", "confirm-on-a-personal-device");
-    const off = this.chatStopped(st);
-    if (off) return this.finish(st, "stopped", off);
     const hash = st.pending?.hash as string;
     const seen = st.pending?.seen ?? "";
     const view = st.pending?.view?.kind === "confirm" ? st.pending.view.view : null;

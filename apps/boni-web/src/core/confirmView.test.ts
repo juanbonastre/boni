@@ -27,6 +27,22 @@ describe("a card's rows (task 95)", () => {
     expect(view({ when: "2026-11-20" })?.when).toBeUndefined();
   });
 
+  it("D-128 · a new collection's columns, all of them or none, so that a card never shows only some", () => {
+    const columns = [
+      { name: "Bodega", type: "text" },
+      { name: "Color", type: "select", options: ["Tinto", "Blanco"], other: 1 },
+    ];
+    expect(view({ columns })?.columns).toEqual([
+      { name: "Bodega", type: "text" },
+      { name: "Color", type: "select", options: ["Tinto", "Blanco"] },
+    ]);
+    const many = Array.from({ length: 200 }, (_, i) => `n${i}`);
+    const long = [{ name: "Color", type: "select", options: many }];
+    expect(view({ columns: long })?.columns).toEqual(long);
+    for (const bad of [[...columns, { name: "Año" }], [...columns, "Año"], [], "Bodega: text"])
+      expect(view({ columns: bad })?.columns).toBeUndefined();
+  });
+
   it("what a run's proposal would change, only as names, counts and titles (task 256)", () => {
     const count = { collection: "tareas", name: "Tareas", action: "update", n: 2 };
     expect(

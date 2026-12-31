@@ -25,7 +25,7 @@ título siguiente. Quien añade, quita o renombra un apartado cambia su línea a
   - **7.3 Planificador**: qué recibe el modelo que planifica y qué no ve nunca.
   - **7.4 Lectores en cuarentena**: modelos sin herramientas y con salida de esquema fijo que leen lo de fuera, y el reintento con la entrada acortada.
   - **7.4b Lectura de correos por módulos y guía que aprende (decidido el 2026-10-21)**: una lectura por correo con módulos, la guía de lectura de la cuenta y la revisora que solo propone.
-  - **7.5 Motor de políticas**: `decide` como función pura, el registro de herramientas en lista blanca, las reglas base P1 a P30 y cómo se pintan y cuánto valen las confirmaciones.
+  - **7.5 Motor de políticas**: `decide` como función pura, el registro de herramientas en lista blanca, las reglas base P1 a P31 y cómo se pintan y cuánto valen las confirmaciones.
   - **7.6 Bandeja de propuestas**: qué es una propuesta, cómo se agrupan y qué pasa al aceptar una.
   - **7.7 Registro y deshacer**: toda mutación es una operación en `ops`; se deshace una operación o una ejecución entera.
   - **7.8 Monitor**: reglas en código sobre el registro, no un modelo.
@@ -319,9 +319,10 @@ interface Label {
   confirmación), `set_parent` (la colección dentro de otra; su inversa guarda las columnas propias de ella, `own`, y las de
   las de dentro, `restore`), `set_field_id` (una columna archivada con otro id, para que no se tome por la de otra
   colección: `docs/clases.md` §2.5), `create_relation`, `merge_types` (más adelante).
-- **Quién lo cambia:** si el dueño lo pide en el turno ("quiero llevar control de los libros que leo"), el agente crea el
-  tipo, una vista y un atajo, y lo cuenta ("He creado Libros con título, autor, estado…" y un botón Deshacer). Si nace de
-  contenido externo o de la jardinería periódica (duplicados, campos sin uso), va a la bandeja como propuesta.
+- **Quién lo cambia:** si el dueño lo pide en el turno ("quiero llevar control de los libros que leo"), el agente propone la
+  colección entera en una tarjeta (nombre, qué va en ella y sus columnas) y la crea con su «Sí» (D-128,
+  `docs/conversacion.md` §3.8); un campo más se añade y se cuenta, con Deshacer. Si nace de contenido externo o de la
+  jardinería periódica (duplicados, campos sin uso), va a la bandeja como propuesta.
 - **Las vistas, los atajos y los trabajos referencian campos por id**, así que renombrar no rompe nada. Cada tipo lleva
   `schemaVersion`, y la exportación incluye el esquema.
 - **Tablas de sistema:** el esquema SQL de Boni avanza con migraciones numeradas, como hoy en `db.ts` (`user_version`).
@@ -508,6 +509,29 @@ type Expr =
   proponer una automatización se le dice cuántas filas da cada paso, así que esa prueba lee solo lo que los modelos ven
   entero (`readWhole`), también las filas relacionadas, el código, las acciones y las funciones; y por el MCP una nota que
   «solo sabe que existe» no se encuentra por un filtro, sus palabras ni su título, aunque sale en la lista sin filtrar.
+- **Lo que algo cerrado decide (decidido el 2026-12-30, tarea 379, D-133).** Un registro del que el planificador «solo sabe
+  que existe» también se nota por lo que Boni hace o deja de hacer: una respuesta que solo sale si su texto dice algo,
+  una por cada fila que encuentra un filtro, un turno que se para porque no había ninguna, una tarea creada o no. Desde
+  que un turno se guía por un valor cerrado (una condición, una lista recorrida, una función, una parte de un valor o un
+  argumento: `RunState.closed`), y hasta que acaba:
+  - Lo que contesta el dueño lo ve igual, pero se guarda cerrado y el turno siguiente no sabe que se contestó
+    (`repliesTold`): no se le da una marca, porque también diría que se llegó hasta ahí. Lo contestado antes sigue. Un
+    turno que se para deja las mismas respuestas que uno que sigue.
+  - Lo que hace espera su «Sí» (P31, en 7.5), también lo que en su turno iría solo; con él, queda como cualquier cosa
+    suya. Lo que espera en la Bandeja espera igual, y a ningún modelo se le dice que hay algo (`pendingVal`).
+  - De un registro cerrado, el planificador tampoco recibe qué campos tiene rellenos, ni un asa dice cuánto mide un
+    texto, si está vacío o quién lo escribió.
+  - Lo que no se encuentra también lo dice: una búsqueda o un filtro donde hay alguno cerrado da una lista cerrada aunque
+    no encuentre nada, y un registro sin el campo por el que se pregunta cuenta como cerrado (`opaqueIn`, `labelIn`). De
+    una lista así, el turno siguiente recibe solo los registros abiertos, como si los otros no existieran.
+  - Un cambio en cada fila de una lista así se hace primero en las abiertas, sin preguntar, y después en las cerradas, cada
+    una con su «Sí»: lo de las abiertas pasa igual diga lo que diga una cerrada.
+  - Con algo cerrado así en la cuenta, un plan que decide o calcula con lo que lee corre paso a paso (`TURN_STEPS`,
+    «closed»), que es donde se ve cada valor por el que se guía.
+  - Lo que el dueño cierra después cierra entero el turno que decidía con ello (`historyNow`).
+  Cuántos registros hay sin filtrar sí lo sabe: es lo que quiere decir que existen. No se cierra que se llame a un lector
+  o no dentro de ese turno: el turno siguiente no lo ve, y a quien da el modelo solo le dice que se le pidió algo.
+  Tampoco que se abra en su pantalla un registro cerrado, del que la pantalla solo dice que hay algo abierto.
   Diario y Salud empiezan ocultas (la importación lo pone solo si el dueño no ha elegido). `private/` y `restricted/`
   siguen sin entrar en Boni de ninguna forma.
 - **Reglas dentro de una colección (decidido el 2026-10-20; diseño propuesto):** además del nivel de la colección,
@@ -671,9 +695,9 @@ Es una función pura: `decide(call, ctx) → allow | deny(motivo) | confirm(vist
 | P5 | `send`, pagar, borrar a petición del agente, salvo lo que una automatización publicada manda a la papelera con el «Sí» del dueño para esa colección (AU-186) o dentro de la propuesta de una ejecución que él acepta (AU-193: aceptarla es esta confirmación), `write_irreversible` | confirm siempre, pintada desde los argumentos reales y desde un dispositivo personal |
 | P6 | Turno ambiental (TV, voz ambiental) o dispositivo compartido | solo `read` y propose; lo sensible se confirma en el móvil |
 | P7 | Trabajo en segundo plano (sin turno del dueño) | solo `read` y propose, salvo lo que deja P28; nunca `egress` (salvo la descarga propia de un conector, que hace código y no el agente) |
-| P8 | `flow` (ejecutar una automatización suya que lo permite, `automations.run`, D-89, o un flujo de antes, `flows.run`); antes también `schedule` (`jobs.create`, quitado en F4b: los trabajos programados son flujos que solo se proponen, P19) | solo desde un turno del dueño, con confirm; nunca desde segundo plano, una mini-app, una propuesta aceptada ni contenido externo |
+| P8 | `flow` (ejecutar una automatización suya que lo permite, `automations.run`, D-89); antes también `schedule` (`jobs.create`, quitado en F4b: los trabajos programados son flujos que solo se proponen, P19) | solo desde un turno del dueño, con confirm; nunca desde segundo plano, una mini-app, una propuesta aceptada ni contenido externo |
 | P9 | `memory` (guardar algo en la memoria) | deny con algún argumento `external` (el contenido externo nunca escribe en la memoria); allow lo que son palabras del dueño citadas de su petición, enteras; propose todo lo demás (palabras del modelo, trozos juntados, lo que dice un registro): la tarjeta «¿Lo recuerdo?», y su «Sí» es lo que lo guarda (A-11) |
-| P10 | `schema` | allow con aviso y Deshacer en un turno del dueño; propose si viene de contenido externo o de la jardinería; borrar datos de un campo, confirm |
+| P10 | `schema` | allow con aviso y Deshacer en un turno del dueño, y confirm si crea una colección (`cardInTurn`, D-128); propose si viene de contenido externo o de la jardinería; borrar datos de un campo, confirm |
 | P11 | Secuencias sospechosas (muchas lecturas sensibles y luego `egress`; más de N escrituras en una ejecución, contando cada fila de una llamada que escribe varias, como los cambios de una función; lo que el dueño aceptó en la Bandeja ya lo vio entero y no se pregunta otra vez) | la ejecución se para y pide confirm |
 | P12 | Límites por ejecución: pasos, llamadas a modelos, bytes de salida, coste | deny al superarlos |
 | P13 | Límites por día en segundo plano: llamadas a lectores por día y por remitente, coste diario; el trabajo que decide y limita el propio código (la revisora volviendo a leer correo ya decidido para medir una guía, como mucho una vez al día) cuenta en el día y en su propio cupo (45 lecturas), nunca en el de cada remitente ni en el del correo nuevo (tarea 37) | lo que pase del límite espera al día siguiente o a que el dueño lo pida; avisa una vez |
@@ -682,7 +706,7 @@ Es una función pura: `decide(call, ctx) → allow | deny(motivo) | confirm(vist
 | P16 | Crear o cambiar mini-apps, atajos o trabajos con algo externo en su especificación | deny (el dueño puede crearlos a mano o pedirlos en un turno) |
 | P17 | Escribir texto con integridad `model` o `external` que lleve recursos remotos (imágenes, iframes, `![](https://…)`) en un sitio que otro programa pinta (espejo del vault, notas) | se escribe neutralizado: el recurso pasa a texto plano |
 | P18 | Un efecto indirecto: código de Boni que haría algo con un valor guardado (descargar una URL de un campo, suscribirse a un calendario) | solo si ese valor tiene integridad `user` y la acción es una herramienta `egress` declarada |
-| P19 | `flow_save` (un flujo que escribe un modelo: `flows.save` del planificador, `flows_propose` del MCP; `docs/flujos.md` F5) | se propone siempre, y se guarda y se enciende cuando el dueño lo acepta en la Bandeja; nunca desde segundo plano ni una mini-app (P8), nunca con contenido externo (P16), y solo si la lista de comprobación del editor lo dejaría guardar |
+| P19 | `flow_save` (una automatización que escribe un modelo: `automations.create` y `automations.edit` del planificador, `automations_propose` del MCP; AU-140) | se propone siempre, y se guarda y se enciende cuando el dueño lo acepta en la Bandeja; nunca desde segundo plano ni una mini-app (P8), nunca con contenido externo (P16), y solo si la lista de comprobación del editor lo dejaría guardar |
 | P20 | `piece` (una pieza de Boni: su propio código como paso de un flujo, `docs/sistema.md` §4.2; las reglas de la guía, la invitación, plegar el hilo, aceptar solas…) | solo dentro de un flujo, nunca en un plan que un modelo escribe para un turno (el planificador no la ve); la que cambia la Bandeja, solo en la ejecución en segundo plano de su flujo, y al probarlo no encuentra nada que cambiar; una pieza puede acabar su ejecución como hecha (la regla de la guía que dice no leer a un remitente) |
 | P21 | `touch` (su toque: aceptar o rechazar una propuesta de la Bandeja, `inbox.accept` / `inbox.reject`; `docs/sistema.md` §4.1, F10) | confirm, y solo en un turno del dueño desde un dispositivo personal: la tarjeta la pinta el código con el título de cada propuesta y su colección; deny con argumentos externos, en un flujo, en segundo plano o por el MCP (no tiene herramienta) |
 | P22 | `screen` (la pantalla del dueño: `screen.open`, `screen.highlight`, `screen.scroll`, `screen.filter`; `docs/sistema.md` §4.7, F9) | allow solo en un turno suyo (la conversación, un flujo que él ejecuta a mano); no toca datos ni pasa por el almacén. deny con argumentos o una condición de fuera, en segundo plano, en una miniapp o por el MCP (no tiene herramienta) |
@@ -693,7 +717,8 @@ Es una función pura: `decide(call, ctx) → allow | deny(motivo) | confirm(vist
 | P27 | Lo que escribe el chat de una página (una llamada con `scope` que escribe; D-62, `docs/sistema.md` §4.6 punto 7), después de P5 | confirm todo salvo cambiar un valor de su página (`CHAT_UNASKED`, `packages/agent/src/chat.ts`): añadir un bloque pasa por su tarjeta. Sin `scope`, la regla no se aplica |
 | P28 | Lo que escribe en una colección un paso de una versión publicada de una automatización, en una ejecución de verdad (origen `automation`: la inicie la mano del dueño o empiece sola, que no llega a `decide`), después de P2, P14 y P9, que no cambian | allow, con el Deshacer de la ejecución, crear, modificar o mandar a la papelera cuando la versión publicada guardada dice «Sí» para esa colección y esa acción (lo lee el servidor, nunca la llamada de un modelo), también con un valor `external` o un camino que depende de algo de fuera, y lo guardado conserva su etiqueta; sin ese «Sí», propose crear y modificar y confirm mandar a la papelera (P5), que van en la propuesta de la ejecución; un valor `model` sigue al «Sí» como cualquier otro, también lo que elige un «Agente» y también con algo de fuera (AU-204); propose un valor `ambient` (de un turno ambiental), con «Sí» o sin él; deny `egress`, `send` y lo irreversible. Un aviso de «Avisar» (`notify`, sin destinatario; AU-201, F15 S2) es P1, como desde un turno o el segundo plano. P11 no cuenta: el tope son las filas escritas de la ejecución (AU-17) |
 | P29 | La llamada de un paso de IA de una automatización a una colección (una llamada con `reach`: la conexión de su paso, leída por el servidor de la versión guardada, la fila y lo que el paso lleva escrito en la ejecución con esa acción; `docs/automatizaciones.md` AU-205), después de P0, P26, P14 y P2 y antes de la regla de cada origen | deny una acción que no es la de la llamada (`not-the-action`), una colección privada para un modelo (`private-collection`), una sin conectar (`not-connected`), una acción en «No» (`action-off`), una fila que no cumple el filtro de leer y el de la acción, o que no está (`outside-rows`), un campo fuera de «Solo estos campos» (`outside-fields`) y lo que pasaría «Como mucho» (`over-limit`); deny la llamada de un «Agente» (`byAgent`) a una colección sin `reach` (`no-reach`). Lo que pasa sigue por las demás reglas. Sin `reach` ni `byAgent`, la regla no se aplica |
-| P30 | `read` de una herramienta que mira en toda la cuenta sin nombrar una colección (`wide`: `entities.dated`, `entities.changes`, `pages.read`; `docs/sistema.md` §4.7, undécima parte, D-113) | allow solo en un turno suyo desde un dispositivo personal; deny (`wide-outside-turn`) en un flujo, una automatización, un botón, el segundo plano, una mini-app o un dispositivo que no es suyo: lo que corre solo nombra las colecciones que lee. Un asistente por el MCP sigue por P24, como antes. Lo cerrado a los modelos no sale en ninguno |
+| P30 | `read` de una herramienta que mira en toda la cuenta sin nombrar una colección (`wide`: `entities.dated`, `entities.changes`, `pages.read`, `calendar.free`; `docs/sistema.md` §4.7, undécima parte, D-113) | allow solo en un turno suyo desde un dispositivo personal; deny (`wide-outside-turn`) en un flujo, una automatización, un botón, el segundo plano, una mini-app o un dispositivo que no es suyo: lo que corre solo nombra las colecciones que lee. Un asistente por el MCP sigue por P24, como antes. Lo cerrado a los modelos no sale en ninguno |
+| P31 | En un turno, cualquier acto que no solo lee o avisa, desde que algo cerrado a los modelos decidió que se llegara a él o va en lo que dice (`closed`; 7.3, D-133; en la pantalla, P22, y en los cambios de una función, que ya no caben en un sitio más abierto (A-09), solo lo primero), después de todas las demás | confirm lo que las demás dejarían ir solo: su «Sí» es lo que hace que esté en sus datos. Lo que ellas niegan, confirman o proponen sigue igual, y de lo propuesto no se le dice a ningún modelo que espera. Estas tarjetas no cuentan en el tope de confirmaciones de una ejecución |
 
 P28 es la única excepción a P4 y a P15, y solo para ese origen: el asistente en un turno, el MCP, el segundo plano
 de antes y una mini-app siguen como en la tabla de arriba. Una ejecución que inicia la mano del dueño («Ejecutar»)
@@ -769,13 +794,14 @@ con modelo: de otro proveedor o local, y vigilando llamadas a herramientas, no r
 
 ### 7.9 Primeras herramientas
 - **Leer:** `entities.query`, `entities.get`, `entities.aggregate`, `entities.search` (FTS; con `since`, solo lo que llegó en esos días y lo más nuevo primero: «reciente» son 14 días si no se dice otra cosa, la 71), `schema.describe`.
-- **Escribir:** `entities.create`, `entities.update`, `entities.delete` (papelera), `links.set`.
+- **Escribir:** `entities.create`, `entities.update`, `entities.append` (texto al final del de un registro, sin tocar lo que hay; D-128), `entities.delete` (papelera), `links.set`.
 - **Esquema y vistas:** `schema.create_type`, `schema.add_field`…, `views.create`, `views.update`.
 - **Otras:**
   - `capture.expense` (un `entities.create` sobre el tipo movimiento, con sus reglas);
   - `ask` (lo resuelve el intérprete);
   - `notify` (solo a los dispositivos de la propia cuenta: el destinatario lo fija el código, no es un argumento). Llega
-    aunque Boni esté cerrado: al móvil por UnifiedPush, cifrado para él (A-17), y a la app de escritorio en la bandeja.
+    aunque Boni esté cerrado: al móvil por UnifiedPush, cifrado para él (A-17; por la conexión propia de la app o por la app
+    de ntfy, D-114), y a la app de escritorio en la bandeja.
 - **Lo que no hay en el primer PR del agente:** nada con `egress` ni `send`. Llegan con el correo (paso 2 del plan) y
   con el trabajador web (después), y entonces ya está el corpus de inyecciones para probarlas.
 - **Desde el 2026-11-05 (`docs/sistema.md` §4.1, F10):** el registro pasa a ser la lista de acciones de Boni, una para
@@ -921,9 +947,9 @@ interface ModelProvider {
 - **El agente no se programa tareas a sí mismo.** Es una regla dura y sin opción para quitarla. En Hermes es una opción
   de configuración (`cron.allow_agent_scheduling`) que su propio código describe como "loop prevention, not a security
   boundary".
-- **Cómo quedó (2026-11-05):** los trabajos programados son los flujos programados (`docs/flujos.md` F4: un plan con
-  disparador «cada día, semana u hora», en segundo plano). Desde un turno, el planificador solo los propone
-  (`flows.save`, P19) y el dueño los activa. La herramienta `jobs.create` («Programar») que guardaba un trabajo con un
+- **Cómo quedó (2026-11-05; hoy, `docs/automatizaciones.md`):** los trabajos programados son las automatizaciones
+  «Programadas» («cada día, semana u hora», en segundo plano). Desde un turno, el planificador solo las propone
+  (`automations.create`, P19) y el dueño las publica. La herramienta `jobs.create` («Programar») que guardaba un trabajo con un
   texto se quitó (F4b): nada lo ejecutaba, así que lo que el dueño confirmaba nunca ocurría (auditoría del 2026-11-05).
   Una cuenta que guardó alguno conserva el tipo «Trabajos» y sus filas.
 

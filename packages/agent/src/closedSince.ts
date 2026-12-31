@@ -6,10 +6,71 @@
 import type { Label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { type HistoryTurn, history } from "./conversations.ts";
+import type { Step } from "./plan.ts";
 import { type Closed, closedNow, UNNAMED_READS } from "./tools.ts";
+import { goesBy } from "./turnEngine.ts";
 import type { Val } from "./values.ts";
 
 const kept = (l: Label): Label => ({ ...l, noModel: true });
+
+/** `v` closed to the models in every part, the lists' and records' own labels too. */
+export function closedWhole(v: Val): Val {
+  if (v.t === "v") return { ...v, label: kept(v.label) };
+  if (v.t === "list") return { ...v, label: kept(v.label), items: v.items.map(closedWhole) };
+  return {
+    ...v,
+    label: kept(v.label),
+    fields: Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, closedWhole(x)])),
+  };
+}
+
+/** Whether a row is closed to the models: which it is, or anything it says. */
+export const closedRow = (v: Val): boolean =>
+  !!v.label.noModel || (v.t === "rec" && Object.values(v.fields).some(closedRow));
+
+/**
+ * The replies of an earlier turn the planner is told of (D-133): one that something closed decided is not there at all,
+ * since that Boni said it tells of it. Of a list found among some closed rows, those that are open, as if the others did
+ * not exist; and of a closed record in any other, that it is there but no field (which it has filled in is something of
+ * it).
+ */
+export function repliesTold(replies: HistoryTurn["replies"]): HistoryTurn["replies"] {
+  const told = (v: Val): Val => {
+    if (v.t === "v") return v;
+    if (v.t === "list") {
+      const { noModel, ...open } = v.label;
+      const items = noModel ? v.items.filter((x) => !closedRow(x)) : v.items;
+      return { ...v, label: open, items: items.map(told) };
+    }
+    return {
+      ...v,
+      fields: Object.fromEntries(
+        Object.entries(v.fields).flatMap(([k, x]) => (x.label.noModel ? [] : [[k, told(x)]])),
+      ),
+    };
+  };
+  return replies
+    .filter((r) => !r.closed)
+    .map((r) => ({
+      ...r,
+      data: Object.fromEntries(Object.entries(r.data).map(([k, v]) => [k, told(v)])),
+    }));
+}
+
+/** Whether what a plan reads decides something of what it says: it goes by a value (`goesBy`), or looks for some. */
+const decides = (plan: unknown): boolean => {
+  const steps = (plan as { steps?: unknown } | null)?.steps;
+  if (!Array.isArray(steps)) return false;
+  try {
+    return (steps as Step[]).some(
+      (s) => goesBy(s) || (s.op === "call" && Object.keys(s.args).some((k) => LOOKS_FOR.has(k))),
+    );
+  } catch {
+    return true;
+  }
+};
+/** The arguments of a read that choose what it finds. */
+const LOOKS_FOR: ReadonlySet<string> = new Set(["field", "where", "sort", "text"]);
 
 /** `v` with each value closed to the models that `closed` says, wherever it is. */
 function closing(v: Val, closed: (leaf: Extract<Val, { t: "v" }>) => boolean): Val {
@@ -49,6 +110,8 @@ function sawClosed(store: UserStore, run: string, closed: Closed) {
     any: saw(actions),
     model: saw(actions.filter((a) => a.by.startsWith("model:"))),
     unsaid: !!ran && (closed.named(words, ran.started) || (unnamed && closed.since(ran.started))),
+    // Closed before it ran, the turn itself kept what it decided from the next (`RunState.closed`).
+    decides: !!ran && closed.since(ran.started) && decides(ran.plan),
   };
 }
 
@@ -80,6 +143,8 @@ export function closedSinceRead(store: UserStore, run: string, vals: readonly Va
  * model wrote, say no record: they go by what the turn, or its models, saw then (the audit) and by the collections its
  * plan names, so a turn that answers from an earlier one's answer is closed with it. `ranClosed`: whether what a turn's
  * run started (an automation, AU-142) read something closed since: nothing here says which of its answers that was.
+ * A turn that went by what it read (a condition, a list walked) is closed whole with it: that it said something at all may
+ * be what the closed thing decided (D-133).
  */
 export function historyNow(
   store: UserStore,
@@ -94,11 +159,12 @@ export function historyNow(
   let told = false;
   return turns.map((t) => {
     const saw = !t.run
-      ? { any: false, model: false, unsaid: false }
+      ? { any: false, model: false, unsaid: false, decides: false }
       : ranClosed?.(t.run)
-        ? { any: true, model: true, unsaid: true }
+        ? { any: true, model: true, unsaid: true, decides: true }
         : sawClosed(store, t.run, closed);
     told ||= saw.unsaid;
+    const whole = saw.decides && (saw.any || saw.unsaid);
     const isClosed = (v: Extract<Val, { t: "v" }>) => {
       const from = [...(v.from ? [v.from] : []), ...(v.refs ?? [])].map((f) => f.e);
       if (from.length) return closed.any(from);
@@ -108,7 +174,13 @@ export function historyNow(
       ...t,
       replies: t.replies.map((r) => ({
         ...r,
-        data: Object.fromEntries(Object.entries(r.data).map(([k, v]) => [k, closing(v, isClosed)])),
+        ...(whole ? { closed: true as const } : {}),
+        data: Object.fromEntries(
+          Object.entries(r.data).map(([k, v]) => [
+            k,
+            whole ? closedWhole(v) : closing(v, isClosed),
+          ]),
+        ),
       })),
     };
   });

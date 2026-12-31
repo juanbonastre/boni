@@ -1,16 +1,15 @@
 /**
  * The engine's `BoniPort` on the server (docs/automatizaciones.md §5.9, AU-127, AU-223, AU-230; phase F16 S1): how a
  * Boni step of an automation reaches today's code. Each unit is one plan of one step `a` that this code makes — a
- * `call` of the tool the step names, or a `read` of its reader — run by the account's agent as a flow runs in the
+ * `call` of the tool the step names, or a `read` of its reader — run by the account's agent in the
  * background (`Agent.boniCall`): every act goes through `decide` with the background origin (P7: what it creates is
- * proposed, a flow is never started from it), outside content keeps its labels (P4), and «Probar» runs it dry (A-19,
+ * proposed, no automation is started from it), outside content keeps its labels (P4), and «Probar» runs it dry (A-19,
  * D-43). Its answer is the step's value as the tool or the reader labelled it; the engine joins that label with
  * everything the call was given (AU-230), so it can only go down.
  *
  * Which of Boni's automations a run is comes from where the automation is stored and who made it (`boniOf`: one of
  * `BONI_STORED`'s ids, made by `BONI_AUTHOR`), never from the document: a person's automation is never one of Boni's,
- * whatever its id or its steps say. Boni's four are still flows in main, so none is found yet: they become automations
- * with their callers (F16 S2b).
+ * whatever its id or its steps say.
  */
 import {
   type Agent,
@@ -43,6 +42,7 @@ import {
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
+import { BUDGET_FLOW, FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "../boniIds.ts";
 import { knownSender, type MailHooks, runMailPiece } from "./mailPieces.ts";
 
 export interface BoniWiring {
@@ -80,16 +80,12 @@ export function wireBoni(w: BoniWiring | null): void {
   wired = w;
 }
 
-/**
- * Boni's own automations by the id they are stored under: the ids of their flows of before (flows.ts `FETCH_FLOW`,
- * `MAIL_FLOW`, `REVIEW_FLOW`, `BUDGET_FLOW`; written here so this file imports nothing of the old engine, AU-228, and
- * held equal by boni.test.ts), which their automations keep (AU-221).
- */
+/** Boni's own automations by the id they are stored under (../boniIds.ts, AU-221). */
 export const BONI_STORED: Readonly<Record<string, BoniAutomation>> = {
-  "traer-correo": "fetchMail",
-  "leer-correo": "readMail",
-  "revisar-guia": "reviewGuide",
-  "aviso-presupuesto": "budgetNotice",
+  [FETCH_FLOW]: "fetchMail",
+  [MAIL_FLOW]: "readMail",
+  [REVIEW_FLOW]: "reviewGuide",
+  [BUDGET_FLOW]: "budgetNotice",
 };
 
 /** Who made Boni's automations: the author of their flows' versions of before (`by: "preset"`, AU-221). */
@@ -106,14 +102,6 @@ export function boniOf(store: UserStore, id: string): BoniAutomation | undefined
   const automation = BONI_STORED[id];
   if (!automation) return undefined;
   return store.journal.automation(id)?.by === BONI_AUTHOR ? automation : undefined;
-}
-
-/**
- * Whether Boni's flow `id` runs as its automation (F16 S2c): converted, and the automation Boni's. «Volver al formato
- * anterior» (reverted) or a flow that could not be converted yet (kept) runs on the engine of before, as it did.
- */
-export function onNewEngine(store: UserStore, id: string): boolean {
-  return store.journal.flowConversion(id)?.state === "converted" && boniOf(store, id) !== undefined;
 }
 
 /** Whether Boni's automation `id` is on: its switch (AU-194), as the flow's was. */

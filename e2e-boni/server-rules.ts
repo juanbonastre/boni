@@ -4,9 +4,10 @@
  * page (`fixtures.ts` bundles it), so it imports only what a browser can run. What the server checks in code no
  * browser can load is written here again, in the server's order; `limit-cases.ts` is run against both.
  */
+import { accountLabel, backAddress } from "../apps/server/src/bankLimits.ts";
 import { screenRefs } from "../apps/server/src/screenRefs.ts";
 import { Invalid, normalizeSpec } from "../apps/server/src/v1/contract.ts";
-import { agentStepOf, chatPlan, chatTrigger } from "../packages/agent/src/chat.ts";
+import { chatChange } from "../packages/agent/src/chatChange.ts";
 import {
   DEFAULT_MODELS,
   modelsErrors,
@@ -17,7 +18,6 @@ import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import {
   DRAFT_MAX,
   FormatError,
-  RUN_TEXT_MAX,
   parseAutomation as readAutomation,
 } from "../packages/automations/src/format.ts";
 import { parsePackage } from "../packages/automations/src/packages.ts";
@@ -26,6 +26,7 @@ import {
   functionProblems,
   parseFunctionDoc,
 } from "../packages/automations/src/savedFunctions.ts";
+import { APP_ID } from "../packages/banks/src/model.ts";
 import { isoToDay } from "../packages/calendar/src/codec.ts";
 import { MAX_NAME, MAX_OPTIONS, nameKey, sameName } from "../packages/entities/src/names.ts";
 import { joinClashes } from "../packages/entities/src/ops.ts";
@@ -556,17 +557,6 @@ function newMyData(b: Rec, held: Held): Answer | null {
     : null;
 }
 
-/** A row of «Flujos» is a flow: its name and its state (`updateFlowRow`, flowsCollection.ts). */
-function changedFlowRow(b: Rec): Answer | null {
-  const { title, state, on, off, editable } = SYS.flows;
-  if (!isRec(b.values)) return bad("bad-body");
-  const given = Object.entries(b.values);
-  if (given.some(([k]) => !(editable as readonly string[]).includes(k))) return bad("read-only");
-  return given.some(([k, v]) => (k === title ? !trimmed(v) : k === state && v !== on && v !== off))
-    ? bad("bad-body")
-    : null;
-}
-
 /** A row of «Mis datos» is a collection or a page: what changes in it is done to that (myData.ts). */
 function changedMyData(id: string, b: Rec, held: Held): Answer | null {
   if (!isRec(b.values)) return bad("bad-body");
@@ -660,6 +650,7 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
     (b.pinned === undefined || typeof b.pinned === "boolean") &&
     (b.flow === undefined || b.flow === ""),
   "POST chats": (b) => str(b.page, 80),
+  "PUT chats/:id": (b) => chatChange(b) !== null,
   // A button, or with `event` a control he changed or the page he opened, which has no block (AU-116).
   "POST press": (b) =>
     BUTTON.test(String(b.page ?? "")) &&
@@ -671,22 +662,6 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
   "PUT models/tagged": (b) => Array.isArray(b.tags),
   "PUT models/account/:kind": (b) => b.value === null || typeof b.value === "string",
   "POST models/list": (b) => isModel("reader", b),
-  "POST flows": (b) => str(b.name, 80) && (b.from === undefined || str(b.from, 80)),
-  "PUT flows/:id": (b) =>
-    typeof b.base === "number" && !!b.plan && (b.name === undefined || str(b.name, 80)),
-  "PUT flows/:id/draft": (b) =>
-    Number.isInteger(b.base) &&
-    (b.base as number) >= 1 &&
-    isRec(b.plan) &&
-    Array.isArray(b.plan.steps) &&
-    isRec(b.trigger) &&
-    JSON.stringify([b.trigger, b.plan]).length <= DRAFT_MAX,
-  "PUT flows/:id/enabled": (b) => typeof b.enabled === "boolean",
-  // What he types in the run's form, each field a text.
-  "POST flows/:id/run": (b) =>
-    Object.values(rec(b.inputs)).every((v) => typeof v === "string" && v.length <= RUN_TEXT_MAX),
-  "POST flows/:id/revert": (b) => b.preset === true || typeof b.version === "number",
-  "PUT decisions/:area": (b) => typeof b.auto === "boolean",
   "PUT learning": (b) => typeof b.on === "boolean",
 };
 
@@ -766,15 +741,18 @@ function changedMail(b: Rec): Answer | null {
   return long(b.folder, 200) ? bad("bad-folder") : null;
 }
 
-/** A page's chat (`updateChat`, apps/server/src/pageChat.ts): what of it is given. */
-function changedChat(b: Rec): Answer | null {
-  if (typeof b.base !== "number") return badRequest();
-  const trigger = { chat: { page: "p", welcome: b.welcome ?? "", buttons: b.buttons ?? [] } };
-  const plan = chatPlan(
-    (b.instructions ?? "x") as string,
-    (b.actions ?? ["pages.figures"]) as never,
-  );
-  return chatTrigger(trigger) && agentStepOf(plan) ? null : bad("invalid");
+/** «Ajustes → Bancos» (`saveApp` and `setAccount`, apps/server/src/banks.ts), in the server's order. */
+function changedBanks(what: string, b: Rec): Answer | null {
+  if (what === "app") {
+    if (!APP_ID.test(String(b.id ?? "").trim())) return bad("bad-app");
+    if (!backAddress(b.redirect)) return bad("bad-address");
+    return String(b.key ?? "").includes("PRIVATE KEY-----") ? null : bad("bad-key");
+  }
+  if (!what.startsWith("accounts/")) return null;
+  if (b.label !== undefined && !accountLabel(b.label)) return bad("bad-label");
+  if (b.from === undefined) return null;
+  const day = isoToDay(b.from);
+  return day === null || day > Date.now() / 86_400_000 + 1 ? bad("bad-day") : null;
 }
 
 /** An automation's draft (`draftOf`, apps/server/src/automations/service.ts): its size, then its format. */
@@ -966,7 +944,8 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
   if (tree && method === "PUT") return typeof b.notes === "boolean" ? null : badRequest();
   const rows = at(/^types\/([^/]+)\/rows$/);
   if (rows && method === "POST") return newRow(typeOf(rows[1]), b, held);
-  if (method === "PUT" && p.startsWith(`rows/${SYS.flows.row}`)) return changedFlowRow(b);
+  // A row of «Automatizaciones» is changed in its editor (flowsCollection.ts).
+  if (method === "PUT" && p.startsWith(`rows/${SYS.flows.automation}`)) return bad("read-only");
   const my = at(/^rows\/sys_data_([^/]+)$/);
   if (my && method === "PUT") return changedMyData(my[1] as string, b, held);
   const row = at(/^rows\/([^/]+)$/);
@@ -1059,13 +1038,14 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
   if (p.startsWith("v1/")) return askedV1(`${method} ${p.slice("v1/".length)}`, b);
   if (!p.startsWith("agent/")) return null;
   const rest = p.slice("agent/".length);
+  if (rest.startsWith("banks/"))
+    return method === "PUT" ? changedBanks(rest.slice("banks/".length), b) : null;
   const auto = /^automations(?:\/([^/]+))?(?:\/(.+))?$/.exec(rest);
   if (auto) return askedAutomation(method, auto[1] ?? null, auto[2] ?? "", b, held);
   const models = rest.startsWith("models/")
     ? askedModels(`${method} ${rest}`, b, held.models)
     : null;
   if (models) return models;
-  if (method === "PUT" && /^chats\/[^/]+$/.test(rest)) return changedChat(b);
   if (method === "PUT" && /^visibility\/[^/]+$/.test(rest))
     return LEVELS.includes(b.level) ? null : bad("bad-level");
   if (method === "PUT" && /^access\/[^/]+$/.test(rest)) return newLevel(b);
@@ -1077,7 +1057,7 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
   }
   const fits =
     BODIES[`${method} ${rest}`] ??
-    BODIES[`${method} ${rest.replace(/^(conversations|chats|flows)\/[^/]+/, "$1/:id")}`] ??
+    BODIES[`${method} ${rest.replace(/^(conversations|chats)\/[^/]+/, "$1/:id")}`] ??
     BODIES[
       `${method} ${rest
         .replace(/^decisions\/[^/]+$/, "decisions/:area")

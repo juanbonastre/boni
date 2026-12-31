@@ -35,7 +35,8 @@ main. Its rules live in the repository: CLAUDE.md loads AGENTS.md, and docs/agen
 Follow them. This text only adds what a thread cannot read there.
 
 ## Before the first command
-- Attach the repository. Never clone, read or push any other repository of the owner's account.
+- Attach the repository. Never clone, read or push any other repository of the owner's account, except the one of the
+  way of working, for a change to it or a release's pass.
 - In the cloud container, set the clone's commit address to the GitHub noreply one, put Node 24 first on PATH, then
   run `make setup`.
 - Read the task's note in the owner's notes, and write there what was done.
@@ -78,7 +79,8 @@ Working preferences and traps met in this project, one file per subject. Decisio
 
 ## The project's settings
 
-- **Repositories:** this one only. No other repository of the account is attached or added by a thread.
+- **Repositories:** this one only. A thread that changes the way of working, or runs the method's pass, attaches the
+  method's too («The method», `docs/method.md`); no other of the account is attached or added.
 - **Models:** the coordinator and the threads on Opus 5.6, the threads at medium effort (`AGENTS.md`, «How a session
   works»). The repository's agents keep their own (`explorer`, Sonnet 5.6 low; `conformance-reviewer`, Opus 5.6
   medium). The project has no hard cap on threads: the limit is the instruction above.
@@ -95,9 +97,9 @@ Working preferences and traps met in this project, one file per subject. Decisio
   has a name of its own, so it is revoked alone (`docs/servidor.md`, «Un asistente desde fuera»). Neither is printed,
   written in a file of the repository or put in a message. No other secret goes there (the Android signing secrets are
   CI's, a model key is the owner's).
-- **Setup script:** installs the private network's client and never stops a thread from starting. pnpm is the version
-  `package.json` asks for (12.8.1) in the image since 2026-12-22; where it is not, a thread runs
-  `npm install -g pnpm@12.8.1` and says so.
+- **Setup script:** installs the private network's client and never stops a thread from starting. pnpm is in the
+  image since 2026-12-22, and fetches by itself the exact version `package.json` asks for; where it is not, a thread
+  runs `npm install -g` with that version and says so.
 - **Node:** the whole check passes with Node 24, CI's. With the image's default, 22, the tests of `packages/store` fail
   (`db.enableDefensive is not a function`), although `package.json` says `>=22`. A thread selects 24 before `make setup`.
 

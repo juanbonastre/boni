@@ -4,11 +4,8 @@ export {
   type AskAnswer,
   type AskView,
   type AutomationRan,
-  type Budget,
-  checkFlowDef,
   checkPlan,
-  type FlowDef,
-  flowDefOf,
+  endFlowWaits,
   IMAGES_NOTE,
   IMAGES_PER_READ,
   IMAGES_PER_TURN,
@@ -21,7 +18,6 @@ export {
   PLANNER_PROMPT_HASH,
   PROSE_READERS,
   paint,
-  proposeFlow,
   type RehearsalItem,
   type Reply,
   type RowsOf,
@@ -46,19 +42,24 @@ export {
 } from "./asking.ts";
 export {
   type AgentStep,
-  agentStepOf,
   CHAT_ACTIONS,
   CHAT_INSTRUCTIONS,
+  CHAT_INSTRUCTIONS_BEFORE,
   CHAT_LIMITS,
   type ChatAction,
   type ChatButton,
   type ChatScope,
   type ChatTrigger,
-  chatFlowOk,
   chatPlan,
-  chatPlanErrors,
   chatTrigger,
 } from "./chat.ts";
+export {
+  CHAT_LEVELS,
+  CHAT_SETTINGS,
+  type ChatChange,
+  type ChatLevel,
+  chatChange,
+} from "./chatChange.ts";
 export { historyNow } from "./closedSince.ts";
 export {
   type ConfirmRow,
@@ -160,10 +161,13 @@ export {
 } from "./memories.ts";
 export {
   anthropicCost,
+  anthropicOptions,
   CONNECTIONS,
   type Connection,
   choiceId,
   DEFAULT_MODELS,
+  DIRECT_MODELS,
+  type DirectModel,
   EMPTY_LIST,
   EVAL_DAYS,
   type EvalMark,
@@ -205,7 +209,6 @@ export {
   type Plan,
   type PlanResult,
   planSchema,
-  planVocabulary,
   READERS,
   REPLY_COMPONENTS,
   type ReaderKind,
@@ -284,7 +287,9 @@ export {
   type AgentReply,
   type AgentRequest,
   type AnswerField,
+  agentPrompt,
   type CodeTool,
+  PAGE_PROMPT,
   type Planner,
   roundArgNames,
   roundCatalog,
@@ -314,7 +319,6 @@ export {
   entityVal,
   FIELD_KINDS,
   type FlowStarter,
-  type FlowWriter,
   fieldByName,
   fieldName,
   fieldSaid,
@@ -336,6 +340,7 @@ export {
   readStore,
   readWhole,
   recordsNamed,
+  someOpaque,
   type ToolDef,
   ToolError,
   ToolRegistry,
@@ -349,7 +354,7 @@ export {
   undecidedBy,
 } from "./tools.ts";
 export { refsOf } from "./trace.ts";
-export { manualInputs, newFlowId, originOf, runnableNames, triggerOk } from "./trigger.ts";
+export { manualInputs, newFlowId, runnableNames } from "./trigger.ts";
 export {
   rowCollectionIn,
   TURN_STEPS,

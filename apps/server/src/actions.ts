@@ -35,7 +35,7 @@ import { withConnectorActions } from "./connectorActions.ts";
 import { withDataActions } from "./dataActions.ts";
 import { withFailureActions } from "./failureActions.ts";
 import { withFileActions } from "./fileActions.ts";
-import { withFlowActions } from "./flowActions.ts";
+import { withFreeActions } from "./free.ts";
 import { withFunctionSteps } from "./functionSteps.ts";
 import { withInboxActions } from "./inboxActions.ts";
 import { withInvitations } from "./invitationEvents.ts";
@@ -45,7 +45,7 @@ import { withKept } from "./runUndo.ts";
 import { withTurnActions } from "./turnActions.ts";
 
 /**
- * The list of actions (docs/sistema.md §4.1, F10; D-41): one for the app, the planner, the flows and the MCP. The
+ * The list of actions (docs/sistema.md §4.1, F10; D-41): one for the app, the planner, the automations and the MCP. The
  * registry is the list (the core's tools, Boni's pieces, an extension's steps, the pages'); this file says, for each
  * route of the API that changes something, which action it runs (the same code, with the origin «The owner desde este
  * dispositivo»), or why it is none; and, for each action, its tool in the MCP or why it has none. `actions.test.ts`
@@ -53,22 +53,22 @@ import { withTurnActions } from "./turnActions.ts";
  * and its tool, does not merge.
  */
 
-/** The server's registry: the planner's, the flow editor's catalogue (D-41) and the MCP's `flows_describe`. */
+/** The server's registry: the planner's, «Acción de Boni»'s (D-41) and the MCP's. */
 export function serverRegistry(): ToolRegistry {
-  const all = withInvitations(
-    withClashes(
-      withRunProposal(
-        withRunActions(
-          withConversionActions(
-            withPackageActions(
-              withAskActions(
-                withFunctionActions(
-                  withPublishActions(
-                    withAutomationActions(
-                      withConnectorActions(
-                        withCalendarActions(
-                          withInboxActions(
-                            withFlowActions(
+  const all = withFreeActions(
+    withInvitations(
+      withClashes(
+        withRunProposal(
+          withRunActions(
+            withConversionActions(
+              withPackageActions(
+                withAskActions(
+                  withFunctionActions(
+                    withPublishActions(
+                      withAutomationActions(
+                        withConnectorActions(
+                          withCalendarActions(
+                            withInboxActions(
                               withFileActions(
                                 withFailureActions(
                                   withTurnActions(
@@ -116,8 +116,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
     "automations.edit",
   ],
   "POST /api/agent/proposals/:id/reject": ["inbox.reject"],
-  // «Datos» (dataActions.ts and the core's): a collection, its fields, a record. A row of «Flujos», «Mis datos» or
-  // «Páginas» is that area's own (flow, collection, page), as the route runs it.
+  // «Datos» (dataActions.ts and the core's): a collection, its fields, a record. A row of «Automatizaciones», «Mis datos» or
+  // «Páginas» is that area's own (automation, collection, page), as the route runs it.
   "POST /api/data/types": ["schema.create_type"],
   "DELETE /api/data/types/:type": ["schema.delete_type"],
   "PUT /api/data/types/:type/parent": ["schema.move_type"],
@@ -127,26 +127,14 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "PUT /api/data/types/:type/fields/:field": ["schema.update_field"],
   "DELETE /api/data/types/:type/fields/:field": ["schema.remove_field"],
   "PUT /api/data/rows/:id/type": ["entities.move"],
-  "POST /api/data/types/:type/rows": [
-    "entities.create",
-    "flows.save",
-    "schema.create_type",
-    "pages.create",
-  ],
-  "PUT /api/data/rows/:id": ["entities.update", "flows.save", "schema.rename_type", "pages.update"],
+  "POST /api/data/types/:type/rows": ["entities.create", "schema.create_type", "pages.create"],
+  "PUT /api/data/rows/:id": ["entities.update", "schema.rename_type", "pages.update"],
   "DELETE /api/data/rows/:id": [
     "entities.delete",
-    "flows.delete",
     "schema.delete_type",
     "pages.delete",
     "automations.delete",
   ],
-  // «Flujos» (flowActions.ts and the core's).
-  "POST /api/agent/flows": ["flows.save"],
-  "PUT /api/agent/flows/:id": ["flows.save"],
-  "PUT /api/agent/flows/:id/enabled": ["flows.enable"],
-  "DELETE /api/agent/flows/:id": ["flows.delete"],
-  "POST /api/agent/flows/:id/run": ["flows.run"],
   // «Automatizaciones» (automations/actions.ts, AU-168): each route is its action, run by `runAction`.
   "POST /api/agent/automations": ["automations.create"],
   // «Guardar como automatización» (AU-143): a turn's plan as a draft.
@@ -169,8 +157,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "PUT /api/agent/automations/:id/pins/:step": ["automations.pin"],
   "DELETE /api/agent/automations/:id/pins/:step": ["automations.pin"],
   "POST /api/agent/automations/:id/runs/:run/pin": ["automations.pin"],
-  // F16 P1: «Volver al formato anterior», «Convertir otra vez» and «Cerrar» on the band (automations/conversion.ts).
-  "POST /api/agent/automations/:id/conversion": ["automations.convert"],
+  // F16 P1: «Cerrar» on the band (automations/conversion.ts).
   "POST /api/agent/automations/conversion": ["automations.convert"],
   // «Funciones» (automations/functions.ts, AU-147).
   "POST /api/agent/automations/functions": ["automations.function"],
@@ -184,11 +171,16 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/agent/automations/packages/preview": ["automations.package"],
   "DELETE /api/agent/automations/packages/:pack": ["automations.package"],
   "POST /api/agent/automations/packages/:pack/restore": ["automations.package"],
-  // A page's chat (pageChat.ts, D-61) is a flow: made for its page and changed in its block's panel.
-  "POST /api/agent/chats": ["flows.save"],
-  "PUT /api/agent/chats/:id": ["flows.save"],
-  // A page's button (buttons.ts, D-60): the action it names, or its flow by hand, as a turn of the owner's.
-  "POST /api/agent/press": ["entities.create", "entities.update", "entities.delete", "flows.run"],
+  // A page's chat (automations/newChat.ts, D-61) is an automation, made for its page.
+  "POST /api/agent/chats": ["automations.create"],
+  "PUT /api/agent/chats/:id": ["automations.publish"],
+  // A page's button (buttons.ts, D-60): the action it names, as a turn of the owner's, or its automation.
+  "POST /api/agent/press": [
+    "entities.create",
+    "entities.update",
+    "entities.delete",
+    "automations.run",
+  ],
   // Boni Calendar: a record moved, made or deleted in the grid; a calendar of the list (calendarActions.ts).
   "POST /api/apply": ["entities.create", "entities.update", "entities.delete"],
   // «Hoy»: a task left undone, ticked or put on today; one day of a series in one record is made an event apart.
@@ -223,11 +215,11 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
  * The routes that are an Undo, each with the way of undoing it is (`UndoWay`, docs/sistema.md §4.1). Which actions each
  * takes back is each action's own word (`ToolDef.undo`), so a new action says it once, where it is defined. What comes
  * back from the trash comes back by the route of what the action's arguments name: a page, a column, else a record (a
- * note, a collection, a flow).
+ * note, a collection, an automation).
  */
 const UNDO_WAY_ROUTES: Readonly<Record<string, { way: UndoWay; of?: (t: ToolDef) => boolean }>> = {
-  // The run's operations, and what it changed beside the log (runUndo.ts, AgentHost.undoKept): what it switched or
-  // deleted in «Flujos», a calendar's definition, a collection's tabs or tree, the mail's settings and guide.
+  // The run's operations, and what it changed beside the log (runUndo.ts, AgentHost.undoKept): a
+  // calendar's definition, a collection's tabs or tree, the mail's settings and guide.
   "POST /api/agent/runs/:id/undo": { way: "run" },
   // A movement of the money screen, taken back there.
   "DELETE /api/v1/actions/:id": { way: "screen" },
@@ -237,7 +229,6 @@ const UNDO_WAY_ROUTES: Readonly<Record<string, { way: UndoWay; of?: (t: ToolDef)
     of: (t) => t.area !== "pages" && !namesAField(t),
   },
   "POST /api/data/types/:type/fields/:field/restore": { way: "trash", of: namesAField },
-  "POST /api/agent/flows/:id/revert": { way: "version" },
   "POST /api/agent/proposals/:id/restore": { way: "bandeja" },
 };
 function namesAField(t: ToolDef): boolean {
@@ -314,7 +305,6 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "PUT /api/agent/automations/:id/pins/:step": "automations.pin",
   "DELETE /api/agent/automations/:id/pins/:step": "automations.pin",
   "POST /api/agent/automations/:id/runs/:run/pin": "automations.pin",
-  "POST /api/agent/automations/:id/conversion": "automations.convert",
   "POST /api/agent/automations/conversion": "automations.convert",
   "POST /api/agent/automations/functions": "automations.function",
   "POST /api/agent/automations/functions/test": "automations.test",
@@ -361,23 +351,12 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
     "data.ts takes the column by id and answers its HTTP code",
   "PUT /api/data/rows/:id/type": "data.ts moves the row by ids and answers its HTTP code",
   "POST /api/data/types/:type/rows":
-    "a row of «Automatizaciones», «Mis datos» or «Páginas» is that area's own: four actions by the collection's kind",
-  "PUT /api/data/rows/:id": "a row's change is its area's own by the row's kind: four actions",
+    "a row of «Mis datos» or «Páginas» is that area's own: three actions by the collection's kind",
+  "PUT /api/data/rows/:id": "a row's change is its area's own by the row's kind: three actions",
   "DELETE /api/data/rows/:id": "a row's deletion is its area's own by the row's kind: four actions",
-  "POST /api/agent/flows":
-    "The owner's editor saves the whole flow with its draft and answers its detail",
-  "PUT /api/agent/flows/:id":
-    "The owner's editor saves the whole flow with its draft and answers its detail",
-  "PUT /api/agent/flows/:id/enabled":
-    "the flows service keeps what it switched for a run's Undo; a route has no run, and it answers the flow's detail",
-  "DELETE /api/agent/flows/:id":
-    "the flows service keeps what it deleted for a run's Undo; a route has no run",
-  "POST /api/agent/flows/:id/run":
-    "it starts a live run the app follows (its stream), not the action's answer",
-  "POST /api/agent/chats":
-    "a page's chat is saved as a flow by the chat's editor, with its own answer",
+  "POST /api/agent/chats": "a page's chat is made with Boni's own document, published and on",
   "PUT /api/agent/chats/:id":
-    "a page's chat is saved as a flow by the chat's editor, with its own answer",
+    "a page's chat changed in its block: only what the block shows, published over the version that runs",
   "POST /api/agent/press":
     "a page's button runs what it is set to do: one of four actions, chosen by the button",
   "POST /api/observations/:series/promote":
@@ -450,13 +429,14 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
     "the MCP's writer names properties by their names, makes an option that is missing and links by title, as an assistant; the core's refuses those",
   upload_file: "it receives the file's bytes and makes the note that keeps them",
   edit: "it changes a note's text by replacing a piece of it, which no action does",
-  append: "it adds to a note's text at its end, which no action does",
+  append:
+    "it finds the note by id or by its collection and title, and says when the text was there already",
   set_properties:
     "the MCP's writer names properties by their names, makes an option that is missing and links by title; the core's refuses those",
   trash: "it takes the note by id or by its collection and title, and says what went",
   set_description: "it changes only a collection's description, by its name",
   create_collection:
-    "it makes a collection with its fields in one call: schema.create_type and schema.add_field",
+    "it answers the properties it made and names what is wrong in one, over the same newCollection as schema.create_type",
   finanzas_import: "the money's import: many movements read from a bank's file, with their rules",
   finanzas_close: "the money's month closed: many movements updated at once",
   automations_describe:
@@ -465,11 +445,6 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
     "it leaves an inert proposal, its «Sí» lowered, that only the owner's hand accepts (AU-140, AU-144)",
   automations_test: "it tries his draft and keeps nothing, answering facts: codes and counts",
   automations_runs: "it answers runs in the MCP's own words, codes and counts and no texts",
-  flows_describe:
-    "the old name of automations_describe for one more version, with the plan language",
-  flows_propose: "the old name of automations_propose: the plan of before, through the translator",
-  flows_test: "the old name of automations_test for one more version",
-  flows_runs: "the old name of automations_runs for one more version",
 };
 
 /** The owner's words, typed on his device: what a route's arguments are labelled as for the policy. */
@@ -545,6 +520,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/logout": "salir es del dueño",
   "POST /api/v1/login": "entrar es del dueño",
   "POST /api/v1/logout": "salir es del dueño",
+  "GET /api/push": "sus dispositivos",
   "PUT /api/push": "sus dispositivos",
   "DELETE /api/push": "sus dispositivos",
   "PUT /api/agent/visibility/:type": "el nivel de una colección para la IA (A-04)",
@@ -582,10 +558,20 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/data/audit/undo-by": "deshace lo que hizo uno desde un momento, desde «Auditoría»",
   "PUT /api/data/memories/:id": "lo que Boni sabe de él lo corrige él (A-11)",
   "DELETE /api/data/memories/:id": "lo que Boni sabe de él lo quita él (A-11)",
-  "PUT /api/agent/decisions/:area": "lo que Boni hace solo (docs/fiabilidad.md)",
   "PUT /api/agent/learning": "lo que Boni aprende solo (D-54)",
   "PUT /api/account/externals": "sus calendarios de fuera: su dirección es su clave (A-05)",
   "POST /api/mail/forget": "la cuenta de correo, su servidor y su contraseña (A-05)",
+  // The banks: a key, a consent at his bank, and what of it becomes his money. None of it is any model's to ask.
+  "PUT /api/agent/banks/app": "la clave con la que Boni lee sus bancos (A-05)",
+  "DELETE /api/agent/banks/app": "la clave con la que Boni lee sus bancos (A-05)",
+  "POST /api/agent/banks/link": "el permiso para leer un banco lo da él, en la web de su banco",
+  "DELETE /api/agent/banks/:id": "el permiso para leer un banco lo quita él",
+  "POST /api/agent/banks/sync": "lee sus bancos ahora: hay pocas lecturas al día",
+  "PUT /api/agent/banks/alone": "lo que Boni hace solo (docs/fiabilidad.md)",
+  "PUT /api/agent/banks/accounts/:key": "qué cuentas del banco lee Boni y desde cuándo",
+  "POST /api/agent/banks/enter": "lo que dio el banco pasa a ser dinero suyo cuando él lo dice",
+  "POST /api/agent/banks/lines/:id": "qué movimiento es cada línea del banco lo dice él",
+  "POST /api/agent/banks/undo": "deshace lo que él apuntó de sus bancos",
   "PUT /api/mail/authserv":
     "de qué servidor de correo se fía Boni para saber quién escribe un correo (AU-250): lo elige él",
   "POST /api/agent/extensions/:id/activate":
@@ -610,18 +596,10 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/agent/confirm": "the conversation: the owner's touch on a card",
   "POST /api/agent/decline": "the conversation: the owner's touch on a card",
   "POST /api/agent/live/:id/stop": "the conversation: «Parar» a turn",
-  "POST /api/agent/requests/:id/answer": "a flow's question, answered",
-  "POST /api/agent/requests/:id/dismiss": "a flow's question, set aside",
+  "POST /api/agent/requests/:id/answer": "an automation's question, answered",
+  "POST /api/agent/requests/:id/dismiss": "an automation's question, set aside",
   "POST /api/pages/:id/feed":
     "what a page's blocks take from automations, computed as it opens (AU-135): each runs only to read, changes nothing",
-  "POST /api/agent/flows/check": "checks a flow, changes nothing",
-  "POST /api/agent/flows/:id/test": "«Probar» a flow (flows.test): it runs dry, changes nothing",
-  // A flow's draft (task 80): what the owner changes in his editor, kept as he changes it; «Guardar» is `flows.save`. No
-  // model writes it (what the user changes, the AI only proposes, D-41), and nothing runs it.
-  "PUT /api/agent/flows/:id/draft":
-    "the flow editor keeps the owner's unsaved changes (its draft): nothing runs it; «Guardar» is flows.save",
-  "DELETE /api/agent/flows/:id/draft":
-    "«Descartar» in the flow editor: the owner's unsaved changes dropped, the flow as it was saved",
   "POST /api/data/files": "a file's bytes from the owner's device: no model has them",
   "POST /api/data/files/upload": "a file's bytes from the owner's device: no model has them",
   "POST /api/data/files/uses": "counts the pages that show a file, changes nothing",
@@ -636,6 +614,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/collections/link-column":
     "made with «Enlazar» when the owner accepts a card linked to an external event (inbox.accept, task 50)",
   "PUT /api/data/language": "the app's own language, chosen in its «Ajustes»",
+  "PUT /api/data/free":
+    "the hours, days and calendars «Cuándo estás libre» works with, chosen in its own window (DT-55)",
   "PUT /api/data/left-notice":
     "whether his devices are told each day of what was left undone, and when, chosen in «Ajustes» (A-17)",
   "PUT /api/account/prefs":
@@ -656,14 +636,10 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "DELETE /api/v1/widgets/:id": "the money screen's layout (v1)",
 };
 
-/** Why the actions of the flows of before have no tool of their own: the MCP's `flows_*` call their twins (AU-144). */
-const FLOWS_OF_BEFORE =
-  "the format of before: the MCP's flows_* are aliases, for one more version, of automations_* (AU-144)";
-
 /**
  * Each action's tool in Boni's MCP, or why it has none: the owner's touch needs his card, which an assistant cannot
- * paint; Boni's own pieces and an extension's steps run only in a flow (A-19), which the MCP proposes with
- * `flows_propose`.
+ * paint; Boni's own pieces and an extension's steps run only in an automation (A-19), which the MCP proposes
+ * with `automations_propose`.
  */
 export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "entities.query": "query",
@@ -671,6 +647,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "entities.origin": "origin",
   "entities.dated": "timeline",
   "entities.changes": "recent_changes",
+  "calendar.free": {
+    why: "no model may read it (DT-55): beside timeline, his free hours would say that something is kept from it",
+  },
   "pages.read": {
     why: "no tool of the MCP reads a page: an assistant reads the rows it shows with query, and writes pages by their id",
   },
@@ -686,6 +665,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "schema.describe": "collections",
   "entities.create": "create",
   "entities.update": "set_properties",
+  "entities.append": "append",
   "entities.delete": "trash",
   "schema.create_type": "create_collection",
   "schema.add_field": {
@@ -697,10 +677,6 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "schema.delete_type": { why: "deleting is the owner's touch: his card, in his app" },
   "schema.remove_field": { why: "deleting is the owner's touch: his card, in his app" },
   "entities.move": "move_note",
-  "flows.enable": { why: "The owner's touch: his card, in his app (P21)" },
-  "flows.delete": { why: "deleting is the owner's touch: his card, in his app" },
-  "flows.test": { why: FLOWS_OF_BEFORE },
-  "flows.runs": { why: FLOWS_OF_BEFORE },
   "files.read": {
     why: "a file the owner drops is read in his own turn, from his screen (P23): an assistant has no screen of his",
   },
@@ -718,8 +694,6 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   },
   "inbox.correct": { why: "The owner's touch: his card, in his app (P21)" },
   "memory.save": { why: "an assistant writes the owner's instructions with edit (guide)" },
-  "flows.run": { why: "The owner's touch: his card, in his app (P8)" },
-  "flows.save": { why: FLOWS_OF_BEFORE },
   notify: { why: "Boni tells the owner; an assistant answers in its own chat" },
   "pages.create": "pages_create",
   "pages.add_block": "pages_add_block",
@@ -789,11 +763,11 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "connectors.mail_review": { why: "Boni's own reviewer, on its budget, from the owner's turn" },
   "extensions.enable": { why: "The owner's touch: his card, in his app (P21)" },
 };
-/** The areas whose actions run only inside a flow (A-19): their control is «Añadir paso», and no MCP tool. */
+/** The areas whose actions run only inside an automation (A-19): their control is «Añadir paso», and no MCP tool. */
 export const FLOW_ONLY_AREAS: readonly string[] = ["boni", "extensions"];
 /**
- * Whether an action runs only inside a flow: Boni's pieces and an extension's steps. The owner's touch on an extension
- * (switching it on or off) is his, in Ajustes, not a step; and what Boni says of itself is read from his chat.
+ * Whether an action runs only inside an automation: Boni's pieces and an extension's steps. The owner's touch on an
+ * extension (switching it on or off) is his, in Ajustes, not a step; and what Boni says of itself is read from his chat.
  */
 export const flowOnly = (t: Pick<ToolDef, "area" | "effect">): boolean =>
   FLOW_ONLY_AREAS.includes(t.area) &&

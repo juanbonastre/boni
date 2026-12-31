@@ -38,6 +38,7 @@ describe("D-109 · what is charged is counted, whatever became of the call", () 
     for (const [stop_reason, code] of [
       ["max_tokens", "max-tokens"],
       ["refusal", "refusal"],
+      ["schema_enforcement_failed", "not-json"],
     ]) {
       const p = new AnthropicProvider({
         apiKey: KEY,

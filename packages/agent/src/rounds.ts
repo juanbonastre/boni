@@ -97,6 +97,8 @@ export interface AgentCall {
   reads: boolean;
   /** «Herramientas de código» (AU-58): tools of the plan by name, besides the reads and writes. */
   codeTools?: CodeTool[];
+  /** «Esta página» (AU-137): what the page of the chat shows, block by block, each part with its label. */
+  page?: Labelled[];
   maxRounds: number;
   today: string;
   zone: string;
@@ -133,6 +135,8 @@ export interface AgentRequest {
   tools: string[];
   /** The «Herramientas de código», when the step has any: each one's name and inputs, never its code. */
   codeTools?: Json;
+  /** What the page of its chat shows (AU-137), by the planner's view: only with «Esta página». */
+  page?: Json;
   today: string;
   zone: string;
   language: string;
@@ -394,6 +398,7 @@ class Rounds {
       ),
     );
     this.env.set("instructions", list(call.instructions.map(valOf), SAID));
+    if (call.page) this.env.set("page", list(call.page.map(valOf), SAID));
   }
 
   request(again?: AgentRequest["again"]): AgentRequest {
@@ -430,6 +435,13 @@ class Rounds {
             })),
           }
         : {}),
+      ...(c.page
+        ? {
+            page: (this.env.get("page") as Extract<Val, { t: "list" }>).items.map((v, i) =>
+              toPlannerView(v, `$page[${i}]`),
+            ),
+          }
+        : {}),
       today: c.today,
       zone: c.zone,
       language: c.language,
@@ -461,7 +473,12 @@ class Rounds {
 
   /** A plan as the model wrote it, validated: the plan language with this round's tools, and only calls in it. */
   check(given: unknown): { plan: Plan } | { errors: string[] } {
-    const bound = ["rows", "instructions", ...this.views.map((_, i) => `round${i + 1}`)];
+    const bound = [
+      "rows",
+      "instructions",
+      ...(this.call.page ? ["page"] : []),
+      ...this.views.map((_, i) => `round${i + 1}`),
+    ];
     const valid = validatePlan(given, roundCatalog(this.call), "", bound);
     if (!valid.ok) return { errors: valid.errors };
     // No asking, no reader, no reply (AU-198): a round's plan only calls its tools.
@@ -733,6 +750,30 @@ When "answer" has "cites" (the reply of a chat), "texto" is the reply's words wi
 figure goes, and each figure goes in a, b, c or d by ref to what a tool gave ({"ref": "$round1.s1.total"}), never
 written by you: a digit of your own in "texto" or in a slot is refused. When "answer" has fields and "cites", a
 number or text field never holds a digit you wrote: a number goes by ref to what a tool gave.`;
+
+/**
+ * Boni's own rules for the chat of a page (AU-137, task 361), told after `AGENT_PROMPT` and only with «Esta página»:
+ * what the chat is for is the owner's («Instrucciones»); how a page is read and changed is the same for all of them, so
+ * it is here and no chat has to say it. Chats of before carry it in their instructions by the names of the old tools.
+ */
+export const PAGE_PROMPT = `
+This step answers in a chat placed on one of the user's pages, made for one thing: "instructions" says which. Keep to
+it, and to what the page shows and the connected collections hold; asked for something else, say in one sentence what
+this chat is for. What was written is in "rows": "message", "values" (what the page's controls hold now) and "chat" (the last
+messages).
+"page" is what the page shows: each block with its id ("block"), its kind and what it counts, and each control with its
+name; on a very long page, a last entry says in "more" how many blocks are not there.
+pageFigures {block} computes one block's numbers with the page's values, by the block's id: use it for any figure the
+page shows, and cite "total" and "count" by ref. pageSetValue {control, value} changes a control, by its name, and so
+every block that reads it; pageAddBlock {block} adds a number, a chart, a table, a control or a text over a collection
+the page shows. Both wait for the user's yes on a card. The figures you read before that yes are those of the values the
+page holds now: to answer about others, use the reading tools, and never say a value is changed or a block added,
+only that you have proposed it. The instructions may name the same tools pages.figures, pages.set_value and
+pages.add_block, and entities.query and entities.aggregate for find, count and sum.`;
+
+/** What an «Agente» is told: with «Esta página», also how its chat reads and changes the page. */
+export const agentPrompt = (r: Pick<AgentRequest, "page">): string =>
+  r.page ? `${AGENT_PROMPT}\n${PAGE_PROMPT}` : AGENT_PROMPT;
 
 /** The JSON schema of a round's plan (AU-198): the plan language's, with the argument names this round's tools take. */
 export function roundArgNames(call: Pick<AgentCall, "answer" | "cites" | "codeTools">): string[] {

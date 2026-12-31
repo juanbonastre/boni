@@ -563,7 +563,7 @@ describe("reconcileRows", () => {
   });
 
   it("D-107 · keeps a repetition that it cannot read: the event shows none, and no edit of it takes it away", () => {
-    const rule = "FREQ=MONTHLY;BYDAY=2TU,4TU";
+    const rule = "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1";
     const kept = row("agenda", "s9", {
       title: "Claustro",
       date: "2026-10-05",
@@ -789,7 +789,7 @@ describe("series kept as separate notes", () => {
   });
 
   it("D-107 · keeps a series' rule that it cannot read", () => {
-    const rule = "FREQ=MONTHLY;BYDAY=2TU,4TU";
+    const rule = "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1";
     const odd = { ...r, values: { ...r.values, series_rule: rule } };
     const ev = rowToEvent(m, odd) as CalEvent;
     expect(eventToRow(m, odd, { ...ev, title: "Otro" }).values).toMatchObject({

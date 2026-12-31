@@ -22,7 +22,7 @@ async function open(page: Page) {
       },
     };
   });
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
 }
 
@@ -41,6 +41,8 @@ test("a calendar's reminders are chosen in Settings and its events become notifi
   await page.locator(".ctx").getByRole("menuitem", { name: "Avisos…" }).click();
   const block = page.locator(".reminder-cal", { hasText: "Docencia" });
   await expect(block).toBeInViewport();
+  // The one asked for is the one pointed at, not the first of the list (task 375).
+  await expect(block.locator(".choice-btn").first()).toBeFocused();
   await block.locator(".setting", { hasText: "Eventos con hora" }).locator(".choice-btn").click();
   await page.locator(".choice-menu .menu-item", { hasText: "10 min antes" }).click();
   await block.locator(".reminder-cal-name").click(); // closes the menu, not Settings

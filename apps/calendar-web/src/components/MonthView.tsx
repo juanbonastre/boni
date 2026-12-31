@@ -1,5 +1,6 @@
 /** The month view: weeks as rows on an epoch so scrolling never moves them, all-day bars and timed chips per day. */
 import {
+  type CalEvent,
   type CivilDay,
   civilFromDays,
   type DaySegment,
@@ -8,7 +9,6 @@ import {
   isProposalId,
   type Locale,
   layoutSpans,
-  startOfMonth,
   startOfWeek,
   weekdayNames,
 } from "@boni/calendar";
@@ -23,7 +23,7 @@ import {
   useState,
 } from "react";
 import { monthWord } from "../dateText.ts";
-import type { DayIndex } from "../engine/dayIndex.ts";
+import { type DayIndex, isDoneDay } from "../engine/dayIndex.ts";
 import { clamp, looksLikeNotch, wheelPixels } from "../engine/viewport.ts";
 import { dayName, eventName } from "../eventName.ts";
 import { useCalendarMap, useDayIndex, useToday } from "../hooks.ts";
@@ -325,20 +325,58 @@ const WeekRow = memo(function WeekRow(p: {
   const { weekStart, index } = p;
   const bars = useMemo(() => {
     const items = index.allDay.flatMap((e) =>
-      e.when.kind === "allday"
+      e.when.kind === "allday" && !isDoneDay(e)
         ? [{ id: e.id, startDay: e.when.startDay, endDay: e.when.endDay }]
         : [],
     );
     return layoutSpans(items, weekStart, weekStart + 6);
   }, [index.allDay, weekStart]);
+  // What is done takes no line from what is to come: the day's bars and hours go first (task 375).
+  const done = useMemo(() => {
+    const byDay = new Map<CivilDay, CalEvent[]>();
+    for (const e of index.allDay)
+      if (e.when.kind === "allday" && isDoneDay(e)) {
+        const list = byDay.get(e.when.startDay);
+        if (list) list.push(e);
+        else byDay.set(e.when.startDay, [e]);
+      }
+    return byDay;
+  }, [index.allDay]);
   const more = p.compact ? MORE_PHONE : LANE;
   const capacity = Math.max(1, Math.floor((p.rowH - HEAD - 4 - (more - LANE)) / LANE));
   const used = bars.reduce((m, b) => Math.max(m, b.lane + 1), 0);
   // The bars never leave their week: over what fits (or with no line left for a day's hours), the last line is «+N más».
   const days = Array.from({ length: 7 }, (_, i) => weekStart + i);
-  const fits = used < capacity || (used === capacity && !days.some((d) => index.timed.get(d)));
+  const fits =
+    used < capacity || (used === capacity && !days.some((d) => index.timed.get(d) || done.get(d)));
   const lanes = fits ? used : capacity - 1;
   const chipCap = Math.max(0, capacity - lanes);
+  /** The done ones shown, with their lines: under their day's hours or, with no room there, in a line its bars leave free. */
+  const doneBars: { ev: CalEvent; day: CivilDay; line: number }[] = [];
+  const cells = days.map((day) => {
+    const segs = [...(index.timed.get(day) ?? [])].sort(
+      (a, b) => a.start - b.start || a.eventId.localeCompare(b.eventId),
+    );
+    const here = bars.filter((b) => b.startDay <= day && day <= b.endDay);
+    const under = here.filter((b) => b.lane >= lanes);
+    const over = done.get(day) ?? [];
+    const free = Array.from({ length: lanes }, (_, i) => i).filter(
+      (i) => !here.some((b) => b.lane === i),
+    );
+    const total = segs.length + under.length + over.length;
+    const up = over.slice(0, Math.min(free.length, Math.max(0, total - chipCap)));
+    const left = total - up.length;
+    const room = left > chipCap ? Math.max(0, chipCap - 1) : left;
+    const shown = segs.slice(0, room);
+    const down = over.slice(up.length, up.length + room - shown.length);
+    up.forEach((ev, i) => {
+      doneBars.push({ ev, day, line: free[i] ?? 0 });
+    });
+    down.forEach((ev, i) => {
+      doneBars.push({ ev, day, line: lanes + shown.length + i });
+    });
+    return { day, shown, below: down.length, hidden: left - shown.length - down.length };
+  });
 
   return (
     <div className="week-row" style={{ top: `${p.top * p.rowH}px`, height: `${p.rowH}px` }}>
@@ -348,15 +386,8 @@ const WeekRow = memo(function WeekRow(p: {
           {p.compact ? isoWeek(weekStart + 3) : t("grid.week", { n: isoWeek(weekStart + 3) })}
         </span>
       )}
-      {days.map((day) => {
+      {cells.map(({ day, shown, below, hidden }) => {
         const { y, m, d } = civilFromDays(day);
-        const segs = [...(index.timed.get(day) ?? [])].sort(
-          (a, b) => a.start - b.start || a.eventId.localeCompare(b.eventId),
-        );
-        const under = bars.filter((b) => b.lane >= lanes && b.startDay <= day && day <= b.endDay);
-        const total = segs.length + under.length;
-        const shown = total > chipCap ? segs.slice(0, Math.max(0, chipCap - 1)) : segs;
-        const hidden = total - shown.length;
         const odd = (y * 12 + m) % 2 === 1;
         return (
           <div
@@ -413,6 +444,7 @@ const WeekRow = memo(function WeekRow(p: {
               <button
                 type="button"
                 className="more"
+                style={below > 0 ? { marginTop: `${below * LANE}px` } : undefined}
                 aria-label={t("month.more", { n: hidden })}
                 tabIndex={p.shown ? 0 : -1}
                 onClick={() => {
@@ -427,45 +459,83 @@ const WeekRow = memo(function WeekRow(p: {
           </div>
         );
       })}
-      {bars.map((b) => {
-        const ev = index.byId.get(b.id);
-        if (!ev || b.lane >= lanes) return null;
-        return (
-          <button
-            type="button"
-            key={b.id}
-            data-id={b.id}
-            title={ev.title || undefined}
-            tabIndex={-1}
-            aria-label={eventName(ev, p.locale, p.h24)}
-            className={`bar ${p.selectedIds.includes(b.id) ? "selected" : ""} ${b.id === p.newId && !ev.title ? "draft" : ""} ${b.clippedStart ? "cut-start" : ""} ${b.clippedEnd ? "cut-end" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""}`}
-            style={
-              {
-                "--c": p.calMap.get(ev.calendarId)?.color ?? "#888",
-                "--c2": ev.linked ? p.calMap.get(ev.linked.calendarId)?.color : undefined,
-                left: `calc(${((b.startDay - weekStart) / 7) * 100}% + 2px)`,
-                width: `calc(${((b.endDay - b.startDay + 1) / 7) * 100}% - 4px)`,
-                top: `${HEAD + b.lane * LANE}px`,
-                height: `${LANE - 2}px`,
-              } as CSSProperties
-            }
-          >
-            {!b.clippedStart && (
-              <span className="bar-handle start" data-bar-edge="start" data-bar-id={b.id} />
-            )}
-            {ev.isTask && (
-              <span className="ev-check" data-check={ev.id}>
-                {ev.done && <Check size={9} strokeWidth={3.5} />}
-              </span>
-            )}
-            <span className="bar-title">{ev.title || t("event.untitled")}</span>
-            {ev.recurrence && <Repeat size={10} className="rep" />}
-            {!b.clippedEnd && (
-              <span className="bar-handle end" data-bar-edge="end" data-bar-id={b.id} />
-            )}
-          </button>
-        );
-      })}
+      {/* One list, so that ticking a task moves its button and keeps the focus. */}
+      {[
+        ...bars.flatMap((b) => {
+          const ev = index.byId.get(b.id);
+          return ev && b.lane < lanes ? [{ ...b, ev, line: b.lane }] : [];
+        }),
+        ...doneBars.map(({ ev, day, line }) => ({
+          ev,
+          line,
+          startDay: day,
+          endDay: day,
+          clippedStart: false,
+          clippedEnd: false,
+        })),
+      ].map((b) => (
+        <Bar
+          key={b.ev.id}
+          ev={b.ev}
+          clippedStart={b.clippedStart}
+          clippedEnd={b.clippedEnd}
+          style={{
+            left: `calc(${((b.startDay - weekStart) / 7) * 100}% + 2px)`,
+            width: `calc(${((b.endDay - b.startDay + 1) / 7) * 100}% - 4px)`,
+            top: `${HEAD + b.line * LANE}px`,
+            height: `${LANE - 2}px`,
+          }}
+          calMap={p.calMap}
+          selectedIds={p.selectedIds}
+          newId={p.newId}
+          h24={p.h24}
+          locale={p.locale}
+        />
+      ))}
     </div>
   );
 });
+
+/** An event of whole days, over its days of the week. */
+function Bar(p: {
+  ev: CalEvent;
+  clippedStart: boolean;
+  clippedEnd: boolean;
+  style: CSSProperties;
+  calMap: Map<string, { color: string }>;
+  selectedIds: string[];
+  newId: string | null;
+  h24: boolean;
+  locale: Locale;
+}) {
+  const { ev } = p;
+  return (
+    <button
+      type="button"
+      data-id={ev.id}
+      title={ev.title || undefined}
+      tabIndex={-1}
+      aria-label={eventName(ev, p.locale, p.h24)}
+      className={`bar ${p.selectedIds.includes(ev.id) ? "selected" : ""} ${ev.id === p.newId && !ev.title ? "draft" : ""} ${p.clippedStart ? "cut-start" : ""} ${p.clippedEnd ? "cut-end" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""}`}
+      style={
+        {
+          "--c": p.calMap.get(ev.calendarId)?.color ?? "#888",
+          "--c2": ev.linked ? p.calMap.get(ev.linked.calendarId)?.color : undefined,
+          ...p.style,
+        } as CSSProperties
+      }
+    >
+      {!p.clippedStart && (
+        <span className="bar-handle start" data-bar-edge="start" data-bar-id={ev.id} />
+      )}
+      {ev.isTask && (
+        <span className="ev-check" data-check={ev.id}>
+          {ev.done && <Check size={9} strokeWidth={3.5} />}
+        </span>
+      )}
+      <span className="bar-title">{ev.title || t("event.untitled")}</span>
+      {ev.recurrence && <Repeat size={10} className="rep" />}
+      {!p.clippedEnd && <span className="bar-handle end" data-bar-edge="end" data-bar-id={ev.id} />}
+    </button>
+  );
+}

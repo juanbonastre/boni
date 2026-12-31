@@ -460,3 +460,152 @@ describe("a row deleted without network (DT-48)", () => {
     store.setAiAccess(T, "visible", "user", { unlock: true });
   });
 });
+
+describe("a request that comes late (D-119)", () => {
+  const named = (name: string, v: unknown) => `${name}.${textMark(JSON.stringify(v))}`;
+  const put = (id: string, v: string, was: string[], ids?: string[]) =>
+    call("PUT", `data/rows/${id}`, {
+      values: { [f("lugar")]: v },
+      was: { [f("lugar")]: was },
+      ...(ids ? { ids: { [f("lugar")]: ids } } : {}),
+    });
+  const place = (id: string) => values(id)[f("lugar")];
+
+  it("D-119 · one a newer write took the place of does nothing, also when the newer came first", async () => {
+    const id = await row({ [f("titulo")]: "Uno", [f("lugar")]: "casa" });
+    const [one, two] = [named("a", "oficina"), named("b", "casa")];
+    // The newer one says what is there already, so it leaves nothing in the log to tell it by.
+    expect((await put(id, "casa", ["casa", "oficina"], [two, one])).status).toBe(200);
+    const late = await put(id, "oficina", ["casa"], [one]);
+    expect([late.status, late.body.own]).toEqual([200, []]);
+    expect((late.body.row as Body).values).toMatchObject({ [f("lugar")]: "casa" });
+    const offered = { values: { [f("lugar")]: "oficina" }, ids: { [f("lugar")]: [one] } };
+    expect((await offer(id, { ...offered, was: { [f("lugar")]: ["casa"] } })).body.own).toEqual([]);
+    expect(place(id)).toBe("casa");
+    expect(waits(id)).toEqual([]);
+  });
+
+  it("D-119 · what was refused, or did not go in, is not over: sent again it is judged again", async () => {
+    const id = await row({ [f("titulo")]: "Dos", [f("lugar")]: "casa" });
+    const one = named("c", "oficina");
+    expect((await put(id, "oficina", ["otra"], [one])).status).toBe(409);
+    expect((await put(id, "oficina", ["casa"], [one])).status).toBe(200);
+    expect(place(id)).toBe("oficina");
+  });
+
+  it("D-119 · a name that comes with something else than what it was given to says nothing of it", async () => {
+    const id = await row({ [f("titulo")]: "Tres", [f("lugar")]: "casa" });
+    const one = named("d", "oficina");
+    await put(id, "oficina", ["casa"], [one]);
+    // An app of before joined a newer value with the names it did not know.
+    expect((await put(id, "playa", ["casa", "oficina"], [one])).status).toBe(200);
+    expect(place(id)).toBe("playa");
+    // And the older one, that this took the place of, is over.
+    await call("PUT", `data/rows/${id}`, { values: { [f("lugar")]: "casa" } });
+    await put(id, "oficina", ["casa"], [one]);
+    expect(place(id)).toBe("casa");
+  });
+
+  it("D-119 · an app of before, with no names, writes as it did; and names that are none are not read", async () => {
+    const id = await row({ [f("titulo")]: "Cuatro", [f("lugar")]: "casa" });
+    for (const ids of [
+      undefined,
+      "x",
+      { [f("lugar")]: 3 },
+      { [f("lugar")]: [null, "", "y".repeat(200)] },
+    ]) {
+      const what = { was: { [f("lugar")]: ["casa"] }, ...(ids === undefined ? {} : { ids }) };
+      const to = (v: string) => ({ values: { [f("lugar")]: v }, ...what });
+      expect((await call("PUT", `data/rows/${id}`, to("oficina"))).status).toBe(200);
+      expect(place(id)).toBe("oficina");
+      await call("PUT", `data/rows/${id}`, { values: { [f("lugar")]: "casa" } });
+    }
+  });
+
+  it("D-119 · each field goes by its own names: one that is over does not take the others with it", async () => {
+    const id = await row({ [f("titulo")]: "Cinco", [f("lugar")]: "casa" });
+    const one = named("e", "oficina");
+    await put(id, "oficina", ["casa"], [one]);
+    await put(id, "casa", ["oficina"], [named("g", "casa")]);
+    const title = named("e", "Cinco bis");
+    await call("PUT", `data/rows/${id}`, {
+      values: { [f("lugar")]: "oficina", [f("titulo")]: "Cinco bis" },
+      was: { [f("lugar")]: ["casa"], [f("titulo")]: ["Cinco"] },
+      ids: { [f("lugar")]: [one], [f("titulo")]: [title] },
+    });
+    expect(values(id)).toMatchObject({ [f("lugar")]: "casa", [f("titulo")]: "Cinco bis" });
+  });
+
+  it("D-119 · a deletion taken back does nothing when it comes, as it was sent or as one that waited; another does", async () => {
+    const id = await row({ [f("titulo")]: "Seis" });
+    const seen = now();
+    const back = (over: string) => call("POST", `data/rows/${id}/restore`, { over });
+    // Not in the trash: «never deleted» is what the app is told.
+    expect((await back("s1")).status).toBe(404);
+    expect((await call("DELETE", `data/rows/${id}?entry=s1`)).status).toBe(200);
+    expect((await call("DELETE", `data/rows/${id}?${seen}&entry=s1`)).body.asked).toBeUndefined();
+    expect(store.get(id)?.entity.deleted).toBeUndefined();
+    await call("DELETE", `data/rows/${id}?entry=s2`);
+    expect(store.get(id)?.entity.deleted).toBeDefined();
+    // Brought back from another device, and the same request once more.
+    await call("POST", `data/rows/${id}/restore`, {}, laptop);
+    await call("DELETE", `data/rows/${id}?entry=s2`);
+    expect(store.get(id)?.entity.deleted).toBeUndefined();
+  });
+
+  it("D-119 · one written in a column that is another now goes by the name of the one it was written in", async () => {
+    const id = await row({ [f("titulo")]: "Siete", [f("lugar")]: "casa" });
+    const version = store.version();
+    const made = await call("POST", "data/types", { name: "Archivo" }, laptop);
+    const type = made.body.id as string;
+    // «lugar» of one is «sitio» of the other: the same name, another id.
+    const field = await call(
+      "POST",
+      `data/types/${type}/fields`,
+      { name: "Local", type: "text" },
+      laptop,
+    );
+    const at = field.body.id as string;
+    const other = await call("PUT", `data/types/${type}/fields/${at}`, { name: "Lugar" }, laptop);
+    expect([other.status, at === f("lugar")]).toEqual([200, false]);
+    await call("PUT", `data/rows/${id}/type`, { type }, laptop);
+    const waited = () =>
+      offer(id, {
+        values: { [f("lugar")]: "oficina" },
+        was: { [f("lugar")]: ["casa"] },
+        seen: { [f("lugar")]: `${T}~${version}` },
+        ids: { [f("lugar")]: [named("h", "oficina")] },
+      });
+    expect((await waited()).status).toBe(200);
+    expect(values(id)[at]).toBe("oficina");
+    // Somebody puts back what it said; the same write, sent once more, is not done again.
+    await edit(id, { [at]: "casa" });
+    await waited();
+    expect(values(id)[at]).toBe("casa");
+  });
+
+  it("D-119 · asked about in the Bandeja: the one that went first does nothing, and sent again it is told so", async () => {
+    const id = await row({ [f("titulo")]: "Ocho" });
+    const seen = now();
+    await call("PUT", `data/rows/${id}`, { values: { [f("lugar")]: "playa" } }, laptop);
+    const waited = () => call("DELETE", `data/rows/${id}?${seen}&entry=s3`);
+    expect((await waited()).body.asked).toBe(true);
+    await call("DELETE", `data/rows/${id}?entry=s3`);
+    expect(store.get(id)?.entity.deleted).toBeUndefined();
+    expect((await waited()).body.asked).toBe(true);
+  });
+
+  it("D-119 · what brings a row back takes its deletion back once: later it does nothing, and it says so", async () => {
+    const id = await row({ [f("titulo")]: "Nueve" });
+    const back = (over: string) => call("POST", `data/rows/${id}/restore`, { over });
+    await call("DELETE", `data/rows/${id}?entry=s4`);
+    expect((await back("s4")).status).toBe(200);
+    const seen = now();
+    expect((await call("DELETE", `data/rows/${id}?${seen}&entry=s4`)).body).toMatchObject({
+      back: true,
+    });
+    await call("DELETE", `data/rows/${id}?entry=s5`);
+    expect((await back("s4")).status).toBe(404);
+    expect(store.get(id)?.entity.deleted).toBeDefined();
+  });
+});

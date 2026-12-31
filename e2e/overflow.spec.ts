@@ -104,7 +104,7 @@ async function open(page: Page, locale: "es" | "en") {
       }),
     };
   });
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.waitForTimeout(400);
 }
@@ -128,7 +128,7 @@ async function desktopSettings(page: Page, locale: "es" | "en"): Promise<string[
     ({ locale }) => localStorage.setItem("boni-calendar:settings", JSON.stringify({ locale })),
     { locale },
   );
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.keyboard.press("Control+,");
   await page.waitForTimeout(200);
@@ -207,6 +207,11 @@ async function walkEverything(page: Page): Promise<string[]> {
   await page.locator(".popover .menu-item", { hasText: /Personalizado|Custom/ }).click();
   await page.locator(".modal .select").selectOption("weekly");
   await check("custom repetition");
+  await page.locator(".modal .select").selectOption("monthly");
+  for (const name of [/^varios (?!días)|^several (?!days)/, /^varios días|^several days/]) {
+    await page.locator(".modal").getByRole("radio", { name }).check();
+    await check("several days of the month");
+  }
   await page.keyboard.press("Escape");
   await page.locator(".popover .date-btn").first().click();
   await check("date picker");

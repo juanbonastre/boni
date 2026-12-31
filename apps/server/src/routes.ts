@@ -30,6 +30,8 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "POST /api/collections/definition": "public",
   "POST /api/collections/link-column": "public",
   "GET /api/reminders": "public",
+  // It gives a key that reads the notices server: Boni's own app alone asks for it, by the tailnet.
+  "GET /api/push": "tailnet",
   "PUT /api/push": "public",
   "DELETE /api/push": "public",
   // What Boni records by itself (observations/service.ts, docs/datos.md §6.5): never on the public entry.
@@ -97,21 +99,10 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/agent/proposals": "tailnet",
   "GET /api/agent/requests": "tailnet",
   "GET /api/agent/map": "tailnet",
+  // Always empty: for an app of before, which asks for it (AU-229).
   "GET /api/agent/flows": "tailnet",
   "GET /api/agent/actions": "tailnet",
-  "GET /api/agent/flows/catalog": "tailnet",
-  "POST /api/agent/flows/check": "tailnet",
-  "POST /api/agent/flows": "tailnet",
-  "GET /api/agent/flows/:id": "tailnet",
-  "PUT /api/agent/flows/:id": "tailnet",
-  "PUT /api/agent/flows/:id/enabled": "tailnet",
-  "PUT /api/agent/flows/:id/draft": "tailnet",
-  "DELETE /api/agent/flows/:id/draft": "tailnet",
-  "POST /api/agent/flows/:id/revert": "tailnet",
-  "DELETE /api/agent/flows/:id": "tailnet",
-  "POST /api/agent/flows/:id/run": "tailnet",
   "POST /api/agent/press": "tailnet",
-  "POST /api/agent/flows/:id/test": "tailnet",
   // «Automatizaciones» (served in http.ts, each as its action, AU-168): C1's six, C2's layout and E's «Probar» with
   // the rows and the sample of its last test, and F14c's line under an expression (AU-23).
   "POST /api/agent/automations": "tailnet",
@@ -152,13 +143,12 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "PUT /api/agent/automations/:id/pins/:step": "tailnet",
   "DELETE /api/agent/automations/:id/pins/:step": "tailnet",
   "POST /api/agent/automations/:id/runs/:run/pin": "tailnet",
-  // F16 P1: the conversion's band and «⋯ → Conversión» (automations.read), «Volver al formato anterior», «Convertir
-  // otra vez» and «Cerrar» on the band (automations.convert; automations/conversion.ts).
+  // F16 P1: the conversion's band and «⋯ → Conversión» (automations.read), and «Cerrar» on the band
+  // (automations.convert; automations/conversion.ts).
   "GET /api/agent/automations/conversion": "tailnet",
   // The automations a page's button may start, and the buttons that start each (F17).
   "GET /api/agent/automations/pages": "tailnet",
   "POST /api/agent/automations/conversion": "tailnet",
-  "POST /api/agent/automations/:id/conversion": "tailnet",
   // «Funciones» (automations.read's part, automations.function, automations.test; automations/functions.ts, F19).
   "GET /api/agent/automations/functions": "tailnet",
   "POST /api/agent/automations/functions": "tailnet",
@@ -197,7 +187,6 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "POST /api/agent/proposals/:id/restore": "tailnet",
   "GET /api/agent/runs": "tailnet",
   "GET /api/agent/decisions": "tailnet",
-  "PUT /api/agent/decisions/:area": "tailnet",
   "PUT /api/agent/learning": "tailnet",
   "GET /api/agent/runs/:id": "tailnet",
   "GET /api/agent/origin/:id": "tailnet",
@@ -215,6 +204,20 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "POST /api/agent/extensions/:id/reject": "tailnet",
   "POST /api/agent/extensions/:id/revert": "tailnet",
   "GET /api/export": "tailnet",
+  // The banks (bankRoutes.ts): never on the public entry, the page the bank comes back to included.
+  "GET /api/agent/banks": "tailnet",
+  "PUT /api/agent/banks/app": "tailnet",
+  "DELETE /api/agent/banks/app": "tailnet",
+  "GET /api/agent/banks/list": "tailnet",
+  "POST /api/agent/banks/link": "tailnet",
+  "GET /api/agent/banks/callback": "tailnet",
+  "POST /api/agent/banks/sync": "tailnet",
+  "PUT /api/agent/banks/alone": "tailnet",
+  "POST /api/agent/banks/enter": "tailnet",
+  "POST /api/agent/banks/lines/:id": "tailnet",
+  "POST /api/agent/banks/undo": "tailnet",
+  "PUT /api/agent/banks/accounts/:key": "tailnet",
+  "DELETE /api/agent/banks/:id": "tailnet",
   "GET /api/mail": "tailnet",
   "PUT /api/mail": "tailnet",
   "POST /api/mail/check": "tailnet",
@@ -248,6 +251,8 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "PUT /api/data/rows/:id/type": "tailnet",
   "GET /api/data/tree": "tailnet",
   "GET /api/data/today": "tailnet",
+  "GET /api/data/free": "tailnet",
+  "PUT /api/data/free": "tailnet",
   "POST /api/data/today": "tailnet",
   "GET /api/data/types/:type/rows": "tailnet",
   "GET /api/data/types/:type/views/:view": "tailnet",

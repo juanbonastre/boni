@@ -22,7 +22,7 @@ import type {
   Labelled,
   StoredRow,
 } from "@boni/automations";
-import type { FieldDef, Label, TypeDef } from "@boni/entities";
+import type { Label, TypeDef } from "@boni/entities";
 import { BODY, type StoredEntity, type UserStore } from "@boni/store";
 import type { FilterItem } from "@boni/views";
 import { exposure } from "./exposure.ts";

@@ -308,6 +308,8 @@ export interface Host {
    * browser, Android's intent; none: a browser's new tab. The app itself never navigates away.
    */
   openUrl?: (url: string) => Promise<"opened" | "error">;
+  /** Hands a text to another app through the system's own list of them (Android's «Compartir»); none elsewhere. */
+  shareText?: (text: string) => Promise<"shown" | "error">;
   /**
    * Sends a file dropped on Boni's window, or chosen with «Adjuntar», to `POST /api/data/files/upload` (A-24), saying
    * how much has gone: the desktop app streams it from disk (its uploads.cjs), a browser with its own request. None on
@@ -361,6 +363,31 @@ export interface Host {
   speech?: SpeechHost;
   /** What this device records by itself for Boni (docs/datos.md §6.5): where the phone is. Only Android has it. */
   recorder?: Recorder;
+  /** Who brings Boni's notices to this device (D-114). Only Android chooses: the desktop's come with its live connection. */
+  notices?: PhoneNotices;
+}
+
+/** How this phone receives Boni's notices: with its own connection to the notices server, or through another app. */
+export interface PhoneNoticesState {
+  /** The server gives what the connection needs. */
+  offered: boolean;
+  /** It receives them by itself. */
+  own: boolean;
+  /** There is another app of the phone that can bring them (ntfy's). */
+  otherApp: boolean;
+  /** Its own connection; `refused`, the notices server does not take the key it was given. */
+  state: "up" | "down" | "refused";
+  /** Since when it is not up (epoch ms); 0, it has only just started to connect. */
+  since: number;
+  /** The phone's battery saving leaves the connection alone. */
+  unlimited: boolean;
+}
+export interface PhoneNotices {
+  /** Null, in the copy of the app the tests use, which receives none. */
+  state(): Promise<PhoneNoticesState | null>;
+  set(own: boolean): Promise<PhoneNoticesState | null>;
+  /** The phone's own question about the battery saving. */
+  openBattery(): void;
 }
 
 /** How the recogniser's download ended: "space", it does not fit on this device. */

@@ -66,6 +66,15 @@ export type When =
 
 export type Freq = "daily" | "weekly" | "monthly" | "yearly";
 
+/**
+ * A day of each month: the `n`th of its weekday `wd` (1 to 5, or -1, the last one), or with `wd` null the day `n` itself
+ * (1 to 31, or -1, the last one). A month with no such day has none.
+ */
+export interface MonthDay {
+  n: number;
+  wd: number | null;
+}
+
 export interface Recurrence {
   freq: Freq;
   /** Every N days/weeks/months/years (>= 1). */
@@ -77,6 +86,12 @@ export interface Recurrence {
    * the last one. A month with no fifth has none.
    */
   nth?: number;
+  /**
+   * Monthly only, instead of `nth`: several days of each month («the second and the fourth Tuesday», «the 1st and the
+   * 15th»), or its last day. All by their weekday or all by their number, in order (`monthDaysRule` makes them so), and
+   * told where the rule is counted: `offset` days from the ones it falls on.
+   */
+  on?: MonthDay[];
   /** Last day (inclusive) an occurrence may start on. */
   until?: CivilDay | null;
   /** Total number of occurrences, deleted ones included. */
@@ -101,6 +116,8 @@ export interface CalEvent {
   location: string;
   description: string;
   props: Record<string, PropValue>;
+  /** Its calendar says it leaves its hours free (iCalendar's TRANSP), as Google's «Disponible»: only from an external one. */
+  transparent?: true;
   /** Tasks show a checkbox instead of looking like a plain event. */
   isTask: boolean;
   done: boolean;

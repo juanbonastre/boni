@@ -3,7 +3,6 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
   ACCESS,
   ACCURACY,
-  ACCURACY_ON,
   ANSWER_GONE,
   ASK_TURN,
   answered,
@@ -33,11 +32,6 @@ import {
   EXTENSIONS,
   FILE_ASK,
   FILTER_REPLY,
-  FLOW_CATALOG,
-  FLOW_CHECK,
-  FLOW_DETAIL,
-  FLOWS,
-  FLOWS_WITH_SUMMARY,
   GUIDE,
   LIGHT_REPLY,
   LIT_AND_WROTE,
@@ -616,7 +610,7 @@ test("Señalar (F9, task 85): the rows a drag crosses in a table and a card of t
   expect(next.pointed).toBeUndefined();
 });
 
-test("Señalar (F9, task 85, A-22, I-33): a flow and a node of the map, a paragraph of a note; the sent message keeps its chips, after reopening too; nothing pointed, the open view goes", async ({
+test("Señalar (F9, task 85, A-22, I-33): an automation and a node of the map, a paragraph of a note; the sent message keeps its chips, after reopening too; nothing pointed, the open view goes", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -626,17 +620,16 @@ test("Señalar (F9, task 85, A-22, I-33): a flow and a node of the map, a paragr
     request: "¿qué hace esto?",
     at: 1761900000000,
     pointed: [
-      { ref: { kind: "flow", id: "leer-correo" }, title: "Automatización: Leer correo" },
+      {
+        ref: { kind: "flow", id: "leer-correo", automation: true },
+        title: "Automatización: Leer correo",
+      },
       { ref: { kind: "node", id: "conn:mail" }, title: "Nodo: Correo" },
     ],
   };
   await openApp(page, "/?still", {
     agent: {
       "GET api/agent/map": [MAP],
-      "GET api/agent/flows": [FLOWS_WITH_SUMMARY],
-      "GET api/agent/flows/:id": [FLOW_DETAIL],
-      "GET api/agent/flows/catalog": [FLOW_CATALOG],
-      "POST api/agent/flows/check": [FLOW_CHECK],
       "POST api/agent/turn": [TEXT_REPLY],
       "GET api/agent/conversations": [
         { conversations: [{ id: "k_1", title: "Lo del mapa", model: "", last: 1761900000000 }] },
@@ -660,7 +653,7 @@ test("Señalar (F9, task 85, A-22, I-33): a flow and a node of the map, a paragr
       has: page.locator(".mp-name", { hasText: new RegExp(`^${name}$`) }),
     });
   await expect(card("Leer correo")).toBeVisible();
-  // A flow of the map, then the mail coming in: each a chip, by the id the map gives it; neither is opened.
+  // An automation of the map, then the mail coming in: each a chip, by the id the map gives it; neither is opened.
   await page.keyboard.press("Control+Shift+e");
   await card("Leer correo").click();
   const win = page.getByRole("dialog", { name: "Boni" });
@@ -675,12 +668,15 @@ test("Señalar (F9, task 85, A-22, I-33): a flow and a node of the map, a paragr
   await box.press("Enter");
   const sent = await turnWith(page, "¿qué hace esto?");
   expect(sent.screen.pointed).toEqual([
-    { kind: "flow", id: "leer-correo" },
+    { kind: "flow", id: "leer-correo", automation: true },
     { kind: "node", id: "conn:mail" },
   ]);
   // The chips go with the message as it was written (I-33): the bar is clean, the message shows them.
   expect(sent.chips).toEqual([
-    { ref: { kind: "flow", id: "leer-correo" }, title: "Automatización: Leer correo" },
+    {
+      ref: { kind: "flow", id: "leer-correo", automation: true },
+      title: "Automatización: Leer correo",
+    },
     { ref: { kind: "node", id: "conn:mail" }, title: "Nodo: Correo" },
   ]);
   await expect(win.locator(".turn-answer")).toHaveCount(1);
@@ -816,7 +812,7 @@ test("«ábreme Libros, lo pendiente» (F9, §4.7): the row lit for a moment, ne
   await expect(lit).toHaveCount(1);
 });
 
-test("«¿por qué paró el flujo de ayer?» (F9 with F8, §4.7): the run over the map, its flow unfolded, the step that stopped it lit", async ({
+test("«¿por qué paró el flujo de ayer?» (F9 with F8, §4.7): a run of before over the map, its automation in the centre and folded, with what was said of it", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -825,15 +821,14 @@ test("«¿por qué paró el flujo de ayer?» (F9 with F8, §4.7): the run over t
       "POST api/agent/turn": [RUN_STOPPED_REPLY],
       "GET api/agent/runs/:id": [RUN_STOPPED],
       "GET api/agent/map": [MAP],
-      "GET api/agent/flows": [FLOWS],
     },
   });
   await ask(page, "¿por qué paró el flujo de ayer?");
   await expect(page.locator(".mp-run-chip")).toContainText("Ejecución");
-  const reader = page.locator(".mp-stage .mp-step").filter({ hasText: "Lectora" });
-  await expect(reader).toHaveClass(/run-bad/);
-  await expect(reader).toHaveAttribute("data-boni-lit", "");
-  await expect(page.locator("[data-boni-lit]")).toHaveCount(1);
+  const centre = page.locator(".mp-stage .mp-card.centre");
+  await expect(centre).toContainText("Leer correo");
+  await expect(centre).toHaveClass(/way/);
+  await expect(page.locator(".mp-stage .mp-step")).toHaveCount(0);
   const win = page.getByRole("dialog", { name: "Boni" });
   await expect(win.locator(".reply-opened")).toContainText("en el mapa");
 });
@@ -2201,6 +2196,41 @@ test("AU-251 · each row of a run's proposal is a card of its own, from its mail
   await page.screenshot({ path: `${SHOTS}/inbox-run-rows.png` });
 });
 
+test("AU-251 · a mail's row says why it is asked, in the mail's words, and the note the reading left, each read as text (task 357)", async ({
+  page,
+}) => {
+  const card = rowCard("p_fila0", 0, "Revisar actas");
+  const note = {
+    arg: "values.body",
+    role: "content",
+    value: "Las tiene Pedro en la secretaría.",
+    integrity: "external",
+    sources: ["mail"],
+    marks: [],
+  };
+  const asked = {
+    ...card,
+    view: { ...card.view, rows: [...card.view.rows, note] },
+    card: { ...card.card, mode: "detailed" },
+  };
+  await openApp(page, "/?still", {
+    agent: { "GET api/agent/proposals": [{ proposals: [asked] }] },
+  });
+  await page
+    .locator(".topbar")
+    .getByRole("button", { name: /^Bandeja/ })
+    .click();
+  const first = page.locator(".inbox-panel .inbox-card").first();
+  await expect(first.locator(".inbox-why")).toHaveText(
+    "Por qué: «antes del jueves revisad las actas»",
+  );
+  await expect(first.locator(".inbox-body")).toHaveText(note.value);
+  await first.getByRole("button", { name: "Abrir propuesta" }).click();
+  const pp = page.locator(".proposal-page");
+  await expect(pp.locator(".pp-why")).toHaveText("«antes del jueves revisad las actas»");
+  await expect(pp.locator(".inbox-body")).toHaveText(note.value);
+});
+
 test("AU-251 · «Unir» on a row's card goes into the entry he had at that moment, and the toast says which (task 314)", async ({
   page,
 }) => {
@@ -2795,13 +2825,12 @@ test("the Registro says what each run was and what came of it; quiet readings ar
   await page.screenshot({ path: "e2e-boni/screenshots/registro.png" });
 });
 
-test("«Decisiones» in Settings: each area's accuracy, and «Solo» only once earned", async ({
+test("«Decisiones» in Settings: each area's accuracy, with nothing decided alone, and «Aprender»", async ({
   page,
 }) => {
   await openApp(page, "/?still", {
     agent: {
       "GET api/agent/decisions": [ACCURACY],
-      "PUT api/agent/decisions/:area": [{ __status: 500, error: "boom" }, ACCURACY_ON],
       "PUT api/agent/learning": [{ ...ACCURACY, learning: false }],
     },
   });
@@ -2813,27 +2842,14 @@ test("«Decisiones» in Settings: each area's accuracy, and «Solo» only once e
   await expect(rows).toHaveCount(4);
   // «Aprender» first (docs/preferencias.md §5): on, a switch.
   await expect(rows.nth(0)).toContainText("Aprender");
-  // An area decided inside a proposal the owner decides: its accuracy, no switch.
+  // An area: its accuracy, no switch (what an automation does without asking is chosen in its own steps).
   await expect(rows.nth(1)).toContainText("Colecciones");
   await expect(rows.nth(1)).toContainText("acierto 19 de 20 (95 %)");
   await expect(rows.nth(1).getByRole("checkbox")).toHaveCount(0);
   await expect(rows.nth(2)).toContainText("sin juzgar aún");
-  // The area with a switch, earned: Boni says so, and the switch can be turned on.
   await expect(rows.nth(3)).toContainText("Aceptar propuestas");
   await expect(rows.nth(3)).toContainText("acierto 20 de 20 (100 %)");
-  const solo = modal.getByRole("checkbox", { name: "Solo · Aceptar propuestas" });
-  await expect(solo).toBeEnabled();
-  await expect(solo).not.toBeChecked();
-  // The switch flips at once; the server's «no» puts it back and says so.
-  await solo.check();
-  await expect(page.locator(".toast")).toContainText("No se pudo cambiar");
-  await expect(solo).not.toBeChecked();
-  await solo.check();
-  await expect(solo).toBeChecked();
-  expect(await requests(page, "PUT api/agent/decisions")).toEqual([
-    'PUT api/agent/decisions/mail.accept {"auto":true}',
-    'PUT api/agent/decisions/mail.accept {"auto":true}',
-  ]);
+  await expect(rows.nth(3).getByRole("checkbox")).toHaveCount(0);
   // «Aprender» off: no learner suggests anything on its own (A-14).
   const learn = modal.getByRole("checkbox", { name: "Aprender" });
   await expect(learn).toBeChecked();
@@ -3420,6 +3436,8 @@ test("the mailbox in Settings: a wrong password is said, a good one connects; co
   await expect(modal.getByRole("checkbox", { name: "Proyectos" })).toBeChecked();
   await expect(modal.getByRole("checkbox", { name: "Diario" })).toHaveCount(0);
   await modal.getByRole("checkbox", { name: "Movimientos" }).check();
+  await modal.getByRole("button", { name: "Guardar colecciones" }).click();
+  await expect(modal.getByRole("button", { name: "Guardar colecciones" })).toBeDisabled();
   await modal.getByRole("button", { name: "Comprobar ahora" }).click();
   const puts = await requests(page, "PUT api/mail");
   expect(puts[0]).toContain('"password":"mala"');

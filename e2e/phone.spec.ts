@@ -212,6 +212,37 @@ test("every third Thursday of the month is picked with a finger and fits, in Eng
   await expect(row).toContainText(/Every month$/);
 });
 
+test("D-116 · several days of the month are picked with a finger and fit, in English (task 365)", async ({
+  page,
+}) => {
+  await open(page, [morning], { settings: { locale: "en" } });
+  await ev(page, "Dentista").tap();
+  const row = page.locator(".popover .prop-row", { hasText: "Repeat" });
+  await row.locator(".choice-btn").tap();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "Custom…" }).tap();
+  const dialog = page.getByRole("dialog", { name: "Custom recurrence" });
+  await dialog.locator(".select").selectOption("monthly");
+  const fits = async () => {
+    expect(await dialog.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    for (const b of await dialog.locator(".month-pick button").all()) {
+      const at = await box(b);
+      expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(36);
+      expect(at.x).toBeGreaterThanOrEqual(0);
+      expect(at.right).toBeLessThanOrEqual(390);
+    }
+  };
+  await dialog.getByRole("radio", { name: "several Thursdays" }).tap();
+  await dialog.getByRole("button", { name: "first Thursday" }).tap();
+  await fits();
+  await page.screenshot({ path: "e2e/screenshots/recurrence-several-phone.png" });
+  await dialog.getByRole("radio", { name: "several days" }).tap();
+  await dialog.getByRole("button", { name: "4th", exact: true }).tap();
+  await fits();
+  await page.screenshot({ path: "e2e/screenshots/recurrence-several-days-phone.png" });
+  await dialog.getByRole("button", { name: "Save" }).tap();
+  await expect(row).toContainText("Every month, on the 4th and the 18th");
+});
+
 test("the month, the sheet, the selection and the server's notice, in English", async ({
   page,
 }) => {
@@ -274,8 +305,8 @@ test("several events are selected with taps, from the menu of one", async ({ pag
 });
 
 for (const [locale, name, tabs] of [
-  ["es", "Ajustes", ["Apariencia", "Tiempo", "Datos", "Calendarios externos", "Avisos", "General"]],
-  ["en", "Settings", ["Appearance", "Time", "Data", "External calendars", "Reminders", "General"]],
+  ["es", "Ajustes", ["Apariencia", "Tiempo", "Datos", "Calendarios externos", "Avisos"]],
+  ["en", "Settings", ["Appearance", "Time", "Data", "External calendars", "Reminders"]],
 ] as const)
   test(`Settings goes by tabs, for fingers (${locale})`, async ({ page }) => {
     await open(page, [], { settings: { locale } });

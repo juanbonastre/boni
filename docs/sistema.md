@@ -37,8 +37,8 @@ en main desde el 2026-11-05 y F8 (el mapa) en main y hecha desde el 2026-11-06, 
 90; §4.4, «Cómo quedó»).
 
 **Su parte de flujos se rehace (decidido el 2026-11-15)** como «Automatizaciones» (`docs/automatizaciones.md`, fases F14 a
-F19). Lo que este documento dice de los flujos describe lo que corre hasta que llegue cada fase, y lo que se queda
-de él está en el §2 de aquel. De sus fases: lo abierto de la F11 (tarea 87) es la F17 de allí; la F12 (tarea 88), la
+F19). El motor, el editor y las rutas de los flujos se quitaron el 2026-12-30 (tarea 130): donde este documento dice
+«flujo», hoy es una automatización, y manda aquel. De sus fases: lo abierto de la F11 (tarea 87) es la F17 de allí; la F12 (tarea 88), la
 F18; la F13 (tarea 89), la F19.
 
 Propuesta (2026-11-05). Contexto: la aplicación de Boni había crecido bastante y de forma poco
@@ -120,8 +120,8 @@ de Boni se ve, quién puede hacer cada cosa y desde dónde.
 | Pieza | Dónde | Lo que ya da |
 |---|---|---|
 | Planes, intérprete y políticas | `nucleo.md` §7.2 y §7.5; `plan.ts`, `agent.ts`, `policy.ts` | Todo lo que hace un modelo es un plan que el código interpreta bajo P1–P19. Es la base de lo que sigue y no cambia |
-| Flujos como datos | `flujos.md` F1–F6; `apps/server/src/flows.ts` | Plan con disparador, por versiones; editor; «Probar» en seco; horarios; la IA solo propone flujos; quién lee y escribe cada colección (D-41 a D-45) |
-| «Leer correo» corre desde su flujo | `mail.ts` (`mailFlow`), D-42 | La lectura de cada correo ya es un plan guardado |
+| Automatizaciones como datos | `automatizaciones.md` (antes, `flujos.md` F1–F6); `apps/server/src/automations/` | Pasos y flechas, por versiones; editor; «Probar» en seco; horarios; la IA solo propone automatizaciones; quién lee y escribe cada colección (D-41 a D-45) |
+| «Leer correo» corre desde su automatización | `mail.ts`, `automations/boni.ts`, D-42 | La lectura de cada correo ya es un documento guardado |
 | El Recorrido | `trace.ts`, D-39, F3 | Una ejecución paso a paso; desde la 90, con palabras en el Registro y dibujada sobre el mapa |
 | «Mis datos» como colección con «Diagrama» | F6b; D-04, D-40, D-45 | Una vista que se calcula del esquema y de la auditoría, nunca a mano |
 | Extensiones con funciones en una caja | `extensiones.md` §11; E1–E3; A-08 a A-10 | Código de un modelo, aislado, que solo el dueño activa |
@@ -265,14 +265,8 @@ con Deshacer.
   ejecución lo deja todo como estaba (`apps/server/src/dataActions.ts`). Una nota que la IA solo ve como asa (opaca)
   no se mueve: en una colección abierta se leería. Bajar el nivel de una colección para la IA y
   la zona peligrosa son solo del dueño, en su sitio: no son acciones.
-- **Flujos:** `flows.enable` (encender o apagar) es **su toque** (P21), como ejecutar uno (`flows.run`, P8); borrar
-  (`flows.delete`) va con su tarjeta (P5) y `flows.test` («Probar») no cambia nada. Lo que una ejecución encendió,
-  apagó o borró se guarda con ella, su turno ofrece «Deshacer» y Deshacer de la ejecución lo devuelve
-  (`AgentHost.undoKept`), salvo lo que el dueño cambió después; volver a encender pasa las mismas comprobaciones que su
-  interruptor. «Probar» da al modelo las decisiones y los recuentos de cada paso, nunca un texto (el correo de muestra,
-  lo que un paso escribiría: `testFacts`). Un flujo no prueba
-  otro: `flows.test` no es paso de «Añadir paso» y su lista de problemas lo dice (`flow-in-flow`)
-  (`apps/server/src/flowActions.ts`).
+- **Automatizaciones:** encender, ejecutar, publicar y proponer una son las acciones `automations.*`
+  (`docs/automatizaciones.md` AU-140 a AU-142). Las de los flujos (`flows.*`) se quitaron con su motor (tarea 130).
 - **Vistas de una colección:** `schema.set_view` guarda una vista como pestaña de una colección, por su nombre (el
   mismo nombre la cambia; `remove` la quita), con sus campos por nombre como `pages.set_view`; `schema.set_tree`
   enseña u oculta sus notas en el árbol. Las mismas funciones que las rutas (`setRowUi`, `setNotesInTree`).
@@ -291,7 +285,7 @@ con Deshacer.
   sugerencia del revisor), y `extensions.enable` (encender o apagar una extensión instalada). Traer el correo ahora
   (`connectors.mail_check`), releer uno para la Bandeja (`connectors.mail_propose`), releer los últimos días
   (`connectors.mail_reread`, con su tarjeta: gasta modelos) y pedir la revisión de la guía (`connectors.mail_review`)
-  solo los pide un turno (`TURN_ONLY`): los flujos de Boni y su programador ya lo hacen. Lo que traen va a la Bandeja,
+  solo los pide un turno: las automatizaciones de Boni y su programador ya lo hacen. Lo que traen va a la Bandeja,
   donde se acepta o se rechaza; no se deshace (traer antes lo que el programador traería). La cuenta, su servidor y
   su contraseña, olvidarla y aceptar una versión de una extensión viendo su código son solo del dueño, en Ajustes
   (A-05, P16) (`apps/server/src/connectorActions.ts`).
@@ -302,7 +296,7 @@ con Deshacer.
   espera a que se deshaga eso.
 - **Rutas:** cada ruta de la API que cambia algo dice su acción, su Deshacer, que es solo del dueño (con su porqué) o
   que no es una acción (preguntar, confirmar, calcular). Las rutas de páginas y de la Bandeja llaman al mismo módulo
-  que su acción (`pages.ts`, `data.ts`, la aceptación del agente, `switchFlow` / `trashFlow` / `tryFlow`); desde la 95
+  que su acción (`pages.ts`, `data.ts`, la aceptación del agente); desde la 95
   la política decide antes cada acción de la ruta (ver abajo). Ya no hay lista de pendientes: una ruta nueva que cambia algo sin decir cuál de
   las cuatro es no pasa el CI. No son acciones las conversaciones (una nueva es donde el dueño pregunta; su nombre y su
   modelo son de la conversación misma; borrarla es solo suyo), cómo se ve Boni Calendar en cada dispositivo (de la
@@ -311,20 +305,18 @@ con Deshacer.
 - **App:** cada control dice su acción (`data-boni-action`): el nombre por el que Boni sobre la pantalla lo señala
   (la app manda los que están a la vista y el servidor los nombra; §4.7, décima parte), también en Boni Calendar (sus calendarios, su color, «Separar por», sus
   avisos); «Buscar» (`Ctrl+K`) ofrece las acciones que no tienen otro sitio («Nueva página», «Abrir la Bandeja»,
-  «Recordar algo», «Nuevo flujo», «Ajustes del correo», «Activar o quitar extensiones»). Tras un turno que cambió
+  «Recordar algo», «Nueva automatización», «Ajustes del correo», «Activar o quitar extensiones»). Tras un turno que cambió
   algo, y tras Deshacer, la app vuelve a leer las páginas y la Bandeja. Ya no hay acciones sin control: la prueba de
   paridad sola guarda D-41.
 - **MCP:** `pages_create`, `pages_add_block`, `pages_set_view`, `pages_update`, `rename_collection`,
   `move_collection`, `change_property`, `move_note`, `collection_view`, `notes_in_tree`, `calendars`,
   `calendars_add`, `calendars_split`, `calendars_color`, `calendars_reminders`, cada una con su Deshacer (`undo`
   devuelve también lo que guardó `runUndo.ts`) y solo sobre lo que está del todo
-  abierto a los modelos (nivel «visible»), y `flows_test` (leer; un flujo que empieza por un correo se prueba en
-  Boni). Su toque y
+  abierto a los modelos (nivel «visible»). Su toque y
   borrar no tienen herramienta (su porqué en `ACTION_MCP`); las piezas de Boni y las de una extensión solo corren en
-  un flujo (A-19).
-- **«Añadir paso»:** las acciones de su toque no son pasos (P21 las rechaza en un flujo), ni las que solo pide un turno
-  (`TURN_ONLY`: `flows.test` y traer, releer o revisar el correo; su lista de problemas lo dice: `flow-in-flow`); el
-  resto, sí.
+  una automatización (A-19).
+- **«Añadir paso»:** las acciones de su toque no son pasos (P21), ni las que solo pide un turno (traer, releer o revisar
+  el correo).
 
 Fuera de F10, con Boni sobre la pantalla y ya en su sitio (§4.7): las acciones de pantalla (abrir, desplazarse,
 resaltar, filtrar la vista abierta; quinta parte) y leer `data-boni-action` (décima parte).
@@ -334,7 +326,7 @@ cada acción:
 
 - **Hecho: el MCP pasa por la política.** Cada herramienta del MCP dice las acciones registradas que es (`actions`)
   o por qué no es ninguna (`notAction`: `recent_changes` lee el registro, `undo` es el Deshacer, las de extensiones
-  son su catálogo y su prueba en seco, `flows_describe` el catálogo de pasos). Antes de correr, `decide` juzga cada
+  son su catálogo y su prueba en seco, `automations_describe` el catálogo de pasos). Antes de correr, `decide` juzga cada
   una con el origen nuevo «un asistente por el MCP» (P24, en el dispositivo personal del dueño: lo que puede un modelo
   en su turno, pero sin tarjeta, así que lo que pide confirmación se rechaza; un flujo solo se propone). Un rechazo es
   el error de la herramienta y queda en la auditoría con su regla. Las 16 herramientas de acciones (`pages_*`,
@@ -375,7 +367,7 @@ dentro:
   (por id, con lo que solo tiene la tabla: ancho, formato, colores de las opciones); el correo, las extensiones, los
   flujos y las pestañas de una colección (su ruta hace más que su acción, o la acción pide una ejecución que la ruta
   no tiene); y en el MCP las escritas a mano: `create`, `edit`, `append`, `set_properties`, `trash`,
-  `set_description`, `create_collection`, `upload_file`, `finanzas_*`, `flows_propose`, `flows_test`, `flows_runs` y
+  `set_description`, `create_collection`, `upload_file`, `finanzas_*` y
   las de leer (`guide`, `collections`, `search`, `query`, `read`, `origin`, `inbox`: contestan con sus propias formas;
   su escritor nombra propiedades
   por su nombre, crea la opción que falta y enlaza por título; el del núcleo lo rechaza, así que cambiaría lo que
@@ -579,7 +571,7 @@ preguntas · 0,41 €»):
 | Un botón o un formulario de una página | «Cerrar mes» | Turno del dueño en ese dispositivo | F11 (la 63, punto 12): es el de a mano, con las entradas rellenas por el botón (§4.6, D-60) |
 | Un chat | La conversación, el chat de una página, Boni sobre la pantalla | Turno del dueño | El chat de una página, como flujo (`chat`, D-61, §4.6); la conversación, aún no |
 | A mano | «Ejecutar» en el editor | Turno del dueño | F2 («Disparado por el usuario») |
-| Lo pide el planificador | «Ejecuta mi cierre de mes» | Turno del dueño, confirmado (P8) | F4 (`flows.run`); una automatización, `automations.run`, si lo permite (AU-142) |
+| Lo pide el planificador | «Ejecuta mi cierre de mes» | Turno del dueño, confirmado (P8) | Una automatización, `automations.run`, si lo permite (AU-142) |
 | Algo de Boni | 20 decisiones nuevas; el gasto llega al aviso | Segundo plano | «Revisar la guía» (`learning: "mail"`, D-51) y «Aviso del presupuesto» (`spending: "warn"`, D-53) |
 
 Para que no se enreden (F12):
@@ -833,7 +825,7 @@ solo (A-10), el código de una función sigue en la caja (A-08) y nunca escribe 
 - La lista de comprobación pide la función por su nombre literal y activa, y «Aplicar cambios» sobre una «Función».
 - En el editor, «Añadir paso» los ofrece en el grupo «Funciones» cuando hay alguna función activa; el panel de
   «Función» elige entre ellas y enseña su código y los nombres de sus pruebas, para leerlos.
-- El MCP (`flows_describe`) dice qué funciones activas puede nombrar un paso y cómo.
+- El MCP (`automations_describe`) dice qué funciones activas puede nombrar un paso y cómo.
 - Falta:
   - la colección «Funciones» (siguen en el manifiesto de su extensión). En las automatizaciones el código guardado con
     nombre es otra cosa desde la tarea 89: «Funciones», en su lista (`docs/automatizaciones.md`, AU-147);
@@ -854,8 +846,8 @@ solo (A-10), el código de una función sigue en la caja (A-08) y nunca escribe 
 - **Conciliación** (la 3, E4): las funciones «importar» y «cerrar mes», el flujo «Subir extracto» (disparador: un
   archivo en la carpeta de extractos) y el chat «Conciliación» (disparador: chat; botones «Subir extracto» y «Cerrar
   mes»). Claude lo propone por el MCP como hoy; el dueño lo activa entero.
-- **Bancos** (la 4b): el conector Bancos, la colección Banco y el flujo «Traer del banco» (dos veces al día), en el
-  paquete de Conciliación o en el suyo.
+- **Bancos** (la 4b): los bancos que Boni lee, la colección Banco y su camino a Movimientos. Hecho en la tarea 371 como
+  el buzón del correo, en Ajustes → Bancos (`docs/bancos.md`), sin paquete ni flujo propios.
 
 **Lo que hay (tarea 89, 2026-12-24).** Dos cosas con el mismo nombre para el dueño y el mismo sitio, «Paquetes» en el
 «⋯» de «Automatizaciones»:
@@ -903,7 +895,7 @@ calculado por el código. El dueño pulsa la cifra y ve los 14.
 | 3 | Los bloques de datos lo usan en su filtro: una cifra, unas barras o una gráfica nombran un control de opción en su filtro (`$<id>`) y uno de mes o de periodo en su periodo; una tabla, en una regla (`from`). Las cifras las calcula el servidor con los valores que le manda la app (`POST /api/data/blocks` con `controls`), nunca la app; la pantalla de Boni lee el valor y lo que cuenta cada bloque | Hecho. Las tablas, en la 102 (D-63): una regla sobre una relación dice «es» o «no es» un registro, elegido de los de su colección o el que tiene un control («Valor de» ofrece solo los que encajan: de opción sobre una relación a la misma colección; para una fecha, uno de mes o de periodo; para una lista, uno de ese campo; para un número, uno de número; para lo demás, uno de texto); una regla sobre una fecha lee un mes o un periodo como sus días. Las filas de una tabla de página las elige el servidor, no la app: la app manda el bloque «Tabla» con los valores (`POST /api/data/blocks/rows`, la misma ruta de las filas de una cifra, sin ruta nueva) y el servidor aplica sus reglas con el mismo código del núcleo (`tableRows`, `packages/views/src/tableRows.ts`) sobre todos los registros de la colección (las de sus hijas también), las últimas primero y hasta 2.000, con las propuestas como filas fantasma. Medido con un año de 4.003 movimientos: 802 filas en 56 ms de mediana (A-15). La app vuelve a pedirlas solo cuando cambia lo que pide (un valor, una regla) y entre tanto deja las que tenía, atenuadas (I-15); lo que cambia ella misma (una fila nueva, editada, borrada, con su Deshacer) lo aplica sobre lo que tiene. Las colecciones de Boni, pequeñas, se siguen leyendo enteras |
 | 4 | Entre páginas: un enlace abre otra página con valores (`pass`: el de un control de esta página o uno fijo) y se guardan en la de destino | Hecho: con un enlace y con un botón «Página». En el panel de un enlace, para cada control de la página que abre: «—», un control de esta página del mismo tipo o «Valor», uno fijo escrito con el mismo control que el de esa página (una lista, un mes, dos fechas, una caja; la 102). El de un botón «Página» lo sigue poniendo la IA o el MCP (los botones quedan fuera de la 102). El botón abre la página en la app, como un enlace: no es una acción ni pasa por el servidor |
 | 5 | Botones con acción o con flujo (disparador «Botón»), con valores de la página como argumentos | Hecho: el bloque «Botón» gana «Hace» (Formulario, Acción, Flujo, Página; `packages/views/src/buttons.ts`). «Acción» es crear, cambiar o borrar en una colección, con el registro que tiene un control de la página (uno de opción sobre una relación a esa colección) y los valores de sus campos, de un control o fijos; «Flujo» pone en marcha un flujo con disparador a mano, sus entradas rellenas igual. Al pulsarlo, la app guarda la página y el servidor lee el botón y lo que pasa de la página guardada (`POST /api/agent/press`, `apps/server/src/buttons.ts`): la acción corre como un plan de una llamada por la política, con su confirmación (borrar) y su Deshacer; el flujo, como «Ejecutar» a mano, una ejecución más en Registro y en el mapa. Lo que pasa lleva la etiqueta de quien escribió la página por última vez (la del dueño si fue su dispositivo; la del modelo si fue una ejecución). El disparador «Botón» es el de a mano (`manual`, `flujos.md` §4.3): no hay uno nuevo. «Apuntar gasto» de la v1 sigue igual (sin «Hace», es un Formulario) y no se migra ninguna página; la migración sería `{screen: "capture-expense", mode: "save", values}` → `{does: "action", action: "entities.create", collection: <Movimientos>, set: {<campo>: <valor>}}`. Falta: que la IA y el MCP añadan o cambien botones de este tipo (hoy `blockFrom` no les deja escribir un bloque «Botón»), y las demás acciones de la lista como «Acción» de un botón (hoy, solo crear, cambiar y borrar en una colección) |
-| 6 | El chat de la página (la 79, C5): un flujo con disparador «Chat» que lee las colecciones de la página y cambia sus valores | Hecho en lo principal (D-61). «/Chat» pone en la página un bloque «Chat» que nombra su flujo (`POST /api/agent/chats`): disparador «Chat» (la página, su bienvenida y hasta seis botones, cada uno con lo que escribe) y un paso «Agente» (sus instrucciones, en inglés por defecto y cambiables, y sus acciones, de una lista fija: `pages.figures`, `entities.query`, `entities.aggregate`, `pages.set_value`; `packages/agent/src/chat.ts`). Se cambian en el panel del bloque, que guarda una versión nueva del flujo (`PUT /api/agent/chats/:id`); en «Flujos» se ve con su disparador fijo, y una copia es un flujo a mano vacío. Lo que se escribe en el bloque (o un botón) abre una conversación en el modo de ese chat en la ventana de Boni, donde sigue, con su etiqueta «Chat de «Gastos»» y su «×» para salir. Cada mensaje es un turno del dueño (la ejecución lleva el flujo del chat y su versión): el servidor lee el chat de nuevo (apagado, borrado o sin su bloque en la página, no contesta), su pantalla es la página guardada, el planificador recibe solo esas acciones y sus instrucciones, la política (P26) no deja nada fuera de ellas, de su página ni de las colecciones que la página enseña, y un plan sin lectoras ni números propios del modelo en lo que dice: la cifra llega por ref de `pages.figures` (el bloque calculado por el servidor con los valores que acaba de poner) o de `entities.aggregate`. Los valores que pone llevan la etiqueta del modelo y se deshacen con la ejecución. En la cuarta parte (D-62): `pages.figures` da también cuántas filas suma la cifra (`count`, con las mismas filas que el total) y qué filas son (`rows_of`: la página, el bloque y los valores con que se leyó); lo que contesta dice «en 14 movimientos» por ref, y una cifra que es el total o la cuenta de un bloque es un botón que abre esas filas en el panel, con esos valores aunque la página haya cambiado. El chat añade un bloque (`pages.add_block`, en su lista a propósito; un chat creado antes lo marca en su panel) solo sobre las colecciones de su página (P26), tras una tarjeta que lo dice por sus nombres (P27: en el chat, todo lo que escribe salvo un valor de la página se confirma); se deshace con la ejecución. Falta: un modelo de verdad contestando (sin probar: las pruebas usan un planificador con guion), que la IA y el MCP escriban bloques «Botón» o «Chat», más acciones para un botón y la prueba del mapa con la ejecución de un botón. El periodo, la regla sobre una relación, las tablas filtradas por el servidor y el valor fijo de un enlace en su panel están en la 102 (puntos 1, 3 y 4) |
+| 6 | El chat de la página (la 79, C5): un flujo con disparador «Chat» que lee las colecciones de la página y cambia sus valores | Hecho en lo principal (D-61). «/Chat» pone en la página un bloque «Chat» que nombra su flujo (`POST /api/agent/chats`): disparador «Chat» (la página, su bienvenida y hasta seis botones, cada uno con lo que escribe) y un paso «Agente» (sus instrucciones, en inglés por defecto y cambiables, y sus acciones, de una lista fija: `pages.figures`, `entities.query`, `entities.aggregate`, `pages.set_value`; `packages/agent/src/chat.ts`). Al ponerlo pregunta para qué es, y todo eso se cambia en el panel del bloque, que publica una versión nueva de su automatización (`PUT /api/agent/chats/:id`; tarea 361, AU-137); en «Flujos» se ve con su disparador fijo, y una copia es un flujo a mano vacío. Lo que se escribe en el bloque (o un botón) abre una conversación en el modo de ese chat en la ventana de Boni, donde sigue, con su nombre en una etiqueta y su «×» para salir. Cada mensaje es un turno del dueño (la ejecución lleva el flujo del chat y su versión): el servidor lee el chat de nuevo (apagado, borrado o sin su bloque en la página, no contesta), su pantalla es la página guardada, el planificador recibe solo esas acciones y sus instrucciones, la política (P26) no deja nada fuera de ellas, de su página ni de las colecciones que la página enseña, y un plan sin lectoras ni números propios del modelo en lo que dice: la cifra llega por ref de `pages.figures` (el bloque calculado por el servidor con los valores que acaba de poner) o de `entities.aggregate`. Los valores que pone llevan la etiqueta del modelo y se deshacen con la ejecución. En la cuarta parte (D-62): `pages.figures` da también cuántas filas suma la cifra (`count`, con las mismas filas que el total) y qué filas son (`rows_of`: la página, el bloque y los valores con que se leyó); lo que contesta dice «en 14 movimientos» por ref, y una cifra que es el total o la cuenta de un bloque es un botón que abre esas filas en el panel, con esos valores aunque la página haya cambiado. El chat añade un bloque (`pages.add_block`, en su lista a propósito; un chat creado antes lo marca en su panel) solo sobre las colecciones de su página (P26), tras una tarjeta que lo dice por sus nombres (P27: en el chat, todo lo que escribe salvo un valor de la página se confirma); se deshace con la ejecución. Falta: un modelo de verdad contestando (sin probar: las pruebas usan un planificador con guion), que la IA y el MCP escriban bloques «Botón» o «Chat», más acciones para un botón y la prueba del mapa con la ejecución de un botón. El periodo, la regla sobre una relación, las tablas filtradas por el servidor y el valor fijo de un enlace en su panel están en la 102 (puntos 1, 3 y 4) |
 | 7 | Clic derecho en un bloque → «Ver en el mapa»: los valores que lo controlan, su colección y los flujos que escriben en ella | Hecho (cuarta parte, I-25): el mapa calculado (`apps/server/src/flowMap.ts`) tiene un nodo por bloque que pinta una colección (una cifra, unas barras, una gráfica, una tabla) y por «Control» que lee alguno, con la flecha «muestra» desde su colección y «controla» desde cada valor que lo filtra (`controlsOfBlock`, `packages/views/src/pageValues.ts`); no se escribe nada. «Ver en el mapa» en el menú de un bloque lo pone en el centro: antes, sus valores, su colección y quien escribe en ella (flujos, el dueño, la Bandeja, la conversación). Los bloques solo se dibujan alrededor de uno de su página en el centro, para que el mapa de siempre no cambie; su «Abrir» abre la página. Medido con veinte páginas de once bloques y 4.000 filas: 32 ms (A-15) |
 
 ### 4.7 Boni sobre la pantalla
@@ -1099,8 +1091,8 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
 - **Quinta parte (2026-11-12; A-23, I-34):**
   - **las acciones de pantalla**, en la lista única (F10, área `screen`), que la app hace como hace sus controles,
     nunca con clics simulados (`packages/agent/src/screen.ts`):
-    - `screen.open`: lo de «Abrir» (I-30), y además un flujo, una ejecución que dio una herramienta (siempre sobre el
-      mapa) y, con `map: true`, una colección, un flujo o un registro en el mapa de «Flujos» («Ver en el mapa» en un
+    - `screen.open`: lo de «Abrir» (I-30), y además una automatización, una ejecución que dio una herramienta (siempre sobre el
+      mapa) y, con `map: true`, una colección, una automatización o un registro en el mapa («Ver en el mapa» en un
       turno, F8). El plan viejo `reply open` se convierte en esta acción;
     - `screen.highlight` y `screen.scroll`: resaltan o llevan hasta filas, bloques, pasos o párrafos, solo los que dio
       la pantalla (`$screen…`) o una herramienta (`$q`): el servidor da su clave (`row:<id>`, `block:…`, `step:…`,
@@ -1121,13 +1113,13 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     área; «ábreme Agenda» abre y resalta las filas que encontró su consulta. Los pasos del turno lo dicen mientras
     actúa («Abriendo Agenda», «Filtrando Movimientos», «Resaltando en tu pantalla»), y la conversación después
     («Filtrado: …», «Resaltado: …» con «Ver» para volver a verlo);
-  - **el ejemplo de «Flujos»**: `flows.runs` da las ejecuciones de un flujo (o de todos), las más nuevas primero: el
+  - **el ejemplo de las ejecuciones**: `automations.read` da las de una automatización (o de todas), las más nuevas primero: el
     día y la hora en la zona de la cuenta, cómo acabó y el paso que la paró con su decisión, su regla y su código
-    (nunca los textos de sus pasos); también en el MCP (`flows_runs`). «¿Por qué paró el flujo de ayer?» las lee y abre
-    esa ejecución sobre el mapa, con su flujo desplegado y el paso que la paró resaltado;
-  - **el disparador** se señala en el lienzo de un flujo y en el mapa como sus pasos (`{kind: "step", flow, step:
-    "trigger"}`): el servidor dice qué lo empieza. Con él, un plan actúa sobre el flujo señalado con las acciones de la
-    lista (encenderlo, probarlo…), probado sin modelo real (`apps/server/src/screenActions.test.ts`).
+    (nunca los textos de sus pasos); también en el MCP (`automations_runs`). «¿Por qué paró el flujo de ayer?» las lee y abre
+    esa ejecución sobre el mapa, con su automatización desplegada y el paso que la paró resaltado;
+  - **el disparador** se señala en el lienzo de una automatización y en el mapa como sus pasos (`{kind: "step", flow, step:
+    "trigger"}`): el servidor dice qué lo empieza. Con él, un plan actúa sobre la automatización señalada con las acciones de la
+    lista (encenderla, ejecutarla…), probado sin modelo real (`apps/server/src/screenActions.test.ts`).
 - **Sexta parte (2026-11-12; I-35): la ventana se mueve y se acuerda** (§3.2 de `conversacion.md`):
   - **moverla:** flotando, se arrastra por su barra (no por sus botones) adonde no tape lo que el dueño mira, y se queda
     donde la suelta: en todas las pantallas, al cerrarla y abrirla, y al acoplarla y hacerla flotar otra vez. Nunca
@@ -1245,7 +1237,7 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     nunca se refresca ni lee el servidor;
   - **la burbuja** (`Bubble.kt`, I-39): el círculo sobre las demás apps es la burbuja de Android 17 (decidido el
     2026-11-13: la opción A, la burbuja). Se pide desde el icono de Boni (mantenerlo pulsado y elegir la burbuja); Boni no
-    pide permisos ni deja una notificación fija. Android no da una forma de preguntar si una app es una burbuja, así
+    pide permisos para ella ni deja una notificación fija (la de los avisos es otra cosa: D-114). Android no da una forma de preguntar si una app es una burbuja, así
     que lo dice la ventana: en el teléfono del dueño, medido el 2026-11-13, una burbuja es una tarea de varias ventanas más
     estrecha y más baja que la pantalla (997 × 1794 de 1080 × 2424, con margen por los cuatro lados), y una pantalla
     partida, que también es de varias ventanas, ocupa siempre todo el ancho o todo el alto; una ventana de escritorio
@@ -1299,8 +1291,8 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     - **Móvil**: la conversación ocupa la pantalla entera, así que no hay controles a la vista que mandar ni nada que
       resaltar: el turno contesta como siempre.
 - **Undécima parte (2026-12-30; la 351; D-113 y P30): un solo chat que lo ve todo.** Decidido el 2026-12-30: nada de
-  chats en distintas partes de la app; el de Boni se abre con distintos contextos. Compartir la cuenta con otras
-  personas queda para más adelante. Se miró pantalla por pantalla qué sabía el chat de lo abierto y a qué datos llegaba.
+  chats en distintas partes de la app; el de Boni se abre con distintos contextos. Compartir con otras
+  personas es aparte (D6, `docs/datos.md` §12). Se miró pantalla por pantalla qué sabía el chat de lo abierto y a qué datos llegaba.
   - **Lo que tiene delante.** Una fila, una nota, una página, un evento, una gráfica, una propuesta y una automatización ya
     iban. Faltaban, y van desde esta parte (`OpenRef` en `screenRefs.ts`):
     - el filtro puesto y no guardado en la vista: el de `screen.filter` y, en el teléfono, «Pendientes» y «Hechas»
@@ -1329,7 +1321,11 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
       cada uno de sus días; el mismo código que `timeline` del MCP (`observations/timeline.ts`);
     - `entities.changes`: lo último hecho o cambiado, y quién; como `recent_changes`;
     - `pages.read`: una página que no está abierta, con sus bloques y sus cifras, como si lo estuviera.
-    Las tres últimas miran en toda la cuenta, así que solo existen en un turno suyo desde un dispositivo personal (P30):
+    - `calendar.free` (tarea 372): el texto con sus ratos libres para que lo envíe él. Cuenta también los calendarios cerrados,
+      así que llega cerrado al modelo, que solo lo coloca (`datos.md` §12.2, DT-55): `onlyShown` hace que un plan que lo use para
+      otra cosa se rechace. En la respuesta, un `text` con
+      `copy` va aparte, en su recuadro y con «Copiar».
+    Las cuatro últimas miran en toda la cuenta, así que solo existen en un turno suyo desde un dispositivo personal (P30):
     ni un flujo, ni una automatización, ni un botón las tienen. Una prueba (D-113) compara lo que lee el MCP con lo que lee
     Boni: una lectura nueva allí pide aquí la suya o su porqué.
   - **Lo cerrado a los modelos** no sale por ninguno de estos caminos, ni se nota: no ocupa sitio entre los cambios, no

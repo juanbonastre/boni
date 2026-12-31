@@ -3,7 +3,7 @@ import { FeedZones, offsetOf, type ZoneText } from "./icalZones.ts";
 import type { CalEvent, Recurrence, When } from "./model.ts";
 import { plainText } from "./plainText.ts";
 import { occurrenceDays } from "./recurrence.ts";
-import { isNthDay } from "./rule.ts";
+import { byMonth, isMonthDay } from "./rule.ts";
 import { shiftWhenByDays, whenStartDay } from "./shift.ts";
 import { likeTitle } from "./text.ts";
 import { type CivilDay, civilFromDays, daysFromCivil, fromLocal, MS_DAY, toLocal } from "./time.ts";
@@ -28,7 +28,7 @@ export interface IcalResult {
 
 /** The properties of an event that are read; the rest are not kept. */
 const READ = new Set(
-  "DTSTART DTEND DURATION SUMMARY LOCATION DESCRIPTION RRULE EXDATE RDATE RECURRENCE-ID STATUS SEQUENCE UID CREATED LAST-MODIFIED DTSTAMP".split(
+  "DTSTART DTEND DURATION SUMMARY LOCATION DESCRIPTION RRULE EXDATE RDATE RECURRENCE-ID STATUS TRANSP SEQUENCE UID CREATED LAST-MODIFIED DTSTAMP".split(
     " ",
   ),
 );
@@ -135,8 +135,8 @@ function describe(z: ZoneText, part: string | null, p: Prop): void {
 }
 
 /**
- * A feed's rule as one `expandAll` repeats, or null when it cannot: a part left aside («the last working day», «the 1st and
- * the 15th») would put the event on days that are not its own, so a rule is taken only when every part is followed.
+ * A feed's rule as one `expandAll` repeats, or null when it cannot: a part left aside («the last working day», «every
+ * Tuesday of October») would put the event on days that are not its own, so a rule is taken only when every part is followed.
  */
 function ruleOf(value: string, when: When, tz: string): Recurrence | null {
   const rule = parseRule(value);
@@ -155,7 +155,7 @@ function ruleOf(value: string, when: When, tz: string): Recurrence | null {
     !parts.has(name) ||
     (n !== undefined && parts.get(name) !== "" && Number(parts.get(name)) === n);
   const minute = start.minute;
-  const left = ["BYYEARDAY", "BYWEEKNO", "BYSECOND", ...(rule.nth ? [] : ["BYSETPOS"])];
+  const left = ["BYYEARDAY", "BYWEEKNO", "BYSECOND", ...(byMonth(rule) ? [] : ["BYSETPOS"])];
   if (left.some((p) => parts.has(p) && Number(parts.get(p)) !== 0)) return null;
   if (
     !says("BYHOUR", minute && Math.floor(minute / 60)) ||
@@ -166,15 +166,17 @@ function ruleOf(value: string, when: When, tz: string): Recurrence | null {
   // The last day of each month is what the 31st becomes in the shorter ones.
   const last = rule.freq === "monthly" && d === 31;
   const lastSaid = parts.get("BYMONTHDAY") === "-1";
+  if (last && lastSaid) delete rule.on;
   if (
+    !rule.on &&
     !says("BYMONTHDAY", rule.freq === "monthly" || rule.freq === "yearly" ? d : undefined) &&
     !(last && lastSaid)
   )
     return null;
   if (rule.freq === "yearly" && parts.has("BYMONTHDAY") && !parts.has("BYMONTH")) return null;
-  if (rule.nth) {
+  if (byMonth(rule)) {
     // One that begins on another day has an event more than its rule says.
-    if (!isNthDay(rule, start.day)) return null;
+    if (!isMonthDay(rule, start.day)) return null;
   } else if (rule.byWeekday && rule.freq !== "weekly") {
     // Every day of those weekdays is the weekly rule; «every Tuesday of the month» is not one of ours.
     if (rule.freq !== "daily" || rule.interval !== 1) return null;
@@ -183,7 +185,7 @@ function ruleOf(value: string, when: When, tz: string): Recurrence | null {
   // Told by a day the shorter months lack, those have none.
   if (
     d > 28 &&
-    !rule.nth &&
+    !byMonth(rule) &&
     (rule.freq === "monthly" || rule.freq === "yearly") &&
     !(last && lastSaid)
   )
@@ -449,6 +451,9 @@ export function parseIcal(
       // Google's editor and others write it as HTML.
       description: plainText(unescapeText(get(e, "DESCRIPTION")?.value ?? "")),
       props: {},
+      ...(get(e, "TRANSP")?.value.trim().toUpperCase() === "TRANSPARENT"
+        ? { transparent: true as const }
+        : {}),
       isTask: false,
       done: false,
       created: stampMs(get(e, "CREATED")?.value),

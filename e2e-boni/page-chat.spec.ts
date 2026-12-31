@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { type FakePage, fault, openApp, recorded } from "./fixtures.ts";
+import { type FakePage, fault, inBrowser, openApp, recorded } from "./fixtures.ts";
 import { CATS, F, MOV, moneyEngine } from "./money-records.ts";
 
 /**
@@ -65,13 +65,11 @@ const view = (o: Record<string, unknown> = {}) => ({
   page: "p_gastos",
   welcome: "Pregúntame por tus gastos.",
   buttons: [{ label: "El súper", text: "¿cuánto gasté en el súper el mes pasado?" }],
-  instructions: "You answer in the chat of one of the owner's pages.",
-  actions: ["pages.figures", "entities.query", "entities.aggregate", "pages.set_value"],
-  defaults: {
-    instructions: "You answer in the chat of one of the owner's pages.",
-    actions: ["pages.figures", "entities.query", "entities.aggregate", "pages.set_value"],
-  },
   enabled: true,
+  instructions: "Ayuda a repasar los gastos del mes.",
+  fixed: false,
+  sees: [{ collection: "movimiento", name: "Movimiento", level: "read", shown: true }],
+  does: ["figures", "value", "block"],
   ...o,
 });
 const kpi = (page: Page, id: string) => page.locator(`[data-block="${id}"] .kpi-value`);
@@ -158,7 +156,7 @@ test("what the owner writes in a page's chat is answered in its mode with the co
   const win = page.getByRole("dialog", { name: "Boni" });
   await expect(win.locator(".reply-figure")).toContainText(plain.format(figure));
   await expect(win).toContainText("<b>Gastado</b>");
-  await expect(win.locator(".chat-mode-chip")).toHaveText("Chat de «Gastos»");
+  await expect(win.locator(".chat-mode-chip")).toHaveText("Chat · Gastos");
   await page.screenshot({ path: "e2e-boni/screenshots/page-chat.png" });
   // The page, read again after the run, shows the values the chat set: the number and the chart follow them.
   await expect(page.getByLabel("Categoría", { exact: true })).toHaveValue(superId);
@@ -179,21 +177,37 @@ test("what the owner writes in a page's chat is answered in its mode with the co
     .toContain('"flow":""');
 });
 
-test("«/Chat» puts a chat on the page and its panel changes what it says", async ({ page }) => {
+/** What was sent to change the chat, oldest first. */
+const changes = async (page: Page) =>
+  (await sent(page, `PUT api/agent/chats/${FLOW} `)).map((r) =>
+    JSON.parse(r.split(" ").slice(2).join(" ")),
+  );
+const withChat = (o: Partial<FakePage> = {}): FakePage => ({
+  id: "p_gastos",
+  title: "Gastos",
+  spec: { version: 1, blocks: [{ id: "b_chat", type: "chat", flow: FLOW }] },
+  ...o,
+});
+
+test("AU-137 · «/Chat» puts a chat on the page and first asks what it is for; refused or with no network, what was written stays; saved, it is its name and its words, in the block and in its conversation", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const p: FakePage = {
-    id: "p_gastos",
-    title: "Gastos",
-    spec: { version: 1, blocks: [{ id: "b_t", type: "text", text: "Mis gastos" }] },
-  };
+  const born = view({ welcome: "", buttons: [], instructions: "" });
+  const words = "Ayúdame a repasar los gastos del mes.";
+  const said = view({ ...born, version: 2, name: "Repaso del mes", instructions: words });
   await openApp(page, "/?still", {
     money: true,
-    pages: [p],
+    pages: [
+      withChat({ spec: { version: 1, blocks: [{ id: "b_t", type: "text", text: "Mis gastos" }] } }),
+    ],
     agent: {
-      "POST api/agent/chats": [{ chat: view({ welcome: "", buttons: [] }) }],
-      "GET api/agent/chats/:id": [{ chat: view({ welcome: "", buttons: [] }) }],
-      "PUT api/agent/chats/:id": [
-        { chat: view({ version: 2, welcome: "¿Qué quieres saber?", buttons: [] }) },
+      ...chatRoutes,
+      "POST api/agent/chats": [{ chat: born }],
+      "GET api/agent/chats/:id": [{ chat: born }],
+      "PUT api/agent/chats/:id": [{ chat: said }],
+      "POST api/agent/turn": [
+        turnOf({ replies: [{ component: "text", data: { template: v("Vale.", "model") } }] }),
       ],
     },
   });
@@ -206,29 +220,232 @@ test("«/Chat» puts a chat on the page and its panel changes what it says", asy
   // Saved with the page: only the flow it names.
   await expect
     .poll(async () => {
-      const puts = await sent(page, "PUT api/pages/p_gastos ");
-      const last = puts.at(-1);
+      const last = (await sent(page, "PUT api/pages/p_gastos ")).at(-1);
       return last ? JSON.parse(last.split(" ").slice(2).join(" ")).spec.blocks : [];
     })
     .toContainEqual(expect.objectContaining({ type: "chat", flow: FLOW }));
-  // Its panel: what it says, its agent's instructions and what it may do.
-  const panel = page.locator(".side-panel");
-  await expect(panel.locator(".pchat-settings")).toBeVisible();
-  await expect(
-    panel.getByRole("checkbox", { name: "Cambiar los valores de la página" }),
-  ).toBeChecked();
-  await panel.getByRole("textbox", { name: "Bienvenida" }).fill("¿Qué quieres saber?");
-  await panel.getByRole("button", { name: "Guardar" }).click();
-  await expect(panel).toContainText("Guardado");
-  const put = (await sent(page, "PUT api/agent/chats/")).at(-1) ?? "";
-  expect(JSON.parse(put.split(" ").slice(2).join(" "))).toMatchObject({
-    base: 1,
-    welcome: "¿Qué quieres saber?",
+  // The first thing: what it is for, with the caret there and nothing else to write in.
+  const chat = page.locator(".pchat");
+  const purpose = chat.getByLabel("¿Para qué es este chat?");
+  await expect(purpose).toBeFocused();
+  await expect(chat.getByPlaceholder("Escribe a este chat…")).toHaveCount(0);
+  const save = chat.getByRole("button", { name: "Guardar" });
+  await expect(save).toBeDisabled();
+  await page.keyboard.type(words);
+  await chat.getByLabel("Nombre").fill("Repaso del mes");
+  await page.screenshot({ path: "e2e-boni/screenshots/page-chat-purpose.png" });
+  for (const f of [{ status: 500, error: "disk" }, {}]) {
+    await fault(page, { on: "PUT api/agent/chats/", ...f });
+    await save.click();
+    await expect(chat.getByRole("alert")).toContainText(
+      "No se pudo guardar el cambio. Inténtalo de nuevo.",
+    );
+    await expect(purpose).toHaveValue(words);
+  }
+  await fault(page, null);
+  await save.click();
+  await expect(chat.locator(".pchat-name")).toHaveText("Repaso del mes");
+  expect((await changes(page)).at(-1)).toEqual({
+    version: 1,
+    name: "Repaso del mes",
+    instructions: words,
   });
-  await expect(page.locator(".pchat .pchat-welcome")).toHaveText("¿Qué quieres saber?");
+  // With no welcome, it says what it is for, in his words; its conversation goes by its name.
+  await expect(chat.locator(".pchat-welcome")).toHaveText(words);
+  await chat.getByPlaceholder("Escribe a este chat…").fill("¿cómo voy?");
+  await chat.getByRole("button", { name: "Enviar" }).click();
+  await expect(page.locator(".chat-mode-chip")).toHaveText("Repaso del mes");
+  await expect(page.locator(".reply-text")).toHaveText("Vale.");
 });
 
-test("AU-137 · a chat's panel opens from its block's handle, and shows what another tab saved; with words typed it saves over nothing it has not shown, and a refusal keeps them", async ({
+test("AU-137 D-113 · a chat that nobody has said what it is for says so and offers it, on the page, and still answers", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await openApp(page, "/?still", {
+    money: true,
+    pages: [withChat()],
+    agent: {
+      ...chatRoutes,
+      "GET api/agent/chats/:id": [{ chat: view({ welcome: "", buttons: [], instructions: "" }) }],
+      "POST api/agent/turn": [
+        turnOf({ replies: [{ component: "text", data: { template: v("Poco.", "model") } }] }),
+      ],
+    },
+  });
+  const chat = page.locator(".pchat");
+  await expect(chat).toContainText("Este chat aún no tiene instrucciones");
+  await page.screenshot({ path: "e2e-boni/screenshots/page-chat-unsaid.png" });
+  await chat.getByRole("button", { name: "Decir para qué es" }).click();
+  await expect(chat.getByLabel("¿Para qué es este chat?")).toBeFocused();
+  await chat.getByRole("button", { name: "Ahora no" }).click();
+  await chat.getByPlaceholder("Escribe a este chat…").fill("¿cuánto gasté?");
+  await chat.getByRole("button", { name: "Enviar" }).click();
+  await expect(page.locator(".reply-text")).toHaveText("Poco.");
+  expect(await changes(page)).toEqual([]);
+});
+
+test("AU-137 · in its panel, on the page, a chat already used changes its name, what it is for, its welcome, its buttons and what it may see and do; Esc loses nothing, changed elsewhere it is said, and «Guardar» goes over what it says then", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const later = view({ version: 4, welcome: "Dicho en otra pestaña." });
+  await openApp(page, "/?still", {
+    money: true,
+    pages: [withChat()],
+    agent: {
+      ...chatRoutes,
+      // Read by the block, then each time its panel opens: the second time, another tab has changed it.
+      "GET api/agent/chats/:id": [{ chat: view() }, { chat: view() }, { chat: later }],
+      "PUT api/agent/chats/:id": [
+        { __status: 409, error: "chat-stale" },
+        { chat: view({ version: 5, name: "Repaso", welcome: "Dicho en otra pestaña." }) },
+      ],
+    },
+  });
+  const open = () =>
+    page.locator(".pchat").getByRole("button", { name: "Cambiar este chat" }).click();
+  await open();
+  const panel = page.locator(".side-panel");
+  const save = panel.getByRole("button", { name: "Guardar" });
+  await expect(save).toBeDisabled();
+  await panel.getByLabel("Nombre").fill("Repaso");
+  await panel.getByLabel("Para qué es").fill("Repasa los gastos conmigo.");
+  // Closed with Esc, what was typed is there again, and nothing was sent.
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await open();
+  await expect(panel.getByLabel("Nombre")).toHaveValue("Repaso");
+  await expect(panel.getByLabel("Para qué es")).toHaveValue("Repasa los gastos conmigo.");
+  await expect(panel.getByLabel("Bienvenida")).toHaveValue("Dicho en otra pestaña.");
+  expect(await changes(page)).toEqual([]);
+  await panel.getByRole("button", { name: "Añadir botón" }).click();
+  await panel.getByLabel("Botón 2: lo que pone").fill("Lo más caro");
+  // Half a button is not one yet, and it says why it cannot be saved.
+  await expect(save).toBeDisabled();
+  await expect(panel.getByRole("status")).toContainText("Falta algo por escribir");
+  await panel.getByLabel("Botón 2: lo que escribe").fill("¿qué fue lo más caro?");
+  await panel.getByLabel("Movimiento").selectOption("La lee y propone añadir o cambiar");
+  await panel.getByLabel("Proponer un bloque nuevo").uncheck();
+  await panel.locator(".pchat-settings").screenshot({
+    path: "e2e-boni/screenshots/page-chat-settings.png",
+  });
+  // Too long, it says so and is not sent.
+  await panel.getByLabel("Bienvenida").fill("x".repeat(401));
+  await expect(panel.getByRole("status")).toHaveText("401 de 400 caracteres");
+  await expect(save).toBeDisabled();
+  await panel.getByLabel("Bienvenida").fill("Dicho en otra pestaña.");
+  // What was typed was over the version of before: the other tab's is said, not gone over unseen.
+  await save.click();
+  await expect(panel.getByRole("alert")).toContainText("Este chat se cambió en otro sitio");
+  await expect(page.locator(".pchat .pchat-welcome")).toHaveText("Dicho en otra pestaña.");
+  await expect(panel.getByLabel("Nombre")).toHaveValue("Repaso");
+  // The welcome he left as it was is not his change: it would undo the other tab's.
+  await panel.getByRole("button", { name: "Guardar" }).click();
+  await expect(page.locator(".pchat .pchat-name")).toHaveText("Repaso");
+  const asked = await changes(page);
+  const all = {
+    name: "Repaso",
+    instructions: "Repasa los gastos conmigo.",
+    buttons: [
+      { label: "El súper", text: "¿cuánto gasté en el súper el mes pasado?" },
+      { label: "Lo más caro", text: "¿qué fue lo más caro?" },
+    ],
+    sees: { movimiento: "ask" },
+    does: ["figures", "value"],
+  };
+  expect(asked[0]).toEqual({ version: 1, ...all });
+  expect(asked[1]).toMatchObject({ version: 4, ...all });
+  await expect(save).toBeDisabled();
+});
+
+test("AU-137 · reloaded with something typed for a chat and not saved, the browser asks first; let go with «Descartar cambios», it does not", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await inBrowser(page);
+  await openApp(page, "/?still", { money: true, pages: [withChat()], agent: chatRoutes });
+  await page.locator(".pchat").getByRole("button", { name: "Cambiar este chat" }).click();
+  const panel = page.locator(".side-panel");
+  await panel.getByLabel("Nombre").fill("Repaso");
+  const asks = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await asks()).toBe(true);
+  await panel.getByRole("button", { name: "Descartar cambios" }).click();
+  await expect(panel.getByLabel("Nombre")).toHaveValue("Chat · Gastos");
+  expect(await asks()).toBe(false);
+  // Typed again and its block taken off the page, there is nowhere to save it: it does not ask.
+  await panel.getByLabel("Nombre").fill("Repaso");
+  expect(await asks()).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.locator('.blk[data-block="b_chat"]').hover();
+  await page.getByRole("button", { name: /^Mover o modificar/ }).click();
+  await page.getByRole("menuitem", { name: "Borrar", exact: true }).click();
+  await expect(page.locator(".pchat")).toHaveCount(0);
+  expect(await asks()).toBe(false);
+});
+
+test("AU-137 · said in another tab while it is being said here, the block goes on asking with what was written, and «Guardar» again goes over it; what its automation does not let be saved is told", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const born = view({ welcome: "", buttons: [], instructions: "" });
+  const other = view({ ...born, version: 2, instructions: "Dicho en otra pestaña." });
+  await openApp(page, "/?still", {
+    money: true,
+    pages: [withChat()],
+    agent: {
+      ...chatRoutes,
+      "GET api/agent/chats/:id": [{ chat: born }, { chat: other }],
+      "PUT api/agent/chats/:id": [
+        { __status: 409, error: "chat-stale" },
+        { __status: 409, error: "chat-in-draft" },
+        { __status: 409, error: "chat-blocked" },
+        { chat: view({ ...born, version: 3, instructions: "Solo el mes." }) },
+      ],
+    },
+  });
+  const chat = page.locator(".pchat");
+  await chat.getByRole("button", { name: "Decir para qué es" }).click();
+  const purpose = chat.getByLabel("¿Para qué es este chat?");
+  await purpose.fill("Solo el mes.");
+  const save = chat.getByRole("button", { name: "Guardar" });
+  for (const why of [
+    "Este chat se cambió en otro sitio",
+    "tiene cambios sin publicar en esto mismo",
+    "le falta algo",
+  ]) {
+    await save.click();
+    await expect(chat.getByRole("alert")).toContainText(why);
+    await expect(purpose).toHaveValue("Solo el mes.");
+  }
+  await save.click();
+  await expect(chat.locator(".pchat-welcome")).toHaveText("Solo el mes.");
+  expect((await changes(page)).map((x) => x.version)).toEqual([1, 2, 2, 2]);
+});
+
+test("AU-137 AU-166 P26 · in its panel, a collection closed to the AI says so with nothing to choose, and one its page no longer shows is given no more than it has", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const sees = [
+    { collection: "movimiento", name: "Movimiento", level: "closed", shown: true },
+    { collection: "recibo", name: "Recibo", level: "read", shown: false },
+  ];
+  await openApp(page, "/?still", {
+    money: true,
+    pages: [withChat()],
+    agent: { ...chatRoutes, "GET api/agent/chats/:id": [{ chat: view({ sees }) }] },
+  });
+  await page.locator(".pchat").getByRole("button", { name: "Cambiar este chat" }).click();
+  const group = page.getByRole("group", { name: "Lo que puede ver" });
+  await expect(group).toContainText("Cerrada a la IA: no la lee");
+  await expect(group.getByRole("combobox")).toHaveCount(1);
+  await expect(group.getByLabel("Recibo").locator("option")).toHaveText(["No la lee", "La lee"]);
+  await group.screenshot({ path: "e2e-boni/screenshots/page-chat-sees.png" });
+});
+
+test("AU-137 · a chat's panel opens from its block's handle, leads to its automation with the keyboard, and the block says what was changed elsewhere; refused or with no network, the chat stays as it was", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -252,40 +469,32 @@ test("AU-137 · a chat's panel opens from its block's handle, and shows what ano
   await expect(page.locator(".pchat-welcome")).toHaveText("Pregúntame por tus gastos.");
   const block = page.locator('.blk[data-block="b_chat"]');
   const panel = page.locator(".side-panel");
-  const welcome = panel.getByRole("textbox", { name: "Bienvenida" });
   const open = async () => {
     await block.hover();
     await block.getByRole("button", { name: /^Mover o modificar/ }).click();
     await page.getByRole("menuitem", { name: "Modificar…" }).click();
   };
-  const bases = async () =>
-    (await sent(page, "PUT api/agent/chats/")).map(
-      (p) => JSON.parse(p.split(" ").slice(2).join(" ")).base,
-    );
   await open();
-  await expect(welcome).toHaveValue("Dicho en otra pestaña.");
-  await welcome.fill("Lo mío");
-  for (const [f, says] of [
-    [{ status: 409, error: "conflict" }, "Se cambió en otro sitio. Vuelve a abrir el panel."],
-    [{ status: 500, error: "disk" }, "No se pudo guardar."],
-    [{}, "No se pudo guardar."],
-  ] as const) {
-    await fault(page, { on: "PUT api/agent/chats/", ...f });
-    await panel.getByRole("button", { name: "Guardar" }).click();
-    await expect(panel.getByRole("alert")).toHaveText(says);
-    await expect(welcome).toHaveValue("Lo mío");
-  }
-  await fault(page, null);
-  for (const b of await bases()) expect(b).toBe(2);
-  // Closed with Esc, and opened again as it says: what there is now.
-  await welcome.focus();
-  await page.keyboard.press("Tab");
-  await expect(panel.getByRole("textbox", { name: "Nombre" })).toBeFocused();
+  const lead = panel.getByRole("button", { name: "Abrir la automatización" });
+  await expect(lead).toBeVisible();
+  await expect(page.locator(".pchat-welcome")).toHaveText("Dicho en otra pestaña.");
+  // Closed with Esc, and opened again with what there is now, whatever the server answers.
+  await lead.focus();
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(block).toHaveClass(/selected/);
+  for (const f of [{ status: 500, error: "disk" }, {}]) {
+    await fault(page, { on: "GET api/agent/chats/", ...f });
+    await open();
+    await expect(lead).toBeVisible();
+    await expect(page.locator(".pchat-welcome")).toHaveText("Dicho en otra pestaña.");
+    await lead.focus();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  }
+  await fault(page, null);
   await open();
-  await expect(welcome).toHaveValue("Dicho otra vez.");
+  await expect(page.locator(".pchat-welcome")).toHaveText("Dicho otra vez.");
 });
 
 test("a chat whose flow is gone says so, and writes nothing", async ({ page }) => {
@@ -545,7 +754,7 @@ test.describe("on the phone", () => {
     await block.getByRole("button", { name: "Enviar" }).tap();
     const boni = page.locator(".m-tabs").getByRole("button", { name: /^Boni/ });
     await expect(boni).toHaveAttribute("aria-current", "page");
-    await expect(page.locator(".chat-mode-chip")).toContainText("Chat de «Gastos»");
+    await expect(page.locator(".chat-mode-chip")).toContainText("Chat · Gastos");
     await expect(page.getByText("¿cuánto gasté?", { exact: true }).first()).toBeVisible();
     await expect(page.locator(".reply-text")).toHaveText("Gastaste poco.");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -556,6 +765,45 @@ test.describe("on the phone", () => {
     await page.keyboard.press("Escape");
     await expect(block).toBeVisible();
     await expect(block.getByRole("textbox")).toHaveValue("");
+  });
+
+  test("AU-137 · a chat is told what it is for and changed with a finger, in English, and nothing leaves the screen (task 361)", async ({
+    page,
+  }) => {
+    const words = "Help me review the month.";
+    await openApp(page, "/?still", {
+      language: "en",
+      money: true,
+      pages: [gastosPage],
+      agent: {
+        ...chatRoutes,
+        "GET api/agent/chats/:id": [
+          { chat: view({ welcome: "", buttons: [], instructions: "" }) },
+          { chat: view({ version: 2, welcome: "", buttons: [], instructions: words }) },
+        ],
+        "PUT api/agent/chats/:id": [
+          { chat: view({ version: 2, welcome: "", buttons: [], instructions: words }) },
+        ],
+      },
+    });
+    await openPage(page, { pages: "Pages" });
+    const chat = page.locator(".pchat");
+    await chat.getByRole("button", { name: "Say what it is for" }).tap();
+    await chat.getByLabel("What is this chat for?").fill(words);
+    await page.screenshot({ path: "e2e-boni/screenshots/page-chat-purpose-phone.png" });
+    await chat.getByRole("button", { name: "Save" }).tap();
+    await expect(chat.locator(".pchat-welcome")).toHaveText(words);
+    await chat.getByRole("button", { name: "Change this chat" }).tap();
+    const settings = page.locator(".pchat-settings");
+    await expect(settings.getByLabel("What it is for")).toHaveValue(words);
+    await settings.getByRole("button", { name: "Add button" }).tap();
+    await settings.getByLabel("Button 1: what it says").fill("The month");
+    for (const x of await settings.locator("input, textarea, select, button").all()) {
+      const box = await x.boundingBox();
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+    }
+    await settings.getByLabel("What it is for").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "e2e-boni/screenshots/page-chat-settings-phone.png" });
   });
 
   for (const [what, way] of [

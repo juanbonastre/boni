@@ -1,5 +1,5 @@
 /**
- * Ajustes › Avisos: «Avisarme de lo que quedó sin hacer» (task 331), the account's, whatever the device: a switch and an
+ * Ajustes › Avisos. On a phone, first who brings them (PhoneNotices.tsx, D-114). Then «Avisarme de lo que quedó sin hacer» (task 331), the account's, whatever the device: a switch and an
  * hour. The server tells (leftNotice.ts), and says here when the next one is.
  */
 import { useRef } from "react";
@@ -10,6 +10,7 @@ import { failedOf } from "../core/notLoaded.ts";
 import { agentApi, toast, useStore } from "../store.ts";
 import { Loading } from "./Disclosure.tsx";
 import { LoadFailed, whyNotLoaded } from "./LoadFailed.tsx";
+import { PhoneNotices } from "./PhoneNotices.tsx";
 import { beforeIsNull, useRead } from "./useRead.ts";
 
 /** Every half hour of the day; one in between, set elsewhere, is listed as it is. */
@@ -19,6 +20,15 @@ const HOURS = Array.from(
 );
 
 export function NoticesSettings() {
+  return (
+    <>
+      <PhoneNotices />
+      <LeftNoticeSettings />
+    </>
+  );
+}
+
+function LeftNoticeSettings() {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
   const { value, setValue, failed, again } = useRead(() => beforeIsNull(agentApi.leftNotice()));

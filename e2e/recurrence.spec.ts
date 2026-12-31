@@ -3,7 +3,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 const NOW = "2025-09-17T14:29";
 
 async function open(page: Page) {
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.waitForTimeout(400);
 }
@@ -228,6 +228,75 @@ test("task 306 · every third weekday of the month, picked and changed", async (
   // Undone, the last thing picked: every two months, so not in October.
   await page.keyboard.press("Control+z");
   await expectOnScreen(page, "Dentista", 0);
+});
+
+test("D-116 · several days of the month, by their weekday and by their number, picked and changed (task 365)", async ({
+  page,
+}) => {
+  await open(page);
+  await evs(page, "Dentista").first().click();
+  const row = page.locator(".popover .prop-row", { hasText: "Repetir" });
+  const dialog = page.getByRole("dialog", { name: "Repetición personalizada" });
+  const custom = async () => {
+    await row.locator(".choice-btn").click();
+    await page
+      .locator(".choice-menu")
+      .getByRole("menuitemradio", { name: "Personalizado…" })
+      .click();
+  };
+  const pick = (name: string) => dialog.getByRole("button", { name, exact: true });
+  await custom();
+  await dialog.locator(".select").selectOption("monthly");
+  await dialog.getByRole("radio", { name: "varios lunes" }).check();
+  // The event's own is one of them and stays; its button says why.
+  await expect(pick("tercer lunes")).toHaveAttribute("aria-pressed", "true");
+  await expect(pick("tercer lunes")).toHaveAttribute("title", "El día del evento va siempre.");
+  await pick("tercer lunes").click({ force: true });
+  await expect(pick("tercer lunes")).toHaveAttribute("aria-pressed", "true");
+  // Picked with the keyboard, in order after its radio.
+  await dialog.getByRole("radio", { name: "varios lunes" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(pick("primer lunes")).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(pick("primer lunes")).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: "e2e/screenshots/recurrence-several.png" });
+  // Esc leaves it as it was.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toContainText("No se repite");
+  await custom();
+  await dialog.locator(".select").selectOption("monthly");
+  await dialog.getByRole("radio", { name: "varios lunes" }).check();
+  await pick("primer lunes").click();
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(row).toContainText("Cada mes, el primer y el tercer lunes");
+  // Opened again it is as it was picked; by their number, on the 15th and the last day.
+  await custom();
+  await expect(dialog.getByRole("radio", { name: "varios lunes" })).toBeChecked();
+  await expect(dialog.locator(".month-pick [aria-pressed=true]")).toHaveText(["1.º", "3.º"]);
+  await dialog.getByRole("button", { name: "Cancelar" }).click();
+  await page.keyboard.press("Escape");
+  // Three weeks later, the first Monday of October; not the week before.
+  await nextWeek(page);
+  await nextWeek(page);
+  await expectOnScreen(page, "Dentista", 0);
+  await nextWeek(page);
+  await expectOnScreen(page, "Dentista", 1);
+  await evs(page, "Dentista").first().click();
+  await custom();
+  await dialog.getByRole("radio", { name: "varios días" }).check();
+  await pick("último día").click();
+  await expect(dialog.locator(".month-pick [aria-pressed=true]")).toHaveText(["6", "Último"]);
+  await pick("día 31").click();
+  await expect(dialog.locator(".month-pick p")).toContainText("se lo saltan");
+  await pick("día 31").click();
+  await page.screenshot({ path: "e2e/screenshots/recurrence-several-days.png" });
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(row).toContainText("Cada mes, el día 6 y el último día");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await evs(page, "Dentista").first().click();
+  await expect(row).toContainText("Cada mes, el primer y el tercer lunes");
 });
 
 test("duplicating an occurrence creates a single, non-recurring copy", async ({ page }) => {

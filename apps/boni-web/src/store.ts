@@ -7,7 +7,6 @@ import {
   dataRowTarget,
   type FilterItem,
   filterRulesOf,
-  flowRowTarget,
   liveRules,
   MAX_VIEWS,
   type MarkdownSource,
@@ -194,6 +193,7 @@ import * as F from "./core/formLogic.ts";
 import { onlyHere } from "./core/leaving.ts";
 import type { DropRow, MadeEntry, MadeOp, NewRow, Refused } from "./core/made.ts";
 import { names, renamedIn, rowOfMade } from "./core/made.ts";
+import { mailError } from "./core/mailWords.ts";
 import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.ts";
 import { newest } from "./core/newest.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
@@ -201,6 +201,7 @@ import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { forgetStarts } from "./core/once.ts";
 import { placeIn } from "./core/otherLayout.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
+import { changesOf, type PageChatEdit } from "./core/pageChatEdit.ts";
 import type { PageLinks } from "./core/pageLinks.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
 import { pageSender } from "./core/pageSend.ts";
@@ -272,6 +273,7 @@ import {
   lateWrite,
   made,
   merged,
+  named,
   newPageWrite,
   ofAccount,
   overPage,
@@ -392,14 +394,12 @@ export type View =
   /** «Memoria» (docs/preferencias.md §4): what Boni remembers of him, to correct it or take it out. */
   | { kind: "memory" }
   /**
-   * «Flujos» (docs/sistema.md §4.4, F8): Boni's collection of flows with its views («Tabla», «Mapa»); `flow`: one flow
-   * on a page of its own, in its editor; `automation`: an automation of the new format in its editor (F14b,
-   * docs/automatizaciones.md §5.7), null for «Nueva»'s empty canvas; `map`: the map opened on something («Ver en el
+   * «Automatizaciones» (docs/automatizaciones.md §5.7): Boni's collection of them with its views («Tabla», «Mapa»);
+   * `automation`: one in its editor (F14b), null for «Nueva»'s empty canvas; `map`: the map opened on something («Ver en el
    * mapa»), `n` new each time.
    */
   | {
       kind: "flows";
-      flow?: string;
       automation?: string | null;
       /**
        * F14d P2: the automation's «Ejecuciones» tab (AU-99), on one run; `start`, new each time, runs it there
@@ -412,7 +412,7 @@ export type View =
         center: string | null;
         pages?: boolean;
         run?: string;
-        /** Whose run it is, when it is an automation's (task 300); without it, one of the journal's (a flow's, the conversation's). */
+        /** Whose run it is, when it is an automation's (task 300); without it, one of the journal's (the conversation's). */
         automation?: string;
         /** «¿De dónde viene?»: the record asked about (its title) and where it comes from. */
         origin?: { title: string; origin: Origin };
@@ -680,8 +680,12 @@ export interface State {
   shownTick: number;
   /** The owner's conversations, the latest first; null until they come. */
   conversations: ConversationSummary[] | null;
-  /** The pages' chats read so far (D-61), by flow; null: it is no chat any more. */
+  /** The pages' chats read so far (D-61), by automation; null: it is no chat any more. */
   pageChats: Record<string, PageChat | null>;
+  /** What is being changed of them and not saved yet, by automation: it stays while its panel or its page is away. */
+  pageChatEdits: Record<string, PageChatEdit>;
+  /** The one whose block asks what it is for (task 361); null: none. */
+  pageChatAsked: string | null;
   /** The conversation open in the chat; null: a new one, made with its first message. */
   conversationId: string | null;
   /**
@@ -1374,6 +1378,8 @@ export const useStore = create<State>(() => ({
   shownTick: 0,
   conversations: null,
   pageChats: {},
+  pageChatEdits: {},
+  pageChatAsked: null,
   conversationId: null,
   chatsAway: {},
   chatQueue: [],
@@ -2854,9 +2860,6 @@ export function goBack(): boolean {
     case "visit":
       returnTo(step?.to as Visited, step?.leaves.trail ?? [], []);
       break;
-    case "flow":
-      showFlows();
-      break;
     case "row":
       void flushRowBody();
       openCollection((s.view as { type: string }).type);
@@ -3799,12 +3802,17 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "changed") return t("inbox.changed");
   // A proposal that would end before it starts is not accepted (problem 26).
   if (code === "end-before-start") return t("inbox.endBeforeStart");
+  // Its collection has no box to tick any more (task 375).
+  if (code === "cannot-mark-done") return t("inbox.noDoneBox");
   // A rehearsal's «Descartar» (§3.4): nothing of it was done.
   if (code === "not-saved") return t("agent.error.notSaved");
   // An earlier turn the planner asked to take back (C1) that could not be, as the edited message's say it.
   if (code === "tool-cannot-undo") return t("agent.error.turnCannotUndo");
   if (code === "tool-busy") return t("agent.error.turnBusy");
   if (code === "tool-corrected") return t("agent.error.turnCorrected");
+  // A new collection that could not be made (D-128): one is there with that name, or two of its columns share one.
+  if (code === "tool-type-exists") return t("agent.error.collectionExists");
+  if (code === "tool-column-taken") return t("agent.error.columnTaken");
   // A proposal he told Boni to accept or reject that could not be (task 256): why, or how many of several.
   const undecided = /^tool-proposal-(stale|gone|by-hand|changed|failed)$/.exec(code)?.[1];
   if (undecided) return t(`agent.error.proposal.${undecided}`);
@@ -3832,7 +3840,7 @@ export function agentErrorText(t: T, code: string): string {
     code,
   )?.[1];
   if (kept) return t(`agent.error.automation.${kept}`);
-  // A flow of before that is an automation now, asked for by its flow: it is run as one, if it lets the assistant.
+  // A flow of before that is an automation now, asked for by its flow: a server before AU-152, or a turn kept from it.
   if (code === "tool-flow-converted") return t("agent.error.automation.closed");
   // The mail's collections or guide asked for in the chat, once «Leer correo» holds them in its panels (task 287).
   if (code === "tool-mail-automation") return t("agent.error.mailAutomation");
@@ -4639,18 +4647,12 @@ export function refsOf(s: State): ScreenRefs {
     kind: string;
     id?: string;
     type?: string;
-    flow?: string;
     automation?: string | null;
     map?: { run?: string; automation?: string };
   };
   const said = SAID_AS[v.kind];
   const run = v.kind !== "flows" ? null : v.map?.automation ? v.map.run : s.runOpen;
-  const id =
-    v.kind === "collection"
-      ? (v.type ?? null)
-      : v.kind === "flows"
-        ? (v.flow ?? null)
-        : (v.id ?? null);
+  const id = v.kind === "collection" ? (v.type ?? null) : (v.id ?? null);
   const view = v.kind === "collection" && v.type ? s.activeViews[v.type] : undefined;
   const dom = typeof document !== "undefined";
   const visible = dom ? visibleRefs() : [];
@@ -4695,7 +4697,6 @@ export type OpenTarget = (
   | { kind: "collection"; type: DataType }
   | { kind: "record"; id: string; title: string | null; type: string | null }
   | { kind: "run"; run: string }
-  | { kind: "flow"; flow: string }
   | { kind: "automation"; automation: string }
 ) & {
   /** «Ver en el mapa» (F8 with F9): on the map of «Flujos», a run drawn on it with the step that stopped it lit. */
@@ -4730,13 +4731,11 @@ export function openTarget(r: Reply, types: readonly DataType[] | null): OpenTar
     const run = text(d.run);
     return run && d.run.integrity === "own" ? { kind: "run", run, map: true } : null;
   }
-  if (d.flow) {
-    const flow = text(d.flow);
-    return flow && !outside(d.flow) ? { kind: "flow", flow, map } : null;
-  }
-  if (d.automation) {
-    const automation = text(d.automation);
-    return automation && !outside(d.automation) ? { kind: "automation", automation, map } : null;
+  // One a conversation named by its flow of before is the automation of the same id (F16).
+  const its = d.automation ?? d.flow;
+  if (its) {
+    const automation = text(its);
+    return automation && !outside(its) ? { kind: "automation", automation, map } : null;
   }
   const rec = d.record?.t === "rec" && !outside(d.record) ? d.record : null;
   const id = rec?.fields.id;
@@ -4807,9 +4806,8 @@ function screenActs(replies: readonly Reply[], wrote: readonly string[] = []) {
 }
 
 /**
- * What an «open» reply opens, once (F9): a place, a collection, a record, an automation, a flow or a run, on the map
- * if asked; the
- * whole area lit only when nothing in it is (`area`).
+ * What an «open» reply opens, once (F9): a place, a collection, a record, an automation or a run, on the map if
+ * asked; the whole area lit only when nothing in it is (`area`).
  */
 function openOnScreen(target: OpenTarget, area = true) {
   const s = get();
@@ -4820,8 +4818,6 @@ function openOnScreen(target: OpenTarget, area = true) {
     else if (target.place === "log") showLog();
     else showAllPages();
   } else if (target.kind === "run") showRun(target.run);
-  else if (target.kind === "flow")
-    target.map ? showMap(`flow:${target.flow}`) : showFlow(target.flow);
   else if (target.kind === "automation")
     target.map ? showMap(`auto:${target.automation}`) : showAutomation(target.automation);
   else if (target.kind === "collection")
@@ -4885,37 +4881,8 @@ export function widenBoniWindow() {
   showChat();
 }
 /**
- * A flow run by hand (docs/flujos.md, F2): a turn of a new conversation, so its replies, questions and confirmations
- * are where they always are. Its plan is the saved one; what the user typed in its form is his.
- */
-export async function runFlowInChat(id: string, name: string, inputs: Record<string, string>) {
-  if (get().chatBusy) return;
-  const request = `«${name}»`;
-  const entry = newId();
-  let conversation: string | undefined;
-  const mine = era;
-  try {
-    const made = await agent.newConversation();
-    conversation = made.id;
-    // His account left meanwhile: nothing of it goes to the next one's window, nor runs as the next one's.
-    if (mine !== era) return;
-    set((s) => ({ conversations: [{ ...made, title: request }, ...(s.conversations ?? [])] }));
-  } catch {
-    if (mine !== era) return;
-    conversation = undefined;
-  }
-  set({
-    conversationId: conversation ?? null,
-    chat: [{ id: entry, request, result: null, error: null }],
-    view: { kind: "chat" },
-    panel: null,
-  });
-  await agentCall(entry, (live) => agent.runFlow(id, inputs, conversation, live));
-}
-/**
- * A page's button that runs an action or a flow (docs/sistema.md §4.6, D-60): the page is saved first (the server
- * reads the button and what it passes from the saved page), then its turn runs in a new conversation, as a flow run
- * by hand does. An action done at once says so where the owner is, with «Deshacer»; a turn that waits on him (a
+ * A page's button that runs an action (docs/sistema.md §4.6, D-60): the page is saved first (the server reads the
+ * button and what it passes from the saved page), then its turn runs in a new conversation. An action done at once says so where the owner is, with «Deshacer»; a turn that waits on him (a
  * confirmation, a question), answers or fails opens Boni's window on it.
  */
 /** `as`: the button and the controls he pressed it with (`pressedAs`): the server runs it with no others. */
@@ -6122,16 +6089,18 @@ export async function saveMail(input: MailInput): Promise<MailView | { error: st
   }
 }
 
+/** Says why something asked of the mailbox was not done. */
+const mailFailed = (e: unknown) =>
+  toast(mailError(useStore.getState().t, e instanceof ApiError ? e.code : "offline"));
+
 /** The reviewer now; the mailbox's view with its suggestion (if any). */
 export async function reviewMail(): Promise<MailView | null> {
   try {
     return await agent.reviewMail();
   } catch (e) {
     // «Revisar la guía» is off, or there are no models: said as such (D-51).
-    const t = useStore.getState().t;
-    toast(
-      e instanceof ApiError && e.status === 409 ? t("mail.review.off") : t("mail.error.failed"),
-    );
+    if (e instanceof ApiError && e.status === 409) toast(useStore.getState().t("mail.review.off"));
+    else mailFailed(e);
     return null;
   }
 }
@@ -6140,8 +6109,8 @@ export async function reviewMail(): Promise<MailView | null> {
 export async function answerSuggestion(id: string, accept: boolean, changed = false) {
   try {
     return await agent.answerSuggestion(id, accept, changed);
-  } catch {
-    toast(useStore.getState().t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return null;
   }
 }
@@ -6188,8 +6157,8 @@ export async function saveMailGuide(
 export async function checkMail(): Promise<MailView | null> {
   try {
     return await agent.checkMail();
-  } catch {
-    toast(useStore.getState().t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return null;
   }
 }
@@ -6201,8 +6170,8 @@ export async function rereadMail(days: number): Promise<boolean> {
     const r = await agent.rereadMail(days);
     toast(t("mail.reread.done", { n: r.mails }));
     return true;
-  } catch {
-    toast(t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return false;
   }
 }
@@ -6211,8 +6180,8 @@ export async function forgetMail(): Promise<boolean> {
   try {
     await agent.forgetMail();
     return true;
-  } catch {
-    toast(useStore.getState().t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return false;
   }
 }
@@ -6283,31 +6252,6 @@ export async function setLearning(on: boolean): Promise<boolean> {
   } catch (e) {
     set({ learning });
     toast(e instanceof ApiError && e.status === 403 ? t("ai.personal") : t("decisions.failed"));
-    return false;
-  }
-}
-
-/**
- * The owner turns an area's «Solo» (docs/fiabilidad.md §3.4): on only once earned, and only from a personal device. The
- * switch flips at once and goes back if the server says no.
- */
-export async function setDecisionAuto(area: string, auto: boolean): Promise<boolean> {
-  const { t, accuracy } = useStore.getState();
-  set({ accuracy: accuracy.map((a) => (a.area === area ? { ...a, auto } : a)) });
-  try {
-    const d = await agent.setDecisionAuto(area, auto);
-    set(decisionsRead(d));
-    return true;
-  } catch (e) {
-    set({ accuracy });
-    const status = e instanceof ApiError ? e.status : 0;
-    toast(
-      status === 403
-        ? t("ai.personal")
-        : status === 409
-          ? t("decisions.notYet")
-          : t("decisions.failed"),
-    );
     return false;
   }
 }
@@ -7449,8 +7393,8 @@ export async function newSubpageBlock(block: string) {
 }
 
 /**
- * «/Chat» (D-61): the page's chat, a flow made for this page, put where «/» was typed; its panel opens to say what
- * it says and may do. A row's note has none (its menu does not offer it, PageView.tsx).
+ * «/Chat» (D-61): the page's chat, an automation made for this page, put where «/» was typed; the first thing it asks, in
+ * its block, is what it is for (task 361). A row's note has none (its menu does not offer it, PageView.tsx).
  */
 export async function newChatBlock(block: string) {
   const page = editing();
@@ -7470,13 +7414,92 @@ export async function newChatBlock(block: string) {
       return true;
     });
     if (!put) return;
+    set({ pageChatAsked: c.flow });
     await pageSaved(page.id);
-    openBlockPanel(block);
   } catch (e) {
     toast(errorText(get().t, e));
   }
 }
-/** A page's chat as the server has it now, kept by flow (null: it is no chat any more). */
+/**
+ * Whether something typed for a page's chat is still to save: a reload would lose it. Not of one whose block is no longer
+ * on the page that is open: there is nowhere to save it.
+ */
+export const unsavedPageChat = (s: Pick<State, "pageChats" | "pageChatEdits" | "page">): boolean =>
+  Object.entries(s.pageChatEdits).some(([flow, edit]) => {
+    const chat = s.pageChats[flow];
+    if (!chat || changesOf(chat, edit) === null) return false;
+    return (
+      s.page?.id !== chat.page ||
+      s.page.spec.blocks.some((b) => b.type === "chat" && b.flow === flow)
+    );
+  });
+/** A page's chat's block asks what it is for, or no longer does. */
+export const askPageChat = (flow: string | null) => set({ pageChatAsked: flow });
+/**
+ * Something of a page's chat as it is typed in its block or its panel, over the version it says then; null: what was not
+ * saved is let go.
+ */
+export const editPageChat = (flow: string, edit: PageChatEdit | null) =>
+  set((s) => {
+    const { [flow]: now, ...rest } = s.pageChatEdits;
+    const base = now?.base ?? s.pageChats[flow]?.version;
+    return { pageChatEdits: edit ? { ...rest, [flow]: { base, ...now, ...edit } } : rest };
+  });
+/**
+ * «Guardar» of a page's chat (task 361): a new version of its automation with what changed, or with only `keys` of it (its
+ * block's question). Null once saved; else why not, and what was typed stays. Changed elsewhere since it was started, that
+ * is said with what it says now, and the next «Guardar» goes over it.
+ */
+export async function savePageChat(
+  flow: string,
+  keys?: readonly ("name" | "instructions")[],
+): Promise<string | null> {
+  const chat = get().pageChats[flow];
+  const edit = get().pageChatEdits[flow];
+  const asked =
+    edit && keys
+      ? Object.fromEntries(keys.flatMap((k) => (k in edit ? [[k, edit[k]]] : [])))
+      : edit;
+  const change = chat && changesOf(chat, asked);
+  if (!chat || !change) return null;
+  // What is typed from now on, or was left out, goes on over `version`.
+  const rebase = (version: number, without: readonly string[] = []) =>
+    set((s) => {
+      const { [flow]: now, ...rest } = s.pageChatEdits;
+      if (!now) return s;
+      const left = Object.fromEntries(
+        Object.entries(now).filter(
+          ([k, v]) =>
+            k !== "base" && !(without.includes(k) && v === edit?.[k as keyof PageChatEdit]),
+        ),
+      );
+      return {
+        pageChatEdits: Object.keys(left).length
+          ? { ...rest, [flow]: { ...left, base: version } }
+          : rest,
+      };
+    });
+  try {
+    const c = await agent.savePageChat(flow, edit?.base ?? chat.version, change);
+    set((s) => ({
+      pageChats: { ...s.pageChats, [flow]: c },
+      // Said, in the block or in the panel, the block no longer asks.
+      pageChatAsked: s.pageChatAsked === flow && c.instructions ? null : s.pageChatAsked,
+    }));
+    rebase(c.version, Object.keys(asked ?? {}));
+    return null;
+  } catch (e) {
+    const code = e instanceof ApiError ? e.code : "";
+    if (code === "chat-stale" || code === "chat-in-the-editor" || code === "not-found") {
+      const now = await loadPageChat(flow);
+      if (now && code === "chat-stale") rebase(now.version);
+    }
+    const said = ["stale", "in-the-editor", "in-draft", "blocked"] as const;
+    const no = said.find((x) => code === `chat-${x}`);
+    return no ? get().t(`pagechat.no.${no}`) : whyNot(e, "own");
+  }
+}
+/** A page's chat as the server has it now, kept by its automation (null: it is no chat any more). */
 export async function loadPageChat(flow: string): Promise<PageChat | null> {
   try {
     const c = await agent.pageChat(flow);
@@ -7486,19 +7509,6 @@ export async function loadPageChat(flow: string): Promise<PageChat | null> {
     if (e instanceof ApiError && e.status === 404)
       set((s) => ({ pageChats: { ...s.pageChats, [flow]: null } }));
     return null;
-  }
-}
-/** The chat's panel's «Guardar»: a new version of its flow; the error code when it could not. */
-export async function savePageChat(
-  flow: string,
-  edit: Parameters<typeof agent.savePageChat>[1],
-): Promise<string | null> {
-  try {
-    const c = await agent.savePageChat(flow, edit);
-    if (c) set((s) => ({ pageChats: { ...s.pageChats, [flow]: c } }));
-    return null;
-  } catch (e) {
-    return e instanceof ApiError ? e.code : "error";
   }
 }
 /**
@@ -8135,15 +8145,13 @@ export const showFlows = () => set({ view: { kind: "flows" }, panel: null });
 /** «Paquetes», over «Automatizaciones»' list (AU-145): from its «⋯» and from «Buscar». */
 export const showPackages = () => {
   const { view } = get();
-  const there = view.kind === "flows" && view.flow === undefined && view.automation === undefined;
+  const there = view.kind === "flows" && view.automation === undefined;
   set({
     ...(phoneLayout() ? { tab: "pages" as const } : {}),
     ...(there ? {} : { view: { kind: "flows" as const }, panel: null }),
     packagesOpen: true,
   });
 };
-/** One flow on a page of its own, in its editor. */
-export const showFlow = (id: string) => set({ view: { kind: "flows", flow: id }, panel: null });
 let runStarts = 0;
 /** An automation's screen, on its «Ejecuciones» with `runs`, or on the cell `cell`. */
 const automationView = (
@@ -8163,7 +8171,7 @@ const automationView = (
     : {}),
   ...(cell ? { cell } : {}),
 });
-/** An automation of the new format in its editor; null: «Nueva», the empty canvas, with nothing saved (AU-61). */
+/** An automation in its editor; null: «Nueva», the empty canvas, with nothing saved (AU-61). */
 export const showAutomation = (
   id: string | null,
   runs?: { run?: string; start?: boolean },
@@ -8177,7 +8185,7 @@ export const showAutomation = (
   });
 let mapAsks = 0;
 /**
- * «Ver en el mapa» of a row: an automation's or a flow's row that one, a row of «Mis datos» what it is (Boni's own
+ * «Ver en el mapa» of a row: an automation's that one, a row of «Mis datos» what it is (Boni's own
  * records are on no map), any other its collection.
  */
 export function showMapOf(type: string, row: string) {
@@ -8196,7 +8204,7 @@ export function showMapOf(type: string, row: string) {
 }
 /**
  * «Ver en el mapa» (docs/sistema.md §4.4; I-25): «Flujos» on its map, with this in the centre (a map node's id:
- * `col:<collection>`, `auto:<id>`, `flow:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a page);
+ * `col:<collection>`, `auto:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a page);
  * `run`: that run drawn on it, of `automation` when it is an automation's.
  */
 export const showMap = (
@@ -8219,7 +8227,7 @@ export const showMap = (
       map: {
         center,
         ...(o.pages ? { pages: true } : {}),
-        // A run drawn on it (§4.4, «una ejecución encima»): its flow unfolded, the way it went.
+        // A run drawn on it (§4.4, «una ejecución encima»): the way it went.
         ...(o.run ? { run: o.run } : {}),
         ...(o.automation ? { automation: o.automation } : {}),
         ...(o.origin ? { origin: o.origin } : {}),
@@ -8236,7 +8244,7 @@ export const showMap = (
 
 /**
  * A run's «Recorrido» (task 90; decided 2026-11-06: with the map, a separate run view has no purpose): the
- * map with that run drawn on it, centred on where it belongs (its flow, the conversation, the reviewer, the Bandeja),
+ * map with that run drawn on it, centred on where it belongs (its automation, the conversation, the reviewer, the Bandeja),
  * its words in its card. The Registro keeps the list of runs and each one's words.
  */
 export const showRun = (run: string) => showMap(null, { run });
@@ -8249,7 +8257,7 @@ export function leaveRun(): boolean {
 }
 
 /**
- * «¿De dónde viene?» of a record (docs/sistema.md §4.4): what a flow or the conversation proposed or wrote, on the map
+ * «¿De dónde viene?» of a record (docs/sistema.md §4.4): what an automation or the conversation proposed or wrote, on the map
  * with that run drawn on it and the way it came told in words; what someone wrote, said in a notice.
  */
 export async function showOrigin(id: string, title: string) {
@@ -8262,7 +8270,7 @@ export async function showOrigin(id: string, title: string) {
   }
   if (!o) return toast(t("origin.none"));
   if (o.run)
-    return showMap(o.run.owner ?? (o.run.flow ? `flow:${o.run.flow}` : "boni:chat"), {
+    return showMap(o.run.owner ?? (o.run.flow ? `auto:${o.run.flow}` : "boni:chat"), {
       run: o.run.id,
       origin: { title, origin: o },
     });
@@ -9298,15 +9306,6 @@ export async function editCell(
   }
 }
 
-/**
- * A flow's new name from its editor (task 80): the same change as its «Nombre» in «Flujos» (a version with the
- * same steps), so the list says it at once, its rows here too.
- */
-export async function renameFlow(id: string, name: string): Promise<void> {
-  const saved = await agent.updateRow(SYS.flows.row + id, { [SYS.flows.title]: name });
-  if (saved) putRow(SYS.flows.id, saved);
-}
-
 /** `null` for what the server says is not there; any other failure is thrown: it says nothing of the thing (problem 164). */
 const orGone = (e: unknown): null => {
   if (e instanceof ApiError && e.status === 404) return null;
@@ -9438,15 +9437,19 @@ async function makeRow(type: string, values: Record<string, DataValue>): Promise
 
 /** The rows made and deleted here before the server said it had them, for «Deshacer»: they may be nowhere else. */
 const neverSent = new Map<string, NewRow>();
+/** The name of the last deletion of each row from here (D-119): what «Deshacer» takes back. */
+const dropNames = new Map<string, string>();
 /** A row to the trash; out of reach, it leaves the screens and goes when the server is there (DT-48). */
 async function removeRow(type: string, id: string): Promise<void> {
   await madeHere.settled(id);
   let no: unknown = null;
+  const entry = newId();
+  dropNames.set(id, entry);
   if (!madeHere.row(id)) {
     const keeps = keepsRows(type);
     if (!keeps || !get().lost)
       try {
-        return await agent.deleteRow(id);
+        return await agent.deleteRow(id, keeps ? entry : undefined);
       } catch (e) {
         if (!keeps || !unreached(e)) throw e;
         no = e;
@@ -9454,7 +9457,7 @@ async function removeRow(type: string, id: string): Promise<void> {
   }
   const made = madeHere.row(id);
   const at = (await offlineCopy.point(id)) ?? (made ? { seen: 0, mark: "", own: [] } : null);
-  const what = { type: made?.type ?? type, title: titleHere(type, id) };
+  const what = { type: made?.type ?? type, title: titleHere(type, id), entry };
   if (!at || !madeHere.delete(id, what, at)) throw no ?? new OfflineError("not kept");
   // The server may have it: «Deshacer» has to ask it for the row back.
   if (mayHaveArrived(no)) madeHere.wasSent(id);
@@ -9467,14 +9470,18 @@ async function removeRow(type: string, id: string): Promise<void> {
 /** Back from the trash, or from among what waits to be deleted. */
 async function bringRowBack(id: string): Promise<void> {
   if (!(await madeHere.undelete(id))) {
-    const made = madeHere.gone(id)?.row ?? neverSent.get(id);
-    // Sent, with no answer: whether or not the server had deleted it, it is there now.
-    if (!made || made.tried) await broughtBack(agent.restoreRow(id));
+    const drop = madeHere.gone(id);
+    const made = drop?.row ?? neverSent.get(id);
+    // Sent, with no answer: whether or not the server had deleted it, it is there now, and if that request is still on
+    // its way it does nothing when it comes (D-119).
+    if (!made || made.tried)
+      await broughtBack(agent.restoreRow(id, drop?.entry ?? dropNames.get(id)));
     // Made here, it goes again as it is: whole if it never got there, or what of it did not.
     const kept = made ? madeHere.again(made) : !madeHere.gone(id) || madeHere.forget(id);
     if (!kept) throw new OfflineError("not kept");
   }
   neverSent.delete(id);
+  dropNames.delete(id);
   isBack(id);
   if (!get().lost) void sendUnsent();
 }
@@ -10074,12 +10081,10 @@ export async function openRow(
   /** What was open before it, when it is not what is on the screen (a link's, that was finding out what it is). */
   before?: View,
 ) {
-  // A row of «Automatizaciones» opens its editor: the new one, or a flow's of before (AU-151).
+  // A row of «Automatizaciones» opens its editor.
   if (type === SYS.flows.id) {
     const automation = automationRowTarget(id);
-    if (automation) return showAutomation(automation);
-    const flow = flowRowTarget(id);
-    if (flow) showFlow(flow);
+    if (automation) showAutomation(automation);
     return;
   }
   // A run of «Ejecuciones» opens what it did: an automation's in its editor, any other on the map («Recorrido»).
@@ -11015,13 +11020,22 @@ function takeUnsent(list: readonly UnsentWrite[]) {
 }
 
 const saidLong = new Set<string>();
+/**
+ * The names of what went of each text another window left, joined or not, while it has no answer (D-119): read again
+ * from its file, or sent again, it takes the place of all of it.
+ */
+const leftNames = new Map<string, string[]>();
 /** A text another window left, sent as that window would: joined with what the server has if it changed since. */
 async function sendLeft(w: RowWrite, sending?: (body: string) => void): Promise<boolean> {
   let { body = "", bodyMade: made } = w;
   for (let i = 0; made && i < JOIN_TRIES && body.length <= MAX_LONGTEXT; i++)
     try {
       sending?.(body);
-      await agent.updateRow(w.id, {}, body, undefined, made.was);
+      const before = leftNames.get(w.path) ?? w.ids?.body ?? [];
+      const { ids } = named({ ...w, body, ids: { body: before } }, newId);
+      leftNames.set(w.path, ids?.body ?? []);
+      await agent.updateRow(w.id, {}, body, undefined, made.was, undefined, ids);
+      leftNames.delete(w.path);
       return true;
     } catch (e) {
       const theirs = textChangedIn(e);
@@ -11238,6 +11252,15 @@ function bodyTaken(w: UnsentWrite, turn: number) {
   madeOn(w.id, () => ({ base, was: [textMark(base)] }));
 }
 
+/** The server had taken the text of `w` before, and has another since: what is open of the note shows that one. */
+function otherText(w: UnsentWrite, now: unknown, turn: number) {
+  const { body } = (now ?? {}) as Partial<DataRow>;
+  if (w.kind !== "row" || w.body === undefined || body === undefined || body === w.body) return;
+  // Written in since, that goes joined with what the server has.
+  const type = typeOfRow(w.id);
+  if (type && openNote(w.id) && !olderText(w, turn)) void rowAgain(type, w.id, true);
+}
+
 /** The notes whose text, joined, does not fit: what is kept of them is not sent until the person makes it fit. */
 const longJoined = new Set<string>();
 /** How many times in a row each note's text was joined and refused again. */
@@ -11325,7 +11348,7 @@ function joinNote(id: string, theirs: string): UnsentWrite | "held" | null {
 /** A row's write to the server (a page's goes through its sender, `pageSends`). */
 const put = (w: UnsentWrite): Promise<unknown> =>
   w.kind === "row"
-    ? agent.updateRow(w.id, w.values, w.body, w.was, w.bodyMade?.was, w.seen)
+    ? agent.updateRow(w.id, w.values, w.body, w.was, w.bodyMade?.was, w.seen, w.ids)
     : Promise.resolve(null);
 
 /** With no answer after this long (ms), what was typed is on the device too, whatever becomes of the app. */
@@ -11360,6 +11383,13 @@ function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown
   }
   return sending;
 }
+/** `w`, about to go, with the names of what it writes (D-119), kept with it for when it goes again. */
+function namedHere<W extends UnsentWrite>(w: W): W | RowWrite {
+  if (w.kind !== "row") return w;
+  const now = named(w, newId);
+  if (now !== w) unsent = unsent.map((x) => (x === w ? now : x));
+  return now;
+}
 async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<unknown> {
   if (fresh) forgetStarts();
   if (w.kind === "row" && madeHere.row(w.id)) {
@@ -11372,9 +11402,11 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
         ...lateOf(w),
       };
   }
+  // Written now, it is another write than one of before that said the same and has no answer yet.
+  if (merge && w.kind === "row") w = named(w, newId);
   if (merge) pageSends.add(w);
   // A page the server has not made yet: what was typed in it waits, kept, and goes once it is (sendNewPage).
-  const kept = unsent.find((x) => x.path === w.path) ?? w;
+  const kept = namedHere(unsent.find((x) => x.path === w.path) ?? w);
   // Its text waits to be made to fit: only its values go.
   const held = kept.kind === "row" && kept.body !== undefined && longJoined.has(kept.id);
   const all = held
@@ -11420,6 +11452,7 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
     bodyTaken(all, turn);
     settleUnsent(w.path, sent, held ? all : undefined);
     notHeld(all);
+    otherText(all, r, turn);
     if (all.kind === "row" && Object.keys(all.values).length) rowsChanged(typeOfRow(all.id));
     return r;
   } catch (e) {
@@ -11522,6 +11555,7 @@ async function sendLate(w: RowWrite, sent: number, turn: number): Promise<unknow
   if (a.not.length) await holdNot(w.id, picked(w.values, a.not), a, sent);
   if (Object.keys(w.values).length) rowsChanged(typeOfRow(w.id));
   if (a.row) rowEverywhere(a.row, Object.keys(w.values));
+  otherText(went, a.row, turn);
   if (a.text && !olderText(w, turn)) {
     const joined = joinNote(w.id, a.text.now);
     if (joined && joined !== "held") return sendWrite(joined, false);
@@ -11626,8 +11660,11 @@ async function rowArrived(e: NewRow, a: Offered, more: boolean) {
   }
 }
 
-/** A row deleted here is in the trash of the server; or it is not, and the Bandeja asks (`asked`). */
-function dropArrived(e: DropRow, asked: boolean) {
+/**
+ * A row deleted here is in the trash of the server; or it is not, and the Bandeja asks (`asked`), or it was brought back
+ * before this came (`back`).
+ */
+function dropArrived(e: DropRow, { asked, back }: { asked: boolean; back: boolean }) {
   unreachable = false;
   neverSent.delete(e.id);
   arrived(1, asked ? 1 : 0);
@@ -11638,7 +11675,7 @@ function dropArrived(e: DropRow, asked: boolean) {
     keepUnsent();
   }
   rowsChanged(e.type);
-  if (asked && get().rows[e.type]) void loadRows(e.type);
+  if ((asked || back) && get().rows[e.type]) void loadRows(e.type);
   void loadTree();
 }
 
@@ -11864,8 +11901,7 @@ function showGone() {
  * as before.
  */
 function holdGone(w: UnsentWrite, why: unknown): boolean {
-  if (w.kind === "row" && (dataRowTarget(w.id) ?? flowRowTarget(w.id) ?? automationRowTarget(w.id)))
-    return false;
+  if (w.kind === "row" && (dataRowTarget(w.id) ?? automationRowTarget(w.id))) return false;
   // Deleted here too: there is nothing to say of what was written in it before.
   if (madeHere.gone(w.id)) {
     letGo([w]);

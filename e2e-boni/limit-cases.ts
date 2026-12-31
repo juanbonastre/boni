@@ -3,6 +3,10 @@
  * (`apps/server/src/standIn.test.ts`) and of the stand-in of these specs (`server-limits.spec.ts`): a limit changed
  * in only one of them fails there. The limits themselves come from the packages, so a case follows them.
  */
+
+import { LABEL_MAX } from "../apps/server/src/bankLimits.ts";
+import { CHAT_LIMITS } from "../packages/agent/src/chat.ts";
+import { CHAT_SETTINGS } from "../packages/agent/src/chatChange.ts";
 import { TAG_NAME_MAX } from "../packages/agent/src/models.ts";
 import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { DRAFT_MAX } from "../packages/automations/src/format.ts";
@@ -27,6 +31,8 @@ export const CHILD = `e_${"0".repeat(22)}pag2`;
 /** One a newer Boni wrote, which this one cannot read: what it keeps is `FUTURE_SPEC`. */
 export const FUTURE = `e_${"0".repeat(22)}pag3`;
 export const FUTURE_SPEC = { version: 1, blocks: [{ id: "a", type: "de-otra-version" }] };
+/** An account of a bank he let Boni read. */
+export const BANK_ACCOUNT = "cuenta-de-ejemplo";
 /** Something remembered, just made. */
 export const MEMORY = `e_${"0".repeat(22)}mem1`;
 export const AUTOMATION_NAME = "Aviso de ejemplo";
@@ -539,6 +545,11 @@ export function limitCases(automation: string): LimitCase[] {
   add("POST", "data/files/uses")("files that are no list", { ids: "uno" }, no("bad-request"));
   add("PUT", "data/language")("a language there is not", { language: "fr" }, no("bad-request"));
   add("PUT", "data/left-notice")("an hour there is not", { at: "24:00" }, no("bad-request"));
+  add("PUT", "data/free")("no hour left", { start: "20:00", end: "10:00" }, no("bad-request"))(
+    "nothing to change",
+    {},
+    no("bad-request"),
+  )("no day of the week", { days: [] }, no("bad-request"));
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»
@@ -588,10 +599,10 @@ export function limitCases(automation: string): LimitCase[] {
     value("f_titulo", "Documentos"),
     no("taken", 409),
   );
-  add("PUT", "data/rows/sys_flow_nada")(
-    "values that are none, in «Flujos»",
-    { values: 3 },
-    no("bad-body"),
+  add("PUT", "data/rows/sys_auto_nada")(
+    "a change to a row of «Automatizaciones», which is changed in its editor",
+    { values: { f_titulo: "Otro" } },
+    no("read-only"),
   );
 
   // ------------------------------------------------------------------ automations
@@ -762,6 +773,20 @@ export function limitCases(automation: string): LimitCase[] {
     );
   add("POST", "agent/decline")("a card declined with no run", {}, no("bad-request"));
   add("POST", "agent/chats")("a chat of no page", {}, no("bad-request"));
+  // Whether the chat is there is asked after what is asked of it.
+  add("PUT", "agent/chats/nadie")(
+    "a chat changed with no version",
+    { name: "Taller" },
+    no("bad-request"),
+  )("a chat with no name", { version: 1, name: " " }, no("bad-request"))(
+    "a chat's instructions over their limit",
+    { version: 1, instructions: x(CHAT_SETTINGS.instructions + 1) },
+    no("bad-request"),
+  )(
+    "a chat's button over its limit",
+    { version: 1, buttons: [{ label: x(CHAT_LIMITS.label + 1), text: "hoy" }] },
+    no("bad-request"),
+  )("a chat with a «Sí»", { version: 1, sees: { pedido: "yes" } }, no("bad-request"));
   add("PUT", "agent/models/tagged")("tags that are no list", { tags: "uno" }, no("bad-request"));
   add("PUT", "agent/models/account/agent")(
     "a model that is no text",
@@ -770,7 +795,6 @@ export function limitCases(automation: string): LimitCase[] {
   );
   add("PUT", "agent/models/roles/nadie")("a use there is not", {}, no("not-found", 404));
   add("POST", "agent/confirm")("a card confirmed with no run", {}, no("bad-request"));
-  add("POST", "agent/flows")("a flow's name over its limit", { name: x(81) }, no("bad-request"));
   add("PUT", "agent/learning")("learning, neither on nor off", { on: 1 }, no("bad-request"));
 
   add("POST", "agent/press")("a button of no page", { block: "b" }, no("bad-request"))(
@@ -782,8 +806,6 @@ export function limitCases(automation: string): LimitCase[] {
     { page: "p_nada", block: "b", event: "close" },
     no("bad-request"),
   );
-  add("PUT", "agent/chats/c_nada")("a chat changed with no version", {}, no("bad-request"));
-  add("PUT", "agent/flows/f_nada")("a flow with no plan", { base: 1 }, no("bad-request"));
 
   // ------------------------------------------------------------------ «Memoria»
   // The longest there may be (`ownerWords`, apps/server/src/proposalEdits.ts).
@@ -949,6 +971,31 @@ export function limitCases(automation: string): LimitCase[] {
     { host: "imap.example.com", port: 993, user: "ana", password: "p", folder: x(201) },
     no("bad-folder"),
   );
+
+  const app = "00000000-1111-2222-3333-444444444444";
+  const back = "https://boni.example.com/api/agent/banks/callback";
+  add("PUT", "agent/banks/app")(
+    "an application that is none",
+    { id: "una", key: "x", redirect: back },
+    no("bad-app"),
+  )(
+    "a bank's way back that is not over https",
+    { id: app, key: "x", redirect: back.replace("https", "http") },
+    no("bad-address"),
+  )(
+    "a bank's way back that is not Boni's page",
+    { id: app, key: "x", redirect: "https://boni.example.com/" },
+    no("bad-address"),
+  )("a file that is no key", { id: app, key: "x", redirect: back }, no("bad-key"));
+  add("PUT", `agent/banks/accounts/${BANK_ACCOUNT}`)(
+    "an account's name over its limit",
+    { label: x(LABEL_MAX + 1) },
+    no("bad-label"),
+  )("an account's name that is blank", { label: "  " }, no("bad-label"))(
+    "a first day that is none",
+    { from: "2026-02-30" },
+    no("bad-day"),
+  )("a first day to come", { from: "2999-01-01" }, no("bad-day"));
 
   // ------------------------------------------------------------------ what one did, taken back (undoBy.ts)
   add("POST", "data/audit/undo-by")(

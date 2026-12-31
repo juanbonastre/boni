@@ -907,7 +907,7 @@ export function Blocks({ page }: { page: Page }) {
       ) : b.type === "link" ? (
         <LinkBlock block={b} controls={controls} />
       ) : b.type === "chat" ? (
-        <PageChatBlock flow={b.flow} />
+        <PageChatBlock id={b.id} flow={b.flow} />
       ) : b.type === "chart" ? (
         specs.some((s) => s.id === b.chart) ? (
           <ChartCard chartId={b.chart} />
@@ -1786,10 +1786,7 @@ function RunButton({ block, page }: { block: Extract<Block, { type: "action" }>;
   const running = useStore((s) => s.starting[`${page}:${block.id}`] === true);
   const pressing = useStore((s) => s.pressing === `${page}:${block.id}`) || running;
   // An automation runs beside the conversation (AU-131): only a turn's button waits for Boni.
-  const ofBefore = useStore(
-    (s) => block.does !== "flow" || !s.pageLinks?.startable.some((a) => a.id === block.flow),
-  );
-  const busy = useStore((s) => s.chatBusy || s.pressing !== null) && ofBefore;
+  const busy = useStore((s) => s.chatBusy || s.pressing !== null) && block.does !== "flow";
   useEffect(() => {
     if (block.does === "flow") void loadPageLinks();
   }, [block.does, block.flow]);

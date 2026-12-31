@@ -135,13 +135,6 @@ export type Refusal =
   | { refused: "no-row" }
   /** A page starts it by itself, and it does something that wants his word, which is not given (AU-116, D-79). */
   | { refused: "needs-word"; automation: string; does: DoesAlone[] }
-  /**
-   * A converted flow sent back to the old engine (decision 21, «Volver al formato anterior»): the flow runs, so its
-   * automation is neither published nor turned on until «Convertir otra vez» (AU-228: one id, one engine).
-   */
-  | { refused: "reverted" }
-  /** «Convertir otra vez» (conversion.ts): the flow got a version while it ran as before, which the automation lacks. */
-  | { refused: "changed" }
   /** The assistant's (AU-142): another version was published after his yes, while the run waited its turn. */
   | { refused: "other-version" }
   /** The run did not start: the trigger, or a field of it, is not the version's (`CannotRun`). */
@@ -452,7 +445,6 @@ export function publish(
   hand: Hand & { trust: Trust },
 ): { version: number; enabled: boolean } | Refusal | ServiceError {
   if (hand.trust !== "personal") return { refused: "not-personal" };
-  if (store.journal.flowConversion(id)?.state === "reverted") return { refused: "reverted" };
   if (!request || typeof request !== "object") return BAD;
   const subject = subjectOf(store, id, request.version);
   if (isError(subject)) return subject;
@@ -469,7 +461,20 @@ export function publish(
       .sort();
     if (names.length) return { refused: "function-changed", names };
   }
-  const running = publishedOf(store, id);
+  return publishDoc(store, id, a, publishedOf(store, id), hand);
+}
+
+/**
+ * Makes `a` the version that runs, over `running`, or says why not. «Publicar», and a page's chat changed in its block
+ * (chatSettings.ts), which publishes over the version that runs without what the draft has unpublished.
+ */
+export function publishDoc(
+  store: UserStore,
+  id: string,
+  a: Automation,
+  running: ReturnType<typeof publishedOf>,
+  hand: Hand,
+): { version: number; enabled: boolean } | Extract<Refusal, { refused: "unchanged" | "blocked" }> {
   if (running && running.hash === docHash(a)) return { refused: "unchanged" };
   const blocks = [
     ...publishChecks(a, contextOf(store, id, running?.names ?? {})).blocks,
@@ -546,8 +551,6 @@ export function setEnabled(
   if (!row || row.deleted) return NOT_FOUND;
   if (typeof enabled !== "boolean") return BAD;
   if (row.published === null) return { refused: "unpublished" };
-  if (enabled && store.journal.flowConversion(id)?.state === "reverted")
-    return { refused: "reverted" };
   store.journal.setAutomationEnabled(id, enabled, hand.now);
   // Turned off, what waited for an answer is cancelled (AU-203): turning it on again starts nothing.
   if (!enabled) cancelWaits(store, id, hand.now);

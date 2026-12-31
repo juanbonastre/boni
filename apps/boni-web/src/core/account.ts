@@ -44,6 +44,8 @@ export const nobody = (): Partial<State> => ({
   chatQueue: [],
   conversations: null,
   pageChats: {},
+  pageChatEdits: {},
+  pageChatAsked: null,
   conversationId: null,
   chatDrafts: {},
   chatUploads: {},

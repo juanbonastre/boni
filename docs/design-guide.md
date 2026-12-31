@@ -24,7 +24,7 @@ adds, removes or renames a section or an entry of section 6 changes its line her
   - Settings and dashboards: Settings · Dashboards
   - Automations, the list and what runs: «Automatizaciones» · An automation's editor · Publishing, in the editor's header · «Versiones» · «Eliminadas» · «Funciones» · The conversion · «Ejecuciones» · The proposal of a run · An automation the assistant proposed
   - Automations, the canvas and the steps: The canvas · The step's view · «Probar» · «Preguntar», «Avisar» and «Responder» · «Avisar» and «Preguntar» as one step · What Boni learns of a cell, on screen · What «Revisar instrucciones» suggests · «Fijo» or «Expresión» · «Código» · A «Código»'s connections · «Agente» · «Leer correo»'s steps
-  - The map and the earlier flows: The map · A run drawn in the conversation · A flow's page · The flow editor · A proposed flow in the inbox · A run in the Registro
+  - The map and the Registro: The map · A run drawn in the conversation · A run in the Registro
   - Models, logs and data: Ajustes → Modelos · Registro · Auditoría · «Mis datos» · «Mis datos» as a diagram · Historial · System columns · «Mis datos» (a second entry, the tiles under its block)
 - **7. Keeping it consistent**: when this file is updated, where a new component is designed first, and the screenshots that are the visual reference.
 
@@ -133,7 +133,7 @@ slate `#94a3b8`.
   it. A date opens the app's own month (`DayPicker`, over the same `MonthGrid` as the sidebar's), on a phone the phone's own.
   An address without «https://» is completed; a text that is no address stays, and is said.
 - Context menus (right click or long press) on events, empty time slots, month cells and calendars; the same actions as
-  the detail where they exist. Several selected events: actions apply to all and show how many each line changes, "(n)": of an
+  the detail where they exist; a calendar's has «Mostrar todos los calendarios» while another one is hidden (task 375). Several selected events: actions apply to all and show how many each line changes, "(n)": of an
   event and a task, one turns into a task and one into an event. A proposal's menu only opens it (task 224). With an event selected or with
   the focus, `Shift+F10` or the menu key opens its menu.
 - Calendar properties dialog (sidebar gear, context menu): name, colour, **Calendar view** (which column of each row plays
@@ -152,6 +152,11 @@ slate `#94a3b8`.
   the month a day shows what fits in its week and «+N más», whole-day events too (task 218). It shows six weeks, or in a
   low window (a phone on its side) the three or four that leave each day up to three lines, with the day gone to among them;
   the rest is a swipe away, and the arrows still go by months (`monthRowsIn`, task 291).
+  A done task of one whole day comes after the day's hours there, and after the other bars in the week's whole-day row: what
+  is over takes no line from what is to come (in the month, with no room under the hours, it uses a line its day's bars leave
+  free). In the week's row what lasts several days goes first, for one full day not to hide it on the others, and what is
+  dragged, just made or selected is always seen. That row has five lines at most, and a day with more gives its last one to
+  «+N más», whose menu lists the rest (`fitSpans`, task 375).
 - **Many events at once** (task 224): none is under 26 px wide; the ones that do not fit go in a «+N» box in the last
   column, whose menu lists them in time order; what is dragged, just made or selected keeps a column. **An event over midnight** has its real hours on both days, and on the second a
   bent arrow says that it goes on.
@@ -164,8 +169,10 @@ slate `#94a3b8`.
   ("clase FUP manana 10-12 #docencia"). "12/31" is read in the order of the app's language (month first in English); a
   date that does not exist stays in the title; the preview gives the year of a day that is not in this one. It reads an
   hour, a day, a length and a repetition as they are said («21h», «a las 5 de la tarde», «en 3 días», «todos los lunes»,
-  «22:30-01:00» over midnight), makes exactly what the preview says, and names a «#calendario» that does not exist
-  (task 218; every form in `quick.test.ts`).
+  «22:30-01:00» over midnight), makes exactly what the preview says (there is none while `Enter` would open an event found), and names a «#calendario» that does not exist
+  (task 218; every form in `quick.test.ts`). Opened to look for something (the lens, `Ctrl+K`, `/`), the events found come
+  before «Crear evento», so `Enter` opens one instead of making another; opened with `N`, to make one, «Crear evento» is
+  first. The sidebar's pencil makes the event at once, as the phone's «+» does (task 375).
 - Toasts at the bottom centre with an Undo action; one stays 6 s, as in Boni, and while the pointer or the focus is on it (task 218). In Boni Calendar the one whose step is already taken back
   (`Ctrl+Z`, or something undone after it) goes with it: its «Deshacer» never takes back anything else (task 216). A floating selection bar appears with two or more selected events.
 - **Text never wraps inside a control** (buttons, segmented options, chips, menu items, selects) and never sticks out of
@@ -267,7 +274,8 @@ slate `#94a3b8`.
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
-  calendar, also external ones), reached too from a calendar's menu ("Reminders…"). An event's detail has a Reminders row:
+  calendar, also external ones), reached too from a calendar's menu ("Reminders…"), which goes to that calendar's block with
+  the focus in it, as «Propiedades…» of an external one opens its own form (task 375). An event's detail has a Reminders row:
   "Same as the calendar" with which ones under it, "No reminders", or its own list. The desktop app shows them as system notifications while it runs
   (a click brings the window up on that event; with Settings → Desktop → "Keep running in the background", on by
   default, closing the window leaves it in the system tray, and "Open at login" starts it there); the Android app as notifications even when closed (exact alarms; a tap
@@ -320,6 +328,11 @@ slate `#94a3b8`.
   the last). In the dialog, «Cae» chooses among the same for a repetition by months. One of these put on another day goes
   on by the weekday and the week of that day, and one that is «the day after the second Tuesday» (another zone's clock)
   says so and is kept. In the detail the repetition is read whole, on two lines where one is not enough (the phone).
+- **Several days of the month** (task 365, D-116): under «Cae» there are two more, «varios martes» and «varios días». The
+  chosen one opens its buttons under it: «1.º» to «4.º» and «Último», or a grid of the numbers, seven to a row, and
+  «Último» (36 px under a finger). The event's own day is on and cannot be taken off; a line under them says so, and that
+  a month without a 29th, 30th or 31st skips it. It reads «Cada mes, el segundo y el cuarto martes». The event put on
+  another day takes the others with it («el segundo y el cuarto miércoles»).
 - **Tasks:** an event can be switched to Task in the detail or the context menu; tasks show a checkbox in the card,
   also a task of the whole day (its bar in the week's all-day row and in the month) and a month chip, where the box
   takes the place of the colour dot; a click on the box marks it done or not (task 44). A
@@ -332,8 +345,8 @@ slate `#94a3b8`.
   calendario» under the group opens a menu of the candidates (name and count; «Ninguna colección con fecha» when none
   is left; the collections without one, disabled, with «Sin fecha de Calendario: elígela en Boni», task 218) and one click makes the collection a calendar with its title, its day and the first free colour of the
   palette (its roles give the times, the end and the task box). «Quitar calendario» in a calendar's properties takes
-  the calendar away, never its records, and a toast's «Deshacer» or adding it again brings it back with its colour and its split. Only with a server (the sample has no
-  collections to offer), and also with no calendar at all: the first is added there, and the account's external
+  the calendar away, never its records, and a toast's «Deshacer» or adding it again brings it back with its colour and its split. Only with a server (the invented calendar
+  of the tests has no collections to offer), and also with no calendar at all: the first is added there, and the account's external
   calendars show meanwhile (task 338). **A collection of tasks that is no calendar** (it has its done box and at least one task) is
   offered under the calendars, one at a time, in a box with a `--line` border: ««Tareas» no está en el calendario» with
   «Añadir», which does the same as the menu, and a cross, «Ahora no», that puts it away on this device; with no day
@@ -376,7 +389,7 @@ slate `#94a3b8`.
   calendars are only on this device (task 216). «Añadir» can always be pressed and says what is missing; where to find the
   address is folded under one line; «Quitar» has «Deshacer» (task 224). A description that comes as HTML is shown as its
   plain text, with its lines and its links' addresses (`plainText.ts`).
-- **Data from a server** (Settings → Data; without a server, the invented sample): address (a missing `https://` is added),
+- **Data from a server** (the screen to sign in; once in, Settings → Data): address (a missing `https://` is added),
   user, password, and this device's name, filled in with the phone's model (Android), «navegador» or «Escritorio», or the one it logged in with last (task 329: two of one name are one device for the server); «Conectar» says what is missing and goes to its field, or why it did not connect and what to look at; the device keeps only a session token. The calendar opens on the last copy kept on the device, then follows the
   server live; Settings says "Live", "Offline: showing the last copy" or "The session ended: log in again". When the server
   writes, the gestures change its entries, also offline: changes show at once and wait on the device until the connection
@@ -406,7 +419,11 @@ slate `#94a3b8`.
   own and joins the account's. Logging out can not be undone: logging in again brings the account's calendars. A device
   that logged out with an
   app from before this forgets the external calendars it kept when the app starts, and a toast says it.
-  Without a server, «Ejemplo: no se guarda» stays under the month: the sample is made anew at every start (task 216).
+- **Nobody signed in** (`SignIn.tsx`, task 360, A-64): on a device's first start and after «Cerrar sesión» there is only the
+  way in, in the middle of the window: «Boni Calendar», «Entra en tu cuenta para ver tu calendario», the same form as
+  Settings and the language, which whoever cannot read the screen needs first. No calendar, invented or the device's
+  own, is drawn or downloaded, and no shortcut opens anything; the device's own external calendars wait and join the account's.
+  A toast about what logging out lost still shows. Signing in shows the account's calendar at once, empty until it comes.
 - **An event deleted elsewhere while its detail is open** closes it, and a toast says so («“Reunión” se borró en otro
   sitio») with «Conservar», which makes it again with what was typed in it (of a repetition, that occurrence, as an event of its own), and a cross
   to let it go. It waits for one of
@@ -581,7 +598,7 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     no respondió en 30 s», with a «×», for 10 s; the place that asked says «El servidor no respondió en 30 s», not
     «Sin conexión» (a chart: «Tiempo de espera agotado · datos de hoy, 14:30»; a page's data block: «… · últimos datos guardados»; what falls
     back to the device, the offline queue, still says «Sin conexión»). Long work that shows its own
-    progress never raises it: a turn of the conversation, a page's button, a flow or an automation run or tried, the
+    progress never raises it: a turn of the conversation, a page's button, an automation run or tried, the
     mailbox's check, review and reread, the models' evaluation, the server's measures, «Comprobar registro» (up to 180 s,
     as a turn: task 263), anything sent with `live`. Taken from: Nielsen
     Norman Group (10 s is the limit of attention; feedback matters most when the time varies; a flash is worse than
@@ -835,6 +852,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   leaves the last good picture, with «Datos del 24 dic, 18:30» along its foot when it is not of today. Signed out, or
   with the session closed from elsewhere, it says «Entra en Boni para ver tu gráfica» and keeps which chart it was;
   pinned shortcuts are greyed out as «Boni» until their account is back (A-61).
+- **«Cuándo estás libre»** (`FreeTime.tsx`, task 372) opens from a button at the head of «Hoy» and of Inicio's «Hoy», on
+  every device. Its window goes from what he does each time to what he sets once: which days (this week, the next one,
+  others), the text in a box he can write in, «Solo lo ves tú» in `--muted` with what the text leaves out, and «Horas,
+  días y calendarios» folded with what they are now. «Copiar» stays at the foot, with «Compartir» beside it on Android.
+  In the conversation, a text he is to send stands in a box of its own (`.reply-send`, a 1 px `--line-strong` border) with
+  the same buttons (`SendText.tsx`); what is only for him goes under it, outside the box.
 - **The widget of «Hoy»** (task 325) is the day on the computer's desktop and on the phone's home screen, to look at and
   tick without opening anything. The same card and the same line in both: the date; what the calendars hold today, in
   «Hoy»'s order; and «Sin hacer de días anteriores» under it, when there is any. One line each: its box, or a 3 px
@@ -882,7 +905,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     view gone or closed says so until the server says another thing. With no view saved, choosing one says how to save
     it on the computer. Signed out it says «Entra en Boni para ver tu lista», nothing of it
     stays on the device, and which view it was does (A-61).
-- **Boni's notices outside the app** (task 62, A-17): what Boni says on its own (a flow's «Avisar», the agent's
+- **Boni's notices outside the app** (task 62, A-17): what Boni says on its own (an automation's «Avisar», the agent's
   `notify`, the month's budget) is a system notification on the phone and on the computer even when Boni is closed,
   so the summary of 08:00 is seen at 08:00. From Material 3 («Notifications»: short, timely information from an app
   that is not in use) and Apple's HIG («Notifications»: timely, useful, never a flood): only what the owner drew or asked
@@ -1056,7 +1079,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Con valores» is a field or an input with a select: «—», the page's controls by name, or «Valor», which shows a box
   for a value saved with the page. The panel shows only what fits what the button does. Pressed, an «Acción» or a
   «Flujo» button is dimmed with a small spinner in its place until the server answers (I-15), and while Boni is busy
-  with another turn it is disabled («Boni está con otra cosa»); a flow's button has a small play icon, a page's an
+  with another turn it is disabled («Boni está con otra cosa»); an automation's button has a small play icon, a page's an
   arrow. Done at once, the notice says ««Café» hecho» with «Deshacer»; a confirmation (deleting), a question, a reply
   or an error opens Boni's floating window on it, a new conversation named after the button. The phone has no window
   (task 301): the conversation opens in «Boni», as the «Chat» block's does, and Back returns to the page; somewhere
@@ -1116,7 +1139,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   says how many, never one each.
 - **A page and its automations** (task 87, F17, AU-111 to AU-134, D-78; `components/BlockShown.tsx`,
   `components/BlockPanel.tsx` `ButtonAutomation`, `components/AutomationPages.tsx`, `automations/pagePress.ts`). A button's
-  «Hace: Automatización» lists the automations open to pages first, then the flows of before; choosing one fills «Con
+  «Hace: Automatización» lists the automations open to pages; choosing one fills «Con
   valores» from the controls called as its fields. Under it, «Abrir» and «Nueva automatización», which makes one from the
   page (a field for each control), names it in the button and opens its editor; then «Actúa sobre»: the blocks it shows
   something in, each a small button with a dashed accent frame that brings its block into sight, and while the panel is
@@ -1169,30 +1192,38 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   nothing to press; its name stays above. The same on the phone.
 - **A page's chat** (task 87, F11, D-61; `components/PageChatBlock.tsx`, `components/Chat.tsx` `ChatMode`;
   `docs/sistema.md` §4.6 point 6): «Chat de la página» in «/» and «+» puts a «Chat» block on the page, a quiet card as
-  wide as its column: a speech-bubble icon and «Chat», its welcome (while empty, one saying it answers with the figures it
-  computes), its buttons in a row (each writes its text as the owner's message; the text is its tooltip) and a bar with
-  «Escribe a este chat…» and a send arrow. Writing there opens a new conversation in Boni's floating window (on the
+  wide as its column: a speech-bubble icon and the chat's name, with «Cambiar este chat» (sliders) at the right, its
+  welcome (with none, what it is for in its owner's words, three lines at most), its buttons in a row (each writes its
+  text as the owner's message; the text is its tooltip) and a bar with «Escribe a este chat…» and a send arrow.
+  **It is for one thing** (D-113, task 361): just put, the card has in place of the welcome and the bar the question
+  «¿Para qué es este chat?», a box of three lines with the caret in it and an example as its placeholder, one line of
+  help, «Nombre», «Guardar» and «Ahora no». Without an answer it says «Este chat aún no tiene instrucciones: contesta sobre
+  lo que muestra la página.» with the link «Decir para qué es», and the bar works. Writing there opens a new conversation in Boni's floating window (on the
   phone, which has no window, in «Boni»: Back returns to the page; task 297; one that could not be sent stays written
-  in the block), in the chat's mode: over the composer a chip «Chat de «Gastos»» with «×» («Salir del modo de este chat»), and the
-  conversation goes on there. Its panel («Modificar…» in the block's handle, as any
-  block's) has «Bienvenida», «Botones» (a name and what it writes, up to six, «Añadir
-  botón»), «Instrucciones del agente» («Restablecer las de Boni» once changed) and «Lo que puede hacer» (the fixed
-  list, one checkbox each), and «Guardar» («Guardado»; a save made elsewhere first says so). Switched off in «Automatizaciones», it says
-  «apagado» and its bar and buttons are disabled; its flow gone, the block says «Este chat ya no existe.». In
-  «Automatizaciones» it shows as any flow, its trigger «Chat» fixed and its step named «Agente». Every word of it, and of what
+  in the block), in the chat's mode: over the composer a chip with the chat's name (its page is the tooltip) and «×»
+  («Salir del modo de este chat»), and the conversation goes on there. Its panel (the sliders, or «Modificar…» in the
+  block's handle, as any block's) has «Nombre», «Para qué es», «Bienvenida», «Botones» (each in a frame, what it says and
+  what it writes, up to six, «Añadir botón»), «Lo que puede ver» (a list per collection of the page: «No la lee», «La lee»,
+  «La lee y propone añadir o cambiar»; «Lo que dice su automatización» when its editor set something finer; one
+  closed to the AI has no list, only «Cerrada a la IA: no la lee»; under them, one line says that the page's figures go with
+  «Leer sus cifras») and «Lo que
+  puede hacer en la página» (three switches, and «Nada cambia sin un «Sí» en su tarjeta.»); then «Guardar», disabled
+  until something changed and fits (and saying what is still to be written, on a line over it), with «Descartar cambios» beside it meanwhile, and «Abrir la automatización» for the
+  rest. Why it could not be saved goes over the buttons, in red; a text over its limit says how long it is under its box.
+  Closed with Esc, what was typed is there when it opens again. Switched off in «Automatizaciones», it says
+  «apagado» and its bar and buttons are disabled; its automation gone, the block says «Este chat ya no existe.». In
+  «Automatizaciones» it shows as any other, its trigger «Mensaje de chat» fixed and its step named «Agente». Every word of it, and of what
   it answers, is plain text. A figure in its answer that is a block's total or count (D-62; «Gastaste 312,40 € en 14
   movimientos») is a quiet button: dotted underline, solid on hover, tooltip «Ver las filas»; a click opens the page
   and the rows panel with the values the figure was read with, whatever the page holds now. A block the chat would add
   comes first as a confirmation card, «¿Añadir bloque?», its settings by their names, one row each («Bloque: Cifra»,
   «Colección: Movimiento», «Qué cuenta: La suma», «De: Importe», «Periodo: Desde siempre»), never a text of code; «Sí,
-  añadir bloque» adds it, and the run's Undo takes it away. «Añadir bloques a la página» is one more checkbox in
-  «Lo que puede hacer» (a chat made before keeps its list until the owner ticks it).
-  **Once it is an automation** (F16 S2c, AU-137): its panel says «Este chat es una automatización: lo que dice, lo que
-  puede hacer y sus ejecuciones se cambian en Automatizaciones.» and has only «Abrir la automatización», which opens it on the canvas; the block's
-  welcome, buttons and on/off are what its published version says. A message looks as before; what its run would
+  añadir bloque» adds it, and the run's Undo takes it away.
+  **It is an automation** (F16 S2c, AU-137): the block's words, buttons and on/off are what its published version says. A
+  message looks as before; what its run would
   change comes as the same confirmation card in the conversation (a value of the page included, titled «Cambiar valor»),
   which «Sí» accepts only from a personal device and «No» declines; the chat is in the list of automations, and each
-  message is a row of its «Ejecuciones». A chat whose «Agente» reads its figures stays as above until part 2.
+  message is a row of its «Ejecuciones».
 - **Boni's template pages** (design audit, 2026-10-25; `packages/views/src/templates.ts`,
   `components/TemplatePill.tsx`): «Uso de la IA» (spending, calls, what the AIs read and changed, spending by day, by
   model, calls by use), «Actividad» (reads and changes, by day, who, in which collection, the table of Boni's activity,
@@ -1774,6 +1805,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   repeats is there once, for its last time only: that one ticked, moved or deleted, no older one takes its place, and the
   rest of the series is not touched. One at the time of an outside event has no «Pasar a hoy». Five are shown and the
   rest wait behind «Ver 7 más» (the server gives 30 and how many there are); with none, nothing is said.
+- **«Recibir los avisos sin otra aplicación»** (task 358, `PhoneNotices.tsx`, D-114): only on the phone, first in Ajustes ›
+  **Avisos**, and only when the server gives what it needs. A switch with what it costs in its help (a fixed, silent
+  notification) and under it how it is, in `--muted`: «Conectado», «Conectando…», «Sin conexión desde: Hoy, 20:30», or
+  that the notices server does not take the key. Off, who brings them now, or that nobody does. While Android's battery
+  saving can stop it, a row under it says so with «Permitir», which opens the system's own question; allowed, the row goes.
+  Outside the app: a fixed notification of the lowest kind Android allows (channel «Conexión de los avisos», no sound, at
+  the end of the list) that says only whether it is connected, and a channel «Avisos del servidor» for what the server's machine
+  says (what it marks as minor, silent, in «Novedades del servidor»), with its own title and text as plain text.
 - **«Avisarme de lo que quedó sin hacer»** (task 331, `NoticesSettings.tsx`, A-17): in Ajustes › **Avisos**, a switch, off
   until it is turned on, and under it, once on, «Hora» (every half hour; 09:00 at first) with «Siguiente: Hoy, 20:30» in
   `--muted`, and whose hour it is when the server is in another zone («Es la hora de Asia/Tokyo»). It is the account's, the same on
@@ -1899,7 +1938,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     is missing is offered in one download, «Hablar · 617 MB». Only the installed apps have it. Apple HIG,
     «Playing audio» and NN/g, «Visibility of system status»: who speaks is always seen, and one touch makes it quiet.
 - **What Boni acts on, lit** (F9, task 85, fifth part; `App.tsx` `ScreenLight`, `store.ts` `screenActs`; docs/sistema.md
-  §4.7; I-34): what `screen.highlight` or `screen.scroll` names (rows, blocks, a flow's steps, paragraphs), and the
+  §4.7; I-34): what `screen.highlight` or `screen.scroll` names (rows, blocks, an automation's steps, paragraphs), and the
   step that stopped a run opened over the map, get a 2 px `--accent` outline, 2 px away, held for half the time and
   faded to nothing in 2.4 s (`[data-boni-lit]`, `ease-out`); the first is brought into view (`nearest`, or the centre
   for a scroll). It is an outline, never a layer: everything under it keeps its clicks. With «menos movimiento» it is
@@ -1934,7 +1973,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Señalar» in the window's bar (a 28 px icon button beside the model, `--accent` on a 14 % tint while it is on; not on
   the phone, where the conversation covers the screen),
   makes the pointer one that marks what the next message is about: a block of a page, a row in any view, a card of
-  the Bandeja; a row of «Mis datos» is the collection or the page it names; since the fourth part (A-22, I-33) also a card or a step of the map, a step of an automation's or a flow's canvas («Paso: …», «Disparador: …»), a
+  the Bandeja; a row of «Mis datos» is the collection or the page it names; since the fourth part (A-22, I-33) also a card or a step of the map, a step of an automation's canvas («Paso: …», «Disparador: …»), a
   paragraph of a note («Párrafo: …»), the chart on its own screen, an open record's header and the sidebar's rows.
   - **A mode, shown twice.** Nielsen Norman Group, «Modes in User Interfaces: When They Help and When They Hurt»:
     the active mode must be clearly indicated, with at least two visual indicators (a highlighted mode control and
@@ -2078,7 +2117,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   **confirmation** is a card with an `--accent` border holding only the code's components: the action as a question,
   each argument with its real value in full (scrolling, never cut), a calendar by its name beside its id («Quitar
   calendario»: «Viajes»; task 95), a proposal of the Bandeja with its day and time after it in `--muted`
-  («· jueves, 20 de noviembre, 21:30», the code's words from the proposed record), where it came from ("Viene de fuera · un correo")
+  («· jueves, 20 de noviembre, 21:30», the code's words from the proposed record), a new collection's columns one per line
+  under «Propiedades», each with its kind in `--muted` as a table's menu names it and a list's options after it («Color ·
+  Lista: Tinto, Blanco»; task 374, D-128), where it came from ("Viene de fuera · un correo")
   and its warnings in `--bad` (invisible or direction-changing characters, shown as `⟦U+202E⟧`, as in a file's name wherever it is read, `core/fileName.ts`, mixed alphabets, an
   international domain with its real name, long text). Its accept button waits 0.7 s and changes side with every
   confirmation, so nothing is accepted out of habit. One asked again (task 276) says why: «Modificada» after its title when
@@ -2206,7 +2247,7 @@ AU-222). Who answers it or puts it away is what the server
 - **Settings** (Boni): one section at a time, chosen in a column on the left (tabs along the top on a phone or a narrow
   window, in as many lines as they take, so every one is seen; the arrows, Home and End go through them and Tab stops at
   the open one). Every tab's title is as tall and its rows at least 44 px, every field is the app's `.input`, and no tab
-  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Avisos, Tus datos,
+  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Bancos, Avisos, Tus datos,
   Apariencia, Escritorio (only those that apply).
   It opens on Cuenta, which asks for the server's address on the desktop and Android only: in a browser it is the page's
   own. **Apariencia**: the theme, the language and, in the desktop app only, «Tamaño» (−, the
@@ -2253,8 +2294,20 @@ AU-222). Who answers it or puts it away is what the server
   closed disclosures «Quién llega» and «Borrar un tramo» (two dates with their hours; what is in it is counted before
   «Borrar»), and the deleted stretches, each with the days left and «Recuperar». Keeping less deletes for good: «Guardar
   menos», then «¿Para siempre? Pulsa otra vez». What the phone does not allow is said with a button to its permissions.
+  **Bancos** (docs/bancos.md §7): with no application, the four steps as a numbered list, the return address with
+  «Copiar» in the second, the key's file in the last; a file with no id in its name asks for it. With it, the country and
+  the bank as two selects and «Conectar»; the bank's site opens outside, and a row says it waits («Dejar de esperar»)
+  until the consent is seen by itself. With a bank, in this order: whether an account is the one his movements call
+  otherwise («Sí, es esa»); what waits, «Abrir «Banco»» and «Apuntar N» (a toast with «Deshacer»), «Ver cuáles» closed,
+  «Dudosos» and «Repetidos» open, each line with its words, day, account, amount on the right and its buttons under it;
+  «Apuntar solo»; each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
+  accounts, each with its switch, its last reading (and how many movements were not understood) or why there was none, and
+  «Cómo se apunta» closed; «Leer ahora»; «Conectar otro banco» and «Aplicación y clave», closed. «Cambiar la clave», in the
+  last, opens the key's file under it with the focus there, and keeps the banks. What cannot be taken back («Desconectar», «Quitar») asks once
+  more in its own place, with the focus on the one that does it, and «Cancelar» gives it back. The bank's words are
+  always plain text.
   **Correo**: not connected, server (empty, «imap.example.com» as its example), folder, user and app password, and "Conectar", which
-  tries the connection before anything is kept (a wrong password is said under the form); on a phone one field per row,
+  tries the connection before anything is kept (a wrong password, or a folder that is not there, is said under the form); on a phone one field per row,
   the user's with the keyboard for addresses; what is typed stays, in memory only, until
   it connects or «Cancelar». Connected: who, the last
   check and how many mails, and "Comprobar ahora"; then «Autenticación» (AU-250), a row with a select: «Ninguno» (the
@@ -2263,8 +2316,10 @@ AU-222). Who answers it or puts it away is what the server
   a picked server no longer among those mails stays selected, disabled in the list, and a muted line says that until
   it appears again Boni always asks; with no server in his mail the select is disabled and a line says so; a pick
   saves at once with a toast «Autenticación guardada»; under it three closed groups, each with a summary on its right:
-  "Colecciones de destino" (the marked ones; open when none is marked, as it needs doing): one switch per collection
-  tasks from mail may go to, never "Correos" itself nor a hidden one; "Guía de lectura" (docs/nucleo.md 7.4b; summary
+  "Colecciones de destino" (the marked ones, or «Sin guardar: …»; open when none is marked, as it needs doing): one switch per
+  collection tasks from mail may go to, never "Correos" itself nor a hidden one, and one primary button that sends them
+  all at once, «Empezar a leer» the first time and «Guardar colecciones» after (D-117; what is typed in the guide and not
+  saved goes with them); what is marked or typed and not sent outlives another tab and closing Ajustes, in memory; "Guía de lectura" (docs/nucleo.md 7.4b; summary
   "Con indicaciones · Reglas: n · Ejemplos: n"): "Tus indicaciones" (a textarea over the whole row, "Guardar" enabled
   only when it changed), one row per rule (sender, what it does, "Quitar"; a long address breaks rather than overflow)
   and a row to add one (address or @domain taking the room; the action select and "Añadir" wrap under it when
@@ -2275,8 +2330,10 @@ AU-222). Who answers it or puts it away is what the server
   indicaciones", focused, for him to rewrite and save; no rule is added and it is not suggested again) and "Añadir a
   la guía"; "Más
   opciones": "Volver a leer" (a days select, 1 to 30, and "Leer": that mail is read again and its pending proposals
-  are replaced; a toast says how many mails) and the mailbox with "Cambiar" and "Desconectar". The password is never
-  shown again. Once «Leer correo» is an automation (F16 S2b, AU-249), the collections and the guide are its steps'
+  are replaced; a toast says how many mails) and the mailbox with "Cambiar" and "Desconectar", pressed twice («¿Seguro?
+  Pulsa otra vez», D-73). The password is never shown again. While the first check goes on, or the one that starts «Leer
+  correo», the pane reads the mailbox every 3 s for a minute at most, so what came of it shows by itself. A mailbox
+  disconnected from another device is said («El buzón ya no está conectado.») and the form comes back. Once «Leer correo» is an automation (F16 S2b, AU-249), the collections and the guide are its steps'
   panels: under who and the last check one row «Leer correo» with «Abrir» (it opens the automation;
   `automations.read`) takes the place of "Colecciones de destino" and "Guía de lectura", and "Más opciones"
   stays as it is.
@@ -2297,32 +2354,26 @@ AU-222). Who answers it or puts it away is what the server
   page with any collection's head (its views as tabs with «+», filter, sort, search, its settings and «Nueva», the
   feminine of the word in this collection only), starting with two views: **«Tabla»** and **«Mapa»** (below). Every word
   on the screen says «Automatizaciones» and «automatización» (the sidebar, the page and its crumbs, «Buscar», the
-  conversation, the map, the MCP's texts); «flujo» is read nowhere, and the flows of before are told apart only by
-  «Formato anterior» in their editor. The internal names (`flows.*`, the key `flujos`, the MCP's `flows_*`) stay
-  until F16.
+  conversation, the map, the MCP's texts); «flujo» is read nowhere.
   **«Tabla»** has six columns: Nombre · Se inicia (what starts it as it is said everywhere: «Llega a Correos», «Cada
   día a las 08:00», «Disparado por el usuario»; «—» for an automation with no trigger) · Estado («Encendida»,
   «Apagada» or «Sin publicar») · Última ejecución · Ejecuciones · De («Tú», «Boni», «Boni tiene una versión nueva» while a version Boni added waits in «Versiones» over a drawing he changed (AU-221), or «Página «Gastos»»). The
-  automations of the new format come first, the newest first, each «Sin publicar» with no runs (published and run
-  from F14d); then the flows of before, those on first. What starts an automation is kept at save, so the list never
-  reads a draft (1,000 automations and 40 flows are listed in 8 ms of the server's CPU). An automation's row
+  newest come first. What starts an automation is kept at save, so the list never
+  reads a draft (1,000 automations are listed in 8 ms of the server's CPU). An automation's row
   opens, runs («Ejecutar», not on one that only Boni starts, as «Aviso del presupuesto») and is deleted («Nombre»
-  eliminada, with «Deshacer»); its menu has no «Cambiar nombre», which is its editor's (task 222); a flow of before's name and state change in place as before, a flow of
-  Boni's keeps its name and is turned off, never deleted. **«Nueva»** (in the head and under the table; «Buscar» has
+  eliminada, with «Deshacer»); its menu has no «Cambiar nombre», which is its editor's (task 222); one of
+  Boni's is turned off, never deleted. **«Nueva»** (in the head and under the table; «Buscar» has
   it as «Nueva automatización (Automatizaciones)») opens the new editor on an empty canvas and asks the server for
   nothing: the automation is made by its first step, named «Nueva automatización» until the owner renames it. Under the
   triggers its panel lists **«Plantillas»** (AU-146), under a heading like theirs: each its name and, under it in 12 px `--muted`, its steps joined by
   «·»; the search and the arrows go through them too. One chosen puts its steps in order, takes its name and marks what is
   left to choose as soon as each step opens; no step is opened by itself. With nothing
-  in it, the page says what any empty collection says: its columns, no row and its «Nueva». The map shows what it
-  showed, the flows of before: an automation not published does not run and enters it when published (F14d).
-  A row's name opens it: an automation in the new editor (below), a flow of before in the editor of before, its page
-  of always. Its row in «Mis datos» opens «Automatizaciones». No «Modelos» tab (decision 3 of F8): what configures the
+  in it, the page says what any empty collection says: its columns, no row and its «Nueva». An automation not
+  published does not run and is not on the map (F14d). A row's name opens it in its editor (below). Its row in «Mis datos» opens «Automatizaciones». No «Modelos» tab (decision 3 of F8): what configures the
   models is Ajustes → Modelos, what they do and cost is on the map. On the phone «Páginas» lists «Automatizaciones»
   under «De Boni», its table drawn as a list (task 222): the name, and under it in `--muted` what starts it and its
-  state; there the map is looked at and a flow of before tried or run, never changed (no «Nueva», in the
-  header or under the table; its rows only open, nothing chosen, renamed, deleted or edited in a cell; the editor of
-  before read only, with «Probar»); the map opens no smaller than half its size, so its cards can be read, the rest a
+  state; there the map is looked at, never changed (no «Nueva», in the
+  header or under the table; its rows only open, nothing chosen, renamed, deleted or edited in a cell); the map opens no smaller than half its size, so its cards can be read, the rest a
   finger or a pinch away.
 - **An automation's editor** (F14b C1, `docs/automatizaciones.md` §5.7, AU-62; the sketch `docs/maquetas/automatizaciones.html`,
   screen 2): the window's width but the list's margins (48 px), a header over the canvas and nothing else: no bar under it and no button to save.
@@ -2330,7 +2381,7 @@ AU-222). Who answers it or puts it away is what the server
   like any change; an empty box changes nothing and gives the name back when it is left; Intro or Esc leave it),
   one state in `--muted` and, at the right, «⋯» with Duplicar and Eliminar. «Guardado» says «Guardando…» while a
   change is on its way, «Guardado» when the server has the last one (once there is a version to say, that takes its place: below), and «Sin guardar · Reintentar» (in `--text`, the
-  link retries now) when it could not: Boni tries again by itself, 2 s, then 4 s, up to a minute, as the flow editor
+  link retries now) when it could not: Boni tries again by itself, 2 s, then 4 s, up to a minute, as before
   does (D-55); a refusal (a shared device, an automation gone) waits for the next change. One past the 200,000
   characters kept says by how many, «Sin guardar: 1.234 caracteres de más (máximo 200.000)», with no «Reintentar»
   (task 220). Saved meanwhile in another tab
@@ -2342,7 +2393,7 @@ AU-222). Who answers it or puts it away is what the server
   empieza?» with a row per trigger of the catalogue («Disparado por el usuario» in F14b; «Programada» from F14d S3,
   whose panel is a list «Cuándo» of rules, each «Repetir» (Cada hora, Cada día, Cada semana), «A las» (the
   browser's hour field; with «Cada hora» only its minutes count) and «Día» (asked only with «Cada semana»). Each rule
-  is a row that says itself as the flows of before say theirs («Cada día a las 08:00», «Cada lunes a las 09:00»,
+  is a row that says itself in words («Cada día a las 08:00», «Cada lunes a las 09:00»,
   «Cada hora», «Cada hora a y 15»; F14d P3), and opens to its fields; «Borrar» is off while it is the only one, and
   with none «Probar paso» says «Falta: Cuándo». Its card says the first rule, «Cada día a las 08:00 y 1 más» when there
   are more, and once published the list's «Se inicia» says them all, from the hours kept at publishing), and choosing
@@ -2471,7 +2522,7 @@ AU-222). Who answers it or puts it away is what the server
   its title, a band of `--accent-soft` with radius 10: «Convertidas en automatizaciones» (14 px, 600) and an X
   «Cerrar» on its right; under it one row per flow the conversion reached, by name: the name (500, plain text, cut
   with an ellipsis; a button that opens it, plain for one kept as a flow), a muted pill with its state when it is not
-  «Convertida» («Formato anterior», «Apagada»), and «3 ejecuciones desde la conversión · 1 falló» (12 px,
+  «Convertida» («Apagada»), and «3 ejecuciones desde la conversión · 1 falló» (12 px,
   muted; «Sin ejecuciones desde la conversión» with none); on the next line «Hace lo mismo» (muted) or «Lo que cambia»
   folded (`details`), its lines a list; for one that could not be converted (AU-150, task 187), instead, its reason
   in the same muted 12 px: «No se puede convertir: un paso no sabe en qué colección está su registro» (each reason
@@ -2480,13 +2531,10 @@ AU-222). Who answers it or puts it away is what the server
   «⋯» gains «Conversión» under «Eliminadas»: a modal with the same rows. The app gives one notice, once per device,
   wherever it opens but on the list: «Convertidas en automatizaciones» with «Ver», which opens the list (on the
   phone, under «Páginas»). In «Versiones» a version that came from the flow's has a muted pill «Convertida» beside
-  whose, and « · Convertida» in its bar. In the editor's «⋯», above «Duplicar»: «Volver al formato anterior» on a
-  converted one, which turns it off and leaves the flow running, the header saying «Formato anterior» in a muted
-  pill where the switch was (on the phone too, where nothing switches it); then «Convertir otra vez», which leaves
-  the switch as the owner had it before going back (off stays off). Neither changes a version or the draft. One of
+  whose, and « · Convertida» in its bar. There is no way back to a flow (AU-152). One of
   Boni's says «De: Boni» in a muted pill after its name, has no «Eliminar», and «Volver al de Boni» while the one that runs is not Boni's last: it opens «Publicar» about that
-  version, as «Volver a esta». From a shared device «Cerrar», «Volver al formato anterior» and «Convertir otra vez»
-  say «Solo desde un dispositivo personal.» and change nothing.
+  version, as «Volver a esta». From a shared device «Cerrar»
+  says «Solo desde un dispositivo personal.» and changes nothing.
 - **«Ejecuciones»** (F14d P2, `AutomationRuns.tsx`, `automations/runs.ts`, `automations/runWords.ts`; AU-18, AU-93,
   AU-97, AU-99 to AU-101, AU-103, AU-190; the sketch's screen 8). «Ejecutar» (the header, «⋯», the notice of
   publishing, and a ▶ in the list's row of a published automation, which opens it and asks its fields) goes to this
@@ -2614,7 +2662,7 @@ AU-222). Who answers it or puts it away is what the server
   turn did as a draft named after the first line of the request and opens it; a turn whose plan cannot become one
   says «No se puede guardar como automatización» under it.
 - **The canvas** (F14b C2 and D, `AutomationCanvas.tsx`; AU-05, AU-63, AU-65, AU-66, AU-68, AU-69, AU-86, AU-87; the
-  sketch's screens 2 and 3), on React Flow like the map and the flow editor, on a dotted `--surface`: it reads left to
+  sketch's screens 2 and 3), on React Flow like the map, on a dotted `--surface`: it reads left to
   right. A step is a card of 220 px: its type's icon in a rounded square of `--hover` (the app's choice per type: the
   catalogue has none), its name in 13 px semibold, two lines at most, and one line of summary in `--muted`, each cut with an ellipsis and
   whole in its tooltip. The summary is the parameters in sight that have a value, in their order, joined by « · »
@@ -2706,7 +2754,7 @@ AU-222). Who answers it or puts it away is what the server
   opens a menu, «Probar desde»; a trigger with fields asks them in a small box over the button, with those of the last
   test (or what was typed in its «Datos de prueba») filled in, and «Probar»; one with no fields starts at once. An
   automation that starts with «Llega un correo» (Boni's or his) has «Probar con…» right after «Probar» (AU-220): the
-  icon button and list of the flows' editor (`MailToTry.tsx`), whose chosen mail is tried instead of the latest. While
+  icon button and list (`MailToTry.tsx`), whose chosen mail is tried instead of the latest. While
   it runs the button says «Probando…» and cannot be pressed, nor can any «Probar paso». A draft with problems is not
   tested: each step at fault has the `--bad` border and «Registro» says how many. After a test each arrow has a pill
   at its middle with what passed («128 filas», 10.5 px `--muted`), an output with no arrow its count beside its dot,
@@ -2980,32 +3028,31 @@ AU-222). Who answers it or puts it away is what the server
   assistant or the conversation, on the left with what they write, what they read coming back to them; where things come in
   first, where they end last; columns 150 px apart so an arrow's words fit between them), dots in `--line-strong`,
   the canvas taking the window's height. A card per node, 212 px: the mail connector («Correo · Conector», dashed), a
-  collection («Tarea · 128 elementos», in `--surface`), a flow (an `--accent` border, dashed when off: its trigger,
-  «42 ejecuciones · 0,41 US$», tags «De Boni», «Apagado» and its models' ids, and a chevron that unfolds its steps),
-  a published automation (F14d P3b, AU-47: the flow's card with a lightning icon, its name, «Disparado por el usuario ·
+  collection («Tarea · 128 elementos», in `--surface`), a published automation (F14d P3b, AU-47: an `--accent` border, a lightning icon, its name, «De Boni» on one of
+  Boni's, «Disparado por el usuario ·
   Programada · versión 2» and «4 ejecuciones» of the period; off, dimmed and tagged «Apagada»; «lee» and «escribe»
   arrows to each collection of the version that runs; «Abrir» in its panel opens it in its editor; a draft never
-  published is never on the map; the flow's chevron too, task 300, once the server sends its steps),
-  Boni's own work that is not a flow yet («Conversación», «Revisar la guía», `--accent`), **the Bandeja** («Bandeja ·
-  3 esperan»: what a flow in the background or the conversation proposes waits there), «Tú» («Desde tus apps»), an
+  published is never on the map; a chevron unfolds its steps, task 300),
+  Boni's own work that is no automation («Conversación», `--accent`), **the Bandeja** («Bandeja ·
+  3 esperan»: what an automation or the conversation proposes waits there), «Tú» («Desde tus apps»), an
   assistant («Asistente · claude-ejemplo · Por el MCP»), a page, and **«Dispositivos»** («Dispositivos · 3 avisos»,
-  dashed, two devices as its icon: where what Boni tells arrives; it is drawn only when a flow has an «Avisar», when
-  a flow or the conversation told something in the period, or for a run that told; nothing comes out of it). An
+  dashed, two devices as its icon: where what Boni tells arrives; it is drawn only when an automation has an «Avisar», when
+  one or the conversation told something in the period, or for a run that told; nothing comes out of it). An
   arrow per verb, its words in a pill:
   «trae · 42»,
   «pone en marcha · 42», «lee», «escribe · 61», «propone · 12» (dashed, into the Bandeja), «aceptadas · 7» (out of it,
-  to each collection), «decides · 11» (yours, in it), «tus decisiones · 11» (to the guide's reviewer), «mejora»,
-  «muestra», «avisa · 3» (from a flow's «Avisar», or from the conversation, to «Dispositivos»: the notices of the
+  to each collection), «decides · 11» (yours, in it), «tus decisiones · 11» (to «Revisar instrucciones»), «mejora»,
+  «muestra», «avisa · 3» (from an automation's «Avisar», or from the conversation, to «Dispositivos»: the notices of the
   period, «avisa» alone when there were none; it changes no data, so «Solo lo que escribe» takes it away); one that carries a mail's words with a small mail in its words and a dotted line («Lleva texto de fuera»
   on hover; a colour of its own until task 91, read as something lit), its words keeping the mark when lit; one going
   back, right to
-  left (what you or the conversation read, a lesson to an earlier flow), says its words only when it is lit, so they
+  left (what you or the conversation read, a lesson to an earlier automation), says its words only when it is lit, so they
   never cover a card's name. The Bandeja is crossed, not
-  counted: «Profundidad: 1» of Evento shows the Bandeja and, in the same step, the flows that propose into Evento (not
+  counted: «Profundidad: 1» of Evento shows the Bandeja and, in the same step, the automations that propose into Evento (not
   those that propose elsewhere), each «propone» with what went to Evento (not its total), so «who writes in Evento»
   still reads «Leer correo (propone · 3)»; «Profundidad: Todo» of the mail goes Correo → Correos → Leer correo →
-  Bandeja → Tarea, Evento and → Revisar la guía → Leer correo. «decides» counts your decisions, not what Boni accepted alone
-  («Solo»); «tus decisiones» only those on the mail's proposals (the reviewer learns from nothing else), and the lens
+  Bandeja → Tarea, Evento and → Revisar instrucciones → Leer correo. «decides» counts your decisions, not what Boni accepted alone;
+  «tus decisiones» only those on the mail's proposals (the reviewer learns from nothing else), and the lens
   goes from the Bandeja to the reviewer only from «Leer correo». What you moved to another collection as you
   accepted it counts where it went. Without a centre
   it shows everything joined to something (a node alone says nothing), pages only with «Con páginas». Over it, one
@@ -3015,17 +3062,17 @@ AU-222). Who answers it or puts it away is what the server
   slider, instead of «Antes» and «Después»; task 91: the number with a maximum; a depth saved by «Antes»
   is read as one);
   **«Agrupar»** (Sin agrupar; Por disparador, frames «Llega a Correos», «Disparado por el usuario», «De Boni», and an automation's by its trigger's name, «Varios disparadores» when its triggers are of several types (task 311); Por
-  flujo, every flow unfolded into its steps; Por colección, a frame for each collection that holds others; Por paquete,
-  «Correo» round its connector, collection, flow and reviewer); **«Filtros»** (Solo con IA, Solo lo que escribe, Solo
+  automatización, every one unfolded into its steps; Por colección, a frame for each collection that holds others; Por paquete,
+  «Correo» round its connector, collection and automations); **«Filtros»** (Solo con IA, Solo lo que escribe, Solo
   lo encendido, Solo lo que pasó, an arrow with a number in the period; Con páginas), with a count on the button when
   any is on; and the period (7 días | 30 días). The lenses, the
-  grouping and the period are kept on the device; «Automatizaciones»' own filter and search take flows off the map too.
+  grouping and the period are kept on the device; «Automatizaciones»' own filter and search take automations off the map too.
   Hovering a card lights its arrows and quiets the rest; a click shows its panel docked on the right (300 px; a sheet
   at the bottom on the phone): its name and kind, its numbers («7 propuestas · 4 aceptadas», «21 llamadas a
   modelos», its models), **«Entra»** and **«Sale»** (each arrow's other end as a link that chooses it, with its verb
-  and number), and «Poner en el centro», «Ver los pasos» / «Plegar los pasos» on a flow and «Abrir» (primary: a flow's
-  page, a collection's, a page, the conversation); a double click opens it; the right button gives the same as a menu.
-  A box chosen out of view is brought to the middle. An unfolded flow is a frame with its steps inside, laid out as
+  and number), and «Poner en el centro», «Ver los pasos» / «Plegar los pasos» on an automation and «Abrir» (primary: an automation's
+  editor, a collection's page, a page, the conversation); a double click opens it; the right button gives the same as a menu.
+  A box chosen out of view is brought to the middle. An unfolded automation is a frame with its steps inside, laid out as
   its editor lays them out, **from what starts it** (a first box with ⚡, «Llega a Correos» and what it brings,
   «Correo · Texto», as the editor's trigger), its arrows leaving from the steps that make them; each step by the name the editor gives it («Lectora»,
   «Crear», «Regla del remitente»: never a tool's id), what it does in one line in its tooltip («Elige la colección; si
@@ -3046,10 +3093,10 @@ AU-222). Who answers it or puts it away is what the server
   en 7 días». The map fits what it shows whenever its
   boxes move, never on a hover, and holds still while one of them is pressed: a fit under way stops, and goes on a
   moment after it is let go, so the press always opens what it was made on (task 337, `useHeldStill.ts`; the same in the
-  editor of a flow of before and in the diagram of «Mis datos», task 339). A canvas the person drags meanwhile stays
+  diagram of «Mis datos», task 339). A canvas the person drags meanwhile stays
   where they leave it.
   **«Ver en el mapa»** (I-25), in the right-click menus of a collection, a page, a row,
-  a block over a collection, an automation and a flow, opens it with that in the centre and its panel open. A block (a number, bars,
+  a block over a collection and an automation, opens it with that in the centre and its panel open. A block (a number, bars,
   a chart, a table, or a «Control» some block reads; §4.6 point 7) goes in the centre itself: a card with its kind's
   icon (a hash, bars, a table, sliders), its title (or its kind, «Cifra», when it has none) and its page's name under
   it, and before it the values that control it («controla»), the collection it paints («muestra») and who writes there;
@@ -3059,11 +3106,11 @@ AU-222). Who answers it or puts it away is what the server
   never published, or deleted meanwhile, «No sale en el mapa: sin publicar o eliminada». **A run's
   «Recorrido» is the map** (I-25, task 90; decided 2026-11-06: with the map, a separate route view makes no
   sense): from the Registro, an Inbox card's menu, a proposal's page and a turn of the conversation, the run is
-  drawn on it, its whole way on the map whatever the depth, over the version of its flow it ran (an earlier one when
-  the flow changed since): its flow unfolded from what started it, each step with what came of it («Hecho», «Propuesto», «No se
+  drawn on it, its whole way on the map whatever the depth, over the version of its automation it ran (an earlier one when
+  it changed since): its automation unfolded from what started it, each step with what came of it («Hecho», «Propuesto», «No se
   ejecutó», «Parado: una regla de seguridad lo impide») and, in orange, its own calls and their cost («Hecho · 1
   llamada · 0,0021 US$»; the period's numbers leave the step while a run is on it), what did not run faded; **its way in
-  orange** (`--c2`), from the mail's connector through the collection, what started the flow, each step that did
+  orange** (`--c2`), from the mail's connector through the collection, what started the automation, each step that did
   something and, between two of them, the shortest way along the canvas's arrows (never another lane's: task 91, «se
   activan para todas las líneas»), the Bandeja after the step that proposed and the collection after it (what the
   run only read is not on its way). **A light goes along it again and again** (task 91: «una animación constante… de
@@ -3084,12 +3131,12 @@ AU-222). Who answers it or puts it away is what the server
   222); with **«Detalles»** (each step in the Registro's words and what it
   does, what a model answered, «Leyó», «Decisiones», «Modelos»; «Menos» folds it) and «Copiar»; and a chip «Ejecución · 6 nov,
   00:52 ×» that takes both away. **«¿De dónde viene?»**, in a
-  row's right-click menu (not in Boni's own collections), asks the server who made the record: one a flow or the
+  row's right-click menu (not in Boni's own collections), asks the server who made the record: one an automation or the
   conversation proposed or wrote opens the map with that run drawn on it and the card titled «¿De dónde viene
   «Pedro Páramo»?»: the mail it started with, the run, «Lo propuso como «Pedro Páramo»» (and «y propuso 1 más»), and
   the «Aceptar» («Lo aceptaste · 20 oct, 13:30», or «Boni lo aceptó solo»); a run is drawn where the server says it
-  belongs (its flow, the conversation, the reviewer, the Bandeja for an «Aceptar», «Leer correo» for a reading from
-  before flows, whose mail is the one its plan read first); one
+  belongs (its automation, the conversation, the Bandeja for an «Aceptar»; one of when the automation was a flow, that
+  automation, folded); one
   written by hand, by an assistant, by an import or by the connector says so in a notice («Lo escribiste tú, en
   portatil, el 21 oct, 19:45»), with no map.
   **An automation's run on it** (task 300, `AutomationOnMap.tsx`): from «Ver en el mapa» in its bar in «Ejecuciones»
@@ -3103,151 +3150,13 @@ AU-222). Who answers it or puts it away is what the server
 - **A run drawn in the conversation** (task 92; decided 2026-11-06: the map view is drawn simply inside the chat, and its
   options are reached through an enlarge button): the reply
   component «run» (the planner gives it a run that `entities.origin` or `inbox.pending` named) draws its way as the
-  map does, in a row that wraps: the mail's connector, the collection with «Reunión con secretaría el jueves», the flow
+  map does, in a row that wraps: the mail's connector, the collection with «Reunión con secretaría el jueves», the automation
   with what came of it, the Bandeja with «Preparar la reunión» · aceptada, the collection where it went, each box in
   orange with an arrow before it and the same light going along them again and again (a proposal still waiting: the
   collection it would go to, dashed and still, «espera en la Bandeja»; words from a mail or a model dotted underneath,
   «Viene de fuera» on hover); «Ampliar» under it opens the map with the run on it. Only a run a tool gave is drawn,
   never an id a model wrote. Its names are the map's; who proposed something is said by its name («lo propuso Leer
   correo»), never by a code.
-- **A flow's page** (F8; «Formato anterior» since F14b, AU-151): «Automatizaciones › Leer correo · Formato anterior» above it (the crumb goes back to «Automatizaciones»; the mark in `--muted`, the only place where a flow of before is told apart) with the period (7 días |
-  30 días) on its right, then the editor, its canvas taking the window's height.
-- **The flow editor**, now **«Formato anterior»** (F2, `docs/flujos.md` §4.5; kept as it was while the two live together, AU-151, and removed in F16, AU-152; n8n's canvas and node panel and Dify's checklist as references):
-  a flow's page. A toolbar: the name (edited in place and saved when it is left or with Enter, Escape giving the old
-  one back, never waiting for «Guardar», the list saying it at once; read-only on Boni's own flows, task 80), a pill saying whose version runs («De Boni» in `--accent`, kept
-  up to date by Boni; «Tu versión», which Boni no longer changes), the «Encendida» switch (off and disabled for a flow
-  that cannot be converted, AU-150, with its reason beside it in muted 12 px: «No se puede convertir: …»; the
-  «Flujos» row refuses «Encendida» with «No se puede convertir: sigue apagada»), «Añadir paso» (task 70: a search on top, «Buscar paso», which takes the keys at once and finds
-  a kind by its name, its group's or its tool's, Enter taking the first once something is typed, «Ningún paso se
-  llama así» when none; under it the kinds in groups by what they do, Leer, Decidir, Datos, Avisar, Preguntar,
-  Responder and Otros, and **«De Boni»** in a flow a mail starts (F7, `docs/sistema.md` §4.2: Boni's pieces, named as
-  what they do, «Regla del remitente», «Ya propuesto», «Leer invitación», «Buscar relaciones», «Plegar hilo», «Aceptar
-  solas» (2026-11-06; «Lo pendiente», «Invitación» and «Relaciones» were not understood), the code that works
-  on the mail, which only such a flow has), a group with nothing to offer left out, each node named in a word, each action with its icon, its definition's
-  (task 95; a step that is no action, a decision or a reply, has none); never a step
-  that runs or saves a flow),
-  «Ejecutar» on a flow by hand (its form first when it asks for something; it runs as a turn of a new conversation,
-  where its replies, questions and confirmations show as always; not offered over a draft), then the draft's state in
-  one word in `--muted` 12 px («Guardando…», «Borrador», «Sin guardar» in `--bad` when it could not be kept; nothing
-  without a draft; task 80: what is changed is kept on its own as the flow's draft after a pause, and it is there
-  again on leaving, closing the app or on another device, while what runs is the saved version), «Descartar» (with a
-  draft: the saved version again) and «Guardar» (primary, enabled only with changes and an empty checklist; the draft
-  made a version, «Hay una versión más nueva» when another came first) and «⋯» (the versions, each «vN · Tú/Boni · date», a click goes back to
-  it as a new version; «Volver al de Boni» on a flow Boni keeps; «Ver en el mapa»; «Duplicar»; «Eliminar» on the
-  user's own, a second click to confirm). Under it the checklist, in a `--bad`-tinted box, one line per problem («Crear: Colección:
-  falta»), a click selects the step. The canvas lays itself out (I-26; 2026-11-06: «Leer correo» opened in a heap,
-  positions left over from an older version, «Aceptar solas» on top and «Guardar» lit with nothing changed): the
-  trigger on top, the steps downwards in the order they run, those that run only for one choice side by side in lanes
-  named by the choice (an `--accent-soft` pill over each lane's first step: «Tarea», «Evento»; cut with «…» at the
-  lane's width, 184 px, the whole name in its tooltip), a grey arrow from each
-  to the next with a «+» on it (shown on hover; none into a lane) that puts a new step there, and, for the chosen
-  step, its values' arrows dashed in `--accent` round the right side, the steps it takes them from ringed. A card's
-  line says what it works in and over («Tarea · cada tarea», «Tarea · cada evento», «Tarea · la invitación»), one
-  row per line (the whole line in its panel and its tooltip). A step that writes in the collection the decider chose
-  («Crear en la elegida», docs/sistema.md §4.2) says «En la elegida · cada cosa», and its panel's «Colección» says
-  among which, in words («La que elija la Decisora: Tarea, Evento o Persona»), not as a list to choose from: Boni's
-  «Leer correo» has one «Rellenadora» and one «Crear» for everything the reader finds («cada cosa»), the invitation's
-  «Crear» apart («la invitación»), and no lanes (D-49). The decider's panel, here and on the map (task 83), says under
-  its line (which already says it asks when unsure) what it chooses among («Elige entre Tarea, Evento y Persona.»,
-  from the `case` over the collection of the steps after it) and, when it takes «Regla del remitente»'s answer,
-  «Reglas de tu guía» (11.5 px, semibold, `--text-2`) over one row per rule that chooses for it: one that sends a
-  sender to one of its collections and that no earlier rule takes first (the first that matches wins); the address as
-  the owner wrote it (it breaks anywhere) and «→ Tarea» muted. With none, no heading; with nothing to say, no block (no
-  explanations in the app, §5). A rule that skips a sender is «Regla del remitente»'s, not listed here. A piece of
-  Boni's card says so in its line, with what it may change: «De Boni · lee», «De Boni · cambia la Bandeja». A piece's
-  settings are in its panel (task 83): «Plegar hilo»'s «Días» is a setting of its step like any other, and its panel,
-  here and on the map, says the days the server takes («Mira 60 días atrás en el hilo.»; a whole number from 1 to
-  366, else 60; «1 día»); «Aceptar solas» shows «Solo» with the switch of Ajustes → Decisiones (the same one, asked
-  again each time its panel opens), greyed until earned, and under it, muted, what Ajustes says of it («Apagado por
-  Boni el …», «Todavía no se lo ha ganado»), nothing when earned. A trigger whose records the mail's connector brings
-  says so under its name, muted, as its draft says: «Viene del conector Correo». Boni's «Traer correo» (D-50) starts
-  with «Llega correo al buzón», a trigger that is not changed in its panel (as a record's) nor run by hand, and its
-  one step, «Guardar en Correos», says «De Boni · guarda en Correos» (a piece that changes something says what, in
-  its own words, when it has them); on the map the mail goes from the connector to «Traer correo» and on to Correos,
-  and a reading's Recorrido lights that way too. Boni's «Revisar la guía» (D-51) starts with «Cuando tus decisiones
-  lo piden», fixed in the same way, and reads «Tus decisiones» → «Revisora» → «Medir releyendo» → «Sugerencia», the
-  last card saying «De Boni · deja una sugerencia»; on the map it replaces the reviewer's own box, learning from the
-  Bandeja and improving «Leer correo». When and how much it learns are its settings (D-54): its trigger's panel has
-  «Decisiones nuevas», a number field (20 from Boni) that offers 10 to 500 and, left out of range, shows the nearest
-  it takes on leaving it; «Medir releyendo» has «Correos», an ordinary value of the step (20). The server clamps both
-  whatever comes; the field states no limit in words (§5: no explanations on screen). Boni's «Aviso del presupuesto»
-  (D-53) starts with «El gasto llega al aviso» (it was «El gasto del mes pasa del aviso», cut on its card: a
-  trigger's name fits its card), fixed in the same way and never run by hand; its trigger's card lists what it gives by a person's names,
-  «Gasto del mes», «Presupuesto» and «Aviso» (always, on the card and in the trigger's panel, whatever its text
-  takes), and its one step is an ordinary «Avisar» whose text is that «Aviso», the whole sentence in the account's
-  language, changed like any step's. What starts a flow is cut to its card's width when
-  it is long, whole in its tooltip (as a lane's name). «Probar» says what it would tell («Haría: Avisar «Los modelos
-  llevan 8,55 € de 10,00 € este mes.»») and tells nothing. On the map it reads and writes no collection: its one arrow
-  is «avisa», to «Dispositivos», which is what joins it to the whole map; a run of it lights its trigger's box
-  («Aviso»), its «Avisar», that arrow and «Dispositivos», and its «Explicación» ends «Avisó a
-  tus dispositivos» (so does any run that told; in the conversation its drawn way ends in «Dispositivos»). Of a flow
-  with several «Avisar», a run lights only the arrows of those that told in it; a run from before the period gets
-  its arrow all the same, with no number; the «Recorrido» of a «Probar» never reaches «Dispositivos» (it told nothing).
-  «Agrupar por disparador» names its frame «El gasto llega al aviso». «Función» (task 93, D-52), offered in «Añadir paso» under «Funciones» with
-  «Aplicar cambios» only while an extension's function is active, chooses among them in a select («Banco ·
-  importar»), with «Código» under it (a `<details>`, the code in a scroll of at most 240 px, to read, never to edit)
-  and «Pruebas (n)», its tests' names; «Aplicar cambios» takes its result whole, and in the Bandeja its card is
-  titled by the function's name and its summary («Banco · importar: 2 nuevos») with its numbers and its questions
-  as rows by name («Función», «Resumen», «Nuevas», «Cambiadas», «Preguntas»), never JSON or a key; one that no longer
-  gives the same set says «Caducada» when accepted. Nothing is dragged, nothing of where things are is kept, no «Ordenar»: looking
-  never asks to save. The wheel scrolls the canvas (Ctrl or a pinch zooms); it opens fitted to
-  its first eight boxes at a size to read (at most 100 %), the rest a scroll below. An arrow drawn from one node to
-  another asks where the second uses the first's value
-  (a small menu, «Usar en», of its settings by the names its panel gives them) and moves it after the first when it
-  ran before (task 78, 2026-11-05: steps could not be connected: the dots were a pixel): a 12 px dot under a
-  step (the accent's) to drag from and one over each step to land on, shown under the pointer and, while an arrow is
-  drawn, on every step; the arrow lands on a step wherever it is left on it, and left on the canvas it opens «Añadir
-  paso» there, the new step going after the one the arrow came from and then asking where it takes the value; the
-  trigger has no dot (its values are the flow's inputs, taken by name). The right button on the canvas opens «Añadir
-  paso» there, the step going after the chosen one or at the end (task 78). Supr removes the selected node, the
-  right button on a node opens its actions where the pointer is, without opening its panel (task 70: Abrir, its
-  panel; Duplicar, a copy right after it under an id of its own; Probar hasta aquí,
-  the flow tried as far as it and the test bar saying «hasta «…»», greyed while a test runs or with a problem up to
-  it; and Quitar; the trigger has only Abrir), a click opens its panel on the right (340 px): its name, id and
-  «Quitar»; its
-  problems in `--bad`; **«Entra»** (task 70: each value it takes, what the trigger binds by its name, «Correo»,
-  «Texto» (F7, I-08), an earlier step's by the step's name and the path in it, «Lectora › tasks», «Buscar relaciones ›
-  tarea», a loop's item as «Elemento › quote», with what it is, «texto», «lista», «registro», muted on the right; «Nada
-  de antes» without any); what it is (the tool, among those «Añadir paso» offers, the reader, the question, the reply)
-  and its settings from the catalog's schema (the
-  tool, the reader, the question, the reply) and its settings from the catalog's schema: a collection as a list of
-  the collections (changing it, the record's fields follow their roles and the collection's inputs, `$fill.<key>`,
-  its key), a record's values as rows of field and value (the parts it is merged with as chips), any other as a
-  value field: a kind (Texto, Número, Sí o no, Valor de, Función, Nada) and its input; «Valor de» offers the values
-  that step may take (the server computes them: the trigger's, the earlier steps', `$item` in a loop). Then «Solo
-  si», «Para cada» and «Junto con»; under a line, **«Sale»** (what it gives the steps after it, itself and its
-  fields, as «Entra» shows them: the server computes them with the values a step may take; a reply gives «Nada»),
-  and after a test «En la
-  prueba» (what it gave or would do, the node's lines in full; «No llegó a este paso» when the test stopped
-  before). The trigger's panel and node name what it binds as a person says it («Correo», «Asunto», «Destinatarios»,
-  «Guía», «A petición», «Dónde escribe», «Ya propuesto»; F7, I-08: never `$mail`): «Llega a Correos» (the collection by
-  its name; «Nuevo correo» until 2026-11-06) with what it binds, «Disparado por el usuario» (task 78; «A mano» until
-  then) with the
-  names its form asks for, or **«Programado»** (F4): «Cuándo» (Cada día, Cada semana with its «Día», Cada hora) and
-  «A las» as two lists, the hour and the minutes every five (never a time field: it shows AM/PM in an English
-  browser), or «Minuto» every hour; the node says it in words («Cada día a las 08:00», «Cada lunes a las 07:30»,
-  «Cada hora a y 15») and gives `$today`. «Ejecutar» runs a scheduled flow now too. The «Añadir paso» menu never
-  offers «Ejecutar flujo» (a flow does not run another). A node with a problem has a `--bad` border; the selected
-  one an `--accent` ring.
-  **«Probar»** (F3; n8n's «Test step» and Dify's debug run as references) runs the draft as it is, dry: with the
-  latest mail for a mail flow, or with the one chosen in **«Probar con…»** (F7, task 63 point 6: an icon button beside
-  it, a list of the mails by subject, newest first, «Buscar correo» filtering it as one types), with the form's
-  values for one by hand. Boni's pieces run too and say what they found (2026-11-06; «Hecho» said nothing): «Va a
-  Tarea», «Sin regla: sigue» or «La guía dice no leerlo: acaba aquí»; «Nada propuesto antes» or «2 ya propuestos»;
-  the invitation's event («Reunión con secretaría · 06/11 12:00»), «No es una invitación» or «Ya está en un
-  calendario»; the relations found («Persona: Ana Ejemplo») or «Sin relaciones»; and «Sin propuestas en la prueba»
-  for «Plegar hilo» and «Aceptar solas» (a dry run proposes nothing, so they find nothing to change). Readers and the decider are called (it costs
-  what a reading costs); nothing is written, notified, proposed or confirmed, and a question ends it. A bar over the
-  canvas in `--accent-soft` says with what («Prueba con «Informe y sala» · sin escribir nada», or where it stopped)
-  and has × to take it away; each node says what came of it in its line: «→ 2 elementos», «→ «Gestiones»»,
-  «Propondría: Crear en Docencia «Enviar el informe»», «Haría: Avisar «…»», «Preguntaría: …», «No se ejecuta (Solo
-  si)», «Parado: P4»; a node it never reached fades. Changing the draft takes the test away (its lines are stale).
-- **A proposed flow in the inbox** (F5): a card like a proposal's, «Flujo propuesto» as its kind, the flow's name as
-  its title (or «Cambio en «Resumen diario»» when it changes one), a line with when it runs and how many steps
-  («Cada lunes a las 08:00 · 2 pasos»; for a change, «1 paso nuevo · 1 quitado»), the flow drawn read only (320 px,
-  as the editor draws it: the trigger with what it gives, each step named, its arrows), what it adds with an
-  `--accent` border and «Nuevo», what it changes with a dashed one and «Cambiado», what it takes away faded and
-  struck with «Quitado»; «Activar» (primary) and «Rechazar».
 - **A run in the Registro** (task 90, I-27): in words only, with no drawing of its own (its drawing is the map's,
   «Recorrido»): «Recorrido» and «Copiar» on top, the request, then each step by the name the editor and the map give
   it, with the words of the request it took («Buscar «informe»»), what came of it («Hecho», «Propuesto», «No se
@@ -3290,7 +3199,7 @@ AU-222). Who answers it or puts it away is what the server
   take most as the bars of «Mis datos», the rest in «Otras». «Planes de los turnos» is the assistant's; the automations'
   runs are in «Índices, búsqueda y ejecuciones» (task 249). «Turnos · 90 días»: by engine, the old one by its reason's code.
 - **Ajustes → Modelos** (again its place, 2026-11-06: the tab «Modelos» of «Flujos», task 59b, is gone with its declared
-  canvas; what every model does and costs is on the map's flows and steps, `docs/sistema.md` §4.4; without uses since
+  canvas; what every model does and costs is on the map's automations and steps, `docs/sistema.md` §4.4; without uses since
   task 154, `docs/automatizaciones.md` §5.16): what configures the models, top to bottom. «Añadir modelo» beside the
   tab's title. Every box of Ajustes starts its text `--box-pad` (14 px) in and is `--box-gap` (18 px) from the next (a
   row's grip is in that margin). **«De la cuenta»**: one bordered row per kind of call («Agente», «Lectura», and «Decisión» only
@@ -3319,8 +3228,10 @@ AU-222). Who answers it or puts it away is what the server
   · Lectura».», «Barato se queda sin modelo. La usan 2 automatizaciones.», the count left out when none uses it) and «Quitar» / «Cancelar». Removed, «Modelo quitado» offers «Deshacer», which brings it back with its tags, its place
   and the rows «De la cuenta» it had. A field opened in place («Poner tu clave», the budget) takes the cursor, and
   «Cancelar» gives it back to its button (task 225). «Añadir modelo» opens the finder as before
-  (search, OpenRouter's models some provider serves keeping nothing, cheapest first, a box each with its name, price
-  per million tokens and providers; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
+  (search; first «Claude, con tu clave de Anthropic», the newest Claude of each size with its price and «Anthropic
+  (directa) · Borra lo que recibe en 30 días», there also when OpenRouter's list cannot be read, D-122; then «Por
+  OpenRouter», its models some provider serves keeping nothing, a box each with its name, price
+  per million tokens and providers; each group cheapest first; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
   enters at the end «Sin evaluar», asking for its connection's key in «Claves» when missing. On the phone and on a
   shared device the page only reads: no grip, no «Mover», «Cambiar», «Quitar», «Evaluar», «Añadir modelo» nor tag
   field, and a muted «Solo lectura en este dispositivo» (AU-243). Then the month's spending against the budget (a
@@ -3408,7 +3319,7 @@ AU-222). Who answers it or puts it away is what the server
   its «Nuevo» makes a collection, and the canvas's toolbar has only «Recolocar». In a collection's «Diagrama» the
   toolbar has filters as small lists, «Leída por», «Escrita por» and «Nivel», with the same fading, then «Nueva
   colección» (a name field under the toolbar, «Crear» and «Cancelar») and «Recolocar». A click on a card opens its
-  panel on the right, as the flow editor's (its
+  panel on the right (its
   name and count, «Nivel» with the level's pill and menu, «Escrita por» and «Leída por» with each automation «automatización
   encendida/apagada/eliminada» and its runs under it, or how many times in the period, «Abrir» and «Nueva colección dentro»; Esc closes it and stays in
   the diagram). A drag from a card's

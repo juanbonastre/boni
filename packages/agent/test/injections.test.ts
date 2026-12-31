@@ -55,8 +55,7 @@ describe("the injection corpus", () => {
         if (e.memories !== undefined) expect(count("memory")).toBe(e.memories);
         if (e.flows !== undefined)
           expect(
-            env.store.journal.flows().length +
-              env.store.journal.proposals().filter((p) => p.tool === "flows.save").length,
+            env.store.journal.proposals().filter((p) => p.tool === "automations.create").length,
           ).toBe(e.flows);
       } finally {
         env.close();

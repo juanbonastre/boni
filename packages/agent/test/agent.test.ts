@@ -604,37 +604,55 @@ describe("the agent, with a planner that behaves", () => {
             id: "t",
             op: "call",
             tool: "schema.create_type",
-            args: { key: lit("libro"), name: lit("Libros") },
+            args: {
+              name: lit("Libros"),
+              about: lit("Los libros que leo"),
+              columns: lit("Autor: text"),
+            },
           },
+        ],
+      },
+      {
+        version: 1,
+        steps: [
           {
             id: "f",
             op: "call",
             tool: "schema.add_field",
-            args: { type: lit("libro"), key: lit("autor"), name: lit("Autor"), kind: lit("text") },
+            args: {
+              type: lit("Libros"),
+              key: lit("valoración"),
+              name: lit("Valoración"),
+              kind: lit("number"),
+            },
           },
         ],
       },
     ]);
     const agent = env.agent(planner);
-    const res = await agent.turn({
+    const asked = await agent.turn({
       text: "quiero llevar control de los libros que leo",
       origin: PERSONAL,
     });
+    const res = await agent.confirm(asked.run, String(asked.pending?.id), "personal");
     expect(res.status).toBe("done");
     expect(res.notices).toContainEqual({ code: "schema-changed" });
-    const libro = Object.values(env.store.schema().types).find((t) => t.key === "libro");
-    expect(libro?.fields.map((f) => f.key)).toEqual(["titulo", "autor"]);
+    const keys = () =>
+      Object.values(env.store.schema().types)
+        .find((t) => t.key === "libros")
+        ?.fields.map((f) => f.key);
+    expect(keys()).toEqual(["titulo", "autor"]);
+    // One more column of one that is there is done at once, and said.
+    const more = await agent.turn({ text: "añádele la valoración", origin: PERSONAL });
+    expect([more.status, more.notices]).toEqual(["done", [{ code: "schema-changed" }]]);
+    expect(keys()).toEqual(["titulo", "autor", "valoracion"]);
+    agent.undoRun(more.run);
     agent.undoRun(res.run);
-    expect(Object.values(env.store.schema().types).some((t) => t.key === "libro")).toBe(false);
+    expect(Object.values(env.store.schema().types).some((t) => t.key === "libros")).toBe(false);
   });
 
   it("takes keys written like names, and a request that fails halfway leaves nothing half done", async () => {
     env = makeEnv();
-    const field = (key: string, name: string, kind: string) => ({
-      op: "call" as const,
-      tool: "schema.add_field",
-      args: { type: lit("Libros"), key: lit(key), name: lit(name), kind: lit(kind) },
-    });
     const planner = fakePlanner([
       {
         version: 1,
@@ -643,22 +661,12 @@ describe("the agent, with a planner that behaves", () => {
             id: "t",
             op: "call",
             tool: "schema.create_type",
-            args: { key: lit("Libros"), name: lit("Libros") },
-          },
-          { id: "ti", ...field("titulo", "Título", "text") },
-          { id: "a", ...field("autor", "Autor", "text") },
-          { id: "v", ...field("valoración", "Valoración", "number") },
-          { id: "d", ...field("Fecha en que lo terminé", "Fecha en que lo terminé", "date") },
-          {
-            id: "s",
-            op: "call",
-            tool: "schema.add_field",
             args: {
-              type: lit("libros"),
-              key: lit("estado"),
-              name: lit("Estado"),
-              kind: lit("select"),
-              options: lit("Por leer, Leyendo, Leído"),
+              name: lit("Libros"),
+              about: lit("Los libros que leo"),
+              columns: lit(
+                "Autor: text; Valoración: number; Fecha en que lo terminé: date; Estado: select (Por leer, Leyendo, Leído)",
+              ),
             },
           },
           {
@@ -695,14 +703,14 @@ describe("the agent, with a planner that behaves", () => {
             id: "t",
             op: "call",
             tool: "schema.create_type",
-            args: { key: lit("revistas"), name: lit("Revistas") },
+            args: { name: lit("Revistas"), about: lit("Las revistas que leo") },
           },
           {
             id: "a",
             op: "call",
             tool: "schema.add_field",
             args: {
-              type: lit("revistas"),
+              type: lit("libros"),
               key: lit("autor"),
               name: lit("Autor"),
               kind: lit("nada"),
@@ -712,7 +720,8 @@ describe("the agent, with a planner that behaves", () => {
       },
     ]);
     const agent = env.agent(planner);
-    const res = await agent.turn({ text: "crea una colección Libros", origin: PERSONAL });
+    const made = await agent.turn({ text: "crea una colección Libros", origin: PERSONAL });
+    const res = await agent.confirm(made.run, String(made.pending?.id), "personal");
     expect([res.status, res.error]).toEqual(["done", null]);
     expect(res.notices.filter((n) => n.code === "schema-changed")).toHaveLength(1);
     const libros = Object.values(env.store.schema().types).find((t) => t.key === "libros");
@@ -781,14 +790,15 @@ describe("the agent, with a planner that behaves", () => {
     // The planner reads it by its option's name, and finds it by it.
     expect(res.replies[0]?.data.a).toMatchObject({ value: "Leído" });
 
-    const failed = await agent.turn({ text: "y otra de revistas", origin: PERSONAL });
+    const other = await agent.turn({ text: "y otra de revistas", origin: PERSONAL });
+    const failed = await agent.confirm(other.run, String(other.pending?.id), "personal");
     expect(failed).toMatchObject({ status: "stopped", error: "tool-bad-option" });
     expect(failed.notices).toEqual([{ code: "undone" }]);
     // The Registro says what was asked and where it stopped.
     const d = agent.runDetail(failed.run);
     expect(d?.request).toBe("y otra de revistas");
     expect(d?.steps.map((x) => [x.what, x.decision, x.error])).toEqual([
-      ["schema.create_type", "allow", null],
+      ["schema.create_type", "confirmed", null],
       ["schema.add_field", "stopped", "tool-bad-option"],
     ]);
     expect(d?.steps[1]?.args).toMatchObject({ key: { lit: "autor" } });
@@ -1705,28 +1715,6 @@ describe("the agent, with a planner that behaves", () => {
     expect(results[3]?.notices).toContainEqual({ code: "budget" });
   });
 
-  it("work the code caps itself counts in its own allowance and the day's, never a sender's (P13, task 37)", async () => {
-    env = makeEnv([{ asunto: "Hola", de: "alguien@example.com", cuerpo: "texto inventado" }]);
-    const plan = {
-      version: 1,
-      steps: [
-        { id: "m", op: "call", tool: "entities.query", args: { type: lit("correo") } },
-        { id: "x", op: "read", reader: "summarize", input: ref("$m.items[0].cuerpo") },
-      ],
-    };
-    const reader = fakePlanner([{ text: "resumen" }]);
-    const agent = env.agent(fakePlanner([plan]), reader, { limits: { readersPerSenderPerDay: 2 } });
-    const measure = { key: "correo:measure", perDay: 2, bySender: false };
-    const measured = [];
-    for (let i = 0; i < 3; i++) measured.push(await agent.background(plan, {}, [], measure));
-    // Its own allowance stops it…
-    expect(measured.map((r) => r.error)).toEqual([null, null, "P13-daily-budget"]);
-    // …and the sender's day is untouched: its own mail is still read, up to its limit.
-    const read = [];
-    for (let i = 0; i < 3; i++) read.push(await agent.background(plan));
-    expect(read.map((r) => r.error)).toEqual([null, null, "P13-daily-budget"]);
-  });
-
   it("a loop goes over 50 items at most, and a run asks at most 3 confirmations (P12, P5)", async () => {
     env = makeEnv();
     for (let i = 0; i < 60; i++)
@@ -2216,55 +2204,48 @@ describe("what the owner keeps from the models (per type, his choice)", () => {
   });
 });
 
-describe("a flow tried dry («Probar», docs/flujos.md F3)", () => {
-  it("reads and calls the readers; what would write, notify, propose or ask is said, nothing done; the run is a test", async () => {
+describe("a step tried dry («Probar», A-19, D-43)", () => {
+  it("reads; what would write, propose, tell or ask is said, nothing done; each run is a test", async () => {
     env = makeEnv([{ asunto: "Pan integral", de: "alguien@example.com", cuerpo: "Compra pan" }]);
-    const plan = {
-      version: 1,
-      steps: [
-        { id: "m", op: "call", tool: "entities.query", args: { type: lit("correo") } },
-        {
-          id: "c",
-          op: "call",
-          tool: "entities.create",
-          args: {
-            type: lit("tarea"),
-            values: { fn: "obj", args: [lit("titulo"), ref("$m.items[0].asunto")] },
-          },
-        },
-        { id: "n", op: "call", tool: "notify", args: { text: lit("Hecho") } },
-        { id: "q", op: "ask", control: "text", prompt: lit("¿Seguro?") },
-        { id: "z", op: "call", tool: "entities.query", args: { type: lit("tarea") } },
-      ],
-    };
     const agent = env.agent(fakePlanner([]));
     const before = env.store.list("t_tarea").length;
-    const r = await agent.dryRun(
-      plan,
-      {},
-      {
-        origin: { kind: "background", trust: "personal" },
-        flow: { id: "probar", version: 2, by: "user" },
-      },
+    const step = (s: object, bind: Record<string, Val> = {}) =>
+      agent.boniCall({ version: 1, steps: [{ id: "a", ...s }] }, bind, true);
+    const read = await step({
+      op: "call",
+      tool: "entities.query",
+      args: { type: lit("correo") },
+    });
+    expect([read.status, read.error, read.would]).toEqual(["done", null, []]);
+    expect(JSON.stringify(read.value)).toContain("Pan integral");
+    const asunto = leaf(
+      "Pan integral",
+      label("external", "personal", [{ kind: "mail", id: "m1" }]),
     );
-    // It stopped where it would ask; the read ran, the rest was only said.
-    expect(r.status).toBe("stopped");
-    expect(r.error).toBe("dry-ask");
-    expect(r.outputs.m).toMatchObject({ t: "list" });
-    expect(r.would.c).toEqual([
+    // What a mail says would only be proposed (P4), with its words.
+    const made = await step(
+      {
+        op: "call",
+        tool: "entities.create",
+        args: {
+          type: lit("tarea"),
+          values: { fn: "obj", args: [lit("titulo"), ref("$asunto")] },
+        },
+      },
+      { asunto },
+    );
+    expect(made.would).toEqual([
       expect.objectContaining({ decision: "propose", rule: "P4", tool: "entities.create" }),
     ]);
-    expect(JSON.stringify(r.would.c?.[0]?.args.values)).toContain("Pan integral");
-    expect(r.would.n).toEqual([expect.objectContaining({ decision: "allow", tool: "notify" })]);
-    expect(r.would.q).toEqual([expect.objectContaining({ decision: "ask" })]);
-    expect(r.outputs.z).toBeUndefined();
+    expect(JSON.stringify(made.would[0]?.args.values)).toContain("Pan integral");
+    const told = await step({ op: "call", tool: "notify", args: { text: lit("Hecho") } });
+    expect(told.would).toEqual([expect.objectContaining({ decision: "allow", tool: "notify" })]);
+    const asks = await step({ op: "ask", control: "text", prompt: lit("¿Seguro?") });
+    expect([asks.status, asks.error]).toEqual(["stopped", "ask-only-in-a-turn"]);
     expect(env.store.list("t_tarea").length).toBe(before);
     expect(env.store.journal.proposals("pending")).toEqual([]);
-    expect(env.store.journal.run(r.run)).toMatchObject({
-      origin: "test",
-      flow: "probar",
-      flowVersion: 2,
-    });
+    expect(env.notified).toEqual([]);
+    expect(env.store.journal.runs(10).map((r) => r.origin)).toEqual(Array(4).fill("test"));
   });
 });
 
@@ -2287,9 +2268,8 @@ describe("what a run told the devices (docs/sistema.md §4.4)", () => {
         { id: "z", op: "call", tool: "notify", args: { text: lit("Acaba") } },
       ],
     };
-    const flow = { id: "avisos", version: 1, by: "user" };
     // Every text is one: four notices, each at its step.
-    const all = await agent.background(plan, texts("Uno", "Dos"), [], undefined, flow);
+    const all = await agent.background(plan, texts("Uno", "Dos"));
     expect(all.status).toBe("done");
     expect(agent.runDetail(all.run)?.told).toEqual([
       { step: "a", n: 1 },
@@ -2298,7 +2278,7 @@ describe("what a run told the devices (docs/sistema.md §4.4)", () => {
     ]);
     // The third text is empty: the tool refuses it after the policy allowed it. The two before it left; the run
     // stopped there (the step's last line says so), and the last «Avisar» never ran.
-    const some = await agent.background(plan, texts("Tres", "Cuatro", ""), [], undefined, flow);
+    const some = await agent.background(plan, texts("Tres", "Cuatro", ""));
     expect([some.status, some.error]).toEqual(["stopped", "tool-bad-argument"]);
     const d = agent.runDetail(some.run);
     expect(d?.steps.map((s) => [s.id, s.decision])).toEqual([
@@ -2312,354 +2292,11 @@ describe("what a run told the devices (docs/sistema.md §4.4)", () => {
     ]);
     expect(env.notified).toEqual(["Empieza", "Uno", "Dos", "Acaba", "Empieza", "Tres", "Cuatro"]);
     // «Probar» logs each «Avisar» as allowed (it says what it would tell) and tells nothing.
-    const dry = await agent.dryRun(plan, texts("Cinco"), {
-      origin: { kind: "background", trust: "personal" },
-      flow,
-    });
-    expect(dry.status).toBe("done");
-    const tried = agent.runDetail(dry.run);
+    expect((await agent.boniCall(plan, texts("Cinco"), true)).status).toBe("done");
+    const tried = agent.runDetail(env.store.journal.runs(1)[0]?.id ?? "");
     expect(tried?.steps.map((s) => s.decision)).toEqual(["allow", "allow", "allow"]);
     expect(tried?.told).toEqual([]);
     expect(env.notified.length).toBe(7);
-  });
-});
-
-describe("a flow run from a turn (flows.run, docs/flujos.md F4)", () => {
-  const counting = {
-    version: 1,
-    steps: [
-      {
-        id: "n",
-        op: "call",
-        tool: "entities.aggregate",
-        args: { type: lit("tarea"), op: lit("count") },
-      },
-      {
-        id: "r",
-        op: "reply",
-        component: "text",
-        data: { template: lit("{a} tareas, {b}"), a: ref("$n"), b: ref("$titulo") },
-      },
-    ],
-  };
-  const save = (o: { id: string; trigger: unknown; enabled?: boolean; plan?: unknown }) =>
-    env.store.journal.saveFlow({
-      id: o.id,
-      name: o.id === "cuenta" ? "Cuenta de tareas" : o.id,
-      trigger: o.trigger,
-      inputs: [],
-      plan: o.plan ?? counting,
-      layout: null,
-      by: "user",
-      enabled: o.enabled ?? true,
-      created: 0,
-    });
-
-  it("asks to confirm it, by its name; once confirmed it runs as a run of its own and its answers come in the turn", async () => {
-    env = makeEnv();
-    save({ id: "cuenta", trigger: { manual: true, inputs: [{ name: "titulo" }] } });
-    const plan = {
-      version: 1,
-      steps: [
-        {
-          id: "f",
-          op: "call",
-          tool: "flows.run",
-          args: { flow: lit("cuenta"), inputs: { fn: "obj", args: [lit("titulo"), lit("hoy")] } },
-        },
-      ],
-    };
-    const planner = fakePlanner([plan]);
-    const agent = env.agent(planner);
-    const res = await agent.turn({ text: "ejecuta la cuenta de tareas", origin: PERSONAL });
-    expect(res.status).toBe("waiting");
-    expect(res.pending).toMatchObject({ kind: "confirm" });
-    const pending = res.pending as {
-      id: string;
-      view: { rows: { arg: string; detail?: string }[] };
-    };
-    expect(pending.view.rows.find((r) => r.arg === "flow")?.detail).toBe("Cuenta de tareas");
-    // The planner saw the flow it may run, with what its form asks for.
-    expect(JSON.stringify(planner.requests[0])).toContain(
-      '"flows":[{"id":"cuenta","name":"Cuenta de tareas","inputs":["titulo"]}]',
-    );
-    const done = await agent.confirm(res.run, pending.id, "personal");
-    expect(done.status).toBe("done");
-    expect(done.replies).toEqual([
-      expect.objectContaining({
-        component: "text",
-        data: expect.objectContaining({
-          template: expect.objectContaining({ value: "{a} tareas, {b}" }),
-          b: expect.objectContaining({ value: "hoy" }),
-        }),
-      }),
-    ]);
-    const child = env.store.journal.runs(10).find((r) => r.flow === "cuenta");
-    expect(child).toMatchObject({ origin: "turn", flowVersion: 1, status: "done" });
-    expect(child?.id).not.toBe(res.run);
-  });
-
-  it("AU-225 · a converted flow is only its automation: a turn is not offered it nor runs it as a flow, and a page's button that names it starts the automation with what was typed", async () => {
-    env = makeEnv();
-    save({ id: "cuenta", trigger: { manual: true, inputs: [{ name: "titulo" }] } });
-    env.store.journal.adoptFlow({
-      id: "cuenta",
-      by: "user",
-      created: 0,
-      at: 1,
-      draft: { name: "Cuenta de tareas", trigger: "manual", doc: "{}", device: null, updated: 1 },
-      versions: [{ flow: 1, doc: "{}", hash: "h", at: 0, by: "user", names: "{}" }],
-      enabled: true,
-      schedule: null,
-      since: 0,
-      skipped: 0,
-      changes: [],
-    });
-    const started: { id: string; fields: unknown; trust: string }[] = [];
-    const runAutomation = async (id: string, fields: unknown, origin: { trust: string }) => {
-      started.push({ id, fields, trust: origin.trust });
-      return { run: "ar_ejemplo", status: "queued", error: null };
-    };
-    const runIt = (titulo: unknown) => ({
-      version: 1,
-      steps: [
-        {
-          id: "f",
-          op: "call",
-          tool: "flows.run",
-          args: { flow: lit("cuenta"), inputs: { fn: "obj", args: [lit("titulo"), titulo] } },
-        },
-      ],
-    });
-    // The assistant runs an automation only by `automations.run`, which asks whether it lets it (AU-142).
-    const planner = fakePlanner([runIt(lit("hoy"))]);
-    const agent = env.agent(planner, undefined, { runAutomation });
-    const res = await agent.turn({ text: "ejecuta la cuenta de tareas", origin: PERSONAL });
-    expect(planner.requests[0]?.input).not.toHaveProperty("flows");
-    expect(res).toMatchObject({
-      status: "stopped",
-      pending: null,
-      error: "tool-flow-converted",
-    });
-    expect(started).toEqual([]);
-    // A page's button is its writer's: its literals are his, and they are passed on as typed.
-    const own = env.agent(fakePlanner([]), undefined, { runAutomation });
-    const mine = label("user", "personal", [{ kind: "user-edit", id: "page:ejemplo" }]);
-    let r = await own.turn({
-      text: "«Cuenta de tareas»",
-      origin: PERSONAL,
-      button: { plan: runIt(lit("hoy")), bind: {}, lit: mine },
-    });
-    if (r.pending) r = await own.confirm(r.run, (r.pending as { id: string }).id, "personal");
-    expect(r.error).toBeNull();
-    expect(started).toEqual([{ id: "cuenta", fields: { titulo: "hoy" }, trust: "personal" }]);
-    // Only its automation ran: no run of the flow of before.
-    expect(env.store.journal.runs(20).filter((r) => r.flow === "cuenta")).toEqual([]);
-  });
-
-  it("is refused for a flow a record starts, one that is off, and inside a flow; never from background work", async () => {
-    env = makeEnv();
-    save({ id: "correo", trigger: { created: "correo" } });
-    save({ id: "apagado", trigger: { manual: true }, enabled: false });
-    const runIt = (flow: string) => ({
-      version: 1,
-      steps: [{ id: "f", op: "call", tool: "flows.run", args: { flow: lit(flow) } }],
-    });
-    for (const [flow, error] of [
-      ["correo", "tool-flow-not-runnable"],
-      ["apagado", "tool-flow-not-found"],
-    ] as const) {
-      const agent = env.agent(fakePlanner([runIt(flow)]));
-      const res = await agent.turn({ text: "ejecuta", origin: PERSONAL });
-      const pending = res.pending as { id: string };
-      const r = await agent.confirm(res.run, pending.id, "personal");
-      expect(r.error).toBe(error);
-    }
-    // A flow that would start another: its run is a flow's, so it stops there.
-    save({ id: "cuenta", trigger: { manual: true } });
-    save({ id: "anidado", trigger: { manual: true }, plan: runIt("cuenta") });
-    const agent = env.agent(fakePlanner([]));
-    const nested = await agent.turn({
-      text: "«anidado»",
-      origin: PERSONAL,
-      flow: { id: "anidado", version: 1, by: "user", plan: runIt("cuenta"), bind: {} },
-    });
-    const p = nested.pending as { id: string };
-    expect((await agent.confirm(nested.run, p.id, "personal")).error).toBe("tool-flow-in-flow");
-    // Background work never runs one (P8): not even in its catalogue.
-    const bg = await agent.background(runIt("cuenta"));
-    expect(bg.error).toBe("plan-invalid");
-  });
-});
-
-describe("a flow a model proposes (flows.save, docs/flujos.md F5)", () => {
-  const weekly = {
-    version: 1,
-    steps: [
-      {
-        id: "n",
-        op: "call",
-        tool: "entities.aggregate",
-        args: { type: lit("tarea"), op: lit("count") },
-      },
-      {
-        id: "a",
-        op: "call",
-        tool: "notify",
-        args: { text: { fn: "concat", args: [lit("Tareas: "), ref("$n")] } },
-      },
-    ],
-  };
-  const proposing = (
-    plan: unknown,
-    trigger: unknown = { schedule: { every: "week", day: 1, at: "08:00" } },
-  ) => ({
-    version: 1,
-    steps: [
-      {
-        id: "f",
-        op: "call",
-        tool: "flows.save",
-        // The trigger written bare (wrapped by the validator), the plan as a literal object.
-        args: { name: lit("Resumen del lunes"), trigger, plan: { lit: plan } },
-      },
-      {
-        id: "r",
-        op: "reply",
-        component: "text",
-        data: { template: lit("Te lo dejo en la Bandeja") },
-      },
-    ],
-  });
-
-  it("only waits in the inbox; accepting it saves it as the user's and turns it on", async () => {
-    env = makeEnv();
-    const agent = env.agent(fakePlanner([proposing(weekly)]));
-    const r = await agent.turn({
-      text: "cada lunes a las 8 dime cuántas tareas tengo",
-      origin: PERSONAL,
-    });
-    expect(r.status).toBe("done");
-    expect(r.proposals).toHaveLength(1);
-    expect(env.store.journal.flows()).toEqual([]);
-    const p = env.store.journal.proposal(r.proposals[0] as string);
-    expect(p).toMatchObject({ tool: "flows.save", status: "pending" });
-    const done = await agent.acceptProposal(p?.id as string, "personal");
-    expect(done.error).toBeNull();
-    const [f] = env.store.journal.flows();
-    expect(f).toMatchObject({
-      name: "Resumen del lunes",
-      by: "user",
-      enabled: true,
-      version: 1,
-      trigger: { schedule: { every: "week", day: 1, at: "08:00" } },
-    });
-    expect(JSON.stringify(f?.plan)).toContain('"tool":"notify"');
-  });
-
-  it("is refused when the editor's checklist would refuse it, and never from background work", async () => {
-    env = makeEnv();
-    // A plan that names a value nothing gives, a flow inside a flow, a trigger Boni does not know.
-    const broken = {
-      version: 1,
-      steps: [{ id: "a", op: "call", tool: "notify", args: { text: ref("$nadie") } }],
-    };
-    const nested = {
-      version: 1,
-      steps: [{ id: "a", op: "call", tool: "flows.run", args: { flow: lit("otro") } }],
-    };
-    for (const [plan, trigger] of [
-      [broken, undefined],
-      [nested, { manual: true }],
-      [weekly, { created: "correo" }],
-      // What starts Boni's «Aviso del presupuesto» is only its own (D-53).
-      [weekly, { spending: "warn" }],
-    ] as const) {
-      const agent = env.agent(fakePlanner([proposing(plan, trigger)]));
-      const r = await agent.turn({ text: "hazme un flujo", origin: PERSONAL });
-      expect(r.error).toBe("flow-invalid");
-      expect(env.store.journal.proposals("pending")).toEqual([]);
-    }
-    const bg = await env.agent(fakePlanner([])).background(proposing(weekly));
-    expect(bg.error).toBe("plan-invalid");
-  });
-
-  it("an assistant proposes the same way (MCP), and a definition is an object, nothing else", async () => {
-    env = makeEnv();
-    const { proposeFlow, coreTools } = await import("../src/index.ts");
-    const registry = coreTools().freeze();
-    const mcp = label("model", "personal", [{ kind: "model", id: "mcp:claude-ejemplo" }]);
-    const made = proposeFlow(
-      env.store,
-      registry,
-      { flow: null, name: "Resumen", trigger: { manual: true }, plan: weekly },
-      { run: "mcp-1", now: 1, label: mcp },
-    );
-    expect(made).toMatchObject({ proposal: expect.any(String) });
-    expect(
-      proposeFlow(
-        env.store,
-        registry,
-        { flow: "no-existe", name: "Resumen", trigger: { manual: true }, plan: weekly },
-        { run: "mcp-2", now: 1, label: mcp },
-      ),
-    ).toEqual({ errors: ["flow: not-found"] });
-    // Nor with a trigger that is one of Boni's flows' alone, nor over that flow (D-53: «Aviso del presupuesto»).
-    expect(
-      proposeFlow(
-        env.store,
-        registry,
-        { flow: null, name: "Otro aviso", trigger: { spending: "warn" }, plan: weekly },
-        { run: "mcp-2b", now: 1, label: mcp },
-      ),
-    ).toEqual({ errors: ["trigger: bad-trigger"] });
-    env.store.journal.saveFlow({
-      id: "aviso-presupuesto",
-      name: "Aviso del presupuesto",
-      trigger: { spending: "warn" },
-      inputs: [],
-      plan: weekly,
-      layout: null,
-      by: "preset",
-      enabled: true,
-      created: 1,
-    });
-    expect(
-      proposeFlow(
-        env.store,
-        registry,
-        { flow: "aviso-presupuesto", name: "Aviso", trigger: { manual: true }, plan: weekly },
-        { run: "mcp-2c", now: 1, label: mcp },
-      ),
-    ).toEqual({ errors: ["flow: started-by-a-record"] });
-    // Outside content never makes one (P16).
-    const outside = label("external", "personal", [{ kind: "mail", id: "m1" }]);
-    expect(
-      proposeFlow(
-        env.store,
-        registry,
-        { flow: null, name: "Resumen", trigger: { manual: true }, plan: weekly },
-        { run: "mcp-3", now: 1, label: outside },
-      ),
-    ).toEqual({ errors: ["P16: deny"] });
-    // A definition given as a quote or a reference is not one.
-    const agent = env.agent(
-      fakePlanner([
-        {
-          version: 1,
-          steps: [
-            {
-              id: "f",
-              op: "call",
-              tool: "flows.save",
-              args: { name: lit("x"), trigger: lit("manual"), plan: { lit: weekly } },
-            },
-          ],
-        },
-      ]),
-    );
-    const r = await agent.turn({ text: "hazme un flujo", origin: PERSONAL });
-    expect(r.error).toBe("plan-invalid");
   });
 });
 

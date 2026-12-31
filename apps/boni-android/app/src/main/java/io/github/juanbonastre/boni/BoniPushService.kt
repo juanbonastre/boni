@@ -7,9 +7,9 @@ import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 
 /**
- * UnifiedPush (task 62): the distributor (the ntfy app) gives this device an address, which the server learns with
- * the Web Push keys the connector made; a notice of Boni's arrives sealed for those keys alone, the connector opens it,
- * and it shows as a system notification with the app closed. A message it could not open shows nothing.
+ * UnifiedPush (task 62): the distributor (Boni itself, OwnPush, or the ntfy app) gives this device an address, which the
+ * server learns with the Web Push keys the connector made; a notice of Boni's arrives sealed for those keys alone, the
+ * connector opens it, and it shows as a system notification with the app closed. A message it could not open shows nothing.
  */
 class BoniPushService : PushService() {
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) = Notices.endpoint(this, endpoint)
