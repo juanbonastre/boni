@@ -116,6 +116,9 @@ class TodayRulesTest {
         assertEquals("""{"f_done":[false,null]}""", r.body!!.getJSONObject("was").toString())
         assertEquals("e_1@$now", r.body!!.getString("entry"))
         assertFalse(TodayRules.requestOf(w, offers = false)!!.body!!.has("offer"))
+        // Its own name first, then that of the press it takes the place of (D-119).
+        val back = ticked(tick.copy(done = false), UnsentLogic.text(listOf(w)), now + 1).single()
+        assertEquals("""{"f_done":["tick:e_1@${now + 1}","tick:e_1@$now"]}""", TodayRules.requestOf(back, true)!!.body!!.getJSONObject("ids").toString())
         val one = TodayRules.requestOf(ticked(Tick("e_5", "f_done", true, "2026-12-26", "2026-12-27")).single(), true)!!
         assertEquals("POST api/data/today?tz=Europe%2FMadrid", "${one.method} ${one.path}")
         assertEquals("2026-12-26 2026-12-27 done", one.body!!.run { "${get("time")} ${get("day")} ${get("to")}" })

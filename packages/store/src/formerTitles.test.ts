@@ -6,7 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { label, type TypeDef } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
 import { afterEach, describe, expect, it } from "vitest";
-import { HELD_MS } from "./formerTitles.ts";
+import { FORMER_TITLES_MIGRATION, HELD_MS } from "./formerTitles.ts";
+import { MIGRATIONS } from "./migrations.ts";
 import { type OpMeta, openUserStore, type UserStore } from "./store.ts";
 
 const OWNER = label("user", "public", [{ kind: "turn", id: "t1" }]);
@@ -172,11 +173,9 @@ describe("D-71 · the record that had a title before it was renamed (task 341)",
     s.close();
     stores.splice(0);
     const raw = new DatabaseSync(path);
-    const { user_version: version } = raw.prepare("PRAGMA user_version").get() as {
-      user_version: number;
-    };
     raw.exec(
-      `DROP TABLE former_titles; DROP TABLE former_titles_upto; PRAGMA user_version = ${version - 1}`,
+      `DROP TABLE former_titles; DROP TABLE former_titles_upto;
+       PRAGMA user_version = ${MIGRATIONS.indexOf(FORMER_TITLES_MIGRATION)}`,
     );
     raw.close();
     const again = open();

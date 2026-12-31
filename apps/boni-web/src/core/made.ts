@@ -84,6 +84,12 @@ export const rowOfMade = (e: NewRow): DataRow => ({
 export const sentBefore = (e: Pick<NewRow, "at" | "sent">): Version[] =>
   (e.sent ?? []).filter((x) => x.at !== e.at).map(({ values, body }) => ({ values, body }));
 
+/** The names of what goes of a row made here and of what went of it before, the last first (D-119). */
+export const versionNames = (e: Pick<NewRow, "id" | "at" | "sent">): string[] =>
+  [e.at, ...(e.sent ?? []).map((x) => x.at).reverse()]
+    .filter((at, i, all) => all.indexOf(at) === i)
+    .map((at) => `${e.id}@${at}`);
+
 /** The order they go in: what was made, as it was made (its id says when), and at the end what was deleted. */
 export const madeFirst = (list: readonly MadeEntry[]) => ({
   rows: list
