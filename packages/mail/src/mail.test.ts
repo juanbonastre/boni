@@ -262,6 +262,18 @@ Yo puedo ese día.
     expect(Buffer.from(m.attachments[1]?.content ?? []).toString()).toBe("a,b\r\n1,2\r\n3,4");
   });
 
+  it("a mail that is only HTML does not start with its «<!doctype …>» line, nor keeps what a browser draws nothing of (task 397)", () => {
+    const html =
+      '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0//EN" "http://example.com/a>b.dtd">\r\n<?xml version="1.0"?>' +
+      "<html><body><![if !mso]><p>Hola, Ana</p><![endif]><p>3 <! 4, 2 <? y ¡vaya!</p></body></html>";
+    expect(htmlToText(html).text).toBe("Hola, Ana\n\n3 <! 4, 2 <? y ¡vaya!");
+    expect(
+      parseMessage(Buffer.from(`Content-Type: text/html; charset=utf-8\r\n\r\n${html}`)).text,
+    ).toMatch(/^Hola, Ana/);
+    // One left open is not a tag: it stays text.
+    expect(htmlToText("<p>a</p><!doctype b").text).toBe("a\n<!doctype b");
+  });
+
   it("never fails on broken input", () => {
     for (const raw of [
       "",

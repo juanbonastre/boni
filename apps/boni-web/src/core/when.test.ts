@@ -1,7 +1,7 @@
 /** (test) What a change by hand in a record's when writes, and how a card says one (core/when.ts). */
 import { describe, expect, it } from "vitest";
 import type { DataType, DataValue } from "./agent.ts";
-import { coincide, saidWhen, withItsEnd } from "./when.ts";
+import { coincide, saidWhen, seenWhen, withItsEnd } from "./when.ts";
 
 const TZ = "Europe/Madrid";
 const type = (roles: Record<string, string>) =>
@@ -47,5 +47,23 @@ describe("a record's when changed by hand", () => {
     expect(coincide(hours("10:00", "11:00"), hours("10:30", null))).toBe(true);
     expect(coincide(hours("10:00", "11:00"), hours("11:00", "12:00"))).toBe(false);
     expect(coincide(hours(null, null), hours("10:00", "11:00"))).toBe(false);
+    // One that ends past midnight goes on to the end of its day.
+    expect(coincide(hours("22:00", "01:00"), hours("23:00", "23:30"))).toBe(true);
+    expect(coincide(hours("22:00", "01:00"), hours("00:00", "00:30"))).toBe(false);
+  });
+
+  it("D-141 · one with its own zone is said by the clock of here; an instant is already (task 397)", () => {
+    const NY = "America/New_York";
+    const said = { date: "2026-12-22", time: "18:30", endTime: "20:00" };
+    expect(seenWhen(said, NY, "Europe/Madrid")).toEqual({
+      day: "2026-12-23",
+      start: "00:30",
+      end: "02:00",
+    });
+    const own = { day: "2026-12-22", start: "18:30", end: "20:00" };
+    expect(seenWhen(said, null, "Europe/Madrid")).toEqual(own);
+    expect(seenWhen(said, NY, "Europe/Madrid", true)).toEqual({ ...own, start: null, end: null });
+    const instant = { start: "2026-12-22T17:30:00.000Z", end: "2026-12-22T19:00:00.000Z" };
+    expect(seenWhen(instant, NY, "Europe/Madrid")).toEqual(own);
   });
 });

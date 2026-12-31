@@ -85,9 +85,9 @@ const zoneIn = (w: CalendarMapping["when"], v: Values): string | undefined => {
   return said && isZone(said) ? said : undefined;
 };
 
-function readWhen(model: Model, view: CalendarView, v: Values): When | null {
-  const w = view.mapping.when;
-  const tz = zoneIn(w, v) ?? zoneOf(model, view);
+/** When a row is, by its calendar's mapping; `home`: the zone of its hours when it says none of its own. */
+export function readWhen(w: CalendarMapping["when"], v: Values, home: string): When | null {
+  const tz = zoneIn(w, v) ?? home;
 
   if (w.kind === "split") {
     const day = isoToDay(v[w.date]);
@@ -163,7 +163,7 @@ export function rowToEvent(model: Model, row: Row): CalEvent | null {
   if (!view || !coll) return null;
   const m = view.mapping;
   const v = row.values;
-  const when = readWhen(model, view, v);
+  const when = readWhen(view.mapping.when, v, zoneOf(model, view));
   if (!when) return null;
 
   const zone = zoneIn(m.when, v);

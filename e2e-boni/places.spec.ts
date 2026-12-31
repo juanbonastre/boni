@@ -360,7 +360,7 @@ test.describe("an account that leaves", () => {
     await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
     await page
       .getByRole("dialog", { name: "Ajustes" })
-      .getByRole("button", { name: "Cerrar sesión" })
+      .getByRole("button", { name: "Cerrar sesión", exact: true })
       .click();
   }
   const nothingLeft = async (page: Page) => {

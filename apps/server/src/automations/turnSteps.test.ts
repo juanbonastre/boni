@@ -1562,6 +1562,130 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
     expect([was.r.error, now.r.error]).toEqual([last.ends, last.ends]);
   });
 
+  it("D-158 · an answer that names a field of what was only proposed says what was asked for, marked as it came, on both engines", async () => {
+    const mail = ref("$q[0].nota");
+    const change = (id: string, tool: string, args: object) =>
+      call(id, tool, { id: ref("$q[1].id"), ...args });
+    const asks = (values: unknown) =>
+      call("c", "entities.create", { type: lit("pedido"), values }, {});
+    const cases: Record<string, [unknown[], [unknown, string][]]> = {
+      "a row made of a mail's words": [
+        [create("c", mail), said("r", ref("$c.title"))],
+        [["urgente", "external"]],
+      ],
+      "with what a reader said of them": [
+        [
+          { id: "s", op: "read", reader: "summarize", input: mail },
+          create("c", ref("$s.text")),
+          said("r", ref("$c.title")),
+        ],
+        [["Leídas 7 letras", "external"]],
+      ],
+      "an option by its name, and a field nobody filled in": [
+        [
+          asks(
+            fn("obj", lit("title"), mail, lit("estado"), lit("cerrado"), lit("nota"), lit(null)),
+          ),
+          said("r", ref("$c.estado")),
+          said("n", ref("$c.nota")),
+          said("i", ref("$c.importe")),
+        ],
+        [
+          ["Cerrado", "model"],
+          [null, "model"],
+          [null, "own"],
+        ],
+      ],
+      "a row changed: what was asked for, and the rest as it is": [
+        [
+          change("u", "entities.update", { values: fn("obj", lit("nota"), mail) }),
+          said("n", ref("$u.nota")),
+          said("t", ref("$u.title")),
+        ],
+        [
+          ["urgente", "external"],
+          ["Uno", "imported"],
+        ],
+      ],
+      "a text added to a row": [
+        [
+          change("u", "entities.append", { text: mail }),
+          said("b", ref("$u.body")),
+          said("t", ref("$u.title")),
+        ],
+        [
+          ["urgente", "external"],
+          ["Uno", "imported"],
+        ],
+      ],
+      "one of a list, of which one was made": [
+        [create("c", ref("$item.nota"), { each: ref("$q") }), said("r", ref("$c[0].title"))],
+        [["urgente", "external"]],
+      ],
+      "a condition on it": [
+        [
+          create("c", mail),
+          said("s", ref("$c.title"), { when: fn("eq", ref("$c.title"), lit("urgente")) }),
+          said("n", lit("no"), { when: fn("eq", ref("$c.title"), lit("otra")) }),
+        ],
+        [["urgente", "external"]],
+      ],
+    };
+    for (const on of [false, true])
+      for (const [name, [steps, says]] of Object.entries(cases)) {
+        const { r, all } = await lived({ name, why: "translation", plan: plan(Q, ...steps) }, on);
+        expect([r.status, r.error, r.proposals.length], name).toEqual(["done", null, 1]);
+        const told = r.replies.map((x) => x.data.a as { value: unknown; integrity: string });
+        expect(
+          told.map((a) => [a.value, a.integrity]),
+          name,
+        ).toEqual(says);
+        expect(all.proposals, name).toHaveLength(1);
+      }
+  });
+
+  it("D-158 · a write that goes by one only proposed because of something from outside is proposed too, on both engines", async () => {
+    const change = call(
+      "u",
+      "entities.update",
+      { id: ref("$q[1].id"), values: fn("obj", lit("nota"), lit("visto")) },
+      { when: fn("eq", ref("$q[0].nota"), lit("urgente")) },
+    );
+    const next = create("d", lit("Otra"), { when: fn("eq", ref("$u.title"), lit("Uno")) });
+    for (const on of [false, true]) {
+      const { r } = await lived(
+        {
+          name: "goes by it",
+          why: "translation",
+          plan: plan(Q, change, next, said("r", lit("ya"))),
+        },
+        on,
+      );
+      expect([r.status, r.error, r.proposals.length]).toEqual(["done", null, 2]);
+    }
+  });
+
+  it("D-158 · what was only proposed, named whole, is still only its card; and it has no id to go on with", async () => {
+    for (const on of [false, true]) {
+      const steps = [Q, create("c", ref("$q[0].nota"))];
+      const whole = await lived(
+        { name: "whole", why: "translation", plan: plan(...steps, said("r", ref("$c"))) },
+        on,
+      );
+      expect(whole.r.replies[0]?.data.a).toEqual({
+        t: "v",
+        value: { proposal: whole.r.proposals[0] },
+        integrity: "own",
+        sensitivity: "public",
+      });
+      const id = await lived(
+        { name: "id", why: "translation", plan: plan(...steps, said("r", ref("$c.id"))) },
+        on,
+      );
+      expect([id.r.status, id.r.error]).toEqual(["stopped", "bad-ref"]);
+    }
+  });
+
   it("AU-265 · the file of what the old engine left keeps each of these turns and no other", () =>
     fixed.only(CASES.map((c) => c.name)));
 
