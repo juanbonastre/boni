@@ -20,6 +20,7 @@ import {
   useErrors,
 } from "@boni/views";
 import { moveViews, ROW_UI, rowUiOf, tabsOf, userTypes } from "./data.ts";
+import { calcErrors } from "./ownCalcs.ts";
 
 export const VIEW_TYPE = "view";
 export class ViewError extends Error {
@@ -168,7 +169,8 @@ function nameOf(raw: unknown): string {
   return name;
 }
 function specOf(raw: unknown): OwnViewSpec {
-  if (ownViewErrors(raw).length) throw new ViewError("bad-view");
+  if (ownViewErrors(raw).length || calcErrors(raw as OwnViewSpec).length)
+    throw new ViewError("bad-view");
   return raw as OwnViewSpec;
 }
 

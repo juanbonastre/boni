@@ -186,6 +186,10 @@ test("A-52 · in English and in a narrow window; one left half installed; a shel
   );
   await goes(page, "again");
   await expect(modal.getByText(/^Boni is asking for the password again\./)).toBeVisible();
+  await goes(page, null, 0, "reopen");
+  await expect(modal.getByRole("alert")).toHaveText(
+    /^This Boni opened by itself after the last update/,
+  );
   // The longest: whole in a narrow window.
   await goes(page, null, 0, "unseen");
   await expect(modal.getByRole("alert")).toHaveText(/^The password's window never showed/);

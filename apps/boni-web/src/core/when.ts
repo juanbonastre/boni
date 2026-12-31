@@ -55,6 +55,26 @@ export function withItsEnd(
   return starts && endsBeforeStart(was, tz) ? out : null;
 }
 
+/**
+ * What several values changed at once write: each start with the end that goes with it, unless that end is among them. Null
+ * when they would leave the end before the start.
+ */
+export function withTheirEnds(
+  type: DataType,
+  before: Record<string, DataValue>,
+  values: Record<string, DataValue>,
+  tz: string,
+): Record<string, DataValue> | null {
+  let out: Record<string, DataValue> = {};
+  // The ends last: a start moved over them would take them with it.
+  const isEnd = (f: string) => END_PARTS.some((p) => type.roles?.[p] === f);
+  const all = Object.entries(values).sort(([a], [b]) => Number(isEnd(a)) - Number(isEnd(b)));
+  for (const [f, v] of all)
+    out = { ...out, ...(withItsEnd(type, { ...before, ...out }, f, v, tz) ?? { [f]: v }) };
+  const wrong = (v: Record<string, DataValue>) => endsBeforeStart(whenOf(type, v), tz);
+  return wrong({ ...before, ...out }) && !wrong(before) ? null : out;
+}
+
 /** A when as a card says it: its day and its hours on the clock, whichever kind of field holds them. */
 export function saidWhen(
   v: WhenParts,

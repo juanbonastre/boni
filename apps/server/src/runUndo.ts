@@ -1,7 +1,8 @@
 import type { ReadStore, ToolDef } from "@boni/agent";
 import type { UserStore } from "@boni/store";
-import { moveViews, ROW_UI } from "./data.ts";
+import { moveLooks, moveViews, ROW_UI } from "./data.ts";
 import { extension, setEnabled } from "./extensions.ts";
+import { QUICK_UI } from "./quickForm.ts";
 
 /**
  * What a run changed beside the store's operation log, kept with the run so that its Undo takes it back
@@ -146,6 +147,7 @@ export function undoKept(store: UserStore, run: string, into?: string): number {
       back = store.setting(k.setting) === k.after;
       if (back) store.setSetting(k.setting, k.before);
       if (back && k.setting.startsWith(ROW_UI)) moveViews(store);
+      if (back && k.setting.startsWith(QUICK_UI)) moveLooks(store);
     } else {
       const x = extension(store, k.extension);
       back = !!x && x.enabled !== k.enabled;

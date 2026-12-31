@@ -914,10 +914,15 @@ test("the chart editor in a sheet, with its preview; a chart's menu takes it off
   await page.getByRole("button", { name: "Nueva gráfica" }).tap();
   const s = sheet(page);
   await expect(s.locator(".m-title")).toHaveText("Nueva gráfica");
+  // Of which collection is asked first (D-178): until then there is nothing to draw.
+  await expect(s.locator(".m-preview")).toContainText("Elige una colección");
+  await s.getByLabel("Colección").selectOption({ label: "Libros" });
   await expect(s.locator(".m-preview .chart svg")).toBeVisible();
   await expect(s.getByRole("button", { name: "Crear" })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/phone-editor.png` });
   await page.keyboard.press("Escape");
+  // A collection chosen is something to lose: it is asked.
+  await page.getByRole("menuitem", { name: "Descartar" }).tap();
   await expect(s).toHaveCount(0);
 
   await page.locator(".m-chart-row", { hasText: "Comida fuera" }).tap();
@@ -981,7 +986,7 @@ test("Boni on the phone stays the conversation when the app comes back and reads
   expect((await since()).filter((r) => /^GET api\/pages\/\S/.test(r))).toEqual([]);
 });
 
-test("«Flujos» on the phone (F8): the map to look at, a flow to try or run, never changed", async ({
+test("«Automatizaciones» on the phone (F8): the map to look at, a flow to try or run, never changed", async ({
   page,
 }) => {
   await openApp(page, "/?still", {

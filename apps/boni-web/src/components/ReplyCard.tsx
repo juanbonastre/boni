@@ -21,8 +21,8 @@ import {
   toast,
   useStore,
 } from "../store.ts";
-import { Marks } from "./Chat.tsx";
-import { DecideButtons } from "./InboxCards.tsx";
+import { Marks } from "./ChatValues.tsx";
+import { DecideButtons } from "./DecideButtons.tsx";
 import { Part, useKept } from "./Part.tsx";
 
 /** How long it is and how long it may be, once it is over. */

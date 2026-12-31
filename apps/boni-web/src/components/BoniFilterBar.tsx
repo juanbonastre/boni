@@ -3,7 +3,7 @@ import type { DatabaseView } from "@boni/views";
 import { X } from "lucide-react";
 import type { DataType } from "../core/agent.ts";
 import { clearBoniFilter, useStore } from "../store.ts";
-import { itemText, useFilterTitles } from "./DatabaseBlock.tsx";
+import { itemText, useFilterTitles } from "./FilterEditor.tsx";
 
 /** Boni's filter over this collection, when there is one. */
 export const useBoniFilter = (type: string) =>

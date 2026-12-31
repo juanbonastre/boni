@@ -102,7 +102,7 @@ describe("principles (docs/principios.md)", () => {
     // The map, a run's path, the Registro and «Auditoría» name a step through core/runText.ts; nothing else maps
     // a reader to its name, so they cannot drift apart (task 90: «Crear», «Regla del remitente», `entities.get`).
     for (const file of [
-      "components/FlowMap.tsx",
+      "components/BoniMap.tsx",
       "components/RunPath.tsx",
       "components/Audit.tsx",
       "components/Chat.tsx",

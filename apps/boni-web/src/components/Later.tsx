@@ -75,5 +75,5 @@ export const alone = <P extends object>(
 ) => part(fileOf(load), (m) => m.default, waiting);
 
 export const DataDiagram = part(workshop, (m) => m.DataDiagram);
-export const FlowMap = part(workshop, (m) => m.FlowMap);
-export const FlowsView = part(workshop, (m) => m.FlowsView);
+export const BoniMap = part(workshop, (m) => m.BoniMap);
+export const AutomationsView = part(workshop, (m) => m.AutomationsView);

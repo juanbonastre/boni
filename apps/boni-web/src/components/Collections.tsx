@@ -16,6 +16,7 @@ import { DatabaseBlock, SystemPill } from "./DatabaseBlock.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { Part } from "./Part.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
+import { QuickFormTag } from "./QuickFormTag.tsx";
 import { RolesTags } from "./Roles.tsx";
 import { SharedWithPill } from "./ShareDialog.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
@@ -66,6 +67,7 @@ export function CollectionView() {
           {type.zone && <span className="muted small">· {t(`db.zone.${type.zone}`)}</span>}
           {!type.system && <SharedWithPill type={type.id} />}
           {!type.system && <RolesTags type={type} mother={mother} />}
+          <QuickFormTag type={type} />
         </div>
         {/* Of its own for each collection: what was searched or chosen in one is not of the next (task 245). */}
         <Part key={type.id}>

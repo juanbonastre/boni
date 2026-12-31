@@ -1928,7 +1928,7 @@ export interface ModelParts {
   parts: Partial<Record<ModelKind, ModelPart>>;
 }
 
-/** Boni's map (docs/sistema.md §4.4, F8; the server's `flowMap`): what brings, starts, reads and writes the data. */
+/** Boni's map (docs/sistema.md §4.4, F8; the server's `boniMap`): what brings, starts, reads and writes the data. */
 export interface MapNode extends MapNodeLike {
   /** A collection's, an automation's, a page's or an assistant's own name; null for Boni's own (named by `code`). */
   name: string | null;
@@ -3921,6 +3921,18 @@ export interface Tree {
   notes: TreeNote[];
 }
 
+/** A collection's quick form (D-177): whether it is switched on, its screen, its name there and the columns it asks for. */
+export interface QuickForm {
+  on: boolean;
+  screen: string;
+  name: string;
+  /** The name he gave it; none, the collection's own. */
+  label?: string;
+  /** The columns it asks for, and those it may; none of an expense's, which asks for what the money needs. */
+  asks?: string[];
+  may?: string[];
+}
+
 export interface DataType {
   id: string;
   /** Its key, how the planner names it in plans and replies ("correo"); servers before 0.8.73 send none. */
@@ -3989,6 +4001,8 @@ export interface DataType {
    * earned, the form asks which. None: a new one is an empty row (a server from before says none either).
    */
   form?: string;
+  /** Its form in the «+» (D-177); none in a collection Boni fills, nor from a server from before. */
+  quick?: QuickForm;
   /** It keeps events too (D-140): a record is one of its tasks only once that box holds a value. */
   events?: true;
   /** How a done one looks, when it is not struck through (D-173), its mother's choice too. */
@@ -4030,6 +4044,15 @@ export type DataValue =
   | string[]
   | { amount: number; currency: string }
   | null;
+/** What a calculation of a view of his gives for a row; null, nothing to show. */
+export type CalcValue = string | number | boolean | null;
+/** A calculation that failed in some rows, by its place and theirs; `limit`: it was stopped for taking too much. */
+export interface CalcFailed {
+  calc: number;
+  rows: number[];
+  message: string;
+  limit?: boolean;
+}
 export interface DataRow {
   id: string;
   values: Record<string, DataValue>;
@@ -4114,6 +4137,18 @@ function parseDataType(v: unknown): DataType | null {
       : {}),
     ...(typeof v.done === "string" ? { done: v.done } : {}),
     ...(typeof v.form === "string" ? { form: v.form } : {}),
+    ...(isObj(v.quick) && typeof v.quick.screen === "string"
+      ? {
+          quick: {
+            on: v.quick.on === true,
+            screen: v.quick.screen,
+            name: typeof v.quick.name === "string" ? v.quick.name : "",
+            ...(typeof v.quick.label === "string" ? { label: v.quick.label } : {}),
+            ...(Array.isArray(v.quick.asks) ? { asks: v.quick.asks.map(String) } : {}),
+            ...(Array.isArray(v.quick.may) ? { may: v.quick.may.map(String) } : {}),
+          },
+        }
+      : {}),
     ...(v.events === true ? { events: true as const } : {}),
     ...lookIn("doneLook", v.doneLook),
     ...(isObj(v.ticks)
@@ -5601,6 +5636,9 @@ export class AgentApi {
   /** Whether a collection's records with a note show in the tree. */
   setNotesInTree = async (type: string, notes: boolean) =>
     void (await this.call("PUT", `/${encodeURIComponent(type)}/tree`, { notes }, "api/data/types"));
+  /** What changes of a collection's quick form: `skip`, the columns it does not ask for. */
+  setQuick = async (type: string, change: { on?: boolean; label?: string; skip?: string[] }) =>
+    void (await this.call("PUT", `/${encodeURIComponent(type)}/quick`, change, "api/data/types"));
   /** Every record with a note of one collection (for «Todas las páginas», whatever its eye says). */
   treeNotes = async (type: string): Promise<TreeNote[]> => {
     const b = await this.call(
@@ -6291,6 +6329,12 @@ export class AgentApi {
       | { madeFor: string; from: string }
     ),
   ) => this.ownView("POST", "", input);
+  /** What a view's calculations give for the values of some rows, worked out in the server's code box. */
+  ownCalcs = async (calcs: string[], rows: Record<string, unknown>[], tz: string, lang: string) =>
+    (await this.call("POST", "/calc", { calcs, rows, tz, lang }, "api/views")) as {
+      values: CalcValue[][];
+      failed: CalcFailed[];
+    };
   ownViewDetail = async (id: string): Promise<OwnViewDetail> => {
     const got = parseOwnDetail(
       await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/views"),

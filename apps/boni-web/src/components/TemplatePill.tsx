@@ -3,8 +3,8 @@ import type { Page } from "../core/agent.ts";
 import { ownName } from "../core/ownNames.ts";
 import type { T } from "../i18n.ts";
 import { restoreTemplate, useStore } from "../store.ts";
-import { kindName } from "./BlockPanel.tsx";
 import { boniTitle } from "./BoniBlocks.tsx";
+import { kindName } from "./blockNaming.ts";
 import { PopButton } from "./Popover.tsx";
 
 /**

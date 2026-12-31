@@ -1,6 +1,6 @@
 import { type ChildProcess, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ElectronApplication, _electron as electron, expect, test } from "@playwright/test";
@@ -48,6 +48,11 @@ case $how in
   typed) printf ${version("boni")} > boni; printf ${version("calendar")} > boni-calendar-desktop;;
 esac`,
   );
+  // What Boni opens as it starts again: whether it could ask for the password then, and with what window.
+  program(
+    "boni-again",
+    '{ grep NoNewPrivs /proc/self/status; echo "$@"; } > again.new\nmv again.new again',
+  );
   const bin = process.env.BONI_DESKTOP_BIN;
   app = await electron.launch({
     cwd: join(ROOT, "apps", "boni-desktop"),
@@ -59,6 +64,7 @@ esac`,
       XDG_CONFIG_HOME: at("config"),
       XDG_DATA_HOME: at("data"),
       TMPDIR: at("tmp"),
+      APPIMAGE: at("bin/boni-again"),
     },
   });
 });
@@ -73,7 +79,6 @@ type Kept = {
   shown: string[];
   last: { emit(event: string): boolean } | null;
   downloads: number;
-  relaunched: boolean;
 };
 
 test("D-174 · a password's window that cannot show: asked for again, said as it is, and tried again with nothing downloaded twice", async () => {
@@ -83,16 +88,8 @@ test("D-174 · a password's window that cannot show: asked for again, said as it
   await a.evaluate(
     ({ app: e, net, Notification }, { deb, sha }) => {
       const g = globalThis as unknown as Kept;
-      Object.assign(g, { shown: [], last: null, downloads: 0, relaunched: false });
+      Object.assign(g, { shown: [], last: null, downloads: 0 });
       Object.defineProperty(e, "isPackaged", { get: () => true });
-      e.relaunch = () => {
-        g.relaunched = true;
-      };
-      const quit = e.quit;
-      // Only the one that starts Boni again: the test closes it afterwards.
-      e.quit = () => {
-        e.quit = quit;
-      };
       Notification.isSupported = () => true;
       Notification.prototype.show = function (this: { body: string; emit(e: string): boolean }) {
         g.shown.push(this.body);
@@ -116,8 +113,8 @@ test("D-174 · a password's window that cannot show: asked for again, said as it
   );
   const kept = () =>
     a.evaluate(() => {
-      const { shown, downloads, relaunched } = globalThis as unknown as Kept;
-      return { shown, downloads, relaunched };
+      const { shown, downloads } = globalThis as unknown as Kept;
+      return { shown, downloads };
     });
   await w.getByRole("button", { name: "Configurar servidor" }).click();
   await w.getByPlaceholder("https://boni.example.ts.net").fill(url);
@@ -146,7 +143,7 @@ test("D-174 · a password's window that cannot show: asked for again, said as it
   expect(asksLeft()).toBe("agent\nunseen\ntyped");
   const notice =
     "No se pudo pedir la contraseña para actualizar. Abre Boni para volver a intentarlo.";
-  expect(await kept()).toEqual({ shown: [notice], downloads: 2, relaunched: false });
+  expect(await kept()).toEqual({ shown: [notice], downloads: 2 });
 
   // Its click brings Boni, on the row that updates.
   await w.keyboard.press("Escape");
@@ -156,9 +153,14 @@ test("D-174 · a password's window that cannot show: asked for again, said as it
   await button.click();
   await expect(alert).toHaveText(/^Este ordenador no puede pedir ahora la contraseña/);
 
-  // It shows the second time, by itself: installed, with what the first try downloaded.
-  await button.click();
-  await expect.poll(async () => (await kept()).relaunched, { timeout: 10_000 }).toBe(true);
   expect((await kept()).downloads).toBe(2);
+
+  // It shows the second time, by itself: installed. Boni ends and opens again, able to ask for the next one: Electron's
+  // own way of opening it again left it unable to.
+  const flag = () => /NoNewPrivs:\s*\d/.exec(readFileSync("/proc/self/status", "utf8"))?.[0];
+  await button.click();
+  await expect.poll(() => existsSync(at("again")), { timeout: 20_000 }).toBe(true);
+  expect(readFileSync(at("again"), "utf8")).toBe(`${flag()}\n\n`);
   expect(asksLeft()).toBe("");
+  app = null;
 });

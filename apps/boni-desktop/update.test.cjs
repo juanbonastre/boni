@@ -5,7 +5,7 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createUpdates, INSTALL, newer, refusal } = require("./update.cjs");
+const { createUpdates, INSTALL, newer, refusal, barred, openAgain } = require("./update.cjs");
 
 const DEB = Buffer.from("an invented package");
 const sha = crypto.createHash("sha256").update(DEB).digest("hex");
@@ -25,6 +25,7 @@ function world(t, o = {}) {
     limits: { bytes: 1000, stallMs: 50 },
     wait: { sureMs: 500, doubtMs: 4000, againMs: 0, asks: 8, ...o.wait },
     now: () => clock,
+    isBarred: () => o.barred ?? false,
     exec: async (command, args) => {
       if (command === "dpkg-query") {
         const v = installed[args.at(-1)];
@@ -148,6 +149,7 @@ test("A-52 · not the published file, too big, no connection or one that stops, 
     [{ offline: true }, "download", 0],
     [{ missing: true }, "not-published", 0],
     [{ dismissed: [9000] }, "cancelled", 1],
+    [{ barred: true }, "reopen", 0],
     [{ pkexec: 127, out: NO_AGENT }, "no-agent", 1],
     [{ pkexec: 127, out: NOT_ALLOWED }, "refused", 1],
     [{ pkexec: 100 }, "install", 1],
@@ -206,6 +208,40 @@ test("D-174 · packages kept and installed by hand since are deleted; those stil
   assert.equal(kept(), true);
   w.updates.tidy({ boni: "0.4.98", calendar: "0.8.30" });
   assert.equal(kept(), false);
+});
+
+test("D-174 · Boni opens again once it has ended, able to ask for the password; one that is not says so before downloading", async (t) => {
+  const w = world(t, { barred: true });
+  assert.equal((await w.updates.update(BOTH)).error, "reopen");
+  assert.deepEqual(w.asked, []);
+  const seen = path.join(w.home, "seen");
+  const again = path.join(w.home, "again");
+  fs.writeFileSync(
+    again,
+    `#!/bin/sh\n{ kill -0 "$1" 2>/dev/null && echo running; echo "$2"; grep NoNewPrivs /proc/self/status; } > "${seen}.new"\nmv "${seen}.new" "${seen}"\n`,
+    { mode: 0o755 },
+  );
+  const run = (...with_) =>
+    spawnSync(
+      with_[0] ?? process.execPath,
+      [
+        ...with_.slice(1),
+        ...(with_.length ? [process.execPath] : []),
+        "-e",
+        `const u = require(${JSON.stringify(path.join(__dirname, "update.cjs"))});
+        console.log(u.barred());
+        u.openAgain(${JSON.stringify(again)}, [String(process.pid), "--window=a b"]);
+        setTimeout(() => {}, 300);`,
+      ],
+      { encoding: "utf8" },
+    ).stdout.trim();
+  assert.equal(run(), String(barred()));
+  for (let n = 0; n < 100 && !fs.existsSync(seen); n++)
+    await new Promise((ok) => setTimeout(ok, 50));
+  const flag = /NoNewPrivs:\s*\d/.exec(fs.readFileSync("/proc/self/status", "utf8"))[0];
+  assert.equal(fs.readFileSync(seen, "utf8"), `--window=a b\n${flag}\n`);
+  // Seen for what it is in a process that has the flag, as `app.relaunch` leaves it.
+  assert.equal(run("setpriv", "--no-new-privs"), "true");
 });
 
 test("D-174 · what pkexec says is told from what the installation says", () => {

@@ -56,13 +56,13 @@ import type { CellName } from "../core/agent.ts";
 import type { SeenIn } from "../core/pointing.ts";
 import type { T } from "../i18n.ts";
 import { useStore } from "../store.ts";
-import { ConsoleLines } from "./AutomationCode.tsx";
+import { AskButton } from "./AskButton.tsx";
 import { AskPanel, waitingAsks } from "./AutomationPeople.tsx";
 import { type RowsAsk, type RowsShow, TestRows } from "./AutomationRows.tsx";
-import { AskButton } from "./AutomationWrite.tsx";
-import { RecordValue } from "./DatabaseBlock.tsx";
+import { ConsoleLines } from "./ConsoleLines.tsx";
 import { MailToTry } from "./MailToTry.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
+import { RecordValue } from "./RecordValue.tsx";
 
 type Apply = (f: (s: EditorState) => EditorState) => void;
 

@@ -17,11 +17,21 @@ import {
   shiftMonths,
   validate,
 } from "@boni/views";
+import type { AnyCharts } from "../anyCharts.ts";
 import type { ListedRows } from "../blocks.ts";
 import type { ByName } from "../byName.ts";
+import { DataError } from "../data.ts";
 import { timed } from "../perf.ts";
-import { ACTION, captureScreen, LINK_SOURCE, SCREEN_ID, validateCapture } from "./capture.ts";
-import { CATALOG, Invalid, PALETTE, type V1ChartSpec } from "./contract.ts";
+import { type Noted, QuickForms } from "../quickForm.ts";
+import {
+  ACTION,
+  type CaptureContext,
+  captureScreen,
+  LINK_SOURCE,
+  SCREEN_ID,
+  validateCapture,
+} from "./capture.ts";
+import { CATALOG, Invalid, isOfCollection, PALETTE, type V1ChartSpec } from "./contract.ts";
 import { asciiText, movementRecord, saidMovement, slug } from "./movement.ts";
 import type { DeletedChart, Shortcut, V1Store, Widget } from "./store.ts";
 import { inGroup, type MoneyAsks, type MoneyLink, type MoneySource } from "./storeMoney.ts";
@@ -37,6 +47,9 @@ const kindsOf = (f: MoneySource): KindOf => {
   const said = f.kindsSaid?.() ?? true;
   return kinds?.size || !said ? kindFrom(kinds ?? new Map(), said) : kindByName;
 };
+
+/** Where a chart's filter asks for the records a column of its collection may name: `of-<collection>.<column>`. */
+const OF = "of-";
 
 /** The categories a chart's filter names (one that looks for some words names none). */
 const categoriesIn = (f: { field: string; op: string; values?: (string | number)[] }) =>
@@ -100,6 +113,18 @@ const result = (
 export interface Caller {
   account: number;
   device: string;
+  /** A device of others' too reaches the money's form alone, as before; none said, the server's own work. */
+  trust?: "personal" | "shared" | "ambient";
+}
+
+const mine = (c: Caller) => c.trust === undefined || c.trust === "personal";
+
+/** What a capture sent, read: what is wrong with it, or how it is written (`account`: an expense's, for the next one). */
+interface Read {
+  /** Whether what it is judged by could be read at all. */
+  readable: boolean;
+  wrong?: ActionResult;
+  noted?: Noted & { account?: string };
 }
 
 /** The states of a capture that is not saved and nobody goes on trying (`invalid` and `failed`: from before task 332). */
@@ -111,6 +136,21 @@ const nice = (s: string) => {
   const t = s.replaceAll("-", " ").trim();
   return (t[0]?.toUpperCase() ?? "") + t.slice(1);
 };
+/** Whether two charts of a collection count the same: all but how they look and where they are. */
+function sameCount(a: V1ChartSpec, b: V1ChartSpec): boolean {
+  const of = ({ title: _t, home: _h, color: _c, style: _s, id: _i, ...rest }: V1ChartSpec) =>
+    JSON.stringify(Object.entries(rest).sort(([x], [y]) => (x < y ? -1 : 1)));
+  return isOfCollection(b) && !!b.title.trim() && of(a) === of(b);
+}
+/** What a chart of a collection is refused for, as v1 says it. */
+function said<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof SpecError) throw new Invalid(e.message);
+    throw e;
+  }
+}
 const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
 function civil(day: number): string {
@@ -138,6 +178,10 @@ export interface V1Options {
   versionOf?: (account: number) => string | undefined;
   /** Whether the account keeps that view of that collection. */
   hasView?: (account: number, type: string, view: string) => boolean;
+  /** The account's quick forms (D-177), the money's alone with `moneyOnly`; null when it has no data in Boni. */
+  quickOf?: (account: number, moneyOnly: boolean) => QuickForms | null;
+  /** The account's charts of any of its collections (D-178); null when it has no data in Boni. */
+  chartsOf?: (account: number) => AnyCharts | null;
   /** Movements by their ids, as the collection's table shows them (a chart's rows). */
   rowsOf?: (account: number, ids: readonly string[], device: string) => ListedRows | null;
 }
@@ -158,6 +202,10 @@ export class V1Service {
   private storeVersion: V1Options["versionOf"];
   private hasView: V1Options["hasView"];
   private rowsOf: V1Options["rowsOf"];
+  private quickOf: V1Options["quickOf"];
+  private chartsOf: V1Options["chartsOf"];
+  /** The last change of each account's store when its collections' charts were last looked at. */
+  private counted = new Map<number, number>();
 
   constructor(o: V1Options) {
     this.store = o.store;
@@ -169,6 +217,8 @@ export class V1Service {
     this.storeVersion = o.versionOf;
     this.hasView = o.hasView;
     this.rowsOf = o.rowsOf;
+    this.quickOf = o.quickOf;
+    this.chartsOf = o.chartsOf;
     this.nowMs = o.now ?? Date.now;
   }
 
@@ -206,6 +256,7 @@ export class V1Service {
     set.add(l);
     // What it hears of is what changes from now on.
     if (!this.prints.has(account)) this.look(account);
+    if (!this.counted.has(account)) this.movedCharts(account);
     if (set.size === 1) this.told.set(account, this.versionOf(account));
     return () => set.delete(l);
   }
@@ -214,7 +265,7 @@ export class V1Service {
   }
   /**
    * Tells the listening accounts when any record changed («Hoy» in a widget, task 325), and when their money did
-   * (another device, the reconciliation). Asked every few seconds, so that a widget hears as soon as an open page does
+   * (another device, the reconciliation) or what one of their charts counts (D-178). Asked every few seconds, so that a widget hears as soon as an open page does
    * (A-63): with nothing written in the store since the last time, it reads its last change's number and nothing else
    * (A-15).
    */
@@ -226,10 +277,11 @@ export class V1Service {
         this.told.set(account, version);
         this.publish(account, "records");
       }
+      const moved = this.movedCharts(account);
       const before = this.prints.get(account)?.print;
       const now = this.look(account);
       // With none before (it could not be read when they began to listen), it may have changed since.
-      if (now !== undefined && before !== now) this.publish(account, "data");
+      if (moved || (now !== undefined && before !== now)) this.publish(account, "data");
     }
   }
   /** What tells the last change of the account's store; undefined when it cannot be read. */
@@ -238,6 +290,18 @@ export class V1Service {
       return this.storeVersion?.(account);
     } catch {
       return undefined;
+    }
+  }
+  /** Whether what the account's charts of its collections count changed since the last look. */
+  private movedCharts(account: number): boolean {
+    try {
+      const own = this.chartsOf?.(account);
+      if (!own) return false;
+      const [was, now] = [this.counted.get(account), own.version()];
+      this.counted.set(account, now);
+      return was !== undefined && was !== now && own.changedSince(was);
+    } catch {
+      return false;
     }
   }
   /** The money's fingerprint now, kept for the next look; undefined when it cannot be read. */
@@ -255,12 +319,38 @@ export class V1Service {
     }
   }
 
+  /** What an account notes down in, as far as this device reaches (`/api/data`: a personal one alone). */
+  private forms(c: Caller): QuickForms | null {
+    return this.quickOf?.(c.account, !mine(c)) ?? null;
+  }
+
+  /** Those of his collections, on a personal device alone, as `/api/data`. */
+  private any(c: Caller): AnyCharts {
+    const own = mine(c) ? this.chartsOf?.(c.account) : null;
+    if (!own) throw new Unavailable("this account has no collections in Boni");
+    return own;
+  }
+  /** The charts this device reaches: one of others' too, the money's alone, as before D-178. */
+  charts(c: Caller): V1ChartSpec[] {
+    const all = this.store.charts(c.account);
+    return mine(c) ? all : all.filter((s) => !isOfCollection(s));
+  }
+  chart(c: Caller, id: string): V1ChartSpec {
+    const spec = this.store.chart(c.account, id);
+    if (!spec || (isOfCollection(spec) && !mine(c))) throw new NotFound(id);
+    return spec;
+  }
+
   // ----- screens -----
   home(c: Caller) {
-    const comps: unknown[] = [
-      { type: "button", label: "Apuntar gasto", screen: SCREEN_ID, icon: "add", style: "primary" },
-    ];
-    for (const ch of this.store.charts(c.account))
+    // One for each collection he noted down in with a form (D-177): none, until he switches one on.
+    const comps: unknown[] = (this.forms(c)?.list() ?? []).map((q) => ({
+      type: "button",
+      ...q,
+      icon: "add",
+      style: "primary",
+    }));
+    for (const ch of this.charts(c))
       if (ch.home)
         comps.push({
           type: "chart_card",
@@ -278,12 +368,15 @@ export class V1Service {
 
   screen(c: Caller, id: string) {
     if (id === "home") return this.home(c);
-    if (id === SCREEN_ID)
+    if (id === SCREEN_ID || this.forms(c)?.isMoney(id))
       return captureScreen(
         this.store.pref(c.account, c.device, "last_account"),
         this.moneyOf?.(c.account)?.links?.() ?? [],
         this.moneyOf?.(c.account)?.asks?.(),
+        this.forms(c)?.moneyName(),
       );
+    const screen = this.forms(c)?.screen(id);
+    if (screen) return screen;
     throw new NotFound(id);
   }
 
@@ -322,7 +415,14 @@ export class V1Service {
       source === "sources"
     )
       opts = this.valuesFromMovements(c, source);
-    else throw new NotFound(source);
+    else {
+      const [type = "", field = ""] = source.startsWith(OF)
+        ? source.slice(OF.length).split(".")
+        : [];
+      const rows = type ? this.any(c).options(type, field) : this.forms(c)?.options(source);
+      if (!rows) throw new NotFound(source);
+      opts = rows.map((r) => opt(r.id, r.label));
+    }
     if (key) {
       const words = key.split(/\s+/);
       opts = opts.filter((o) =>
@@ -374,7 +474,7 @@ export class V1Service {
     if (field === "related")
       for (const v of this.store
         .charts(c.account)
-        .flatMap((s) => s.filters ?? [])
+        .flatMap((s) => (isOfCollection(s) ? [] : (s.filters ?? [])))
         .flatMap((f) => (f.field === "related" ? (f.values ?? []) : [])))
         if (!counts.has(String(v)) && record(String(v))) counts.set(String(v), 0);
     const keys = [...counts.keys()].sort(
@@ -391,6 +491,10 @@ export class V1Service {
 
   // ----- charts -----
   compute(c: Caller, spec: V1ChartSpec, drill: string | null = null, lang?: ChartLang) {
+    if (isOfCollection(spec)) {
+      const { data, made } = said(() => this.any(c).data(spec, c.device, lang));
+      return { ...data, computed_at: this.nowIso(), ...made };
+    }
     try {
       validate(moneyProfile, spec);
     } catch (e) {
@@ -440,9 +544,9 @@ export class V1Service {
   }
 
   chartData(c: Caller, id: string, drill: string | null, lang?: ChartLang) {
-    const spec = this.store.chart(c.account, id);
-    if (!spec) throw new NotFound(id);
-    return { ...this.compute(c, spec, drill, lang), ...this.madeOf(c) };
+    const spec = this.chart(c, id);
+    const data = this.compute(c, spec, drill, lang);
+    return isOfCollection(spec) ? data : { ...data, ...this.madeOf(c) };
   }
 
   /** What the account's charts are made of (task 279); nothing when its money does not say. */
@@ -450,10 +554,13 @@ export class V1Service {
     return this.read(c, (fin) => fin.madeOf?.()) ?? {};
   }
 
-  /** The movements one point of a chart's detail counts, the latest first: they add up to it (problem 459). */
+  /**
+   * The rows one point counts, the latest first: they add up to it (problem 459). Of the money's, a point of a chart's
+   * detail; of a collection's, which has no detail, a point of the chart.
+   */
   chartRows(c: Caller, id: string, drill: string | null, point: string | null) {
-    const spec = this.store.chart(c.account, id);
-    if (!spec) throw new NotFound(id);
+    const spec = this.chart(c, id);
+    if (isOfCollection(spec)) return said(() => this.any(c).rows(spec, point, c.device));
     const [movements, debts, kindOf] = this.read(
       c,
       (fin) => [fin.movements(), fin.debts(), kindsOf(fin)] as const,
@@ -475,7 +582,8 @@ export class V1Service {
    * its id, so a rename does not empty the chart; a title two of them have, or none, stays as it is.
    */
   private kept(c: Caller, spec: V1ChartSpec): V1ChartSpec {
-    const ok = this.checked(spec);
+    const ok = this.checked(c, spec);
+    if (isOfCollection(ok)) return ok;
     const byTitle = (f: { field: string; op: string }) =>
       f.field === "related" && (f.op === "in" || f.op === "not_in");
     if (!ok.filters?.some(byTitle)) return ok;
@@ -512,7 +620,7 @@ export class V1Service {
     }
     this.looked.add(c.account);
     for (const spec of this.store.charts(c.account)) {
-      if (!spec.filters?.some((f) => f.field === "related")) continue;
+      if (isOfCollection(spec) || !spec.filters?.some((f) => f.field === "related")) continue;
       try {
         const kept = this.kept(c, spec);
         if (JSON.stringify(kept.filters) !== JSON.stringify(spec.filters))
@@ -539,7 +647,7 @@ export class V1Service {
     const known = (v: unknown, group = false) =>
       held.some((x) => x === fold(v) || (group && x.startsWith(`${fold(v)}/`)));
     const byGroup = (f: { op: string }) => f.op === "prefix" || f.op === "not_prefix";
-    const charts = this.store.charts(c.account);
+    const charts = this.store.charts(c.account).filter((s) => !isOfCollection(s));
     const shortcuts = this.store.shortcuts(c.account);
     // A group is one of the categories not in the trash: with those alone in it, it may have another name (task 277).
     const live = fin.categories();
@@ -593,7 +701,11 @@ export class V1Service {
     this.publish(c.account, "charts");
     this.publish(c.account, "shortcuts");
   }
-  private checked(spec: V1ChartSpec): V1ChartSpec {
+  private checked(c: Caller, spec: V1ChartSpec): V1ChartSpec {
+    if (isOfCollection(spec)) {
+      said(() => this.any(c).check(spec));
+      return { ...spec, title: spec.title.trim() };
+    }
     try {
       validate(moneyProfile, spec);
     } catch (e) {
@@ -608,13 +720,17 @@ export class V1Service {
     return saved;
   }
   updateChart(c: Caller, id: string, spec: V1ChartSpec): V1ChartSpec {
-    const saved = this.store.updateChart(c.account, id, this.kept(c, spec));
+    const was = this.chart(c, id);
+    // One whose collection or column went may still be taken off Inicio, or be called otherwise.
+    const next = sameCount(was, spec) ? { ...spec, title: spec.title.trim() } : this.kept(c, spec);
+    const saved = this.store.updateChart(c.account, id, next);
     if (!saved) throw new NotFound(id);
     this.publish(c.account, "charts");
     return saved;
   }
   /** Answers what `restoreChart` needs, so an app can take the deletion back (task 219). */
   deleteChart(c: Caller, id: string): DeletedChart {
+    this.chart(c, id);
     const gone = this.store.deleteChart(c.account, id);
     if (!gone) throw new NotFound(id);
     this.publish(c.account, "charts");
@@ -622,17 +738,31 @@ export class V1Service {
     return gone;
   }
   restoreChart(c: Caller, gone: DeletedChart): V1ChartSpec {
-    const saved = this.store.restoreChart(c.account, { ...gone, chart: this.checked(gone.chart) });
+    // Put back as it was, though a column it named went meanwhile: its card says so.
+    if (isOfCollection(gone.chart)) this.any(c);
+    // With the id of one this device does not reach, it would be answered that one.
+    if (this.store.chart(c.account, gone.chart.id)) this.chart(c, gone.chart.id);
+    const chart = isOfCollection(gone.chart) ? gone.chart : this.checked(c, gone.chart);
+    const saved = this.store.restoreChart(c.account, { ...gone, chart });
     this.publish(c.account, "charts");
     this.publish(c.account, "widgets");
     return saved;
   }
   orderCharts(c: Caller, ids: string[]): void {
-    this.store.orderCharts(c.account, ids);
+    // Those this device is not told of stay in the place they had among the others.
+    const seen = new Set(this.charts(c).map((s) => s.id));
+    const given = [...new Set([...ids.filter((id) => seen.has(id)), ...seen])];
+    const all = this.store.charts(c.account).map((s) => (seen.has(s.id) ? given.shift() : s.id));
+    this.store.orderCharts(
+      c.account,
+      all.filter((id) => id !== undefined),
+    );
     this.publish(c.account, "charts");
   }
-  catalog() {
-    return CATALOG;
+  /** `any`: a chart may be of any collection, whose columns the app knows; `money`: the one of the money, if there is. */
+  catalog(c: Caller) {
+    const own = mine(c) ? this.chartsOf?.(c.account) : null;
+    return own ? { ...CATALOG, any: true, money: own.money() } : CATALOG;
   }
 
   // ----- widgets -----
@@ -640,7 +770,7 @@ export class V1Service {
     const [, type, view] = VIEW.exec(id) ?? [];
     if (type && view) {
       if (!this.hasView?.(c.account, type, view)) throw new Invalid("Esa vista ya no existe");
-    } else if (id !== TODAY && !this.store.chart(c.account, id))
+    } else if (id !== TODAY && !this.charts(c).some((s) => s.id === id))
       throw new Invalid(`No existe la gráfica ${id}`);
   }
   addWidget(c: Caller, chartId: string, size: Widget["size"]): Widget {
@@ -720,7 +850,10 @@ export class V1Service {
       replaces?: string[];
     },
   ): ActionResult {
-    if (req.action !== ACTION) return result("error", `Accion desconocida: ${req.action}`);
+    const sends = QuickForms.sends(req.action);
+    if (req.action !== ACTION && !sends)
+      return result("error", `Accion desconocida: ${req.action}`);
+    if (sends && !mine(c)) return result("error", "Solo se puede desde un dispositivo personal");
     const prev = this.store.capture(c.account, req.client_id);
     // Refused and sent again, corrected: it is judged by what it says now (task 332).
     if (prev && REFUSED.has(prev.status)) this.store.discardCapture(c.account, req.client_id);
@@ -847,12 +980,100 @@ export class V1Service {
         }
       : null;
     // The day the user saved it, not the day the queue was written.
-    const today = createdAt ? createdAt.date : this.today();
+    const when = { createdAt, today: createdAt ? createdAt.date : this.today() };
+    const read = QuickForms.sends(cap.action)
+      ? this.readRecord(c, cap.action, req.values, when.today)
+      : this.readExpense(c, req.values, when);
+    // Sent before and told it was kept: the app has let go of its copy, so while it cannot be read (or this server does
+    // not write) it goes on waiting, never dropped nor judged without its lists (task 287).
+    if (!first && (!read.readable || !this.writable))
+      return result("queued", QUEUED_MESSAGE, { navigate: "home" });
+    if (read.wrong) return this.refuse(c, clientId, first, read.wrong);
+    if (!this.writable) {
+      this.store.discardCapture(c.account, clientId);
+      return result("error", "Este servidor no escribe notas (BONI_WRITE)");
+    }
+    const { noted } = read;
+    if (!noted) {
+      // Nowhere in Boni to write it to: nothing kept, so the app may send it again.
+      this.store.discardCapture(c.account, clientId);
+      return result(
+        "error",
+        QuickForms.sends(cap.action)
+          ? "Esta cuenta no tiene datos en Boni"
+          : "Esta cuenta no tiene movimientos en Boni",
+      );
+    }
+    const queued = result("queued", QUEUED_MESSAGE, { navigate: "home" });
+    let record: string;
+    try {
+      record = noted.write(cap.device, cap.record ?? undefined);
+    } catch (e) {
+      const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+      if (e instanceof DataError || (e instanceof StoreError && FOR_GOOD.includes(e.code)))
+        return this.refuse(c, clientId, first, result("error", `No se pudo escribir: ${msg}`));
+      // It could not be written now: written later by the outbox.
+      this.store.finishCapture(
+        c.account,
+        clientId,
+        "queued",
+        queued as unknown as Record<string, unknown>,
+        null,
+        msg,
+      );
+      return queued;
+    }
+    const res = result("ok", `Guardado: ${noted.said}`, { navigate: "home" });
+    this.store.finishCapture(
+      c.account,
+      clientId,
+      "written",
+      res as unknown as Record<string, unknown>,
+      record,
+      null,
+    );
+    if (noted.account !== undefined)
+      this.store.setPref(c.account, cap.device, "last_account", noted.account);
+    console.log(`v1: capture ${clientId} written`);
+    this.publish(c.account, noted.account === undefined ? "records" : "data");
+    return res;
+  }
+
+  /** One of a collection's quick form (D-177), read; what is wrong with it; or that it cannot be read now. */
+  private readRecord(
+    c: Caller,
+    action: string,
+    values: Record<string, unknown>,
+    today: string,
+  ): Read {
+    let forms: QuickForms | null = null;
+    try {
+      forms = this.forms(c) ?? null;
+    } catch {
+      // Not now: it is not known what it has.
+    }
+    if (!forms) return { readable: false };
+    const read = forms.read(action, values, today);
+    if (!read)
+      return { readable: true, wrong: result("error", "Esa colección ya no está en Boni") };
+    return "errors" in read
+      ? {
+          readable: true,
+          wrong: result("invalid", "Revisa los campos marcados", { field_errors: read.errors }),
+        }
+      : { readable: true, noted: read };
+  }
+
+  private readExpense(
+    c: Caller,
+    sent: Record<string, unknown>,
+    { createdAt, today }: Pick<CaptureContext, "createdAt" | "today">,
+  ): Read {
     let cats: string[] | null = null;
     let people: Map<string, string> | null = null;
     let links: (MoneyLink & { ids: Set<string> })[] | null = null;
     let asks: MoneyAsks | null = null;
-    let values = req.values;
+    let values = sent;
     try {
       const fin = this.fin(c);
       // Renamed while it waited, on a device or here: it is the same one (task 332).
@@ -867,15 +1088,11 @@ export class V1Service {
       );
       // Only those the capture fills: a list may be long, and most name none.
       links = (fin.links?.() ?? [])
-        .filter((l) => l.id in req.values)
+        .filter((l) => l.id in sent)
         .map((l) => ({ ...l, ids: new Set(fin.linked?.(l.id).map((x) => x.id)) }));
     } catch {
       cats = people = links = asks = null;
     }
-    // Sent before and told it was kept: the app has let go of its copy, so while the money cannot be read (or this server
-    // does not write) it goes on waiting, never dropped nor judged without its categories (task 287).
-    if (!first && (cats === null || !this.writable))
-      return result("queued", QUEUED_MESSAGE, { navigate: "home" });
     const { draft, errors } = validateCapture(values, {
       categories: cats,
       people,
@@ -884,58 +1101,25 @@ export class V1Service {
       createdAt,
       today,
     });
-    if (!draft) {
-      return this.refuse(
-        c,
-        clientId,
-        first,
-        result("invalid", "Revisa los campos marcados", { field_errors: errors }),
-      );
-    }
-    if (!this.writable) {
-      this.store.discardCapture(c.account, clientId);
-      return result("error", "Este servidor no escribe notas (BONI_WRITE)");
-    }
-    if (cats === null) {
-      // No movements in Boni to write it to: nothing kept, so the app may send it again.
-      this.store.discardCapture(c.account, clientId);
-      return result("error", "Esta cuenta no tiene movimientos en Boni");
-    }
-    const queued = result("queued", QUEUED_MESSAGE, { navigate: "home" });
-    const movement = movementRecord(draft, today);
-    let record: string;
-    try {
-      const made = this.intoBoni?.(c.account, movement, cap.device, cap.record ?? undefined);
-      if (!made) throw new Error("this account has no movements in Boni");
-      record = made;
-    } catch (e) {
-      const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
-      if (e instanceof StoreError && FOR_GOOD.includes(e.code))
-        return this.refuse(c, clientId, first, result("error", `No se pudo escribir: ${msg}`));
-      // It could not be written now: written later by the outbox.
-      this.store.finishCapture(
-        c.account,
-        clientId,
-        "queued",
-        queued as unknown as Record<string, unknown>,
-        null,
-        msg,
-      );
-      return queued;
-    }
-    const res = result("ok", `Guardado: ${saidMovement(draft)}`, { navigate: "home" });
-    this.store.finishCapture(
-      c.account,
-      clientId,
-      "written",
-      res as unknown as Record<string, unknown>,
-      record,
-      null,
-    );
-    this.store.setPref(c.account, cap.device, "last_account", draft.account);
-    console.log(`v1: capture ${clientId} written`);
-    this.publish(c.account, "data");
-    return res;
+    const readable = cats !== null;
+    if (!draft)
+      return {
+        readable,
+        wrong: result("invalid", "Revisa los campos marcados", { field_errors: errors }),
+      };
+    if (!readable) return { readable };
+    return {
+      readable,
+      noted: {
+        account: draft.account,
+        said: saidMovement(draft),
+        write: (device, id) => {
+          const made = this.intoBoni?.(c.account, movementRecord(draft, today), device, id);
+          if (!made) throw new Error("this account has no movements in Boni");
+          return made;
+        },
+      },
+    };
   }
 
   /**

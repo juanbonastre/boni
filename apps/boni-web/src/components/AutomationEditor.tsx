@@ -85,11 +85,12 @@ import {
   loadRows,
   sessionHere,
   showAutomation,
-  showFlows,
+  showAutomations,
   showMap,
   toast,
   useStore,
 } from "../store.ts";
+import { type Writer, WriterContext } from "./AskButton.tsx";
 import { AskReview, AskScreen } from "./AutomationAsk.tsx";
 import { AutomationCanvas } from "./AutomationCanvas.tsx";
 import { FunctionsScreen } from "./AutomationFunctions.tsx";
@@ -107,7 +108,6 @@ import {
   triggerFields,
 } from "./AutomationTest.tsx";
 import { VersionsPane } from "./AutomationVersions.tsx";
-import { type Writer, WriterContext } from "./AutomationWrite.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { Part } from "./Part.tsx";
 import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
@@ -536,8 +536,8 @@ export function AutomationPage({
       // The list may be on the screen before this arrives: read again, it says «Con cambios», and the name it has now.
       const owing = latest.current?.owed.draft;
       void keep().then(() => {
-        if (owing && stillIn() && useStore.getState().rows[SYS.flows.id])
-          void loadRows(SYS.flows.id);
+        if (owing && stillIn() && useStore.getState().rows[SYS.automations.id])
+          void loadRows(SYS.automations.id);
       });
     };
   }, [keep, owner, owes, stillIn]);
@@ -756,15 +756,15 @@ export function AutomationPage({
       return;
     }
     latest.current = null;
-    showFlows();
-    void loadRows(SYS.flows.id);
+    showAutomations();
+    void loadRows(SYS.automations.id);
     toast(t("auto.removed", { name: d.name }), {
       label: t(DO.undo),
       boniAction: "automations.restore",
       run: () =>
         void client
           .restore(gone)
-          .then(() => loadRows(SYS.flows.id))
+          .then(() => loadRows(SYS.automations.id))
           .catch((e) => toast(errorText(t, e))),
     });
   };
@@ -779,7 +779,7 @@ export function AutomationPage({
       return;
     }
     toast(t("auto.del.recovered", { name: s.draft.name }));
-    void loadRows(SYS.flows.id);
+    void loadRows(SYS.automations.id);
     void readPublished(s.id, publishedRef.current).then(
       (p) => p && latest.current?.id === s.id && setPublished(p),
     );
@@ -970,7 +970,7 @@ export function AutomationPage({
       );
       if (version !== undefined) setVersions((v) => (v ? { shown: v.shown + 1 } : v));
       if (origin.boni) void boniLastOf(at).then((n) => latest.current?.id === at && setBoniLast(n));
-      void loadRows(SYS.flows.id);
+      void loadRows(SYS.automations.id);
       toast(t("auto.pub.done", { n: r.version }), {
         label: t(DO.run),
         boniAction: "automations.run",
@@ -1002,7 +1002,7 @@ export function AutomationPage({
       const r = await client.setEnabled(s.id, on);
       if (isRefused(r)) return toast(refusedWords(t, r.refused));
       setPublished((p) => (p ? { ...p, enabled: r.enabled } : p));
-      void loadRows(SYS.flows.id);
+      void loadRows(SYS.automations.id);
       // On the phone one tap is all it takes (decision 15): it says it, with the way back (task 222).
       if (phone && !undoing)
         toast(t(r.enabled ? "flows.enabled" : "flows.disabled"), {
@@ -1370,7 +1370,7 @@ function Header({
           className="icon-btn"
           aria-label={t("auto.back")}
           title={t("auto.back")}
-          onClick={showFlows}
+          onClick={showAutomations}
         >
           <ArrowLeft size={16} strokeWidth={1.8} />
         </button>

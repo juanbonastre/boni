@@ -20,10 +20,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
 import { AgentHost, acceptCorrected, ENDED_EVERY_MS } from "./agent.ts";
 import { addUser, sessionUser, tokenHash } from "./auth.ts";
+import { SYS_AUTOMATIONS } from "./automationsCollection.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { flowBefore } from "./flowsBefore.test-util.ts";
-import { SYS_FLOWS } from "./flowsCollection.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import type { MemoryView } from "./memories.ts";
@@ -33,6 +33,8 @@ import { createPage } from "./pages.ts";
 import { keep } from "./runUndo.ts";
 import { noteCall } from "./situationHabits.ts";
 import { addSituation, SITUATIONS, sayByHand } from "./situations.ts";
+import { withFirstCharts } from "./v1/firstCharts.test-util.ts";
+import { V1Store } from "./v1/store.ts";
 
 /** The conversation API over HTTP with a scripted planner (no model, no network). */
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -76,6 +78,7 @@ beforeAll(async () => {
   db = openDb(join(dir, "system.db"));
   addUser(db, "elena", PASSWORD);
   addUser(db, "otra", PASSWORD);
+  withFirstCharts(new V1Store(db));
   // With models to call, as the first: what is asked here is whose the run is, not whose the keys (D-125).
   setKeepsServer(db, "otra", true);
   planner = fakePlanner([]);
@@ -1608,7 +1611,7 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
 });
 
 describe("the flows of before over the API (AU-229)", () => {
-  it("AU-229 · an app of before asks for its flows and is told there are none; nothing else of them answers", async () => {
+  it("AU-229 · none of their routes answers, with one still in the store", async () => {
     const h = { authorization: `Bearer ${await login(base, "elena")}` };
     flowBefore(host.store(1), {
       id: "de-antes",
@@ -1616,9 +1619,8 @@ describe("the flows of before over the API (AU-229)", () => {
       trigger: { manual: true },
       plan: { version: 1, steps: [] },
     });
-    const list = await fetch(`${base}/api/agent/flows`, { headers: h });
-    expect([list.status, await list.json()]).toEqual([200, { flows: [] }]);
     for (const [method, path] of [
+      ["GET", ""],
       ["POST", ""],
       ["GET", "/de-antes"],
       ["PUT", "/de-antes"],
@@ -1635,7 +1637,7 @@ describe("«Automatizaciones», asked for by itself", () => {
   it("AU-221 · AU-152 · Boni's own are brought up to date before its rows are read, as on the map", async () => {
     const h = { authorization: `Bearer ${await login(base, "elena")}` };
     const current = vi.spyOn(host, "boniCurrent");
-    const r = await fetch(`${base}/api/data/types/${SYS_FLOWS}/rows`, { headers: h });
+    const r = await fetch(`${base}/api/data/types/${SYS_AUTOMATIONS}/rows`, { headers: h });
     expect(r.status).toBe(200);
     expect(current).toHaveBeenCalledWith(1);
     current.mockRestore();

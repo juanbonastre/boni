@@ -27,6 +27,7 @@ import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { forMcp } from "./mcpToken.test-util.ts";
+import { quickOf } from "./quickForm.ts";
 
 /**
  * The actions of «Calendarios», of a collection's tabs and its notes in the tree, and of «Extensiones»
@@ -489,6 +490,16 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     expect(notesInTree(store, store.schema().types[VIAJE] as never)).toBe(!was);
     expect(await undo(token, tree.run)).toBe(1);
     expect(notesInTree(store, store.schema().types[VIAJE] as never)).toBe(was);
+
+    const quick = await turnOf(token, "ponme los viajes en el +", "schema.set_quick", {
+      type: "viajes",
+      on: true,
+      name: "Un viaje",
+    });
+    expect(quick.status).toBe("done");
+    expect(quickOf(store, VIAJE)).toEqual({ on: true, label: "Un viaje" });
+    expect(await undo(token, quick.run)).toBe(1);
+    expect(quickOf(store, VIAJE)).toEqual({ on: false });
   });
 
   it("D-100: a proposal waiting makes no «Sin …» a model is told of, as it may be of what is closed to it", async () => {
@@ -569,6 +580,10 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     await write("collection_view", { type: "viajes", name: "Lista", view: null });
     expect(rowUiOf(host.store(1), VIAJE).views.some((v) => v.name === "Lista")).toBe(false);
     await write("notes_in_tree", { type: "viajes", on: "true" });
+    await write("quick_form", { type: "viajes", on: "true", skip: ["tipo"] });
+    expect(quickOf(host.store(1), VIAJE)).toEqual({ on: true, skip: [F.tipo] });
+    await write("quick_form", { type: "viajes", on: "false", skip: null });
+    expect(quickOf(host.store(1), VIAJE)).toEqual({ on: false });
     // Its collection closed to the models: its calendar is not theirs to change.
     host.store(1).setAiAccess(VIAJE, "opaque", "portatil-ejemplo");
     const closed = await mcp("calendars_color", { calendar: cal, color: "#f97316" });

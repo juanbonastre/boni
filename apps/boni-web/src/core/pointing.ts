@@ -110,7 +110,7 @@ export function readRef(raw: string | null | undefined): PointedRef | null {
 }
 
 /**
- * What a node of «Automatizaciones» → «Mapa» stands for, from its id (FlowMap's): a collection, an automation
+ * What a node of «Automatizaciones» → «Mapa» stands for, from its id (BoniMap's): a collection, an automation
  * (`auto:<id>`), a page as a row, an automation's step (`step:auto:<id>:<step>`, of the version or the run the map draws,
  * `seen`) and any other as a node; null for none.
  */

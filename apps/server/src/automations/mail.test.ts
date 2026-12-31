@@ -43,8 +43,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { areasView } from "../accuracy.ts";
 import { AgentHost, serveAgent } from "../agent.ts";
 import { AUTO_AREA, setAutoState } from "../autoAccept.ts";
+import { automationsCollection } from "../automationsCollection.ts";
 import { MAIL_FLOW } from "../boniIds.ts";
-import { flowsCollection } from "../flowsCollection.ts";
 import { inboxCard } from "../inboxCard.ts";
 import { AUTHSERV, authservSeen } from "../mail.ts";
 import { automationLabel } from "../ownerLabels.ts";
@@ -52,7 +52,7 @@ import { likeKey } from "../proposalReading.ts";
 import { mailWhat } from "../runInfo.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { runRowOf } from "./acceptRunName.ts";
-import { pieceRequest, wireAutomationModels } from "./ai.ts";
+import { pieceRequest } from "./ai.ts";
 import { BONI_AUTHOR, wireBoni } from "./boni.ts";
 import { closeKept } from "./closed.ts";
 import { keepBoni } from "./convert.ts";
@@ -76,6 +76,7 @@ import {
   runMailPiece,
 } from "./mailPieces.ts";
 import { mailAutomations, passMail } from "./mailRuns.ts";
+import { wireAutomationModels } from "./modelsOf.ts";
 import { automationPolicy, consentIn } from "./policy.ts";
 import type { RunProposalView } from "./proposal.ts";
 import { publish, setEnabled } from "./publish.ts";
@@ -2002,9 +2003,8 @@ describe("mail as an automation (§5.17)", () => {
       const cells = () => step(CREATE_CHOSEN)?.connections?.map((c) => c.create);
       const versions = () => s.journal.automationVersions(MAIL_FLOW).map((v) => [v.n, v.by]);
       const listed = () =>
-        flowsCollection(s).rows.find((r) => r.id === SYS.flows.automation + MAIL_FLOW)?.values[
-          SYS.flows.by
-        ];
+        automationsCollection(s).rows.find((r) => r.id === SYS.automations.automation + MAIL_FLOW)
+          ?.values[SYS.automations.by];
       /** A drawing with more time for a run: what flows into each step stays the same. */
       const roomier = (ms: number) => (a: Automation) => ({
         ...a,
@@ -2032,7 +2032,7 @@ describe("mail as an automation (§5.17)", () => {
       ]);
       expect(publishedOf(s, MAIL_FLOW)?.automation.settings.limits?.ms).toBe(400_000);
       expect(step("boni.mailReader")?.params[BONI_PARAMS.instructions]).toBe(CONFIG.instructions);
-      expect(listed()).toBe(SYS.flows.boni);
+      expect(listed()).toBe(SYS.automations.boni);
       // Once there, it is not new.
       expect(follow(roomier(400_000), 3)).toBe("same");
 
@@ -2085,7 +2085,7 @@ describe("mail as an automation (§5.17)", () => {
       const again = ok(keepDraft(s, MAIL_FLOW, drawnByHim, HAND));
       ok(publish(s, MAIL_FLOW, { rev: again.rev }, OWNER));
       const hisHash = publishedOf(s, MAIL_FLOW)?.hash;
-      expect(listed()).toBe(SYS.flows.boni);
+      expect(listed()).toBe(SYS.automations.boni);
       expect(follow((a) => shorter(roomier(500_000)(a)), 6)).toBe("waits");
       expect(versions().slice(0, 2)).toEqual([
         [7, BONI_AUTHOR],
@@ -2093,7 +2093,7 @@ describe("mail as an automation (§5.17)", () => {
       ]);
       expect(publishedOf(s, MAIL_FLOW)?.hash).toBe(hisHash);
       expect(s.journal.automation(MAIL_FLOW)?.published).toBe(6);
-      expect(listed()).toBe(SYS.flows.boniNew);
+      expect(listed()).toBe(SYS.automations.boniNew);
       // Waiting, it is not added again.
       expect(follow((a) => shorter(roomier(500_000)(a)), 7)).toBe("same");
       expect(versions()).toHaveLength(7);
@@ -2102,7 +2102,7 @@ describe("mail as an automation (§5.17)", () => {
       expect(publishedOf(s, MAIL_FLOW)?.automation.settings.limits?.ms).toBe(500_000);
       expect(step("boni.mailInvitation")).toBeDefined();
       expect(step("boni.mailReader")?.params[BONI_PARAMS.instructions]).toBe("Las mías.");
-      expect(listed()).toBe(SYS.flows.boni);
+      expect(listed()).toBe(SYS.automations.boni);
     } finally {
       s.close();
     }

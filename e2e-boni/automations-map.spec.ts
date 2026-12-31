@@ -6,7 +6,7 @@ import { fault, mapSettled, openApp, recorded as saw } from "./fixtures.ts";
 /**
  * The automations and their runs over Boni's map, and pointing at the steps of a run or of a version of before (task
  * 300; docs/sistema.md §4.4 and §4.7), over the mocked server of fixtures.ts: «Revisar pendientes», published twice,
- * with its five runs (automation-data.ts). What the server computes is flowMap.test.ts's and screenAutomation.test.ts's.
+ * with its five runs (automation-data.ts). What the server computes is boniMap.test.ts's and screenAutomation.test.ts's.
  */
 
 const RUNS = withRuns(Date.now());

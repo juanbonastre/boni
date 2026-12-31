@@ -26,16 +26,8 @@ import type { Label, TypeDef } from "@boni/entities";
 import { BODY, type StoredEntity, type UserStore } from "@boni/store";
 import type { FilterItem } from "@boni/views";
 import { exposure } from "./exposure.ts";
-import {
-  entityVal,
-  fieldByName,
-  fieldName,
-  namedValue,
-  type ReadStore,
-  readStore,
-  typeByKey,
-  typeName,
-} from "./tools.ts";
+import { fieldByName, fieldName, namedValue, typeByKey, typeName } from "./schemaNames.ts";
+import { entityVal, type ReadStore, readStore } from "./tools.ts";
 import type { TurnRead } from "./turnEngine.ts";
 import { deepLabel, type From, type Json, plain, sizeOf, type Val } from "./values.ts";
 

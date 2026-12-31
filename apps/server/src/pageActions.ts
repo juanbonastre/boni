@@ -557,6 +557,11 @@ export function slotsFrom(
         "bad-view",
         `there is no slot "${k.slice(0, 40)}": they are ${spec.slots.map((s) => s.id).join(", ")}`,
       );
+    if (slot.kind === "automation")
+      throw new UnfitError(
+        "bad-view",
+        `the slot "${slot.id}" is left out: which automation it starts, only he picks it, in «Huecos»`,
+      );
     if (v === null) {
       none.add(slot.id);
       continue;

@@ -1,11 +1,11 @@
 /**
  * Boni's map (docs/sistema.md §4.4, F8; decided 2026-11-05: one flow where everything is seen, grouped and
- * filtered): the view «Mapa» of «Flujos», everything that brings, starts, reads and writes the data as one picture
- * computed by the server (apps/server flowMap.ts) and never drawn by hand: the mail coming in, the collections, the
- * automations (each unfolds into its steps, in the order they run), the conversation and the guide's reviewer, the user,
- * the assistants and, when asked, the pages. Left to right, from where things come in to where they end, with each
- * arrow's verb and its number of the period. Its lenses (`core/mapLayout.ts`): something in the centre (a search, a
- * click, or «Ver en el mapa» from anywhere in the app) with how far before and after, frames by what starts an
+ * filtered): the view «Mapa» of «Automatizaciones», everything that brings, starts, reads and writes the data as one
+ * picture computed by the server (apps/server boniMap.ts) and never drawn by hand: the mail coming in, the collections,
+ * the automations (each unfolds into its steps, in the order they run), the conversation and the guide's reviewer, the
+ * user, the assistants and, when asked, the pages. Left to right, from where things come in to where they end, with
+ * each arrow's verb and its number of the period. Its lenses (`core/mapLayout.ts`): something in the centre (a search,
+ * a click, or «Ver en el mapa» from anywhere in the app) with how far before and after, frames by what starts an
  * automation, by collection or by package, and filters (only with a model, only what changes data, only what is on, the
  * pages). A click shows a node's panel (what comes in and goes out, its numbers, «Abrir»); a double click opens it.
  * Docs: docs/design-guide.md «Flujos».
@@ -111,11 +111,11 @@ import {
   runStatusLine,
   runWords,
   stopStep,
-  valueText,
   whyText,
 } from "../core/runText.ts";
 import { useHeldStill } from "../core/useHeldStill.ts";
 import { useKeptNodes } from "../core/useKeptNodes.ts";
+import { valueText } from "../core/valueText.ts";
 import { phoneLayout } from "../host.ts";
 import {
   agentApi,
@@ -2060,7 +2060,7 @@ function Canvas({
 }
 
 /** «Mapa», the diagram of «Automatizaciones»: `only`, those its filter or search keeps (none: all of them). */
-export function FlowMap({ only }: { only?: Set<string> }) {
+export function BoniMap({ only }: { only?: Set<string> }) {
   const t = useStore((s) => s.t);
   // Its lenses, kept on this device; the map is asked again when the period changes.
   const [kept, setKeptState] = useState<Kept>(readKept);

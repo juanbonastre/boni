@@ -1,6 +1,13 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Db } from "../db.ts";
-import { DEFAULT_CHARTS, normalizeSpec, PALETTE, type V1ChartSpec } from "./contract.ts";
+import {
+  type AnyChartSpec,
+  FIRST_COLORS,
+  isOfCollection,
+  normalizeSpec,
+  PALETTE,
+  type V1ChartSpec,
+} from "./contract.ts";
 import { slug } from "./movement.ts";
 
 /**
@@ -17,7 +24,6 @@ CREATE TABLE IF NOT EXISTS v1_shortcuts (account_id INTEGER NOT NULL, id TEXT NO
 CREATE TABLE IF NOT EXISTS v1_prefs (account_id INTEGER NOT NULL, device TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (account_id, device, key));
 CREATE TABLE IF NOT EXISTS v1_captures (account_id INTEGER NOT NULL, client_id TEXT NOT NULL, device TEXT NOT NULL, action TEXT NOT NULL, request TEXT NOT NULL,
   status TEXT NOT NULL, result TEXT, path TEXT, error TEXT, attempts INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (account_id, client_id));
-CREATE TABLE IF NOT EXISTS v1_seeded (account_id INTEGER PRIMARY KEY);
 `;
 
 export interface Shortcut {
@@ -76,28 +82,27 @@ const captureOf = (r: CaptureRow): Capture => ({
   updated: r.updated,
 });
 
+/** Where an account's charts of its collections are kept: its own store (anyCharts.ts), with their places here. */
+export interface KeptCharts {
+  list(): { spec: AnyChartSpec; position: number }[];
+  put(spec: AnyChartSpec, position: number): void;
+  remove(id: string): { spec: AnyChartSpec; position: number } | null;
+  order(places: ReadonlyMap<string, number>): void;
+}
+
 export class V1Store {
   private db: Db;
-  constructor(db: Db) {
+  private own: (account: number) => KeptCharts | null;
+  /** `own`: where an account's charts of its collections are; one with none has the money's alone. */
+  constructor(db: Db, own: (account: number) => KeptCharts | null = () => null) {
     this.db = db;
+    this.own = own;
     db.exec(SCHEMA);
-  }
-
-  /** A new account starts with the default charts, once (deleting them all does not bring them back). */
-  private seed(a: number): void {
-    if (this.db.prepare("SELECT 1 FROM v1_seeded WHERE account_id = ?").get(a)) return;
-    this.db.prepare("INSERT INTO v1_seeded (account_id) VALUES (?)").run(a);
-    if (this.db.prepare("SELECT 1 FROM v1_charts WHERE account_id = ? LIMIT 1").get(a)) return;
-    DEFAULT_CHARTS().forEach((spec, i) => {
-      this.db
-        .prepare("INSERT INTO v1_charts (account_id, id, spec, position) VALUES (?, ?, ?, ?)")
-        .run(a, spec.id, JSON.stringify(spec), i);
-    });
   }
 
   /**
    * Whether the account really used the first Boni: something captured, a shortcut, a widget or a preference
-   * of its own (asking for the charts alone makes the default ones, so that does not count).
+   * of its own (one from before D-178 was born with charts, so those do not count).
    */
   used(a: number): boolean {
     return ["v1_captures", "v1_shortcuts", "v1_widgets", "v1_prefs"].some(
@@ -105,25 +110,41 @@ export class V1Store {
     );
   }
 
+  /** Every chart of the account, the money's and its collections', in the order he gave them. */
   charts(a: number): V1ChartSpec[] {
-    this.seed(a);
-    return (
-      this.db
-        .prepare("SELECT spec FROM v1_charts WHERE account_id = ? ORDER BY position")
-        .all(a) as { spec: string }[]
-    ).map((r) => normalizeSpec(JSON.parse(r.spec)));
+    return this.placed(a).map((c) => c.spec);
+  }
+  private placed(a: number): { spec: V1ChartSpec; position: number }[] {
+    const money = this.db
+      .prepare("SELECT spec, position FROM v1_charts WHERE account_id = ? ORDER BY position")
+      .all(a) as { spec: string; position: number }[];
+    // One that was changing from one place to the other when the server stopped is in both: the money's, as `chart` says.
+    const ids = new Set<string>();
+    return [
+      ...money.map((r) => ({
+        spec: normalizeSpec(JSON.parse(r.spec)),
+        position: Number(r.position),
+      })),
+      ...(this.own(a)?.list() ?? []),
+    ]
+      .filter(({ spec }) => !ids.has(spec.id) && ids.add(spec.id))
+      .sort((x, y) => x.position - y.position);
   }
 
   chart(a: number, id: string): V1ChartSpec | null {
-    this.seed(a);
     const r = this.db
       .prepare("SELECT spec FROM v1_charts WHERE account_id = ? AND id = ?")
       .get(a, id) as { spec: string } | undefined;
-    return r ? normalizeSpec(JSON.parse(r.spec)) : null;
+    if (r) return normalizeSpec(JSON.parse(r.spec));
+    return (
+      this.own(a)
+        ?.list()
+        .find((k) => k.spec.id === id)?.spec ?? null
+    );
   }
 
   private freeId(
-    table: "v1_charts" | "v1_shortcuts" | "v1_widgets",
+    table: "v1_shortcuts" | "v1_widgets",
     a: number,
     base: string,
     device?: string,
@@ -157,50 +178,59 @@ export class V1Store {
     return row.p;
   }
 
-  createChart(a: number, spec: V1ChartSpec): V1ChartSpec {
-    this.seed(a);
-    const saved = { ...spec, id: this.freeId("v1_charts", a, slug(spec.title) || "grafica") };
+  /** Keeps a chart where one of its kind goes, in place of the one of its id if there is. */
+  private putChart(a: number, spec: V1ChartSpec, position: number): void {
+    const own = this.own(a);
+    if (isOfCollection(spec)) {
+      if (!own) throw new Error("an account with no collections has no chart of one");
+      own.put(spec, position);
+      this.db.prepare("DELETE FROM v1_charts WHERE account_id = ? AND id = ?").run(a, spec.id);
+      return;
+    }
     this.db
-      .prepare("INSERT INTO v1_charts (account_id, id, spec, position) VALUES (?, ?, ?, ?)")
-      .run(a, saved.id, JSON.stringify(saved), this.nextPosition("v1_charts", a));
+      .prepare(
+        "INSERT OR REPLACE INTO v1_charts (account_id, id, spec, position) VALUES (?, ?, ?, ?)",
+      )
+      .run(a, spec.id, JSON.stringify(spec), position);
+    own?.remove(spec.id);
+  }
+
+  createChart(a: number, spec: V1ChartSpec): V1ChartSpec {
+    const all = this.placed(a);
+    const base = slug(spec.title) || "grafica";
+    let id = base;
+    for (let n = 2; all.some((c) => c.spec.id === id); n++) id = `${base}-${n}`;
+    const saved = { ...spec, id };
+    this.putChart(a, saved, Math.max(-1, ...all.map((c) => c.position)) + 1);
     return saved;
   }
 
   updateChart(a: number, id: string, spec: V1ChartSpec): V1ChartSpec | null {
+    const was = this.placed(a).find((c) => c.spec.id === id);
+    if (!was) return null;
     const saved = { ...spec, id };
-    const r = this.db
-      .prepare("UPDATE v1_charts SET spec = ? WHERE account_id = ? AND id = ?")
-      .run(JSON.stringify(saved), a, id);
-    return r.changes ? saved : null;
+    this.putChart(a, saved, was.position);
+    return saved;
   }
 
   /** Deletes a chart and the widgets showing it (on every device); what `restoreChart` needs to put them back. */
   deleteChart(a: number, id: string): DeletedChart | null {
-    const r = this.db
-      .prepare("SELECT spec, position FROM v1_charts WHERE account_id = ? AND id = ?")
-      .get(a, id) as { spec: string; position: number } | undefined;
-    if (!r) return null;
+    const was = this.placed(a).find((c) => c.spec.id === id);
+    if (!was) return null;
     const widgets = this.db
       .prepare(
         "SELECT device, id, size, position FROM v1_widgets WHERE account_id = ? AND chart_id = ? ORDER BY device, position",
       )
       .all(a, id) as unknown as DeletedChart["widgets"];
     this.db.prepare("DELETE FROM v1_charts WHERE account_id = ? AND id = ?").run(a, id);
+    this.own(a)?.remove(id);
     this.db.prepare("DELETE FROM v1_widgets WHERE account_id = ? AND chart_id = ?").run(a, id);
-    return {
-      chart: normalizeSpec(JSON.parse(r.spec)),
-      position: r.position,
-      widgets: widgets.map((w) => ({ ...w })),
-    };
+    return { chart: was.spec, position: was.position, widgets: widgets.map((w) => ({ ...w })) };
   }
   /** Puts a deleted chart back with its id, its place and its widgets. One that is there already stays as it is. */
   restoreChart(a: number, gone: DeletedChart): V1ChartSpec {
     const { chart, position, widgets } = gone;
-    this.db
-      .prepare(
-        "INSERT OR IGNORE INTO v1_charts (account_id, id, spec, position) VALUES (?, ?, ?, ?)",
-      )
-      .run(a, chart.id, JSON.stringify(chart), position);
+    if (!this.chart(a, chart.id)) this.putChart(a, chart, position);
     for (const w of widgets)
       this.db
         .prepare(
@@ -216,7 +246,7 @@ export class V1Store {
     a: number,
     current: string[],
     ids: string[],
-  ): void {
+  ): Map<string, number> {
     const wanted = [...new Set(ids)].filter((i) => current.includes(i));
     const final = [...wanted, ...current.filter((i) => !wanted.includes(i))];
     final.forEach((id, pos) => {
@@ -224,13 +254,16 @@ export class V1Store {
         .prepare(`UPDATE ${table} SET position = ? WHERE account_id = ? AND id = ?`)
         .run(pos, a, id);
     });
+    return new Map(final.map((id, pos) => [id, pos]));
   }
   orderCharts(a: number, ids: string[]): void {
-    this.reorder(
-      "v1_charts",
-      a,
-      this.charts(a).map((c) => c.id),
-      ids,
+    this.own(a)?.order(
+      this.reorder(
+        "v1_charts",
+        a,
+        this.charts(a).map((c) => c.id),
+        ids,
+      ),
     );
   }
 
@@ -412,8 +445,6 @@ export class V1Store {
     try {
       const has = (t: string) =>
         !!old.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
-      this.db.prepare("INSERT OR IGNORE INTO v1_seeded (account_id) VALUES (?)").run(a);
-      const seeds = Object.fromEntries(DEFAULT_CHARTS().map((c) => [c.id, c.color]));
       if (has("charts"))
         (
           old.prepare("SELECT id, spec, position FROM charts ORDER BY position").all() as {
@@ -423,7 +454,7 @@ export class V1Store {
           }[]
         ).forEach((r, i) => {
           const raw = JSON.parse(r.spec) as Record<string, unknown>;
-          if (!("color" in raw)) raw.color = seeds[r.id] ?? PALETTE[i % PALETTE.length];
+          if (!("color" in raw)) raw.color = FIRST_COLORS[r.id] ?? PALETTE[i % PALETTE.length];
           count.charts += put(
             "INSERT OR IGNORE INTO v1_charts (account_id, id, spec, position) VALUES (?, ?, ?, ?)",
             a,

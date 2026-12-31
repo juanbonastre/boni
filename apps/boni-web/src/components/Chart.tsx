@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { measureName } from "../core/anyChart.ts";
 import { type Box, type Line, placeLabels, type Wanted } from "../core/chartLabels.ts";
 import * as M from "../core/chartMath.ts";
 import type { ChartData, ChartPoint, ChartSeries } from "../core/contract.ts";
@@ -335,7 +336,9 @@ interface ChartProps {
 }
 
 export function Chart({ data: raw, color, compact = false, style, onSelect }: ChartProps) {
+  const t = useStore((s) => s.t);
   const catalog = useStore((s) => s.catalog);
+  const types = useStore((s) => s.dataTypes);
   const full = fullStyle(style);
   const key = JSON.stringify(full);
   const data = useMemo(() => styled(raw, full), [raw, key]);
@@ -347,7 +350,13 @@ export function Chart({ data: raw, color, compact = false, style, onSelect }: Ch
     xName: full.axes === "x" || full.axes === "both" ? (data.x_label ?? null) : null,
     yName:
       full.axes === "y" || full.axes === "both"
-        ? (catalog?.measures.find((m) => m.id === data.measure)?.label ?? null)
+        ? (measureName(
+            t,
+            data.measure ?? "",
+            (types ?? []).flatMap((x) => x.fields),
+          ) ??
+          catalog?.measures.find((m) => m.id === data.measure)?.label ??
+          null)
         : null,
   };
   if (data.kind === "number") return <NumberTile data={data} compact={compact} />;
@@ -1647,15 +1656,7 @@ function NumberTile({ data, compact }: { data: ChartData; compact: boolean }) {
   const t = useStore((s) => s.t);
   const compare = data.series.find((s) => s.role === "compare");
   const delta = data.delta_pct;
-  // Spending going up is bad news, income going up is good; counts are neutral.
-  const good =
-    delta == null
-      ? null
-      : data.measure === "income"
-        ? delta > 0
-        : data.measure === "count"
-          ? null
-          : delta < 0;
+  const good = M.goodNews(data);
   return (
     <div className={`number-tile${compact ? " compact" : ""}`}>
       <div className="number-big">{M.formatAuto(data.total ?? 0, data.unit ?? "EUR")}</div>

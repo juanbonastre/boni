@@ -45,7 +45,9 @@ mkdirSync(SHOTS, { recursive: true });
 const requests = async (page: Page, prefix: string) =>
   (await recorded(page)).requests.filter((r) => r.startsWith(prefix));
 
-/** Ajustes → Modelos: what configures the models (D-05), its place again since «Modelos» left «Flujos» (§4.4). */
+/**
+ * Ajustes → Modelos: what configures the models (D-05), its place again since «Modelos» left «Automatizaciones» (§4.4).
+ */
 async function openModels(page: Page) {
   await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
   await page.locator(".modal").getByRole("tab", { name: "Modelos" }).click();

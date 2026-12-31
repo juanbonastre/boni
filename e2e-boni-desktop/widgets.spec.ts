@@ -16,6 +16,7 @@ import {
   test,
 } from "@playwright/test";
 import { seed } from "../apps/server/src/seed.test-util.ts";
+import { giveFirstCharts } from "../apps/server/src/v1/firstCharts.test-util.ts";
 import { openUserStore } from "../packages/store/src/index.ts";
 import { ask, launch, PASSWORD, ROOT } from "./automations-kit.ts";
 import { type Server, startServer } from "./server.ts";
@@ -96,6 +97,7 @@ test.beforeEach(async () => {
     },
   );
   store.close();
+  giveFirstCharts(join(dir, "system.db"));
   server = await startServer(env());
   const login = await fetch(`${server.url}/api/login`, {
     method: "POST",

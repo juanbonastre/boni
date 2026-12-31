@@ -1302,7 +1302,7 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
             store,
             registry: serverRegistry(),
             // As the server gives it while nothing has failed (A-53).
-            idle: () => ["server.failures", ...MONEY_ACTIONS],
+            idle: () => ["server.failures", "schema.set_quick", ...MONEY_ACTIONS],
             planner: fakePlanner([
               plan(
                 Q,
@@ -1355,7 +1355,7 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
         store,
         registry: serverRegistry(),
         // As the server gives it while nothing has failed (A-53).
-        idle: () => ["server.failures", ...MONEY_ACTIONS],
+        idle: () => ["server.failures", "schema.set_quick", ...MONEY_ACTIONS],
         onDecide: ({ run, step }) => {
           if (step === "d") atLast(run);
         },
@@ -1483,7 +1483,7 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
         store,
         registry: serverRegistry(),
         // As the server gives it while nothing has failed (A-53).
-        idle: () => ["server.failures", ...MONEY_ACTIONS],
+        idle: () => ["server.failures", "schema.set_quick", ...MONEY_ACTIONS],
         planner: fakePlanner([plan(create("a", lit("Antes")), said("r", ref("$a.title")))]),
         reader: fakePlanner([]),
         now: () => Date.now(),

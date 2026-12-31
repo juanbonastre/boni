@@ -17,7 +17,7 @@ import {
 import type { Page } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
 import { impossibleYear } from "../core/chartProblems.ts";
-import { actsOn, type Startable } from "../core/pageLinks.ts";
+import { actsOn, rowStarts, type Startable } from "../core/pageLinks.ts";
 import { host, phoneLayout } from "../host.ts";
 import {
   agentApi,
@@ -545,6 +545,33 @@ export async function startWithRow(
       const { [key]: _done, ...starting } = s.starting;
       return { starting };
     });
+  }
+}
+
+/**
+ * A button of a view of his own, pressed on `row` (docs/vistas.md §5): the automation its place gives it, which asks for
+ * a row of that collection and nothing else. Any other, or one that is not there, is said.
+ */
+export async function startFromView(id: string, collection: string, row: string): Promise<void> {
+  const { t } = get();
+  try {
+    const links = await agentApi.pageLinks();
+    set({ pageLinks: links });
+    const its = rowStarts(links, collection).find((s) => s.automation.id === id);
+    if (!its || its.automation.inputs.length > 1) {
+      // It asks for something else by now; or it is not in the list, and why is said.
+      if (!links || links.startable.some((a) => a.id === id)) return toast(t("views.run.gone"));
+      const gone = (e: unknown) => {
+        if (e instanceof ApiError && e.status === 404) return null;
+        throw e;
+      };
+      const has = await client.versions(id).catch(gone);
+      const why = !has ? "no-flow" : has.running === null ? "unpublished" : "not-for-pages";
+      return toast(t(`button.start.${why}`));
+    }
+    await startWithRow(its.automation, row, { [its.field.key]: row });
+  } catch (e) {
+    notStarted(e, id);
   }
 }
 

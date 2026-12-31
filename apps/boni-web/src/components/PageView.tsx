@@ -68,7 +68,7 @@ import { useBackLayer } from "../core/back.ts";
 import { blocksFor } from "../core/blockSearch.ts";
 import { catalogueOf, isDataBlock } from "../core/blocks.ts";
 import { focusAtEnd, leavesDown } from "../core/caret.ts";
-import { isCategoryKind, newSpec } from "../core/chartBuilder.ts";
+import { isCategoryKind } from "../core/chartBuilder.ts";
 import { emptyState } from "../core/charts.ts";
 import { copyText } from "../core/copyText.ts";
 import { inRun, isText, type TextBlock } from "../core/docModel.ts";
@@ -103,6 +103,7 @@ import {
   loadDataTypes,
   loadTrashedPages,
   nameCollection,
+  newChart,
   newChartForPage,
   newChatBlock,
   newPage,
@@ -113,6 +114,7 @@ import {
   openPageWith,
   openRowsPanel,
   openScreen,
+  quickButtons,
   restoreFromTrash,
   runShortcut,
   type State,
@@ -132,11 +134,10 @@ import {
   useVisibleCharts,
 } from "../store.ts";
 import { BlockIcon } from "./BlockIcon.tsx";
-import { kindName } from "./BlockPanel.tsx";
 import { BlockShownView, UnfedView, usePageShown } from "./BlockShown.tsx";
 import { LinkBlock } from "./BoniBlocks.tsx";
 import { useBeside } from "./beside.ts";
-import { namesOfBlocks } from "./blockNaming.ts";
+import { kindName, namesOfBlocks } from "./blockNaming.ts";
 import { ACCENT } from "./Chart.tsx";
 import { ChartCard, ChartCardContent } from "./ChartCard.tsx";
 import { ControlView, withValue } from "./ControlView.tsx";
@@ -1525,7 +1526,7 @@ const blockCollection = (block: Block): string | null => {
 
 /**
  * What «Ver en el mapa» puts in the centre (docs/sistema.md §4.6 point 7): a block that paints a collection, or a value
- * one of them reads, as the map draws it (apps/server flowMap.ts); any other block that names a collection, that
+ * one of them reads, as the map draws it (apps/server boniMap.ts); any other block that names a collection, that
  * collection.
  */
 const mapCentre = (block: Block, blocks: readonly Block[], page: string): string | null => {
@@ -1817,7 +1818,8 @@ function FormButton({ block }: { block: Extract<Block, { type: "action" }> }) {
       else toast(t("shortcut.gone"));
       return;
     }
-    const screen = block.screen ?? "capture-expense";
+    const { screen = NOT_CHOSEN } = block;
+    if (screen === NOT_CHOSEN) return toast(t("quick.notChosen"));
     if (mode === "empty") return openScreen(screen);
     void runShortcut({
       id: block.id,
@@ -1935,7 +1937,13 @@ function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) 
       const b = newBlock(
         choice.type,
         block.id,
-        catalogueOf(state.dataTypes, state.pages, controlsOf(blocks)),
+        catalogueOf(
+          state.dataTypes,
+          state.pages,
+          controlsOf(blocks),
+          null,
+          quickButtons(state.home),
+        ),
       );
       if (!b) return;
       // The name it starts with is kept as the user's own: in the app's language from the start (problem 525).
@@ -1975,7 +1983,7 @@ function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) 
     case "new-chart":
       out.splice(index, 1, { ...block, text: "" });
       setPageBlocks(out);
-      newChartForPage(newSpec(t("charts.newTitle")), block.id);
+      newChartForPage(newChart(), block.id);
       return;
     case "page":
       emptied();

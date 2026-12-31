@@ -21,7 +21,7 @@ import { useConversionNotice } from "./components/conversionNotice.ts";
 import { Dialogs } from "./components/Dialogs.tsx";
 import { InboxButton, InboxPanel, ProposalPage } from "./components/InboxCards.tsx";
 import { KeptNote } from "./components/KeptNote.tsx";
-import { FlowsView } from "./components/Later.tsx";
+import { AutomationsView } from "./components/Later.tsx";
 import { MemoryView } from "./components/MemoryView.tsx";
 import { useEnterFlip } from "./components/motion.ts";
 import { useOpens } from "./components/PageEventPanel.tsx";
@@ -890,7 +890,7 @@ function Content() {
   if (view.kind === "memory") return <MemoryView />;
   if (view.kind === "shared")
     return <SharedView key={`${view.owner}:${view.type}`} owner={view.owner} type={view.type} />;
-  if (view.kind === "flows") return <FlowsView />;
+  if (view.kind === "flows") return <AutomationsView />;
   if (view.kind === "collection") return <CollectionView />;
   return <Welcome error={pages?.length ? null : loadError} after={<QueueNotes />} />;
 }

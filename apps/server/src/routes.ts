@@ -101,8 +101,6 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/agent/proposals": "tailnet",
   "GET /api/agent/requests": "tailnet",
   "GET /api/agent/map": "tailnet",
-  // Always empty: for an app of before, which asks for it (AU-229).
-  "GET /api/agent/flows": "tailnet",
   "GET /api/agent/actions": "tailnet",
   "POST /api/agent/press": "tailnet",
   // «Automatizaciones» (served in http.ts, each as its action, AU-168): C1's six, C2's layout and E's «Probar» with
@@ -257,6 +255,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/views": "tailnet",
   "POST /api/views": "tailnet",
   "POST /api/views/:id/tab": "tailnet",
+  "POST /api/views/calc": "tailnet",
   "PUT /api/views/:id": "tailnet",
   "GET /api/views/:id": "tailnet",
   "DELETE /api/views/:id": "tailnet",
@@ -351,6 +350,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "PUT /api/data/types/:type/protection": "tailnet",
   "PUT /api/data/types/:type/row-ui": "tailnet",
   "PUT /api/data/types/:type/tree": "tailnet",
+  "PUT /api/data/types/:type/quick": "tailnet",
   "PUT /api/data/types/:type/roles": "tailnet",
   "POST /api/data/types/:type/rules": "tailnet",
   "PUT /api/data/rules/:id": "tailnet",
