@@ -13,6 +13,7 @@ import {
   type Arrow,
   inputsOf,
   isTrigger,
+  MAIL_TYPES,
   MAIN,
   outputsOf,
   ruleNamesOf,
@@ -1407,7 +1408,9 @@ function AddPanel({
     if (links || !lacks(missingTypes(null))) return onChoose(e);
     const now = await askPageLinks();
     // With no answer it cannot be known: it is added, and publishing says if the server has it.
-    if (now && lacks(missingTypes(now.links))) return toast(t("auto.notHere"));
+    if (now && lacks(missingTypes(now.links)))
+      // A mail's step lacks a mailbox, not a server: he can put that right.
+      return toast(t(lacks(MAIL_TYPES) ? "auto.noMailbox" : "auto.notHere"));
     onChoose(e);
   };
   // An empty canvas lists the triggers alone: of the server it asks only for the templates of his packages (AU-61).

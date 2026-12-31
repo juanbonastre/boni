@@ -17,6 +17,7 @@ import {
   diffLines,
   limitField,
   limitUnit,
+  replyLines,
   shownLimits,
   startsLine,
   withLimit,
@@ -73,6 +74,7 @@ export function PublishScreen({
     ...view.abilities.map((a) => abilityLine(t, a, (k) => collections[k] ?? k, draft, locale)),
     ...siteLines(t, view.webs, draft),
     ...calls.map((name) => t("auto.call.can", { name })),
+    ...replyLines(t, draft.steps),
     ...view.starts.map((s) => startsLine(t, s, collections[s.collection] ?? s.collection)),
   ];
   const stepLink = (step: string | undefined) =>

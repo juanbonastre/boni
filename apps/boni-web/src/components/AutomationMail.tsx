@@ -246,15 +246,19 @@ export function SenderRules(
   );
 }
 
-/** «Indicaciones» of the «Lectora» (AU-249): his text for the reader, fixed in the step, as plain text. */
-export function MailInstructions(p: MailControlProps) {
+/**
+ * «Indicaciones» of the «Lectora» (AU-249) and «Qué contestar» of «Preparar respuesta» (IN-25): his text, fixed in the
+ * step, as plain text. `max`: what it cuts at; without it, what is over is said under it.
+ */
+export function MailWords(p: MailControlProps & { max?: number }) {
   const { value, set, path, label, typing } = p;
   const run = useRef(0);
   return (
     <textarea
       className="input auto-input auto-boni-text"
       aria-label={label}
-      maxLength={BONI_LIMITS.instructions}
+      aria-invalid={p.marked || undefined}
+      maxLength={p.max}
       value={typeof value === "string" ? value : ""}
       onFocus={() => {
         run.current = ++entered;

@@ -25,6 +25,7 @@ import {
   type AutomationPackage,
   abilities,
   BONI_ACTION_TYPE,
+  BONI_PARAMS,
   type CollectionThere,
   canonical,
   FUNCTION_LIMITS,
@@ -33,6 +34,7 @@ import {
   functionProblems,
   functionsThere,
   lowerYes,
+  MAIL_REPLY_TYPE,
   type PackageCollection,
   type PackageField,
   type PackageProblem,
@@ -110,6 +112,8 @@ export interface AutomationPlan {
   can: (Omit<Ability, "steps"> & { name: string })[];
   /** It has an «Acción de Boni», which `can` does not read. */
   boni?: true;
+  /** It prepares answers to his mails (IN-25): what they say is for him to write. */
+  replies?: true;
 }
 export interface PagePlan {
   title: string;
@@ -358,6 +362,7 @@ function resolve(
           name: nameOf.get(can.collection) ?? can.collection,
         })),
         ...(a.doc.steps.some((s) => s.type === BONI_ACTION_TYPE) ? { boni: true as const } : {}),
+        ...(a.doc.steps.some((s) => s.type === MAIL_REPLY_TYPE) ? { replies: true as const } : {}),
       };
     }),
     before: before[0] ?? null,
@@ -437,6 +442,17 @@ function heldAsBefore(store: UserStore, name: string, doc: Automation, by: strin
   }
 }
 
+/**
+ * An automation of a package with nothing in «Qué contestar» (IN-25): an answer to his mails is written from his own
+ * words, and the ones a file brings are somebody else's. He writes them before it can be published.
+ */
+const unsaid = (doc: Automation): Automation => ({
+  ...doc,
+  steps: doc.steps.map((s) =>
+    s.type === MAIL_REPLY_TYPE ? { ...s, params: { ...s.params, [BONI_PARAMS.say]: "" } } : s,
+  ),
+});
+
 /** Installs it as the preview said (`seen`), whole or not at all. */
 export function installPackage(
   store: UserStore,
@@ -482,7 +498,7 @@ export function installPackage(
       const automations: string[] = [];
       const templates: PackageTemplate[] = [];
       for (const [i, a] of r.here.automations.entries()) {
-        const doc = lowerYes(a.doc, undefined, { shown: true });
+        const doc = unsaid(lowerYes(a.doc, undefined, { shown: true }));
         if (a.template) {
           templates.push({ doc, places: a.places });
           continue;

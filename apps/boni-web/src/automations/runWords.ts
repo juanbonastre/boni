@@ -224,6 +224,7 @@ export function didWords(
     ...(line?.writes ?? []).map((c) => countWords(t, lang, c, false, names)),
     ...(waiting ? [] : (line?.asked ?? [])).map((c) => countWords(t, lang, c, true, names)),
   ];
+  if (line?.prepared) parts.push(t("auto.prepared.left"));
   const left = leftWords(t, lang, line?.left);
   if (!parts.length && !waiting) parts.push(t("auto.run.did.nothing"));
   if (left) parts.push(left);

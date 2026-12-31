@@ -27,7 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { abilityLine } from "../automations/publishing.ts";
+import { abilityLine, replyLines } from "../automations/publishing.ts";
 import { localeOf } from "../automations/words.ts";
 import type {
   AutomationProposalView,
@@ -1060,7 +1060,10 @@ function AutomationProposalCard({ p, auto }: { p: Proposal; auto: AutomationProp
     [types],
   );
   const title = auto.changes ? t("inbox.flow.change", { name: auto.changes.name }) : auto.name;
-  const can = auto.abilities.map((a) => abilityLine(t, a, (k) => names[k] ?? k, undefined, locale));
+  const can = [
+    ...auto.abilities.map((a) => abilityLine(t, a, (k) => names[k] ?? k, undefined, locale)),
+    ...replyLines(t, auto.steps),
+  ];
   return (
     <section
       className={`card proposal inbox-card detailed automation-proposal${auto.stale ? " stale" : ""}`}

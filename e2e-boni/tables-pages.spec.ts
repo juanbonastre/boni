@@ -269,7 +269,9 @@ test.describe("every row of a list of bars and of a chart", () => {
         await page.keyboard.press("Escape");
         await fault(page, { on: "POST api/data/blocks/rows", status: 500, error: "disk" });
         await title.press("Enter");
-        await expect(panel).toContainText("disk");
+        await expect(panel).toContainText(
+          language === "es" ? "el servidor de Boni ha fallado" : "the Boni server failed",
+        );
         await fault(page, null);
         await page.keyboard.press("Escape");
         await expect(title).toBeFocused();

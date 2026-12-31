@@ -16,7 +16,7 @@ import {
   useState,
 } from "react";
 import { sameSteps, withCode } from "../automations/asking.ts";
-import { abilityLine } from "../automations/publishing.ts";
+import { abilityLine, replyLines } from "../automations/publishing.ts";
 import { DO, localeOf } from "../automations/words.ts";
 import { useStore } from "../store.ts";
 import { useCallNames } from "./AutomationCalls.tsx";
@@ -62,6 +62,7 @@ export function CanDo({ doc, outside }: { doc: Automation; outside: readonly str
       outside: new Set(outside),
     }).map((a) => abilityLine(t, a, nameOf, doc, locale)),
     ...calls.map((name) => t("auto.call.can", { name })),
+    ...replyLines(t, doc.steps),
   ];
   return (
     <section className="auto-pub-part" aria-label={t("auto.pub.canTitle")}>

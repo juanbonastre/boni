@@ -173,7 +173,10 @@ slate `#94a3b8`.
   (task 218; every form in `quick.test.ts`). The half of the day may be said apart («esta noche a las 9», «mañana por la
   tarde a las 5»), twelve at night is the next day's 00:00 and «las 12 de la mañana» noon; a comma or a point after a
   word changes nothing, the words that lead to a date («para el lunes») go with it, and a number of the title («mesa
-  para 4 a las 21:00») stays in it (D-151). Opened to look for something (the lens, `Ctrl+K`, `/`), the events found come
+  para 4 a las 21:00») stays in it (D-151). How long is read in words too («media hora», «una hora y cuarto») beside an
+  hour, and «del 28/12 al 3/1» or «del lunes al viernes» is one all-day event of all those days, over the year's end
+  too, which the preview gives as «Lun 28 dic – Dom 3 ene 2027»; an hour said with several days stays in the title. What
+  can be read in two ways («de lunes a viernes», «cada media hora», «de 3 a 5 de marzo») stays whole in it (D-162). Opened to look for something (the lens, `Ctrl+K`, `/`), the events found come
   before «Crear evento», so `Enter` opens one instead of making another; opened with `N`, to make one, «Crear evento» is
   first. The sidebar's pencil makes the event at once, as the phone's «+» does (task 375), in the days in sight: today
   when it is one of them, else the first (task 384).
@@ -638,6 +641,9 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     for, answered or not, and waits as any other change («1 cambio por enviar»). On a device with no copy nothing is
     made and a toast says it: «Sin conexión: no se ha hecho nada». A form's lists (an expense's categories) are kept on
     the device, so it can be filled in with the app opened without network.
+  - **When the server fails or refuses** and gives no words for a person, the app has them: «No se ha podido: el servidor de
+    Boni ha fallado» or «…no lo ha aceptado», never a code nor a piece of a proxy's page. What was saved or deleted is
+    shown done though the list could not be read again after it (D-159).
 - **A part that failed** (task 330, I-50; `components/Part.tsx` of each app). A fault in the code that draws a part
   takes only that part: a page's block, a table, a row's panel and each of its properties, a field of a form, an
   editor, a card of the Bandeja, a dialog, the calendar's view, its detail and each property of it. In its place, a
@@ -2741,6 +2747,14 @@ AU-222). Who answers it or puts it away is what the server
   it was, on every device: busy, with nothing to press, until it is known. Left, the card goes and the toast says «Está en tus Borradores. Envíala desde
   tu correo.» with «En Gmail» where there is one, and no «Deshacer»: it is deleted in the mail. Discarded, «Deshacer»
   brings it back with what he wrote.
+  One that an automation prepared (task 404, D-157) says so under its small line, muted, over «Para»: «La preparó la
+  automatización «…»». Its step, «Preparar respuesta» (`AutomationPeople.tsx`, reply arrow), is among «Preguntar o avisar»;
+  it and «Llega un correo» are offered only with a mailbox, and an empty canvas, which asks the server nothing, says «Antes
+  hay que conectar un buzón en Ajustes › Correo» when one is chosen without it. Its panel: its cap, a muted line that says
+  where the answer waits and that Boni sends nothing, and «Qué contestar», a box of several lines with no «{ }». What starts
+  the automation besides a mail, and too many letters, are said under that box in `--bad`. «Salida» says «Dejaría una
+  respuesta en la Bandeja», whom it is for and the whole text after a test; «Dejó una respuesta en la Bandeja» in a run;
+  «Sin respuesta» and why when there is none, which is no failure. «Publicar» says it among «Lo que podrá hacer».
 - **«Memoria»** (task 241, `MemoryView.tsx`; docs/preferencias.md §8): what Boni remembers, a page as «Hoy» is, opened
   from the pills over the conversation (on the phone, from the foot of its list) and from «Buscar»; no row of the
   sidebar. Under its title, one muted line says what it is for and how to have something remembered. Then its groups,

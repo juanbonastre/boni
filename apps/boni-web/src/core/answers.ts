@@ -1,5 +1,6 @@
 // What the owner types as a number or a duration, read as he writes it in his language: a question's card
 // (docs/conversacion.md §3.4) and a table's cell, before it goes to the server.
+import { lengthInWords } from "@boni/calendar";
 
 /** Digits in groups of three («1.250», «12.500.000»); a group never starts with a zero («0.500» is not 500). */
 const GROUPED = /^[1-9]\d{0,2}([.,\s]\d{3})+$/;
@@ -89,7 +90,7 @@ const MINUTES = "(?:m|min|mins|minutos?|minutes?)";
 
 /**
  * A duration in minutes, as a cell writes it («1h 30min») and as people do: «90» (minutes), «1:30», «1h30», «2h»,
- * «1h 15min», «45 min», «1,5h». Null when it is none of them (a bare «1,5» says no unit) or not whole minutes.
+ * «1h 15min», «45 min», «1,5h», «media hora». Null when it is none of them (a bare «1,5» says no unit) or not whole minutes.
  */
 export function parseDuration(text: string): number | null {
   const x = text.trim().toLowerCase();
@@ -104,5 +105,5 @@ export function parseDuration(text: string): number | null {
   m =
     /^(\d+):([0-5]\d)$/.exec(x) ??
     new RegExp(`^(\\d+)\\s*${HOURS}\\s*([0-5]?\\d)\\s*${MINUTES}?$`).exec(x);
-  return m ? whole(Number(m[1]) * 60 + Number(m[2])) : null;
+  return m ? whole(Number(m[1]) * 60 + Number(m[2])) : lengthInWords(x);
 }

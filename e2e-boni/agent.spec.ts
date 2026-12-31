@@ -3484,10 +3484,18 @@ test("AU-250 · «Autenticación» in Settings › Correo: the servers his mail 
     "relay.example.org · 13",
   ]);
   await expect(modal.locator("b")).toHaveCount(0);
+  // Refused, or with no network: it is said, and «Ninguno» is still the one there is.
+  for (const way of [{ status: 500, error: "server" }, {}]) {
+    await fault(page, { on: "PUT api/mail/authserv", ...way });
+    await select.selectOption("mx.ejemplo.net");
+    await expect(page.locator(".toast")).toContainText(way.status ? "No se " : "Sin conexión");
+    await expect(select).toHaveValue("");
+  }
+  await fault(page, null);
   await select.selectOption("mx.ejemplo.net");
   await expect(page.getByText("Autenticación guardada")).toBeVisible();
   await expect(select).toHaveValue("mx.ejemplo.net");
-  expect(await requests(page, "PUT api/mail/authserv")).toEqual([
+  expect((await requests(page, "PUT api/mail/authserv")).slice(2)).toEqual([
     'PUT api/mail/authserv {"id":"mx.ejemplo.net"}',
   ]);
   // Back later, the server he picked is no longer in his last mails: still his, and a line says Boni asks.

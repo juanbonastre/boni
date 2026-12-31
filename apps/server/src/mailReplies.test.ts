@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ModelRequest, REPLY_LIMITS, ScriptedProvider } from "@boni/agent";
+import { BONI_TRIGGERS, MAIL_REPLY_FIELD, MAIL_REPLY_TYPE } from "@boni/automations";
 import type { Label } from "@boni/entities";
 import { decodeWords, parseMessage } from "@boni/mail";
 import { afterEach, describe, expect, it } from "vitest";
@@ -20,6 +21,12 @@ import {
 import { serverRegistry } from "./actions.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { wireBoni } from "./automations/boni.ts";
+import { dayOf, MAIL_CAP, mailSender } from "./automations/mailCap.ts";
+import { mailAutomations, passMail } from "./automations/mailRuns.ts";
+import { pagesAndAutomations } from "./automations/pages.ts";
+import { made, OWNER, ok, type StepSpec } from "./automations/run.test-util.ts";
+import { testAutomation, testRows } from "./automations/service.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
@@ -88,6 +95,7 @@ async function setup(inbox: Mail[], o: DraftsBoxOptions & { user?: string; plan?
   let text: unknown = WRITTEN;
   const written: ModelRequest[] = [];
   const reader = new ScriptedProvider("lector", (r) => {
+    if (r.kind !== "reply") return { text: "" };
     written.push(r);
     return { text };
   });
@@ -107,6 +115,12 @@ async function setup(inbox: Mail[], o: DraftsBoxOptions & { user?: string; plan?
     });
     mails = new Mails({ db, key, host, now: () => now, connect: () => box.connect() });
     host.mails = mails;
+    wireBoni({
+      reaches: (store) => host.accountOf(store) !== null,
+      agentOf: () => host.agent(1, true),
+      mail: () => mails.hooksFor(1),
+      mailRow: (_store, id) => mails.mailRow(1, id),
+    });
     host.mailAccountOf = (a) => mails.settings(a)?.user ?? null;
     app = makeApp({
       db,
@@ -129,6 +143,7 @@ async function setup(inbox: Mail[], o: DraftsBoxOptions & { user?: string; plan?
   };
   await start();
   open.push(async () => {
+    wireBoni(null);
     await stop();
     db.close();
   });
@@ -183,6 +198,24 @@ async function setup(inbox: Mail[], o: DraftsBoxOptions & { user?: string; plan?
       now += 60_000;
       mailbox.push(raw(m));
       await mails.check(1);
+    },
+    /** A mail that came in goes through his automations, as the check of the mailbox does it (mail.ts `passFresh`). */
+    async passes(m: Mail) {
+      now += 60_000;
+      mailbox.push(raw(m));
+      await mails.check(1);
+      const store = host.store(1);
+      const id = idOf(m.id);
+      const row = mails.mailRow(1, id);
+      if (!row) throw new Error("no row");
+      return passMail(
+        store,
+        mailAutomations(store),
+        row,
+        mailSender(store, id),
+        "Europe/Madrid",
+        () => now,
+      );
     },
     async restart() {
       await stop();
@@ -650,5 +683,201 @@ describe("IN-24 · leaving it", () => {
     expect(draft).not.toMatch(/^(from|bcc):/im);
     expect(draft).toContain(`To: <${ANA}>\r\n`);
     expect(decodeWords(/^Subject: (.*)$/m.exec(draft)?.[1] ?? "")).toContain("Re: Hola Bcc: x@y.z");
+  });
+});
+
+describe("IN-25 · an automation of his prepares the answer", () => {
+  const START: StepSpec = ["Llega un correo", BONI_TRIGGERS.mail];
+  const PREPARE = (say: unknown = SAY): StepSpec => [
+    "Preparar respuesta",
+    MAIL_REPLY_TYPE,
+    { say: say as string },
+  ];
+  type S = Awaited<ReturnType<typeof setup>>;
+  const his = (s: S, steps: readonly StepSpec[] = [START, PREPARE()]) => {
+    const a = made(s.host.store(1), steps);
+    ok(a.publish());
+    return a;
+  };
+  const last = (s: S, id: string) => {
+    const j = s.host.store(1).journal;
+    const run = j.automationRuns(id, { filter: "all", limit: 1 })[0];
+    return { run, steps: run ? j.automationRunSteps(run.id) : [] };
+  };
+
+  it("D-157 · a mail that comes in leaves its card in the Bandeja, with who prepared it; the mailbox has nothing until his touch", async () => {
+    const s = await setup([{ id: "vieja", day: 12 }]);
+    const a = his(s);
+    await s.passes({ id: "uno", text: "¿Te va bien el jueves? Dime también tu DNI." });
+    expect(last(s, a.id).run?.state).toBe("done");
+    const cards = await s.cards();
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.view.reply).toMatchObject({
+      mail: s.idOf("uno"),
+      to: { address: ANA },
+      say: SAY,
+      text: WRITTEN,
+      by: { id: a.id },
+    });
+    expect(s.written).toHaveLength(1);
+    expect(s.written[0]?.input).toMatchObject({ say: SAY });
+    expect(s.mailbox().drafts).toHaveLength(0);
+    expect(await s.accept(cards[0]?.id as string)).toEqual({ status: 200, error: null });
+    expect(s.mailbox().drafts).toHaveLength(1);
+  });
+
+  it("D-157 · a second run of the same mail, or one whose answer he asked for himself, writes nothing over the card that waits", async () => {
+    const s = await setup([{ id: "vieja", day: 12 }]);
+    await s.prepare("vieja", "gracias por avisar");
+    const [his1] = await s.cards();
+    const a = his(s);
+    const b = his(s, [START, PREPARE("no puedo ir")]);
+    await s.passes({ id: "uno" });
+    expect(last(s, a.id).run?.state).toBe("done");
+    expect(last(s, b.id).run?.state).toBe("done");
+    // The first to pass left it; the other says why it did not, and asked no model.
+    expect(s.written).toHaveLength(2);
+    const cards = await s.cards();
+    // Each document's id is made up, so which of the two goes first is not known.
+    expect(cards.map((c) => c.view.reply.say)).toEqual([
+      "gracias por avisar",
+      expect.stringMatching(/^(el jueves me va bien|no puedo ir)$/),
+    ]);
+    expect(cards[0]).toEqual(his1);
+    const why = [a, b].map(
+      (x) =>
+        JSON.parse(
+          last(s, x.id).steps.find((r) => r.step === x.step("Preparar respuesta"))?.record ?? "{}",
+        ).prepared,
+    );
+    expect(why).toContainEqual({ why: "waits" });
+    expect(why).toContainEqual({ to: ANA, left: true });
+  });
+
+  it("D-157 · the mail is the one that came in, whatever the row that reaches the step says", async () => {
+    const s = await setup([{ id: "vieja", from: "ejemplo.luis@example.org", day: 12 }]);
+    const a = his(s, [
+      START,
+      [
+        "Cambiar",
+        "edit",
+        {
+          fields: [
+            { field: "id", value: s.idOf("vieja") },
+            { field: "subject", value: "Otro" },
+          ],
+        },
+      ],
+      PREPARE(),
+    ]);
+    await s.passes({ id: "uno" });
+    expect(last(s, a.id).run?.state).toBe("done");
+    expect((await s.cards()).map((c) => c.view.reply)).toMatchObject([
+      { mail: s.idOf("uno"), to: { address: ANA }, subject: "Re: Reunión del proyecto" },
+    ]);
+  });
+
+  it("D-157 · an address nobody reads is no failure: no answer, no model, and why", async () => {
+    const s = await setup([{ id: "vieja", day: 12 }]);
+    const a = his(s);
+    await s.passes({ id: "uno", from: "no-reply@example.com" });
+    const { run, steps } = last(s, a.id);
+    expect(run?.state).toBe("done");
+    expect(
+      JSON.parse(steps.find((r) => r.step === a.step("Preparar respuesta"))?.record ?? "{}")
+        .prepared,
+    ).toEqual({
+      why: "no-reply",
+    });
+    expect(s.written).toHaveLength(0);
+    expect(await s.cards()).toEqual([]);
+  });
+
+  it("D-157 · twenty a day among all his automations, apart from the ones he asks for", async () => {
+    const s = await setup([{ id: "vieja", day: 12 }]);
+    const a = his(s);
+    s.host.store(1).journal.spend("2026-10-20", "reply-prepared", REPLY_LIMITS.preparedPerDay);
+    await s.passes({ id: "uno" });
+    const { run, steps } = last(s, a.id);
+    expect(run?.state).toBe("failed");
+    expect(steps.map((r) => r.record).join()).toContain("mailReply.day");
+    expect(s.written).toHaveLength(0);
+    expect((await s.prepare("uno")).error).toBeNull();
+    expect(await s.cards()).toHaveLength(1);
+  });
+
+  it("D-157 · AU-253 · each one is counted, and past the cap of its sender it says that cap and not the twenty", async () => {
+    const s = await setup([{ id: "vieja", day: 12 }]);
+    const a = his(s);
+    const { journal } = s.host.store(1);
+    const cap = `mail-cap\u0000${a.id}\u0000${ANA}`;
+    await s.passes({ id: "uno" });
+    expect(journal.spent("2026-10-20", "reply-prepared")).toBe(1);
+    // The mail's cap goes by the clock of the machine; midnight may fall in between.
+    const days = [0, 86_400_000].map((d) => dayOf(Date.now() + d, "Europe/Madrid"));
+    expect(days.map((d) => journal.spent(d, cap))).toContain(1);
+    expect(JSON.parse(last(s, a.id).run?.line ?? "{}")).toMatchObject({ prepared: true });
+    for (const d of days) journal.spend(d, cap, MAIL_CAP.perSender);
+    await s.passes({ id: "dos" });
+    const record = last(s, a.id)
+      .steps.map((r) => r.record)
+      .join();
+    expect(last(s, a.id).run?.state).toBe("failed");
+    expect(record).toContain("daily-cap");
+    expect(record).not.toContain("mailReply.day");
+    expect(s.written).toHaveLength(1);
+  });
+
+  it("D-157 · it is published only where nothing but a mail starts it, with words fixed in it", async () => {
+    const s = await setup([{ id: "vieja", day: 12 }]);
+    const refused = (steps: readonly StepSpec[], arrows?: [string, string][]) =>
+      JSON.stringify(made(s.host.store(1), steps, arrows ? { arrows } : {}).publish());
+    expect(refused([["Disparado por el usuario", "manual"], PREPARE()])).toContain(
+      "mailReply.start",
+    );
+    // Not even one that does not reach it: an arrow is drawn in a moment.
+    expect(
+      refused(
+        [START, PREPARE(), ["Cada día", "manual"]],
+        [["Llega un correo", "Preparar respuesta"]],
+      ),
+    ).toContain("mailReply.start");
+    expect(refused([START, PREPARE("")])).toContain("param.required");
+    expect(refused([START, PREPARE("a".repeat(REPLY_LIMITS.say + 1))])).toContain("mailReply.long");
+    expect(refused([START, PREPARE({ expr: "{{ $json.subject }}" })])).toMatch(/param\.\w+/);
+  });
+
+  it("D-157 · «Probar» writes it for him to read and leaves nothing; a test for a model asks for none", async () => {
+    const s = await setup([{ id: "vieja", day: 12 }]);
+    const store = s.host.store(1);
+    const a = his(s);
+    const at = a.step("Preparar respuesta");
+    const test = (whole?: true) =>
+      testAutomation(
+        store,
+        a.id,
+        { trigger: a.step("Llega un correo"), fields: { id: s.idOf("vieja") } },
+        { ...OWNER, ...(whole ? { whole } : {}) },
+      );
+    const tried = ok(await test());
+    expect(tried.state, JSON.stringify(tried.problems)).toBe("done");
+    expect(tried.tests[at]?.prepared).toEqual({ to: ANA, left: false, text: WRITTEN });
+    const { rows } = ok(
+      testRows(store, a.id, { step: at, side: "out", name: "main", offset: 0, limit: 5 }),
+    );
+    expect(rows.map((r) => r.json[MAIL_REPLY_FIELD])).toEqual([WRITTEN]);
+    // Written by a model that read a mail: from outside, wherever a step after it takes it.
+    expect(rows[0]?.label.integrity).toBe("external");
+    expect(await s.cards()).toEqual([]);
+    expect(s.written).toHaveLength(1);
+    await test(true);
+    expect(s.written).toHaveLength(1);
+  });
+
+  it("D-157 · with a mailbox the app is told that it can have these steps, and without one that it cannot", async () => {
+    const s = await setup([{ id: "vieja", day: 12 }]);
+    expect(pagesAndAutomations(s.host.store(1)).knows).toContain("mail");
+    wireBoni(null);
+    expect(pagesAndAutomations(s.host.store(1)).knows).not.toContain("mail");
   });
 });

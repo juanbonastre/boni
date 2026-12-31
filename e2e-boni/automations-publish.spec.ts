@@ -1868,6 +1868,13 @@ test.describe("«Fijar» and «Programada»", () => {
     await page.keyboard.press("Escape");
     await openStep(page, "s_01jbuscar");
     const pin = salida(page).getByRole("button", { name: "Fijar" });
+    // Not kept, it is not said to be pinned (D-159).
+    const failing = { status: 500, error: "server" };
+    await fault(page, { on: `PUT api/agent/automations/${NEVER.id}/pins/`, ...failing });
+    await pin.click();
+    await expect(page.locator(".toast")).toContainText("el servidor de Boni ha fallado");
+    await expect(pin).toBeVisible();
+    await fault(page, null);
     await pin.click();
     await expect(salida(page).getByRole("button", { name: "Soltar" })).toHaveAttribute(
       "aria-pressed",
@@ -1884,9 +1891,15 @@ test.describe("«Fijar» and «Programada»", () => {
     await ask.getByLabel("Mínimo").fill("300");
     await ask.getByRole("button", { name: "Probar", exact: true }).click();
     await expect(card(page, "s_01jbuscar").locator(".auto-card-pin")).toHaveText("Salida fijada");
-    // Released by the same button.
+    // Released by the same button; not released on the server, it is still pinned.
     await openStep(page, "s_01jbuscar");
-    await salida(page).getByRole("button", { name: "Soltar" }).click();
+    const release = salida(page).getByRole("button", { name: "Soltar" });
+    await fault(page, { on: `DELETE api/agent/automations/${NEVER.id}/pins/` });
+    await release.click();
+    await expect(page.locator(".toast")).toContainText("Sin conexión");
+    await expect(release).toBeVisible();
+    await fault(page, null);
+    await release.click();
     await expect(card(page, "s_01jbuscar").locator(".auto-card-pin")).toHaveCount(0);
     expect(await recorded(page, "__autoPins")).toEqual(["PUT s_01jbuscar", "DELETE s_01jbuscar"]);
   });

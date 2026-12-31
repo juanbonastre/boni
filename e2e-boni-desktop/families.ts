@@ -9,8 +9,15 @@
  * what they do (`PUT`, `DELETE`): one that saves or deletes with a `POST` is for who writes it to remember.
  */
 
-/** The routes that save or delete with no step and no broken answer in a spec: where they are looked at, or why not. */
-export const ELSEWHERE: Record<string, { test: string } | { why: string }> = {
+/** All of «Ajustes → Bancos» goes through one function, which that test breaks. */
+const BANKS = "banks-settings.spec.ts › said, and nothing on screen changes";
+
+/**
+ * The routes that save or delete with no step and no broken answer in a spec: where they are looked at, or why not.
+ * Several that one function of the screen sends have the test of that function. `nobody`: no app asks for it yet, by that
+ * method of the client or that path; the screen that begins to is the one that breaks it.
+ */
+export const ELSEWHERE: Record<string, { test: string } | { why: string } | { nobody: string }> = {
   "PUT /api/agent/automations/:id/layout": {
     test: "automations.spec.ts › one that does not arrive says «Sin guardar · Reintentar» and is saved",
   },
@@ -30,45 +37,31 @@ export const ELSEWHERE: Record<string, { test: string } | { why: string }> = {
   "DELETE /api/v1/shortcuts/:id": {
     test: "mobile.spec.ts › edit from their menu (or a long press); deleting waits for Undo",
   },
+  "DELETE /api/agent/banks/app": { test: BANKS },
+  "PUT /api/agent/banks/alone": { test: BANKS },
+  "PUT /api/agent/banks/accounts/:key": {
+    test: "banks-settings.spec.ts › one refused stays to be mended",
+  },
+  "DELETE /api/observations/cuts/:cut": {
+    test: "recorded.spec.ts › what the server refuses is said and nothing changes",
+  },
+  "PUT /api/observations/:series/place": { why: "Boni Calendar's: e2e/where.spec.ts breaks it" },
+  "PUT /api/data/memories/:id": {
+    test: "memory.spec.ts › is said on it, and what was written stays",
+  },
+  "PUT /api/shared/:owner/:type/rows/:id": {
+    test: "shared.spec.ts › refused, with no network or with no answer, what was written stays",
+  },
+  "PUT /api/agent/models/roles/:role": { nobody: "models/roles" },
+  "PUT /api/agent/models/tags/:tag": { nobody: "renameTag" },
+  "PUT /api/data/audit/settings": { nobody: "audit/settings" },
+  "PUT /api/v1/charts/order": { nobody: "orderCharts" },
+  "PUT /api/v1/shortcuts/order": { nobody: "orderShortcuts" },
+  "PUT /api/v1/widgets/:id": { nobody: "updateWidget" },
   "PUT /api/account/externals": { why: "Boni Calendar's, with its own suite" },
   "PUT /api/account/prefs": { why: "Boni Calendar's, with its own suite" },
   "PUT /api/collections/reminders": { why: "Boni Calendar's, with its own suite" },
 };
-
-/**
- * The routes nobody has broken on purpose yet, as they were on 2026-12-31. This list only gets shorter: a route breaks in
- * a step or a spec and leaves it, and a new one never enters.
- */
-export const PENDING: string[] = [
-  "DELETE /api/agent/automations/:id/pins/:step",
-  "DELETE /api/agent/automations/functions/:fn",
-  "DELETE /api/agent/banks/app",
-  "DELETE /api/data/rules/:id",
-  "DELETE /api/observations/cuts/:cut",
-  "DELETE /api/pages/:id/shown/:block",
-  "PUT /api/agent/automations/:id/enabled",
-  "PUT /api/agent/automations/:id/pins/:step",
-  "PUT /api/agent/banks/accounts/:key",
-  "PUT /api/agent/banks/alone",
-  "PUT /api/agent/extensions/:id",
-  "PUT /api/agent/models/account/:kind",
-  "PUT /api/agent/models/keys/:connection",
-  "PUT /api/agent/models/roles/:role",
-  "PUT /api/agent/models/tagged",
-  "PUT /api/agent/models/tags/:tag",
-  "PUT /api/data/audit/settings",
-  "PUT /api/data/memories/:id",
-  "PUT /api/data/types/:type/parent",
-  "PUT /api/data/types/:type/roles",
-  "PUT /api/mail/authserv",
-  "PUT /api/observations/:series/place",
-  "PUT /api/shared/:owner/:type/rows/:id",
-  "PUT /api/v1/charts/:id",
-  "PUT /api/v1/charts/order",
-  "PUT /api/v1/shortcuts/:id",
-  "PUT /api/v1/shortcuts/order",
-  "PUT /api/v1/widgets/:id",
-];
 
 /**
  * The files that draw a window, a menu or a sheet of their own (`role="dialog"`), with how many and where their keys are

@@ -230,7 +230,9 @@ export function ChartCardContent({
                     ? t("chart.gone")
                     : state.error === "signed-out"
                       ? t("account.ended")
-                      : (state.error ?? t("chart.loading"))}
+                      : state.error === "failed"
+                        ? t("error.server")
+                        : (state.error ?? t("chart.loading"))}
           </div>
         )}
       </div>
