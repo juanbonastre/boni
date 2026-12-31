@@ -90,6 +90,7 @@ import {
   REPLY_TYPE,
   VIA_BORN,
 } from "./people.ts";
+import { WEB_PARAMS, WEB_TYPE } from "./web.ts";
 
 export const CATEGORIES = ["trigger", "data", "transform", "logic"] as const;
 
@@ -158,9 +159,9 @@ interface ParamBase {
 }
 
 export type ParamSpec = ParamBase &
-  /** `time`: an hour of the day, "HH:MM" (a «Programada»'s rule, AU-114). */
+  /** `time`: an hour of the day, "HH:MM" (a «Programada»'s rule, AU-114). `address`: a web's, in pieces (web.ts, IN-02). */
   (
-    | { control: "value"; of: "text" | "number" | "date" | "time" | "any" }
+    | { control: "value"; of: "text" | "number" | "date" | "time" | "any" | "address" }
     /**
      * One of `options` (keys), or one field. `many`: one or more of `options`, distinct, kept as a list in their
      * order («Por dónde», AU-246); never fields.
@@ -1955,6 +1956,52 @@ const FLOW_STEPS: Readonly<Record<string, StepTypeSpec>> = {
 export const flowStep = (type: string): StepTypeSpec | undefined =>
   Object.hasOwn(FLOW_STEPS, type) ? FLOW_STEPS[type] : undefined;
 
+/**
+ * «Consultar una web» (web.ts, IN-01 to IN-13): once per run whatever arrives (IN-06), and everything it takes is fixed.
+ * Its effect is `none`: it touches no saved data. What it does outside is decided by the policy apart (P34). Only with
+ * `ValidationContext.web`.
+ */
+const WEB_STEP: StepTypeSpec = {
+  type: WEB_TYPE,
+  category: "data",
+  inputs: [MAIN],
+  params: [],
+  actions: [
+    {
+      key: RUN,
+      effect: "none",
+      destroys: false,
+      mode: "all",
+      pairs: false,
+      outputs: [MAIN],
+      params: [
+        // Missing, `webProblems` says it: a proposal may come without one (IN-07).
+        { key: WEB_PARAMS.address, control: "value", of: "address", place: "shown", shape: true },
+        { key: WEB_PARAMS.allowed, control: "value", of: "text", place: "hidden", shape: true },
+        { key: WEB_PARAMS.list, control: "value", of: "text", place: "shown", shape: true },
+        {
+          key: WEB_PARAMS.required,
+          control: "list",
+          place: "option",
+          shape: true,
+          columns: [
+            {
+              key: "field",
+              control: "value",
+              of: "text",
+              place: "shown",
+              required: true,
+              shape: true,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+export const webStep = (type: string): StepTypeSpec | undefined =>
+  type === WEB_TYPE ? WEB_STEP : undefined;
+
 /** The spec of a reader step's type, or undefined. */
 export const readerStep = (type: string): StepTypeSpec | undefined =>
   isReaderType(type) ? READER_STEPS[type] : undefined;
@@ -2180,7 +2227,7 @@ export const boniSpec = (type: string): StepTypeSpec | undefined => BONI_BY_TYPE
  * A type the engine can run by its key: the catalogue's, «Código» (the editor's panel adds it, adding.ts), a reader or
  * the «Agente» (F15: validation lets them in only with `ValidationContext.ai`), a «Personas» step (only with
  * `ValidationContext.people`), one that acts on a page (only with `ValidationContext.pages`), one of calls.ts («Llamar
- * automatización» only with `ValidationContext.calls`), a Boni one (only with `ValidationContext.boni`), or a turn's «Fin de rama» (only with
+ * automatización» only with `ValidationContext.calls`), «Consultar una web» (only with `ValidationContext.web`), a Boni one (only with `ValidationContext.boni`), or a turn's «Fin de rama» (only with
  * `ValidationContext.turn`).
  */
 export const specOf = (type: string): StepTypeSpec | undefined =>
@@ -2195,6 +2242,7 @@ export const specOf = (type: string): StepTypeSpec | undefined =>
           peopleStep(type) ??
           pageStep(type) ??
           flowStep(type) ??
+          webStep(type) ??
           boniSpec(type));
 
 /**

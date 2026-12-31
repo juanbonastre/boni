@@ -81,6 +81,8 @@ export interface Reply {
     | "filter"
     | "highlight"
     | "scroll"
+    /** What the internet answered, with its pages: from outside, always (D-121). */
+    | "web"
     /** A question Boni asked, kept as text once answered, with the answer (docs/conversacion.md §3.4, rule 3). */
     | "asked";
   data: Record<string, Painted>;
@@ -2660,6 +2662,7 @@ const COMPONENTS = new Set([
   "filter",
   "highlight",
   "scroll",
+  "web",
   "asked",
 ]);
 
@@ -2816,6 +2819,19 @@ export interface LeftTask {
   /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
   doneField: string | null;
 }
+/** «Buscar en internet desde el chat» (D-121): the switch, whether there is a key for it, and today's searches. */
+export interface SearchState {
+  on: boolean;
+  key: boolean;
+  today: number;
+  max: number;
+  eur: number;
+}
+/** «Las automatizaciones pueden consultar webs» (IN-13): the switch, and the sites each automation may ask. */
+export interface WebsState {
+  on: boolean;
+  askers: { id: string; name: string; hosts: string[] }[];
+}
 /** What «Cuándo estás libre» goes by, kept in the account: hours of the day, days of the week (Sunday 0), minutes. */
 export interface FreePrefs {
   start: string;
@@ -2838,6 +2854,30 @@ export interface LeftNotice {
   at: string;
   next: number;
   zone: string;
+}
+/** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
+export interface SignedInDevice {
+  id: string;
+  name: string;
+  lastSeen: number;
+  sessions: number;
+  here: boolean;
+  assistant: boolean;
+}
+function parseDevices(b: unknown): SignedInDevice[] {
+  if (!isObj(b) || !Array.isArray(b.devices)) throw new ApiError(502, "bad-answer", "bad-answer");
+  return b.devices.flatMap((d) => {
+    const id = isObj(d) ? str(d.id, 80) : null;
+    if (!isObj(d) || !id) return [];
+    return {
+      id,
+      name: str(d.name, 80) ?? "",
+      lastSeen: typeof d.lastSeen === "number" ? d.lastSeen : 0,
+      sessions: typeof d.sessions === "number" ? d.sessions : 1,
+      here: d.here === true,
+      assistant: d.assistant === true,
+    };
+  });
 }
 /** What the calendars hold today, and what was left undone before it. */
 export interface Today {
@@ -3111,7 +3151,8 @@ export function reveal(text: string): string {
       (c >= 0x2060 && c <= 0x206f) ||
       c === 0x3164 ||
       (c >= 0xfe00 && c <= 0xfe0f) ||
-      c === 0xfeff;
+      c === 0xfeff ||
+      (c >= 0xe0000 && c <= 0xe0fff);
     out += hidden ? `⟦U+${c.toString(16).toUpperCase().padStart(4, "0")}⟧` : ch;
   }
   return out;
@@ -4345,8 +4386,16 @@ export class AgentApi {
         ...(seen ? { seen } : {}),
       }),
     );
-  confirm = async (run: string, confirmation: string, live?: string) =>
-    parseTurn(await this.call("POST", "confirm", { run, confirmation, ...(live ? { live } : {}) }));
+  /** `query`: the phrase of a search as he left it on its card (D-121). */
+  confirm = async (run: string, confirmation: string, live?: string, query?: string) =>
+    parseTurn(
+      await this.call("POST", "confirm", {
+        run,
+        confirmation,
+        ...(live ? { live } : {}),
+        ...(query !== undefined ? { query } : {}),
+      }),
+    );
   async conversations(): Promise<ConversationSummary[]> {
     const b = await this.call("GET", "conversations");
     return parseConversations(isObj(b) ? b.conversations : null);
@@ -5290,6 +5339,12 @@ export class AgentApi {
       throw new ApiError(502, "bad-answer", "bad-answer");
     return { on: b.on === true, at: b.at, next: b.next, zone: str(b.zone, 80) ?? "" };
   };
+  /** Who has a session on the account (D-137), and who still has once that device's is ended. */
+  devices = async () => parseDevices(await this.call("GET", "", undefined, "api/data/devices"));
+  closeDevice = async (id: string) =>
+    parseDevices(
+      await this.call("DELETE", `/${encodeURIComponent(id)}`, undefined, "api/data/devices"),
+    );
   /** «Cuándo estás libre» (the server's free.ts) for some days of this device's zone, and what it goes by. */
   free = async (q: { from: string; to: string; tz: string }): Promise<FreeTimeView> => {
     const b = await this.call("GET", `?${new URLSearchParams(q)}`, undefined, "api/data/free");
@@ -5764,6 +5819,32 @@ export class AgentApi {
     const b = await this.call("GET", "access");
     const list = isObj(b) && Array.isArray(b.types) ? b.types : [];
     return new Map(list.filter(isObj).map((t) => [String(t.id), parseReached(t.actors)]));
+  }
+  /** Whether his automations may ask a web, and the sites each may (IN-13); `on` changes it. */
+  async webs(on?: boolean): Promise<WebsState> {
+    const b = await this.call(
+      on === undefined ? "GET" : "PUT",
+      "webs",
+      on === undefined ? undefined : { on },
+    );
+    if (!isObj(b) || typeof b.on !== "boolean") throw new ApiError(502, "bad-answer", "bad-answer");
+    const askers = (Array.isArray(b.askers) ? b.askers : []).filter(isObj).flatMap((a) => {
+      const [id, name] = [str(a.id, 80), str(a.name, 200)];
+      const hosts = (Array.isArray(a.hosts) ? a.hosts : []).flatMap((h) => str(h, 253) ?? []);
+      return id && hosts.length ? [{ id, name: name ?? "", hosts }] : [];
+    });
+    return { on: b.on, askers };
+  }
+  /** Whether the conversation may search the internet, today's searches and their cost (D-121); `on` changes it. */
+  async search(on?: boolean): Promise<SearchState> {
+    const b = await this.call(
+      on === undefined ? "GET" : "PUT",
+      "search",
+      on === undefined ? undefined : { on },
+    );
+    if (!isObj(b) || typeof b.on !== "boolean") throw new ApiError(502, "bad-answer", "bad-answer");
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+    return { on: b.on, key: b.key === true, today: n(b.today), max: n(b.max), eur: n(b.eur) };
   }
   setAccess = async (id: string, actor: string, level: AccessLevel | null) =>
     void (await this.call("PUT", `access/${encodeURIComponent(id)}`, { actor, level }));

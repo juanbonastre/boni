@@ -28,6 +28,7 @@ import { readCode } from "./javascript.ts";
 import type { Print } from "./partial.ts";
 import { functionsOf } from "./savedFunctions.ts";
 import { type Problem, type ValidationContext, validate } from "./validate.ts";
+import { WEB_TYPE } from "./web.ts";
 import { stepChanges, WRITE_ACTIONS, type WriteAction } from "./writes.ts";
 
 // ---------------------------------------------------------------- the difference
@@ -229,14 +230,18 @@ const OF_ANOTHER: ReadonlySet<string> = new Set([
   "batch.waits",
 ]);
 
+/** An address missing, or not allowed (IN-07): that step says so when the run reaches it, and nothing is asked. */
+export const OF_THE_WEB: ReadonlySet<string> = new Set(["web.address", "web.permission"]);
+
 /**
- * Whether what stops a publish stops a run too. All of it but what another automation became (`OF_ANOTHER`) and two: a field the rows that arrive do not bring, and an
+ * Whether what stops a publish stops a run too. All of it but what another automation became (`OF_ANOTHER`), a web with no permission (`OF_THE_WEB`) and two: a field the rows that arrive do not bring, and an
  * option its field no longer has. A version published with one, or whose collection lost it later, goes on running as
  * it did (that condition passes no row); only testing and publishing say it.
  */
 export const stopsRun = (p: Pick<Problem, "code" | "detail">): boolean =>
   !(
     OF_ANOTHER.has(p.code) ||
+    OF_THE_WEB.has(p.code) ||
     (p.code === "field.unknown" && p.detail?.input !== undefined) ||
     (p.code === "param.value" && p.detail?.option !== undefined)
   );
@@ -317,10 +322,9 @@ export interface AbilitiesContext {
 }
 
 /**
- * The step types the catalogue marks as a source of outside values (a file uploaded, mail: F18; what comes from
- * outside: F20). None in F14d, so «con datos de fuera» comes only from a read of a collection that holds some.
+ * The step types the catalogue marks as a source of outside values: a file uploaded (F18) and a web asked (F20).
  */
-export const OUTSIDE_SOURCES: ReadonlySet<string> = new Set<string>([UPLOAD_TYPE]);
+export const OUTSIDE_SOURCES: ReadonlySet<string> = new Set<string>([UPLOAD_TYPE, WEB_TYPE]);
 
 const ACTION_ORDER = ["read", ...WRITE_ACTIONS] as const;
 

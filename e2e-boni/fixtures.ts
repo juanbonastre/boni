@@ -52,6 +52,8 @@ export interface AutoTestSpec {
   shown?: Record<string, unknown>;
   /** What a «Poner valor» would put in its test (AU-134), as the server keeps it with the step. */
   pageSet?: Record<string, unknown>;
+  /** What a «Consultar una web» asked and what came back (IN-12, `WebRecord`). */
+  web?: Record<string, unknown>;
   /** What it would call (AU-112), until when it would wait and its groups (AU-119). */
   called?: Record<string, unknown>;
   wait?: { until: number };
@@ -329,6 +331,8 @@ export interface Options {
   beforeStop?: boolean;
   /** A server that has all of that and starts nothing by a change of his data (AU-113, AU-117; up to 0.8.140). */
   beforeChanges?: boolean;
+  /** A server from before «Consultar una web» (docs/internet.md, F20a). */
+  beforeWebs?: boolean;
   /** A server from before F17's third part: rows, fed blocks, «Abrir página» and a table's name. */
   beforeFeeds?: boolean;
   /** A server of before the assistant could run an automation (AU-142): «La pueden iniciar» has no «El asistente». */
@@ -403,6 +407,13 @@ export interface Options {
   left?: (Record<string, unknown> & { id: string; day: string; time: string | null })[];
   /** Its notice of each day (`/api/data/left-notice`, task 331), kept as it is changed; null: a server before it. */
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
+  /**
+   * Who else has a session on the account (`/api/data/devices`, D-137), after this device, kept here as the server keeps
+   * them (id «d-this»: another session with this one's name); null: a server before it. Default: nobody else.
+   */
+  devices?:
+    | { id: string; name: string; lastSeen: number; sessions?: number; assistant?: boolean }[]
+    | null;
   /** «Cuándo estás libre» (`/api/data/free`, task 372): what only he is told, and his calendars; null: a server before it. */
   free?: { aside?: string[]; calendars?: { id: string; name: string }[] } | null;
   /** How many were left undone, the ones the server leaves out too. */
@@ -1110,6 +1121,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const memoryUndos = new Map<number, Memory[]>();
       // «Hoy» as apps/server/src/leftUndone.ts changes it; each change's «Deshacer» is what there was before it.
       let left = structuredClone(opts.left ?? null);
+      let devices: NonNullable<typeof opts.devices> | null = null;
       let freePrefs = {
         start: "09:00",
         end: "21:00",
@@ -1920,6 +1932,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(spec.notices ? { notices: spec.notices } : {}),
         ...(spec.shown ? { shown: spec.shown } : {}),
         ...(spec.pageSet ? { pageSet: spec.pageSet } : {}),
+        ...(spec.web ? { web: spec.web } : {}),
         ...(spec.called ? { called: spec.called } : {}),
         ...(spec.wait ? { wait: spec.wait } : {}),
         ...(spec.batch ? { batch: spec.batch } : {}),
@@ -2207,6 +2220,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 "names",
                 ...(opts.beforeAssistant ? [] : ["assistant"]),
                 ...(opts.beforeCalls || opts.beforeChanges ? [] : ["changes"]),
+                ...(opts.beforeWebs ? [] : ["web", ...(opts.sharedDevice ? [] : ["web-allow"])]),
               ],
             }),
       });
@@ -3563,6 +3577,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (["t_tareas", "t_eventos"].includes(rolesFor[1] ?? ""))
             col.calendar = !!(next.date || next.start);
           return [200, JSON.stringify({ roles: next })];
+        }
+        const device = /^api\/data\/devices(?:\/([^/]+))?$/.exec(p);
+        if (device && method === (device[1] ? "DELETE" : "GET")) {
+          if (opts.devices === null) return [404, '{"error":"not-found"}'];
+          if (opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
+          devices ??= opts.devices ?? [];
+          const id = device[1] && decodeURIComponent(device[1]);
+          // Closed already is as good as closed; of this device's own, only the others with its name go.
+          if (id && id !== "d-this" && !(opts.devices ?? []).some((d) => d.id === id))
+            return [404, '{"error":"not-found"}'];
+          const closed = devices.filter((d) => d.id === id).length;
+          devices = devices.filter((d) => d.id !== id);
+          const mine = { id: "d-this", name: settings.device, lastSeen: Date.now() };
+          const list = [
+            { ...mine, sessions: 1, here: true, assistant: false },
+            ...devices
+              .toSorted((a, b) => b.lastSeen - a.lastSeen)
+              .map((d) => ({ sessions: 1, assistant: false, ...d, here: false })),
+          ];
+          return [200, JSON.stringify({ ...(id ? { closed } : {}), devices: list })];
         }
         if (p === "api/data/left-notice") {
           if (opts.leftNotice === null) return [404, '{"error":"not-found"}'];

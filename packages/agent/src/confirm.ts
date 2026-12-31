@@ -55,6 +55,8 @@ const INVISIBLE: readonly [number, number][] = [
   [0x3164, 0x3164],
   [0xfe00, 0xfe0f],
   [0xfeff, 0xfeff],
+  // Tags and more variation selectors: letters nobody sees, which a model reads.
+  [0xe0000, 0xe0fff],
 ];
 const BIDI: readonly [number, number][] = [
   [0x061c, 0x061c],

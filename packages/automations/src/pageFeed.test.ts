@@ -133,6 +133,7 @@ describe("what a block may take its data from (F17)", () => {
       ["Crear", "collection", { collection: moves.key, [ACTION]: "create", permission: "ask" }],
       ["Agente", "agent", {}],
       ["Avisar", "notify", { text: "Hola" }],
+      ["Web", "web", {}],
       ["Preguntar", "ask", {}],
       ["Mostrar", PAGE_SHOW_TYPE, { page: PAGE, block: "b", as: "table" }],
       ["Poner", PAGE_SET_TYPE, { page: PAGE, control: "b", value: "x" }],

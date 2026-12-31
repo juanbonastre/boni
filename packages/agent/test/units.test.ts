@@ -698,6 +698,8 @@ describe("confirmations against visual deception", () => {
     expect(marksOf("hola")).toEqual([]);
     expect(marksOf(`pago${String.fromCodePoint(0x202e)}gnp.exe`)).toEqual(["bidi", "invisible"]);
     expect(marksOf(`ho${String.fromCodePoint(0x200b)}la`)).toEqual(["invisible"]);
+    for (const c of [0xe0041, 0xe0100])
+      expect(marksOf(`hola${String.fromCodePoint(c)}`)).toEqual(["invisible"]);
     expect(marksOf("аna@example.com")).toContain("mixed-script");
     expect(marksOf("ana@exámple.com")).toContain("punycode:xn--exmple-qta.com");
     expect(marksOf("x".repeat(2001))).toEqual(["long"]);
