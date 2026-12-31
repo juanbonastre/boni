@@ -257,6 +257,8 @@ const es = {
     "Se cerró la ventana de la contraseña sin escribirla. No se ha cambiado nada, y al volver a intentarlo no se descarga otra vez.",
   "apps.error.unseen":
     "La ventana de la contraseña no llegó a salir, o se cerró enseguida. Suele pasar si otro programa tiene un menú abierto o el teclado cogido: ciérralo y pulsa «Actualizar». No se descarga otra vez.",
+  "apps.error.reopen":
+    "Este Boni se abrió solo tras la última actualización, y así el sistema no le deja pedir la contraseña. Ciérralo del todo, con «Salir» en su icono de la bandeja, ábrelo y pulsa «Actualizar».",
   "apps.error.no-agent":
     "Este ordenador no puede pedir ahora la contraseña: no responde la parte del sistema que abre esa ventana. Cierra Boni y ábrelo; si sigue igual, cierra la sesión del ordenador y vuelve a entrar.",
   "apps.error.refused":
@@ -6255,6 +6257,8 @@ const en: Record<Key, string> = {
     "The password's window was closed without typing it. Nothing has changed, and trying again does not download it again.",
   "apps.error.unseen":
     "The password's window never showed, or was closed at once. It happens when another program has a menu open or holds the keyboard: close it and press «Update». It is not downloaded again.",
+  "apps.error.reopen":
+    "This Boni opened by itself after the last update, and so the system does not let it ask for the password. Close it with «Quit» in its tray icon, open it and press «Update».",
   "apps.error.no-agent":
     "This computer cannot ask for the password now: the part of the system that opens that window does not answer. Close Boni and open it; if it goes on, log out of the computer and in again.",
   "apps.error.refused":

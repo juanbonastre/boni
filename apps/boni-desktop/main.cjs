@@ -45,7 +45,7 @@ const { createUnsentWindows, FILE: UNSENT_FILE, OWN: OWN_UNSENT, taken } = requi
 const { createCopying } = require("./copying.cjs");
 const { changeMade, dropSent, madeWaiting, noteSent } = require("./made.cjs");
 const autostart = require("./autostart.cjs");
-const { createUpdates } = require("./update.cjs");
+const { createUpdates, openAgain } = require("./update.cjs");
 const { createVoice, MODEL, SPEECH } = require("./voice.cjs");
 
 const PACKAGED_UI = path.join(__dirname, "web", "index.html");
@@ -1403,7 +1403,7 @@ function startUpdated() {
   if (updates.state().phase !== "restart" || quitting) return;
   const own = [...ownWindows.values()].map(({ last }) => `--window=${last}`);
   const seen = mainWindow && !mainUnseen;
-  app.relaunch({ args: [...(seen ? [] : ["--background"]), ...own] });
+  openAgain(execPath(), [...(seen ? [] : ["--background"]), ...own]);
   app.quit();
 }
 /** Boni Calendar is running: Chromium's lock of its one instance, a link named «computer-pid». */
