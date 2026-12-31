@@ -1338,7 +1338,9 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
   - **A qué llega.** Un asistente conectado por el MCP leía más que Boni. En un turno del dueño, Boni tiene ya:
     - `entities.query` y `entities.aggregate` con varias condiciones (`where`, las mismas reglas que `screen.filter`) y
       `entities.query` con orden (`sort`, `order`). La etiqueta del resultado cuenta todos los campos comparados, no
-      solo los que salen. El chat de una página (§4.6) usa la misma consulta y también las tiene, en sus colecciones;
+      solo los que salen. El chat de una página (§4.6) usa la misma consulta y también las tiene, en sus colecciones. Una
+      condición dice lo mismo se escriba como se escriba, y la que no se entiende se le dice al planificador antes de
+      empezar (tarea 403, D-156);
     - `entities.dated`: lo que cae en unos días (31 como mucho) en todas las colecciones, con lo que se repite en
       cada uno de sus días; el mismo código que `timeline` del MCP (`observations/timeline.ts`);
     - `entities.changes`: lo último hecho o cambiado, y quién; como `recent_changes`;

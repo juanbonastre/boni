@@ -39,6 +39,7 @@ import {
 } from "@boni/store";
 import {
   appendMarkdown,
+  boxSaid,
   type DatabaseFilter,
   type DayClock,
   matchesFilters,
@@ -452,6 +453,8 @@ export interface ToolDef<E extends Effect = Effect> {
    * is. The names are the parts that may go in a text he sends to somebody (`copy`).
    */
   onlyShown?: readonly string[];
+  /** The parts a plan may ask of the one value it gives, each that value itself: "$s1.id" is "$s1" (D-156). */
+  goesBy?: readonly string[];
   /**
    * It saves what an automation's run proposed (AU-193): only the owner's acceptance of that proposal runs it (origin
    * `accepted`, P28), and its removals are the confirmation P5 asks for (`Call.ofRun`). Any other origin is refused.
@@ -558,6 +561,7 @@ export class ToolRegistry {
         .filter(([, a]) => a.role === "definition")
         .map(([n]) => n),
       ...(t.onlyShown ? { onlyShown: t.onlyShown } : {}),
+      ...(t.goesBy ? { goesBy: t.goesBy } : {}),
     };
   }
 }
@@ -994,7 +998,19 @@ function matching(
   if (!a.field) return { kept, read };
   const f = fieldByName(def, str(a.field));
   if (!f) throw new ToolError("unknown-field");
-  const given = a.equals ? plain(a.equals) : null;
+  const said = a.equals ? plain(a.equals) : null;
+  // A done box is ticked or not, however it is said; anything else would quietly find nothing (D-156).
+  const box =
+    f.type === "checkbox" && a.equals ? (said === null ? false : boxSaid(said)) : undefined;
+  if (f.type === "checkbox" && a.equals && box === undefined) throw new ToolError("unknown-value");
+  const given = box ?? said;
+  // A day is asked for as in `where`: «today» and «next_7_days» are those days, and what is no day is refused.
+  if ((f.type === "date" || f.type === "datetime") && a.equals && said !== null) {
+    const rules = filterRules(store, typeName(def), { [f.key]: { is: said } });
+    reads(f.id, kept);
+    const kind = () => f.type;
+    return { kept: kept.filter((s) => matchesFilters(s.entity.values, kind, rules, clock)), read };
+  }
   const want = JSON.stringify(namedValue(store, f, given));
   const { contains } = a;
   reads(f.id, kept);
@@ -1280,6 +1296,7 @@ export function coreTools(): ToolRegistry {
   });
   r.register({
     name: "entities.aggregate",
+    goesBy: ["value"],
     icon: "Sigma",
     effect: "read",
     area: "data",
@@ -1512,6 +1529,7 @@ export function coreTools(): ToolRegistry {
     title: "Crear colección",
     describe:
       "A new collection, only when none there is fits: the user sees it whole on a card and says yes. It gives its key, for the entities.create after it",
+    goesBy: ["id", "key"],
     // What a model thinks of making is for him to see whole first (D-128): his structure, not one more record.
     cardInTurn: true,
     args: {
