@@ -65,7 +65,7 @@ export function refusalText(t: T, lang: string, e: unknown, what: Saving): strin
   // Whoever answers it (the server, something before it): the page weighs too much.
   if (e.status === 413 && what === "page")
     return t("page.over.size", { max: PAGE_LIMITS.size / 1e6 });
-  // «Flujos» (flowsCollection.ts): what a change to a flow's row was refused for.
+  // «Automatizaciones» (automationsCollection.ts): what a change to a flow's row was refused for.
   if (e.code.startsWith("flow-")) return t(`flows.err.${e.code.slice(5)}`);
   switch (e.code) {
     case "too-long":

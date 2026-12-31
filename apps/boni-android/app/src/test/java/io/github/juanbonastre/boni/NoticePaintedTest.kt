@@ -101,4 +101,21 @@ class NoticePaintedTest {
         Notices.show(app, asks(null))
         assertEquals(1, posted.size)
     }
+
+    /** In a channel of its own (D-171): what he set for «Avisos» stays, and signing out takes both away. */
+    @Test
+    fun aNoticeWithoutSoundHasItsOwnChannelThatNeitherSoundsNorTakesTheScreen() {
+        Notices.show(app, Notice("n3", "Sacar la basura", 5, silent = true))
+        val nm = app.getSystemService(NotificationManager::class.java)
+        assertEquals(Notices.SILENT, posted.single().channelId)
+        assertNull(nm.getNotificationChannel(Notices.CHANNEL))
+        val channel = nm.getNotificationChannel(Notices.SILENT)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
+        assertEquals("Avisos sin sonido", channel.name.toString())
+        Notices.show(app, Notice("n4", "Otro aviso", 5))
+        assertEquals(setOf(Notices.SILENT, Notices.CHANNEL), posted.map { it.channelId }.toSet())
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, nm.getNotificationChannel(Notices.CHANNEL).importance)
+        Notices.clear(app)
+        assertEquals(0, posted.size)
+    }
 }

@@ -16,7 +16,7 @@ import {
 } from "@boni/calendar";
 import type { UserStore } from "@boni/store";
 import { recordUserRead } from "./audit.ts";
-import { type CalendarSource, taskDoneField } from "./calendarStore.ts";
+import { type CalendarSource, doneLookOf, taskDoneField } from "./calendarStore.ts";
 import { daysApart, type Left, lastDay, leftUndone, modelOf, ownEvents } from "./leftUndone.ts";
 import { tasksOutside } from "./tasksOutside.ts";
 
@@ -39,6 +39,8 @@ export interface TodayItem {
   done: boolean;
   /** The checkbox that marks it done (a task's), by its id. */
   doneField: string | null;
+  /** How it looks once done, when it is not struck through (D-173). */
+  look?: "dim" | "plain";
   /**
    * Of a series kept in one record, which of its times this is and that time's last day, both YYYY-MM-DD: what a tick
    * says back, as with one left undone, for the others to stay as they are (task 325), and the day its page opens on,
@@ -69,6 +71,8 @@ export interface LeftItem {
   moves: boolean;
   /** The checkbox that marks it done, by its id: what a tick made with no connection writes when there is one. */
   doneField: string;
+  /** How it looks as it is ticked, when it is not struck through (D-173). */
+  look?: "dim" | "plain";
 }
 
 /** At most this many of each list: Inicio shows today, not an agenda. */
@@ -141,6 +145,7 @@ function leftList(
     }
     const { when } = seenIn(ev, tz);
     const timed = when.kind === "timed" && whenStartDay(when) === last;
+    const look = doneLookOf(store.schema(), def.id);
     items.push({
       id,
       type: def.id,
@@ -151,6 +156,7 @@ function leftList(
       time: ev.occurrenceDay === undefined ? null : dayToIso(ev.occurrenceDay),
       moves: !ev.linked,
       doneField: box.id,
+      ...(look ? { look } : {}),
     });
   }
   return { items, total: past.length - missed };
@@ -211,6 +217,7 @@ export async function todayOf(
     // In a calendar that keeps no days taken out, one time of it alone cannot be ticked.
     const box =
       e.isTask && (time === null || daysApart(model, e)) ? taskDoneField(store, def.id) : null;
+    const look = box && doneLookOf(store.schema(), def.id);
     items.push({
       id,
       type: def.id,
@@ -220,6 +227,7 @@ export async function todayOf(
       task: e.isTask,
       done: e.done,
       doneField: box?.id ?? null,
+      ...(look ? { look } : {}),
       time: time === null ? null : dayToIso(time),
       day: time === null ? null : dayToIso(lastDay(e, opts.tz)),
     });

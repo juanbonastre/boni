@@ -51,9 +51,9 @@ import {
 import { type T, translator } from "../i18n.ts";
 import type { RowView } from "./client.ts";
 import { MODEL_REFUSALS } from "./failure.ts";
+import { listName } from "./listName.ts";
 import { type CardLabel, type ConditionField, isEmpty } from "./panel.ts";
 import type { LogLine } from "./state.ts";
-import { listName } from "./web.ts";
 
 /**
  * Whose words a parameter is said with: its type's; the Boni steps (F16, E2) share one set, since a parameter of
@@ -296,6 +296,9 @@ export function summaryWords(
     }
     switch (p.control) {
       case "picker":
+        // Several of his situations (D-171), by their names.
+        if (p.many && Array.isArray(v))
+          return v.map((id) => places?.("situation", String(id)) ?? "").join(", ");
         if (typeof v !== "string") return String(v);
         // A page and its block (AU-134) by their names once the app knows them; an id says nothing to him.
         if (

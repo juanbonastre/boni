@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { signedOut } from "../core/account.ts";
+import { doneClass } from "../core/agent.ts";
 import * as B from "../core/chartBuilder.ts";
 import * as M from "../core/chartMath.ts";
 import type { ChartSpec } from "../core/contract.ts";
@@ -22,6 +23,7 @@ import {
   inboxCount,
   inPages,
   loadInbox,
+  newChart,
   openCollection,
   openEditor,
   openOutside,
@@ -180,7 +182,7 @@ export function MobileHome() {
                       void (x.external ? openOutside(x.id) : openRowById(x.id, x.type, x.time))
                     }
                   >
-                    <span className={`m-item-title${x.done ? " done" : ""}`}>
+                    <span className={`m-item-title${doneClass(x.done, x.look)}`}>
                       {x.title || t("page.untitled")}
                     </span>
                     <span className="m-item-sub">
@@ -220,7 +222,7 @@ export function MobileHome() {
             ))}
           </div>
         ) : (
-          <p className="m-hint">{t("home.noCharts")}</p>
+          <p className="m-hint">{t(off.length ? "home.noCharts" : "home.noChartsYet")}</p>
         )}
         {off.length > 0 && (
           <>
@@ -261,11 +263,7 @@ export function MobileHome() {
             )}
           </>
         )}
-        <button
-          type="button"
-          className="m-add"
-          onClick={() => openEditor(B.newSpec(t("charts.newTitle")), true)}
-        >
+        <button type="button" className="m-add" onClick={() => openEditor(newChart(), true)}>
           <Plus size={20} strokeWidth={1.8} />
           {t("charts.new")}
         </button>

@@ -87,6 +87,13 @@ export function limitCases(automation: string): LimitCase[] {
   const no = (error: string, status = 400, more: Record<string, unknown> = {}) =>
     [status, { error, ...more }] as [number, Record<string, unknown>];
 
+  // Before the cases below give it more columns than its title.
+  add("PUT", "data/types/t_private_documentos/quick")(
+    "a quick form that asks for nothing",
+    { skip: ["f_title"] },
+    no("bad-hidden"),
+  );
+
   // ------------------------------------------------------------------ pages
   add("PUT", `pages/${PAGE}`)("a page's name as long as it may be", {
     title: x(PAGE_LIMITS.title),
@@ -508,6 +515,35 @@ export function limitCases(automation: string): LimitCase[] {
     "no role at all",
     { roles: {} },
     no("bad-argument"),
+  )("a look there is not (D-173)", { ticks: { look: "rojo" } }, no("bad-ticks"))(
+    "which are tasks, neither all nor some",
+    { ticks: { all: "sí" } },
+    no("bad-ticks"),
+  )("nothing chosen of its box", { ticks: {} }, no("bad-argument"))(
+    "a box made with no name",
+    { roles: { done: { new: " " } } },
+    no("bad-request"),
+  )(
+    "a box made with a name over its limit",
+    { roles: { done: { new: x(MAX_NAME + 1) } } },
+    no("too-long"),
+  );
+  add("PUT", "data/types/t_libro/quick")("a quick form's name as long as it may be", {
+    on: true,
+    label: x(60),
+  })("a quick form's name over its limit", { label: x(61) }, no("too-long", 400, { max: 60 }))(
+    "a quick form that skips a column there is not",
+    { skip: ["f_nada"] },
+    no("unknown-field"),
+  )("a quick form neither on nor off", { on: 1 }, no("bad-request"))(
+    "a quick form that skips what is no list",
+    { skip: "f_fin" },
+    no("bad-request"),
+  )("a quick form as it was", { on: false, label: "", skip: null });
+  add("PUT", "data/types/t_nada/quick")(
+    "the quick form of a collection there is not",
+    { on: true },
+    no("not-found", 404),
   );
   add("PUT", "data/types/t_libro/row-ui")("as many views as it takes", { views: views(MAX_VIEWS) })(
     "a view too many",
@@ -664,6 +700,19 @@ export function limitCases(automation: string): LimitCase[] {
     { now: { on: true, until: 1 } },
     no("bad-request"),
   )("ended until an hour", { now: { on: false, until: 4e12 } }, no("bad-request"));
+  add("PUT", "data/intention")("nothing to change", {}, no("bad-request"))(
+    "a word for now that has passed",
+    { now: { mode: "quiet", until: 1 } },
+    no("bad-request"),
+  )(
+    "a word for now for more than a day",
+    { now: { mode: "open", until: 4e12 } },
+    no("bad-request"),
+  )("a word for now there is not", { now: { mode: "always", until: 4e12 } }, no("bad-request"))(
+    "a rule there is not",
+    { situation: "s_nada", rule: { calls: "silent" } },
+    no("bad-request"),
+  )("a situation left as it was", { situation: "s_nada", rule: {} }, no("bad-request"));
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»
@@ -979,6 +1028,11 @@ export function limitCases(automation: string): LimitCase[] {
     { monthlyEur: 10_001 },
     no("invalid"),
   );
+  add("PUT", "agent/models/chat")(
+    "the chat's way by no yes or no",
+    { looks: "on" },
+    no("bad-request"),
+  );
   add("POST", "agent/models/list")(
     "a model of no connection",
     { connection: "nadie", model: "uno" },
@@ -1186,6 +1240,17 @@ export function limitCases(automation: string): LimitCase[] {
   v1("a chart taken back that is not one", "POST", "v1/charts/restore", {
     chart: { title: "Uno", kind: "radar" },
   });
+  v1("a chart of a collection not chosen yet", "POST", "v1/charts", {
+    title: "Uno",
+    kind: "bar",
+    period: { kind: "all" },
+    collection: "",
+  });
+  add("POST", "v1/charts")(
+    "a chart of a collection that is not there",
+    { title: "Uno", kind: "number", period: { kind: "all" }, collection: "t_ninguna" },
+    [422, { error: { code: "collection_gone" } }],
+  );
   add("POST", "v1/charts")(
     "a chart with nothing on its axis",
     { title: "Uno", kind: "bar", period: { kind: "all" } },

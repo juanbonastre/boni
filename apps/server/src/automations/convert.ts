@@ -59,9 +59,9 @@ import type {
 } from "@boni/store";
 import { pageTypes } from "../pageChat.ts";
 import { getPage } from "../pages.ts";
-import { type AutomationModels, wireAutomationModels } from "./ai.ts";
 import { BONI_AUTHOR, BONI_STORED, boniOf, wireBoni } from "./boni.ts";
 import { collectionNamed } from "./collections.ts";
+import { type AutomationModels, wireAutomationModels } from "./modelsOf.ts";
 import { aiProblems, contextOf, docHash } from "./publish.ts";
 import { publishedOf } from "./published.ts";
 import { scheduleColumn } from "./scheduleColumn.ts";

@@ -191,6 +191,8 @@ export type ParamSpec = ParamBase &
           | "control"
           | "automation"
           | "situation";
+        /** Several of them, each once (a list of their ids): only of situations. */
+        many?: true;
       }
   );
 
@@ -1494,6 +1496,15 @@ const ASK_ACTION: ActionSpec = {
       key: ASK_PARAMS.callName,
       control: "value",
       of: "text",
+      place: "option",
+      shape: true,
+      when: { param: ASK_PARAMS.via, in: ["call"] },
+    },
+    {
+      key: ASK_PARAMS.callDuring,
+      control: "picker",
+      of: "situation",
+      many: true,
       place: "option",
       shape: true,
       when: { param: ASK_PARAMS.via, in: ["call"] },

@@ -131,7 +131,11 @@ export const MODELS_TEXT = {
   },
 };
 
-/** Ajustes → Modelos (again its place since «Modelos» left «Flujos», docs/sistema.md §4.4; without uses, §5.16) with every part opened: the budget, the keys, a row «De la cuenta» changing, models opened with their cases and the finder. */
+/**
+ * Ajustes → Modelos (again its place since «Modelos» left «Automatizaciones», docs/sistema.md §4.4; without uses,
+ * §5.16) with every part opened: the budget, the keys, a row «De la cuenta» changing, models opened with their cases
+ * and the finder.
+ */
 export async function modelsAudit(page: Page, l: (typeof MODELS_TEXT)["es"], where: string) {
   const issues: string[] = [];
   await page.locator(".sidebar").getByRole("button", { name: l.settings }).click();

@@ -2,9 +2,10 @@ import { Check, ChevronDown, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { numberText } from "../core/answers.ts";
 import { bareAmount, readDay } from "../core/cellInput.ts";
-import { today as deviceToday, untilTomorrow } from "../core/clock.ts";
+import { today as deviceToday } from "../core/clock.ts";
 import type { FormComponent, FormField, Json, Option } from "../core/contract.ts";
 import * as F from "../core/formLogic.ts";
+import { useDeviceDay } from "../deviceDay.ts";
 import { phoneLayout } from "../host.ts";
 import { markPanelEdited, OPTION_LIST_LIMIT, optionList, useStore } from "../store.ts";
 import { Part } from "./Part.tsx";
@@ -12,31 +13,18 @@ import { Part } from "./Part.tsx";
 /** A source's options, `OPTION_LIST_LIMIT` at most; with `query`, those of all of them it matches. */
 export type OptionsLoader = (source: string, query?: string) => Promise<Option[]>;
 
+/** The control of a text that fills a column of another kind; the rest are typed as any (a length: «1h 30min»). */
+const INPUTS: Readonly<Record<string, string>> = {
+  time: "time",
+  datetime: "datetime-local",
+  email: "email",
+  phone: "tel",
+  url: "url",
+};
+
 /** Options drawn at once: past them, the list says there are more. Fewer than a source gives at once, so one cut there says it too. */
 const SHOWN = 200;
 const ASK_AFTER_MS = 200;
-
-/** This device's day, also once midnight passes or the app comes back on another one. */
-function useDeviceDay(): string {
-  const [day, setDay] = useState(() => deviceToday());
-  useEffect(() => {
-    let midnight: ReturnType<typeof setTimeout>;
-    const look = () => {
-      setDay(deviceToday());
-      clearTimeout(midnight);
-      midnight = setTimeout(look, untilTomorrow() + 50);
-    };
-    look();
-    document.addEventListener("visibilitychange", look);
-    window.addEventListener("focus", look);
-    return () => {
-      clearTimeout(midnight);
-      document.removeEventListener("visibilitychange", look);
-      window.removeEventListener("focus", look);
-    };
-  }, []);
-  return day;
-}
 
 /**
  * A server-described form. `onSubmit` returns the server's field errors (empty = done; the form is then left by
@@ -75,6 +63,14 @@ export function FormView({
   const [values, setValues] = useState<F.Values>(() => ({
     ...F.initialValues(form, today),
     ...initial,
+    // Kept as its column's value, it is shown as it is typed.
+    ...Object.fromEntries(
+      form.fields.flatMap((f) =>
+        f.type === "text" && f.column && !F.isEmpty(initial?.[f.id])
+          ? [[f.id, F.typedText(f, initial?.[f.id], lang)]]
+          : [],
+      ),
+    ),
   }));
   // «Hoy» is the day it is saved: left open over midnight, a day nobody chose goes on to the new one (task 332).
   const days = useRef({ now: today, chosen: new Set(Object.keys(initial ?? {})) });
@@ -97,10 +93,14 @@ export function FormView({
   );
   const [sending, setSending] = useState(false);
   const [more, setMore] = useState(false);
-  const fields = form.fields.filter((f) => mode === "capture" || f.type !== "date");
+  const fields = form.fields.filter((f) => mode === "capture" || !F.isMoment(f));
   // Folded: neither required nor filled in by `initial`; an error in one of them unfolds them.
   const folded = (f: FormField) =>
-    collapse && !f.required && F.isEmpty(initial?.[f.id] ?? null) && f.type !== "unknown";
+    collapse &&
+    !form.flat &&
+    !f.required &&
+    F.isEmpty(initial?.[f.id] ?? null) &&
+    f.type !== "unknown";
   const foldedCount = fields.filter((f) => folded(f) && F.isVisible(f, values)).length;
   const showMore = more || fields.some((f) => folded(f) && errors[f.id]);
 
@@ -139,7 +139,7 @@ export function FormView({
     const values = upTo(deviceToday());
     // A date half typed, or one that does not exist, leaves its field's value empty: it is not one left empty.
     const unreadable = form.fields
-      .filter((f) => f.type === "date")
+      .filter((f) => F.isMoment(f) || (f.type === "text" && f.column === "time"))
       .map((f) => f.id)
       .filter(
         (id) =>
@@ -150,11 +150,18 @@ export function FormView({
     const local =
       mode === "values"
         ? // Nothing is required there, but an amount that does not read would be kept as it is.
-          Object.fromEntries(Object.entries(wrong).filter(([, code]) => code === "not-a-number"))
+          Object.fromEntries(
+            Object.entries(wrong).filter(([, c]) => c === "not-a-number" || c.startsWith("bad-")),
+          )
         : wrong;
     if (Object.keys(local).length) {
       setErrors(
-        Object.fromEntries(Object.entries(local).map(([k, code]) => [k, t(`form.${code}`)])),
+        Object.fromEntries(
+          Object.entries(local).map(([k, code]) => [
+            k,
+            t(/^bad-(?!date)/.test(code) ? `db.bad.${code.slice(4)}` : `form.${code}`),
+          ]),
+        ),
       );
       return;
     }
@@ -284,7 +291,9 @@ function FieldView({
               set((bare === v ? v : bare.trim()) || null);
             }}
           />
-          <span className="suffix">{(f.currency ?? "EUR") === "EUR" ? "€" : f.currency}</span>
+          {f.currency !== "" && (
+            <span className="suffix">{(f.currency ?? "EUR") === "EUR" ? "€" : f.currency}</span>
+          )}
         </div>
       );
       break;
@@ -302,6 +311,7 @@ function FieldView({
       ) : (
         <input
           id={id}
+          type={INPUTS[f.column ?? ""] ?? "text"}
           className={`input${error ? " invalid" : ""}`}
           autoComplete="off"
           value={text}
@@ -376,7 +386,8 @@ function FieldView({
                 role="radio"
                 aria-checked={text === o.value}
                 className={`choice${text === o.value ? " on" : ""}`}
-                onClick={() => set(o.value)}
+                // One that may be left out goes as it came.
+                onClick={() => set(text === o.value && !f.required ? null : o.value)}
               >
                 {o.label}
               </button>

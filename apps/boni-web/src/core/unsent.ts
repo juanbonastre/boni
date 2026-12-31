@@ -132,6 +132,8 @@ export type UnsentWrite = {
        * takes the place of, which may still be on their way (D-119, `named`).
        */
       ids?: Record<string, string[]>;
+      /** Refused, none of it is made: it is not sent again a field at a time (a button's values, D-170). */
+      whole?: true;
     }
   | { kind: "new-page"; parent: string | null }
 );
@@ -302,7 +304,7 @@ export type KeptWrite = UnsentWrite & { by?: string };
 export function partsOf(w: UnsentWrite): UnsentWrite[] {
   if (w.kind === "page")
     return Object.entries(w.patch).map(([k, v]) => pageWrite(w.id, { [k]: v }, w.at));
-  if (w.kind !== "row") return [w];
+  if (w.kind !== "row" || w.whole) return [w];
   return [
     ...Object.entries(w.values).map(([f, v]) =>
       rowWrite(w.id, { [f]: v }, undefined, w.at, wasFor(w.was, { [f]: v })),

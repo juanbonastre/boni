@@ -1,6 +1,15 @@
 import type { Label } from "./label.ts";
 import { sameName } from "./names.ts";
-import { ROLE_TYPES, ROLES, type Role, type Roles, rolesOf, rolesProblem } from "./roles.ts";
+import {
+  DONE_LOOKS,
+  ROLE_TYPES,
+  ROLES,
+  type Role,
+  type Roles,
+  rolesOf,
+  rolesProblem,
+  type Ticks,
+} from "./roles.ts";
 import {
   branch,
   type FieldDef,
@@ -77,7 +86,9 @@ export type SchemaOp =
    * The fields that play roles in the collection (roles.ts; `null` takes a role away). Its whole branch must still make
    * sense with them: a daughter plays her mother's roles.
    */
-  | { op: "set_roles"; type: TypeId; roles: Partial<Record<Role, FieldId | null>> };
+  | { op: "set_roles"; type: TypeId; roles: Partial<Record<Role, FieldId | null>> }
+  /** What is chosen of the box of its tasks (`ticksOf`; only what is said changes, `null` takes a choice away). */
+  | { op: "set_ticks"; type: TypeId; ticks: { [K in keyof Ticks]?: Ticks[K] | null } };
 
 export type OpResult =
   | { ok: true; schema: Schema; inverse: SchemaOp }
@@ -335,6 +346,31 @@ export function applySchemaOp(schema: Schema, op: SchemaOp, ctx: OpContext = {})
         if (problem) return fail(t === def.id ? problem : `${t}: ${problem}`);
       }
       return next;
+    }
+    case "set_ticks": {
+      const { all, look, ...unknown } = op.ticks;
+      if (Object.keys(unknown).length) return fail(`unknown choice "${Object.keys(unknown)[0]}"`);
+      if (all !== undefined && all !== null && typeof all !== "boolean")
+        return fail('"all" is true or false');
+      if (look !== undefined && look !== null && !DONE_LOOKS.includes(look))
+        return fail(`"look" is one of ${DONE_LOOKS.join(", ")}`);
+      const { ticks: was = {}, ...rest } = def;
+      const said = {
+        all: all === undefined ? was.all : (all ?? undefined),
+        look: look === undefined ? was.look : (look ?? undefined),
+      };
+      const ticks: Ticks = {
+        ...(said.all === undefined ? {} : { all: said.all }),
+        ...(said.look === undefined ? {} : { look: said.look }),
+      };
+      return update(schema, def, () => (Object.keys(ticks).length ? { ...rest, ticks } : rest), {
+        op: "set_ticks",
+        type: def.id,
+        ticks: {
+          ...(all === undefined ? {} : { all: was.all ?? null }),
+          ...(look === undefined ? {} : { look: was.look ?? null }),
+        },
+      });
     }
     case "set_parent": {
       const parent = op.parent ?? undefined;

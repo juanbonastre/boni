@@ -129,7 +129,7 @@ describe("Boni's own records", () => {
       },
     });
     expect(made).toBe(0);
-    // «Mis datos» and «Flujos» are made apart, over these (myData.test.ts, flowsCollection.test.ts).
+    // «Mis datos» and «Automatizaciones» are made apart, over these (myData.test.ts, automationsCollection.test.ts).
     for (const id of SYSTEM_COLLECTIONS.filter((x) => x !== SYS_DATA && x !== SYS_FLOWS_ID))
       expect(types.find((t) => t.id === id)?.count).toBe(sys.rows(id).length);
     expect(sys.rows("t_sys_runs")).toHaveLength(1);

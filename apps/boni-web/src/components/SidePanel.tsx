@@ -2,15 +2,17 @@ import { kindOf } from "@boni/views";
 import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { OfflineError } from "../core/api.ts";
-import { edited, editingOf } from "../core/chartBuilder.ts";
+import { edited, editingOf, madeOf } from "../core/chartBuilder.ts";
 import { chartProblems, firstProblem } from "../core/chartProblems.ts";
 import type { ChartSpec, Screen } from "../core/contract.ts";
 import { refusedFields } from "../core/queue.ts";
 import {
+  catalogFor,
   closePanel,
   deleteChart,
   errorText,
   loadCatalog,
+  loadDataTypes,
   markPanelEdited,
   optionList,
   preview,
@@ -20,10 +22,12 @@ import {
   setEditPreview,
   submit,
   toast,
+  useCatalogOf,
   useEditing,
   useStore,
 } from "../store.ts";
-import { BlockPanel, kindName } from "./BlockPanel.tsx";
+import { BlockPanel } from "./BlockPanel.tsx";
+import { kindName } from "./blockNaming.ts";
 import { EditorForm } from "./editorFields.tsx";
 import { FormView } from "./FormView.tsx";
 import { OpeningPanel } from "./PageEventPanel.tsx";
@@ -169,15 +173,18 @@ function ScreenPanel({ screen }: { screen: Screen }) {
  */
 export function EditorPanel({ initial, isNew }: { initial: ChartSpec; isNew: boolean }) {
   const t = useStore((s) => s.t);
-  const catalog = useStore((s) => s.catalog);
+  const types = useStore((s) => s.dataTypes);
   const [draft, setDraft] = useState(() => editingOf(initial));
   const { spec } = draft;
+  const catalog = useCatalogOf(spec);
   const [saving, setSaving] = useState(false);
   const problems = chartProblems(t, spec);
   const wrong = firstProblem(problems);
 
   useEffect(() => {
-    loadCatalog().catch(() => undefined);
+    loadCatalog()
+      .then((c) => (c.any && !types ? loadDataTypes() : null))
+      .catch(() => undefined);
   }, []);
   // The card shows the draft's title and colour at once, and the preview once the definition settles (typing a
   // title must not send a request per key).
@@ -252,7 +259,11 @@ export function EditorPanel({ initial, isNew }: { initial: ChartSpec; isNew: boo
               spec={spec}
               cat={catalog}
               problems={problems}
-              edit={(fn) => setDraft((d) => edited(d, fn))}
+              edit={(fn) => setDraft((d) => edited(d, fn, catalogFor(d.spec)))}
+              choose={(collection) => {
+                const next = catalogFor({ collection });
+                if (next) setDraft((d) => editingOf(madeOf(d.spec, collection, next)));
+              }}
             />
           </Part>
         ) : (

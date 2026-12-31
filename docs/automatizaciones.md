@@ -1113,12 +1113,12 @@ interface Connection {
   que podrá hacer»: por cada colección, qué pasos la leen, crean, modifican o eliminan, y con qué se inicia. Una
   automatización entra en el mapa al publicarse (AU-61); un borrador no aparece nunca, y lo que cambia en él no mueve
   el mapa hasta publicar. Sus ejecuciones se cuentan por el índice (A-29), y una prueba no cuenta (A-16). Extiende
-  el mapa de hoy (`FlowMap.tsx` y su cálculo), que sigue enseñando igual los flujos de antes.
+  el mapa de hoy (`BoniMap.tsx` y su cálculo), que sigue enseñando igual los flujos de antes.
   Lo sostienen `versions.test.ts` (todo cambio que un paso puede hacer, `stepChanges`, está en `abilities`) y
   `publish.test.ts` (el mapa lee la publicada y no el borrador).
   Hecho en E2: `abilities` nombra todo cambio de `stepChanges` y toda lectura de una conexión o de un «Colección»,
   también de un paso al que no llega ningún disparador.
-  Hecho en S4: el cálculo del mapa (`flowMap.ts`) da un nodo `automation` por cada automatización publicada, con el
+  Hecho en S4: el cálculo del mapa (`boniMap.ts`) da un nodo `automation` por cada automatización publicada, con el
   nombre de la versión que corre, su número (`version`), sus disparadores (`trigger`), si está encendida y sus
   ejecuciones del periodo; y una flecha «lee» o «escribe» por cada colección de `abilities` sobre esa versión, con
   sus pasos. Las ejecuciones se cuentan con una consulta que contesta el índice `automation_runs_count` sin leer
@@ -1127,7 +1127,7 @@ interface Connection {
   se mide en tiempo de CPU del hilo con `measure` de `@boni/pace` (tarea 182): en el reloj, la recolección de lo que
   dejó la preparación de la prueba y otro trabajo lo paraban a veces (159, 129 y 177 ms contra 150, con el código en
   unos 35 ms; estuvo en cuarentena por la tarea 158).
-  Hecho en P3b: `FlowMap.tsx` pinta el nodo: el rayo, su nombre, «Disparado por el usuario · Programada · versión 2»
+  Hecho en P3b: `BoniMap.tsx` pinta el nodo: el rayo, su nombre, «Disparado por el usuario · Programada · versión 2»
   y sus ejecuciones del periodo; apagada, «Apagada» y en gris; sus flechas «lee» y «escribe»; elegido, «Abrir» lleva
   a ella. Una sin publicar no está nunca (`automations-publish.spec.ts`, AU-47); con 200 automatizaciones, una con
   un año de ejecuciones cada hora, el «Mapa» se pinta dentro de su tiempo, medido con `@boni/pace` (A-15).
@@ -2305,7 +2305,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   contesta `off`.
   Hecho en P1: la ruta del interruptor (`PUT …/:id/enabled`, acción `automations.enable`, tailnet) con su control en
   la cabecera, «Encendida» o «Apagada», que solo sale publicada y no en el teléfono, y la columna «Estado» de la
-  lista con las tres palabras (`flowsCollection.ts`).
+  lista con las tres palabras (`automationsCollection.ts`).
   Apagada con una ejecución a medias (tarea 281): lo que le quede por guardar pregunta, y lo mismo si su mano pasó esa
   celda de «Sí» a otra cosa, o marcó «Solo conocidos», mientras corría. El «Sí» se lee otra vez antes de cada escritura (`stillYes`, `policy.ts`)
   y solo baja, como tras una espera (AU-125). La prueba: `mail.test.ts` («AU-250 · a «Sí» he takes back…»).
@@ -2601,7 +2601,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   las 09:00», «Cada hora a y 15»), y pide «Día» solo con «Cada semana»; sin ninguna, falta (como la rechaza el
   servidor). Su tarjeta dice la primera y cuántas más; «Se inicia» de la lista, publicada, las dice todas, de la
   columna escrita al publicar. En «Ejecuciones», la suya dice «Programada», y la que no corrió, «Omitida: Boni
-  estaba apagado a su hora». Lo sostienen `words.test.ts`, `flowsCollection.test.ts`, la prueba del navegador y la
+  estaba apagado a su hora». Lo sostienen `words.test.ts`, `automationsCollection.test.ts`, la prueba del navegador y la
   del escritorio sobre el servidor de verdad: publicada para el minuto siguiente, corre sola, crea su fila, se ve en
   «Ejecuciones» con la pantalla abierta y se deshace desde ahí.
   Hecho en S4: «No corrió» avisa como un fallo de su racha (`scheduler.test.ts`). La revisión de
@@ -4522,7 +4522,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   `validatePlan` y `checkPlan` (es lo que escribe el modelo, A-01), sus funciones, el traductor de los turnos,
   `rounds.ts`, los lectores, el código de las piezas, el ejecutor de los pasos (abajo), las tablas `flows` y
   `flow_drafts` como archivo cuando ya nada escriba en ellas (abajo), y `runs` y `run_steps` para los turnos. El mapa
-  (`flowMap.ts`, `FlowMap.tsx`) se calcula solo de automatizaciones, y gana la flecha «avisa» (de la tarea 83). En el
+  (`boniMap.ts`, `BoniMap.tsx`) se calcula solo de automatizaciones, y gana la flecha «avisa» (de la tarea 83). En el
   mismo PR se reescriben los principios que hablan de flujos (D-41, D-43, D-44, D-47 a D-53, D-55, D-61, A-16, A-19,
   I-24, I-27), cada uno con su prueba apuntando a la del motor nuevo, `docs/flujos.md` y `docs/sistema.md` dicen
   arriba que los sustituye este documento, y la guía de diseño pierde el editor de antes. La prueba:
@@ -4563,7 +4563,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     (`flows.ts`, que importan `automations/runs.ts`, `notices.ts`, `mailAgain.ts`, `agentReview.ts`, `accuracy.ts` y
     `origin.ts`); `lastSlot`, `graceOf` y `Schedule` (`flowScheduler.ts`, que importa `automations/scheduler.ts`); y, en la app,
     las dos esperas del borrador de `core/flowEdit.ts` (el editor nuevo) con lo que usan de él `DeciderFacts.tsx` y
-    `FlowMap.tsx`, y lo que `FlowMap.tsx` y `core/agent.ts` usan de `core/flowLayout.ts`. Con eso corre la prueba
+    `BoniMap.tsx`, y lo que `BoniMap.tsx` y `core/agent.ts` usan de `core/flowLayout.ts`. Con eso corre la prueba
     pendiente de AU-228 y se cumple la condición (5) de AU-266.
   - **El orden, en cinco PR.** (1) Mudar lo prestado, sin que cambie nada, con la prueba de AU-228. (2) Los documentos
     de Boni desde el código y la decisión de la versión propia; `flows` deja de escribirse, y una prueba lo guarda:
@@ -4586,7 +4586,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     Una convertida nacía cerrada a las páginas, y el botón que iniciaba su flujo se habría quedado sin efecto: al abrir
     la cuenta, la que un botón nombra se abre a las páginas en una versión «De Boni», salvo que la que corre sea del
     dueño (`convertedButtons.ts`, AU-111). Pruebas: `convert.test.ts` («AU-152 …»), `convertedButtons.test.ts`,
-    `flowsCollection.test.ts` («AU-152 · …») y `e2e-boni/automations-before.spec.ts` («AU-152 · …»).
+    `automationsCollection.test.ts` («AU-152 · …») y `e2e-boni/automations-before.spec.ts` («AU-152 · …»).
 - **AU-229** (F16, hecho) · El teléfono, el escritorio y el MCP no se quedan atrás. El teléfono ve, ejecuta,
   enciende y apaga las convertidas como cualquier otra (AU-74), ve el aviso de la conversión y sigue sin editar. Una
   app anterior al despliegue no se rompe: cuando el motor de antes se quita (AU-152), `GET /api/agent/flows` contesta
@@ -4598,8 +4598,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   mira, se ejecuta y se enciende o apaga, sin «Publicar» ni «⋯»; una en el flujo de antes dice «Formato anterior» y no tiene interruptor; ir y volver entre el flujo y la automatización no se ofrece. Las rutas nuevas están
   bajo `api/agent`, así que `Net.kt` y `paths.cjs` no cambian («AU-229 · …»). Falta: `GET /api/agent/flows` con la
   lista vacía cuando se quite el motor de antes (AU-152), y el MCP (AU-144).
-  Hecho (tarea 130, 2026-12-30): `GET /api/agent/flows` contesta una lista vacía durante una versión, y ninguna otra ruta
-  de los flujos contesta (`agent.test.ts`, «AU-229 · …»). Ya no hay una «en el flujo de antes» en el teléfono.
+  Hecho (tareas 130 y 287, 2026-12-31): `GET /api/agent/flows` contestó una lista vacía en las versiones 75 a 78, y ya no
+  está: ninguna ruta de los flujos contesta (`agent.test.ts`, «AU-229 · …»). Ya no hay una «en el flujo de antes» en el teléfono.
 
 ### 5.14 Dónde se cumple cada condición
 
@@ -5254,7 +5254,7 @@ explica nada dentro de la app: son nombres y valores.
   `apps/server/src/models.test.ts` («AU-236 · AU-245 · the «Revisora» with no «Modelo»…»), `apps/server/src/mail.test.ts`
   («AU-245 · the «Modelo» he chose for the «Revisora»…»), `apps/server/src/automations/ai.test.ts` («AU-245 ·
   «Publicar» checks…»), `apps/server/src/automations/mail.test.ts` («AU-221 · AU-245 · …»),
-  `apps/server/src/flowMap.test.ts` y `apps/boni-web/src/core/modelChoices.test.ts` (las de AU-245), y en pantalla
+  `apps/server/src/boniMap.test.ts` y `apps/boni-web/src/core/modelChoices.test.ts` (las de AU-245), y en pantalla
   `e2e-boni/automations-mail-panels.spec.ts` («AU-245 · the «Revisora»'s «Modelo» names…»).
 
   Cuando falla (AU-245):
@@ -5339,7 +5339,7 @@ modelo no hay cifra, como hoy; después, lo que costó la última queda junto a 
   `e2e-boni/models.spec.ts` se reescribe. `docs/design-guide.md` («Ajustes → Modelos» y el chip del chat) cambia
   en ese PR.
 - El chip del chat (`Chat.tsx`, `ModelChip`): la misma lista con «Añadir modelo» al final.
-- El mapa (`flowMap.ts`): los nodos de uso pasan a ser el modelo que contestaría cada paso.
+- El mapa (`boniMap.ts`): los nodos de uso pasan a ser el modelo que contestaría cada paso.
 - Extensiones (`docs/extensiones.md` §9): el papel que declara un paso de una extensión es su clase de llamada, y
   su modelo es el de «De la cuenta» de esa clase; `reviewer` lee con «Lectura».
 - Android y escritorio: `Net.kt` y `paths.cjs` ya dejan pasar `api/agent` entero; no cambian.
@@ -6854,11 +6854,11 @@ Lo que cambia, regla por regla:
   La F14b pone ahí la lógica sin pantalla (el estado del editor, los cambios del grafo, el sitio de las cajas, las
   citas, las filas del panel y las palabras) y, encima, sus componentes. La app importa `@boni/automations`: el
   catálogo y la validación son el mismo código en la app y en el servidor. De lo de hoy se extiende la página de la
-  colección «Flujos» (la lista y su mapa: `FlowsView.tsx`, `FlowMap.tsx`) y se reutilizan el filtro de las vistas
+  colección «Flujos» (la lista y su mapa: `AutomationsView.tsx`, `BoniMap.tsx`) y se reutilizan el filtro de las vistas
   (AU-81), el panel lateral, los menús y `@xyflow/react`; el editor de hoy se queda, sin tocar, para los flujos de
   antes (AU-151).
 - **Fuera en la F16**: `FlowEditor.tsx`, `FlowStepPanel.tsx`, `ExprField.tsx`, `flowLayout.ts`, `flowEdit.ts` y el
-  intérprete de listas para lo guardado. `FlowMap.tsx` se adapta: el mapa se queda.
+  intérprete de listas para lo guardado. `BoniMap.tsx` se adapta: el mapa se queda.
 - **Las apps**: las rutas nuevas entran en `Net.kt` de Android y en `paths.cjs` del escritorio. Las de la F14b
   están bajo `/api/agent/automations`, que los dos ya dejan pasar: no cambian.
 - **En la F15** (los nombres son propuestas; el constructor los cambia si el código pide otros y lo dice en su PR):

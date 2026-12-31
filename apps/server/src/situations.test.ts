@@ -28,6 +28,7 @@ import {
   addSituation,
   changeSituation,
   forgetStretch,
+  goingOn,
   lookAtSigns,
   noteSign,
   placesInUse,
@@ -534,6 +535,40 @@ describe("the hours and the calendar (D-179)", () => {
     // Written on a past hour: it begins nothing.
     await w.tick(TEN + 4 * HOUR, [a, { from: TEN + 3 * HOUR, to: TEN + 3.5 * HOUR }]);
     expect(now()).toEqual([1, 1]);
+  });
+
+  it("D-171 D-179 · what others may have written makes it go on from outside, and what is his own beside it does not", async () => {
+    const w = world();
+    const any = w.make("En clase", [LESSONS, CAR]);
+    const all = w.make("De viaje", [LESSONS, CAR], true);
+    const outside = (now = Date.now()) =>
+      goingOn(w.store, now).map((s) => [s.id === any.id ? "any" : "all", s.outside]);
+    const his = { from: TEN, to: TEN + 5 * HOUR };
+    const theirs = { from: TEN - HOUR, to: TEN + 5 * HOUR, outside: true };
+    await w.tick(TEN, [theirs]);
+    expect(outside()).toEqual([["any", true]]);
+    await w.told(any.signs[1], "began", TEN + MINUTE);
+    await w.told(all.signs[1], "began", TEN + MINUTE);
+    expect(outside()).toEqual([
+      ["any", false],
+      ["all", true],
+    ]);
+    // One of his at the same time: with it alone it would go on too.
+    await w.tick(TEN + 2 * MINUTE, [theirs, his]);
+    expect(outside()).toEqual([
+      ["any", false],
+      ["all", false],
+    ]);
+    await w.told(any.signs[1], "ended", TEN + 3 * MINUTE);
+    expect(outside()).toEqual([
+      ["any", false],
+      ["all", false],
+    ]);
+    // His own hand is his, whatever the calendar says.
+    await w.tick(TEN + 4 * MINUTE, [theirs]);
+    expect(outside()).toContainEqual(["any", true]);
+    await w.hand(any.id, { on: true }, TEN + 5 * MINUTE);
+    expect(outside()).toContainEqual(["any", false]);
   });
 
   it("D-179 · «No es así» holds against the calendar and the hours until they end and begin again", async () => {

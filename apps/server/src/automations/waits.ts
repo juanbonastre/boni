@@ -51,6 +51,8 @@ export type PeopleEvent =
       notice: Notice;
       /** A question the phone's notice can answer with buttons (`noticeAsk`). */
       ask?: NoticeAsk;
+      /** It says that this step of the run asks something, until when. */
+      asks?: { step: string; until: number };
     }
   | { kind: "asked"; automation: string; run: string }
   /** A question to be asked by a call (calls.ts, D-127), with the name he gave it. */
@@ -63,6 +65,8 @@ export type PeopleEvent =
       outside: boolean;
       /** The run had asked something before: it may be long after its hour. */
       after: boolean;
+      /** «Llamar también durante…»: the situations it may ring in whatever they say (docs/situaciones.md §5). */
+      during?: string[];
     };
 
 const channels = new WeakMap<UserStore, EventEmitter>();
@@ -137,8 +141,14 @@ export interface NoticeMore {
   ask?: NoticeAsk;
   /** Who sends it sends it again when it does not fit in the hour: it is never counted as lost, nor tried again there when it is refused (`Push`). */
   again?: true;
-  /** What a tap opens when it is about no run: «Hoy». An app from before opens Boni. */
-  opens?: "today";
+  /** Sent again, it takes the place of the first on the phones, by this. */
+  id?: string;
+  /** What a tap opens when it is about no run: «Hoy», or the notices' settings. An app from before opens Boni. */
+  opens?: "today" | "settings:notices";
+  /** With no sound: only to a device whose app has said that it knows how (`silent` of its registration). */
+  silent?: true;
+  /** What it says, in the place of its text, on a device that is his alone. */
+  own?: string;
   /**
    * One device is enough: the one that gave its address last, and the next only when it did not take it. `id`: sent
    * again, it takes the place of the first on that phone; `ttl`: for how many seconds it waits for a phone that
@@ -222,7 +232,7 @@ export function notifyAsks(
   startedBy?: string,
 ): number {
   let n = 0;
-  const calls: { name: string; outside: boolean }[] = [];
+  const calls: { name: string; outside: boolean; during: string[] }[] = [];
   for (const [step, ask] of waitingAsks(e)) {
     if (ask.notified) continue;
     ask.notified = true;
@@ -230,6 +240,7 @@ export function notifyAsks(
       calls.push({
         name: ask.callName ?? "",
         outside: !!ask.control && !HIS.includes(ask.control.integrity),
+        during: ask.callDuring ?? [],
       });
     const notice = askNotice(id, step, ask, own);
     // As a notice, it passes through the policy as a call with no recipient; refused, nothing is told.
@@ -241,6 +252,7 @@ export function notifyAsks(
       run,
       notice,
       ...(buttons ? { ask: buttons } : {}),
+      asks: { step, until: ask.until },
     });
     n++;
   }
@@ -248,7 +260,17 @@ export function notifyAsks(
   if (calls[0]) {
     const outside = calls.some((c) => c.outside);
     const { name } = calls[0];
-    tellPeople(store, { kind: "call", automation: id, run, name, outside, after });
+    // One call asks them all: it may ring only in the situations that each of them says.
+    const during = calls[0].during.filter((s) => calls.every((c) => c.during.includes(s)));
+    tellPeople(store, {
+      kind: "call",
+      automation: id,
+      run,
+      name,
+      outside,
+      after,
+      ...(during.length ? { during } : {}),
+    });
   }
   return n;
 }

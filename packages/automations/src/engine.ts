@@ -1777,6 +1777,9 @@ class Run {
       ...(asksByCall(step) && typeof step.params[ASK_PARAMS.callName] === "string"
         ? { callName: step.params[ASK_PARAMS.callName] as string }
         : {}),
+      ...(asksByCall(step) && Array.isArray(step.params[ASK_PARAMS.callDuring])
+        ? { callDuring: step.params[ASK_PARAMS.callDuring] as string[] }
+        : {}),
     };
   }
 

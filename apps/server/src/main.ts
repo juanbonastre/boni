@@ -6,8 +6,8 @@ import { startCheckpoints, wrappedKeyProvider } from "@boni/store";
 import { readAccount } from "./account.ts";
 import { AgentHost } from "./agent.ts";
 import { listUsers } from "./auth.ts";
-import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
+import { wireAutomationModels } from "./automations/modelsOf.ts";
 import { AutomationScheduler } from "./automations/scheduler.ts";
 import { backupsKept, CopiesSeen, startBackups } from "./backups.ts";
 import { Banks } from "./banks.ts";
@@ -353,6 +353,8 @@ const leftNotices = new LeftNotices({
 leftNotices.start();
 // His phone ringing to ask him something (calls.ts, D-127).
 agent.calls?.start(() => (agent.hasData ? listUsers(db).map((u) => u.id) : []));
+// What waited for a situation to end, or for his word for now, let go (noticeDoor.ts, D-171).
+agent.door.start(() => (agent.hasData ? listUsers(db).map((u) => u.id) : []));
 // What stopped working and could not be told yet, and what nothing else would try soon, tried again (health.ts).
 agent.health.start(
   () => listUsers(db).map((u) => u.id),
@@ -469,6 +471,7 @@ const stop = () => {
   void automationScheduler.close();
   void leftNotices.close();
   void agent.calls?.close();
+  agent.door.close();
   agent.close();
   server.close();
   publicServer?.close();

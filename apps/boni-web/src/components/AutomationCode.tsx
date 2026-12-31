@@ -5,6 +5,7 @@
  * is marked and completed comes from the core (automations/code.ts, `completions`); nothing here decides it. The
  * code's own text (its console, an error's message) is painted as plain text (A-01).
  */
+
 import {
   type Automation,
   CODE_LIMITS,
@@ -12,7 +13,6 @@ import {
   CODE_PARAMS,
   type CodeContext,
   type CodeFailure,
-  type ConsoleLine,
   completions,
   renameCollectionInCode,
   type Step,
@@ -35,6 +35,7 @@ import type { T } from "../i18n.ts";
 import { carriesField, draggedOf, WouldTable } from "./AutomationRows.tsx";
 import { WriteAi } from "./AutomationWrite.tsx";
 import type { CodeMark } from "./CodeEditor.tsx";
+import { ConsoleLines } from "./ConsoleLines.tsx";
 import { alone } from "./Later.tsx";
 
 // Not read yet and without a connection, it says so in its place, and asks again (task 330: the whole app went blank).
@@ -249,41 +250,6 @@ export function CodeConsole({
       </summary>
       {!empty && <ConsoleLines t={t} lines={lines} dropped={dropped} locale={locale} />}
     </details>
-  );
-}
-
-/**
- * The lines of a «Consola», each with the line of the code that wrote it and its row, and how many were left out:
- * under a step's output (AU-33) and in the «Registro» tree (AU-101). The code's own text, painted as plain text.
- */
-export function ConsoleLines({
-  t,
-  lines,
-  dropped,
-  locale,
-}: {
-  t: T;
-  lines: readonly ConsoleLine[];
-  dropped: number;
-  locale: string;
-}) {
-  return (
-    <ol className="auto-console-lines">
-      {lines.map((l, i) => (
-        <li key={i} className={`auto-console-line ${l.level}`}>
-          <span className="auto-console-text">{l.text}</span>
-          <span className="auto-console-where">
-            {l.line !== undefined && t("auto.console.line", { line: l.line })}
-            {l.row !== undefined && ` · ${t("auto.console.row", { row: l.row + 1 })}`}
-          </span>
-        </li>
-      ))}
-      {dropped > 0 && (
-        <li className="auto-console-more">
-          {t("auto.console.more", { n: dropped.toLocaleString(locale) })}
-        </li>
-      )}
-    </ol>
   );
 }
 

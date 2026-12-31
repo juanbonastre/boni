@@ -410,7 +410,7 @@ test("«Mis datos» over the real server is a collection (F6b): a row per page a
 
 test("Ajustes → Modelos over the real server: the budget and a key, kept sealed and never shown again", async () => {
   const w = await (app as ElectronApplication).firstWindow();
-  // What configures the models is in Ajustes again (docs/sistema.md §4.4: «Modelos» left «Flujos»).
+  // What configures the models is in Ajustes again (docs/sistema.md §4.4: «Modelos» left «Automatizaciones»).
   await w.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
   await w.locator(".modal").getByRole("tab", { name: "Modelos" }).click();
   // The agent is off on this server: no use's card, the spending and the keys still.
@@ -785,6 +785,46 @@ test("a mention in a note opens what it names over the real server (task 110, D-
   await expect(w.locator(".row-title, .doc-title").first()).toHaveValue("Horno");
   await line.locator(".md-mention", { hasText: "Cafetera" }).click({ modifiers: ["Control"] });
   await expect(w.locator(".row-title, .doc-title").first()).toHaveValue("Cafetera");
+});
+
+test("D-177 · the tray opens the forms there are: none until a collection's is switched on, then that one", async () => {
+  const a = app as ElectronApplication;
+  const w = await a.firstWindow();
+  // The tray's menu as Boni builds it, made again with nothing new said.
+  const inTray = (press = "") =>
+    a.evaluate(({ ipcMain, Tray }, press) => {
+      const set = Tray.prototype.setContextMenu;
+      let items: string[] = [];
+      Tray.prototype.setContextMenu = function (this: InstanceType<typeof Tray>, menu) {
+        Tray.prototype.setContextMenu = set;
+        set.call(this, menu);
+        items = (menu?.items ?? [])
+          .filter((i) => i.type !== "separator")
+          .map((i) =>
+            i.submenu ? `${i.label}: ${i.submenu.items.map((x) => x.label).join(", ")}` : i.label,
+          );
+        menu?.items.find((i) => i.label === press)?.click();
+      };
+      ipcMain.emit("shell:labels", {}, {});
+      return items;
+    }, press);
+  const before = await inTray();
+  expect(before).not.toContain("Apuntar compra");
+  await inTree(w).getByRole("button", { name: "Pertenencia", exact: true }).click();
+  await w.getByRole("button", { name: "Formulario rápido" }).click();
+  await w.getByRole("menuitemcheckbox", { name: /^Mostrar en el/ }).click();
+  await w.getByRole("textbox", { name: "Cómo se llama" }).fill("Apuntar compra");
+  await w.keyboard.press("Enter");
+  await expect.poll(() => inTray()).toContain("Apuntar compra");
+  await w.keyboard.press("Escape");
+  await inTray("Apuntar compra");
+  await expect(w.locator(".side-panel h2")).toHaveText("Apuntar compra");
+  await w.keyboard.press("Escape");
+  // With two, one entry that unfolds.
+  await inTree(w).getByRole("button", { name: "Persona", exact: true }).click();
+  await w.getByRole("button", { name: "Formulario rápido" }).click();
+  await w.getByRole("menuitemcheckbox", { name: /^Mostrar en el/ }).click();
+  await expect.poll(() => inTray()).toContain("Apuntar: Persona, Apuntar compra");
 });
 
 test("a boni:// link with the window closed: the window opens on the note at the first click", async () => {

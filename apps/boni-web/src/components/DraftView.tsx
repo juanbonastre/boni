@@ -4,11 +4,20 @@
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Reply } from "../core/agent.ts";
-import { type Draft, draftOf, draftState, keepDraft, openDraft, useOwnViews } from "../ownViews.ts";
+import {
+  type Draft,
+  draftOf,
+  draftState,
+  keepDraft,
+  openDraft,
+  usedHere,
+  useOwnViews,
+} from "../ownViews.ts";
 import { loadDataTypes, loadTableRows, useStore } from "../store.ts";
 import { OwnCards } from "./DatabaseBlock.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { OwnSlots } from "./OwnSlots.tsx";
+import { CalcsCode } from "./OwnView.tsx";
 
 /** How many rows a drawing shows. */
 const SHOWN = 4;
@@ -41,7 +50,7 @@ function Drawn({ d, caption }: { d: Draft; caption: ReactNode }) {
   const state = draftState(d, list, slots);
   const uses = d.from && !d.from.same ? (list?.find((v) => v.id === d.from?.id)?.uses ?? 0) : 0;
   const name = { name: d.name, type: d.type.name };
-  const keep = async (how: "new" | "change" | "place") => {
+  const keep = async (how: "new" | "change" | "place" | "here") => {
     if (busy) return;
     setBusy(true);
     setWhy(await keepDraft(d, how, slots));
@@ -57,7 +66,7 @@ function Drawn({ d, caption }: { d: Draft; caption: ReactNode }) {
     const lost = !document.activeElement || document.activeElement === document.body;
     if (lost) foot.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
   });
-  const button = (label: string, how: "new" | "change" | "place", main = true) => (
+  const button = (label: string, how: "new" | "change" | "place" | "here", main = true) => (
     <button
       type="button"
       className={`btn small${main ? " primary" : ""}`}
@@ -102,11 +111,16 @@ function Drawn({ d, caption }: { d: Draft; caption: ReactNode }) {
       ) : (
         <>
           {d.spec.slots.length > 0 && (
-            <details className="draft-slots">
+            // Which automation a button starts is only his to pick: always in sight, also the one it had.
+            <details
+              className="draft-slots"
+              open={d.spec.slots.some((s) => s.kind === "automation") || undefined}
+            >
               <summary>{t("views.slots")}</summary>
               <OwnSlots type={d.type} spec={d.spec} slots={slots} onSlots={setSlots} />
             </details>
           )}
+          <CalcsCode spec={d.spec} />
           <p className="muted small">
             {t(state === "changed" ? "views.draft.changed" : "views.draft.unsaved")}
             {state !== "changed" &&
@@ -123,8 +137,14 @@ function Drawn({ d, caption }: { d: Draft; caption: ReactNode }) {
             {kind === "same" && button(t("views.use", name), "place")}
             {kind === "change" && (
               <>
-                {state === "new" && button(t("views.saveChange"), "change")}
-                {button(t("views.saveOther"), "new", state === "changed")}
+                {state === "new" &&
+                  button(
+                    uses > 1 ? t("views.changeAll", { n: uses }) : t("views.saveChange"),
+                    "change",
+                  )}
+                {uses > 1 && usedHere(d)
+                  ? button(t("views.onlyHere", name), "here", state === "changed")
+                  : button(t("views.saveOther"), "new", state === "changed")}
               </>
             )}
           </div>

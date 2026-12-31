@@ -3,17 +3,14 @@
  * audit of what it saw and whoever lists them read it here, the same way.
  */
 
-import { type Label, modelMaySee, type TypeDef } from "@boni/entities";
+import { type Label, modelMaySee } from "@boni/entities";
 import type { MemoryPart, MemoryState } from "@boni/entities/shared";
 import type { ProposalRow, StoredEntity, UserStore } from "@boni/store";
+import { memoryPart } from "./memoryPart.ts";
 import { closedNow } from "./tools.ts";
 import { deepLabel, type From, type Val } from "./values.ts";
 
 export type { MemoryPart };
-
-/** The field that says a memory's part, by its id; null in a store its type has none in. */
-export const memoryPart = (def: TypeDef | undefined): string | null =>
-  def?.fields.find((f) => f.key === "part")?.id ?? null;
 
 export interface Memory {
   id: string;

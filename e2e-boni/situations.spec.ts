@@ -253,7 +253,7 @@ test.describe("on a phone", () => {
     await car.getByRole("button", { name: "That's not so" }).click();
     await expect(car).toContainText("Not now, as you said");
     await car.getByRole("button", { name: "Begin" }).click();
-    await car.getByRole("combobox").selectOption({ label: "Until a set time" });
+    await car.getByLabel("Until when").selectOption({ label: "Until a set time" });
     expect(await modal(page).evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: "e2e-boni/screenshots/situations-start-phone.png" });
     await car.getByRole("button", { name: "Cancel" }).click();

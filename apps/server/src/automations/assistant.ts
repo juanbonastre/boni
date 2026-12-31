@@ -16,10 +16,12 @@ import {
   confirmView,
   deepLabel,
   leaf,
+  type Plan,
   plain,
   planToAutomation,
   readStore,
   rowCollectionIn,
+  type Step,
   type ToolRegistry,
   type Val,
 } from "@boni/agent";
@@ -30,6 +32,7 @@ import {
   blocking,
   type Cell,
   FormatError,
+  keepOwnDuring,
   keepOwnExamples,
   keepOwnModels,
   lowerYes,
@@ -141,8 +144,9 @@ export function proposalDoc(
   const safe = kept(a, base?.automation);
   const problems = [
     // The address of a web is his to write and to allow (IN-07): a proposal comes without it, and says so in its card.
+    // One of the situations he chose for a call may be gone: it is not the assistant's to see nor to mend (D-171).
     ...publishChecks(safe, contextOf(store, safe.id, {}, known)).blocks.filter(
-      (p) => !OF_THE_WEB.has(p.code),
+      (p) => !OF_THE_WEB.has(p.code) && !(p.code === "situation.unknown" && p.detail?.gone),
     ),
     ...blocking(safe, aiProblems(store, safe)),
   ].map((p) => `${p.step ?? "automation"}:${p.code}`);
@@ -216,10 +220,11 @@ const UNASKED: ReadonlySet<string> = new Set(["web.address", "web.untested"]);
 
 /**
  * The floor of every document no hand wrote (AU-188, AU-243): its «Modelo»s his, the «Ejemplos» it was not told of kept
- * (D-118), and no «Sí» but those he gave.
+ * (D-118), its calls in the situations he chose alone (D-171), and no «Sí» but those he gave.
  */
 function kept(a: Automation, base: Automation | undefined): Automation {
-  const steps = keepOwnExamples(base?.steps ?? [], a.steps);
+  const had = base?.steps ?? [];
+  const steps = keepOwnDuring(had, keepOwnExamples(had, a.steps));
   return lowerYes({ ...a, steps: keepOwnModels(base?.steps ?? null, steps) }, base);
 }
 
@@ -399,6 +404,10 @@ export function acceptAutomationProposal(
   return { automation: made };
 }
 
+/** A text of an answer with nothing in it that a step gives. */
+const saidThen = (template: unknown) =>
+  !!template && typeof template === "object" && "lit" in template;
+
 /**
  * «Guardar como automatización» (AU-143): what a turn of his did, as a draft. The turn's plan, checked again as the
  * planner's is (A-01), through the same translator (`from: "turn"`), every «Sí» lowered: the owner's hand on a personal
@@ -415,9 +424,19 @@ export function saveTurnAsAutomation(
   if (who.trust !== "personal") return { error: "personal-device-only" };
   const r = store.journal.run(run);
   if (!r || r.origin !== "turn" || r.flow) return { error: "not-found" };
+  // `looks` is no word of a plan (`checkPlan`). A turn that looked before it answered (D-176) wrote its answer from what
+  // it saw that day: the draft would say it again word for word every time, so it goes without it. When nothing but
+  // reading is left there is nothing to save.
+  const { looks, ...plan } = r.plan as Plan;
+  if (looks) {
+    plan.steps = plan.steps.filter((s) => !(s.op === "reply" && saidThen(s.data.template)));
+    const reads = (s: Step) =>
+      s.op === "read" || (s.op === "call" && registry.get(s.tool)?.effect === "read");
+    if (plan.steps.every(reads)) return { error: "only-looked" };
+  }
   const p = proposalDoc(store, registry, {
     name: typeof name === "string" ? name.trim().slice(0, NAME_MAX) : "",
-    plan: r.plan,
+    plan,
   });
   if (!p.ok) return { error: p.problems[0] ?? "invalid" };
   const made = createAutomation(store, kept(p.automation, undefined), { device: who.device, now });

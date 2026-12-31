@@ -9,7 +9,8 @@
 import { type Label, label, lineSaying, type SaidPart } from "@boni/entities";
 import type { ReplyComponent } from "@boni/entities/shared";
 import type { StoredEntity, UserStore } from "@boni/store";
-import { type Notice, type Pending, type Reply, type RowsOf, rowsOfVal } from "./agent.ts";
+import type { Notice, Pending, Reply } from "./agent.ts";
+import { type RowsOf, rowsOfVal } from "./rowsOfVal.ts";
 import { type Painted, paint, parseRef, type Val } from "./values.ts";
 
 export const CONVERSATION = "conversation";
@@ -446,8 +447,9 @@ export function notFound(
   said: boolean,
 ): "nothing-found" | "part-not-found" | "nothing-to-do" | "stopped-there" | null {
   const row = store.journal.run(run);
-  const plan = (row?.plan as { steps?: PlanLine[] } | null)?.steps;
-  if (row?.origin !== "turn" || row.flow || !Array.isArray(plan)) return null;
+  const { steps: plan, looks } = (row?.plan ?? {}) as { steps?: PlanLine[]; looks?: true };
+  // A model that saw what came back says it itself (D-176).
+  if (row?.origin !== "turn" || row.flow || looks || !Array.isArray(plan)) return null;
   const steps = store.journal.steps(run);
   const detail = (s: { detail: unknown }) => (s.detail ?? {}) as Record<string, unknown>;
   const skipped = new Map(steps.filter((s) => s.kind === "skip").map((s) => [s.step, detail(s)]));

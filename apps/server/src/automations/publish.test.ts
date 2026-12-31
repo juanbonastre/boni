@@ -2,7 +2,7 @@
 // map of AU-47; phase F14d): a version is a row that never changes, only the published one runs, and a draft never
 // does. The rule's id is kept in each test's name (`make check` reads them, T-10). A store per test, with collections
 // whose keys and names are shaped like the user's (seed.test-util.ts), and no model call. The map's two (AU-47) are
-// S4's (the map's node of an automation, flowMap.ts).
+// S4's (the map's node of an automation, boniMap.ts).
 
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -33,10 +33,10 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTIONS, runAction } from "../actions.ts";
 import { AgentHost } from "../agent.ts";
 import { addUser } from "../auth.ts";
+import { automationsCollection } from "../automationsCollection.ts";
+import { boniMap, type MapView } from "../boniMap.ts";
 import { openDb } from "../db.ts";
 import { Feeds } from "../feeds.ts";
-import { flowMap, type MapView } from "../flowMap.ts";
-import { flowsCollection } from "../flowsCollection.ts";
 import { makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
 import { automationLabel } from "../ownerLabels.ts";
@@ -345,9 +345,9 @@ describe("only the published version runs (F14d)", () => {
   it("AU-95 · AU-61 · the list says which run a version that is not their draft, and no document is read again until one of them changes", () => {
     const flows = () =>
       new Map(
-        flowsCollection(store).rows.map((r) => [
-          r.id.slice(SYS.flows.automation.length),
-          r.values[SYS.flows.changes] === true,
+        automationsCollection(store).rows.map((r) => [
+          r.id.slice(SYS.automations.automation.length),
+          r.values[SYS.automations.changes] === true,
         ]),
       );
     const a = made(writes("una"));
@@ -803,9 +803,9 @@ describe("a «Sí» only from the user's hand, on the server (F14d)", () => {
       // «Publicar» and the switch: refused from the shared device, done from his own (AU-95, AU-194).
       const rev = Number((await call("GET", path)).body.rev);
       // «Estado» in the list (AU-194): «Sin publicar», then what the switch says.
-      const F = SYS.flows;
+      const F = SYS.automations;
       const state = () =>
-        flowsCollection(own).rows.find((r) => r.id === `${F.automation}${view.id}`)?.values[
+        automationsCollection(own).rows.find((r) => r.id === `${F.automation}${view.id}`)?.values[
           F.state
         ];
       expect(state()).toBe(F.unpublished);
@@ -939,7 +939,7 @@ describe("a «Sí» only from the user's hand, on the server (F14d)", () => {
 describe("the map (F14d)", () => {
   const CLIENTE = typeId("cliente");
   const mapOf = (now = NOW): MapView =>
-    flowMap(store, { now, days: 7, tz: "Europe/Madrid", mailType: null, mailAccount: null });
+    boniMap(store, { now, days: 7, tz: "Europe/Madrid", mailType: null, mailAccount: null });
   const nodeOf = (m: MapView, id: string) => m.nodes.find((x) => x.id === `auto:${id}`);
   const edgesOf = (m: MapView, id: string) =>
     m.edges

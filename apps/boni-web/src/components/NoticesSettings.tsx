@@ -1,5 +1,5 @@
 /**
- * Ajustes › Avisos. On a phone, first who brings them (PhoneNotices.tsx, D-114). Then «Avisarme de lo que quedó sin hacer» (task 331), the account's, whatever the device: a switch and an
+ * Ajustes › Avisos. First whether Boni may interrupt him and what did not sound (Intention.tsx, D-171). On a phone, who brings them (PhoneNotices.tsx, D-114). Then «Avisarme de lo que quedó sin hacer» (task 331), the account's, whatever the device: a switch and an
  * hour. The server tells (leftNotice.ts), and says here when the next one is. Last, «Llamadas» (CallSettings.tsx, D-127).
  */
 import type { LeftNotice, LeftNoticeChange } from "../core/agent.ts";
@@ -8,6 +8,7 @@ import { localeOf, moment } from "../core/format.ts";
 import { agentApi, useStore } from "../store.ts";
 import { CallSettings } from "./CallSettings.tsx";
 import { Loading } from "./Disclosure.tsx";
+import { InterruptSettings } from "./Intention.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { PhoneNotices } from "./PhoneNotices.tsx";
 import { useKept } from "./useKept.ts";
@@ -21,6 +22,7 @@ const HOURS = Array.from(
 export function NoticesSettings() {
   return (
     <>
+      <InterruptSettings />
       <PhoneNotices />
       <LeftNoticeSettings />
       <CallSettings />

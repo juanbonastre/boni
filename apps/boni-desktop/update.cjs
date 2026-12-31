@@ -74,6 +74,32 @@ apt-get install -y -o DPkg::Lock::Timeout=60 "$d"/*.deb || code=$?
 exit $code
 `;
 
+/**
+ * This process can no longer ask for the password: with this flag of the kernel's no program it starts can become root,
+ * and pkexec ends at once. Electron's `app.relaunch` sets it on the app it opens, which keeps it until it is closed; so
+ * did every Boni up to 0.4.121 as it opened again by itself after an update, and the next update failed (D-174).
+ */
+function barred() {
+  try {
+    return /^NoNewPrivs:\s*1/m.test(fs.readFileSync("/proc/self/status", "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Opens `program` once this process has ended, as a menu would: without that flag. `app.relaunch` is not used for it. A
+ * process that has ended and nobody has collected still counts as there, so the wait has an end.
+ */
+function openAgain(program, args) {
+  const wait =
+    'n=0; while kill -0 "$1" 2>/dev/null && [ $n -lt 150 ]; do n=$((n + 1)); sleep 0.1; done; shift; exec "$@"';
+  spawn("/bin/sh", ["-c", wait, "boni-again", String(process.pid), program, ...args], {
+    detached: true,
+    stdio: "ignore",
+  }).unref();
+}
+
 /** What pkexec's end means when it installed nothing: null when what it ran is what ended. Its words have no translation. */
 function refusal({ code, out, missing }) {
   if (missing) return "no-agent";
@@ -111,6 +137,7 @@ function createUpdates({
   limits = LIMITS,
   wait = WINDOW,
   now = () => performance.now(),
+  isBarred = barred,
 }) {
   let running = false;
   let state = { phase: null, percent: 0, error: null };
@@ -230,7 +257,8 @@ function createUpdates({
   /**
    * Installs the versions asked for that are newer than the installed ones. The apps that changed, and why not all of
    * them: "busy", "nothing", "not-published", "download", "bad-file", "cancelled" (the password's window was closed), "unseen" (it never
-   * showed, as far as can be told), "no-agent" (nothing here asks for a password), "refused", "install", "partial".
+   * showed, as far as can be told), "reopen" (this Boni cannot ask for it until it is closed and
+   * opened, `barred`), "no-agent" (nothing here asks for a password), "refused", "install", "partial".
    * What was downloaded stays until it is installed.
    */
   async function update(wanted) {
@@ -246,6 +274,7 @@ function createUpdates({
         (a) => now[a] && VERSION.test(String(wanted?.[a])) && newer(wanted[a], now[a]),
       );
       if (apps.length === 0) return { updated: [], error: "nothing" };
+      if (isBarred()) return failed("reopen");
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       const mine = apps.map((a) => fileOf(a, wanted[a]));
       for (const f of fs.readdirSync(dir))
@@ -278,4 +307,4 @@ function createUpdates({
   return { installed, tidy, update, state: () => state };
 }
 
-module.exports = { createUpdates, INSTALL, newer, refusal };
+module.exports = { createUpdates, INSTALL, newer, refusal, barred, openAgain };

@@ -4,7 +4,7 @@
  */
 import { useEffect } from "react";
 import { automationsClient, type ConversionList } from "../automations/client.ts";
-import { agentApi, inOwnWindow, showFlows, toast, useStore } from "../store.ts";
+import { agentApi, inOwnWindow, showAutomations, toast, useStore } from "../store.ts";
 
 const client = automationsClient(agentApi);
 
@@ -44,7 +44,7 @@ export function useConversionNotice() {
         // On the phone the list is under «Páginas»; the desktop has no tabs.
         const open = () => {
           useStore.setState({ tab: "pages" });
-          showFlows();
+          showAutomations();
         };
         toast(t("auto.conv.title"), { label: t("auto.conv.open"), run: open });
       },

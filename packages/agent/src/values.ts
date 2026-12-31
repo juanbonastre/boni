@@ -32,7 +32,8 @@ export type Val =
        */
       asked?: Record<string, Val>;
     }
-  | { t: "list"; items: Val[]; label: Label; derived: boolean }
+  /** `more`: the tool that gave it had more than it could give (`cutRows`). */
+  | { t: "list"; items: Val[]; label: Label; derived: boolean; more?: true }
   | { t: "rec"; fields: Record<string, Val>; label: Label; derived: boolean };
 
 export const leaf = (value: Json, l: Label, derived = false): Val => ({

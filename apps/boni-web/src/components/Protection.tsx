@@ -5,8 +5,8 @@ import { AI_LEVELS, type AiLevel, type DataType } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { changeProtection, saveRule, toast, useStore } from "../store.ts";
 import { asRest } from "./AiLevels.tsx";
-import { FilterEditor, filterText, opsFor } from "./DatabaseBlock.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
+import { FilterEditor, filterText, opsFor } from "./FilterEditor.tsx";
 import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
 
 /**

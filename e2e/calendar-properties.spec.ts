@@ -200,9 +200,12 @@ test("what is refused or does not arrive goes back to what the server has, and s
   await expect(on).toHaveAttribute("aria-label", colour as string);
   await page.unroute("**/api/collections/**");
 
-  // The day, the times and the tasks are the collection's: shown, not changed here.
-  for (const role of ["Fecha", "Hora de inicio", "Hora de fin", "Tareas"])
+  // The day and the times are the collection's: shown, not changed here, and it says where. Its box is (D-173).
+  for (const role of ["Fecha", "Hora de inicio", "Hora de fin"])
     await expect(modal(page).getByLabel(role, { exact: true })).toBeDisabled();
+  await expect(modal(page)).toContainText("se eligen en Boni, en la página de la colección");
+  await expect(modal(page).getByLabel("Tareas", { exact: true })).toHaveCount(0);
+  await expect(modal(page).getByRole("combobox", { name: "Casilla" })).toBeEnabled();
   await expect(typeOf(page, 0).locator("option", { hasText: "Proyecto" })).toHaveCount(0);
   // The link to external events is the calendar's own.
   await modal(page).getByLabel("Evento externo", { exact: true }).selectOption("Sin título");
@@ -304,8 +307,27 @@ test("a change with no answer in 15 seconds, or made offline, goes back to what 
   await page.clock.fastForward(5_000);
   await expect(toast).toHaveCount(0);
   await page.unroute(definition);
+  // How a done one looks (D-173) goes the same way.
+  const done = "**/api/collections/done";
+  const chosen = modal(page).getByRole("radio", { name: "Tachada" });
+  await page.route(done, () => {
+    asked++;
+  });
+  await modal(page).getByText("Atenuada", { exact: true }).click();
+  await expect.poll(() => asked).toBe(2);
+  await page.clock.fastForward(15_000);
+  await expect(toast).toContainText("No se pudo guardar");
+  await expect(chosen).toBeChecked();
+  await page.clock.fastForward(5_000);
+  await expect(toast).toHaveCount(0);
+  await page.unroute(done);
 
   await context.setOffline(true);
+  await modal(page).getByText("Atenuada", { exact: true }).click();
+  await expect(toast).toContainText("No se pudo guardar");
+  await expect(chosen).toBeChecked();
+  await page.clock.fastForward(5_000);
+  await expect(toast).toHaveCount(0);
   await calendarName(page).fill("Sin conexión");
   await calendarName(page).press("Enter");
   await expect(toast).toContainText("No se pudo guardar");

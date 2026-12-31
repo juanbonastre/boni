@@ -19,7 +19,6 @@ import { formOf, summary } from "../core/shortcuts.ts";
 import { host } from "../host.ts";
 import {
   addRow,
-  CAPTURE_SCREEN,
   chosenShow,
   configured,
   deleteShortcut,
@@ -31,6 +30,7 @@ import {
   openScreen,
   openShortcutEditor,
   pinToHome,
+  quickButtons,
   runShortcut,
   showTab,
   uploadFiles,
@@ -109,10 +109,7 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
   // The browser's Back has the second step to close too.
   useBackLayer(step === "where");
   const file = useRef<HTMLInputElement | null>(null);
-  const buttons = (home?.components ?? []).filter((c) => c.type === "button");
-  const actions = buttons.length
-    ? buttons.map((b) => ({ label: b.label, screen: b.screen }))
-    : [{ label: t("capture.title"), screen: CAPTURE_SCREEN }];
+  const actions = quickButtons(home);
   if (step === "where")
     return (
       <BottomSheet title={t("create.where")} close={close} back={() => setStep("what")}>
@@ -179,27 +176,30 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
           />
         ))}
       </div>
-      <button
-        type="button"
-        className="m-add"
-        onClick={() => {
-          close();
-          openShortcutEditor(
-            {
-              id: "",
-              label: "",
-              screen: actions[0]!.screen,
-              values: {},
-              mode: "open",
-              color: null,
-            },
-            true,
-          );
-        }}
-      >
-        <Plus size={20} strokeWidth={1.8} />
-        {t("shortcut.new")}
-      </button>
+      {!actions.length && home && <p className="muted small m-hint">{t("quick.hint")}</p>}
+      {actions[0] && (
+        <button
+          type="button"
+          className="m-add"
+          onClick={() => {
+            close();
+            openShortcutEditor(
+              {
+                id: "",
+                label: "",
+                screen: actions[0]!.screen,
+                values: {},
+                mode: "open",
+                color: null,
+              },
+              true,
+            );
+          }}
+        >
+          <Plus size={20} strokeWidth={1.8} />
+          {t("shortcut.new")}
+        </button>
+      )}
       <h3 className="m-label">{t("create.new")}</h3>
       <ul className="m-group">
         <li className="m-item">

@@ -10,16 +10,15 @@ import {
   type ChartSpec,
   chartRecords,
   computeChart,
-  matches,
   type Period,
   SpecError,
 } from "./chart.ts";
 import type { ChartLang } from "./chartWords.ts";
-import { currencyOf, mainCurrency } from "./currency.ts";
 import { type DayClock, spanOf } from "./dates.ts";
-import { entityMonths, entityProfile, moneyMeasured } from "./entities.ts";
+import { entityMonths } from "./entities.ts";
 import type { DataBlock } from "./page.ts";
 import { type ControlBlock, heldValue, refOf } from "./pageValues.ts";
+import { chartProfile, dayField } from "./rowsProfile.ts";
 import { SYS } from "./templates.ts";
 
 /**
@@ -98,43 +97,7 @@ export function blockDateField(
   def: TypeDef,
   types: Readonly<Record<string, TypeDef>> = { [def.id]: def },
 ): string {
-  if (b.date) return b.date;
-  const roles = rolesOf({ types }, def.id);
-  const day = roles.date ?? roles.start;
-  // Only among the shown, as the panel lists them (`catalogueData`): what it says is what is used.
-  const dates = def.fields.filter(
-    (f) => (f.type === "date" || f.type === "datetime") && !f.archived && !f.hidden,
-  );
-  return (dates.find((f) => f.id === day) ?? dates[0])?.id ?? "";
-}
-
-/**
- * How a block reads its rows. Its amounts are in the currency most of the rows it filters are in, whatever its period, so
- * that it does not change from one month to the next: the rest are left out and it says how many (D-86, task 277).
- */
-function profileOf(
-  def: TypeDef,
-  types: Readonly<Record<string, TypeDef>>,
-  spec: ChartSpec,
-  rows: readonly Entity[],
-  o: { dateField: string; zone: string; titleOf?: (id: string) => string | null },
-) {
-  const amount = rolesOf({ types }, def.id).amount;
-  const read = { ...o, ...(amount ? { amount } : {}) };
-  const plain = entityProfile(def, read);
-  const f = moneyMeasured(def, spec.measure ?? "count", amount);
-  if (!f) return plain;
-  const currency = mainCurrency(
-    rows
-      .filter(
-        (e) =>
-          e.deleted === undefined &&
-          plain.number(e, f.id) !== null &&
-          (spec.filters ?? []).every((rule) => matches(plain, e, rule)),
-      )
-      .map((e) => currencyOf(def.fields, e.values, e.values[f.id])),
-  );
-  return entityProfile(def, { ...read, currency });
+  return dayField(def, types, b.date);
 }
 
 /**
@@ -210,7 +173,7 @@ export function computeBlock(
   try {
     const spec = blockChartSpec(b, controls);
     const data = computeChart(
-      profileOf(def, types, spec, rows, {
+      chartProfile(def, types, spec, rows, {
         dateField,
         zone: o.zone,
         ...(o.titleOf ? { titleOf: o.titleOf } : {}),
@@ -255,7 +218,7 @@ export function blockRows(
   try {
     const spec = blockChartSpec(b, controls);
     const rows = chartRecords(
-      profileOf(def, types, spec, all, {
+      chartProfile(def, types, spec, all, {
         dateField,
         zone: o.zone,
         ...(o.titleOf ? { titleOf: o.titleOf } : {}),

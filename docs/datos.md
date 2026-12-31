@@ -50,14 +50,14 @@ título siguiente. Tras el título van los puntos DT que el apartado define; un 
   - **12.2 Cómo lo hacen otros** (DT-55): Google Calendar, Notion, Immich y 1Password; y D6b, «Cuándo estás libre», con su «Cuando falla».
   - **12.3 D6c: una colección con alguien** (DT-56, DT-57): la colección se queda en el almacén de su dueño, el nivel con que la abre otra cuenta y cómo queda lo que esa persona escribe.
   - **12.4 Cómo entra otra persona, y D6a** (DT-53, DT-54): la cuenta y la red privada que necesita, lo que otra cuenta no encuentra, lo que es solo de quien lleva el servidor, y «Cuando falla (D6a)».
-  - **12.5 D6d: un dispositivo compartido** (DT-58, DT-59): los niveles de confianza de un aparato, marcarlo como compartido y elegir qué enseña.
+  - **12.5 D6d: los dispositivos de la cuenta, y uno compartido** (DT-58, DT-59): los niveles de confianza de un aparato, y por qué no se construye uno que miren varios.
   - **12.6 Sin comprobar**: lo que falta por probar de D6: el modelo, compartir una máquina de la red, lo leído de otras aplicaciones y la zona horaria.
 
 **Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros), D2
-(historial), D3 (varios escritores), D4 (actores y permisos), D5 (observaciones) y D7 (la copia en el dispositivo);
-de D6, compartir, falta solo el dispositivo compartido (§12)** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
-medidas: la 176 (qué pesa el almacén real) y la 178 (dónde guardar observaciones; `docs/rendimiento.md`, «Dónde
-guardar las observaciones»).
+(historial), D3 (varios escritores), D4 (actores y permisos), D5 (observaciones), D6 (compartir)
+y D7 (la copia en el dispositivo); un dispositivo que miren varios no se construye (§12.5)** (§6). Ninguna empieza sin
+su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos medidas: la 176 (qué pesa el almacén real) y la 178
+(dónde guardar observaciones; `docs/rendimiento.md`, «Dónde guardar las observaciones»).
 
 Extiende `docs/nucleo.md` §5 («Almacén») y §7.7 («Registro y deshacer»), `docs/clases.md` §6 («Interfaces») y lo que
 ven los modelos (`ai_access`, `zones`, `ai_rules`). No cambia el motor del agente ni el de políticas (`docs/nucleo.md`
@@ -451,7 +451,7 @@ hecha un agente que no la construyó compara su sección con el cambio (`docs/ag
 | **D6a** Otra cuenta en el servidor | Lo que es de una cuenta y lo que es de la máquina (§12.4) | Otra cuenta no encuentra nada suyo, no gasta sus claves de IA y no ve ni puede empezar la actualización del servidor | en main |
 | **D6b** Cuándo está libre | Una respuesta sobre su tiempo, sin dar sus datos (§12.2) | Pide cuándo puede quedar la semana que viene, ve el texto tal como saldrá y lo envía él | en main |
 | **D6c** Una colección con alguien | Un nivel para otra persona, y quitárselo (§12.3) | Comparte una colección con una segunda cuenta y los dos la cambian; lo demás suyo no lo ve la otra | en main |
-| **D6d** Un dispositivo compartido | Un aparato que miran otros enseña solo lo elegido (§12.5) | Marca una tableta como compartida, elige qué enseña, y ahí no hay nada más ni se puede confirmar nada | pendiente |
+| **D6d** Los dispositivos de la cuenta | Verlos y cerrar la sesión de uno; el que miran varios no se construye (§12.5) | Pierde el móvil y cierra su sesión desde el ordenador | en main |
 | **D7** Copia en el dispositivo | La copia local y su sincronía | Abre la app sin red, busca y edita; al volver, lo suyo entra mezclado por campo (diseño: §11) | en main |
 
 D3 necesita D2; D4, D3; D7, D3 y D4. D5, D6 y D7 no dependen una de otra. Van D5, D7 y D6 (2026-12-24; D6 en cuatro partes desde
@@ -1873,18 +1873,20 @@ Quien lleva el servidor tiene la llave de todos los almacenes: a quien entre hay
 - **Móvil**: no aplica, porque no hay pantalla nueva. En «Servidor», la otra cuenta lee que se actualiza a mano; las
   palabras propias van con D6c, que es cuando habrá otra cuenta.
 
-### 12.5 D6d: un dispositivo compartido
+### 12.5 D6d: los dispositivos de la cuenta, y uno compartido
+
+**Un dispositivo compartido no se construye (decidido el 2026-12-31): no hay ni se espera una tableta o una tele con Boni
+que usen varios.** Si un día la hay, se empieza por lo que sigue, mirando antes cómo lo resuelven otras aplicaciones.
 
 Está a medias: hay tres niveles de confianza y el servidor ya no deja confirmar ni abrir colecciones desde uno que no
 sea personal, pero ninguna app dice qué clase de aparato es al entrar y nada llama a `setTrust`. Todos quedan como
 personales, también un navegador por la entrada pública (decidido: se queda así).
 
-- **DT-58** (D6d, en parte) · En Ajustes se ven los dispositivos con la sesión abierta; se cierra la de uno, y se marca
-  como compartido. Bajarlo es inmediato y vacía su copia; volver a hacerlo personal se hace desde otro que lo sea.
-  Hecho: verlos y cerrar la de uno, solo desde un dispositivo personal (tarea 383, D-137). Falta marcarlo, sobre esa
-  misma lista («Dispositivos», en Ajustes › Cuenta).
-- **DT-59** (D6d, pendiente) · Un dispositivo compartido enseña solo las páginas elegidas para él, empieza sin ninguna, no
-  confirma nada y su chat no lee lo demás.
+- **DT-58** (D6d, hecho) · En Ajustes › Cuenta se ven los dispositivos con la sesión abierta y se cierra la de uno, solo desde
+  un dispositivo personal (tarea 383, D-137). Marcar uno como compartido iría sobre esa misma lista: bajarlo sería inmediato
+  y vaciaría su copia, y volver a hacerlo personal se haría desde otro que lo sea.
+- **DT-59** (D6d, descartado) · Un dispositivo compartido enseñaría solo las páginas elegidas para él, empezaría sin ninguna,
+  no confirmaría nada y su chat no leería lo demás: no hay ninguno.
 
 Es de su cuenta y para su casa: no sustituye a D6c, y D6c no lo necesita.
 

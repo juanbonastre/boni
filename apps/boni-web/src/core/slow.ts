@@ -20,7 +20,7 @@ export const CUT_SHOWN_FOR = 10_000;
  * carries `live` (its steps arrive as they happen). Their own place shows what they do («Comprobando…», the live steps), so «Servidor lento» would be false for them.
  */
 const LONG_WORK =
-  /^api\/(agent\/(turn|answer|confirm|decline|press|flows\/[^/]+\/(test|run)|automations\/[^/]+\/(run|try|test|ask)|automations\/[^/]+\/runs\/[^/]+\/answer|models\/list\/evaluate)|mail\/(check|reread|review|propose)|data\/(server\/measures|audit\/verify))(\?|$)/;
+  /^api\/(agent\/(turn|answer|confirm|decline|press|automations\/[^/]+\/(run|try|test|ask)|automations\/[^/]+\/runs\/[^/]+\/answer|models\/list\/evaluate)|mail\/(check|reread|review|propose)|data\/(server\/measures|audit\/verify))(\?|$)/;
 
 /** Whether a request should answer in seconds, so that taking longer means the server is slow. */
 export function quick(path: string, body?: unknown): boolean {

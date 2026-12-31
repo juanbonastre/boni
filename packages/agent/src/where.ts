@@ -14,7 +14,9 @@ import {
   spanOf,
 } from "@boni/views";
 import type { Plan } from "./plan.ts";
-import { fieldByName, namedValue, type ReadStore, ToolError, typeByKey } from "./tools.ts";
+import { fieldByName, namedValue, typeByKey } from "./schemaNames.ts";
+import { ToolError } from "./toolError.ts";
+import type { ReadStore } from "./tools.ts";
 
 /** Rules one filter may have. */
 const MAX_RULES = 10;

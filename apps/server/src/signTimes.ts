@@ -133,6 +133,10 @@ export function eventsOf(store: UserStore, sign: string, at: number): readonly S
   return read && at >= read.from && at <= read.to ? read.of : null;
 }
 
+/** Whether something that only he can have written is going on in it (`Stretch.outside`), of what was last read. */
+export const ownEventAt = (store: UserStore, x: EventSign, at: number): boolean =>
+  !!eventsOf(store, x.id, at)?.some((e) => !e.outside && e.from <= at && at < e.to);
+
 const stretches = (store: UserStore, x: HoursSign | EventSign, from: number, to: number) => {
   if (x.kind === "hours") return hoursIn(x, from, to, store.zone);
   const all = eventsOf(store, x.id, to);

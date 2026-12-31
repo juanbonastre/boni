@@ -7,6 +7,113 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-31 (seventy-eighth) — server 0.8.154 · Boni desktop 0.4.121 · Boni Calendar desktop 0.8.47 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, a chat that looks at the data before it answers; views of one's own, built by asking Boni for
+them, that calculate and have buttons; pages the chat rearranges; money, quick forms and charts in any collection, whatever
+it is called; what can be marked done, chosen by the person; and Boni's calls, no longer mute, with a new screen.
+
+**The chat is another one from this version on.** It reads what it needs and then answers, instead of deciding the answer
+first. What is lost with it, said beside its switch too: what is written in the user's own data can influence what the
+model does next. What may be done without asking follows the same rules as before. The one of always comes back in
+«Ajustes → Modelos → Chat».
+
+Needs:
+- **First the server, 0.8.154**, from «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the
+  owner's one-time code. No copy by hand, because the piece copies the databases with the server stopped.
+- **Then Boni's apps, on every device**: Boni desktop 0.4.121, with «Actualizar» in «Ajustes → Escritorio», and Boni Android
+  0.2.834, from main, through Obtainium. An app from before does not show a tab or a page that uses a view of one's own,
+  and its chart editor knows only the money's. The calls' new screen, and their voice on the loudspeaker, are the phone's app.
+- Boni Calendar's apps, desktop 0.8.47 and Android 0.1.328, are for choosing what is marked done, and wait for nothing.
+- The calculations of a view need the code box the automations' «Código» uses. Without it the view is shown without them.
+- It was tried over 0.8.153 (release 77). Over an older one it does all that releases 75 and 77 say under their own «Needs»,
+  in the same order.
+- **The databases do not change.** Going back to 0.8.153 is possible and loses no record. There, the tabs with a view of one's
+  own, the quick forms and the charts of other collections are not shown, and are back with this version. Two cautions
+  while on it: changing how one of those collections looks (a tab, a column's width) takes its hidden tabs out, though the
+  views stay in «Tus vistas»; and «Apuntar gasto» is in the «+» again where it was switched off.
+
+Not verified: a real phone (the calls above all: how loud, the change between the ear and the loudspeaker, real noise; and
+the charts' widgets); a view's button that starts an automation, outside its tests; a bank's feed on a collection that is
+not the first Boni's; the new chat on the owner's own data; the owner's own server.
+
+What it brings:
+- What waits in the Bandeja follows the rules of the row it would become: if one of your rules keeps such a row from the
+  models, its proposal, title included, is not told to a connected assistant, to the conversation, to the readers of your
+  mail or to the reviewer of instructions. The assistant that proposed a new row goes on seeing its own, and your Bandeja shows
+  them all.
+- **Ask Boni to rearrange a page.** "Turn that number into a chart, put it beside the table and take the list off": the
+  chat now changes, moves and removes the blocks a page already has (before, it could only add at the end), and leaves
+  the rest as it was. One «Deshacer» takes the whole request back.
+- **It also leaves buttons**: one that adds, changes or deletes a record of a collection, or opens another page. A
+  connected assistant can do all of this too. Buttons that start an automation are still added by hand, on the page.
+- A call of Boni's is no longer mute once it is answered. It is heard on the loudspeaker (at the ear while the phone is
+  there; a headset, the car and «Altavoz» stay as they are), it stops listening when there is only noise, and a «sí» alone
+  is taken sooner, also when talking with Boni in the app.
+- What Boni says in the call can be read on its screen, and when it cannot go on the screen says why. With the phone locked,
+  neither the question nor the answer is shown.
+- «Probar una llamada», in Ajustes › Avisos, is always there once the calls are on, also while something is missing.
+- An assistant asked about some days, or about when you are free, places each event at the day and hour it is where you are,
+  also when you keep a field of that collection from it and the event has a time zone of its own, lasts past midnight or
+  takes several days. Before, it was told the hour of the other zone, and could take an hour for free that was not.
+- What no calendar shows (it is in a collection inside another, or the calendar's condition leaves it out) now appears when
+  an assistant, or Boni in the chat, is asked about some days.
+- **Your own views, by asking Boni for them.** "Make me a view of my books with the cover, the rating in stars and a bar
+  of the pages read": Boni draws it in the conversation with your real rows, and nothing is saved until you press «Guardar
+  vista». It becomes a tab of that collection.
+- **A view is not tied to a collection.** It has slots («Portada», «Nota») that each place fills with its own columns, so
+  "put my games the same way" uses the one you have. It is also among the layouts of any collection and of a page's table,
+  under «Tus vistas»; «Huecos» changes which column fills each slot.
+- To change one, ask for it: «Guardar cambios» changes it wherever it is used, and says in how many places; «Guardar como
+  otra» leaves the first as it was. Boni draws only with its own pieces (image, stars, bar, values, text): what it has
+  none for, it says. Seeing where each is used, going back to an earlier one and deleting them come next.
+- A tab the chat adds to a collection goes beside its table: before, on a collection with no tabs of its own, it took the
+  table's place.
+- Your money goes in the collection you give «Dinero» to, whatever it is called: a quick expense, the money charts, the
+  bank and closing a month work there. Before, only one created as «Movimiento» had any of it.
+- The expense form asks only for what that collection has a column for. With several collections of money, you choose
+  which one in Ajustes → Bancos, «Dónde va tu dinero». What you have stays as it is, with the same figures.
+- What can be marked done is yours to choose, in any collection and from an empty account. In a calendar's properties
+  («Marcar como hecho») and on the collection's page in Boni (the tag «Tareas»): which checkbox marks it, or a new one made
+  there; whether everything in it is something to do or only some of it; and whether a done one is struck through, dimmed
+  or left as it is. What you do not choose stays as it was.
+- «Añadir calendario» also offers a collection whose day is not chosen yet: with several dates it asks which.
+- Ajustes › Correo with no collection yet says where they are made and goes there, instead of a list with nothing to mark.
+- With two list views that tick by different boxes, choosing «Hechas» in the second one works at once.
+- **A call of Boni's has a new screen on the phone.** A circle says whose turn it is: full while Boni speaks, hollow while it
+  listens, and it moves with the voice. «Sí», «No» or the options of the question can be touched instead of said, which
+  is what to do where there is noise; the screen says so when it does not hear well. «Altavoz» and «Colgar» are always in
+  sight, also with the phone on its side. To try it: Ajustes → Avisos, «Probar una llamada».
+- **«Tus vistas»: the views you built, in one place.** Open it from «Buscar», from «Ver todas» under your views in any layout
+  list, or by asking Boni. Each says where it is used, and a press takes you there.
+- **Go back to an earlier drawing.** Each view keeps the ones it had: look at one with your real rows, and «Volver a esta»
+  brings it back wherever the view is used.
+- **«Solo aquí».** When a view is used in several places, a change can stay in one: «Cambiar en los 3» or «Solo en Libros» in the
+  conversation, and «Solo aquí» under «Huecos».
+- A view can be renamed and deleted there. It goes to the Papelera and, brought back, returns to the places that had it.
+- An assistant you connect (Claude) reads your views and can use one in a tab or a page. It does not make, change or delete any.
+- What is shared between two accounts opens in Boni's desktop and Android apps too. Since the seventy-fifth it only did in
+  the browser: in the apps «Compartido contigo» did not come out and «Compartir…» could not save.
+- **The chat looks at your data before it answers**: it asks for what it needs, sees it, looks again when it found nothing,
+  and then answers, with the words painted as they come. In return, what is written in your own data can influence what it
+  does next; what you close to the AI stays closed, a mail is still not read by the model that acts, and what asked for
+  your «Sí» still does. Ajustes → Modelos → «Chat» turns it off, and the chat is then as before.
+- **The chat answers sooner with models of OpenRouter that think a lot.** Boni now asks them to think less before they
+  answer: with Kimi K3.1 Pro, an invented conversation of 20 to 30 seconds a message took 3 to 7, and cost less from the
+  second message on. A model that hardly thought may not change.
+- **«Apúntamelo como tarea», about a mail, no longer fails** when the sender's name comes with the address beside it.
+- A saved chart can be of any collection: «Nueva gráfica» asks first which one, then what to show of its columns. It goes on
+  Inicio, on any page and in the desktop's and the phone's widgets, and touching a point opens the rows it counts.
+- Your charts stay as they were; the money's are still there, as «Gastos e ingresos». A new account starts with none.
+- Any collection can have its form in the «+»: in its page, «Formulario rápido» puts it there, with the name you give it
+  and the columns it asks for. It is also what a shortcut, a page's button and the desktop's tray open.
+- «Apuntar gasto» stays where you had it. A new account starts with nothing there until it chooses.
+- **A view can work things out.** Ask Boni for «the days left» or «how many evenings to finish it» in a view of yours: it writes
+  a small calculation, shows it with your real rows and its code, and you save it. It only sees the row it is drawn on.
+- **Buttons inside a view.** «+10 páginas», «Leído hoy»: a press changes that row, with «Deshacer».
+- **And buttons that start an automation.** «Preparar la visita» on a card starts it with that row, as the row's menu does. You
+  pick which one in «Huecos»; Boni never picks it for you.
+
 ## 2026-12-31 (seventy-seventh) — server 0.8.153 · Boni desktop 0.4.120 · Boni Calendar desktop 0.8.46 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, a chat that answers sooner with the models that think a lot, and that says that it did not find

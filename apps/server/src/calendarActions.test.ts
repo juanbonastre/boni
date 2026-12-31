@@ -27,6 +27,7 @@ import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { forMcp } from "./mcpToken.test-util.ts";
+import { quickOf } from "./quickForm.ts";
 
 /**
  * The actions of «Calendarios», of a collection's tabs and its notes in the tree, and of «Extensiones»
@@ -489,6 +490,16 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     expect(notesInTree(store, store.schema().types[VIAJE] as never)).toBe(!was);
     expect(await undo(token, tree.run)).toBe(1);
     expect(notesInTree(store, store.schema().types[VIAJE] as never)).toBe(was);
+
+    const quick = await turnOf(token, "ponme los viajes en el +", "schema.set_quick", {
+      type: "viajes",
+      on: true,
+      name: "Un viaje",
+    });
+    expect(quick.status).toBe("done");
+    expect(quickOf(store, VIAJE)).toEqual({ on: true, label: "Un viaje" });
+    expect(await undo(token, quick.run)).toBe(1);
+    expect(quickOf(store, VIAJE)).toEqual({ on: false });
   });
 
   it("D-100: a proposal waiting makes no «Sin …» a model is told of, as it may be of what is closed to it", async () => {
@@ -569,6 +580,10 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     await write("collection_view", { type: "viajes", name: "Lista", view: null });
     expect(rowUiOf(host.store(1), VIAJE).views.some((v) => v.name === "Lista")).toBe(false);
     await write("notes_in_tree", { type: "viajes", on: "true" });
+    await write("quick_form", { type: "viajes", on: "true", skip: ["tipo"] });
+    expect(quickOf(host.store(1), VIAJE)).toEqual({ on: true, skip: [F.tipo] });
+    await write("quick_form", { type: "viajes", on: "false", skip: null });
+    expect(quickOf(host.store(1), VIAJE)).toEqual({ on: false });
     // Its collection closed to the models: its calendar is not theirs to change.
     host.store(1).setAiAccess(VIAJE, "opaque", "portatil-ejemplo");
     const closed = await mcp("calendars_color", { calendar: cal, color: "#f97316" });
@@ -596,6 +611,39 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     expect(rowUiOf(host.store(1), VIAJE).views.some((v) => v.name === "Lista")).toBe(false);
     // A calendar that is not there is refused.
     expect((await mcp("calendars_color", { calendar: "nada", color: "#0ea5e9" })).error).toBe(true);
+  });
+
+  it("D-173 · an assistant makes the box, says which records have it and how a done one looks, in one write that Undo takes back whole", async () => {
+    const mcp = mcpOf(await login());
+    const was = structuredClone(host.store(1).schema().types[VIAJE]);
+    const r = await mcp("set_roles", {
+      ...{ type: "viajes", roles: { done: { new: "Hecho" } } },
+      ticks: { all: false, look: "plain" },
+    });
+    expect(r.error).toBe(false);
+    const now = host.store(1).schema().types[VIAJE];
+    const box = now?.fields.find((f) => f.name === "Hecho");
+    expect(box?.type).toBe("checkbox");
+    expect(now).toMatchObject({ roles: { done: box?.id }, ticks: { all: false, look: "plain" } });
+    const bad = await mcp("set_roles", { type: "viajes", ticks: { look: "rojo" } });
+    expect(bad.error).toBe(true);
+    expect((await mcp("undo", { run: (r.out as { run: string }).run })).error).toBe(false);
+    const back = host.store(1).schema().types[VIAJE];
+    expect(back?.roles).toEqual(was?.roles);
+    expect(back?.ticks).toBeUndefined();
+    expect(back?.fields.filter((f) => !f.archived)).toEqual(was?.fields.filter((f) => !f.archived));
+    // With no day chosen, the calendar is added by the one it says; with one, that one stays.
+    const add = () => mcp("calendars_add", { type: "viajes", day: "Salida" });
+    expect((await add()).error).toBe(true);
+    host
+      .store(1)
+      .applySchema({ op: "set_roles", type: VIAJE, roles: { date: null } }, { actor: "user" });
+    expect((await mcp("calendars_add", { type: "viajes", day: "Hecho" })).error).toBe(true);
+    const added = await add();
+    expect(added.error).toBe(false);
+    expect(host.store(1).schema().types[VIAJE]?.roles).toEqual({ date: F.salida });
+    expect((await mcp("undo", { run: (added.out as { run: string }).run })).error).toBe(false);
+    expect(host.store(1).schema().types[VIAJE]?.roles?.date).toBeUndefined();
   });
 
   it("«desactiva la extensión del correo»: his touch on the card, never alone or in a flow, and Undo switches it back", async () => {

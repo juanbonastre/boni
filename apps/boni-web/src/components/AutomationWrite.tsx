@@ -4,21 +4,15 @@
  * (AutomationEditor.tsx) gives the way to ask; with it, what this box shares with «Pedir a Boni» (AutomationAsk.tsx).
  * Everything a model wrote is painted as plain text (A-01).
  */
+
 import { type Automation, abilities } from "@boni/automations";
 import { Sparkles } from "lucide-react";
-import {
-  createContext,
-  type KeyboardEvent,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { sameSteps, withCode } from "../automations/asking.ts";
 import { abilityLine, replyLines } from "../automations/publishing.ts";
 import { DO, localeOf } from "../automations/words.ts";
 import { useStore } from "../store.ts";
+import { WriterContext, type Written } from "./AskButton.tsx";
 import { useCallNames } from "./AutomationCalls.tsx";
 import { useKept } from "./Part.tsx";
 
@@ -77,50 +71,6 @@ export function CanDo({ doc, outside }: { doc: Automation; outside: readonly str
         <p className="muted">{t("auto.pub.cannot")}</p>
       )}
     </section>
-  );
-}
-
-/** A code proposed, with the draft it was asked over: over other steps it is «Caducada». */
-interface Written {
-  source: string;
-  base: Automation;
-}
-
-/** What the editor gives the canvas and the pieces of a step's view to ask Boni; null where nothing is changed. */
-export interface Writer {
-  /** The draft as it is now. */
-  draft: Automation;
-  /** Opens «Pedir a Boni» (AU-141). */
-  ask: () => void;
-  /** The code proposed for a «Código» or, with `param`, for the expression there; or why there is none, in words. */
-  write: (
-    step: string,
-    param: string | undefined,
-    text: string,
-  ) => Promise<Written | { said: string }>;
-  /** `put` writes the code he takes in its place; every «Sí» it was not given to comes down (AU-188). */
-  use: (step: string, put: () => void) => void;
-}
-export const WriterContext = createContext<Writer | null>(null);
-
-/**
- * «Pedir a Boni» on the bar of «Probar», with what else is done to the whole draft: the header keeps its six things
- * (AU-62). Nothing where the automation is only looked at, nor in one of Boni's own.
- */
-export function AskButton() {
-  const writer = useContext(WriterContext);
-  const t = useStore((s) => s.t);
-  if (!writer) return null;
-  return (
-    <button
-      type="button"
-      className="btn small auto-ask-boni"
-      data-boni-action="automations.ask"
-      onClick={writer.ask}
-    >
-      <Sparkles size={14} strokeWidth={1.8} aria-hidden />
-      <span>{t(DO.askBoni)}</span>
-    </button>
   );
 }
 

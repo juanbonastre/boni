@@ -25,6 +25,7 @@ import {
   MAX_NAME,
   modelMaySee,
   plainName,
+  plannerMaySee,
   sameName,
   type TypeDef,
   theCalled,
@@ -82,6 +83,27 @@ import {
   readFields,
 } from "./filling.ts";
 import { callFn, FnError } from "./fns.ts";
+import {
+  answerOf,
+  chatTools,
+  foundFor,
+  GAP,
+  HAND_OVER,
+  LATELY,
+  type Lately,
+  LOOP_LIMITS,
+  LOOP_PROMPT_HASH,
+  type LoopState,
+  mineFirst,
+  openingMessages,
+  PARTS,
+  recordsIn,
+  resultFor,
+  saidAfter,
+  soFar,
+  stepOf,
+  systemOf,
+} from "./loop.ts";
 import { closedToModels, type MemoryPart, memoriesOf, refusedMemory } from "./memories.ts";
 import {
   addressesIn,
@@ -95,6 +117,7 @@ import {
   type AskControl,
   type Expr,
   MAX_EACH,
+  MAX_STEPS,
   type Plan,
   type PlanResult,
   planSchema,
@@ -109,7 +132,13 @@ import {
   type Origin,
   type Call as PolicyRequest,
 } from "./policy.ts";
-import type { ModelProvider, ModelRequest } from "./providers.ts";
+import type {
+  ChatAnswer,
+  ChatCall,
+  ChatMessage,
+  ModelProvider,
+  ModelRequest,
+} from "./providers.ts";
 import {
   checkReader,
   delimit,
@@ -147,25 +176,28 @@ import {
   replyGap,
   replyText,
 } from "./reply.ts";
+import { type RowsOf, rowsOfVal } from "./rowsOfVal.ts";
+import { fieldByName, namedValue, typeByKey, typeName } from "./schemaNames.ts";
 import { SEARCH_LIMITS, SEARCH_PROMPT, searchAnswer, searchPhrase } from "./search.ts";
 import { countOf, type Instead, stoodIn } from "./standby.ts";
+import { ToolError } from "./toolError.ts";
 import {
+  type AutomationStarter,
   asNamed,
   type Caps,
+  closedNow,
   columnsSaid,
   EndRun,
   emptyField,
   entityVal,
-  type FlowStarter,
-  fieldByName,
   type InboxDecider,
   keepsClosed,
   makeCaps,
   type Net,
   NOT_LET,
-  namedValue,
   neutralize,
   type OriginReader,
+  openOnly,
   queryLabel,
   readStore,
   readWhole,
@@ -173,10 +205,7 @@ import {
   someOpaque,
   stepWords,
   type ToolDef,
-  ToolError,
   type ToolRegistry,
-  typeByKey,
-  typeName,
   typesCalled,
   type Undecided,
   undecidedBy,
@@ -465,23 +494,6 @@ export interface Reply {
    * point 7). Code's, never the model's. */
   rows?: Record<string, RowsOf>;
 }
-/** What a `rows_of` says, when it is well formed (an automation's cited figure too, AU-137). */
-export function rowsOfVal(v: unknown): RowsOf | null {
-  const o = v as { page?: unknown; block?: unknown; values?: unknown } | null;
-  if (!o || typeof o !== "object" || typeof o.page !== "string" || typeof o.block !== "string")
-    return null;
-  const values: Record<string, string | number> = {};
-  if (o.values && typeof o.values === "object")
-    for (const [k, x] of Object.entries(o.values))
-      if (typeof x === "string" || typeof x === "number") values[k] = x;
-  return { page: o.page, block: o.block, values };
-}
-/** Which rows a block's figure is: its page, its block and the page's values then. */
-export interface RowsOf {
-  page: string;
-  block: string;
-  values: Record<string, string | number>;
-}
 /** What a rehearsal would do, one call each (docs/conversacion.md §3.4): its decision and its card's rows. */
 export interface RehearsalItem {
   decision: "allow" | "propose" | "confirm";
@@ -590,6 +602,8 @@ export type LiveEvent =
       n?: number;
       value?: number;
     }
+  /** Of a turn as a loop (loop.ts): its words so far, plain text; empty, they were not its answer. */
+  | { type: "text"; text: string }
   | { type: "reply"; reply: Reply }
   | { type: "waiting"; pending: Pending }
   | { type: "end"; status: TurnResult["status"]; error: string | null };
@@ -655,6 +669,8 @@ export interface AgentOptions {
   store: UserStore;
   registry: ToolRegistry;
   planner: ModelProvider;
+  /** The model he chose for a turn's conversation, for one that goes on after a restart; without it, or null, none. */
+  plannerOf?: (turn: Pick<RunState, "conversation" | "origin">) => ModelProvider | null;
   reader: ModelProvider;
   /**
    * An image a tool that sees gave (`files.read`, A-24), by its ref, as the reader is shown it; null when it is no
@@ -922,6 +938,15 @@ class LeftWaiting extends Error {
   }
 }
 const BLOCKED = Symbol("blocked");
+/** A turn as a loop is over, or gives itself whole to the planner (`hand_over`). */
+const OVER = Symbol("over");
+const HANDED = Symbol("handed");
+/**
+ * What ends a turn as a loop: a limit, the model, him, a card that no longer holds, or an automation of his that only he can
+ * open to Boni (AU-142: the app says what to tick). Any other error of a call is told to the model, which may mend it.
+ */
+const ENDS_LOOP =
+  /^(P12-|P13-|R3-|model-|stopped-by-owner|confirmation-|card-|P5-too-many|nothing-|run-|tool-automation-(?!gone|fields))/;
 
 interface PendingState {
   kind: "ask" | "confirm";
@@ -949,6 +974,10 @@ interface PendingState {
  * `changed`, its values or a row they came from are others; `card-expired`, only its minutes passed.
  */
 type CardAgain = "changed" | "card-expired";
+
+/** How often the words of an answer are told while it is written, and of how many conversations what they read is kept. */
+const TEXT_EVERY_MS = 60;
+const LATELY_TALKS = 30;
 
 /** One line of a run's journal (`run_steps`). */
 type JournalLine = Parameters<UserStore["journal"]["step"]>[0];
@@ -995,6 +1024,10 @@ interface RunState {
    * in the journal with the rest and a server started since goes on from it. Absent otherwise.
    */
   onNew?: EngineWait;
+  /** The turn is a loop (loop.ts, D-176): the model sees what each tool gave before it goes on. */
+  loop?: LoopState;
+  /** It was one, and gave the turn to the planner after looking at something; `by`, what from outside decided it. */
+  looked?: { by?: Label };
   /** The list being walked step by step on the new engine: it works a step's items one after another (`stepByStep`). */
   walk?: Walk | undefined;
   /**
@@ -1600,6 +1633,24 @@ const kept = (req: ModelRequest): ModelRequest =>
     ? { ...req, images: req.images.map(({ data: _d, ...rest }) => ({ ...rest, data: "" })) }
     : req;
 
+const unraw = (m: unknown) => {
+  const { raw: _r, ...rest } = m as Record<string, unknown>;
+  return rest;
+};
+/** The same of a turn as a loop: his words, the names of its tools, and only the messages the calls before had not. */
+const keptOf = (req: ModelRequest, request: string, told = 0): unknown =>
+  req.chat
+    ? {
+        ...req,
+        ...(told ? { system: "" } : {}),
+        input: { request, messages: (req.input as ChatMessage[]).slice(told).map(unraw) },
+        chat: { ...req.chat, tools: req.chat.tools.map((t) => t.name) },
+      }
+    : kept(req);
+/** What a model answered, as the journal keeps it: of a loop, without what only its provider reads (`raw`). */
+const saidOf = (req: ModelRequest, json: unknown): unknown =>
+  req.chat && isObj(json) ? unraw(json) : json;
+
 /** A Val kept in the journal (a proposal's arguments) and read back as it was. */
 const freeze = (v: Val): unknown => v;
 const thaw = (x: unknown): Val => x as Val;
@@ -1737,6 +1788,8 @@ export class Agent {
     corrects?: string;
     /** The id its device gave the message, kept with the turn (conversations.ts `turnSent`). */
     sent?: string;
+    /** As a loop (loop.ts, D-176): he chose it, and the planner's provider can ask for tools. */
+    looks?: boolean;
   }): Promise<TurnResult> {
     const run = randomUUID();
     const turn = { id: randomUUID(), text: req.text.slice(0, 8000) };
@@ -1784,10 +1837,20 @@ export class Agent {
         return this.onNewEngine(st, engine, turnBound(st.plan, req.button.bind, req.button.lit));
       return this.advance(st);
     }
+    if (req.looks && (st.planner ?? this.o.planner).chats) {
+      this.emit(st, { type: "planning" });
+      this.startLoop(st);
+      return this.advance(st);
+    }
+    return this.byPlan(st);
+  }
+
+  /** A turn the planner writes whole before anything of it runs. */
+  private async byPlan(st: RunState): Promise<TurnResult> {
     try {
       this.emit(st, { type: "planning" });
-      st.plan = await this.planFor(st);
-      this.o.store.journal.setPlan(run, st.plan);
+      st.plan = { ...(await this.planFor(st)), ...(st.looked ? { looks: true as const } : {}) };
+      this.o.store.journal.setPlan(st.id, st.plan);
       this.emit(st, { type: "planned", steps: st.plan.steps.length });
     } catch (e) {
       return this.finish(st, "stopped", e instanceof Stop ? e.code : "planner-failed");
@@ -2971,7 +3034,10 @@ export class Agent {
     req: ModelRequest,
     promptHash: string,
     seen: Seen[] = [],
+    /** Of a turn as a loop: who hears its words as they come, and which of its messages the journal has already. */
+    loop: { onText?: (soFar: string) => void; told?: number } = {},
   ) {
+    const request = keptOf(req, st.turn.text, loop.told);
     st.counters.modelCalls++;
     if (st.counters.modelCalls > this.limits.maxModelCalls) throw new Stop("P12-model-calls");
     if (st.origin.kind === "background" || st.prepares) this.inBudget(st);
@@ -2979,7 +3045,10 @@ export class Agent {
     if (this.stopping(st)) throw new Stop("stopped-by-owner");
     try {
       st.abort ??= new AbortController();
-      res = await provider.complete(req, { signal: st.abort.signal });
+      res = await provider.complete(req, {
+        signal: st.abort.signal,
+        ...(loop.onText ? { onText: loop.onText } : {}),
+      });
     } catch (e) {
       // A fixed code: what the provider said never goes on (into a plan or a reply).
       const code = (e as { code?: unknown }).code;
@@ -3007,7 +3076,7 @@ export class Agent {
           model: paid.model,
           instead: paid.instead,
           promptHash,
-          request: kept(req),
+          request,
           response: { error: stop },
           usage: paid.usage,
           at: this.now(),
@@ -3043,8 +3112,8 @@ export class Agent {
         model: res.model,
         instead,
         promptHash,
-        request: kept(req),
-        response: res.json,
+        request,
+        response: saidOf(req, res.json),
         usage: res.usage,
         at: this.now(),
         step: st.stepNow ?? null,
@@ -3058,8 +3127,8 @@ export class Agent {
       model: res.model,
       instead,
       promptHash,
-      request: kept(req),
-      response: res.json,
+      request,
+      response: saidOf(req, res.json),
       usage: res.usage,
       at: this.now(),
       step: st.stepNow ?? null,
@@ -3072,7 +3141,8 @@ export class Agent {
       result: { input: res.usage.input, output: res.usage.output },
       seen,
     });
-    if (st.counters.tokens > this.limits.maxTokens) throw new Stop("P12-tokens");
+    // The answer a turn as a loop ends with is paid for already: it is said.
+    if (st.counters.tokens > this.limits.maxTokens && !req.chat?.end) throw new Stop("P12-tokens");
     return res.json;
   }
 
@@ -3129,6 +3199,362 @@ export class Agent {
     }
   }
 
+  // ------------------------------------------------------------ a turn as a loop (loop.ts, D-176)
+
+  /** What the tools gave in the last turns of each conversation, to be named again; in memory alone. */
+  private lately = new Map<string, Lately[]>();
+
+  private startLoop(st: RunState): void {
+    const { schema, memories, automations, today, views, history, screen } = this.plannerInput(st);
+    // What closed since, or was of a turn taken back, is not given again; the numbers go on from it all the same.
+    const before = st.conversation ? (this.lately.get(st.conversation) ?? []) : [];
+    const shown = this.historyOf(st).flatMap((h) =>
+      h.replies.flatMap((r) => Object.values(r.data)),
+    );
+    const at = st.env.get("screen");
+    if (at) shown.push(at);
+    const shut = closedNow(this.o.store);
+    const hand: Record<string, Json> = {};
+    const bound: string[] = [];
+    let room: number = LATELY.all;
+    for (const l of [...before].reverse()) {
+      if (st.conversation && turnOfRun(this.o.store, st.conversation, l.run)?.corrected) continue;
+      if (shut.since(l.at)) continue;
+      for (const [id, v] of l.vals) {
+        // One of its records is not there any more: he took it out, or undid what made it.
+        const gone = (e: string) => {
+          const s = this.o.store.get(e, { body: false });
+          return !s || s.entity.deleted !== undefined;
+        };
+        if (recordsIn(v).some(gone)) continue;
+        const told = resultFor(id, v, Math.min(room, LATELY.chars));
+        const size = JSON.stringify(told).length;
+        if (size > room) continue;
+        room -= size;
+        hand[`$${id}`] = told;
+        st.env.set(id, v);
+        bound.push(id);
+        shown.push(v);
+      }
+    }
+    st.loop = {
+      system: systemOf({ collections: schema, memories, ...(automations ? { automations } : {}) }),
+      tools: chatTools(this.plannerTools(st)),
+      messages: openingMessages({
+        history: history as Parameters<typeof openingMessages>[0]["history"],
+        lately: hand,
+        today: today as string,
+        ...(views !== undefined ? { views: views as Json } : {}),
+        ...(screen !== undefined ? { screen: screen as Json } : {}),
+        request: st.turn.text,
+      }),
+      told: 0,
+      rounds: 0,
+      last: 0,
+      todo: [],
+      results: [],
+      fresh: [...bound],
+      at: this.now(),
+      memories: this.memories().map((m) => m.id),
+      chosen: !!st.planner,
+      n: Math.max(0, ...before.map((l) => l.n)),
+      said: shown.reduce((l, v) => saidAfter(st.id, l, v), modelLabel(st.id)),
+      bound,
+    };
+  }
+
+  /**
+   * The model asks for tools, each is run as a step, and it sees what they gave, until it answers in words. It stops for
+   * his card in the middle of what was asked for, and goes on from there with his yes (`advance`).
+   */
+  private async converse(
+    st: RunState,
+    l: LoopState,
+  ): Promise<typeof BLOCKED | typeof OVER | typeof HANDED> {
+    // It waited for him: a memory he took out meanwhile, or closed, is in all it was told.
+    if (l.told) {
+      const now = new Set(this.memories().map((m) => m.id));
+      if (l.memories.some((id) => !now.has(id))) throw new Stop("R3-kept-from-models");
+    }
+    for (;;) {
+      for (let c = l.todo[0]; c; c = l.todo[0]) {
+        const gave = await this.loopCall(st, l, c);
+        if (gave === BLOCKED || gave === OVER) return gave;
+        if (gave === HANDED) {
+          // The planner is told nothing of what was seen, but that it was handed over may come of it.
+          if (st.plan.steps.length || l.bound.length) st.looked = l.by ? { by: l.by } : {};
+          for (const s of st.plan.steps) st.env.delete(s.id);
+          delete st.loop;
+          Object.assign(st, { plan: { version: 1, steps: [] }, pc: 0 });
+          return HANDED;
+        }
+        l.results.push({ id: c.id, json: gave });
+        l.todo.shift();
+      }
+      if (l.results.length) l.messages.push({ role: "results", results: l.results });
+      l.results = [];
+      l.rounds++;
+      // It ends too when one more answer as long as the last might leave no room for the one that he reads.
+      const spent = st.counters.tokens;
+      const end =
+        l.rounds >= LOOP_LIMITS.rounds ||
+        spent >= LOOP_LIMITS.tokens ||
+        spent + l.last * 2 > this.limits.maxTokens;
+      const a = await this.askChat(st, l, end);
+      l.last = st.counters.tokens - spent;
+      if (!a) return HANDED;
+      l.messages.push({ role: "assistant", ...a });
+      if (a.calls.length && !end) {
+        // What it says on the way to a tool is not its answer.
+        if (a.text) this.emit(st, { type: "text", text: "" });
+        l.todo = a.calls;
+        continue;
+      }
+      if (await this.answers(st, l, a.text)) {
+        this.keepLately(st, l);
+        return OVER;
+      }
+      if (end) throw new Stop("model-bad-answer");
+      l.messages.push({ role: "user", text: "[Boni's code: you gave no answer. Say it to him.]" });
+    }
+  }
+
+  /** One answer of the model; null, once and before anything was done, when it is one that can ask for no tools. */
+  private async askChat(st: RunState, l: LoopState, end: boolean): Promise<ChatAnswer | null> {
+    // He may have closed something while the turn waited for him: all it was told goes out again with each call.
+    if (closedNow(this.o.store).since(l.at)) throw new Stop("R3-kept-from-models");
+    const vals = l.fresh.flatMap((id) => st.env.get(id) ?? []);
+    const seen = [
+      ...(l.told ? [] : this.plannerSees(st)),
+      ...exposure(vals, "planner", (e) => this.o.store.get(e)?.entity.type),
+    ];
+    const planner = st.planner ?? (l.chosen ? this.o.plannerOf?.(st) : this.o.planner);
+    // The model he chose for this conversation is not there any more: no other is given what it was told.
+    if (!planner?.chats) throw new Stop("model-none-left");
+    // It thinks again over what it has just seen: the chat says so under the steps.
+    if (l.told) this.emit(st, { type: "planning" });
+    let last = 0;
+    const onText = (words: string) => {
+      const now = performance.now();
+      if (!words || now - last < TEXT_EVERY_MS) return;
+      last = now;
+      this.emit(st, { type: "text", text: soFar(words) });
+    };
+    let answer: unknown;
+    try {
+      answer = await this.model(
+        st,
+        planner,
+        {
+          role: "planner",
+          system: l.system,
+          input: l.messages,
+          schema: {},
+          structured: false,
+          effort: "low",
+          maxTokens: 16000,
+          chat: { tools: l.tools, ...(end ? { end: true } : {}) },
+        },
+        LOOP_PROMPT_HASH,
+        seen,
+        { onText, told: l.told },
+      );
+    } catch (e) {
+      if (!(e instanceof Stop) || e.code !== "model-no-tools" || l.told) throw e;
+      delete st.loop;
+      return null;
+    }
+    l.told = l.messages.length;
+    l.fresh = [];
+    const a = answer as Partial<ChatAnswer> | null;
+    if (typeof a?.text !== "string" || !Array.isArray(a.calls)) throw new Stop("model-bad-answer");
+    return { text: a.text, calls: a.calls, ...(a.raw ? { raw: a.raw } : {}) };
+  }
+
+  /** A step of the loop, checked with the ones before it as a plan is. */
+  private checkLooped(st: RunState, l: LoopState, step: Step) {
+    const allowed = new Set(this.plannerTools(st).map((t) => t.name));
+    const v = validatePlan(
+      structuredClone({ version: 1, steps: [...st.plan.steps, step] }),
+      {
+        args: (name: string) => (allowed.has(name) ? this.o.registry.args(name) : null),
+        turn: true,
+      },
+      st.turn.text,
+      [...l.bound, "screen", "history"].filter((k) => st.env.has(k)),
+    );
+    if (!v.ok) return v;
+    const ro = readStore(this.o.store);
+    const its: Plan = { version: 1, steps: v.plan.steps.slice(-1) };
+    const types = Object.values(ro.schema().types).filter((t) => !t.system && !t.archived);
+    const errors = [...whereErrors(ro, its), ...newCollectionErrors(its, types)];
+    return errors.length ? { ok: false as const, errors } : v;
+  }
+
+  /** Puts a checked step where the turn goes on. */
+  private stepNext(st: RunState, plan: Plan): void {
+    // Closed since, something it saw closes all it said and did after (`decides`, closedSince.ts).
+    Object.assign(st, {
+      plan: { ...plan, looks: true },
+      pc: plan.steps.length - 1,
+      iter: 0,
+      partial: [],
+      controlDone: false,
+    });
+    this.o.store.journal.setPlan(st.id, st.plan);
+  }
+
+  /** What the model asked for, done; and what it is told of it. The one his card was about goes on where it was. */
+  private async loopCall(
+    st: RunState,
+    l: LoopState,
+    c: ChatCall,
+  ): Promise<Json | typeof BLOCKED | typeof OVER | typeof HANDED> {
+    if (st.pc >= st.plan.steps.length) {
+      if (c.name === HAND_OVER) {
+        const begun =
+          st.counters.writes > 0 || !!st.proposals.length || !!st.replies.length || !!st.tookBack;
+        return begun ? { error: "something-is-done-already" } : HANDED;
+      }
+      // Some are kept for its answer.
+      if (st.plan.steps.length >= MAX_STEPS - PARTS) return { error: "too-many-calls" };
+      const asked = stepOf(c, `c${++l.n}`, {
+        text: st.turn.text,
+        defs: this.plannerTools(st),
+        has: (head) => st.env.has(head),
+      });
+      if ("error" in asked) return asked;
+      const v = this.checkLooped(st, l, asked);
+      if (!v.ok)
+        return {
+          error: v.errors
+            .join("; ")
+            .replace(/\bstep \d+\b:?/g, "")
+            .trim(),
+        };
+      this.stepNext(st, v.plan);
+    }
+    const step = st.plan.steps[st.pc] as Step;
+    try {
+      if ((await this.runSteps(st)) === BLOCKED) return BLOCKED;
+    } catch (e) {
+      return this.toldOf(st, l, step, e);
+    }
+    const path = `$${step.id}`;
+    const tool = step.op === "call" ? this.o.registry.get(step.tool) : null;
+    // One of his automations ran: what it says is in the turn already, and it is the last thing of it (AU-142).
+    if (tool?.effect === "flow") return OVER;
+    // From here on what happens may be something of what he keeps from the models: it is told the same whatever it was.
+    if (st.closed) return { path, done: "closed to you: he sees it" };
+    // What a text from outside says is not told, nor how much it is.
+    if (step.op === "read") return { path };
+    if (step.op === "reply") return { shown: true };
+    // Walked once for each of a list that something from outside chose, how many there were is told by what it gave.
+    if (step.each) this.wentBy(st, l, step.each);
+    const looked = tool?.name === "entities.search";
+    const found = st.env.get(step.id) as Val;
+    const gave = looked ? mineFirst(found) : found;
+    st.env.set(step.id, gave);
+    l.said = saidAfter(st.id, l.said, gave);
+    l.fresh.push(step.id);
+    return looked ? foundFor(step.id, gave) : resultFor(step.id, gave);
+  }
+
+  /**
+   * An error of a call as the model is told it: a code, and how many of a list were done before it. One that something
+   * closed to it may have made ends the turn, as in a plan; one that something from outside may have, decides from then on
+   * what the turn does (P15).
+   */
+  private toldOf(st: RunState, l: LoopState, step: Step, e: unknown): Json {
+    const code = e instanceof Stop ? e.code : e instanceof ToolError ? `tool-${e.code}` : null;
+    if (code === null || ENDS_LOOP.test(code)) throw e;
+    const cited = this.citedIn(st, step);
+    if (st.closed || cited.some((x) => x.noModel)) throw e;
+    this.wentBy(st, l, step);
+    this.log(st, step, "error", "told", null, { code });
+    const done = st.partial.length;
+    st.env.delete("item");
+    st.env.delete("zip");
+    Object.assign(st, { pc: st.pc + 1, iter: 0, partial: [], controlDone: false });
+    // Why may repeat what the call was given: nothing from outside is told that way.
+    const why = e instanceof ToolError && cited.every(plannerMaySee) ? e.why : undefined;
+    return { error: code, ...(why ? { why } : {}), ...(done ? { done } : {}) };
+  }
+
+  /** From here on the turn goes by what `of` cites from outside, when it does: what it does is his to accept (P15). */
+  private wentBy(st: RunState, l: LoopState, of: unknown): void {
+    for (const x of this.citedIn(st, of)) {
+      if (plannerMaySee(x) || x.noModel) continue;
+      l.by = l.by ? join(l.by, decidedBy(x)) : decidedBy(x);
+    }
+  }
+
+  /** What each path in `of` is, or, when it leads nowhere, all it could have been: that it is not there tells something. */
+  private citedIn(st: RunState, of: unknown): Label[] {
+    return [...JSON.stringify(of).matchAll(/"ref":"(\$[^"]+)"/g)].flatMap(([, ref]) => {
+      const [head, ...path] = parseRef(ref as string) ?? [];
+      const whole = st.env.get(head as string);
+      const part = whole && at(whole, path);
+      return whole ? [part ? join(whole.label, deepLabel(part)) : deepLabel(whole)] : [];
+    });
+  }
+
+  /** The model's words as the turn's answer, what they cite put in by its path; whether there was anything to say. */
+  private async answers(st: RunState, l: LoopState, text: string): Promise<boolean> {
+    const texts = answerOf(text);
+    for (const data of texts) {
+      // A gap or a value where he keeps something from the models tells of it: the turns after are not told this (D-133).
+      for (const l of this.citedIn(st, data)) this.goesBy(st, l);
+      const there = (ref: string) => {
+        const [head, ...path] = parseRef(ref) ?? [];
+        const whole = st.env.get(head as string);
+        return !!whole && !!at(whole, path);
+      };
+      const step = (d: Record<string, Expr>): Step => ({
+        id: `c${++l.n}`,
+        op: "reply",
+        component: "text",
+        data: d,
+      });
+      // What it cites that is not there, or that may not be told so, is a gap in its words and no more.
+      const gaps = (all: boolean) =>
+        Object.fromEntries(
+          Object.entries(data).map(([k, e]) => [
+            k,
+            "ref" in e && (all || !there(e.ref)) ? { lit: GAP } : e,
+          ]),
+        );
+      let v = this.checkLooped(st, l, step(gaps(false)));
+      if (!v.ok) v = this.checkLooped(st, l, step(gaps(true)));
+      if (!v.ok) throw new Stop("model-bad-answer");
+      this.stepNext(st, v.plan);
+      await this.runSteps(st);
+    }
+    return texts.length > 0 || st.replies.length > 0;
+  }
+
+  /**
+   * What this turn's tools gave, for the next ones of its conversation; nothing of what he keeps from the models, and
+   * nothing at all, nor how many steps it had, of a turn that went by it (D-133).
+   */
+  private keepLately(st: RunState, l: LoopState): void {
+    if (!st.conversation || st.closed) return;
+    const vals = st.plan.steps.flatMap((s): [string, Val][] => {
+      const v = st.env.get(s.id);
+      const shut = s.op === "call" && this.o.registry.get(s.tool)?.onlyShown;
+      if (!v || s.op === "reply" || shut || deepLabel(v).noModel) return [];
+      return sizeOf(v) > LATELY.all * 2 ? [] : [[s.id, unasked(v)]];
+    });
+    const had = this.lately.get(st.conversation) ?? [];
+    this.lately.delete(st.conversation);
+    this.lately.set(
+      st.conversation,
+      [...had, { run: st.id, at: l.at, n: l.n, vals }].slice(-LATELY.turns),
+    );
+    const [oldest] = this.lately.keys();
+    if (this.lately.size > LATELY_TALKS && oldest) this.lately.delete(oldest);
+  }
+
   // ------------------------------------------------------------ the interpreter
 
   private quoteLabel(st: RunState): Label {
@@ -3178,7 +3604,7 @@ export class Agent {
    * says.
    */
   private evalAtom(st: RunState, a: Expr, mode: Paths = "stop"): Val {
-    if ("lit" in a) return leaf(a.lit, st.litLabel ?? modelLabel(st.id));
+    if ("lit" in a) return leaf(a.lit, st.litLabel ?? st.loop?.said ?? modelLabel(st.id));
     if ("quote" in a) return leaf(a.quote, this.quoteLabel(st));
     if ("ref" in a) {
       const path = parseRef(a.ref);
@@ -3244,7 +3670,9 @@ export class Agent {
   private async advance(st: RunState): Promise<TurnResult> {
     if (st.origin.kind !== "background") this.active.set(st.id, st);
     try {
-      if ((await this.runSteps(st)) === BLOCKED) return this.waiting(st);
+      const ran = st.loop ? await this.converse(st, st.loop) : await this.runSteps(st);
+      if (ran === BLOCKED) return this.waiting(st);
+      if (ran === HANDED) return await this.byPlan(st);
       return this.finish(st, "done", null);
     } catch (e) {
       return this.endedBy(st, e);
@@ -3291,7 +3719,7 @@ export class Agent {
    * does and gives, also with the null it leaves when it does not run.
    */
   private lets(st: RunState, step: Step): boolean {
-    st.control = null;
+    st.control = st.loop?.by ?? st.looked?.by ?? null;
     if (!step.when) return true;
     const { yes, label } = this.holds(st, step.when);
     this.goesBy(st, label);
@@ -3665,10 +4093,10 @@ export class Agent {
           for (const [k, e] of Object.entries(step.data)) data[k] = this.evalExpr(st, e, "said");
         } catch (e) {
           // An answer about what is not there is not said, and the app says so (`notFound`), as long as nothing is left
-          // to do after it. In a rehearsal nothing is there yet.
+          // to do after it. In a rehearsal nothing is there yet; a model that sees what came back is told, and says it.
           const after = st.plan.steps.slice(st.plan.steps.indexOf(step) + 1);
-          if (!(e instanceof NothingThere) || st.dry || !after.every((s) => this.idle(st, s)))
-            throw e;
+          const says = !st.dry && !st.loop && after.every((s) => this.idle(st, s));
+          if (!(e instanceof NothingThere) || !says) throw e;
           this.goesBy(st, e.label);
           this.log(st, step, "skip", "skip", null, { missing: e.why });
           return leaf(null, codeLabel("reply"));
@@ -4052,6 +4480,9 @@ export class Agent {
   private nothingBefore(st: RunState, step: Step): boolean {
     const at = st.plan.steps.findIndex((s) => s.id === step.id);
     return (
+      !st.looked &&
+      // What the turns before read is given to a model that looks again, not only what they said (`still_at_hand`).
+      !st.loop?.bound.length &&
       at >= 0 &&
       st.plan.steps
         .slice(0, at)
@@ -4482,7 +4913,7 @@ export class Agent {
       ...(tool.effect === "draft" && st.accepts
         ? { leave: (text: string) => this.leaveReply(st.accepts as string, text) }
         : {}),
-      ...(tool.effect === "flow" ? { flows: this.flowStarter(st, control) } : {}),
+      ...(tool.effect === "flow" ? { flows: this.automationStarter(st, control) } : {}),
       ...(st.memoryPart ? { memoryPart: st.memoryPart } : {}),
       ...(tool.effect === "piece"
         ? {
@@ -4511,7 +4942,11 @@ export class Agent {
       ...(tool.effect === "read" && origin ? { origin } : {}),
       ...(tool.effect === "touch" ? { inbox: this.inboxDecider(st) } : {}),
     });
-    const capFor = caps[tool.effect] as Caps[typeof tool.effect];
+    const its = caps[tool.effect] as Caps[typeof tool.effect];
+    const capFor =
+      st.loop && tool.name === "entities.search"
+        ? { ...its, store: openOnly(caps.read.store) }
+        : its;
     // The proposals the turn it takes back has waiting in the Bandeja: they come back too if this run stops after.
     const took = tool.name === UNDO_TURN ? plain(args.turn as Val) : null;
     const waitingThen =
@@ -4704,7 +5139,7 @@ export class Agent {
   }
 
   /** `control`: what decided that the call is made, for an automation to go on deciding by it (AU-164). */
-  private flowStarter(st: RunState, control: Label | null): FlowStarter {
+  private automationStarter(st: RunState, control: Label | null): AutomationStarter {
     return {
       start: async (id, fields) => {
         if (st.flowRun) throw new ToolError("flow-in-flow");

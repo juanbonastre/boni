@@ -9,12 +9,15 @@
 import { randomUUID } from "node:crypto";
 import { BAD_ANSWER, readStore, type ToolRegistry } from "@boni/agent";
 import {
+  ASK_PARAMS,
   type Automation,
   CATALOGUE,
   callsOf,
   type ParamSpec,
   parseAutomation,
+  type Step,
   type StepTypeSpec,
+  withoutDuring,
   withoutExamples,
 } from "@boni/automations";
 import { type Label, rolesOf } from "@boni/entities";
@@ -84,19 +87,23 @@ export interface McpAutomationsCtx {
   said: Label;
 }
 
+/** In which situations of his a call rings is told to no assistant, nor written by one (D-171). */
+const told = (p: ParamSpec) => p.key !== ASK_PARAMS.callDuring;
+const shown = (s: Step) => withoutDuring(withoutExamples(s));
+
 /** A step type as an assistant writes it: its parameters and actions by key (the app words them in i18n.ts). */
 const typeOf = (t: StepTypeSpec) => ({
   type: t.type,
   category: t.category,
   inputs: t.inputs,
-  params: t.params.map(paramOf),
+  params: t.params.filter(told).map(paramOf),
   actions: t.actions.map((a) => ({
     key: a.key,
     effect: a.effect,
     destroys: a.destroys,
     mode: a.mode,
     outputs: a.outputs,
-    params: a.params.map(paramOf),
+    params: a.params.filter(told).map(paramOf),
   })),
 });
 
@@ -147,7 +154,7 @@ function collectionsOf(c: McpAutomationsCtx) {
  * see, with their fields and roles), and the owner's automations as their published documents, never a draft (D-55). Boni's own («Leer correo»: its
  * rules quote his mail) are named, without their document; one never published has none either. Each says what starts it
  * and what of his pages it acts on (starts.ts, AU-139). One that uses a collection closed to who asks, or a field of one hidden from it, is
- * named alone. An «Agente»'s «Ejemplos» are not given: they hold values of his rows (D-118).
+ * named alone. An «Agente»'s «Ejemplos» are not given: they hold values of his rows (D-118). Nor in which situations a call rings (D-171).
  */
 export function describeAutomations(c: McpAutomationsCtx) {
   const links = linksOf(c.store);
@@ -177,7 +184,7 @@ export function describeAutomations(c: McpAutomationsCtx) {
         enabled: r.enabled,
         published: p ? p.n : null,
         ...(p && !shut
-          ? { automation: { ...p.automation, steps: p.automation.steps.map(withoutExamples) } }
+          ? { automation: { ...p.automation, steps: p.automation.steps.map(shown) } }
           : {}),
         // What starts it and what of his pages it acts on (AU-139), Boni's own too: keys and ids.
         ...(shut ? {} : (links.get(r.id) ?? {})),

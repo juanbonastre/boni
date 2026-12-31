@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join, normalize, resolve, sep } from "node:path";
@@ -36,6 +37,7 @@ import {
 } from "./account.ts";
 import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
 import { type AgentHost, serveAgent } from "./agent.ts";
+import { AnyCharts } from "./anyCharts.ts";
 import {
   auditAction,
   auditActions,
@@ -62,12 +64,19 @@ import {
   type User,
   userOf,
 } from "./auth.ts";
+import { sandboxBox } from "./automations/box.ts";
 import { onceOf } from "./automations/once.ts";
 import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
 import { byHand, forgetBegun, startedByIt, toldSign } from "./automations/situation.ts";
+import {
+  deleteAutomationRow,
+  deletedAutomationRows,
+  SYS_AUTOMATIONS,
+  withAutomationRows,
+} from "./automationsCollection.ts";
 import { BANK_ROUTES, bankRoutes } from "./bankRoutes.ts";
 import type { Banks } from "./banks.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
@@ -118,15 +127,10 @@ import { receiveDrop } from "./drops.ts";
 import { ExternalItems, recordsOf } from "./externalItems.ts";
 import { failuresShown } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
-import {
-  deleteAutomationRow,
-  deletedAutomationRows,
-  SYS_FLOWS,
-  withFlows,
-} from "./flowsCollection.ts";
 import { busyNow, type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
 import { happening } from "./happening.ts";
 import { inboxContext } from "./inboxCard.ts";
+import { intentionView, noteMissed, setIntention, tidyIntention } from "./intention.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
 import { changeLeft, modelOf, ownEvents } from "./leftUndone.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
@@ -153,13 +157,17 @@ import {
   putRow,
   takeDropBack,
 } from "./offlineWrites.ts";
+import { CalcError, calculate } from "./ownCalcs.ts";
 import {
   createView,
   getView,
   listViews,
   placeView,
+  removeView,
+  restoreView,
   updateView,
   ViewError,
+  viewDetail,
   viewUses,
 } from "./ownViews.ts";
 import {
@@ -176,6 +184,7 @@ import {
 } from "./pages.ts";
 import { noteBeside, noteRequest, SLOW_REQUEST_MS } from "./perf.ts";
 import { addPlace, forgetPlace, placesView, renamePlace } from "./places.ts";
+import { QuickForms } from "./quickForm.ts";
 import { readFor, rowsRead } from "./reads.ts";
 import { ReadThreads } from "./readThreads.ts";
 import {
@@ -227,6 +236,7 @@ import { typesShown } from "./typeList.ts";
 import { undoBy, undoByActors } from "./undoBy.ts";
 import { ServerUpdate, UpdateError } from "./update.ts";
 import { usageOf } from "./usage.ts";
+import { isOfCollection } from "./v1/contract.ts";
 import { serveV1 } from "./v1/http.ts";
 import { V1Service } from "./v1/service.ts";
 import { V1Store } from "./v1/store.ts";
@@ -252,13 +262,17 @@ const COPY_IDLE_MS = 120_000;
  *   PUT  /api/account/prefs     { prefs }      -> { updated }
  *   PUT  /api/account/externals { externals }  -> { updated } (stored encrypted)
  *   GET  /api/external?id=X[&fresh=1] -> { text, at }: that external calendar, downloaded by the server
- *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count, tasks }], undated: [{ type, name, icon, tasks }] }
- *        (collections with a day and no calendar, and those with a field for one that is not chosen as their day)
- *   POST /api/collections/add { type } -> { id } (with BONI_WRITE): the collection as a calendar
+ *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count, tasks }], undated: [{ type, name, icon, tasks, days }] }
+ *        (collections with a day and no calendar, and those with a field for one, `days`, and none chosen)
+ *   POST /api/collections/add { type, day? } -> { id } (with BONI_WRITE): the collection as a calendar; `day`, the
+ *        field it goes by when none is chosen yet
  *   POST /api/collections/remove { id } -> { type } (with BONI_WRITE): the calendar's definition gone, its records kept;
  *        added again (its collection's `type`), it is as it was
  *   POST /api/collections/split { id, field | null } -> { version } (with BONI_WRITE): one calendar per value of the
  *        field; the version is the first whose snapshot has the change, here and in the two below
+ *   POST /api/collections/done { id, box?: field id | null | { new: name }, all?: true | false | null, look?: "strike" |
+ *        "dim" | "plain" | null } -> { version } (with BONI_WRITE): what marks a calendar's entries done, whether every
+ *        one has it and how a done one looks, kept in the collection its tasks are in (D-173)
  *   POST /api/collections/color { id, color } -> { version } (with BONI_WRITE): a calendar's colour, kept in its definition
  *   POST /api/collections/definition { id, name?, was?, set?: [{ id, name?, type?, options? }], remove?: [ids],
  *        external?: id | null } -> { version, over? } (`over`: the name replaced, when it is not `was`) | 400 { error }
@@ -289,6 +303,9 @@ const COPY_IDLE_MS = 120_000;
  *   GET · POST /api/data/situations · PUT · DELETE /api/data/situations/:id: his situations; PUT { now: { on, until } },
  *        by his hand · POST /api/data/situations/signs { sign, state, ago, still }: one of his devices tells of what it
  *        noticed, or repeats how it is (situations.ts, D-127)
+ *   GET · PUT /api/data/intention -> { now, rules, missed }: whether Boni may interrupt him, by his word for now
+ *        (PUT { now: { mode, until } | null }) and in each situation (PUT { situation, rule }), and what did not sound
+ *        (intention.ts, D-171; a personal device, to see it too)
  *   GET · POST /api/data/places · PUT · DELETE /api/data/places/:id: the places he gave a name to (places.ts, D-179; a
  *        personal device)
  *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
@@ -431,6 +448,12 @@ const CONFLICTS = new Set([
   "stale",
   "unreadable",
 ]);
+
+/** The name of a checkbox asked for with a collection's role («Casilla nueva»), `{ new: name }`; undefined, it is not that. */
+const newBox = (v: unknown): string | undefined => {
+  const name = v && typeof v === "object" && "new" in v ? v.new : undefined;
+  return typeof name === "string" && name.trim() ? name : undefined;
+};
 
 /** The changes a request has just made, for the device to know them as its own when it deletes (DT-48). */
 const madeSince = (store: UserStore, from: number) =>
@@ -654,15 +677,27 @@ export function makeApp(opts: ServerOptions): App {
         log: (line) => console.log(line),
       });
     if (push)
-      agentHost.pushNotice = (account, text, more) =>
+      agentHost.pushNotice = (account, text, more, alone) =>
         push
-          .notice(account, text, more)
+          .notice(account, text, more, alone)
           // With no phone it is told all the same, on the computer; one that is for a single device says who took it.
-          .then((n) => n > 0 || (!more?.one && !push.shows(account)))
+          .then((n) => n > 0 || (!more?.one && !push.shows(account, more?.silent)))
           .catch((e) => {
             console.warn("push notice failed", e instanceof Error ? e.message : e);
             return false;
           });
+    if (push) {
+      push.say = (account, text) =>
+        void agentHost.door.say(account, { text, integrity: "own", where: "phone" });
+      push.onLeft = (account, text, more, alone) => {
+        // It sounded on his computer.
+        if (!alone && agentHost.listening(account)) return;
+        const why = { by: "many" as const };
+        const m = { id: randomUUID(), what: "notice" as const, text, how: "no" as const, why };
+        const about = more.about ? { about: more.about } : {};
+        noteMissed(agentHost.store(account), { ...m, ...about }, agentHost.now());
+      };
+    }
     // Task 208: the phone's distributor and the external calendars, among what is told when it stops working.
     if (push)
       push.onPost = (account, code) =>
@@ -675,7 +710,17 @@ export function makeApp(opts: ServerOptions): App {
       if (name !== undefined) agentHost.health.failed(account, { ...thing, name }, code);
     };
   }
-  const v1store = new V1Store(db);
+  /** The account's charts of its collections (D-178); null when it has no data in Boni. */
+  const chartsOf = (account: number) => {
+    if (!opts.agent?.hasData) return null;
+    const at = (opts.now ?? Date.now)();
+    return new AnyCharts(opts.agent.store(account), {
+      today: dayToIso(todayIn(tz, at)),
+      zone: tz,
+      now: at,
+    });
+  };
+  const v1store = new V1Store(db, chartsOf);
   /** The account's store when it keeps its movements in Boni. */
   const moneyStore = (account: number) => {
     if (!opts.agent?.hasData) return null;
@@ -701,7 +746,7 @@ export function makeApp(opts: ServerOptions): App {
       return createByName(store, type, { ...movement, values: kept }, device, id ? { id } : {});
     },
     outOfBoni: (account, record, device) => {
-      const store = moneyStore(account);
+      const store = opts.agent?.hasData ? opts.agent.store(account) : null;
       if (!store) return false;
       try {
         removeRow(store, record, device);
@@ -714,6 +759,15 @@ export function makeApp(opts: ServerOptions): App {
       const store = moneyStore(account);
       return store ? new StoreMoney(store) : null;
     },
+    quickOf: (account, moneyOnly) =>
+      opts.agent?.hasData
+        ? new QuickForms(
+            opts.agent.store(account),
+            opts.agent.mailTypeOf?.(account) ?? null,
+            moneyOnly,
+          )
+        : null,
+    chartsOf,
     hasView: (account, type, id) =>
       !!opts.agent?.hasData && savedView(opts.agent.store(account), type, id) !== null,
     versionOf: (account) => {
@@ -740,6 +794,7 @@ export function makeApp(opts: ServerOptions): App {
       return spec
         ? {
             spec,
+            ...(isOfCollection(spec) ? { of: spec } : {}),
             collection: money ?? "",
             over: (money) => v1.computeOver(money, spec),
           }
@@ -1409,7 +1464,7 @@ export function makeApp(opts: ServerOptions): App {
       const sys = () =>
         withMyData(
           store,
-          withFlows(
+          withAutomationRows(
             store,
             systemCollections(store, {
               now: now(),
@@ -1531,7 +1586,10 @@ export function makeApp(opts: ServerOptions): App {
                   : said !== undefined && Object.keys(body as object).length === 1
                     ? await byHand(store, id, said, { now: now(), zone: opts.agent.tz })
                     : changeSituation(store, device, id, body);
-          if (req.method === "DELETE" && did === "ok") forgetBegun(store, now());
+          if (req.method === "DELETE" && did === "ok") {
+            forgetBegun(store, now());
+            tidyIntention(store, now());
+          }
           if (did === "bad") return send(res, 400, { error: "bad-request" });
           if (did === "gone") return send(res, 404, { error: "not-found" });
           if (did === "taken" || did === "full") return send(res, 409, { error: did });
@@ -1545,6 +1603,19 @@ export function makeApp(opts: ServerOptions): App {
               starts: (of) => startedByIt(store, of),
             }),
           });
+        }
+        // Whether Boni may interrupt him, and what did not sound (intention.ts, D-171): his alone, to see too.
+        if (url.pathname === "/api/data/intention") {
+          if (!SITUATIONS.on) return send(res, 404, { error: "not-found" });
+          if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+          if (req.method === "PUT") {
+            const set = setIntention(store, await bodyOf(req), now());
+            if (set === "bad") return send(res, 400, { error: "bad-request" });
+            if (set === "gone") return send(res, 404, { error: "not-found" });
+            // What waited for this goes at once.
+            void opts.agent.door.tick([s.user.id]);
+          }
+          return send(res, 200, intentionView(store, now()));
         }
         // His phone ringing to ask him something (calls.ts, D-127): each by the very device of the session.
         if (url.pathname === "/api/data/calls" || url.pathname.startsWith("/api/data/calls/")) {
@@ -1678,22 +1749,54 @@ export function makeApp(opts: ServerOptions): App {
           }));
           return done === null ? undefined : send(res, 200, {});
         }
-        if (route === "PUT /api/data/types/:type/roles") {
-          // {roles: {role: field id | null}}: the page's controls name fields by id, the action by name.
+        if (route === "PUT /api/data/types/:type/quick") {
+          // {on, label, skip}: what changes of it; `skip`, the columns not asked for, by id, null for those chosen by none.
           const b = await bodyOf(req);
-          const raw = b.roles;
+          const { on, label, skip } = b;
+          if (
+            (on !== undefined && typeof on !== "boolean") ||
+            (label !== undefined && typeof label !== "string") ||
+            (skip !== undefined &&
+              skip !== null &&
+              (!Array.isArray(skip) || skip.some((x) => typeof x !== "string")))
+          )
+            return send(res, 400, { error: "bad-request" });
+          const done = await hand(
+            "schema.set_quick",
+            (n) => ({
+              type: n.type(params.type ?? ""),
+              ...(on === undefined ? {} : { on }),
+              ...(label === undefined ? {} : { name: label }),
+              ...(skip === undefined
+                ? {}
+                : { skip: skip && (skip as string[]).map((f) => n.field(params.type, f)) }),
+            }),
+            { "unknown-type": "not-found" },
+          );
+          return done === null ? undefined : send(res, 200, {});
+        }
+        if (route === "PUT /api/data/types/:type/roles") {
+          // {roles: {role: field id | null, done: {new: name}}, ticks: {all, look}}: the page's controls name fields by
+          // id, the action by name.
+          const b = await bodyOf(req);
+          const raw = b.roles ?? (b.ticks === undefined ? null : {});
           if (!raw || typeof raw !== "object" || Array.isArray(raw))
             return send(res, 400, { error: "bad-request" });
           const fields = Object.entries(raw as Record<string, unknown>);
-          if (fields.some(([, f]) => f !== null && typeof f !== "string"))
+          const isNew = (r: string, f: unknown) => r === "done" && !!newBox(f);
+          if (fields.some(([r, f]) => f !== null && typeof f !== "string" && !isNew(r, f)))
             return send(res, 400, { error: "bad-request" });
           const done = await hand(
             "schema.set_roles",
             (n) => ({
               type: n.type(params.type ?? ""),
               roles: Object.fromEntries(
-                fields.map(([r, f]) => [r, f === null ? null : n.field(params.type, String(f))]),
+                fields.map(([r, f]) => [
+                  r,
+                  f === null || typeof f === "object" ? f : n.field(params.type, String(f)),
+                ]),
               ),
+              ...(b.ticks === undefined ? {} : { ticks: b.ticks }),
             }),
             { "unknown-type": "not-found" },
           );
@@ -1707,10 +1810,10 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "GET /api/data/types/:type/rows") {
           const type = params.type ?? "";
           // «Eliminadas» of «Automatizaciones» (AU-191): its deleted automations, as rows of the same collection.
-          if (type === SYS_FLOWS && url.searchParams.get("deleted") === "1")
+          if (type === SYS_AUTOMATIONS && url.searchParams.get("deleted") === "1")
             return send(res, 200, { rows: deletedAutomationRows(store), columns: {} });
           // Boni's own are among them from the first time he looks (AU-221), as on the map.
-          if (type === SYS_FLOWS) opts.agent?.boniCurrent(s.user.id);
+          if (type === SYS_AUTOMATIONS) opts.agent?.boniCurrent(s.user.id);
           // More rows than an answer holds: each says its `next`, the `after` of the one that follows.
           const after = url.searchParams.get("after");
           if (isSystemCollection(type))
@@ -1788,7 +1891,7 @@ export function makeApp(opts: ServerOptions): App {
             ...(ask.gzip ? { "content-encoding": "gzip" } : {}),
           });
         }
-        if (route === "POST /api/data/types/:type/rows" && params.type === SYS_FLOWS) {
+        if (route === "POST /api/data/types/:type/rows" && params.type === SYS_AUTOMATIONS) {
           // «Nueva» in «Automatizaciones» makes one by its own route.
           throw new DataError("read-only");
         }
@@ -2227,7 +2330,11 @@ export function makeApp(opts: ServerOptions): App {
       route === "GET /api/views" ||
       route === "POST /api/views" ||
       route === "POST /api/views/:id/tab" ||
-      route === "PUT /api/views/:id"
+      route === "POST /api/views/calc" ||
+      route === "PUT /api/views/:id" ||
+      route === "GET /api/views/:id" ||
+      route === "DELETE /api/views/:id" ||
+      route === "POST /api/views/:id/restore"
     ) {
       // The views he built (ownViews.ts, docs/vistas.md): read by any device of the account, saved by a personal one's hand.
       const s = sessionUser(db, tokenOf(req));
@@ -2239,11 +2346,28 @@ export function makeApp(opts: ServerOptions): App {
         const views = listViews(store).map((v) => ({ ...v, uses: uses.get(v.id)?.length ?? 0 }));
         return send(res, 200, { views });
       }
+      // Any device that shows his rows: it is given the values it shows, and reads nothing (ownCalcs.ts).
+      if (route === "POST /api/views/calc" && !s.scope)
+        try {
+          return send(res, 200, await calculate(store, await bodyOf(req), sandboxBox()));
+        } catch (e) {
+          if (!(e instanceof CalcError)) throw e;
+          return send(res, e.code === "bad-body" ? 400 : 503, { error: e.code });
+        }
       if (s.trust !== "personal" || s.scope)
         return send(res, 403, { error: "personal-device-only" });
       const id = params.id ?? "";
-      const body = await bodyOf(req);
+      const body = route.startsWith("GET ") || route.startsWith("DELETE ") ? {} : await bodyOf(req);
       try {
+        if (route === "GET /api/views/:id") return send(res, 200, viewDetail(store, id));
+        if (route === "DELETE /api/views/:id") {
+          removeView(store, id, url.searchParams.get("base"), s.device);
+          return send(res, 200, { ok: true });
+        }
+        if (route === "POST /api/views/:id/restore" && purged(store, id))
+          return send(res, 404, { error: "purged" });
+        if (route === "POST /api/views/:id/restore")
+          return send(res, 200, { view: restoreView(store, id, s.device) });
         if (route === "POST /api/views") return send(res, 200, createView(store, body, s.device));
         if (route === "PUT /api/views/:id")
           return send(res, 200, updateView(store, id, body, s.device));
@@ -2595,8 +2719,13 @@ export function makeApp(opts: ServerOptions): App {
         if (!writable) return send(res, 403, { error: "read-only" });
         const b = await bodyOf(req);
         if (typeof b.type !== "string") return send(res, 400, { error: "bad-request" });
+        // With no day chosen yet, which of its dates it goes by (D-173).
+        const { day } = b;
+        if (day !== undefined && typeof day !== "string")
+          return send(res, 400, { error: "bad-request" });
         const r = await calendarAction(user, "calendars.add", (n) => ({
           type: n.type(b.type as string),
+          ...(day === undefined ? {} : { day: n.field(b.type as string, day) }),
         }));
         if (!("out" in r)) return r.status;
         return send(res, 200, { id: (r.out as { id: string }).id });
@@ -2644,6 +2773,7 @@ export function makeApp(opts: ServerOptions): App {
           user.id,
           endpoint,
           b.for === "notices" ? (b.keys as PushKeys) : undefined,
+          b.silent === true,
         );
         return send(res, 200, {});
       }
@@ -2755,6 +2885,37 @@ export function makeApp(opts: ServerOptions): App {
                 field: n.field(n.calendarType(b.id as string), field),
               }
             : {}),
+        }));
+        return "out" in r ? send(res, 200, { version: calendar.changed() }) : r.status;
+      }
+      case "POST /api/collections/done": {
+        // D-173: what marks its entries done: {id, box?: a checkbox's id | null | {new: name}, all?, look?}.
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        const { box, all, look } = b;
+        const asked = [box, all, look].some((x) => x !== undefined);
+        if (
+          typeof b.id !== "string" ||
+          !asked ||
+          !(box === undefined || box === null || typeof box === "string" || newBox(box))
+        )
+          return send(res, 400, { error: "bad-request" });
+        const store = (opts.agent as NonNullable<typeof opts.agent>).store(user.id);
+        const type = argNames(store).taskType(b.id);
+        if (!type) return send(res, 404, { error: "no-such-calendar" });
+        const r = await calendarAction(user, "schema.set_roles", (n) => ({
+          type: n.type(type),
+          ...(box === undefined
+            ? {}
+            : { roles: { done: typeof box === "string" ? n.field(type, box) : box } }),
+          ...(all === undefined && look === undefined
+            ? {}
+            : {
+                ticks: {
+                  ...(all === undefined ? {} : { all }),
+                  ...(look === undefined ? {} : { look }),
+                },
+              }),
         }));
         return "out" in r ? send(res, 200, { version: calendar.changed() }) : r.status;
       }

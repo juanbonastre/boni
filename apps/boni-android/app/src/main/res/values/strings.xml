@@ -11,6 +11,7 @@
     <string name="widget_pick_title">Elige una gráfica</string>
     <string name="widget_no_charts">Abre Boni y entra con tu usuario: aquí saldrán tus gráficas.</string>
     <string name="notices_channel">Avisos</string>
+    <string name="notices_silent_channel">Avisos sin sonido</string>
     <!-- Boni's own connection for its notices (task 358): the fixed notification, and what the server's machine says. -->
     <string name="own_push_channel">Conexión de los avisos</string>
     <string name="own_push_on">Boni recibe tus avisos</string>
@@ -126,7 +127,15 @@
     <string name="call_going">En llamada</string>
     <string name="call_waits">Un momento…</string>
     <string name="call_speaks">Boni habla</string>
-    <string name="call_listens">Boni te escucha</string>
+    <string name="call_listens">Te escucho</string>
+    <string name="call_noise">Hay mucho ruido</string>
+    <string name="call_noise_say">No te oigo bien. Dilo más cerca.</string>
+    <string name="call_noise_touch">No te oigo bien. Dilo más cerca o tócalo aquí.</string>
+    <string name="call_unclear">No te he entendido</string>
+    <string name="call_unclear_say">Dilo otra vez.</string>
+    <string name="call_unclear_touch">Dilo otra vez o tócalo aquí.</string>
+    <string name="call_deaf">No me llega tu voz</string>
+    <string name="call_deaf_touch">Toca aquí tu respuesta.</string>
     <string name="call_speaker">Altavoz</string>
     <string name="call_hang_up">Colgar</string>
     <string name="call_over">Llamada terminada</string>

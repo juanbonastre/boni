@@ -1763,6 +1763,8 @@ export interface ModelsView {
   direct: DirectModel[];
   /** This account has its own Claude plan on the server, and this device may use it (D-126). */
   plan: boolean;
+  /** The chat looks at his data before it answers (D-176); null from a server that cannot. */
+  looks: boolean | null;
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -1909,7 +1911,7 @@ export interface ModelParts {
   parts: Partial<Record<ModelKind, ModelPart>>;
 }
 
-/** Boni's map (docs/sistema.md §4.4, F8; the server's `flowMap`): what brings, starts, reads and writes the data. */
+/** Boni's map (docs/sistema.md §4.4, F8; the server's `boniMap`): what brings, starts, reads and writes the data. */
 export interface MapNode extends MapNodeLike {
   /** A collection's, an automation's, a page's or an assistant's own name; null for Boni's own (named by `code`). */
   name: string | null;
@@ -2216,6 +2218,7 @@ export function parseModels(b: unknown): ModelsView | null {
       }))
       .filter((m) => m.model),
     plan: b.plan === true,
+    looks: typeof b.looks === "boolean" ? b.looks : null,
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
     usdToEur: num(b.usdToEur, 0.9),
@@ -2791,6 +2794,71 @@ export interface OwnPlace {
   type: string;
   slots: Record<string, string>;
 }
+/** A place that draws its rows with a view: a tab of the collection `type`, or a table of a page over it. */
+export interface OwnViewUse {
+  type: string;
+  slots: Record<string, string>;
+  tab?: { id: string; name: string };
+  page?: { id: string; title: string; block: string };
+}
+/** One of his views for «Tus vistas»: its places and the drawings it had, the one of now first. */
+export interface OwnViewDetail {
+  view: OwnView;
+  /** The collection it was made for. */
+  madeFor: string | null;
+  uses: OwnViewUse[];
+  versions: { seq: number; at: number; name: string; spec: OwnViewSpec | null }[];
+  /** How many versions there are before those. */
+  older: number;
+}
+function parseOwnDetail(b: unknown): OwnViewDetail | null {
+  const view = isObj(b) ? parseOwnView(b.view) : null;
+  if (!isObj(b) || !view) return null;
+  const all = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : []);
+  return {
+    view,
+    madeFor: str(b.madeFor, 80) ?? null,
+    uses: all(b.uses).flatMap((u): OwnViewUse[] => {
+      const type = str(u.type, 80);
+      const slots = Object.fromEntries(
+        Object.entries(isObj(u.slots) ? u.slots : {}).filter(
+          (e): e is [string, string] => typeof e[1] === "string",
+        ),
+      );
+      if (!type) return [];
+      if (isObj(u.tab))
+        return [
+          { type, slots, tab: { id: str(u.tab.id, 80) ?? "", name: str(u.tab.name, 80) ?? "" } },
+        ];
+      if (!isObj(u.page)) return [];
+      const { id, title, block } = u.page;
+      return [
+        {
+          type,
+          slots,
+          page: {
+            id: str(id, 80) ?? "",
+            title: str(title, 200) ?? "",
+            block: str(block, 80) ?? "",
+          },
+        },
+      ];
+    }),
+    versions: all(b.versions).flatMap((v) =>
+      typeof v.seq === "number" && typeof v.at === "number"
+        ? [
+            {
+              seq: v.seq,
+              at: v.at,
+              name: str(v.name, OWN_LIMITS.name) ?? "",
+              spec: ownViewErrors(v.spec).length ? null : (v.spec as OwnViewSpec),
+            },
+          ]
+        : [],
+    ),
+    older: typeof b.older === "number" ? b.older : 0,
+  };
+}
 function parseOwnView(v: unknown): OwnView | null {
   if (!isObj(v) || typeof v.version !== "number") return null;
   const id = str(v.id, 80);
@@ -2848,6 +2916,12 @@ function parsePageChat(v: unknown): PageChat | null {
 }
 
 /** Something of today in the owner's calendars (Inicio's «Hoy» on the phone). */
+/** How a done one looks when it is not struck through (D-173): faded alone, or as any other, with only its box. */
+export type DoneLook = "dim" | "plain";
+/** The class of a line, said whole (« done look-dim»), when it is done. */
+export const doneClass = (done: boolean, look?: DoneLook) =>
+  done ? (look ? ` done look-${look}` : " done") : "";
+
 export interface TodayItem {
   id: string;
   type: string;
@@ -2866,6 +2940,8 @@ export interface TodayItem {
    * `type` empty. It has no box and opens there.
    */
   external?: true;
+  /** How it looks once done (D-173); none, struck through. */
+  look?: DoneLook;
 }
 /** An event's id in Boni Calendar may carry the whole of what its calendar calls it. */
 const MAX_EVENT_ID = 1000;
@@ -2885,6 +2961,8 @@ export interface LeftTask {
   moves: boolean;
   /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
   doneField: string | null;
+  /** How it looks as it is ticked (D-173); none, struck through. */
+  look?: DoneLook;
 }
 /** «Salir a internet desde el chat» (D-121, D-154): the switch, whether there is a key to search with, and today's. */
 export interface SearchState {
@@ -2941,6 +3019,73 @@ export interface CallSettings {
   could: boolean;
 }
 export type CallsChange = Partial<Pick<CallSettings, "on" | "from" | "to" | "perDay" | "gapMin">>;
+/** What a situation lets sound while it lasts (docs/situaciones.md §5, D-171); none, as always. */
+export const WHILE_CALLS = ["later", "notice", "no"] as const;
+export const WHILE_NOTICES = ["silent", "later", "no"] as const;
+export interface WhileRule {
+  calls?: (typeof WHILE_CALLS)[number];
+  notices?: (typeof WHILE_NOTICES)[number];
+}
+/** A call or a notice that did not sound: why, by its code, and how it was left. */
+export interface MissedNotice {
+  id: string;
+  at: number;
+  what: "call" | "notice";
+  /** A notice's text, painted as plain text; of a call, the name he gave it, or nothing. */
+  text: string;
+  how: string;
+  why: { by: string; name: string } | null;
+  about: { automation: string; run: string } | null;
+  /** It still waits, until then at most. */
+  until: number | null;
+}
+/** Whether Boni may interrupt him: his word for now, what each situation says, by its id, and what did not sound. */
+export interface Intention {
+  now: { mode: "quiet" | "open"; until: number } | null;
+  rules: Record<string, WhileRule>;
+  missed: MissedNotice[];
+}
+export type IntentionChange =
+  | { now: Intention["now"] }
+  | {
+      situation: string;
+      rule: { calls: WhileRule["calls"] | null } | { notices: WhileRule["notices"] | null };
+    };
+function parseIntention(b: unknown): Intention {
+  if (!isObj(b) || !isObj(b.rules) || !Array.isArray(b.missed))
+    throw new ApiError(502, "bad-answer", "bad-answer");
+  const n = isObj(b.now) ? b.now : null;
+  const mode = (["quiet", "open"] as const).find((m) => m === n?.mode);
+  return {
+    now: mode && typeof n?.until === "number" ? { mode, until: n.until } : null,
+    rules: Object.fromEntries(
+      Object.entries(b.rules).map(([id, r]) => {
+        const calls = isObj(r) && WHILE_CALLS.find((x) => x === r.calls);
+        const notices = isObj(r) && WHILE_NOTICES.find((x) => x === r.notices);
+        return [id, { ...(calls ? { calls } : {}), ...(notices ? { notices } : {}) }];
+      }),
+    ),
+    missed: b.missed.filter(isObj).flatMap((m): MissedNotice[] => {
+      const id = str(m.id, 200);
+      if (!id || typeof m.at !== "number") return [];
+      const { why, about } = m;
+      const by = isObj(why) && str(why.by, 40);
+      const [automation, run] = isObj(about) ? [str(about.automation, 80), str(about.run, 80)] : [];
+      return [
+        {
+          id,
+          at: m.at,
+          what: m.what === "call" ? "call" : "notice",
+          text: cut(m.text, 500),
+          how: str(m.how, 20) ?? "",
+          why: by ? { by, name: (isObj(why) && str(why.name, 80)) || "" } : null,
+          about: automation && run ? { automation, run } : null,
+          until: typeof m.until === "number" ? m.until : null,
+        },
+      ];
+    }),
+  };
+}
 const calendarsOf = (b: unknown): { id: string; name: string }[] =>
   (isObj(b) && Array.isArray(b.calendars) ? b.calendars : []).flatMap((c) =>
     isObj(c) && typeof c.id === "string" ? [{ id: c.id, name: str(c.name, 200) ?? "" }] : [],
@@ -3003,6 +3148,7 @@ function parseLeft(v: unknown): Pick<Today, "left" | "leftTotal"> {
         time: dayIn(x.time),
         moves: x.moves === true,
         doneField: str(x.doneField, 80),
+        ...lookIn("look", x.look),
       },
     ];
   });
@@ -3036,6 +3182,7 @@ export function parseToday(b: unknown): Today {
         doneField: str(x.doneField, 80),
         time: day && time,
         day: time && day,
+        ...lookIn("look", x.look),
       },
     ];
   });
@@ -3068,6 +3215,8 @@ export interface ViewFirst {
   collection: string;
   /** Its titles are names of files. */
   files: boolean;
+  /** How a done one looks (D-173); none, struck through. */
+  look?: DoneLook;
   by?: { name: string; type: string };
   rows: ViewLine[];
   total: number;
@@ -3103,6 +3252,7 @@ export function parseViewFirst(b: unknown): ViewFirst | null {
     name: cut(b.name, 60),
     collection: cut(b.collection, 80),
     files: b.files === true,
+    ...lookIn("look", b.look),
     ...(by?.name && by.type ? { by: { name: by.name, type: by.type } } : {}),
     rows,
     total: typeof b.total === "number" ? b.total : rows.length,
@@ -3750,6 +3900,18 @@ export interface Tree {
   notes: TreeNote[];
 }
 
+/** A collection's quick form (D-177): whether it is switched on, its screen, its name there and the columns it asks for. */
+export interface QuickForm {
+  on: boolean;
+  screen: string;
+  name: string;
+  /** The name he gave it; none, the collection's own. */
+  label?: string;
+  /** The columns it asks for, and those it may; none of an expense's, which asks for what the money needs. */
+  asks?: string[];
+  may?: string[];
+}
+
 export interface DataType {
   id: string;
   /** Its key, how the planner names it in plans and replies ("correo"); servers before 0.8.73 send none. */
@@ -3818,8 +3980,14 @@ export interface DataType {
    * earned, the form asks which. None: a new one is an empty row (a server from before says none either).
    */
   form?: string;
+  /** Its form in the «+» (D-177); none in a collection Boni fills, nor from a server from before. */
+  quick?: QuickForm;
   /** It keeps events too (D-140): a record is one of its tasks only once that box holds a value. */
   events?: true;
+  /** How a done one looks, when it is not struck through (D-173), its mother's choice too. */
+  doneLook?: DoneLook;
+  /** What was chosen of that box here, none of it when Boni decides (D-173). */
+  ticks?: { all?: boolean; look?: "strike" | DoneLook };
   /** How its events repeat, where its calendar keeps it (core/series.ts). */
   repeats?: Repeats;
 }
@@ -3855,6 +4023,15 @@ export type DataValue =
   | string[]
   | { amount: number; currency: string }
   | null;
+/** What a calculation of a view of his gives for a row; null, nothing to show. */
+export type CalcValue = string | number | boolean | null;
+/** A calculation that failed in some rows, by its place and theirs; `limit`: it was stopped for taking too much. */
+export interface CalcFailed {
+  calc: number;
+  rows: number[];
+  message: string;
+  limit?: boolean;
+}
 export interface DataRow {
   id: string;
   values: Record<string, DataValue>;
@@ -3897,6 +4074,15 @@ export function columnHome(
   return at;
 }
 
+/**
+ * What a collection's page changes of what it can do (docs/clases.md §6): {role: field id | null}, its box also one made
+ * now by its name; and what is chosen of that box (D-173), null for what Boni decides by itself.
+ */
+export interface RolesEdit {
+  roles?: Record<string, string | null | { new: string }>;
+  ticks?: { all?: boolean | null; look?: "strike" | DoneLook | null };
+}
+
 /** A deleted column, in the trash of the collection it is of. */
 export interface TrashedColumn {
   type: string;
@@ -3906,6 +4092,10 @@ export interface TrashedColumn {
   /** When it was deleted; 0 when the server does not know. */
   deleted: number;
 }
+
+/** A look as the server says it, under the name of its field; nothing when it is struck through, or not known here. */
+const lookIn = <K extends string>(name: K, v: unknown): { [P in K]?: DoneLook } =>
+  (v === "dim" || v === "plain" ? { [name]: v } : {}) as { [P in K]?: DoneLook };
 
 function parseDataType(v: unknown): DataType | null {
   if (!isObj(v) || typeof v.id !== "string" || !Array.isArray(v.fields)) return null;
@@ -3926,7 +4116,28 @@ function parseDataType(v: unknown): DataType | null {
       : {}),
     ...(typeof v.done === "string" ? { done: v.done } : {}),
     ...(typeof v.form === "string" ? { form: v.form } : {}),
+    ...(isObj(v.quick) && typeof v.quick.screen === "string"
+      ? {
+          quick: {
+            on: v.quick.on === true,
+            screen: v.quick.screen,
+            name: typeof v.quick.name === "string" ? v.quick.name : "",
+            ...(typeof v.quick.label === "string" ? { label: v.quick.label } : {}),
+            ...(Array.isArray(v.quick.asks) ? { asks: v.quick.asks.map(String) } : {}),
+            ...(Array.isArray(v.quick.may) ? { may: v.quick.may.map(String) } : {}),
+          },
+        }
+      : {}),
     ...(v.events === true ? { events: true as const } : {}),
+    ...lookIn("doneLook", v.doneLook),
+    ...(isObj(v.ticks)
+      ? {
+          ticks: {
+            ...(typeof v.ticks.all === "boolean" ? { all: v.ticks.all } : {}),
+            ...(v.ticks.look === "strike" ? { look: v.ticks.look } : lookIn("look", v.ticks.look)),
+          },
+        }
+      : {}),
     ...(Array.isArray(v.hiddenKeys)
       ? { hiddenKeys: v.hiddenKeys.filter((x): x is string => typeof x === "string") }
       : {}),
@@ -4631,8 +4842,14 @@ export class AgentApi {
     }
     return out;
   }
-  /** What the turn `id` did since event `after`; null while the server does not know it yet. */
-  async live(id: string, after: number): Promise<{ events: LiveEvent[]; done: boolean } | null> {
+  /**
+   * What the turn `id` did since event `after`, and its answer as far as it is written (D-176); null while the server does
+   * not know it yet.
+   */
+  async live(
+    id: string,
+    after: number,
+  ): Promise<{ events: LiveEvent[]; done: boolean; text: string } | null> {
     try {
       const b = await this.call("GET", `live/${encodeURIComponent(id)}?after=${after}`);
       if (!isObj(b)) return null;
@@ -4642,6 +4859,7 @@ export class AgentApi {
           return x ? [x] : [];
         }),
         done: b.done === true,
+        text: typeof b.text === "string" ? b.text.slice(0, 20_000) : "",
       };
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
@@ -4955,6 +5173,9 @@ export class AgentApi {
     parseModels(await this.call("PUT", `models/keys/${connection}`, { key }));
   setModelBudget = async (b: { monthlyEur?: number; warnAt?: number; usdToEur?: number }) =>
     parseModels(await this.call("PUT", "models/budget", b));
+  /** Whether the chat looks at his data before it answers (D-176). */
+  setChatLooks = async (looks: boolean) =>
+    parseModels(await this.call("PUT", "models/chat", { looks }));
   /** The owner's Claude plan (D-126): asked of the server, which asks Claude Code beside it. */
   claudePlan = async () => parseClaudePlan(await this.call("GET", "models/plan"));
   setClaudePlan = async (on: boolean) =>
@@ -5383,17 +5604,17 @@ export class AgentApi {
       ),
     };
   };
-  /** Gives a collection's fields roles, or takes them away (null): {role: field id | null} (docs/clases.md §6). */
-  setRoles = async (type: string, roles: Record<string, string | null>) =>
-    void (await this.call(
-      "PUT",
-      `/${encodeURIComponent(type)}/roles`,
-      { roles },
-      "api/data/types",
-    ));
+  /** Gives a collection's fields roles, or takes them away; and what is chosen of its box. Answers the roles it plays. */
+  setRoles = async (type: string, edit: RolesEdit): Promise<Record<string, string>> => {
+    const b = await this.call("PUT", `/${encodeURIComponent(type)}/roles`, edit, "api/data/types");
+    return isObj(b) && isObj(b.roles) ? (b.roles as Record<string, string>) : {};
+  };
   /** Whether a collection's records with a note show in the tree. */
   setNotesInTree = async (type: string, notes: boolean) =>
     void (await this.call("PUT", `/${encodeURIComponent(type)}/tree`, { notes }, "api/data/types"));
+  /** What changes of a collection's quick form: `skip`, the columns it does not ask for. */
+  setQuick = async (type: string, change: { on?: boolean; label?: string; skip?: string[] }) =>
+    void (await this.call("PUT", `/${encodeURIComponent(type)}/quick`, change, "api/data/types"));
   /** Every record with a note of one collection (for «Todas las páginas», whatever its eye says). */
   treeNotes = async (type: string): Promise<TreeNote[]> => {
     const b = await this.call(
@@ -5575,6 +5796,9 @@ export class AgentApi {
       could: b.could === true,
     };
   };
+  /** Whether Boni may interrupt him and what did not sound (D-171), and a change of one thing of it. */
+  intention = async (change?: IntentionChange): Promise<Intention> =>
+    parseIntention(await this.call(change ? "PUT" : "GET", "", change, "api/data/intention"));
   /** His situations (D-127); each change gives them as they are after it. */
   situations = async () => (await this.situationsAt("GET", "")).situations;
   addSituation = (what: SituationSent) => this.situationsAt("POST", "", what);
@@ -6070,12 +6294,40 @@ export class AgentApi {
     const [tab] = savedViewsOf([b.tab]);
     return { view, ...(tab ? { tab } : {}) };
   };
-  saveOwnView = (input: { id: string; name: string; spec: OwnViewSpec } & OwnPlace) =>
-    this.ownView("POST", "", input);
+  /** `instead`: the view its place had («Solo aquí»); `from`, the one it is made from. With no place, only the view is made. */
+  saveOwnView = (
+    input: { id: string; name: string; spec: OwnViewSpec } & (
+      | (OwnPlace & { instead?: string; from?: string })
+      | { madeFor: string; from: string }
+    ),
+  ) => this.ownView("POST", "", input);
+  /** What a view's calculations give for the values of some rows, worked out in the server's code box. */
+  ownCalcs = async (calcs: string[], rows: Record<string, unknown>[], tz: string, lang: string) =>
+    (await this.call("POST", "/calc", { calcs, rows, tz, lang }, "api/views")) as {
+      values: CalcValue[][];
+      failed: CalcFailed[];
+    };
+  ownViewDetail = async (id: string): Promise<OwnViewDetail> => {
+    const got = parseOwnDetail(
+      await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/views"),
+    );
+    if (!got) throw new ApiError(0, "bad-answer", "bad-answer");
+    return got;
+  };
+  /** To the Papelera; `base`, the version he saw. */
+  removeOwnView = async (id: string, base: number) =>
+    void (await this.call(
+      "DELETE",
+      `/${encodeURIComponent(id)}?base=${base}`,
+      undefined,
+      "api/views",
+    ));
+  restoreOwnView = async (id: string): Promise<OwnView> =>
+    (await this.ownView("POST", `/${encodeURIComponent(id)}/restore`, {})).view;
   /** `base`: the version it was changed from; refused as «stale» when it is another by now. */
   changeOwnView = (
     id: string,
-    input: { name: string; spec: OwnViewSpec; base: number } & OwnPlace,
+    input: { name?: string; spec?: OwnViewSpec; base: number } & Partial<OwnPlace>,
   ) => this.ownView("PUT", `/${encodeURIComponent(id)}`, input);
   placeOwnView = (id: string, input: OwnPlace) =>
     this.ownView("POST", `/${encodeURIComponent(id)}/tab`, input);

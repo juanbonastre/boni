@@ -21,7 +21,13 @@ import { catalogueOf } from "../core/blocks.ts";
 import { buttonStarts, type PageLinks } from "../core/pageLinks.ts";
 import { catText } from "../i18n.ts";
 import { editingDoc, isNote, setPageBlocks, useStore } from "../store.ts";
-import { ArgsControl, Choice, filledFrom, StartedAutomation, useDraftName } from "./BlockPanel.tsx";
+import {
+  ArgsControl,
+  Choice,
+  filledFrom,
+  StartedAutomation,
+  useDraftName,
+} from "./BlockControls.tsx";
 import { namesOfBlocks } from "./blockNaming.ts";
 
 const PASSES: Setting = { key: "inputs", label: "Valores", type: "args", section: "data" } as const;

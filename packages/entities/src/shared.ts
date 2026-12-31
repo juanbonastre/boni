@@ -64,7 +64,14 @@ export const OPTION_COLORS = [
 ] as const;
 export type OptionColor = (typeof OPTION_COLORS)[number];
 /** What the Papelera holds. */
-export const TRASH_KINDS = ["row", "page", "conversation", "automation", "collection"] as const;
+export const TRASH_KINDS = [
+  "row",
+  "page",
+  "conversation",
+  "automation",
+  "collection",
+  "view",
+] as const;
 export type TrashKind = (typeof TRASH_KINDS)[number];
 /** What was done to a record, as the log keeps it and the Registro lists it. */
 export const RUN_ACTIONS = ["create", "update", "delete", "restore"] as const;

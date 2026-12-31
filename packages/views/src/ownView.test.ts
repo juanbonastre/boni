@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   barPart,
+  calcSlots,
   fillSlots,
+  keepSlots,
   OWN_LIMITS,
   type OwnViewSpec,
   ownColumns,
   ownUseOk,
   ownViewErrors,
   ownViewOf,
+  ownViewWritten,
   slotTakes,
   useErrors,
 } from "./ownView.ts";
@@ -137,6 +140,121 @@ describe("D-170: an own view is drawn from a closed list of pieces", () => {
     // Another layout chosen for a moment keeps what it had, to come back to it.
     expect(databaseViewOk({ layout: "table", own })).toBe(true);
     expect(savedViewsOf([{ id: "v_1", name: "Fichas", layout: "own", own }])).toHaveLength(1);
+  });
+
+  it("a calculation goes where a slot does, and a button changes slots: each names what is there", () => {
+    const spec = {
+      version: 1,
+      shape: "cards",
+      slots: [
+        { id: "leido", name: "Leído", kind: "number" },
+        { id: "fin", name: "Fin", kind: "date" },
+        { id: "hecho", name: "Hecho", kind: "check" },
+      ],
+      calcs: [
+        { id: "mas", name: "Diez más", code: "$json.leido + 10" },
+        { id: "quedan", name: "Días", code: "$date($json.fin).diff($today, 'days')" },
+      ],
+      pieces: [
+        { type: "title" },
+        { type: "value", slot: "quedan", named: true },
+        { type: "button", label: "+10", set: { leido: { calc: "mas" } } },
+        { type: "button", label: "Hoy", set: { fin: { today: true }, hecho: true } },
+      ],
+    };
+    expect(ownViewErrors(spec)).toEqual([]);
+    expect(calcSlots(spec as OwnViewSpec)).toEqual(["leido", "fin"]);
+    const wrong = (more: object) => ownViewErrors({ ...spec, ...more }).join("; ");
+    const button = (set: unknown, label = "B") =>
+      wrong({ pieces: [...spec.pieces, { type: "button", label, set }] });
+    expect(button({})).toContain("set is");
+    expect(button({ otro: 1 })).toContain("names no slot");
+    expect(button({ leido: { calc: "otro" } })).toContain("names no calc");
+    expect(button({ leido: { today: false } })).toContain("a button puts");
+    expect(button({ leido: { html: "x" } })).toContain("a button puts");
+    expect(button({ leido: 1 }, "x".repeat(31))).toContain("label");
+    expect(wrong({ calcs: [] })).toContain("names no slot");
+    const [mas, quedan] = spec.calcs;
+    expect(wrong({ calcs: [mas, quedan, { id: "z", name: "Z", code: "1" }] })).toContain(
+      'uses the slot or calc "z"',
+    );
+    expect(wrong({ calcs: [mas, { ...quedan, id: "fin" }] })).toContain(
+      'two slots or calcs are "fin"',
+    );
+    expect(wrong({ calcs: [mas, { ...quedan, code: "x".repeat(1001) }] })).toContain("a calc is");
+    expect(wrong({ calcs: Array(7).fill(mas) })).toContain("at most 6");
+    // An image is never worked out.
+    expect(wrong({ pieces: [...spec.pieces, { type: "image", slot: "mas" }] })).toContain("image");
+  });
+
+  it("a button may start an automation instead: only a button names that slot, only his hand fills it, and no column does", () => {
+    const spec = {
+      version: 1 as const,
+      shape: "cards" as const,
+      slots: [
+        { id: "prepara", name: "Preparar", kind: "automation" as const },
+        { id: "algo", name: "Algo", kind: "any" as const },
+      ],
+      pieces: [
+        { type: "title" as const },
+        { type: "value" as const, slot: "algo" },
+        { type: "button" as const, label: "Preparar", run: "prepara" },
+      ],
+    };
+    expect(ownViewErrors(spec)).toEqual([]);
+    const wrong = (p: object) => ownViewErrors({ ...spec, pieces: [...spec.pieces, p] }).join("; ");
+    expect(wrong({ type: "value", slot: "prepara" })).toContain("only a button's run");
+    expect(wrong({ type: "stars", slot: "prepara" })).toContain('kind "number"');
+    expect(wrong({ type: "button", label: "B", run: "algo" })).toContain('kind "automation"');
+    expect(wrong({ type: "button", label: "B", run: "algo", set: { algo: 1 } })).toContain("both");
+    expect(wrong({ type: "button", label: "B", set: { prepara: 1 } })).toContain("with run");
+    const columns = [{ id: "f_x", name: "Preparar", type: "text" }];
+    expect(fillSlots(spec.slots, columns)).toEqual({});
+    expect(fillSlots(spec.slots, columns, { prepara: "a_una", algo: "f_x" })).toEqual({
+      prepara: "a_una",
+      algo: "f_x",
+    });
+    expect(useErrors(spec, { prepara: "a_una" }, columns)).toEqual([]);
+    expect(useErrors(spec, { prepara: "f_x" }, columns)[0]).toContain("he picks");
+    expect(useErrors(spec, { algo: "a_una" }, columns)[0]).toContain("names no column");
+  });
+
+  it("a place keeps the columns of the slots a drawing took away, never more than it may have", () => {
+    const spec = { ...CARD, slots: [{ id: "a", name: "A", kind: "any" as const }] };
+    expect(keepSlots(spec, { a: "f_1", vieja: "f_2" }, { a: "f_3" })).toEqual({
+      vieja: "f_2",
+      a: "f_3",
+    });
+    // Left with no column by his hand, it has none.
+    expect(keepSlots(spec, { a: "f_1" }, {})).toEqual({});
+    const many = Object.fromEntries(Array.from({ length: 12 }, (_, n) => [`s${n}`, "f_1"]));
+    const kept = keepSlots(spec, many, { a: "f_3" });
+    expect(kept.a).toBe("f_3");
+    expect(ownUseOk({ view: "e_vista", slots: kept })).toBe(true);
+  });
+
+  it("what a model wrote that means one thing is put right, and anything else is left to be refused", () => {
+    const note = { type: "note", text: "Hola" };
+    const calc = (code: string) => ({
+      ...CARD,
+      calcs: [{ id: "mas", name: "Más", code }],
+      pieces: [...CARD.pieces, { type: "value", slot: "mas" }],
+    });
+    const codeOf = (code: string) =>
+      (ownViewWritten(calc(code)).view as OwnViewSpec).calcs?.[0]?.code;
+    expect(codeOf("$json.leido ?? 0 + 10")).toBe("($json.leido ?? 0) + 10");
+    for (const code of ["($json.leido ?? 0) + 10", "$json.leido ?? 0", "$json.total - 1"])
+      expect(codeOf(code)).toBe(code);
+    // Left as it is said: what is right, and what is wrong in another way, with its slots.
+    expect(ownViewWritten(CARD)).toEqual({ view: CARD, dropped: [] });
+    const odd = { ...CARD, pieces: [{ type: "title" }, note, { type: "html" }] };
+    expect(ownViewWritten(odd)).toEqual({ view: odd, dropped: [] });
+    expect(ownViewErrors(ownViewWritten(odd).view)[0]).toContain('no piece "html"');
+    const bare = { ...CARD, pieces: [{ type: "row", pieces: [{ type: "title" }, note] }] };
+    expect(ownViewWritten(bare)).toEqual({
+      view: { ...bare, slots: [] },
+      dropped: CARD.slots.map((s) => s.id),
+    });
   });
 
   it("a bar is a part of its whole: never less than none nor more than all, and none without both", () => {

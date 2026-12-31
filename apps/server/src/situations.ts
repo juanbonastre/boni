@@ -19,6 +19,7 @@ import {
   eventsRead,
   type HoursSign,
   isServerSign,
+  ownEventAt,
   readServerSign,
   type SignState,
   serverSignAt,
@@ -681,6 +682,23 @@ export function forgetRuns(store: UserStore, now: number, forget: (run: string) 
   if (left.length < all.length) store.setSetting(RUNS, JSON.stringify(left));
 }
 
+/**
+ * Those going on now, for who asks whether to interrupt him (intention.ts); one that nobody knows of is not among them.
+ * `outside`: what says it is something that others write too, which may silence a notice and never hold it back.
+ */
+export const goingOn = (
+  store: UserStore,
+  now: number,
+): { id: string; name: string; since: number | null; outside: boolean }[] =>
+  listOf(store).flatMap((s) => {
+    const { on, since, by } = standing(store, s, now);
+    if (!on) return [];
+    // Without what others may have written, or what cannot be read of a calendar, would it still go on?
+    const own = (x: Sign) =>
+      x.kind === "event" ? ownEventAt(store, x, now) : signAt(store, s, x, now)?.on === true;
+    const outside = by === "sign" && !(s.every ? s.signs.every(own) : s.signs.some(own));
+    return [{ id: s.id, name: s.name, since, outside }];
+  });
 /**
  * A stretch of where he has been is gone for good, and with it what the runs of then said of it: those that a situation
  * with a place began (docs/situaciones.md §7). One still open forgets at its end.

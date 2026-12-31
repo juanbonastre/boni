@@ -1989,7 +1989,7 @@ describe("«Mis datos» over the API (docs/flujos.md §4.7, F6b; D-04)", () => {
       "Origen",
     ]);
     // «Automatizaciones» takes a new one and loses one, though no cell of it changes (AU-62).
-    expect(types.find((x) => x.id === SYS.flows.id)?.editable).toEqual([]);
+    expect(types.find((x) => x.id === SYS.automations.id)?.editable).toEqual([]);
     // Only the other Boni's collections are read only.
     expect(types.find((x) => x.id === SYS_RUNS)?.editable).toBeUndefined();
     const listed = await call(t, "GET", "/api/data/types/t_sys_datos/rows");

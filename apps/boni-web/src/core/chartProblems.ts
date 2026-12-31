@@ -3,7 +3,7 @@ import { needsValues } from "./chartBuilder.ts";
 import type { ChartSpec } from "./contract.ts";
 
 /** A chart's settings that can hold something the server would refuse (`validate`, packages/views/src/chart.ts). */
-export type ChartField = "title" | "months" | "days" | "range" | `filter.${number}`;
+export type ChartField = "title" | "collection" | "months" | "days" | "range" | `filter.${number}`;
 export type ChartProblems = Partial<Record<ChartField, string>>;
 
 /** The years a period may name: before or after them it is a slip, and its days would be tens of thousands. */
@@ -24,6 +24,8 @@ export const MAX_DAYS = 731;
 export function chartProblems(t: T, spec: ChartSpec): ChartProblems {
   const out: ChartProblems = {};
   if (!spec.title.trim()) out.title = t("editor.err.title");
+  // Not chosen yet: there is nothing else to say of it.
+  if (spec.collection === "") return { ...out, collection: t("editor.err.collection") };
   const p = spec.period;
   const outside = (n: number | null | undefined, max: number) => !n || n < 1 || n > max;
   if (p.kind === "last_months" && outside(p.months, MAX_MONTHS))

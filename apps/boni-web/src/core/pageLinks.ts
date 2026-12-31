@@ -6,7 +6,12 @@
  */
 import { ROW_FIELD } from "@boni/automations";
 import type { BlockShown, ShownCell, ShownContent, ShownField } from "@boni/views";
-import { type CatalogueFlow, PAGE_EVENTS, type PageEventKind, SHOWN_LIMITS } from "@boni/views";
+import {
+  type CatalogueAutomation,
+  PAGE_EVENTS,
+  type PageEventKind,
+  SHOWN_LIMITS,
+} from "@boni/views";
 
 /** A field an automation asks for. */
 export interface StartInput {
@@ -273,7 +278,7 @@ export function pageShownOf(x: unknown): PageShown {
 }
 
 /** What a button's «Automatización» lists: the automations open to pages. */
-export const buttonStarts = (links: PageLinks): CatalogueFlow[] =>
+export const buttonStarts = (links: PageLinks): CatalogueAutomation[] =>
   links.startable.map((a) => ({
     value: a.id,
     label: a.name,

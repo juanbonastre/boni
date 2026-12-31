@@ -3,7 +3,7 @@
  * what the lists say of a record; one opens in Boni with a click. What it says is the server's or says of when it is.
  */
 import { Fragment, type ReactNode, useCallback, useEffect } from "react";
-import type { ViewFirst, ViewLine } from "../core/agent.ts";
+import { type DoneLook, doneClass, type ViewFirst, type ViewLine } from "../core/agent.ts";
 import { groupText } from "../core/cellText.ts";
 import { fileName } from "../core/fileName.ts";
 import { localeOf } from "../core/format.ts";
@@ -84,7 +84,7 @@ function Rows({ list }: { list: ViewFirst }) {
             {head && <h4 className="day-group">{head}</h4>}
             <ul className="day-list" aria-label={head ?? list.name}>
               {g.rows.map((r) => (
-                <Line key={r.id} row={r} files={list.files} lang={lang} />
+                <Line key={r.id} row={r} files={list.files} look={list.look} lang={lang} />
               ))}
             </ul>
           </Fragment>
@@ -102,7 +102,17 @@ function Rows({ list }: { list: ViewFirst }) {
  * One row, all of it one button that opens it in Boni: its name and, beside it, its amount and its day, or a word of it
  * with neither. Read whole by its hint and its name for a screen reader, whatever is cut.
  */
-function Line({ row, files, lang }: { row: ViewLine; files: boolean; lang: string }) {
+function Line({
+  row,
+  files,
+  look,
+  lang,
+}: {
+  row: ViewLine;
+  files: boolean;
+  look: DoneLook | undefined;
+  lang: string;
+}) {
   const t = useStore((s) => s.t);
   const { says } = row;
   const day = says?.date && dayText(says.date, lang);
@@ -114,7 +124,7 @@ function Line({ row, files, lang }: { row: ViewLine; files: boolean; lang: strin
   const word = !says?.amount && !day ? line.sub : "";
   const whole = [title, amount, day, word, row.done && t("list.done")].filter(Boolean).join(" · ");
   return (
-    <li className={`day-line view-line${row.done ? " done" : ""}`}>
+    <li className={`day-line view-line${doneClass(row.done, look)}`}>
       <button
         type="button"
         title={whole}

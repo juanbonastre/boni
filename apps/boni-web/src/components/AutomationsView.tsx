@@ -1,8 +1,8 @@
 /**
  * «Automatizaciones» (docs/automatizaciones.md §5.7, AU-60, AU-61; before, «Flujos»: docs/sistema.md §4.4, F8):
- * Boni's collection of the account's automations (apps/server flowsCollection.ts) on a page of
+ * Boni's collection of the account's automations (apps/server automationsCollection.ts) on a page of
  * its own, with what any collection's page has (its views as
- * tabs, the bar of order and filters, «Nuevo»), starting with two views: «Tabla» and «Mapa» (`FlowMap`, the map of
+ * tabs, the bar of order and filters, «Nuevo»), starting with two views: «Tabla» and «Mapa» (`BoniMap`, the map of
  * everything that brings, starts, reads and writes the data). An automation opens in its editor
  * (AutomationEditor.tsx). «Modelos» is no more: what configures the models is in
  * Ajustes → Modelos, and what they do and cost is on the map's steps. Docs: docs/design-guide.md «Flujos».
@@ -19,13 +19,13 @@ import { DatabaseBlock } from "./DatabaseBlock.tsx";
 import { Part } from "./Part.tsx";
 import { LargeHeading } from "./titleInView.tsx";
 
-const FLOWS = SYS.flows.id;
-const TABLE: DatabaseView = { layout: "table", hide: [SYS.flows.version] };
+const FLOWS = SYS.automations.id;
+const TABLE: DatabaseView = { layout: "table", hide: [SYS.automations.version] };
 /** What a row of the phone's list leaves for the automation's own page: its name, what starts it and its state stay. */
-const PHONE_HIDES = [SYS.flows.last, SYS.flows.runs, SYS.flows.by];
+const PHONE_HIDES = [SYS.automations.last, SYS.automations.runs, SYS.automations.by];
 
 /** The collection's page: its views («Tabla», «Mapa»); «Ver en el mapa» opens the map's. */
-function FlowsCollection() {
+function AutomationsCollection() {
   const t = useStore((s) => s.t);
   const asked = useStore((s) => (s.view.kind === "flows" ? (s.view.map ?? null) : null));
   const views = useViews(
@@ -87,11 +87,11 @@ function FlowsCollection() {
   );
 }
 
-export function FlowsView() {
+export function AutomationsView() {
   // undefined: no automation open; null: «Nueva»'s empty canvas.
   const automation = useStore((s) => (s.view.kind === "flows" ? s.view.automation : undefined));
   const runs = useStore((s) => (s.view.kind === "flows" ? s.view.runs : undefined));
   const cell = useStore((s) => (s.view.kind === "flows" ? s.view.cell : undefined));
   if (automation !== undefined) return <AutomationPage id={automation} runs={runs} cell={cell} />;
-  return <FlowsCollection />;
+  return <AutomationsCollection />;
 }

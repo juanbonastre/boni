@@ -1,4 +1,5 @@
 import { buttonDoes } from "./buttons.ts";
+import { isAutomation } from "./ownView.ts";
 import type { PageBlock, PageSpec } from "./page.ts";
 import { pageEventsOf } from "./pageEvents.ts";
 import { feedsOf } from "./pageFeeds.ts";
@@ -11,7 +12,7 @@ import { feedsOf } from "./pageFeeds.ts";
  */
 export const PAGE_USES = ["button", "change", "open", "chat", "feed"] as const;
 /**
- * `button`, pressed; `change`, a control he changes; `open`, the page opens; `chat`, a message written in it; `feed`, a block
+ * `button`, pressed (also one of the rows of a table drawn with a view of his own, docs/vistas.md §5); `change`, a control he changes; `open`, the page opens; `chat`, a message written in it; `feed`, a block
  * that takes its data from it: that one is run only to read, and starts no run of its own.
  */
 export type PageUseKind = (typeof PAGE_USES)[number];
@@ -34,6 +35,10 @@ export function pageUsesOf(spec: Pick<PageSpec, "blocks" | "onOpen">): PageUse[]
     })),
     ...spec.blocks.flatMap((block): PageUse[] => {
       if (block.type === "chat") return [{ how: "chat", flow: block.flow, block }];
+      if (block.type === "database" && block.view.layout === "own")
+        return [...new Set(Object.values(block.view.own?.slots ?? {}).filter(isAutomation))].map(
+          (flow) => ({ how: "button", flow, block }),
+        );
       if (block.type !== "action" || buttonDoes(block) !== "flow" || !block.flow) return [];
       return [{ how: "button", flow: block.flow, block }];
     }),

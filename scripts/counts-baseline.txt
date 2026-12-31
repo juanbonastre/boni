@@ -21,7 +21,7 @@ a11y apps/boni-web/src/components/Chat.tsx 1 469addab
 a11y apps/boni-web/src/components/CollectionTree.tsx 2 673c1e81
 a11y apps/boni-web/src/components/DatabaseBlock.tsx 5 da4d9907
 a11y apps/boni-web/src/components/DatabaseHead.tsx 1 8363bf08
-a11y apps/boni-web/src/components/FlowMap.tsx 2 5276cd79
+a11y apps/boni-web/src/components/BoniMap.tsx 2 5276cd79
 a11y apps/boni-web/src/components/FormView.tsx 1 f7a635f6
 a11y apps/boni-web/src/components/Images.tsx 3 3a2c9cda
 a11y apps/boni-web/src/components/InboxCards.tsx 1 95f7bd5c
@@ -62,7 +62,7 @@ date-math apps/server/src/automations/mailPieces.ts 1 13a1210a
 date-math apps/server/src/backups.ts 1 6e9524ac
 date-math apps/server/src/diagnose.ts 1 5e6d89b8
 date-math apps/server/src/fileMoves.ts 2 c17d1a3f
-date-math apps/server/src/flowMap.ts 1 267ac14f
+date-math apps/server/src/boniMap.ts 1 267ac14f
 date-math apps/server/src/inboxCard.ts 3 d5e7686c
 date-math apps/server/src/learning.ts 1 c3228d3e
 date-math apps/server/src/mail.ts 8 3c852e1a

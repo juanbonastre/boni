@@ -3,6 +3,7 @@ import { boundedFetch, isTooLong } from "./answerBody.ts";
 import { anthropicCost } from "./models.ts";
 import type {
   CallOptions,
+  ChatMessage,
   ModelProvider,
   ModelRequest,
   ModelResponse,
@@ -10,8 +11,8 @@ import type {
 } from "./providers.ts";
 
 /**
- * The Anthropic provider (docs/nucleo.md, 7.10), on the official SDK, never with tools: the planner
- * only describes a plan and a reader only fills its schema.
+ * The Anthropic provider (docs/nucleo.md, 7.10), on the official SDK: the planner only describes
+ * a plan, or in a turn as a loop (`chat`) asks for tools that only the code runs, and a reader only fills its schema.
  *
  * Readers use structured output (`output_config.format`). The planner does not: the API's
  * structured outputs allow at most 24 optional and 16 union-typed parameters in a schema
@@ -154,6 +155,95 @@ export function jsonIn(text: string): unknown {
   }
 }
 
+/** What the API answers, as far as it is read here. */
+interface Answered {
+  content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[];
+  stop_reason: string | null;
+  usage: {
+    input_tokens: number;
+    output_tokens: number;
+    cache_creation_input_tokens?: number | null;
+    cache_read_input_tokens?: number | null;
+  };
+  model: string;
+}
+/** An answer as it comes: each text block so far, each block once it is whole, and the whole. */
+interface Heard {
+  on(event: "text", heard: (delta: string, block: string) => void): unknown;
+  on(event: "contentBlock", heard: (b: Answered["content"][number]) => void): unknown;
+  finalMessage(): Promise<Answered>;
+}
+const FALLBACKS = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" };
+
+/** Why a request gave no answer, as the closed codes. */
+function failedAs(e: unknown, call: CallOptions): ProviderError {
+  if (call.signal?.aborted) return new ProviderError("aborted");
+  if (isTooLong(e)) return new ProviderError("bad-body");
+  if (e instanceof Anthropic.APIConnectionTimeoutError) return new ProviderError("timeout");
+  if (e instanceof Anthropic.APIConnectionError) return new ProviderError("network");
+  if (e instanceof Anthropic.APIError) {
+    const body = (
+      e.error as
+        | { error?: { type?: unknown; message?: unknown; details?: { error_code?: unknown } } }
+        | undefined
+    )?.error;
+    const type = typeof body?.type === "string" ? body.type : (e.type ?? null);
+    const message = typeof body?.message === "string" ? body.message : e.message;
+    const errorCode =
+      typeof body?.details?.error_code === "string" ? body.details.error_code : null;
+    return new ProviderError(refusedCode(e.status, type, message, errorCode), e.message);
+  }
+  return new ProviderError("failed");
+}
+
+/** What an answer used; one that was cut off, refused or is of no use is thrown, charged all the same (D-109). */
+function usageOf(res: Answered): Usage {
+  const { input_tokens: fresh, output_tokens: output } = res.usage;
+  const kept = {
+    wrote: res.usage.cache_creation_input_tokens ?? 0,
+    read: res.usage.cache_read_input_tokens ?? 0,
+  };
+  const usage = {
+    input: fresh + kept.wrote + kept.read,
+    output,
+    cost: anthropicCost(res.model, fresh, output, kept),
+  };
+  // One that ran out of room is the dearest there is.
+  if (res.stop_reason === "max_tokens") throw charged(new ProviderError("max-tokens"), usage);
+  if (res.stop_reason === "refusal") throw charged(new ProviderError("refusal"), usage);
+  // The API could not hold the answer to the schema (Opus and Sonnet 5.6): it says to throw it away.
+  if (res.stop_reason === "schema_enforcement_failed")
+    throw charged(new ProviderError("not-json"), usage);
+  return usage;
+}
+
+/** A message of the loop as this API takes it; the model's own as it came, its thinking included, when `by` wrote it. */
+function wireOf(m: ChatMessage, by: string): object {
+  if (m.role === "user") return { role: "user", content: m.text };
+  if (m.role === "results")
+    return {
+      role: "user",
+      content: m.results.map((r) => ({
+        type: "tool_result",
+        tool_use_id: r.id,
+        content: JSON.stringify(r.json),
+      })),
+    };
+  if (m.raw?.by === by) return { role: "assistant", content: m.raw.content };
+  return {
+    role: "assistant",
+    content: [
+      ...(m.text ? [{ type: "text", text: m.text }] : []),
+      ...m.calls.map((c) => ({
+        type: "tool_use",
+        id: c.id,
+        name: c.name,
+        input: c.args && typeof c.args === "object" ? c.args : {},
+      })),
+    ],
+  };
+}
+
 export interface AnthropicOptions {
   apiKey: string;
   model: string;
@@ -171,6 +261,7 @@ export interface AnthropicOptions {
 export class AnthropicProvider implements ModelProvider {
   id = "anthropic";
   privacy = "external-api" as const;
+  chats = true;
   private o: AnthropicOptions;
   private client: Anthropic;
 
@@ -186,7 +277,66 @@ export class AnthropicProvider implements ModelProvider {
     });
   }
 
+  /** One answer of a turn as a loop (loop.ts), its words told as they come. */
+  private async chat(
+    req: ModelRequest,
+    { tools, end }: NonNullable<ModelRequest["chat"]>,
+    call: CallOptions,
+  ): Promise<ModelResponse> {
+    const by = `${this.id}/${this.o.model}`;
+    const keep = { cache_control: { type: "ephemeral" as const } };
+    const params = {
+      model: this.o.model,
+      max_tokens: req.maxTokens,
+      // What no message changes (the tools, these words) is kept apart from the conversation, which is kept too.
+      system: [{ type: "text" as const, text: req.system, ...keep }],
+      ...keep,
+      messages: (req.input as ChatMessage[]).map((m) => wireOf(m, by)),
+      tools: tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.parameters,
+      })),
+      // The tools stay as they were: what it thought is only good after the same start.
+      ...(end ? { tool_choice: { type: "none" as const } } : {}),
+      ...(this.o.effort ? { output_config: { effort: this.o.effort } } : {}),
+    };
+    let res: Answered;
+    try {
+      const options = call.signal ? { signal: call.signal } : undefined;
+      // The two clients' streams, one type for what is used of them.
+      const stream = (this.o.fallbacks
+        ? this.client.beta.messages.stream({ ...params, ...FALLBACKS } as never, options)
+        : this.client.messages.stream(params as never, options)) as unknown as Heard;
+      let before = "";
+      const { onText } = call;
+      if (onText) {
+        stream.on("contentBlock", (b) => {
+          if (b.type === "text") before += b.text ?? "";
+        });
+        stream.on("text", (_, block) => onText(before + block));
+      }
+      res = await stream.finalMessage();
+    } catch (e) {
+      throw failedAs(e, call);
+    }
+    const usage = usageOf(res);
+    const text = res.content
+      .filter((b) => b.type === "text")
+      .map((b) => b.text ?? "")
+      .join("");
+    // Only an answer that ended to ask for them asks for them (one that was cut, or taken over by another model, not).
+    const calls =
+      res.stop_reason === "tool_use"
+        ? res.content.flatMap((b) =>
+            b.type === "tool_use" ? [{ id: b.id ?? "", name: b.name ?? "", args: b.input }] : [],
+          )
+        : [];
+    return { json: { text, calls, raw: { by, content: res.content } }, usage, model: res.model };
+  }
+
   async complete(req: ModelRequest, call: CallOptions = {}): Promise<ModelResponse> {
+    if (req.chat) return this.chat(req, req.chat, call);
     const structured = req.structured !== false;
     const outputConfig = {
       ...(this.o.effort ? { effort: this.o.effort } : {}),
@@ -220,54 +370,16 @@ export class AnthropicProvider implements ModelProvider {
       ],
       ...(Object.keys(outputConfig).length ? { output_config: outputConfig } : {}),
     };
-    let res: {
-      content: { type: string; text?: string }[];
-      stop_reason: string | null;
-      usage: { input_tokens: number; output_tokens: number };
-      model: string;
-    };
+    let res: Answered;
     try {
       const options = call.signal ? { signal: call.signal } : undefined;
       res = (this.o.fallbacks
-        ? await this.client.beta.messages.create(
-            {
-              ...params,
-              betas: ["server-side-fallback-2026-07-01"],
-              fallbacks: "default",
-            } as never,
-            options,
-          )
-        : await this.client.messages.create(params as never, options)) as unknown as typeof res;
+        ? await this.client.beta.messages.create({ ...params, ...FALLBACKS } as never, options)
+        : await this.client.messages.create(params as never, options)) as unknown as Answered;
     } catch (e) {
-      if (call.signal?.aborted) throw new ProviderError("aborted");
-      if (isTooLong(e)) throw new ProviderError("bad-body");
-      if (e instanceof Anthropic.APIConnectionTimeoutError) throw new ProviderError("timeout");
-      if (e instanceof Anthropic.APIConnectionError) throw new ProviderError("network");
-      if (e instanceof Anthropic.APIError) {
-        const body = (
-          e.error as
-            | { error?: { type?: unknown; message?: unknown; details?: { error_code?: unknown } } }
-            | undefined
-        )?.error;
-        const type = typeof body?.type === "string" ? body.type : (e.type ?? null);
-        const message = typeof body?.message === "string" ? body.message : e.message;
-        const errorCode =
-          typeof body?.details?.error_code === "string" ? body.details.error_code : null;
-        throw new ProviderError(refusedCode(e.status, type, message, errorCode), e.message);
-      }
-      throw new ProviderError("failed");
+      throw failedAs(e, call);
     }
-    const usage = {
-      input: res.usage.input_tokens,
-      output: res.usage.output_tokens,
-      cost: anthropicCost(res.model, res.usage.input_tokens, res.usage.output_tokens),
-    };
-    // Cut off or refused, it is charged as any answer (D-109): one that ran out of room is the dearest there is.
-    if (res.stop_reason === "max_tokens") throw charged(new ProviderError("max-tokens"), usage);
-    if (res.stop_reason === "refusal") throw charged(new ProviderError("refusal"), usage);
-    // The API could not hold the answer to the schema (Opus and Sonnet 5.6): it says to throw it away.
-    if (res.stop_reason === "schema_enforcement_failed")
-      throw charged(new ProviderError("not-json"), usage);
+    const usage = usageOf(res);
     const text = res.content
       .filter((b) => b.type === "text")
       .map((b) => b.text ?? "")

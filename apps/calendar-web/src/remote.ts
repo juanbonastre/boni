@@ -152,10 +152,23 @@ export interface CalendarCandidate {
   tasks?: boolean;
 }
 
+/** One with no day chosen yet; `days`, its fields that could be (a server before task 421 does not say). */
+export interface UndatedCandidate extends Omit<CalendarCandidate, "count"> {
+  days?: { id: string; name: string }[];
+}
+
+/** What is chosen of the box that marks a calendar's entries done: only what is said changes (D-173). */
+export interface DoneEdit {
+  /** A checkbox of the collection by its id, one made now, or null: they are not marked. */
+  box?: string | null | { new: string };
+  all?: boolean;
+  look?: "strike" | "dim" | "plain";
+}
+
 export interface CalendarCandidates {
   candidates: CalendarCandidate[];
   /** Those with a field for a date and none chosen as their day (a server before task 218 does not say). */
-  undated?: Omit<CalendarCandidate, "count">[];
+  undated?: UndatedCandidate[];
 }
 
 export class Remote {
@@ -246,8 +259,9 @@ export class Remote {
     return request(`${this.url}/api/collections/candidates`, { headers: this.auth() });
   }
 
-  addCalendar(type: string): Promise<{ id: string }> {
-    return this.post("/api/collections/add", { type });
+  /** `day`: the field it goes by, when its collection has none chosen yet. */
+  addCalendar(type: string, day?: string): Promise<{ id: string }> {
+    return this.post("/api/collections/add", { type, day });
   }
 
   /** Says the collection it was of: adding it again brings the calendar back as it was. */
@@ -258,6 +272,11 @@ export class Remote {
   /** A definition split by a field (null: whole again), and a calendar's colour kept in its definition (D-24). */
   setSplit(id: string, field: string | null): Promise<{ version: number }> {
     return this.post("/api/collections/split", { id, field });
+  }
+
+  /** What marks its entries done, kept in its collection (D-173). */
+  setDone(id: string, edit: DoneEdit): Promise<{ version: number }> {
+    return this.post("/api/collections/done", { id, ...edit }, inTime());
   }
 
   setColor(id: string, color: string): Promise<{ version: number; over?: string }> {

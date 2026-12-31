@@ -22,6 +22,7 @@ import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { createPage, type Page } from "./pages.ts";
+import { withFirstCharts } from "./v1/firstCharts.test-util.ts";
 import { V1Store } from "./v1/store.ts";
 
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -38,11 +39,11 @@ beforeAll(async () => {
   addUser(db, "elena", PASSWORD);
   addUser(db, "ana", PASSWORD);
   addUser(db, "old", PASSWORD);
-  // The owner used the first Boni: a chart on its home and a shortcut. Ana only had its default charts made
-  // (the app asked for them), which is not using it.
+  // The owner used the first Boni: a chart on its home and a shortcut. Ana has only the charts
+  // she was born with, which is not using it.
   const v1 = new V1Store(db);
-  v1.charts(1);
-  v1.charts(2);
+  withFirstCharts(v1, 1);
+  withFirstCharts(v1, 2);
   v1.createShortcut(1, {
     id: "cafe",
     label: "Café",

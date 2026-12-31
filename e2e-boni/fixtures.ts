@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { CallSettings } from "../apps/boni-web/src/core/agent.ts";
+import type { CallSettings, Intention } from "../apps/boni-web/src/core/agent.ts";
 import type {
   NamedPlace,
   SignSent,
@@ -14,6 +14,7 @@ import type {
 import type { TypeDef } from "../packages/entities/src/schema.ts";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
+import { chartEngine } from "./chart-engine.ts";
 import { type MoneyEdits, moneyEngine, moneyTypes } from "./money-records.ts";
 import type { FakeOwnView } from "./own-views.ts";
 import type { Held } from "./server-rules.ts";
@@ -149,6 +150,14 @@ export interface Options {
   boniNone?: boolean;
   /** Answer of POST actions: "ok", "invalid" or "offline". */
   action?: "ok" | "invalid" | "offline";
+  /** «Formulario rápido» (D-177) of each collection, by its id, as chosen; with none, it is off. */
+  quick?: Record<string, { on: boolean; label?: string; skip?: string[] }>;
+  /** Nothing is noted down in with a form, as an account that begins: not even an expense. */
+  noForms?: boolean;
+  /** The account's own charts in place of the usual three, kept as they are made and changed (D-178); `[]`, a new one. */
+  charts?: Record<string, unknown>[];
+  /** A server from before D-178: its charts are the money's alone. */
+  noAnyCharts?: boolean;
   /** Captures the server said it kept and refused since (GET actions/refused), with why. */
   refusedCaptures?: {
     request: { client_id: string } & Record<string, unknown>;
@@ -432,6 +441,8 @@ export interface Options {
   calls?: Partial<CallSettings> | null;
   /** His situations (`/api/data/situations`, D-127), kept as they are changed. Default: a server that has none of it (its switch is off, or it is from before). */
   situations?: SituationView[];
+  /** Whether Boni may interrupt him and what did not sound (`/api/data/intention`, D-171), with `situations`; null: a device that is not his alone. */
+  intention?: Partial<Intention> | null;
   /** The places he gave a name to (`/api/data/places`, D-179), there with the situations. Default: none. */
   named?: NamedPlace[];
   /**
@@ -1179,6 +1190,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       };
       let calls: CallSettings | null = null;
       let situations: SituationView[] | null = null;
+      let intention: Intention | null = null;
       let places: NamedPlace[] = structuredClone(opts.named ?? []);
       /** Those that wait in the trash with each stretch. */
       const cutPlaces = new Map<number, NamedPlace[]>();
@@ -1301,6 +1313,93 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         fields: { id: string; name: string; type: string }[];
         rowUi: { open: boolean; hidden: string[] };
       }[] = [];
+      // «Formulario rápido» as the server gives and answers it (apps/server/src/quickForm.ts): each collection's choice,
+      // what the app is told of it, and its form, of the columns it asks for.
+      const quicks = { ...opts.quick };
+      type Quickable = {
+        id: string;
+        name: string;
+        titleField?: string;
+        form?: string;
+        roles?: { date?: string };
+        system?: unknown;
+        rowUi?: { hidden: string[] };
+        fields: {
+          id: string;
+          name: string;
+          type: string;
+          options?: { id: string; name: string }[];
+          relation?: { target: string; many?: boolean };
+        }[];
+      };
+      const withQuick = <T extends object>(col: T) => {
+        const c = col as unknown as Quickable;
+        if (c.system || c.id === "t_01m6correo") return col;
+        const own = quicks[c.id] ?? { on: false };
+        const { on, label } = own;
+        const name = label ?? (c.form ? "Apuntar gasto" : c.name);
+        const said = { on, screen: c.form ?? `capture-${c.id}`, name, ...(label ? { label } : {}) };
+        if (c.form) return { ...col, quick: said };
+        const fits = c.fields.filter((f) => !["file", "dates"].includes(f.type));
+        const may = [
+          ...fits.filter((f) => f.id === c.titleField),
+          ...fits.filter((f) => f.id !== c.titleField),
+        ].map((f) => f.id);
+        const skip = own.skip ?? c.rowUi?.hidden ?? [];
+        return { ...col, quick: { ...said, asks: may.filter((id) => !skip.includes(id)), may } };
+      };
+      let ownCharts = opts.charts as ({ id: string } & Record<string, unknown>)[] | undefined;
+      const quickable = () =>
+        [...userCols(), ...(opts.collections ?? []).map((c) => c.type)].map(
+          (c) =>
+            withQuick(c) as unknown as Quickable & {
+              quick: { on: boolean; screen: string; name: string; asks?: string[] };
+            },
+        );
+      const quickScreen = (id: string) => {
+        const c = quickable().find((x) => x.quick.screen === id && x.quick.asks);
+        if (!c) return null;
+        const fields = (c.quick.asks ?? []).flatMap((fid) => {
+          const f = c.fields.find((x) => x.id === fid);
+          if (!f) return [];
+          const base = { id: f.id, label: f.name, required: false, help: null, visible_when: null };
+          const list = (f.options ?? []).map((o) => ({ value: o.id, label: o.name, icon: null }));
+          if (f.id === c.titleField) return [{ ...base, type: "text", required: true }];
+          if (f.type === "number" || f.type === "money")
+            return [
+              { ...base, type: "amount", currency: f.type === "money" ? "EUR" : "", min: null },
+            ];
+          if (f.type === "checkbox") return [{ ...base, type: "toggle", default: false }];
+          if (f.type === "date")
+            return c.roles?.date === f.id
+              ? [{ ...base, type: "date", default: "today" }]
+              : [{ ...base, type: "text", column: "date", default: null }];
+          if (f.type === "select")
+            return [{ ...base, type: "choice", style: "chips", options: list }];
+          if (f.type === "relation")
+            return [
+              {
+                ...base,
+                type: f.relation?.many ? "multi_choice" : "choice",
+                source: `rows-${c.id}.${f.id}`,
+                searchable: true,
+                ...(f.relation?.many ? {} : { style: "dropdown" }),
+              },
+            ];
+          const typed = ["time", "datetime", "duration", "url", "email", "phone"].includes(f.type);
+          return [
+            {
+              ...base,
+              type: "text",
+              multiline: f.type === "longtext",
+              ...(typed ? { column: f.type, default: null } : {}),
+            },
+          ];
+        });
+        const form = { type: "form", id: "record", flat: true, fields };
+        const submit = { action: id, label: "Guardar" };
+        return { api_version: "1", id, title: c.quick.name, components: [{ ...form, submit }] };
+      };
       const parents: Record<string, string> = {};
       const eye: Record<string, boolean> = { t_libro: false, t_private_documentos: true };
       const treeNotes = [
@@ -1336,9 +1435,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(opts.filesInTree || opts.archive ? [archivos] : []),
         ...madeCols,
       ];
-      const ownViewsAnswer = ownViewsServer(
+      const ownViews = ownViewsServer(
         structuredClone(opts.ownViews ?? []),
         () => [...userCols(), ...(opts.collections ?? []).map((c) => c.type)] as never,
+        () => pageList as never,
       );
       /** The kind each column of a part's conditions had when it was set (`filterReads`). */
       const askedOf = new Map<string, (string | undefined)[]>();
@@ -1707,8 +1807,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         return [200, rowOf(id)];
       };
-      // «Automatizaciones» (apps/server/src/flowsCollection.ts): a row per automation (AU-61), the newest first; never
-      // a draft parsed.
+      // «Automatizaciones» (apps/server/src/automationsCollection.ts): a row per automation (AU-61), the newest first;
+      // never a draft parsed.
       const FL = "t_sys_flujos";
       const AR = "sys_auto_";
       type AutoHere = {
@@ -3414,7 +3514,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           },
           updated: a.updated,
           fixed: ["f_titulo", "f_estado"],
-          // One only Boni's code starts (apps/server/src/flowTriggers.ts `startsByBoni`).
+          // One only Boni's code starts (apps/server/src/automationTriggers.ts `startsByBoni`).
           ...(["boni.mailbox", "boni.decisions", "boni.spending"].includes(
             a.doc.steps[0]?.type ?? "",
           )
@@ -3437,7 +3537,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             },
             updated: a.updated,
           }));
-      // As apps/server/src/flowsCollection.ts makes it (AU-60, AU-61): six columns.
+      // As apps/server/src/automationsCollection.ts makes it (AU-60, AU-61): six columns.
       const flowsType = () => ({
         id: FL,
         key: "flujos",
@@ -3641,6 +3741,21 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         if (p === "api/data/usage")
           return [200, JSON.stringify(opts.usage ?? { days: 30, types: {} })];
+        const quickFor = /^api\/data\/types\/([^/]+)\/quick$/.exec(p);
+        if (quickFor && method === "PUT") {
+          const { on, label, skip } = (body ?? {}) as {
+            on?: boolean;
+            label?: string;
+            skip?: string[] | null;
+          };
+          const id = String(quickFor[1]);
+          const was = quicks[id] ?? { on: false };
+          const next = { ...was, ...(on === undefined ? {} : { on }) };
+          if (label !== undefined) next.label = label.trim() || undefined;
+          if (skip !== undefined) next.skip = skip ?? undefined;
+          quicks[id] = next;
+          return [200, "{}"];
+        }
         // A new column (task 40), or a relation drawn in a diagram (F6): on the collection, its id back. The books'
         // other columns are made below, as the server makes them (beside another, a copy: task 76).
         const fieldsOf = /^api\/data\/types\/([^/]+)\/fields$/.exec(p);
@@ -3667,20 +3782,53 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const rolesFor = /^api\/data\/types\/([^/]+)\/roles$/.exec(p);
         if (rolesFor && method === "PUT") {
           const col = userCols().find((c) => c.id === rolesFor[1]) as
-            | { roles?: Record<string, string>; calendar?: boolean; done?: string }
+            | {
+                roles?: Record<string, string>;
+                calendar?: boolean;
+                done?: string;
+                fields: Record<string, unknown>[];
+                events?: boolean;
+                doneLook?: string;
+                ticks?: { all?: boolean; look?: string };
+              }
             | undefined;
           if (!col) return [404, '{"error":"not-found"}'];
-          const want = ((body ?? {}) as { roles?: Record<string, string | null> }).roles ?? {};
+          const { roles: want = {}, ticks } = (body ?? {}) as {
+            roles?: Record<string, string | null | { new: string }>;
+            ticks?: Record<string, string | boolean | null>;
+          };
           const next = { ...(col.roles ?? {}) };
           for (const [r, f] of Object.entries(want))
             if (f === null) delete next[r];
-            else next[r] = f;
+            else if (typeof f === "string") next[r] = f;
+            else {
+              // The box made with the role: a column of the collection.
+              next[r] = `f_${nameKey(f.new)}`;
+              col.fields.push({ id: next[r], name: f.new, type: "checkbox" });
+            }
           col.roles = next;
+          if (ticks) {
+            const kept = Object.entries({ ...col.ticks, ...ticks }).filter(([, v]) => v !== null);
+            col.ticks = kept.length ? Object.fromEntries(kept) : undefined;
+            col.doneLook = col.ticks?.look === "strike" ? undefined : col.ticks?.look;
+          }
+          // Which are tasks, as he says; while he does not, those of «Eventos» are events until their box is touched.
+          col.events =
+            next.done && !(col.ticks?.all ?? rolesFor[1] !== "t_eventos") ? true : undefined;
           // Its done box, which the phone's list ticks and filters by.
           col.done = next.done;
           if (["t_tareas", "t_eventos"].includes(rolesFor[1] ?? ""))
             col.calendar = !!(next.date || next.start);
           return [200, JSON.stringify({ roles: next })];
+        }
+        const out = /^api\/data\/types\/([^/]+)\/fields\/([^/]+)$/.exec(p);
+        if (out && out[1] !== "t_libro" && method === "DELETE") {
+          const col = userCols().find((c) => c.id === out[1]) as
+            | { fields: { id: string }[] }
+            | undefined;
+          if (!col?.fields.some((f) => f.id === out[2])) return [404, '{"error":"not-found"}'];
+          col.fields = col.fields.filter((f) => f.id !== out[2]);
+          return [200, "{}"];
         }
         const device = /^api\/data\/devices(?:\/([^/]+))?$/.exec(p);
         if (device && method === (device[1] ? "DELETE" : "GET")) {
@@ -3795,6 +3943,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             200,
             JSON.stringify({ ...(method === "POST" ? { made: `s_${n}` } : {}), situations }),
           ];
+        }
+        // Whether Boni may interrupt him (the server's intention.ts): his word for now, and what a situation does.
+        if (p === "api/data/intention") {
+          if (!opts.situations) return [404, '{"error":"not-found"}'];
+          if (opts.intention === null) return [403, '{"error":"personal-device-only"}'];
+          intention ??= { now: null, rules: {}, missed: [], ...opts.intention };
+          if (method === "PUT") {
+            const b = body as { now?: Intention["now"]; situation: string; rule: object };
+            const { situation: id } = b;
+            if (b.now !== undefined) intention = { ...intention, now: b.now };
+            else if (!(situations ?? opts.situations).some((s) => s.id === id))
+              return [404, '{"error":"not-found"}'];
+            else {
+              const is = Object.entries({ ...intention.rules[id], ...b.rule }).filter(([, v]) => v);
+              const rules = { ...intention.rules, [id]: Object.fromEntries(is) };
+              intention = { ...intention, rules };
+            }
+          }
+          if (intention.now && intention.now.until <= Date.now()) intention.now = null;
+          return [200, JSON.stringify(intention)];
         }
         // The places he gave a name to (the server's places.ts).
         const placed = /^api\/data\/places(?:\/([^/]+))?$/.exec(p);
@@ -3946,7 +4114,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 ...money,
                 myType(),
                 flowsType(),
-              ],
+              ].map(withQuick),
             }),
           ];
         // The deleted columns, the latest first (data.ts `trashedColumns`).
@@ -4755,6 +4923,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ...chats()
             .filter((c) => goneChats.has(c.id))
             .map((c) => ({ kind: "conversation", id: c.id, title: c.title })),
+          ...ownViews.gone.map((v) => ({ kind: "view", id: v.id, title: v.name })),
           ...shapes(),
         ]
           .map((x) => ({ ...x, deleted: deletedAt[x.id] ?? 1 }))
@@ -4772,7 +4941,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           for (const { id } of going) {
             purged.add(id);
             goneChats.delete(id);
-            for (const list of [trash, gone, goneNotes, goneFiles] as { id?: unknown }[][]) {
+            const lists = [trash, gone, goneNotes, goneFiles, ownViews.gone];
+            for (const list of lists as { id?: unknown }[][]) {
               const i = list.findIndex((x) => String(x.id) === id);
               if (i >= 0) list.splice(i, 1);
             }
@@ -5042,7 +5212,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const feeding = /^api\/pages\/([^/]+)\/feed$/.exec(p);
         if (feeding && method === "POST") return feedAnswer(feeding[1] as string);
         if (p === "api/pages" || p.startsWith("api/pages/")) return pageAnswer(method, p, body);
-        if (p === "api/views" || p.startsWith("api/views/")) return ownViewsAnswer(method, p, body);
+        if (p === "api/views" || p.startsWith("api/views/"))
+          return ownViews.answer(method, path, body);
         const started =
           p === "api/agent/press" && method === "POST" ? pressedAutomation(body) : null;
         if (started) return started;
@@ -5251,8 +5422,30 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (p.endsWith("/charts/restore"))
           return [200, JSON.stringify((body as { chart: unknown }).chart)];
         if (method === "DELETE") return [204, ""];
-        if (p.endsWith("/home")) return ok("home.json");
+        if (p.endsWith("/home")) {
+          const home = JSON.parse(examples["home.json"] as string) as {
+            components: { type: string }[];
+          };
+          const on = quickable().filter((c) => c.quick.on);
+          home.components = [
+            ...home.components.filter((c) => c.type === "button" && !opts.noForms),
+            ...on.map(({ quick }) => ({
+              type: "button",
+              label: quick.name,
+              screen: quick.screen,
+              icon: "add",
+              style: "primary",
+            })),
+            ...home.components.filter((c) => c.type !== "button"),
+          ];
+          return [200, JSON.stringify(home)];
+        }
         if (p.endsWith("/screens/capture-expense")) return ok("screen-capture-expense.json");
+        const form = /\/screens\/(capture-[^/]+)$/.exec(p)?.[1];
+        if (form) {
+          const screen = quickScreen(form);
+          return screen ? [200, JSON.stringify(screen)] : [404, examples["error.json"]!];
+        }
         // As the server gives a source's options: those that match `q`, `limit` at most (service.ts `options`).
         const source = /\/options\/([^/]+)$/.exec(p)?.[1];
         // What a source answers from now on (`window.__options`, by its name): something made meanwhile elsewhere.
@@ -5277,9 +5470,20 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             .slice(0, Number(asked.get("limit") ?? 50));
           return [200, JSON.stringify({ ...given, options })];
         }
-        if (p.endsWith("/charts/catalog")) return ok("chart-catalog.json");
+        // A chart of any collection too (D-178), unless the server is one from before (`noAnyCharts`).
+        if (p.endsWith("/charts/catalog"))
+          return [
+            200,
+            JSON.stringify({
+              ...JSON.parse(examples["chart-catalog.json"]!),
+              ...(opts.noAnyCharts
+                ? {}
+                : { any: true, money: opts.money ? "t_01m6mov4k2v9q" : null }),
+            }),
+          ];
         if (p.endsWith("/charts/preview")) return ok("chart-preview-split.json");
-        if (p.endsWith("/charts") && method === "GET") return ok("charts.json");
+        if (p.endsWith("/charts") && method === "GET")
+          return ownCharts ? [200, JSON.stringify({ charts: ownCharts })] : ok("charts.json");
         if (p.endsWith("/charts/order")) return ok("charts.json");
         // What one point of a chart's detail counts: none, unless a test gives them.
         if (/\/charts\/[^/]+\/rows$/.test(p))
@@ -5341,11 +5545,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           );
         }
         // a saved chart comes back as it was sent (a new one gets an id)
-        if (p.includes("/charts") && body !== undefined)
-          return [
-            200,
-            JSON.stringify({ ...(body as object), id: (body as { id?: string }).id || "nueva" }),
-          ];
+        if (p.includes("/charts") && body !== undefined) {
+          const chart = { ...(body as object), id: (body as { id?: string }).id || "nueva" };
+          if (ownCharts)
+            ownCharts = ownCharts.some((c) => c.id === chart.id)
+              ? ownCharts.map((c) => (c.id === chart.id ? chart : c))
+              : [...ownCharts, chart];
+          return [200, JSON.stringify(chart)];
+        }
         return [404, examples["error.json"]!];
       };
       // Boni's own collections (boni-records.ts): counted in Node with the real engine, as the server would; a block
@@ -5397,6 +5604,41 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           } else edits[id] = { ...edits[id], ...(body as { values: object }).values };
           const list = (await spend("list", "t_01m6mov4k2v9q")) as { rows: { id: string }[] };
           return [200, JSON.stringify({ row: list.rows.find((r) => r.id === id) })];
+        }
+        // A chart of a collection, its preview and the rows of a point: counted in Node with the server's own engine over
+        // the rows this server gives of that collection (D-178).
+        const of = /^api\/v1\/charts\/(?:preview|([^/]+)\/(data|rows))$/.exec(p);
+        // One saved is looked at the same way first: what it names has to be there.
+        const saved =
+          (method === "POST" && p === "api/v1/charts") ||
+          (method === "PUT" && /^api\/v1\/charts\/(?!order$)[^/]+$/.test(p));
+        const spec = (
+          saved
+            ? body
+            : of?.[1]
+              ? ownCharts?.find((c) => c.id === of[1])
+              : (body as { spec?: unknown })?.spec
+        ) as { collection?: string } | undefined;
+        if ((of || saved) && spec?.collection) {
+          const types = JSON.parse(answer("GET", "api/data/types")?.[1] ?? "{}").types;
+          const get = `api/data/types/${spec.collection}/rows`;
+          const all = (await engine("GET", get)) ?? answer("GET", get);
+          const got = JSON.parse(all?.[0] === 200 ? all[1] : "{}");
+          const point = new URLSearchParams(path.split("?")[1] ?? "").get("point");
+          const made = await (
+            w.__chartEngine as (b: unknown, t: string) => Promise<{ status: number; body: unknown }>
+          )(
+            {
+              spec,
+              types,
+              rows: got.rows ?? [],
+              titles: got.titles ?? {},
+              ...(of?.[2] === "rows" ? { point } : {}),
+            },
+            day(),
+          );
+          if (saved && made.status === 200) return null;
+          return [made.status, JSON.stringify(made.body)];
         }
         if (p === "api/data/blocks/rows") {
           const b = (body ?? {}) as { block?: Record<string, unknown>; drill?: string };
@@ -5731,6 +5973,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
     engined.add(page);
     await page.exposeFunction("__boniEngine", boniEngine);
     await page.exposeFunction("__moneyEngine", moneyEngine);
+    await page.exposeFunction("__chartEngine", chartEngine);
   }
   await page.goto(url);
 }

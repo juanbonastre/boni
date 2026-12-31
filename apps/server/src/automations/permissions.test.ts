@@ -5,17 +5,22 @@
  */
 import { join } from "node:path";
 import { ensureSystemTypes } from "@boni/agent";
+import type { Automation } from "@boni/automations";
 import { type Cell, newConnection } from "@boni/automations";
 import { label } from "@boni/entities";
 import { type Level, openUserStore, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessList } from "../accessList.ts";
+import { ACTIONS } from "../actions.ts";
 import { createPage, updatePage } from "../pages.ts";
 import { seed, typeId } from "../seed.test-util.ts";
+import { addSituation, removeSituation, SITUATIONS } from "../situations.ts";
+import { proposalDoc } from "./assistant.ts";
 import { lookAtChanges } from "./changes.ts";
 import { storeCollections } from "./collections.ts";
 import { describeAutomations, runsForMcp } from "./mcpTools.ts";
 import { pagesPort } from "./pages.ts";
+import { publishedOf } from "./published.ts";
 import {
   answering,
   boxOf,
@@ -607,6 +612,41 @@ describe("the automations in Privacidad", () => {
     // Knowing that it exists is not knowing how many rows were written in it.
     s.access.setGrant("mcp:lector", PEDIDO, "know", "t");
     expect(told()).toEqual([true, true, false]);
+  });
+
+  it("D-171: an assistant is not told in which situations a call rings, nor changes it", () => {
+    SITUATIONS.on = true;
+    try {
+      const s = store();
+      const me = { id: "d_movil", name: "móvil", trust: "personal" as const };
+      const { id: his } = addSituation(s, me, { name: "En clase" }) as { id: string };
+      const params = { question: "¿Sigo?", answer: "yesNo", via: ["inbox", "call"] };
+      const a = on(s, START, ["Preguntar", "ask", { ...params, callDuring: [his] }]);
+      const doc = publishedOf(s, a.id)?.automation as Automation;
+      expect(JSON.stringify(doc)).toContain(his);
+      const c = { store: s, as: [], registry: ACTIONS, mailType: CLIENTE } as never;
+      const told = JSON.stringify(describeAutomations(c));
+      expect(told).toContain("¿Sigo?");
+      expect(told).not.toContain("callDuring");
+      expect(told).not.toContain(his);
+      const during = (id: string | null, more: object = {}) => {
+        const steps = doc.steps.map((x) =>
+          x.type === "ask" ? { ...x, params: { ...params, ...more } } : x,
+        );
+        const p = proposalDoc(s, ACTIONS, { id, automation: { ...doc, steps } });
+        if (!p.ok) throw new Error(p.problems.join());
+        return p.automation.steps.find((x) => x.type === "ask")?.params.callDuring;
+      };
+      expect(during(a.id)).toEqual([his]);
+      expect(during(a.id, { callDuring: [] })).toEqual([his]);
+      expect(during(null, { callDuring: [his] })).toBeUndefined();
+      expect(during(a.id, { via: ["inbox"] })).toBeUndefined();
+      // Deleted meanwhile, what else it proposes is not refused for it.
+      removeSituation(s, his);
+      expect(during(a.id)).toEqual([his]);
+    } finally {
+      SITUATIONS.on = false;
+    }
   });
 
   it("DT-20: each collection lists those that use it, with the most each one does there and what he may choose", () => {

@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import type { AccessPart, AccessPartEdit, DataType, PartLevel, Reached } from "../core/agent.ts";
 import { loadDataTypes, useStore } from "../store.ts";
 import { Modal } from "./AutomationModal.tsx";
-import { FilterEditor, filterText, opsFor, ruleReady } from "./DatabaseBlock.tsx";
+import { FilterEditor, filterText, opsFor, ruleReady } from "./FilterEditor.tsx";
 
 /** The conditions a filter may have (the server's `filterErrors`). */
 const MAX_CONDITIONS = 20;

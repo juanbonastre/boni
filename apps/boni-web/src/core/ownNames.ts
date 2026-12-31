@@ -90,8 +90,8 @@ export const isOwnType = (id: string | undefined): boolean => !!id?.startsWith("
 export const ownTypeOf = (row: string): string =>
   row.startsWith(SYS.data.row)
     ? SYS.data.id
-    : row.startsWith(SYS.flows.automation)
-      ? SYS.flows.id
+    : row.startsWith(SYS.automations.automation)
+      ? SYS.automations.id
       : "";
 
 /** Boni's own collections with their names, columns and options said in the app's language; the user's as they are. */
@@ -100,7 +100,8 @@ export function typesIn(t: T, types: DataType[]): DataType[] {
   const option = (type: string, field: string, name: string) => {
     if (type === SYS.activity.id && field === SYS.activity.collection)
       return users.has(name) ? name : ownName(t, name, "type");
-    if (type === SYS.flows.id && field === SYS.flows.trigger) return startWords(t, name);
+    if (type === SYS.automations.id && field === SYS.automations.trigger)
+      return startWords(t, name);
     if (field === SYS.activity.who || field === SYS.data.reads || field === SYS.data.writes)
       return whoWords(t, name);
     // A provider's and a model's name are theirs.
@@ -147,8 +148,10 @@ export function rowsIn(t: T, type: string, rows: DataRow[]): DataRow[] {
         return ownName(t, text, "run", "auto");
       case SYS.data.id:
         return r.values[SYS.data.kind] === SYS.data.boni ? ownName(t, text, "page", "type") : text;
-      case SYS.flows.id:
-        return r.values[SYS.flows.by] === SYS.flows.user ? text : ownName(t, text, "auto");
+      case SYS.automations.id:
+        return r.values[SYS.automations.by] === SYS.automations.user
+          ? text
+          : ownName(t, text, "auto");
       default:
         return text;
     }
