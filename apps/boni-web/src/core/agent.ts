@@ -81,6 +81,8 @@ export interface Reply {
     | "filter"
     | "highlight"
     | "scroll"
+    /** What the internet answered, with its pages: from outside, always (D-121). */
+    | "web"
     /** A question Boni asked, kept as text once answered, with the answer (docs/conversacion.md §3.4, rule 3). */
     | "asked";
   data: Record<string, Painted>;
@@ -949,9 +951,33 @@ export interface Visibility {
   id: string;
   name: string;
   level: AiLevel;
+  /** Its own level, null when it has none, and the one it has then: its mother's (`under`) or the one for all. */
+  own: AiLevel | null;
+  rest: AiLevel;
+  under?: string;
   count: number;
   zone?: Zone;
 }
+/** With the level of all those with none of their own; null from a server that has no such one (D-134). */
+export interface VisibilityList {
+  all: AiLevel | null;
+  types: Visibility[];
+}
+/** A level for all to be asked, with the server's word for the collections it opens. */
+export interface LevelForAll {
+  level: AiLevel;
+  opens?: string;
+}
+const oneLevel = (v: unknown): AiLevel | undefined => AI_LEVELS.find((l) => l === v);
+/** What a collection says of where its level comes from; from a server that does not, its level is its own. */
+const levelFrom = (t: Record<string, unknown>, level: AiLevel) => {
+  const under = str(t.under, 80);
+  return {
+    own: t.own === null ? null : (oneLevel(t.own) ?? level),
+    rest: oneLevel(t.rest) ?? "visible",
+    ...(under ? { under } : {}),
+  };
+};
 
 /** What somebody may do in a collection, from nothing to everything (docs/datos.md DT-20). */
 export const ACCESS_LEVELS = ["none", "know", "read", "propose", "write", "admin"] as const;
@@ -1500,6 +1526,12 @@ export interface InstructionsExample {
   subject: string;
   want: string[];
 }
+/** An «Agente»'s example as «Ver el cambio» lists it (D-118): its day, what came in, and what to save of it (empty: nothing). */
+export interface InstructionsCase {
+  day?: string;
+  read: string;
+  want: string;
+}
 /**
  * What «Revisar instrucciones» suggests, waiting in the Bandeja (AU-211): a change of an automation's draft, with its
  * rules and examples before and what it adds, measured on his decisions. Every text is his or someone else's, painted
@@ -1519,6 +1551,8 @@ export interface InstructionsCard {
    * a model from outside text. Both painted as plain text.
    */
   text: { step: string; before: string; after: string } | null;
+  /** An «Agente»'s examples before and those it adds (D-118), as they go in its panel. */
+  cases: { step: string; before: InstructionsCase[]; added: InstructionsCase[] } | null;
   before: number;
   after: number;
   total: number;
@@ -1533,6 +1567,23 @@ const textOfWire = (x: unknown): InstructionsCard["text"] =>
         after: x.after.slice(0, 4000),
       }
     : null;
+const caseOfWire = (x: unknown): InstructionsCase[] =>
+  isObj(x) && typeof x.read === "string"
+    ? [
+        {
+          ...(typeof x.day === "string" && /^\d{4}-\d\d-\d\d$/.test(x.day) ? { day: x.day } : {}),
+          read: x.read.slice(0, 1500),
+          want: typeof x.want === "string" ? x.want.slice(0, 1500) : "",
+        },
+      ]
+    : [];
+const casesOfWire = (x: unknown): InstructionsCard["cases"] => {
+  if (!isObj(x)) return null;
+  const added = listOf(x.added, caseOfWire, 5);
+  return added.length
+    ? { step: plainName(x.step), before: listOf(x.before, caseOfWire, 5), added }
+    : null;
+};
 const ruleOfWire = (x: unknown): InstructionsRule[] =>
   isObj(x) && typeof x.sender === "string"
     ? [
@@ -1583,6 +1634,7 @@ export function instructionsCardOf(x: unknown): InstructionsCard[] {
         added: listOf(examples.added, exampleOfWire, 20),
       },
       text: textOfWire(x.text),
+      cases: casesOfWire(x.cases),
       before: counted(x.before),
       after: counted(x.after),
       total: counted(x.total),
@@ -2656,6 +2708,7 @@ const COMPONENTS = new Set([
   "filter",
   "highlight",
   "scroll",
+  "web",
   "asked",
 ]);
 
@@ -2805,6 +2858,19 @@ export interface LeftTask {
   /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
   doneField: string | null;
 }
+/** «Buscar en internet desde el chat» (D-121): the switch, whether there is a key for it, and today's searches. */
+export interface SearchState {
+  on: boolean;
+  key: boolean;
+  today: number;
+  max: number;
+  eur: number;
+}
+/** «Las automatizaciones pueden consultar webs» (IN-13): the switch, and the sites each automation may ask. */
+export interface WebsState {
+  on: boolean;
+  askers: { id: string; name: string; hosts: string[] }[];
+}
 /** What «Cuándo estás libre» goes by, kept in the account: hours of the day, days of the week (Sunday 0), minutes. */
 export interface FreePrefs {
   start: string;
@@ -2827,6 +2893,30 @@ export interface LeftNotice {
   at: string;
   next: number;
   zone: string;
+}
+/** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
+export interface SignedInDevice {
+  id: string;
+  name: string;
+  lastSeen: number;
+  sessions: number;
+  here: boolean;
+  assistant: boolean;
+}
+function parseDevices(b: unknown): SignedInDevice[] {
+  if (!isObj(b) || !Array.isArray(b.devices)) throw new ApiError(502, "bad-answer", "bad-answer");
+  return b.devices.flatMap((d) => {
+    const id = isObj(d) ? str(d.id, 80) : null;
+    if (!isObj(d) || !id) return [];
+    return {
+      id,
+      name: str(d.name, 80) ?? "",
+      lastSeen: typeof d.lastSeen === "number" ? d.lastSeen : 0,
+      sessions: typeof d.sessions === "number" ? d.sessions : 1,
+      here: d.here === true,
+      assistant: d.assistant === true,
+    };
+  });
 }
 /** What the calendars hold today, and what was left undone before it. */
 export interface Today {
@@ -3090,7 +3180,8 @@ export function reveal(text: string): string {
       (c >= 0x2060 && c <= 0x206f) ||
       c === 0x3164 ||
       (c >= 0xfe00 && c <= 0xfe0f) ||
-      c === 0xfeff;
+      c === 0xfeff ||
+      (c >= 0xe0000 && c <= 0xe0fff);
     out += hidden ? `⟦U+${c.toString(16).toUpperCase().padStart(4, "0")}⟧` : ch;
   }
   return out;
@@ -3605,6 +3696,10 @@ export interface DataType {
   seq?: number;
   /** How much the models may see of it. */
   level: AiLevel;
+  /** Where it comes from, as `Visibility` says it; none of Boni's own, nor from a server from before (D-134). */
+  own?: AiLevel | null;
+  rest?: AiLevel;
+  under?: string;
   /** The vault zone it came from, if any. */
   zone?: Zone;
   /** Parts of it with their own level: the rows that match every condition of a rule. */
@@ -3718,6 +3813,7 @@ function parseDataType(v: unknown): DataType | null {
     ...(typeof v.key === "string" && v.key ? { key: v.key.slice(0, 60) } : {}),
     ...(typeof v.count === "number" ? { count: v.count } : {}),
     level: levelOf(v.level),
+    ...(v.rest !== undefined ? levelFrom(v, levelOf(v.level)) : {}),
     ...(v.system === true ? { system: true as const } : {}),
     ...(Array.isArray(v.editable)
       ? { editable: v.editable.filter((x): x is string => typeof x === "string").slice(0, 20) }
@@ -4292,8 +4388,16 @@ export class AgentApi {
         ...(seen ? { seen } : {}),
       }),
     );
-  confirm = async (run: string, confirmation: string, live?: string) =>
-    parseTurn(await this.call("POST", "confirm", { run, confirmation, ...(live ? { live } : {}) }));
+  /** `query`: the phrase of a search as he left it on its card (D-121). */
+  confirm = async (run: string, confirmation: string, live?: string, query?: string) =>
+    parseTurn(
+      await this.call("POST", "confirm", {
+        run,
+        confirmation,
+        ...(live ? { live } : {}),
+        ...(query !== undefined ? { query } : {}),
+      }),
+    );
   async conversations(): Promise<ConversationSummary[]> {
     const b = await this.call("GET", "conversations");
     return parseConversations(isObj(b) ? b.conversations : null);
@@ -4773,10 +4877,10 @@ export class AgentApi {
       ];
     });
   }
-  async visibility(): Promise<Visibility[]> {
+  async visibility(): Promise<VisibilityList> {
     const b = await this.call("GET", "visibility");
     const list = isObj(b) && Array.isArray(b.types) ? b.types : [];
-    return list.filter(isObj).flatMap((t) => {
+    const types = list.filter(isObj).flatMap((t) => {
       const id = str(t.id, 80);
       const name = str(t.name, 120);
       const level = AI_LEVELS.find((l) => l === t.level);
@@ -4787,11 +4891,13 @@ export class AgentApi {
           id,
           name,
           level,
+          ...levelFrom(t, level),
           count: typeof t.count === "number" ? t.count : 0,
           ...(zone ? { zone } : {}),
         },
       ];
     });
+    return { all: (isObj(b) && oneLevel(b.all)) || null, types };
   }
   // The user's pages (docs/extensiones.md 6).
   pages = async (): Promise<PageInfo[]> => {
@@ -5239,6 +5345,12 @@ export class AgentApi {
       throw new ApiError(502, "bad-answer", "bad-answer");
     return { on: b.on === true, at: b.at, next: b.next, zone: str(b.zone, 80) ?? "" };
   };
+  /** Who has a session on the account (D-137), and who still has once that device's is ended. */
+  devices = async () => parseDevices(await this.call("GET", "", undefined, "api/data/devices"));
+  closeDevice = async (id: string) =>
+    parseDevices(
+      await this.call("DELETE", `/${encodeURIComponent(id)}`, undefined, "api/data/devices"),
+    );
   /** «Cuándo estás libre» (the server's free.ts) for some days of this device's zone, and what it goes by. */
   free = async (q: { from: string; to: string; tz: string }): Promise<FreeTimeView> => {
     const b = await this.call("GET", `?${new URLSearchParams(q)}`, undefined, "api/data/free");
@@ -5664,7 +5776,7 @@ export class AgentApi {
     return savedViewsOf(isObj(r) ? r.views : undefined);
   };
   /** How much the models may see of a collection; `unlock` lowers a private one (its own page only). */
-  setProtection = async (type: string, level: AiLevel, unlock = false) =>
+  setProtection = async (type: string, level: AiLevel | null, unlock = false) =>
     void (await this.call(
       "PUT",
       `/${encodeURIComponent(type)}/protection`,
@@ -5688,13 +5800,49 @@ export class AgentApi {
   /** The owner's decision on a proposed version, or going back to the one before (a personal device). */
   decideExtension = async (id: string, action: "activate" | "reject" | "revert") =>
     void (await this.call("POST", `extensions/${encodeURIComponent(id)}/${action}`, {}));
-  setVisibility = async (id: string, level: AiLevel) =>
+  setVisibility = async (id: string, level: AiLevel | null) =>
     void (await this.call("PUT", `visibility/${encodeURIComponent(id)}`, { level }));
+  /**
+   * The level of all those with none of their own; `opens`, the server's word for the ones it opens, once he has read how
+   * many. What it gives takes it back.
+   */
+  async setVisibilityForAll(level: AiLevel, opens?: string): Promise<LevelForAll | null> {
+    const r = await this.call("PUT", "visibility", { level, ...(opens ? { opens } : {}) });
+    const was = isObj(r) ? oneLevel(r.was) : undefined;
+    const back = isObj(r) ? str(r.back, 80) : undefined;
+    return was ? { level: was, ...(back ? { opens: back } : {}) } : null;
+  }
   /** Who reaches each collection, by its id. */
   async access(): Promise<ReadonlyMap<string, Reached[]>> {
     const b = await this.call("GET", "access");
     const list = isObj(b) && Array.isArray(b.types) ? b.types : [];
     return new Map(list.filter(isObj).map((t) => [String(t.id), parseReached(t.actors)]));
+  }
+  /** Whether his automations may ask a web, and the sites each may (IN-13); `on` changes it. */
+  async webs(on?: boolean): Promise<WebsState> {
+    const b = await this.call(
+      on === undefined ? "GET" : "PUT",
+      "webs",
+      on === undefined ? undefined : { on },
+    );
+    if (!isObj(b) || typeof b.on !== "boolean") throw new ApiError(502, "bad-answer", "bad-answer");
+    const askers = (Array.isArray(b.askers) ? b.askers : []).filter(isObj).flatMap((a) => {
+      const [id, name] = [str(a.id, 80), str(a.name, 200)];
+      const hosts = (Array.isArray(a.hosts) ? a.hosts : []).flatMap((h) => str(h, 253) ?? []);
+      return id && hosts.length ? [{ id, name: name ?? "", hosts }] : [];
+    });
+    return { on: b.on, askers };
+  }
+  /** Whether the conversation may search the internet, today's searches and their cost (D-121); `on` changes it. */
+  async search(on?: boolean): Promise<SearchState> {
+    const b = await this.call(
+      on === undefined ? "GET" : "PUT",
+      "search",
+      on === undefined ? undefined : { on },
+    );
+    if (!isObj(b) || typeof b.on !== "boolean") throw new ApiError(502, "bad-answer", "bad-answer");
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+    return { on: b.on, key: b.key === true, today: n(b.today), max: n(b.max), eur: n(b.eur) };
   }
   setAccess = async (id: string, actor: string, level: AccessLevel | null) =>
     void (await this.call("PUT", `access/${encodeURIComponent(id)}`, { actor, level }));

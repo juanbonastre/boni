@@ -6,6 +6,7 @@
  * An edit and not a document for two reasons: a step the edit does not name stays exactly as it was, so a model cannot
  * change by carelessness what was not asked, and a long draft does not have to be written again to change one step.
  */
+import { AGENT_PARAMS } from "./agent.ts";
 import { keepOwnModels, READER_PARAMS } from "./ai.ts";
 import {
   type Arrow,
@@ -105,19 +106,23 @@ export function readEdit(v: unknown): Read<AutomationEdit> {
 
 const keyOf = (r: Arrow) => JSON.stringify([r.from.step, r.from.output, r.to.step, r.to.input]);
 
-/** A step without its «Modelo», which no model is told of nor chooses (AU-243). */
-export function withoutModel(s: Step): Step {
-  const { [READER_PARAMS.model]: _his, ...params } = s.params;
-  return { ...s, params };
-}
+/**
+ * What no model is told of nor writes in a step: its «Modelo» (AU-243) and its «Ejemplos», which hold values of his rows
+ * (D-112, D-118).
+ */
+export const ONLY_HIS: readonly string[] = [READER_PARAMS.model, AGENT_PARAMS.examples];
+const paramsOf = (s: Step, his: boolean) =>
+  Object.fromEntries(Object.entries(s.params).filter(([k]) => ONLY_HIS.includes(k) === his));
 
-/** A step the model wrote in the place of his: his «Modelo» stays in it, which the model did not know of. */
+/** A step without what is only his (`ONLY_HIS`). */
+export const withoutHis = (s: Step): Step => ({ ...s, params: paramsOf(s, false) });
+
+/** A step the model wrote in the place of his: what is only his stays in it, which the model did not know of. */
 function rewritten(old: Step, s: Step): Step {
-  const his = old.type === s.type ? old.params[READER_PARAMS.model] : undefined;
-  const step = withoutModel(s);
-  return his === undefined
-    ? step
-    : { ...step, params: { ...step.params, [READER_PARAMS.model]: his } };
+  const step = withoutHis(s);
+  return old.type === s.type
+    ? { ...step, params: { ...step.params, ...paramsOf(old, true) } }
+    : step;
 }
 
 /** A step renamed with everything that cites it, unless another step has that name: then nothing follows it. */

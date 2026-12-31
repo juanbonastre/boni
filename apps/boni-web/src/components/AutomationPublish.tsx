@@ -23,6 +23,7 @@ import {
 } from "../automations/publishing.ts";
 import { handTriggers } from "../automations/runWords.ts";
 import { change, type EditorState } from "../automations/state.ts";
+import { siteLines } from "../automations/web.ts";
 import { amountOf, DO, localeOf } from "../automations/words.ts";
 import { useStore } from "../store.ts";
 import { useCallNames } from "./AutomationCalls.tsx";
@@ -70,6 +71,7 @@ export function PublishScreen({
   const calls = useCallNames(draft);
   const can = [
     ...view.abilities.map((a) => abilityLine(t, a, (k) => collections[k] ?? k, draft, locale)),
+    ...siteLines(t, view.webs, draft),
     ...calls.map((name) => t("auto.call.can", { name })),
     ...view.starts.map((s) => startsLine(t, s, collections[s.collection] ?? s.collection)),
   ];

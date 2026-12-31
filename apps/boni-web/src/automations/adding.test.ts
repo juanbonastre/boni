@@ -89,6 +89,14 @@ describe("the panel «Añadir un paso»", () => {
       [{ type: "pageOpen" }],
     );
   });
+  it("IN-01 · with a server that does not know «Consultar una web» the step is neither listed nor found", () => {
+    const links = { startable: [], buttons: {}, events: true, feeds: {}, callable: [] };
+    const found = (knows: string[]) =>
+      searchPanel("web", "steps", say, missingTypes({ ...links, knows }));
+    expect(found(["open", "changes"])).toEqual([]);
+    expect(found(["open", "changes", "web"])).toEqual([{ type: "web" }]);
+    expect(searchPanel("web", "steps", say, missingTypes(null))).toEqual([]);
+  });
   it("AU-112 AU-113 AU-117 AU-118 AU-119 · with a server that has none of the steps of calls.ts they are neither listed nor found, the trigger too; with one that has them, they are «Decidir el camino»'s last", () => {
     const before = missingTypes({
       startable: [],
@@ -161,13 +169,13 @@ describe("the panel «Añadir un paso»", () => {
     const cats = new Set(searchPanel("a", "steps", say).map((e) => specOf(e.type)?.category));
     expect(cats.size).toBe(PANEL_CATEGORIES.length);
     expect(searchPanel("zzzz", "steps", say)).toEqual([]);
-    // Empty, it is the whole list, with «Código», the five of «Usar IA», the three of «Preguntar o avisar», the four of
+    // Empty, it is the whole list, with «Consultar una web», «Código», the five of «Usar IA», the three of «Preguntar o avisar», the four of
     // «Actuar en una página» and the four of calls.ts beside the catalogue (AU-30); over the triggers when the panel
     // lists them.
     expect(searchPanel("", "steps", say)).toHaveLength(
       CATALOGUE.filter((s) => s.category !== "trigger").reduce(
         (n, s) => n + (s.type === "collection" ? s.actions.length : 1),
-        17,
+        18,
       ),
     );
     expect(searchPanel("código", "steps", say)).toEqual([{ type: "code" }]);

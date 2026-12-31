@@ -78,7 +78,7 @@ export interface PackagePlan {
 export type LeftBehind =
   | { what: "rows"; n: number }
   | { what: "blocks"; name: string; n: number }
-  | { what: "boni" | "template" | "tests" | "mail"; name: string }
+  | { what: "boni" | "template" | "tests" | "mail" | "examples"; name: string }
   | { what: "column" | "inside"; name: string; of: string };
 export interface PackageMade {
   text: string;

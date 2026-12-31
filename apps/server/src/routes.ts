@@ -199,7 +199,12 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/agent/access": "tailnet",
   "PUT /api/agent/access/:type": "tailnet",
   "GET /api/agent/visibility": "tailnet",
+  "PUT /api/agent/visibility": "tailnet",
   "PUT /api/agent/visibility/:type": "tailnet",
+  "GET /api/agent/webs": "tailnet",
+  "PUT /api/agent/webs": "tailnet",
+  "GET /api/agent/search": "tailnet",
+  "PUT /api/agent/search": "tailnet",
   "GET /api/agent/extensions": "tailnet",
   "PUT /api/agent/extensions/:id": "tailnet",
   "GET /api/agent/extensions/proposals": "tailnet",
@@ -288,6 +293,9 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/data/audit/rows/:id": "tailnet",
   "GET /api/data/audit/verify": "tailnet",
   "GET /api/data/audit/storage": "tailnet",
+  // The devices with a session on the account, and closing another's (D-137).
+  "GET /api/data/devices": "tailnet",
+  "DELETE /api/data/devices/:id": "tailnet",
   // The server's own update (update.ts, A-51): what is published, and what the owner asks with his code.
   "GET /api/data/server/measures": "tailnet",
   "GET /api/data/server": "tailnet",

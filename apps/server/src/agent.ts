@@ -9,6 +9,7 @@ import {
   conversationByKey,
   conversationFor,
   createConversation,
+  DEFAULT_MODELS,
   endCutTurns,
   endFlowWaits,
   ensureSystemTypes,
@@ -23,6 +24,8 @@ import {
   plain,
   ROLES,
   type Role,
+  SEARCH_LIMITS,
+  SEARCH_TOOL,
   ToolError,
   type ToolRegistry,
   type Trust,
@@ -37,6 +40,7 @@ import {
 } from "@boni/agent";
 import type { Box, StepError } from "@boni/automations";
 import { dayToIso, todayIn } from "@boni/calendar";
+import { branch } from "@boni/entities";
 import { languageOf, openUserStore, type StoreOptions, type UserStore } from "@boni/store";
 import { type Around, accessList, setAccess } from "./accessList.ts";
 import type { AccountService } from "./accountActions.ts";
@@ -100,12 +104,13 @@ import {
   noticeText,
   onPeople,
 } from "./automations/waits.ts";
+import { setWebsOn, websView } from "./automations/web.ts";
 import { leaving } from "./automations/words.ts";
 import { REVIEW_FLOW } from "./boniIds.ts";
 import { pressButton } from "./buttons.ts";
 import { type ClashesService, isClash, offerClashes, onClash } from "./clashes.ts";
 import type { MailService } from "./connectorActions.ts";
-import { setProtection } from "./data.ts";
+import { levelsOf, setProtection, setProtectionForAll } from "./data.ts";
 import { ensurePresets, installed, setEnabled } from "./extensions.ts";
 import type { ExternalItem } from "./externalItems.ts";
 import { FAILURES, type FailuresService } from "./failureActions.ts";
@@ -170,6 +175,7 @@ import { openStream } from "./streams.ts";
 import type { LeftItem } from "./today.ts";
 import { purged } from "./trash.ts";
 import type { TurnsService } from "./turnActions.ts";
+import { countSearch, searchesLeft, searchOn, searchView, setSearchOn } from "./webSearch.ts";
 
 /**
  * The conversation API (docs/nucleo.md, 7; plan PR 11), on the tailnet entry only. Each account has
@@ -187,7 +193,7 @@ import type { TurnsService } from "./turnActions.ts";
  *                            409 corrected: it was already, on another device)
  *   POST /api/agent/answer   { run, ask, choice | text | words | record, live? } (`words`: «Otra…», the
  *                            question ends and they are the next turn; `record`: a row made with «Nueva…»)
- *   POST /api/agent/confirm  { run, confirmation, live? }
+ *   POST /api/agent/confirm  { run, confirmation, live?, query? } (query: a search's phrase as he left it on its card)
  *   POST /api/agent/decline  { run, confirmation }
  *   GET  /api/agent/proposals                -> { proposals } pending, with the view painted by the code
  *   GET  /api/agent/requests                 -> { requests } questions and notices of his automations waiting for the owner
@@ -225,10 +231,19 @@ import type { TurnsService } from "./turnActions.ts";
  *   POST /api/agent/live/:id/stop            -> { stopping } «Parar»: before its next step, or where it waits
  *   GET  /api/agent/events                   -> Server-Sent Events: "notify" ({ text, integrity }), "proposals",
  *                                               "requests"…; open with the models off too (the desktop app's notices)
- *   GET  /api/agent/visibility               -> { types: [{ id, name, level, count }] } what the models may see
- *   PUT  /api/agent/visibility/:type         { level: visible | opaque | hidden } (a personal device only)
+ *   GET  /api/agent/visibility               -> { all, types: [{ id, name, level, own, rest, under?, count }] } what the
+ *                                               models may see
+ *   PUT  /api/agent/visibility               { level, opens? } -> { all, was, back? }: the level of those with none of
+ *                                               their own; 409 { opens, which } first when it opens some, done with
+ *                                               `which` in `opens` (a personal device only)
+ *   PUT  /api/agent/visibility/:type         { level: visible | opaque | restricted | private | null } (the same)
  *   GET  /api/agent/access                   -> { types: [{ id, actors }] } who reaches each collection (accessList.ts)
  *   PUT  /api/agent/access/:type             { actor, level | null } -> { id, actors } (a personal device only)
+ *   GET  /api/agent/webs                     -> { on, askers: [{ id, name, hosts }] } the automations that ask a web (IN-13)
+ *   PUT  /api/agent/webs                     { on } -> the same (a personal device only)
+ *   GET  /api/agent/search                   -> { on, key, today, max, eur } whether the conversation may search the
+ *                                               internet, today's questions and their cost (D-121)
+ *   PUT  /api/agent/search                   { on } -> the same (a personal device only)
  *   GET  /api/agent/extensions               -> { extensions: [{ id, name, description, version, preset, enabled, needs, … }] }
  *   PUT  /api/agent/extensions/:id           { enabled } (a personal device only; off, the extension does nothing)
  *   GET  /api/agent/extensions/proposals     -> { proposals: [card] } versions proposed through the MCP (personal only)
@@ -408,6 +423,21 @@ export class AgentHost {
     return mine;
   }
 
+  /** Who asks the internet for an account, with its key of «Modelos»; null without one (D-121). */
+  private searcher(account: number): ModelProvider | null {
+    return this.models?.searcher(account) ?? null;
+  }
+
+  /** The switch «Boni puede buscar en internet», with today's questions and their cost. */
+  searchState(account: number) {
+    return searchView(this.store(account), {
+      now: this.now(),
+      zone: this.tz,
+      key: !!this.searcher(account),
+      usdToEur: (this.models?.config(account) ?? DEFAULT_MODELS).usdToEur,
+    });
+  }
+
   /** The account an open store is of (the AI steps of automations spend its «Modelos»); null for any other. */
   accountOf(store: UserStore): number | null {
     for (const [account, s] of this.stores) if (s === store) return account;
@@ -554,6 +584,11 @@ export class AgentHost {
         reader: p.reader,
         ...(p.decider ? { decider: p.decider } : {}),
         ...(p.reviewer ? { reviewer: p.reviewer } : {}),
+        search: {
+          provider: () => (searchOn(this.store(account)) ? this.searcher(account) : null),
+          left: () => searchesLeft(this.store(account), this.now(), this.tz),
+          asked: () => countSearch(this.store(account), this.now(), this.tz),
+        },
         overBudget: (asking) => this.overBudget?.(account, asking) ?? false,
         // A reader of mail in the conversation reads with the owner's guide, as the background reading does.
         readingGuide: () => this.readingGuideOf?.(account) ?? null,
@@ -603,8 +638,12 @@ export class AgentHost {
         // The services an action's area needs (F10): the pages' and the data's writer, with the run it belongs to
         // (its Undo); the Bandeja's code, as its routes run it.
         services: (name, run) => this.service(account, name, run),
-        // With nothing that failed these days there is nothing to ask about (task 355).
-        idle: () => (this.health.past.any(account) ? [] : [FAILURES]),
+        // With nothing that failed these days there is nothing to ask about (task 355); nor is the internet offered with
+        // its switch off or no key to ask it with (D-121).
+        idle: () => [
+          ...(this.health.past.any(account) ? [] : [FAILURES]),
+          ...(searchOn(this.store(account)) && this.searcher(account) ? [] : [SEARCH_TOOL.name]),
+        ],
         // A turn's automations.create or automations.edit (AU-140): the document the server makes, checks, tries
         // dry and keeps with every «Sí» lowered, or why not; never the model's words as they came (assistant.ts).
         proposalCheck: (tool, args) =>
@@ -1221,9 +1260,14 @@ const OFF_ROUTES = new Set([
   // What the models see of each collection and who else reaches it (DT-20): the connected assistants, the automations
   // and the mail go on with Boni's models off, and so do the owner's limits on them.
   "GET /api/agent/visibility",
+  "PUT /api/agent/visibility",
   "PUT /api/agent/visibility/:type",
   "GET /api/agent/access",
   "PUT /api/agent/access/:type",
+  "GET /api/agent/webs",
+  "PUT /api/agent/webs",
+  "GET /api/agent/search",
+  "PUT /api/agent/search",
 ]);
 
 /**
@@ -1666,6 +1710,9 @@ async function answerAgent(
       const run = str(b.run, 80);
       const c = str(b.confirmation, 80);
       if (!run || !c) return bad();
+      // The phrase of a search as he left it on its card (D-121): his own words, said with his «Sí».
+      const query = b.query === undefined ? undefined : str(b.query, SEARCH_LIMITS.query)?.trim();
+      if (b.query !== undefined && !query) return bad();
       // The card of a page chat's run (AU-137): its run's one proposal, accepted as the inbox accepts it (a personal
       // device only, A-45) or rejected; the chat's turn then says how it stands.
       const store = host.store(who.account);
@@ -1704,6 +1751,7 @@ async function answerAgent(
                 c,
                 who.trust,
                 live ? host.liveStart(who.account, live, run) : undefined,
+                query,
               ),
               from,
             )
@@ -2051,19 +2099,22 @@ async function answerAgent(
     }
     case "GET /api/agent/visibility": {
       const store = host.store(who.account);
-      const levels = store.aiAccess();
+      const schema = store.schema();
+      const levelOf = levelsOf(store);
       const zones = store.zones();
       return send(res, 200, {
-        types: Object.values(store.schema().types)
+        all: store.aiDefault(),
+        types: Object.values(schema.types)
           .filter((t) => !t.system && !t.archived)
           .sort((a, b) => a.name.localeCompare(b.name, "es"))
           .map((t) => ({
             id: t.id,
             name: t.name,
-            level: levels[t.id] ?? "visible",
+            ...levelOf(t.id),
             ...(zones[t.id] ? { zone: zones[t.id] } : {}),
-            // Counted by the collection's index, never read (task 173, A-49: 6.0 s on the owner's server).
-            count: store.count(t.id),
+            // Hers and her daughters', as its table and every other count say. Counted by the collection's index, never
+            // read (task 173, A-49: 6.0 s on the owner's server).
+            count: branch(schema, t.id).reduce((n, id) => n + store.count(id), 0),
           })),
       });
     }
@@ -2087,6 +2138,14 @@ async function answerAgent(
       );
       return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
     }
+    case "PUT /api/agent/visibility": {
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const { status, ...r } = {
+        status: 200,
+        ...setProtectionForAll(host.store(who.account), await bodyOf(req), who.device),
+      };
+      return send(res, status, r);
+    }
     case "PUT /api/agent/visibility/:type": {
       // The owner's choice, from a personal device: never something the agent or a shared device decides.
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
@@ -2094,6 +2153,25 @@ async function answerAgent(
       const store = host.store(who.account);
       const r = setProtection(store, params.type ?? "", b, who.device);
       return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
+    }
+    case "GET /api/agent/webs":
+      return send(res, 200, websView(host.store(who.account)));
+    case "PUT /api/agent/webs": {
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const on = ((await bodyOf(req)) as { on?: unknown } | null)?.on;
+      if (typeof on !== "boolean") return send(res, 400, { error: "bad-request" });
+      const store = host.store(who.account);
+      setWebsOn(store, on);
+      return send(res, 200, websView(store));
+    }
+    case "GET /api/agent/search":
+      return send(res, 200, host.searchState(who.account));
+    case "PUT /api/agent/search": {
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const on = ((await bodyOf(req)) as { on?: unknown } | null)?.on;
+      if (typeof on !== "boolean") return send(res, 400, { error: "bad-request" });
+      setSearchOn(host.store(who.account), on);
+      return send(res, 200, host.searchState(who.account));
     }
     case "GET /api/agent/extensions": {
       // The installed extensions (docs/extensiones.md 3): what each is, what it asks for, on or off; the

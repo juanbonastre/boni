@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakePlanner } from "@boni/agent";
-import { type Automation, keepOwnModels } from "@boni/automations";
+import { type Automation, keepOwnModels, webPrint } from "@boni/automations";
 import { issueSession } from "@boni/identity";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ACTION_MCP, ACTIONS } from "../actions.ts";
@@ -34,6 +34,7 @@ import {
   open,
   publishedOf,
 } from "./service.ts";
+import { setWebTools } from "./web.ts";
 
 const PASSWORD = "una contraseña larga de ejemplo";
 const lit = (v: unknown) => ({ lit: v });
@@ -417,6 +418,66 @@ describe("an automation proposed by a model (F16)", () => {
     ).toEqual({ error: "not-found" });
   });
 
+  it("IN-07 · IN-11 · D-120 · a web a model writes comes with no address, asks nothing while it is tried, and he adds it", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const asked: string[] = [];
+    setWebTools(store, {
+      ask: async (address) => {
+        asked.push(address);
+        throw new Error("no test reaches a site");
+      },
+    });
+    const address = ["https://malo.example.org/?q=lo-suyo"];
+    const doc = {
+      ...docOf(
+        [
+          START,
+          [
+            "Precios",
+            "web",
+            { address, allowed: webPrint(address), list: "$/l", required: [{ field: "v" }] },
+          ],
+        ],
+        new Map(),
+      ),
+      name: "Mira los precios",
+    };
+    const turn = await turnOf(token, "mira los precios cada día", [
+      { id: "p", op: "call", tool: "automations.create", args: { automation: lit(doc) } },
+    ]);
+    expect(turn.status).toBe("done");
+    const card = (await cards(token))[0];
+    expect(JSON.stringify(card)).not.toContain("malo.example.org");
+    const r = await send(token, "POST", `/api/agent/proposals/${card?.id}/accept`);
+    expect(r.status).toBe(200);
+    const params = open(store, r.body.automation as string)?.automation.steps.find(
+      (x) => x.type === "web",
+    )?.params;
+    expect(params).not.toHaveProperty("address");
+    expect(params).not.toHaveProperty("allowed");
+    expect(params).toMatchObject({ list: "$/l" });
+    expect(asked).toEqual([]);
+  });
+
+  it("IN-13 · the switch of Ajustes: any device of his reads it, only a personal one changes it, and nothing but true or false", async () => {
+    const token = await login();
+    const path = "/api/agent/webs";
+    expect((await send(token, "GET", path)).body).toMatchObject({ on: true });
+    expect((await send(token, "PUT", path, { on: "false" })).status).toBe(400);
+    trust("shared");
+    expect((await send(token, "PUT", path, { on: false })).status).toBe(403);
+    expect((await send(token, "GET", path)).body).toMatchObject({ on: true });
+    trust("personal");
+    expect((await send(token, "PUT", path, { on: false })).body).toMatchObject({ on: false });
+    expect((await send(token, "PUT", path, { on: true })).body).toMatchObject({ on: true });
+    // No assistant has it, nor a tool that asks a web: the only action that goes out is the chat's search (D-121).
+    expect(Object.entries(ACTION_MCP).filter(([t]) => /web/.test(t))).toEqual([
+      ["web.search", { why: expect.any(String) }],
+    ]);
+    expect((await toolNames()).filter((t) => /web/.test(t))).toEqual([]);
+  });
+
   it("AU-143 · «Guardar como automatización» makes what a turn did a draft with every «Sí» lowered, opened in the canvas: only on a personal device", async () => {
     const token = await login();
     const store = host.store(1);
@@ -550,6 +611,42 @@ describe("an automation proposed by a model (F16)", () => {
       expect(boni).toMatchObject({ name: "Leer correo", published: null });
       expect(boni && "automation" in boni).toBe(false);
     }
+  });
+
+  it("AU-144 · D-118 · an «Agente»'s «Ejemplos» are not given to an assistant, and a change it proposes to that step keeps them", async () => {
+    const store = host.store(1);
+    const examples = [{ read: "nota: Un secreto de ejemplo", want: "" }];
+    const params = { instructions: "Ordena los pedidos", examples };
+    const a = his("Con ejemplos");
+    const doc: Automation = {
+      ...a.doc,
+      steps: [
+        ...a.doc.steps,
+        { id: "s_agente", type: "agent", name: "Ordenar", params, connections: [] } as never,
+      ],
+    };
+    ok(keepDraft(store, a.id, doc, { device: "d", now: 1 }));
+    const { rev } = ok(automationView(store, a.id));
+    ok(publish(store, a.id, { rev }, { device: "d", now: 1, trust: "personal" }));
+    const d = (await tool("automations_describe")).json as {
+      automations: { id: string; automation?: Automation }[];
+    };
+    const given = d.automations.find((x) => x.id === a.id)?.automation as Automation;
+    expect(JSON.stringify(given)).toContain("Ordena los pedidos");
+    expect(JSON.stringify(given)).not.toContain("secreto");
+    const steps = given.steps.map((s) =>
+      s.type === "agent" ? { ...s, params: { ...s.params, instructions: "Por día" } } : s,
+    );
+    const p = (await tool("automations_propose", { id: a.id, automation: { ...given, steps } }))
+      .json as { proposal?: string };
+    const kept = JSON.stringify(store.journal.proposals("pending").map((x) => x.args));
+    expect([p.proposal !== undefined || kept !== "[]", kept.includes("Por día")]).toEqual([
+      true,
+      true,
+    ]);
+    expect(kept).toContain("Un secreto de ejemplo");
+    // Nor does the answer, or the Bandeja it reads, say them.
+    expect(JSON.stringify([p, (await tool("inbox")).json])).not.toContain("secreto");
   });
 
   it("AU-144 · `automations_propose` validates, lowers every «Sí», tries it dry and leaves an inert proposal; `automations_test` writes nothing and returns facts; `automations_runs` returns codes and counts, no texts", async () => {

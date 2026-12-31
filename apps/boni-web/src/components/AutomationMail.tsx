@@ -5,7 +5,7 @@
  * mail's words in «Ejemplos» keep their «de fuera» beside them. The data and the words come from automations/mail.ts;
  * nothing here sets a «Sí» but the select his hand changes.
  */
-import { BONI_LIMITS, type ParamValue, RULE_DOES } from "@boni/automations";
+import { AGENT_EXAMPLES, BONI_LIMITS, type ParamValue, RULE_DOES } from "@boni/automations";
 import { memo, useCallback, useMemo, useRef } from "react";
 import type { CellCount } from "../automations/client.ts";
 import { learnedWords, type WriteCell } from "../automations/connections.ts";
@@ -264,19 +264,35 @@ export function MailInstructions(p: MailControlProps) {
   );
 }
 
-/**
- * «Ejemplos» of the «Lectora» (AU-249, AU-255): each a mail and what it should give. The mail is from outside: it is
- * painted as text with «de fuera» beside its name, and the reader gets it only between its markers. Up to 20.
- */
-export function MailExamples(p: MailControlProps) {
+/** A side of an example: its field of the row, its most, whether it may be empty, and whether it is someone else's. */
+interface ExampleSide {
+  key: string;
+  max: number;
+  needed: boolean;
+  outside?: boolean;
+  /** Shown while it is empty, where empty says something. */
+  empty?: string;
+}
+
+/** «Ejemplos» of a step that calls a model: what came in and what to give of it, one under the other. */
+function Examples({
+  p,
+  sides,
+  most,
+  day,
+}: {
+  p: MailControlProps;
+  sides: readonly ExampleSide[];
+  most: number;
+  /** The field that holds the day it came in, when an example has one. */
+  day?: string;
+}) {
   const { t, type, value, set, path, label, marked, readOnly, typing } = p;
   const rows = rulesOf(value);
   const run = useRef(0);
-  const mail = t(KEY.param(type, "mail"));
-  const want = t(KEY.param(type, "want"));
   const text = (row: RuleRow, key: string) =>
     typeof row[key] === "string" ? (row[key] as string) : "";
-  const put = (at: number, key: "mail" | "want", v: string) =>
+  const put = (at: number, key: string, v: string) =>
     set(
       rows.map((r, i) => (i === at ? { ...r, [key]: v } : r)),
       typing(`${path}.${at}.${key}`, run.current),
@@ -291,32 +307,47 @@ export function MailExamples(p: MailControlProps) {
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: an example is its place in the list.
           <div key={i} className="auto-example" role="group" aria-label={name} data-example={i}>
-            <label className="auto-example-field">
-              <span className="auto-example-name">
-                {mail} <span className="auto-outside">{t("auto.boni.outside")}</span>
-              </span>
-              <textarea
-                className="input auto-input auto-boni-text"
-                aria-label={`${mail} · ${name}`}
-                aria-invalid={(marked && text(r, "mail").trim() === "") || undefined}
-                maxLength={BONI_LIMITS.example}
-                value={text(r, "mail")}
-                onFocus={enter}
-                onChange={(e) => put(i, "mail", e.target.value)}
-              />
-            </label>
-            <label className="auto-example-field">
-              <span className="auto-example-name">{want}</span>
-              <textarea
-                className="input auto-input auto-boni-text"
-                aria-label={`${want} · ${name}`}
-                aria-invalid={(marked && text(r, "want").trim() === "") || undefined}
-                maxLength={BONI_LIMITS.example}
-                value={text(r, "want")}
-                onFocus={enter}
-                onChange={(e) => put(i, "want", e.target.value)}
-              />
-            </label>
+            {day && (
+              <label className="auto-example-field">
+                <span className="auto-example-name">{t(KEY.param(type, day))}</span>
+                <input
+                  type="date"
+                  className="input auto-input auto-example-day"
+                  aria-label={`${t(KEY.param(type, day))} · ${name}`}
+                  readOnly={readOnly}
+                  value={text(r, day)}
+                  onFocus={enter}
+                  onChange={(e) => put(i, day, e.target.value)}
+                />
+              </label>
+            )}
+            {sides.map((side) => {
+              const said = t(KEY.param(type, side.key));
+              const wrong = marked && side.needed && text(r, side.key).trim() === "";
+              return (
+                <label key={side.key} className="auto-example-field">
+                  <span className="auto-example-name">
+                    {said}
+                    {side.outside && (
+                      <>
+                        {" "}
+                        <span className="auto-outside">{t("auto.boni.outside")}</span>
+                      </>
+                    )}
+                  </span>
+                  <textarea
+                    className="input auto-input auto-boni-text"
+                    aria-label={`${said} · ${name}`}
+                    aria-invalid={wrong || undefined}
+                    maxLength={side.max}
+                    placeholder={side.empty}
+                    value={text(r, side.key)}
+                    onFocus={enter}
+                    onChange={(e) => put(i, side.key, e.target.value)}
+                  />
+                </label>
+              );
+            })}
             {!readOnly && (
               <button
                 type="button"
@@ -331,18 +362,39 @@ export function MailExamples(p: MailControlProps) {
           </div>
         );
       })}
-      {!readOnly && rows.length < BONI_LIMITS.examples && (
+      {!readOnly && rows.length < most && (
         <button
           type="button"
           className="btn ghost small auto-examples-add"
           data-boni-action="automations.edit"
-          onClick={() => set([...rows, { mail: "", want: "" }])}
+          onClick={() => set([...rows, Object.fromEntries(sides.map((x) => [x.key, ""]))])}
         >
           {t(DO.addRow)}
         </button>
       )}
     </div>
   );
+}
+
+const MAIL_SIDES: readonly ExampleSide[] = [
+  { key: "mail", max: BONI_LIMITS.example, needed: true, outside: true },
+  { key: "want", max: BONI_LIMITS.example, needed: true },
+];
+/**
+ * «Ejemplos» of the «Lectora» (AU-249, AU-255): each a mail and what it should give. The mail is from outside: it is
+ * painted as text with «de fuera» beside its name, and the reader gets it only between its markers. Up to 20.
+ */
+export function MailExamples(p: MailControlProps) {
+  return <Examples p={p} sides={MAIL_SIDES} most={BONI_LIMITS.examples} />;
+}
+
+/** «Ejemplos» of an «Agente» (D-118): the day, what came in and what to save of it, where empty is nothing. */
+export function AgentExamples(p: MailControlProps) {
+  const sides: ExampleSide[] = [
+    { key: "read", max: AGENT_EXAMPLES.text, needed: true },
+    { key: "want", max: AGENT_EXAMPLES.text, needed: false, empty: p.t("auto.agent.example.none") },
+  ];
+  return <Examples p={p} sides={sides} most={AGENT_EXAMPLES.max} day="day" />;
 }
 
 /**

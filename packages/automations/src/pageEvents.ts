@@ -10,6 +10,7 @@ import { AGENT_TYPE, CODE_TYPE } from "./code.ts";
 import type { Automation, Step } from "./format.ts";
 import { PAGE_ACTS } from "./pageActs.ts";
 import { ASK_TYPE, NOTIFY_TYPE, REPLY_TYPE } from "./people.ts";
+import { WEB_TYPE } from "./web.ts";
 import { stepChanges } from "./writes.ts";
 
 /** What it does besides reading, calculating and showing: `writes` his data, uses the `ai`, `tells` or asks him. */
@@ -26,7 +27,8 @@ function ofStep(
   if (step.type === NOTIFY_TYPE || step.type === ASK_TYPE) return ["tells"];
   // What the other one does is not in this document: its word is asked as if it did all.
   if (step.type === CALL_TYPE) return DOES_ALONE;
-  if (flowStep(step.type)) return [];
+  // It reads a site the owner allowed. What a page starts by itself never asks one (IN-06): the server's, not a word's.
+  if (flowStep(step.type) || step.type === WEB_TYPE) return [];
   // A step that acts on a page changes what is on the screen, never his data.
   if (Object.hasOwn(PAGE_ACTS, step.type) || step.type === REPLY_TYPE) return [];
   if (!stepType(step.type)) return ["writes", "ai"];

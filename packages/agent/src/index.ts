@@ -250,6 +250,7 @@ export {
   labelEachSchema,
   READER_PROMPTS,
   READER_SCHEMAS,
+  readerSchema,
   shortenInput,
   shortenText,
   summarizeEachSchema,
@@ -281,6 +282,7 @@ export {
   weekdayOf,
 } from "./reading.ts";
 export {
+  AGENT_EXAMPLES_NOTE,
   AGENT_PROMPT,
   AGENT_VIEW,
   type AgentCall,
@@ -296,6 +298,13 @@ export {
   runRounds,
 } from "./rounds.ts";
 export { screenKey } from "./screen.ts";
+export {
+  OpenRouterSearch,
+  SEARCH_LIMITS,
+  SEARCH_TOOL,
+  type SearchAnswer,
+  type SearchSource,
+} from "./search.ts";
 export {
   ACCOUNT_REFUSED,
   type Counted,

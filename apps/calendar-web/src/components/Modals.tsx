@@ -42,7 +42,7 @@ import { DesktopSettings } from "./DesktopSettings.tsx";
 import { ExternalSettings } from "./ExternalSettings.tsx";
 import { ChoicePicker, DraftInput } from "./fields.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
-import { RemindersSettings } from "./Reminders.tsx";
+import { CalendarReminders, RemindersSettings } from "./Reminders.tsx";
 import { ServerSettings } from "./ServerSettings.tsx";
 import { Segmented, Setting, SettingSelect } from "./Setting.tsx";
 import { useDialog } from "./useDialog.ts";
@@ -474,6 +474,7 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
       {!node && <Setting label={t("schema.color")}>{swatches(cal.id, cal.color)}</Setting>}
       {splitBy}
       {members}
+      {view && <RemindersSection id={nodeId} name={name} disabled={view.readOnly} />}
       {view && coll && (
         <ViewMapping view={view} coll={coll} saving={saving((e) => e.external !== undefined)} />
       )}
@@ -576,6 +577,24 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+/** A calendar's own reminders among its properties; «Avisos…» in its menu opens them here. */
+export function RemindersSection(p: { id: string; name: string; disabled?: boolean }) {
+  const asked = useApp((s) => s.schemaFocus === "reminders");
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!asked) return;
+    ref.current?.scrollIntoView({ block: "center" });
+    ref.current?.querySelector("button")?.focus({ preventScroll: true });
+    useApp.getState().set({ schemaFocus: null });
+  }, [asked]);
+  return (
+    <section ref={ref} data-boni-action="calendars.reminders">
+      <h3>{t("settings.reminders")}</h3>
+      <CalendarReminders {...p} />
+    </section>
   );
 }
 

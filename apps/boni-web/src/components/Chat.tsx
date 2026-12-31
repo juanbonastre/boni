@@ -60,7 +60,7 @@ import { filterOf, litKeys, litNames } from "../core/screenReplies.ts";
 import { lineOfTalk, wordsOfTalk } from "../core/talkFound.ts";
 import { percent } from "../core/uploads.ts";
 import { maybeYear, yearColumn, yearFigure, yearInText } from "../core/years.ts";
-import { phoneLayout } from "../host.ts";
+import { openUrl, phoneLayout, siteOf } from "../host.ts";
 import { catText, type T } from "../i18n.ts";
 import {
   addFieldOption,
@@ -129,9 +129,11 @@ import {
   watchTalk,
   writingInCard,
 } from "../store.ts";
+import { stopVoice } from "../voice.ts";
 import { ActionIcon } from "./ActionIcon.tsx";
 import { AskFile } from "./AskFile.tsx";
 import { RenameInput } from "./CollectionTree.tsx";
+import { DictationLine, Microphone, useDictating } from "./Dictation.tsx";
 import {
   InboxEmpty,
   learningKey,
@@ -753,8 +755,10 @@ function Composer({ inWindow }: { inWindow: boolean }) {
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
+  // While he dictates, the last words are still to come: it is sent once they are there and he has read them (D-124).
+  const talking = useDictating();
   const send = () => {
-    if (!text.trim() || uploading || overMessage(text)) return;
+    if (!text.trim() || uploading || talking || overMessage(text)) return;
     void sendTurn(text);
     setDraftText("");
   };
@@ -853,6 +857,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
           ))}
         </ul>
       )}
+      <DictationLine />
       <textarea
         ref={area}
         value={text}
@@ -862,7 +867,10 @@ function Composer({ inWindow }: { inWindow: boolean }) {
         aria-label={t("chat.placeholder")}
         onChange={(e) => setDraftText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
+          if (talking && ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape")) {
+            e.preventDefault();
+            stopVoice();
+          } else if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             send();
           }
@@ -914,6 +922,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
         )}
         <span className="spacer" />
         <OverLimit text={text} />
+        <Microphone />
         {here && (
           <button
             type="button"
@@ -932,7 +941,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
             type="submit"
             className="chat-send"
             onPointerDown={keepFocus}
-            disabled={!text.trim() || uploading || overMessage(text)}
+            disabled={!text.trim() || uploading || talking || overMessage(text)}
             title={uploading ? t("drop.uploading") : t("chat.send")}
             aria-label={uploading ? t("drop.uploading") : t("chat.send")}
           >
@@ -1191,6 +1200,8 @@ function wordsText(t: T, w: StepWords): string | null {
       return t("chat.w.free");
     case "server.failures":
       return t("chat.w.failures");
+    case "web.search":
+      return t("chat.w.web");
     default:
       return null;
   }
@@ -1476,6 +1487,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
         )}
         {r?.pending?.kind === "confirm" && (
           <ConfirmCard
+            key={r.pending.id}
             entryId={entry.id}
             view={r.pending.view}
             state={r.status === "waiting" ? r.error : null}
@@ -1820,6 +1832,47 @@ function FigureRows({ of, children }: { of: RowsOf; children: ReactNode }) {
   );
 }
 
+/**
+ * What the internet answered (D-121): what was asked, the answer as plain words from outside, and its pages. A page opens
+ * outside, by a tap of his only; its site is said by the code, from the address, never by the page.
+ */
+function WebReply({ reply }: { reply: Reply }) {
+  const t = useStore((s) => s.t);
+  const { query, answer, sources } = reply.data;
+  const pages = (sources?.t === "list" ? sources.items : []).flatMap((s) => {
+    const url = s.t === "rec" && s.fields.url ? textOf(s.fields.url) : "";
+    const site = siteOf(url);
+    return site
+      ? [{ url, site, title: (s.t === "rec" && s.fields.title && textOf(s.fields.title)) || site }]
+      : [];
+  });
+  return (
+    <div className="reply-web" data-boni-action="web.search">
+      <div className="reply-caption">
+        {t("chat.web.asked", { query: query ? textOf(query) : "" })}
+      </div>
+      <p className="reply-text reply-ext" title={t("chat.fromOutside")}>
+        {answer ? textOf(answer) : ""}
+      </p>
+      <ul aria-label={t("chat.web.pages")}>
+        {pages.map((p) => (
+          <li key={p.url}>
+            <button
+              type="button"
+              className="link-btn"
+              title={p.url}
+              onClick={() => void openUrl(p.url)}
+            >
+              {p.title}
+            </button>
+            {p.title !== p.site && <span className="muted small">{p.site}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ReplyView({ reply }: { reply: Reply }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
@@ -2014,6 +2067,8 @@ function ReplyView({ reply }: { reply: Reply }) {
         </p>
       );
     }
+    case "web":
+      return <WebReply reply={reply} />;
     case "asked":
       // A question of the turn, answered (§3.4, rule 3): it stays as text, with what the owner chose; answered in his own
       // words, those are the turn after it.
@@ -2892,6 +2947,16 @@ function ConfirmCard({
   const busy = useStore((s) => s.chatBusy);
   const flip = useStore((s) => s.confirmFlip);
   const [armed, setArmed] = useState(false);
+  // A search's phrase is his to change before it goes out (D-121): what he leaves is what is sent, and nothing else.
+  const phrase = view.tool === "web.search" ? view.rows.find((r) => r.arg === "query") : undefined;
+  const asked = phrase?.value;
+  const [query, setQuery] = useKept("query", asked ?? "");
+  const said = query.trim();
+  const changed = asked !== undefined && said !== asked ? said : "";
+  useEffect(() => {
+    writingInCard(entryId, `query:${entryId}`, changed);
+    return () => writingInCard(entryId, `query:${entryId}`, "");
+  }, [entryId, changed]);
   useEffect(() => {
     setArmed(false);
     const timer = setTimeout(() => setArmed(true), 700);
@@ -2902,8 +2967,8 @@ function ConfirmCard({
       key="accept"
       type="button"
       className="btn primary"
-      disabled={busy || !armed}
-      onClick={() => void confirmPending(entryId)}
+      disabled={busy || !armed || (asked !== undefined && !said)}
+      onClick={() => void confirmPending(entryId, changed || undefined)}
     >
       {t("confirm.accept", { action: lower(view.title) })}
     </button>
@@ -2935,7 +3000,29 @@ function ConfirmCard({
           {t("mail.error.personal-device-only")}
         </p>
       )}
-      <CallRows view={view} />
+      {phrase === undefined ? (
+        <CallRows view={view} />
+      ) : (
+        <div>
+          <textarea
+            className="input confirm-query"
+            rows={2}
+            maxLength={500}
+            aria-label={t("argname.query")}
+            value={query}
+            disabled={busy}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {!changed && (
+            <>
+              <div className="confirm-prov muted small">
+                {provenance(t, phrase.integrity, phrase.sources)}
+              </div>
+              <Marks marks={phrase.marks} />
+            </>
+          )}
+        </div>
+      )}
       <div className={`confirm-actions${flip ? " flipped" : ""}`}>
         {flip ? [cancel, accept] : [accept, cancel]}
       </div>

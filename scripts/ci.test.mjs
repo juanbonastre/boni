@@ -724,6 +724,61 @@ test("T-24 · the jobs that publish hold no secret and run no build; no checkout
   }
 });
 
+test("T-24 · the Android signing key is read only by a job of main that runs nobody else's code", () => {
+  // Whoever has the key can publish an update that phones install over the real app, so it is never on a machine that
+  // runs a dependency (pnpm's, Gradle's) nor in a pull request's run.
+  // Any way of naming the secrets: one, all of them (`toJSON(secrets)`), inherited; GitHub's expressions ignore case.
+  const secret = /\$\{\{[^}]*\bsecrets\b|\bsecrets: inherit\b/i;
+  const signing = [];
+  for (const { path, text } of workflowFiles()) {
+    const jobs = path.startsWith(".github/workflows/") ? jobsIn(text) : [];
+    const outside = jobs.reduce((rest, j) => rest.replace(j.body, () => ""), text);
+    assert.doesNotMatch(outside, secret, `${path}: a secret outside a job`);
+    for (const { id, body } of jobs) if (secret.test(body)) signing.push({ path, id, body, jobs });
+  }
+  assert.deepEqual(signing.map(({ path, id }) => `${path} ${id}`).sort(), [
+    ".github/workflows/android.yml sign",
+    ".github/workflows/boni-android.yml sign",
+  ]);
+  for (const { path, body, jobs } of signing) {
+    assert.match(body, /\n {4}permissions: \{\}\n/, path);
+    const onlyMain = "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'\n";
+    assert.ok(body.includes(`\n    if: ${onlyMain}`), `${path}: it may sign off main`);
+    assert.deepEqual(
+      [...body.matchAll(/uses: (\S+)@/g)].map((m) => m[1]),
+      ["actions/download-artifact", "actions/upload-artifact"],
+      path,
+    );
+    assert.equal(body.match(/\n\s+(- )?run:/g).length, 1, path);
+    // It fetches nothing, and takes the runner's own Android tools.
+    assert.ok(!/\b(gradle|pnpm|npm|npx|node|curl|wget|sdkmanager|git)\b/.test(body), path);
+    // What is published is what was signed, by the key phones know.
+    for (const line of [
+      "SIGNER: fd3ce6266d8890d2f41b0d5b7e3038a8af084fb556959b9047c483507fd03326\n",
+      '"$tools/apksigner" sign --ks ',
+      "--v1-signing-enabled false --v3-signing-enabled false --v4-signing-enabled false ",
+      '"$tools/apksigner" verify --print-certs ',
+      `test "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$SIGNER"\n`,
+    ])
+      assert.ok(body.includes(line), `${path}: ${line}`);
+    const signed = /\n {10}name: (\S+-signed)\n/.exec(body)[1];
+    const release = jobs.find((j) => j.id === "release").body;
+    assert.ok(release.includes(`\n          name: ${signed}\n`), path);
+    assert.ok(release.includes("if: needs.sign.outputs.signed == 'true' && "), path);
+  }
+  const same = (body) =>
+    body.slice(0, body.indexOf("\n  # A signed build")).replace(/boni-(calendar|android)/g, "app");
+  assert.equal(
+    same(signing[0].body),
+    same(signing[1].body),
+    "the two apps are signed the same way",
+  );
+  for (const app of ["boni-android", "calendar-android"]) {
+    const gradle = readFileSync(join(ROOT, `apps/${app}/app/build.gradle.kts`), "utf8");
+    assert.ok(!/KEYSTORE|storePassword|keyPassword|storeFile/.test(gradle), app);
+  }
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // The sharded suites (T-21): a job in parts is green only when every part is, and every spec file is in one part.
 

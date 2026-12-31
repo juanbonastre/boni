@@ -43,6 +43,7 @@ import {
   leavingFields,
   MAIN,
   OFFERED,
+  ONLY_HIS,
   outputsOf,
   type ParamSpec,
   type ParamValue,
@@ -55,7 +56,7 @@ import {
   type StepTypeSpec,
   validate,
   withoutFunctions,
-  withoutModel,
+  withoutHis,
 } from "@boni/automations";
 import { type Label, plannerMaySee } from "@boni/entities";
 import { languageOf, type UserStore } from "@boni/store";
@@ -247,8 +248,8 @@ const told = (s: StepTypeSpec) => ({
     params: a.params.filter(shown).map(paramOf),
   })),
 });
-/** Neither what is never painted (but the fixed id of a list's row, which it has to write) nor the «Modelo» (AU-243). */
-const shown = (p: ParamSpec) => p.place !== "hidden" && p.key !== "model";
+/** Neither what is never painted (but the fixed id of a list's row, which it has to write) nor what is only his (AU-243, D-118). */
+const shown = (p: ParamSpec) => p.place !== "hidden" && !ONLY_HIS.includes(p.key);
 
 /**
  * His collections as a model may know them: by key, with their fields and, of an option field, its options. A name the
@@ -377,8 +378,8 @@ async function askChange(t: Turn): Promise<AskAnswer> {
     ...common(t),
     automation: {
       name: draft.name,
-      // Not even that a step has a «Modelo»: which one is his (AU-243), and `edited` keeps it.
-      steps: draft.steps.map(withoutModel),
+      // Not even that a step has a «Modelo» or «Ejemplos»: they are his (AU-243, D-118), and `edited` keeps them.
+      steps: draft.steps.map(withoutHis),
       arrows: draft.arrows,
       ...(packaged(store, id) ? { outside: true } : {}),
     },

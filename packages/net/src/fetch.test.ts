@@ -1,8 +1,9 @@
 import type { LookupAddress } from "node:dns";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { credentialParam } from "@boni/entities";
 import { afterEach, describe, expect, it } from "vitest";
-import { credentialParam, fetchText } from "./fetch.ts";
+import { fetchText } from "./fetch.ts";
 
 /**
  * Two local servers stand in for the internet and the inside: "public" on 127.0.0.1 and "internal"

@@ -8,7 +8,14 @@
  */
 import { isDay } from "@boni/entities";
 import { FILTER_OPS } from "@boni/views";
-import { AGENT_PARAMS, AGENT_ROUNDS, AGENT_TOOLS, codeToolsOf, SAVED_TOOL } from "./agent.ts";
+import {
+  AGENT_EXAMPLES,
+  AGENT_PARAMS,
+  AGENT_ROUNDS,
+  AGENT_TOOLS,
+  codeToolsOf,
+  SAVED_TOOL,
+} from "./agent.ts";
 import {
   AI_RETRY,
   fieldsOf,
@@ -116,6 +123,16 @@ import { type PageTarget, SHOW_PARAMS } from "./pageShow.ts";
 import { ASK_LIMITS, ASK_PARAMS, ASK_TYPE } from "./people.ts";
 import type { Cell } from "./rows.ts";
 import { functionReads } from "./savedFunctions.ts";
+import {
+  aboveWeb,
+  addressFault,
+  addressOf,
+  WEB_LIMITS,
+  WEB_PARAMS,
+  WEB_TYPE,
+  webAllowed,
+  webParts,
+} from "./web.ts";
 import { notAllowed, writesOf } from "./writes.ts";
 
 /**
@@ -168,6 +185,11 @@ export const PROBLEMS = [
   "automation.deep", // the chain of calls passes its depth. detail: max
   "batch.waits", // it may wait, inside a «Por tandas»
   "batch.mixed", // it hangs from two «Por tandas», neither inside the other
+  // «Consultar una web» (web.ts, IN-02 to IN-10)
+  "web.address", // there is none, or one that may not be asked. detail: why
+  "web.permission", // the owner has not allowed this address
+  "web.place", // something besides a «Programada» or a «Disparado por el usuario» reaches it. detail: name
+  "web.many", // more than `WEB_LIMITS.steps` in the automation. detail: max
   "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
   // Warnings: it runs, and something is probably missing
   "step.unreachable", // no trigger reaches it
@@ -227,6 +249,8 @@ export interface ValidationContext {
    * one; undefined when there is none with that id, null while it is not known yet (the editor is still asking).
    */
   calls?(automation: string): CalledShape | undefined | null;
+  /** The internet can be asked (`RunDeps.web`, F20): «Consultar una web» is a step type. */
+  web?: boolean;
   /**
    * The automation is a turn's, made by the translator (`RunDeps.turn`, AU-258): «Fin de rama» is a step type.
    * Without it, it is `step.unknownType`: no saved automation has one.
@@ -267,6 +291,7 @@ export function validate(
     (!!context.pages && !!pageStep(s.type)) ||
     (!!flowStep(s.type) && (s.type !== CALL_TYPE || !!context.calls)) ||
     (!!context.turn && s.type === BRANCH_END_TYPE) ||
+    (!!context.web && s.type === WEB_TYPE) ||
     boniTyped(s.type, context);
   const add = (code: ProblemCode, at: Omit<Problem, "code" | "severity"> = {}) =>
     problems.push({ code, severity: WARNINGS.includes(code) ? "warning" : "error", ...at });
@@ -338,6 +363,7 @@ export function validate(
     if (step.type === CALL_TYPE) callParams(step, context, add);
     if (step.type === WAIT_TYPE) waitParams(step, add);
     if (step.type === BATCH_TYPE) batchSize(step, add);
+    if (step.type === WEB_TYPE) webProblems(step, automation, byId, add);
     if (step.type === FAILURE_TYPE) failureParams(step, automation, add);
     if (isChangeType(step.type)) changeParams(step, context, add);
     if (isBoniType(step.type)) boniParams(step, add);
@@ -394,6 +420,30 @@ export function validate(
 }
 
 type Add = (code: ProblemCode, at: Omit<Problem, "code" | "severity">) => void;
+
+/**
+ * What a «Consultar una web» asks beyond its controls (IN-02, IN-04, IN-05, IN-07, IN-10): an address that may be asked and
+ * the owner allowed, only a trigger of his hand or of an hour above it, and few of them. «Reintentar» is not its own:
+ * its two retries are the server's, before the run's steps start.
+ */
+function webProblems(
+  step: Step,
+  automation: Automation,
+  byId: ReadonlyMap<string, Step>,
+  add: Add,
+): void {
+  const at = { step: step.id, param: WEB_PARAMS.address };
+  const why = addressFault(addressOf(step));
+  if (why) add("web.address", { ...at, detail: { why } });
+  else if (!webAllowed(step)) add("web.permission", at);
+  const above = aboveWeb(automation, step.id);
+  if (above !== undefined)
+    add("web.place", { step: step.id, detail: { name: byId.get(above)?.name ?? "" } });
+  if (step.settings?.retry?.times) add("step.settings", { step: step.id, param: "retry" });
+  const all = automation.steps.filter((s) => s.type === WEB_TYPE).map((s) => s.id);
+  if (all.sort(byCodeUnit).indexOf(step.id) >= WEB_LIMITS.steps)
+    add("web.many", { step: step.id, detail: { max: WEB_LIMITS.steps } });
+}
 
 /**
  * What a «Llamar automatización» takes beyond its controls (AU-112): one of his published automations that lets others
@@ -704,7 +754,7 @@ export const optionsOk = (v: unknown): v is string[] =>
  * What an «Agente» takes beyond its controls (AU-51, AU-53, AU-58): «Rondas máximas» a whole number from 1 to
  * `AGENT_ROUNDS.max`, «Campos» what AU-53 says (each key once, a known type, options for an «options» field), the code
  * of «Las hace este código» a text and never an expression, and «Herramientas de código» what `codeToolsOf` takes.
- * With no box (no `CodeContext`), its code is `expr.code`, as any JavaScript is.
+ * «Ejemplos» within its sizes (D-118). With no box (no `CodeContext`), its code is `expr.code`, as any JavaScript is.
  */
 function agentParams(step: Step, add: Add, withBox: boolean): void {
   const at = { step: step.id };
@@ -733,6 +783,17 @@ function agentParams(step: Step, add: Add, withBox: boolean): void {
   const memory = step.params[AGENT_PARAMS.memory];
   if (memory !== undefined && !memoryFits(memory))
     add("param.value", { ...at, param: AGENT_PARAMS.memory });
+  // «Ejemplos» (D-118): each side within its size, and a day that is one.
+  const examples = step.params[AGENT_PARAMS.examples];
+  for (const [i, e] of (Array.isArray(examples) ? examples : []).entries()) {
+    if (!e || typeof e !== "object" || Array.isArray(e) || isExpr(e as ParamValue)) continue;
+    const { day, read, want } = e as Record<string, unknown>;
+    const wrong = (key: string) =>
+      add("param.value", { ...at, param: `${AGENT_PARAMS.examples}.${i}.${key}` });
+    if (typeof day === "string" && day !== "" && !isDay(day)) wrong("day");
+    if (typeof read === "string" && read.length > AGENT_EXAMPLES.text) wrong("read");
+    if (typeof want === "string" && want.length > AGENT_EXAMPLES.text) wrong("want");
+  }
   const fields = step.params[AGENT_PARAMS.fields];
   if (
     step.params[AGENT_PARAMS.answer] === "fields" &&
@@ -925,6 +986,11 @@ class StepCheck {
     if (v === undefined || v === null || v === "") {
       if (p.required)
         this.problem(p.control === "conditions" ? "param.condition" : "param.required", path);
+      return;
+    }
+    if (p.control === "value" && p.of === "address") {
+      // In pieces of text and days, never an expression at any depth (IN-02).
+      if (!webParts(v)) this.problem(isExpr(v) ? "param.shape" : "param.value", path);
       return;
     }
     if (isExpr(v)) {

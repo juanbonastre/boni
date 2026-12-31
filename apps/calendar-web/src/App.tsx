@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { nowMs } from "./clock.ts";
 import { ContextMenu, useContextMenuTrigger } from "./components/ContextMenu.tsx";
 import { EventDetail } from "./components/EventDetail.tsx";
+import { ExternalProperties } from "./components/ExternalProperties.tsx";
 import { overLimitField } from "./components/fields.tsx";
 import { HelpModal, Palette, SchemaEditor, SettingsModal } from "./components/Modals.tsx";
 import { MonthView } from "./components/MonthView.tsx";
@@ -20,7 +21,7 @@ import { TimeGrid } from "./components/TimeGrid.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { WeekList } from "./components/WeekList.tsx";
 import { WhereDetail } from "./components/WhereDetail.tsx";
-import { EXTERNAL_EVERY_MS, needsRefresh } from "./external.ts";
+import { EXTERNAL_EVERY_MS, isExternalCalendar, needsRefresh } from "./external.ts";
 import { useTouch } from "./hooks.ts";
 import {
   appRoot,
@@ -698,7 +699,11 @@ function Calendar() {
       )}
       {schemaId && (
         <Part on={schemaId} close={() => useApp.getState().set({ schemaCalendarId: null })}>
-          <SchemaEditor calendarId={schemaId} />
+          {isExternalCalendar(schemaId) ? (
+            <ExternalProperties id={schemaId} />
+          ) : (
+            <SchemaEditor calendarId={schemaId} />
+          )}
         </Part>
       )}
       {paletteOpen && (

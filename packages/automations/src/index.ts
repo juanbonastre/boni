@@ -1,5 +1,16 @@
 export type { AgentCall, AgentLine, AgentRecord, AgentReply, AgentUnit } from "./agent.ts";
-export { AGENT_MEMORY, AGENT_PARAMS, AGENT_TOOLS, CITE_SLOTS, SAVED_TOOL } from "./agent.ts";
+export {
+  AGENT_EXAMPLES,
+  AGENT_MEMORY,
+  AGENT_PARAMS,
+  AGENT_TOOLS,
+  type AgentExample,
+  agentExamplesOf,
+  CITE_SLOTS,
+  keepOwnExamples,
+  SAVED_TOOL,
+  withoutExamples,
+} from "./agent.ts";
 export * from "./ai.ts";
 export { arrivingFields, leavingFields } from "./arriving.ts";
 export * from "./ask.ts";
@@ -39,4 +50,5 @@ export { canonical, compare, measure } from "./steps.ts";
 export * from "./templates.ts";
 export * from "./validate.ts";
 export * from "./versions.ts";
+export * from "./web.ts";
 export * from "./writes.ts";

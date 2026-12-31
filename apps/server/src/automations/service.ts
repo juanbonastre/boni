@@ -26,6 +26,8 @@ import {
   type AskRecord,
   type Automation,
   actionOf,
+  addressFault,
+  addressOf,
   agentFixed,
   answerFits,
   arrowAncestors,
@@ -53,6 +55,8 @@ import {
   type Kept,
   type KeptNames,
   keep,
+  loweredWeb,
+  lowerWebs,
   namedFor,
   OUT,
   outputsOf,
@@ -82,8 +86,13 @@ import {
   stepPrints,
   type TestExecution,
   type TestInput,
+  WEB_TYPE,
+  WebFault,
+  type WebPort,
   type WriteAction,
   type WriteRecord,
+  webAllowed,
+  websFrom,
   withoutFunctions,
 } from "@boni/automations";
 import { type Label, label, newId } from "@boni/entities";
@@ -117,6 +126,7 @@ import { publishedOf } from "./published.ts";
 import { keepTestRun, type PinView, pinnedRecords, pinsView } from "./record.ts";
 import { cancelWaits } from "./runs.ts";
 import { peoplePort } from "./waits.ts";
+import { askingPort, testedPort } from "./web.ts";
 import {
   entering,
   PACKAGE_BY,
@@ -135,6 +145,8 @@ export const ROWS_PAGE = 50;
 export interface Hand {
   device: string;
   now: number;
+  /** The trust of his device, when it says one: only a personal one allows a web's address (IN-07). */
+  trust?: Trust;
   /** Who else a test is for: an assistant that tries it, the automations that call it. It does no more than they may (DT-21). */
   as?: readonly string[];
   /** A test a model asked for (`tryOnly`): its steps read only the records the models read whole (`readWhole`). */
@@ -194,6 +206,8 @@ export interface StepTestView {
   batch?: KeptRecord["batch"];
   /** Which page an «Abrir página» would open, or opens. */
   pageOpen?: KeptRecord["pageOpen"];
+  /** What a «Consultar una web» asked and the lists it found (IN-09, IN-12). */
+  web?: KeptRecord["web"];
 }
 
 /**
@@ -385,8 +399,9 @@ export function createAutomation(
   of?: { id?: string; package?: string; copied?: string },
 ): AutomationView | ServiceError {
   const id = of?.id ?? automationId();
-  const a = draftOf(doc, id, true);
-  if (isError(a)) return a;
+  const read = draftOf(doc, id, true);
+  if (isError(read)) return read;
+  const a = hand.trust === "personal" ? read : lowerWebs(read);
   store.journal.createAutomation(
     {
       id,
@@ -495,6 +510,7 @@ function views(
       ...(k.wait ? { wait: k.wait } : {}),
       ...(k.batch ? { batch: k.batch } : {}),
       ...(k.pageOpen ? { pageOpen: k.pageOpen } : {}),
+      ...(k.web ? { web: k.web } : {}),
       stale: prints[step] !== undefined && prints[step] !== t.print,
     };
   }
@@ -536,6 +552,13 @@ function conversionOf(store: UserStore, id: string): AutomationView["conversion"
     : null;
 }
 
+/** What saving a draft answers. `lowered`: the webs whose permission did not stay, since this device cannot give it (IN-07). */
+interface KeptDraft {
+  rev: number;
+  stale: string[];
+  lowered?: string[];
+}
+
 /** A save of the draft: see «Se guarda solo» above. `over`: the `rev` it started from; a newer draft is not overwritten. */
 export function keepDraft(
   store: UserStore,
@@ -543,11 +566,12 @@ export function keepDraft(
   doc: unknown,
   hand: Hand,
   over?: number,
-): { rev: number; stale: string[] } | ServiceError {
+): KeptDraft | ServiceError {
   const o = open(store, id);
   if (!o) return NOT_FOUND;
-  const a = draftOf(doc, id, false);
-  if (isError(a)) return a;
+  const read = draftOf(doc, id, false);
+  if (isError(read)) return read;
+  const a = hand.trust === "personal" ? read : lowerWebs(read, o.automation);
   if (over !== undefined && over !== o.draft.rev) return { error: "stale" };
   const rev = store.journal.saveAutomationDraft({
     id,
@@ -560,7 +584,14 @@ export function keepDraft(
   // The steps the draft no longer has lost their test with the save; the rest are compared by their prints.
   const kept = keptTests(store, id);
   const prints = stepPrints(attached(store, a), testedFields(store, a, kept), sha256);
-  return { rev, stale: staleSteps(prints, printsOf(kept)) };
+  const lowered = read.steps.flatMap((s, i) =>
+    webAllowed(s) && a.steps[i] && !webAllowed(a.steps[i]) ? [s.id] : [],
+  );
+  return {
+    rev,
+    stale: staleSteps(prints, printsOf(kept)),
+    ...(lowered.length ? { lowered } : {}),
+  };
 }
 
 const printsOf = (kept: ReadonlyMap<string, AutomationTestRow>) =>
@@ -625,7 +656,9 @@ export function duplicateAutomation(
     };
   }
   const copied = wordsOfPackage(store.journal.automation(id)?.by ?? "") ?? undefined;
-  const made = createAutomation(store, { ...doc, name: copyName.trim() }, hand, undefined, {
+  // A copied step counts as new: its address stays, and he allows it again (IN-07).
+  const steps = doc.steps.map((s) => (s.type === WEB_TYPE ? loweredWeb(s, true) : s));
+  const made = createAutomation(store, { ...doc, steps, name: copyName.trim() }, hand, undefined, {
     copied,
   });
   if (isError(made)) return made;
@@ -802,6 +835,30 @@ function runsNow(store: UserStore, id: string): () => Automation | null {
  * `zone`: the owner's IANA time zone, the day «hoy» is.
  */
 /**
+ * The hour a «Programada» was last tried at, for «Probar paso» of a step after a web whose kept test still serves: with
+ * another hour every kept test is another's, and the site would be asked again by a button that does not say so (IN-01).
+ */
+function webDateKept(
+  store: UserStore,
+  a: Automation,
+  trigger: string,
+  step: string,
+  kept: ReadonlyMap<string, AutomationTestRow & { kept: KeptRecord }>,
+): Cell | undefined {
+  const before = arrowAncestors(a, step);
+  const webs = websFrom(a, trigger).filter((w) => w.id !== step && before.has(w.id));
+  const tested = testedFields(store, a, kept);
+  const had = tested[trigger];
+  if (!webs.length || !had) return undefined;
+  const prints = stepPrints(a, { ...tested, [trigger]: asDeclared(a, trigger, had) }, sha256);
+  const serves = webs.every((w) => {
+    const t = kept.get(w.id);
+    return t?.kept.state === "done" && t.print === prints[w.id];
+  });
+  return serves ? had.date : undefined;
+}
+
+/**
  * What an automation runs with on the server: the user's store behind the policy of the origin `automation` (P28),
  * whoever starts the run (A-36), with the «Sí» of each write read from the document the store keeps (AU-188, A-37):
  * for a run for real (`run` given) that is the published version, and an automation with none has no run for real
@@ -966,6 +1023,10 @@ export async function testAutomation(
       ? { ...request.fields, date: hand.now }
       : request.fields;
   const keptRows = keptTests(store, id);
+  if (scheduled && !boniRow && request.fields.date === undefined && request.step !== undefined) {
+    const date = webDateKept(store, a, request.trigger, request.step, keptRows);
+    if (date !== undefined) fields.date = date;
+  }
   const tested = {
     ...testedFields(store, a, keptRows),
     [request.trigger]: asDeclared(a, request.trigger, fields),
@@ -1003,6 +1064,17 @@ export async function testAutomation(
     ...(pins.pins.size ? { pinned: pins.records } : {}),
   };
   const { deps, saved } = testDeps(store, id, hand, box);
+  // His hand on a personal device really asks (IN-01, IN-08); any other test gets what he last tested (IN-11).
+  deps.web =
+    hand.trust === "personal" && !hand.as
+      ? askingPort(store, {
+          trigger: request.trigger,
+          zone: hand.zone,
+          own: automationLabel(id),
+          retries: false,
+          now: () => open(store, id)?.automation ?? null,
+        })
+      : lastWebs(store, id);
   let execution: TestExecution;
   try {
     execution = await runTest(input, deps);
@@ -1191,7 +1263,10 @@ export async function tryOnly(
   };
   let execution: TestExecution;
   try {
-    execution = await runTest(input, testDeps(store, id, whole, box, unsaved).deps);
+    execution = await runTest(input, {
+      ...testDeps(store, id, whole, box, unsaved).deps,
+      web: lastWebs(store, id),
+    });
   } catch (e) {
     if (e instanceof CannotRun)
       return {
@@ -1447,6 +1522,17 @@ function keptTest(
     ...(execution.reply ? { reply: execution.reply } : {}),
   };
 }
+
+/** What a test that asks no web is given: the rows of his last test of each step (IN-11). */
+const lastWebs = (store: UserStore, id: string): WebPort =>
+  testedPort((step) => {
+    const why = addressFault(addressOf(step));
+    if (why) return { record: { tries: 0 }, fault: new WebFault("web.address", { why }) };
+    const kept = keptTests(store, id).get(step.id)?.kept;
+    if (kept?.state !== "done" || !kept.web) return null;
+    const { out } = recordOf(store, id, kept, step.id);
+    return { record: kept.web, rows: (out[OUT.main] ?? []).map((r) => r.json) };
+  });
 
 /** A step's kept test as the engine keeps one: its record with its rows read back, and the instant and seed it ran with. */
 function keptOf(

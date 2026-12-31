@@ -7,6 +7,15 @@
 
 import type { Label } from "@boni/entities";
 
+/** A change of an «Agente» measured: whether it has a text, how many examples, and how many cases came out right. */
+export interface AgentMeasure {
+  text: boolean;
+  examples: number;
+  before: number;
+  after: number;
+  total: number;
+}
+
 /** An «Agente»'s review under way: what its pieces give and do. */
 export interface AgentReviewCtx {
   /** The cases he corrected or rejected, one per line, as the «Revisora» reads them: outside text. */
@@ -21,16 +30,17 @@ export interface AgentReviewCtx {
   /** How many of his decisions the review looks at. */
   decisions: number;
   /**
-   * The «Revisora»'s text measured against the published one, over up to `cases` of his cases; null when code
-   * refused it (none, the same, or one that copies the cases), and nothing was measured. Past the reviewer's cap it
-   * throws: half a measure would compare unlike things.
+   * What the «Revisora» answered (its text, and the lines it chose as examples, D-118), measured together against the
+   * published step over up to `cases` of his cases; null when code left nothing of it (no text, the same, or one that
+   * copies the cases; no line that makes an example), and nothing was measured. Past the reviewer's cap it throws:
+   * half a measure would compare unlike things.
    */
   measure(
-    text: string | null,
+    asked: { text: string | null; examples: readonly string[] },
     cases?: number,
-  ): Promise<{ before: number; after: number; total: number } | null>;
-  /** What was measured: the text and its counts. */
-  measured?: { text: string; before: number; after: number; total: number };
+  ): Promise<AgentMeasure | null>;
+  /** What was measured: the change and its counts. */
+  measured?: AgentMeasure;
   /** «Sugerencia» chose it: it gets more of his cases right. */
   chosen?: boolean;
 }

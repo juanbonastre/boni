@@ -482,7 +482,7 @@ export function installPackage(
       const automations: string[] = [];
       const templates: PackageTemplate[] = [];
       for (const [i, a] of r.here.automations.entries()) {
-        const doc = lowerYes(a.doc);
+        const doc = lowerYes(a.doc, undefined, { shown: true });
         if (a.template) {
           templates.push({ doc, places: a.places });
           continue;
