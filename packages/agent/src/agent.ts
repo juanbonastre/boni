@@ -961,11 +961,11 @@ const BLOCKED = Symbol("blocked");
 const OVER = Symbol("over");
 const HANDED = Symbol("handed");
 /**
- * What ends a turn as a loop: a limit, the model, him, or a card that no longer holds. Any other error of a call is told to the
- * model, which may mend it.
+ * What ends a turn as a loop: a limit, the model, him, a card that no longer holds, or an automation of his that only he can
+ * open to Boni (AU-142: the app says what to tick). Any other error of a call is told to the model, which may mend it.
  */
 const ENDS_LOOP =
-  /^(P12-|P13-|R3-|model-|stopped-by-owner|confirmation-|card-|P5-too-many|nothing-|run-)/;
+  /^(P12-|P13-|R3-|model-|stopped-by-owner|confirmation-|card-|P5-too-many|nothing-|run-|tool-automation-(?!gone|fields))/;
 
 interface PendingState {
   kind: "ask" | "confirm";
