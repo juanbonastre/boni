@@ -35,7 +35,7 @@ import {
 } from "../store.ts";
 import { ActionIcon, useActionIcons } from "./ActionIcon.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
-import { FIND_PLACES } from "./findPlaces.ts";
+import { FIND_PLACES, settingsPlaces } from "./findPlaces.ts";
 import { fold, pathOf, wordsOf } from "./findWords.ts";
 import { useKeptWords } from "./KeptNote.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
@@ -97,6 +97,7 @@ export function QuickFind() {
   const lang = useStore((s) => s.settings.language);
   const pages = useStore((s) => s.pages) ?? [];
   const types = useStore((s) => s.dataTypes);
+  const settings = useStore((s) => s.settings);
   const icons = useActionIcons();
   const phone = phoneLayout();
   const [query, setQuery] = useState("");
@@ -161,12 +162,13 @@ export function QuickFind() {
       const base = { key: a.name, name, action: a.name, run: a.run, fit };
       return [{ ...base, icon: <ActionIcon name={icons[a.name]} size={15} /> }];
     });
-    const places = FIND_PLACES.flatMap((p): Found[] => {
+    const places = [...FIND_PLACES, ...settingsPlaces(settings)].flatMap((p): Found[] => {
       const name = t(p.name);
       const also = p.also && t(p.also);
       const fit = fits(fold(name), words) ?? (also ? fits(fold(also), words) : null);
       if (fit === null) return [];
-      const base = { key: p.name, name, beside: also, run: p.run, fit };
+      const beside = join([p.inside && t(p.inside), also]);
+      const base = { key: p.name, name, beside, run: p.run, fit };
       return [{ ...base, icon: <p.icon size={15} strokeWidth={1.8} /> }];
     });
     // Boni's own records have no list on the phone; «Mis datos» and «Automatizaciones» are screens, above.
@@ -235,7 +237,7 @@ export function QuickFind() {
       const when = whenWords(t, lang === "en" ? "en" : "es", deviceZone(), at, Date.now());
       return { ...f, beside: join([f.beside, when]) };
     });
-  }, [typed, pages, types, records, talks.found, talks.titled, t, lang, icons, phone]);
+  }, [typed, pages, types, records, talks.found, talks.titled, t, lang, icons, phone, settings]);
   const active = Math.max(
     0,
     found.findIndex((f) => f.key === chosen),

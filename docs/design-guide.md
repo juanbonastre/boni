@@ -172,7 +172,8 @@ slate `#94a3b8`.
   «22:30-01:00» over midnight), makes exactly what the preview says (there is none while `Enter` would open an event found), and names a «#calendario» that does not exist
   (task 218; every form in `quick.test.ts`). Opened to look for something (the lens, `Ctrl+K`, `/`), the events found come
   before «Crear evento», so `Enter` opens one instead of making another; opened with `N`, to make one, «Crear evento» is
-  first. The sidebar's pencil makes the event at once, as the phone's «+» does (task 375).
+  first. The sidebar's pencil makes the event at once, as the phone's «+» does (task 375), in the days in sight: today
+  when it is one of them, else the first (task 384).
 - Toasts at the bottom centre with an Undo action; one stays 6 s, as in Boni, and while the pointer or the focus is on it (task 218). In Boni Calendar the one whose step is already taken back
   (`Ctrl+Z`, or something undone after it) goes with it: its «Deshacer» never takes back anything else (task 216). A floating selection bar appears with two or more selected events.
 - **Text never wraps inside a control** (buttons, segmented options, chips, menu items, selects) and never sticks out of
@@ -830,7 +831,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     closes on Esc says so with `useBackLayer` (`core/back.ts`).
 - **Nobody in** (task 221; `core/account.ts`): signed out, here or in another tab, or with a session the server no
   longer takes, the screen keeps nothing of the account, nor does the device: «Sesión cerrada» or «La sesión ha terminado»
-  and «Entrar», the only step there is: no places in the sidebar, no tabs, no Boni over it (task 225). What was typed and not sent is put aside and is back when the same account is, never shown to another.
+  and «Entrar», the only step there is: no places in the sidebar, no tabs, no Boni over it (task 225).
+  Once in, the window it was asked in goes and the app is there (task 384); refused, it stays and says why. What was typed and not sent is put aside and is back when the same account is, never shown to another.
   A message that was on its way as the session ended, the words of an answer to a card and a message being corrected are
   back in their conversation's bar, and that conversation is the one open. An automation with something unsaved goes on
   with it when it is opened, and a toast says it when it is not on the screen: «“Libros” tiene cambios sin guardar» with
@@ -979,7 +981,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   also once the notice is gone, on the screen that the deletion left, while no text is being written: task 220), except
   a file that pages show: «Fichero en uso», «En 2 páginas», «Cancelar» and «Borrar». **Every dialog over the
   page** (these two, «Buscar», «Ajustes», an image, an automation's windows, the phone's sheets) takes the focus as it
-  opens («Fichero en uso» on «Cancelar»), keeps Tab inside, keeps the focus when what had it goes («Entrar»), and gives
+  opens («Fichero en uso» on «Cancelar»), keeps Tab inside, keeps the focus when what had it goes, and gives
   it back where it was (`dialogFocus.ts`). **Nothing on screen is fixed by the app** (decided 2026-10-21): no home of charts, no "Apuntar
   gasto" button, no list of charts. The window opens on the last page seen on this device (else the first), and a reload comes back to the
   screen it was on, with Back as it was (`placeKept.ts`, task 225; on the phone too); with no
@@ -1058,6 +1060,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   its «Tipo», «Colección» and «Campo»: under it, «No se puede cambiar: lo usa «Por cuenta». Quítalo antes de ahí.»
   (task 219). A value that is not in the user's data (a field removed, an AI's mistake) is shown in the block («No se
   puede mostrar: …», «Modifícalo») and in the panel as it is, marked, never as another value.
+  **A new number, bar list or chart has no collection chosen** (task 384): in its place, quiet (`--line-strong`, never
+  `--bad`), «Sin datos elegidos» and «Elegir datos», which opens its panel; there, what depends on the collection waits
+  for it. Over a collection with nothing to group by it says so («Lecturas» no tiene nada por lo que agrupar). A new
+  «Control» takes the first collection with a list. The page is saved with a block like that (D-138); what a page cannot
+  keep at all (a name emptied, a button with nothing to start) waits in the open panel, and the page keeps what the
+  block had.
 - **Buttons** (decided 2026-10-24; the catalogue's «Botón»): «Nombre», «Qué abre» (Apuntar gasto), «Al pulsarlo»
   (Abrir vacío / Abrir con datos / Apuntar al momento), «Con estos datos» (the capture's own form, as the phone's
   shortcut editor; «Guardar los datos») and «Color». A button of the first pages that ran a saved shortcut keeps its
@@ -1325,6 +1333,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   it, F2 renames a title; Enter and Esc leave the focus on the cell, and Esc on a cell stays in the collection. Back
   from a row's page, that row has the focus. A menu or a list goes by its arrows too, Home and End to its ends. A cell
   is heard as «Estado: Leyendo», «Estado: vacío».
+  `Tab` in a row's last cell goes to the next row's title, never to the bin at its end, which has no stop of Tab: the
+  arrows, the row's menu and the bar of the ticked ones reach it (task 384). In the row just written, when no other
+  follows it, `Tab` saves the cell and makes the next row, its title being written, as «Nuevo» does, and what is typed
+  while it comes goes in that title; one only gone through makes nothing, and Tab goes on out of the table. A group's
+  head and «Cargar más» are stops of Tab as any button. If the new row cannot be made, it is said and the cell stays
+  open with what was typed.
   **Ctrl+Z** (and Ctrl+Shift+Z) takes back what was changed here last, after its notice is gone too: a cell, a row
   made or deleted (and a page, task 220: from where its deletion left the user), a view, a column, what «Mis datos»
   changed, a chart; each place its own, so nothing changes where
@@ -1724,7 +1738,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   only in their text, each with its collection's name; titles of mail and anything written by others as plain text).
   Their text is all they say (D-93): the phones, addresses and webs of a record, its options by their names, its numbers
   and amounts (as a table writes them or plain), and every word of a page's blocks, also one with a format in a part of it.
-  It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them. The best first: the whole
+  It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them; also each section of
+  Ajustes by its name, with «Ajustes» beside («Privacidad», «Avisos»), and «Exportar todo» where it is (task 384). The best first: the whole
   title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Last,
   ten at most, the **conversations** (task 333): those with it in the title alone, then those where it was said,
   «Conversación · Boni: …» beside the title, opened at the message. Two
@@ -2206,7 +2221,8 @@ AU-222). Who answers it or puts it away is what the server
   (both off meanwhile) while the server answers; decisions queue in order, so the next card can be decided at
   once; a decided card leaves and the toast says «Aceptada» / «Rechazada» with «Deshacer» for a while (decided
   2026-11-02): taking it back undoes the acceptance's run and the card returns, pending again (the next decision's
-  toast replaces it), as does «Deshacer lo que hizo» of that run in the Registro (task 217); a failed one says why under its buttons in `--bad`
+  toast replaces it), as does «Deshacer lo que hizo» of that run in the Registro (task 217), and there each rejected one
+  has «Restaurar» for as long as it is listed: «De vuelta en la Bandeja», with «Ver» (task 384); a failed one says why under its buttons in `--bad`
   ("Caducada…" for a stale one, "Decidida") with "Quitar", and stays until taken out. The buttons are one row in the
   panel and on a phone. **"Hecha"** («Marcar como hecha» for its tooltip and a screen reader; decided 2026-10-23), between Aceptar and Rechazar, only on a proposal to create something in a collection whose
   calendar has a task column: it is saved already done (struck through in the calendar), with the same spinner;

@@ -5956,6 +5956,36 @@ async function restoreProposal(id: string, run?: string, his: Correction | null 
   }
 }
 
+/** Those on their way back to the Bandeja: a second press asks nothing more. */
+const comingBack = new Set<string>();
+/** «Restaurar» of a refused proposal in the Registro, long after its notice went: it waits in the Bandeja again (task 384). */
+export async function restoreRejected(id: string) {
+  if (comingBack.has(id)) return;
+  comingBack.add(id);
+  const t = get().t;
+  try {
+    await agent.restore(id).catch(async (e) => {
+      // Brought back already on another device, it waits there: it is where it was asked to be.
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      await loadInbox();
+      if (!get().inbox.some((p) => p.id === id)) throw e;
+    });
+    set((s) => ({ refusals: s.refusals.filter((r) => r.id !== id) }));
+    await loadInbox();
+    toast(t("inbox.restored"), {
+      label: t("inbox.see"),
+      run: () => (phoneLayout() ? showTab("inbox") : toggleInbox(true)),
+    });
+  } catch (e) {
+    // Decided again elsewhere, or gone: the Registro as it is now.
+    const closed = e instanceof ApiError && (e.status === 404 || e.status === 409);
+    toast(closed ? t("inbox.gone") : errorText(t, e));
+    if (closed) void loadRuns();
+  } finally {
+    comingBack.delete(id);
+  }
+}
+
 export async function loadRuns() {
   try {
     const [runs, d] = await Promise.all([

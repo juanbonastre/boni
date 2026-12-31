@@ -106,6 +106,7 @@ import {
   proposeFromMail,
   removeConversation,
   renameConversation,
+  restoreRejected,
   retryTurn,
   saveTurnAsAutomation,
   screenView,
@@ -3177,14 +3178,36 @@ export function LogView() {
           if ("rejected" in e)
             return (
               <li key={`no-${e.rejected.id}`} className="log-run">
-                <div className="log-head small">
-                  <span className="log-title">
-                    {t("log.what.rejected")} · «{e.rejected.title || t("page.untitled")}»
-                  </span>
-                  <span className="log-result muted">
-                    {when(e.rejected.at)}
-                    {e.rejected.collection ? ` · ${e.rejected.collection}` : ""}
-                  </span>
+                <div className="list-row">
+                  <div className="log-head list-main small">
+                    <span className="log-title">
+                      {t("log.what.rejected")} · «{e.rejected.title || t("page.untitled")}»
+                    </span>
+                    <span className="log-result muted">
+                      {when(e.rejected.at)}
+                      {e.rejected.collection ? ` · ${e.rejected.collection}` : ""}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    aria-label={`${t("page.restore")}: ${e.rejected.title || t("page.untitled")}`}
+                    onClick={(press) => {
+                      // Its line goes: the keyboard stays in the list, on the next one.
+                      const all = press.currentTarget.closest("ul");
+                      const at = press.currentTarget.closest("li")?.previousElementSibling;
+                      void restoreRejected(e.rejected.id).then(() => {
+                        if (document.activeElement !== document.body) return;
+                        const next = at?.isConnected
+                          ? at.nextElementSibling
+                          : all?.firstElementChild;
+                        (next ?? at)?.querySelector<HTMLElement>("button, a[href]")?.focus();
+                      });
+                    }}
+                  >
+                    <Undo2 size={13} strokeWidth={1.8} />
+                    {t("page.restore")}
+                  </button>
                 </div>
               </li>
             );
