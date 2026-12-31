@@ -28,7 +28,7 @@ import {
   type UserStore,
 } from "@boni/store";
 import { SYS } from "@boni/views";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTIONS, runAction } from "../actions.ts";
 import { AgentHost } from "../agent.ts";
 import { addUser } from "../auth.ts";
@@ -339,6 +339,45 @@ describe("only the published version runs (F14d)", () => {
     a.edit(writes("segunda"));
     published(a.id);
     expect(store.journal.automationVersion(a.id, 1)).toEqual(v);
+  });
+
+  it("AU-95 · AU-61 · the list says which run a version that is not their draft, and no document is read again until one of them changes", () => {
+    const flows = () =>
+      new Map(
+        flowsCollection(store).rows.map((r) => [
+          r.id.slice(SYS.flows.automation.length),
+          r.values[SYS.flows.changes] === true,
+        ]),
+      );
+    const a = made(writes("una"));
+    const never = made(writes("sin publicar"));
+    const same = made(writes("igual"));
+    published(a.id);
+    published(same.id);
+    expect(flows()).toEqual(
+      new Map([
+        [a.id, false],
+        [never.id, false],
+        [same.id, false],
+      ]),
+    );
+    a.edit(writes("otra"));
+    // Saved again as it was: nothing to publish, though its `rev` is another.
+    same.edit(writes("igual"));
+    expect(flows().get(a.id)).toBe(true);
+    expect(flows().get(same.id)).toBe(false);
+    const read = vi.spyOn(store.journal, "automationDraft");
+    expect(flows().get(a.id)).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+    // Paused, its draft still waits; published, or put back as it was, it does not.
+    expect(setEnabled(store, a.id, false, OWNER)).toEqual({ enabled: false });
+    expect(flows().get(a.id)).toBe(true);
+    a.edit(writes("una"));
+    expect(flows().get(a.id)).toBe(false);
+    a.edit(writes("nueva"));
+    published(a.id);
+    expect(flows().get(a.id)).toBe(false);
   });
 
   it("AU-95 · publishing asks for the draft's `rev`: a draft changed since by another device is not published, and the answer says so", () => {

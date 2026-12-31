@@ -502,6 +502,48 @@ describe("the inbox's card for a proposal", () => {
     expect(inboxCard(store, p0).canMarkDone).toBe(false);
   });
 
+  it("«Hecha» is not offered for an appointment that has not started (task 392), by its hour or its day; a thing to do always may be done", () => {
+    const store = env();
+    const l = label("user", "personal", []);
+    const add = (id: string, type: "checkbox" | "date", roles: Record<string, string>) => {
+      const field = { id, key: id, name: id, type, label: l };
+      store.applySchema({ op: "add_field", type: "t_docencia", field }, { actor: "user" });
+      store.applySchema({ op: "set_roles", type: "t_docencia", roles }, { actor: "user" });
+    };
+    const roles = { date: "f_date", time: "f_starttime", done: "f_hecha" };
+    add("f_hecha", "checkbox", roles);
+    // A collection of things to do only (D-140): one may be done before its day, and before its hour.
+    proposalAt(store, "due", { title: "Entregar informe", day: "2026-10-29", start: "10:00" });
+    const early = Date.parse("2026-10-20T10:00:00+02:00");
+    const card = () =>
+      inboxCard(
+        store,
+        store.journal.proposal("due") as ProposalRow,
+        {},
+        inboxContext(store, { now: early, tz: "Europe/Madrid" }),
+      );
+    expect(card().canMarkDone).toBe(true);
+    // With an end it keeps appointments.
+    add("f_fin", "date", { ...roles, endDate: "f_fin" });
+    const at = (now: string, id: string) =>
+      inboxCard(
+        store,
+        store.journal.proposal(id) as ProposalRow,
+        {},
+        inboxContext(store, { now: Date.parse(now), tz: "Europe/Madrid" }),
+      ).canMarkDone;
+    proposalAt(store, "hour", { title: "Reunión", day: "2026-10-29", start: "10:00" });
+    expect(at("2026-10-20T10:00:00+02:00", "hour")).toBe(false);
+    expect(at("2026-10-29T09:59:00+01:00", "hour")).toBe(false);
+    expect(at("2026-10-29T10:00:00+01:00", "hour")).toBe(true);
+    // With no hour, by its day; one with no day has nothing to wait for.
+    proposalAt(store, "day", { title: "Excursión", day: "2026-10-29" });
+    proposalAt(store, "none", { title: "Revisar actas" });
+    expect(at("2026-10-20T10:00:00+02:00", "none")).toBe(true);
+    expect(at("2026-10-28T23:59:00+01:00", "day")).toBe(false);
+    expect(at("2026-10-29T00:00:00+01:00", "day")).toBe(true);
+  });
+
   it("a pending proposal is a ghost row of its collection, never an entity; decided, it is gone", () => {
     const store = env();
     proposalFromMail(store, "p1", "r1", "coordinacion@example.edu");

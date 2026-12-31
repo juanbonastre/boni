@@ -9,6 +9,7 @@ import {
 } from "./automationRuns.ts";
 import {
   AUTOMATIONS_MIGRATION,
+  automationsDeletedAtMigration,
   automationsScheduleMigration,
   automationsTriggerMigration,
   automationsVersionsMigration,
@@ -626,6 +627,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   FORMER_TITLES_MIGRATION,
   // The writes of a device that are over, for one that comes late to do nothing (D-119, task 368).
   SETTLED_WRITES_MIGRATION,
+  // When an automation was deleted, for «Papelera» (D-145, task 392).
+  automationsDeletedAtMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

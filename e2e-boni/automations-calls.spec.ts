@@ -191,7 +191,11 @@ test("AU-116 · «La llaman» lists the automations that call this one, and each
   page,
 }) => {
   await open(page, [
-    closing({ published: { versions: 1 }, updated: 1 }, { automation: CHECK }),
+    // Its draft is not the version that runs: with the same one, «Publicar» rests.
+    closing(
+      { published: { versions: 1, docs: { 1: { arrows: [] } } }, updated: 1 },
+      { automation: CHECK },
+    ),
     checking(),
   ]);
   await openCanvas(page, "Revisar un mes", 2);
@@ -301,7 +305,10 @@ const calledRuns = (): FakeRun[] => [
   },
 ];
 const withRuns = () => [
-  closing({ published: { versions: 1 }, runs: runs() }, { automation: CHECK, mode: "perRow" }),
+  closing(
+    { published: { versions: 1, docs: { 1: { name: "Antes" } } }, runs: runs() },
+    { automation: CHECK, mode: "perRow" },
+  ),
   checking({ runs: calledRuns() }),
 ];
 const items = (page: Page) => page.locator(".auto-runs-item");

@@ -74,6 +74,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { optionName } from "../automations/lost.ts";
+import { PUBLISH_STATES } from "../automations/publishing.ts";
 import { DO } from "../automations/words.ts";
 import {
   type DataField,
@@ -159,7 +160,7 @@ import {
 } from "../store.ts";
 import { BoniFilterBar, useBoniFilter } from "./BoniFilterBar.tsx";
 import { useRowBeside } from "./beside.ts";
-import { RenameInput } from "./CollectionTree.tsx";
+import { insideOf, RenameInput } from "./CollectionTree.tsx";
 import { AddColumn, ColumnMenu, columnsEditable, FocusSoon } from "./ColumnMenu.tsx";
 import { useRecordChoices } from "./ControlView.tsx";
 import { bytes, whoName } from "./Dash.tsx";
@@ -1724,6 +1725,8 @@ const widthOf = (f: DataField, title: boolean) => (title ? 280 : (WIDTH_OF[f.typ
 /** A table's column: never narrower than its own name, up to what a text's is (problem 486: «En la …»). */
 const columnWidth = (f: DataField, title: boolean) =>
   Math.max(widthOf(f, title), Math.min(200, f.name.length * 8 + 8));
+/** The automations' «Estado» has room for «Con cambios» beside it (`Unpublished`), taken from «Última ejecución». */
+const FLOWS_WIDTHS: Record<string, number> = { [SYS.flows.state]: 178, [SYS.flows.last]: 156 };
 const NO_TITLES = {};
 const SEL = 36;
 const TOOLS = 44;
@@ -1844,7 +1847,9 @@ function TableView({
   const cols: { key: string; base: number; name: string; title?: boolean }[] = [
     ...ordered.map((f) => ({
       key: f.id,
-      base: columnWidth(f, f.id === type.titleField),
+      base:
+        (type.id === SYS.flows.id && FLOWS_WIDTHS[f.id]) ||
+        columnWidth(f, f.id === type.titleField),
       name: f.name,
       title: f.id === type.titleField,
     })),
@@ -1868,6 +1873,8 @@ function TableView({
   const choosable = useMemo(() => kept.filter((r) => !stays(r)), [kept, type.id]);
   // «Automatizaciones»: a published automation's row has «Ejecutar» beside its bin (AU-97).
   const runnable = type.id === SYS.flows.id;
+  const tree = useStore((s) => (type.id === SYS.data.id ? s.tree : null));
+  const insideHere = (row: string) => tree && insideOf(t, tree, dataRowTarget(row) ?? "");
   const tools = runnable ? TOOLS + 24 : TOOLS;
   const total = (pickable ? SEL + tools : 0) + cols.reduce((n, c) => n + width(c.key, c.base), 0);
   // «Fijar» (task 76, Notion's freeze): the columns up to the pinned one stay while the rest scroll sideways.
@@ -2279,6 +2286,7 @@ function TableView({
             ) : (
               <Cell type={type} field={f} row={r} titles={titles} decimals={decimals[f.id]} />
             )}
+            {f.id === SYS.flows.state && <Unpublished row={r} />}
           </td>
         ))}
         {mixed && (
@@ -2323,8 +2331,10 @@ function TableView({
                 className="icon-btn tiny"
                 // Not where Tab leads from the last value: Enter there took the row away (task 384).
                 tabIndex={-1}
-                title={t("db.delete")}
-                aria-label={`${t("db.delete")}: ${name}`}
+                // A collection with something inside is not deleted: its bin is off and says why (D-145).
+                disabled={!!insideHere(r.id)}
+                title={insideHere(r.id) ?? t("db.delete")}
+                aria-label={`${t("db.delete")}: ${[name, insideHere(r.id)].filter(Boolean).join(" · ")}`}
                 onClick={() => remove([r.id])}
               >
                 <Trash2 size={13} strokeWidth={1.8} />
@@ -2578,6 +2588,7 @@ function TableView({
           row={menu.row}
           many={picked.size}
           stays={stays(menu.row)}
+          inside={insideHere(menu.row.id) || null}
           onRename={() => rename(menu.row.id)}
           onDelete={() => remove(picked.size > 1 ? [...picked] : [menu.row.id])}
           onClose={() => setMenu(null)}
@@ -2597,6 +2608,7 @@ function RowMenu({
   row,
   many = 0,
   stays,
+  inside,
   onRename,
   onDelete,
   onClose,
@@ -2607,6 +2619,8 @@ function RowMenu({
   many?: number;
   /** One of Boni's own collections, in «Mis datos»: it is not deleted. */
   stays?: boolean;
+  /** What a collection has inside, in «Mis datos»: it is not deleted until it is empty (D-145). */
+  inside?: string | null;
   onRename: () => void;
   onDelete: () => void;
   onClose: () => void;
@@ -2732,6 +2746,8 @@ function RowMenu({
               <MenuRow
                 icon={<Trash2 size={14} strokeWidth={1.8} />}
                 label={many > 1 ? t("db.deleteN", { n: many }) : t("db.delete")}
+                sub={many <= 1 && inside ? inside : undefined}
+                disabled={many <= 1 && !!inside}
                 danger
                 boniAction="entities.delete"
                 onClick={() => {
@@ -2745,6 +2761,16 @@ function RowMenu({
       }
     </PointMenu>
   );
+}
+
+/** Beside an automation's state: its draft is not the version that runs (AU-95), in the editor's word. */
+function Unpublished({ row }: { row: DataRow }) {
+  const t = useStore((s) => s.t);
+  return row.changes ? (
+    <span className="db-changes" title={t("auto.pub.changes")}>
+      {t(PUBLISH_STATES.changes)}
+    </span>
+  ) : null;
 }
 
 /**
@@ -4301,6 +4327,7 @@ function CardBody({
               </span>
             )}
             {!blank(row.values[f.id]) && <Cell type={type} field={f} row={row} titles={titles} />}
+            {f.id === SYS.flows.state && <Unpublished row={row} />}
           </div>
         ))}
     </>

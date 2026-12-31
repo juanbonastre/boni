@@ -6,7 +6,7 @@ import { branch, isDay, rolesOf, type Schema, type TypeDef } from "@boni/entitie
 import type { ProposalRow, UserStore } from "@boni/store";
 import { decisionHistory, wouldAccept } from "./autoAccept.ts";
 import { runRowOf } from "./automations/acceptRunName.ts";
-import { calendarDefs, taskDoneField } from "./calendarStore.ts";
+import { calendarDefs, onlyTasks, taskDoneField } from "./calendarStore.ts";
 import { DROP_ANYWAY, TAKE_OTHER, takenTitle } from "./clashes.ts";
 import type { ExternalItem } from "./externalItems.ts";
 import {
@@ -69,7 +69,10 @@ export interface InboxCard {
   familiar: number;
   /** It has what an entry of its kind needs (a title; a day for tasks and events). */
   complete: boolean;
-  /** "Ya lo hice": its collection has a task column, so it can be made already done. */
+  /**
+   * "Ya lo hice": its collection has a task column, so it can be made already done. Not an appointment that has not
+   * started: one with an hour, or one of days in a collection whose records may last several (D-145).
+   */
   canMarkDone: boolean;
   /**
    * Boni would have accepted it alone (decided 2026-10-23: measured first, turned on by him later): the rule of
@@ -708,6 +711,14 @@ export function recheck(
   return { fromToday, state: now >= ends ? "past" : null };
 }
 
+/** Whether its hour, or its day when it has none, has not come. */
+function toCome(day: string | null, start: string | null, now: number, tz: string) {
+  const on = day ? isoToDay(day) : null;
+  if (on === null) return false;
+  if (start && TIME.test(start)) return now < fromLocal(on, minutesOf(start), tz);
+  return now < fromLocal(on, 0, tz);
+}
+
 /**
  * Accepting a card checks it again first (docs/conversacion.md, «Una tarjeta vieja se vuelve a comprobar»): what
  * the owner saw on it (`seen`, the state word it showed, or null for none) must be what it says now. A card that turned
@@ -920,7 +931,12 @@ export function inboxCard(
     by: assistantOf(store, p),
     familiar,
     complete,
-    canMarkDone: action === "create" && !!def && !!taskDoneField(store, def.id),
+    canMarkDone:
+      action === "create" &&
+      !!def &&
+      !!taskDoneField(store, def.id) &&
+      // Something to do may be done before its day; an appointment, not before it starts (D-140, D-145).
+      (onlyTasks(store, def.id) || !toCome(day, times[0] ?? null, ctx.now, ctx.tz)),
     wouldAccept:
       action === "create" &&
       complete &&

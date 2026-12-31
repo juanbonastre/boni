@@ -29,6 +29,7 @@ import {
 } from "@boni/views";
 import { useMemo } from "react";
 import { create } from "zustand";
+import { automationsClient } from "./automations/client.ts";
 import { refusalFailure } from "./automations/failure.ts";
 import type { FunctionView } from "./automations/functions.ts";
 import { allLeft, editorsLeft } from "./automations/leftDrafts.ts";
@@ -7388,6 +7389,19 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
         set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
         return toast(t("db.restoredWith", { name: got.collection }));
       }
+    } else if (item.kind === "automation") {
+      // Off, as from «Eliminadas» (AU-191).
+      await broughtBack(automationsClient(agent).restore(item.id));
+      void loadRows(SYS.flows.id);
+      set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
+      return toast(t("auto.del.recovered", { name: item.title ?? "" }));
+    } else if (item.kind === "collection") {
+      await broughtBack(agent.restoreRow(SYS.data.row + item.id));
+      await afterMyData();
+      // Asked again: the ones it was in come back with it, and it says the name it has now.
+      if (get().trash) await loadTrash();
+      const now = get().dataTypes?.find((x) => x.id === item.id)?.name ?? item.title ?? "";
+      return toast(t("tree.restored", { name: now }));
     } else {
       await broughtBack(agent.restoreConversation(item.id));
       await loadConversations();
@@ -7395,7 +7409,7 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
     set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
     toast(t(item.kind === "row" ? "db.restored" : "chats.restored"));
   } catch (e) {
-    toast(whyNot(e, item.kind === "page" ? "page" : "row"));
+    toast(whyNot(e, item.kind === "page" || item.kind === "collection" ? item.kind : "row"));
   }
 }
 
@@ -7427,13 +7441,15 @@ export async function emptyTrash() {
   if (!latest) return;
   try {
     await agent.emptyTrash(latest.deleted);
-    toast(get().t("trash.emptied"));
     if (get().trashedPages) void loadTrashedPages();
+    // What went in it since. The automations and the collections stay (D-145): with one of them it is not said empty.
+    if (get().trash) await loadTrash();
+    const kept = get().trash?.some((x) => x.kind === "automation" || x.kind === "collection");
+    toast(get().t(kept ? "trash.purgedNow" : "trash.emptied"));
   } catch (e) {
     toast(purgeError(e));
+    if (get().trash) await loadTrash();
   }
-  // What went in it since, or what is left of it.
-  if (get().trash) await loadTrash();
 }
 
 /** A collection's rows read again wherever they are shown now: in its own table and in its mothers'. */

@@ -146,9 +146,13 @@ export interface AutomationsJournal {
     draft: Omit<AutomationDraftRow, "rev">,
   ): void;
   /** «Eliminar» and its «Deshacer» or «Recuperar» (AU-191): deleting turns it off, and bringing it back leaves it off. */
-  setAutomationDeleted(id: string, deleted: boolean): void;
-  /** The deleted ones, the newest first, with their draft's name and when it was saved last (AU-191). */
-  deletedAutomations(): (AutomationRow & Pick<AutomationDraftRow, "name" | "updated">)[];
+  setAutomationDeleted(id: string, deleted: boolean, at?: number): void;
+  /**
+   * The deleted ones, the newest first, with their draft's name and when it was saved last (AU-191). `deletedAt`: when
+   * it was deleted, for «Papelera» (D-145); null for one deleted before that was kept.
+   */
+  deletedAutomations(): (AutomationRow &
+    Pick<AutomationDraftRow, "name" | "updated"> & { deletedAt: number | null })[];
   /** An automation's versions, the newest first, without their documents (AU-98). */
   automationVersions(id: string): AutomationVersionInfo[];
   /** One version whole, or null. */
@@ -299,6 +303,16 @@ export function automationsScheduleMigration(db: DatabaseSync): void {
      WHERE slot IS NOT NULL`);
 }
 
+/**
+ * When an automation was deleted, which «Papelera» says and sorts by (D-145). It may run again on a database that has
+ * it (as 25). A server of before writes `deleted` alone: one deleted by it has no instant, or the one of a time before.
+ */
+export function automationsDeletedAtMigration(db: DatabaseSync): void {
+  const cols = db.prepare("PRAGMA table_info(automations)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "deleted_at"))
+    db.exec("ALTER TABLE automations ADD COLUMN deleted_at INTEGER");
+}
+
 /** A published, enabled automation with a «Programada», as the scheduler's tick reads it (AU-114). */
 export interface ScheduledAutomation {
   id: string;
@@ -409,10 +423,12 @@ export function automationsJournal(db: DatabaseSync): AutomationsJournal {
           "INSERT INTO automation_drafts (id, rev, name, trigger, doc, device, updated) VALUES (?, 1, ?, ?, ?, ?, ?)",
         ).run(a.id, d.name, d.trigger, d.doc, d.device, d.updated);
       }),
-    setAutomationDeleted: (id, deleted) =>
+    setAutomationDeleted: (id, deleted, at = Date.now()) =>
       void (deleted
-        ? db.prepare("UPDATE automations SET deleted = 1, enabled = 0 WHERE id = ?").run(id)
-        : db.prepare("UPDATE automations SET deleted = 0 WHERE id = ?").run(id)),
+        ? db
+            .prepare("UPDATE automations SET deleted = 1, enabled = 0, deleted_at = ? WHERE id = ?")
+            .run(at, id)
+        : db.prepare("UPDATE automations SET deleted = 0, deleted_at = NULL WHERE id = ?").run(id)),
     deletedAutomations: () =>
       (
         db
@@ -421,7 +437,12 @@ export function automationsJournal(db: DatabaseSync): AutomationsJournal {
              WHERE a.deleted = 1 ORDER BY d.updated DESC, a.id DESC`,
           )
           .all() as Record<string, unknown>[]
-      ).map((r) => ({ ...row(r), name: r.name as string, updated: Number(r.updated) })),
+      ).map((r) => ({
+        ...row(r),
+        name: r.name as string,
+        updated: Number(r.updated),
+        deletedAt: r.deleted_at === null ? null : Number(r.deleted_at),
+      })),
     automationVersions: (id) =>
       (
         db

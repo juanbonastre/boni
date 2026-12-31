@@ -6,6 +6,7 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Workflow,
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -394,20 +395,34 @@ export function QuickFind() {
   );
 }
 
+/** What each kind is called, and its icon when it has none of its own. */
+const TRASH_KIND = {
+  page: "page.trashPage",
+  conversation: "page.trashChat",
+  automation: "point.kind.flow",
+  collection: "point.kind.collection",
+} as const;
+const TRASH_ICON = {
+  row: FileText,
+  page: FileText,
+  conversation: MessageCircle,
+  automation: Workflow,
+  collection: Database,
+};
+/** An automation's versions and a collection's columns are kept: those two only come back (D-145). */
+const forGood = (x: TrashItem) => x.kind !== "automation" && x.kind !== "collection";
+
 /** What is said of something in the trash: where it was (its collection, or what it is) and when it was deleted. */
 function TrashWhere({ item }: { item: TrashItem }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language) === "en" ? "en" : "es";
-  const where =
-    item.kind === "row"
-      ? item.collection
-      : t(item.kind === "page" ? "page.trashPage" : "page.trashChat");
+  const where = item.kind === "row" ? item.collection : t(TRASH_KIND[item.kind]);
   return (
     <span className="find-path trash-where">
       {[
         where,
         ...(item.lost ? [t("page.trashLost")] : []),
-        whenWords(t, lang, deviceZone(), item.deleted, Date.now()),
+        ...(item.deleted ? [whenWords(t, lang, deviceZone(), item.deleted, Date.now())] : []),
       ].join(" · ")}
     </span>
   );
@@ -418,16 +433,10 @@ function TrashRow({ item: p }: { item: TrashItem }) {
   const t = useStore((s) => s.t);
   const purge = useStore((s) => s.trashPurge);
   const [asked, setAsked] = useState(false);
+  const Icon = TRASH_ICON[p.kind];
   return (
     <div className="find-row static">
-      <span className="find-icon">
-        {p.icon ||
-          (p.kind === "conversation" ? (
-            <MessageCircle size={15} strokeWidth={1.8} />
-          ) : (
-            <FileText size={15} strokeWidth={1.8} />
-          ))}
-      </span>
+      <span className="find-icon">{p.icon || <Icon size={15} strokeWidth={1.8} />}</span>
       <span className={`find-name${p.title ? "" : " untitled"}`}>
         {(p.kind === "row" ? fileName(p.title) : p.title) ||
           t(p.kind === "conversation" ? "chats.untitled" : "page.untitled")}
@@ -445,7 +454,7 @@ function TrashRow({ item: p }: { item: TrashItem }) {
           </button>
         </>
       )}
-      {purge && (
+      {purge && forGood(p) && (
         <Sure
           asked={asked}
           setAsked={setAsked}
@@ -460,7 +469,7 @@ function TrashRow({ item: p }: { item: TrashItem }) {
 }
 
 /**
- * Notion's Trash: everything deleted (pages, rows, conversations), the latest first, each with Restore and, where the
+ * Notion's Trash: everything deleted (pages, rows, conversations, automations, collections), the latest first, each with Restore and, where the
  * server can, deleted for good; «Vaciar» takes them all.
  */
 export function TrashDialog() {
@@ -490,7 +499,7 @@ export function TrashDialog() {
       >
         <div className="find-head">
           <h2>{t("page.trash")}</h2>
-          {purge && trash.length > 0 && (
+          {purge && (more || trash.some(forGood)) && (
             <Sure
               asked={asked}
               setAsked={setAsked}

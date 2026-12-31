@@ -117,6 +117,10 @@ const client = automationsClient(agentApi);
 const pending = new Map<string, Promise<void>>();
 /** What an editor left with «Cambiada en otro sitio» unanswered, by automation: opening it again asks the same. */
 const clashes = new Map<string, EditorState>();
+/** The draft each automation was last left with unpublished, as the notice said it: the same one is said once. */
+const saidLeft = new Map<string, Automation>();
+/** «Publicar» of that notice: the automation whose editor opens on that screen as soon as it is here. */
+let toPublish: string | null = null;
 
 /**
  * What runs (AU-95): the switch and the version's number and, to compare the draft with, its document. Unknown when
@@ -243,12 +247,35 @@ export function AutomationPage({
   const failures = useRef(0);
   /** The drafts sent whose answer never arrived: the server may have one of them, which is no other tab's. */
   const unanswered = useRef<Automation[]>([]);
-  /** Left with the clash unanswered: kept for when it is opened again, and said, since its editor no longer shows it. */
+  const libraryRef = useRef(library);
+  libraryRef.current = library;
+  /**
+   * Left with the clash unanswered: kept for when it is opened again, and said, since its editor no longer shows it.
+   * Left with changes over the version that runs (AU-95): said once, with «Publicar» there, which the phone has not.
+   */
   const leave = useCallback(() => {
     const s = latest.current;
     if (!stillIn()) return;
-    if (!s?.id || s.save !== "clash") return;
+    if (!s?.id) return;
     const at = s.id;
+    if (s.save !== "clash") {
+      if (phoneLayout() || s.save === "gone") return;
+      const word = publishWord(s.draft, publishedRef.current, libraryRef.current);
+      // Put back as it runs: the same changes made again are told again.
+      if (word === "running") saidLeft.delete(at);
+      if (word !== "changes") return;
+      const was = saidLeft.get(at);
+      if (was && sameDraft(was, s.draft)) return;
+      saidLeft.set(at, s.draft);
+      return toast(t("auto.pub.left", { name: s.draft.name }), {
+        label: t(DO.publish),
+        boniAction: "automations.publish",
+        run: () => {
+          toPublish = at;
+          showAutomation(at);
+        },
+      });
+    }
     clashes.set(at, s);
     toast(t("auto.save.clashLeft", { name: s.draft.name }), {
       label: t(DO.open),
@@ -430,6 +457,8 @@ export function AutomationPage({
         },
         (e) => {
           const lost = e instanceof ApiError && e.status === 404;
+          // Not opened now, «Publicar» is not asked by itself when it is another time.
+          if (toPublish === id) toPublish = null;
           // Deleted elsewhere since: what was left of it has nowhere to go.
           if (lost && stillIn()) keepLeft(owner, id, "", null);
           if (!gone) setError(lost ? t("flows.gone") : (outOfReach(e) ?? errorText(t, e)));
@@ -504,9 +533,14 @@ export function AutomationPage({
       window.removeEventListener("pagehide", hidden);
       away.current = true;
       leaving.current();
-      void keep();
+      // The list may be on the screen before this arrives: read again, it says «Con cambios», and the name it has now.
+      const owing = latest.current?.owed.draft;
+      void keep().then(() => {
+        if (owing && stillIn() && useStore.getState().rows[SYS.flows.id])
+          void loadRows(SYS.flows.id);
+      });
     };
-  }, [keep, owner, owes]);
+  }, [keep, owner, owes, stillIn]);
 
   /** The server's current version over what is shown (`refreshed`), and what runs. */
   const arrived = useCallback(
@@ -777,6 +811,12 @@ export function AutomationPage({
       toast(touchError(t, e));
     }
   };
+  // «Publicar» of the notice on leaving: that screen, once the draft and the version that runs are here.
+  useEffect(() => {
+    if (toPublish === null || state?.id !== toPublish) return;
+    toPublish = null;
+    void openPublish();
+  });
   /** The asking an answer is of: closed, asked again or another automation, what arrives of another is left. */
   const askRound = useRef(0);
   /** Sends the draft and gives what is asked over: it and its `rev`; or, when it is not on the server, why, in words. */
@@ -1317,6 +1357,8 @@ function Header({
   /** Saved, the one state said is the version's; «Guardado» is heard and is in its tooltip. */
   const plain = pub !== null && save === "saved";
   const isPublished = published !== null && published.running !== null;
+  /** The draft is what runs: «Publicar» rests (AU-95). It keeps the focus, which comes back to it on publishing. */
+  const nothing = pub === "running";
   // One only Boni's code starts has no «Ejecutar»; until its document arrives it is offered, and says why not.
   const byHand = isPublished && (!published.doc || handTriggers(published.doc).length > 0);
   return (
@@ -1458,7 +1500,9 @@ function Header({
             type="button"
             className="btn primary small auto-publish"
             data-boni-action="automations.publish"
-            onClick={onPublish}
+            aria-disabled={nothing || undefined}
+            title={nothing ? t("auto.pub.same") : undefined}
+            onClick={() => !nothing && onPublish()}
           >
             {t(DO.publish)}
           </button>

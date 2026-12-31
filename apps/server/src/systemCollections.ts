@@ -580,6 +580,7 @@ function makeSystemCollections(
       field("f_col", "Colección", "select", cols),
       field("f_filas", "Filas", "number"),
       field("f_ia", "Cambios de las IAs", "number"),
+      field(SYS.activity.readByAi, "Lecturas de las IAs", "number"),
     ]),
     [SYS_RUNS]: typeDef(SYS_RUNS, "runs", "Ejecuciones", "📜", [
       field("f_titulo", "Ejecución", "text"),
@@ -654,7 +655,7 @@ function makeSystemCollections(
         activity.flatMap((a) => {
           const at = Date.parse(`${a.day}T12:00:00Z`);
           const changed = a.writes - a.erased;
-          // How many of its changes were an AI's.
+          // How many of its changes, and of its reads, were an AI's.
           const ais = a.ai ?? (byAi(a.by) ? a : { writes: 0, erased: 0 });
           const one = (kind: string, verb: string, n: number, byAis: number): Entity => ({
             id: `sys_act_${createHash("sha256").update(`${a.day}|${a.by}|${a.type}|${kind}`).digest("hex").slice(0, 16)}`,
@@ -666,14 +667,16 @@ function makeSystemCollections(
               f_que: kind,
               f_col: hashId("c", a.type),
               f_filas: n,
-              ...(byAis ? { f_ia: byAis } : {}),
+              ...(byAis
+                ? { [kind === READ ? SYS.activity.readByAi : SYS.activity.byAi]: byAis }
+                : {}),
             },
             created: at,
             updated: at,
             version: 1,
           });
           return [
-            ...(a.reads ? [one(READ, "leyó", a.reads, 0)] : []),
+            ...(a.reads ? [one(READ, "leyó", a.reads, byAi(a.by) ? a.reads : 0)] : []),
             ...(changed > 0 ? [one(WROTE, "cambió", changed, ais.writes - ais.erased)] : []),
             ...(a.erased ? [one(ERASED, "borró", a.erased, ais.erased)] : []),
           ];

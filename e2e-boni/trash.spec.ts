@@ -1,4 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
+import { MAP, MODELS } from "./agent-scenarios.ts";
+import { TESTED } from "./automation-data.ts";
 import { elsewhere, fault, type Options, openApp, recorded } from "./fixtures.ts";
 
 /**
@@ -545,4 +547,123 @@ test.describe("on a phone, in English", () => {
     await expect(page.locator(".toast")).toHaveText("Trash emptied");
     await expect(box.locator(".find-row")).toHaveCount(0);
   });
+});
+
+/** An automation published once and on. */
+const PUBLISHED = { ...TESTED, published: { versions: 1 } };
+/** «Papelera» open, with an automation and an empty collection deleted, as his other things are. */
+async function withShapes(page: Page, language: "es" | "en" = "es") {
+  const es = language === "es";
+  await openApp(page, "/?still", {
+    automations: [PUBLISHED],
+    agent: { "GET api/agent/models": [MODELS], "GET api/agent/map": [MAP] },
+    language,
+  });
+  const list = side(page).getByRole("list", { name: es ? "Páginas" : "Pages" });
+  await list
+    .getByRole("button", { name: `${es ? "Más opciones" : "More options"}: Documentos` })
+    .click();
+  await page
+    .getByRole("menuitem", { name: es ? "Nueva colección dentro" : "New collection inside" })
+    .click();
+  await page.keyboard.type("Actas", { delay: 15 });
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".cols-title")).toHaveText("Actas");
+  await list
+    .getByRole("button", { name: `${es ? "Más opciones" : "More options"}: Actas` })
+    .click();
+  await page.getByRole("menuitem", { name: es ? "Borrar colección" : "Delete collection" }).click();
+  await expect(list.getByRole("button", { name: "Actas", exact: true })).toHaveCount(0);
+  await side(page)
+    .getByRole("button", { name: es ? "Automatizaciones" : "Automations", exact: true })
+    .click();
+  await page.locator(".db-table tbody").getByText(PUBLISHED.name, { exact: true }).click();
+  await page
+    .locator(".auto-head")
+    .getByRole("button", { name: es ? "Más" : "More", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: es ? "Eliminar" : "Delete", exact: true }).click();
+  await expect(page.locator(".auto-head")).toHaveCount(0);
+  await side(page)
+    .getByRole("button", { name: es ? "Papelera" : "Trash" })
+    .click();
+}
+
+test("D-145 · a deleted automation and an empty deleted collection are in «Papelera», each back by its own «Restaurar»; neither goes for good", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withShapes(page);
+  const rows = bin(page).locator(".find-row");
+  await expect(rows.locator(".find-name")).toHaveText([PUBLISHED.name, "Actas"]);
+  await expect(rows.nth(0).locator(".trash-where")).toHaveText(/^Automatización · hoy, /);
+  await expect(rows.nth(1).locator(".trash-where")).toHaveText(/^Colección · hoy, /);
+  // Its versions and its columns are kept: nothing here says that they go for good.
+  await expect(bin(page).getByRole("button", { name: "Borrar para siempre" })).toHaveCount(0);
+  await expect(bin(page).getByRole("button", { name: "Vaciar" })).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/trash-shapes.png` });
+  await rows.nth(1).getByRole("button", { name: "Restaurar" }).click();
+  await expect(page.locator(".toast")).toHaveText("«Actas» restaurada");
+  await expect(rows).toHaveCount(1);
+  await rows.nth(0).getByRole("button", { name: "Restaurar" }).click();
+  await expect(page.locator(".toast")).toHaveText(`«${PUBLISHED.name}» restaurada y apagada`);
+  await expect(bin(page)).toContainText("La papelera está vacía.");
+  await page.keyboard.press("Escape");
+  await expect(treeRow(page, "Actas")).toBeVisible();
+  const back = page.locator(".db-table tbody tr", { hasText: PUBLISHED.name });
+  await expect(back).toContainText("Apagada");
+});
+
+test("D-145 · «Vaciar» leaves the automations and the collections, and does not say that the bin is empty", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withShapes(page);
+  await expect(bin(page).locator(".find-row")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await treeRow(page, "Libros").click();
+  await boxOf(page, "Ficciones").check({ force: true });
+  await page.keyboard.press("Delete");
+  await expect(tableRow(page, "Ficciones")).toHaveCount(0);
+  await side(page).getByRole("button", { name: "Papelera" }).click();
+  await expect(bin(page).locator(".find-row")).toHaveCount(3);
+  await bin(page).getByRole("button", { name: "Vaciar" }).click();
+  await bin(page).getByRole("button", { name: "¿Vaciar para siempre? Pulsa otra vez" }).click();
+  await expect(bin(page).locator(".find-name")).toHaveText([PUBLISHED.name, "Actas"]);
+  await expect(page.locator(".toast")).toHaveText("Borrado para siempre");
+});
+
+test("D-145 · the server refusing to restore, or restored in another tab meanwhile: said, and nothing is lost", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withShapes(page);
+  const rows = bin(page).locator(".find-row");
+  await fault(page, {
+    on: `POST api/agent/automations/${PUBLISHED.id}/restore`,
+    status: 500,
+    error: "disk",
+  });
+  await rows.nth(0).getByRole("button", { name: "Restaurar" }).click();
+  await expect(page.locator(".toast")).toContainText("No se pudo");
+  await expect(rows).toHaveCount(2);
+  await fault(page, null);
+  await elsewhere(page, "POST", `api/agent/automations/${PUBLISHED.id}/restore`);
+  await rows.nth(0).getByRole("button", { name: "Restaurar" }).click();
+  await expect(rows.locator(".find-name")).toHaveText(["Actas"]);
+});
+
+test("D-145 · in English, on a phone: what each is, and «Restore» whole in the window", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withShapes(page, "en");
+  const box = page.getByRole("dialog", { name: "Trash" });
+  await expect(box.locator(".trash-where")).toHaveText([
+    /^Automation · today, /,
+    /^Collection · today, /,
+  ]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const b of await box.getByRole("button", { name: "Restore" }).all())
+    await expect(b).toBeInViewport({ ratio: 1 });
 });

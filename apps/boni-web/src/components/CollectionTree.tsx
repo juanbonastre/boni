@@ -3,11 +3,11 @@ import {
   AppWindow,
   ChevronRight,
   Database,
-  Eye,
-  EyeOff,
   FilePlus,
   FolderPlus,
   Link,
+  ListChevronsDownUp,
+  ListChevronsUpDown,
   Lock,
   Map as MapIcon,
   MoreHorizontal,
@@ -16,11 +16,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { TreeCollection } from "../core/agent.ts";
+import type { Tree, TreeCollection } from "../core/agent.ts";
 import { titleShown } from "../core/fileName.ts";
+import { number } from "../core/format.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import type { T } from "../i18n.ts";
 import {
   deleteCollection,
+  loadTree,
   newCollection,
   newNoteIn,
   openCollection,
@@ -43,7 +46,7 @@ import { rowKeys } from "./treeKeys.ts";
 
 /**
  * The collections of the sidebar's «Páginas» (docs/clases.md §2.7; decided 2026-10-28): each inside its mother, and
- * under each the records with a note when the collection shows them (the eye); Boni's own things last, read only.
+ * under each the records with a note when the collection shows them (`EyeToggle`); Boni's own things last, read only.
  * Here they are opened, added and deleted; «Todas las páginas» manages them (filter, protection, move).
  */
 export function CollectionTree() {
@@ -210,11 +213,9 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
         }}
       />
       <MenuSep />
-      <MenuRow
-        icon={<Trash2 {...I} />}
+      <DeleteCollection
+        id={c.id}
         label={t("tree.delete")}
-        danger
-        boniAction="schema.delete_type"
         onClick={() => {
           close();
           void deleteCollection(c.id);
@@ -338,6 +339,45 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
   );
 }
 
+/**
+ * What a collection has inside, in two words, or null: while it has something it is not deleted (D-145). Null too
+ * where that is not known (read from the device's copy): the server then says it.
+ */
+export function insideOf(t: T, tree: Tree | null, id: string): string | null {
+  const list = tree?.collections ?? [];
+  const daughters = list.filter((x) => x.parent === id).length;
+  if (daughters) return t(daughters === 1 ? "tree.inside.one" : "tree.inside", { n: daughters });
+  const rows = list.find((x) => x.id === id)?.count ?? 0;
+  return rows ? t(rows === 1 ? "map.rows.one" : "map.rows", { n: number(rows) }) : null;
+}
+
+/** «Borrar colección» in a menu: off while it has something inside, which it says; counted again as the menu opens. */
+export function DeleteCollection({
+  id,
+  label,
+  onClick,
+}: {
+  id: string;
+  label: string;
+  onClick: () => void;
+}) {
+  const t = useStore((s) => s.t);
+  const tree = useStore((s) => s.tree);
+  useEffect(() => void loadTree(), []);
+  const inside = insideOf(t, tree, id);
+  return (
+    <MenuRow
+      icon={<Trash2 {...I} />}
+      label={label}
+      sub={inside ?? undefined}
+      disabled={!!inside}
+      danger
+      boniAction="schema.delete_type"
+      onClick={onClick}
+    />
+  );
+}
+
 /** Whether a collection's records with a note show in the tree (the account's choice, on every device). */
 export function EyeToggle({ c, always }: { c: TreeCollection; always?: boolean }) {
   const t = useStore((s) => s.t);
@@ -352,7 +392,12 @@ export function EyeToggle({ c, always }: { c: TreeCollection; always?: boolean }
       data-boni-action="schema.set_tree"
       onClick={() => void setNotesInTree(c.id, !c.notes)}
     >
-      {c.notes ? <Eye size={13} strokeWidth={1.8} /> : <EyeOff size={13} strokeWidth={1.8} />}
+      {/* What it does, unfold or fold: an eye crossed out said that the collection was hidden or closed (D-145). */}
+      {c.notes ? (
+        <ListChevronsDownUp size={13} strokeWidth={1.8} />
+      ) : (
+        <ListChevronsUpDown size={13} strokeWidth={1.8} />
+      )}
     </button>
   );
 }

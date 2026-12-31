@@ -7271,6 +7271,21 @@ textarea.db-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* «Con cambios», beside an automation's state (AU-95): under it where the column is narrow. */
+.db-changes {
+  display: inline-block;
+  padding-left: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+:is(td, .db-card-prop):has(> .db-changes) > :is(.db-cell, .db-ro) {
+  display: inline-flex;
+  width: auto;
+  max-width: 100%;
+  padding-right: 0;
+  vertical-align: middle;
+}
 .db-check {
   margin: 9px 8px;
   width: 16px;
@@ -16091,6 +16106,11 @@ button.auto-log-line {
 }
 .auto-publish {
   white-space: nowrap;
+}
+/* Nothing to publish: at rest, with the focus that comes back to it on publishing (AU-95). */
+.auto-publish[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
 }
 /* At 900 px «Publicar» was cut to «Publica»: what follows the name keeps its width and only the name gives way. */
 .auto-head > .auto-saved,

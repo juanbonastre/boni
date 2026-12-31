@@ -257,6 +257,8 @@ export interface DataRow {
   fixed?: string[];
   /** An automation only Boni's code starts (`startsByBoni`): the app offers no «Ejecutar» in its row. */
   byBoni?: true;
+  /** An automation whose draft is not the version that runs (AU-95): its row says «Con cambios». */
+  changes?: true;
 }
 
 export class DataError extends Error {
@@ -742,12 +744,14 @@ export function myDataRowOf(sys: SystemCollections, id: string): DataRow | null 
 
 /** A row of «Automatizaciones» as the app takes it: it is renamed in its editor and switched there (AU-62). */
 function flowRow(e: Entity): DataRow {
+  const { [SYS.flows.changes]: changes, ...values } = e.values;
   return {
     id: e.id,
-    values: e.values,
+    values,
     updated: e.updated,
     fixed: [SYS.flows.title, SYS.flows.state],
     ...(startsByBoni(e.values[SYS.flows.trigger]) ? { byBoni: true as const } : {}),
+    ...(changes ? { changes: true as const } : {}),
   };
 }
 
@@ -1799,11 +1803,30 @@ export function deleteCollection(store: UserStore, type: string, device?: Who): 
   store.applySchema({ op: "archive_type", type, archived: true }, meta(device));
 }
 
-/** A deleted collection back where it was (the Undo of deleting it in «Mis datos»). */
+/**
+ * A deleted collection back where it was (the Undo of deleting it, and «Papelera»), with its mothers deleted after it,
+ * and another name when its own was taken meanwhile: as a row's «Restaurar» brings it.
+ */
 export function restoreCollection(store: UserStore, type: string, device?: string): void {
   const def = store.schema().types[type];
   if (!def || def.system || !def.archived) throw new DataError("not-found");
-  store.applySchema({ op: "archive_type", type, archived: false }, meta(device));
+  store.batch(() => bringBack(store, def, device));
+}
+
+/** A deleted collection as «Papelera» lists it (D-145), and when it was deleted (0 when the log does not say). */
+export function trashedCollections(
+  store: UserStore,
+): { id: string; name: string; icon: string; deleted: number }[] {
+  return trashTypes(store)
+    .filter((t) => t.archived)
+    .map((t) => {
+      let deleted = 0;
+      for (const r of store.log({ target: t.id })) {
+        const op = (r.after as { op?: SchemaOp } | null)?.op;
+        if (op?.op === "archive_type" && op.archived) deleted = Math.max(deleted, r.at);
+      }
+      return { id: t.id, name: t.name, icon: t.icon ?? "", deleted };
+    });
 }
 
 /** Why a collection does not fit inside another as they are, for the app to say it (`columns-differ`). */
