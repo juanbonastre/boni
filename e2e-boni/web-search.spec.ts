@@ -200,10 +200,10 @@ test("D-121 · Ajustes › Privacidad: the switch, where the question goes and w
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const modal = page.locator(".modal");
   await modal.getByRole("tab", { name: "Privacidad" }).click();
-  const on = modal.getByLabel("Buscar en internet desde el chat");
+  const on = modal.getByLabel("Salir a internet desde el chat");
   await expect(on).toBeChecked();
   await expect(modal).toContainText("a su buscador, Exa, que puede guardarla");
-  await expect(modal).toContainText("Hoy: 3 de 30 · 0,03 €");
+  await expect(modal).toContainText("Hoy: 3 de 30 búsquedas · 0,03 €");
   await page.screenshot({ path: `${SHOTS}/settings-web-search.png` });
   for (const [f, says] of [
     [{ status: 403, error: "personal-device-only" }, "Solo se puede cambiar desde un dispositivo"],

@@ -8,7 +8,13 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakePlanner, type ModelRequest, ProviderError, SEARCH_LIMITS } from "@boni/agent";
+import {
+  fakePlanner,
+  type ModelRequest,
+  PAGE_LIMITS,
+  ProviderError,
+  SEARCH_LIMITS,
+} from "@boni/agent";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { serverRegistry } from "./actions.ts";
 import { AgentHost } from "./agent.ts";
@@ -146,6 +152,7 @@ describe("searching the internet from the chat (D-121)", () => {
       today: 0,
       max: SEARCH_LIMITS.perDay,
       eur: 0,
+      pages: { today: 0, max: PAGE_LIMITS.perDay },
     });
     const r = await say(`busca ${ASK}`, step({ quote: ASK }));
     expect(r).toMatchObject({ status: "done", error: null, replies: [{ component: "web" }] });

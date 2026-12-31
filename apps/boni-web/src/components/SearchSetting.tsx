@@ -1,6 +1,7 @@
 /**
- * Ajustes › Privacidad: «Buscar en internet desde el chat» (docs/internet.md IN-32, D-121), the account's: off, or with no
- * key of OpenRouter, Boni does not search. Under it, where the question goes and what the day's searches cost.
+ * Ajustes › Privacidad: «Salir a internet desde el chat» (docs/internet.md IN-32 and IN-33, D-121, D-154), the account's: off,
+ * Boni neither searches nor reads a page. Under it, who sees what of each (searching needs a key of OpenRouter; reading
+ * does not), and what the day's took and cost.
  */
 import { useState } from "react";
 import { ApiError } from "../core/api.ts";
@@ -42,6 +43,10 @@ export function SearchSetting() {
                 cost: money(value.eur, { locale: localeOf(lang) }),
               })}
             </span>
+          )}
+          {value.pages && <span className="muted small">{t("search.pages")}</span>}
+          {value.pages && value.pages.today > 0 && (
+            <span className="muted small">{t("search.pagesToday", { ...value.pages })}</span>
           )}
         </div>
         <div className="setting-control">

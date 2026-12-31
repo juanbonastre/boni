@@ -256,7 +256,8 @@ describe("the actions inside: routes and tools through the policy, Undo and icon
       if (!runs) continue;
       // The one action the route is, the same in both lists, and the route's code runs that one by name.
       expect([ROUTE_RUNS[route]], route).toEqual(names);
-      const at = http.indexOf(`"${route}"`);
+      // (Its last mention: the mail's are listed together before each one is answered.)
+      const at = http.lastIndexOf(`"${route}"`);
       expect(at, route).toBeGreaterThan(-1);
       expect(http.slice(at, at + 1500), route).toContain(`"${ROUTE_RUNS[route]}"`);
     }

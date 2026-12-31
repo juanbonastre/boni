@@ -3901,6 +3901,8 @@ export const modelSilent = (code: string): boolean =>
 /** Why a run stopped, in words: a fixed code from the server, never its data. */
 const REPLY_ERROR =
   /^tool-reply-(not-a-mail|closed|no-sender|no-reply|gone|changed|left-day|other-box|other-text|unsure|auth|no-drafts|refused|mailbox|off|say|turn|day|text|gap)$/;
+const PAGE_ERROR =
+  /^(?:tool-page-|P35-)(off|turn|day|moved|loop|private|certificate|silent|large|pdf|type|empty|not-his-address|external-page|kept-from-models|page-device)$/;
 export function agentErrorText(t: T, code: string): string {
   if (code === "agent-off") return t("agent.error.off");
   if (code === "page-changed") return t("button.start.page-changed");
@@ -3971,6 +3973,17 @@ export function agentErrorText(t: T, code: string): string {
   if (search) return t(`agent.error.search.${search}`);
   const notSearched = /^P33-(external-search|kept-from-models)$/.exec(code)?.[1];
   if (notSearched) return t(`agent.error.search.${notSearched}`);
+  // A web page that was not read (D-154): what the site answered, what is wrong with the address, or why Boni does not.
+  const page = PAGE_ERROR.exec(code)?.[1];
+  if (page) return t(`agent.error.page.${page}`);
+  const answered = /^tool-page-status-(\d{3})$/.exec(code)?.[1];
+  if (answered) return t("agent.error.page.status", { status: answered });
+  const address = /^tool-page-address-(shape|long|scheme|port|user|number|private|key)$/.exec(
+    code,
+  )?.[1];
+  if (address === "shape") return t("agent.error.page.shape");
+  if (address)
+    return t("agent.error.page.address", { why: t(`auto.problem.web.address.${address}`) });
   // The answer to a mail that could not be prepared or left in his drafts (D-146).
   const reply = REPLY_ERROR.exec(code)?.[1];
   if (reply) return t(`agent.error.reply.${reply}`);

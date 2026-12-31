@@ -1220,6 +1220,8 @@ function wordsText(t: T, w: StepWords): string | null {
       return t("chat.w.failures");
     case "web.search":
       return t("chat.w.web");
+    case "web.read":
+      return t("chat.w.webPage");
     case "money.month":
     case "money.bring":
     case "money.line":
@@ -1898,6 +1900,31 @@ function WebReply({ reply }: { reply: Reply }) {
   );
 }
 
+/**
+ * The web page Boni read (D-154): its title, as plain words from outside, and its site, said by the code from the address.
+ * What it says is the reply after it, written by who read it.
+ */
+function PageReply({ reply }: { reply: Reply }) {
+  const t = useStore((s) => s.t);
+  const { address, title, whole } = reply.data;
+  const url = address ? textOf(address) : "";
+  const site = siteOf(url);
+  if (!site) return null;
+  const name = (title && textOf(title)) || site;
+  return (
+    <div className="reply-web" data-boni-action="web.read">
+      <div className="reply-caption">{t("chat.page.read")}</div>
+      <button type="button" className="link-btn" title={url} onClick={() => void openUrl(url)}>
+        {name}
+      </button>
+      {name !== site && <span className="muted small"> {site}</span>}
+      {whole?.t === "v" && whole.value === false && (
+        <p className="muted small">{t("chat.page.start")}</p>
+      )}
+    </div>
+  );
+}
+
 function ReplyView({ reply }: { reply: Reply }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
@@ -2094,6 +2121,8 @@ function ReplyView({ reply }: { reply: Reply }) {
     }
     case "web":
       return <WebReply reply={reply} />;
+    case "page":
+      return <PageReply reply={reply} />;
     case "asked":
       // A question of the turn, answered (§3.4, rule 3): it stays as text, with what the owner chose; answered in his own
       // words, those are the turn after it.
@@ -3013,7 +3042,10 @@ function ConfirmCard({
     </button>
   );
   return (
-    <section className="confirm-card" aria-label={t("confirm.label")}>
+    <section
+      className={`confirm-card${view.tool === "web.read" ? " whole" : ""}`}
+      aria-label={t("confirm.label")}
+    >
       <h3>
         {t("confirm.title", { action: view.title })}
         {state === "changed" && <span className="turn-state ask-state">{t("ask.changed")}</span>}
