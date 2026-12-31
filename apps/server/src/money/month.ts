@@ -606,10 +606,11 @@ function lineQuestions(store: UserStore, r: Reader, b: ToBring, month: string): 
     title,
     ask: asked(ask, title),
     may: [
-      ...notes
-        .filter((n) => r.byId.has(n))
+      // As he noted them, never by their ids: two of one moment would change places from one time to another.
+      ...r.movements
+        .filter((n) => notes.includes(n.id))
         .slice(0, MOST_ANSWERS)
-        .map((n): Answer => ({ id: n, title: r.titled(n) })),
+        .map((n): Answer => ({ id: n.id, title: r.titled(n.id) })),
       ...rest,
     ],
   });

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createConversation, fakePlanner, type TurnResult } from "@boni/agent";
 import { label } from "@boni/entities";
 import { setLanguage } from "@boni/store";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsBox } from "../../../../packages/agent/test/convert.test-util.ts";
 import { AgentHost } from "../agent.ts";
 import { createByName } from "../byName.ts";
@@ -989,6 +989,20 @@ describe("what his answers write (D-152)", () => {
     ]);
     expect(say(bread?.ids[0] as string, "skip")).toBe("done");
     expect(lines()).toEqual([]);
+  });
+
+  it("D-152 · the movements a doubtful line could be are offered as he noted them, also when they are of one moment", () => {
+    // Of one moment, what tells their ids apart is chance.
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 9, 12, 10));
+    const noted = ["uno", "dos", "tres", "cuatro", "cinco", "seis"].map((x) =>
+      note(`Pan ${x}`, "2026-09-26", { amount: -2, account: "revolut" }),
+    );
+    now.mockRestore();
+    keepEntriesOf([entry("p", "2026-09-26", -200, "PANADERIA")]);
+    const [bread] = monthFacts(store(), { month: "2026-09", today: "2026-10-12" }).lines.filter(
+      (q) => q.title.text.includes("PANADERIA"),
+    );
+    expect(bread?.may.map((x) => "id" in x && x.id)).toEqual([...noted, "new", "skip"]);
   });
 });
 
