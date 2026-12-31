@@ -965,6 +965,10 @@ las reglas de los modelos.
   tarjeta en la Bandeja: puede haber una por cada registro.
 - En la respuesta por días del MCP (`timeline`), a quien no ve algún campo de una colección del calendario sus registros se
   le dicen por el día y la hora que sí ve, sin sus repeticiones: dónde los pone el calendario del dueño diría lo oculto.
+  El día y la hora son los de aquí, como en el calendario: los de la zona del evento, si puede leerla, o la de su calendario
+  (tarea 414). Lo que ningún calendario tiene, porque su condición lo deja fuera o porque está en una colección dentro de otra
+  cuyo calendario no se reparte, se dice por sus propios campos, a quien sea. La condición se mira con lo que puede leer
+  quien pregunta: un enlace a un registro oculto es, para él, uno vacío.
 - Un calendario separado por una relación tiene uno por cada registro de la otra colección, con su título. A un asistente, y a
   los modelos del chat, solo se le nombran los de registros que lee enteros: ni los ocultos, ni los de una colección
   o una regla cerradas a la IA, tampoco si la conversación los nombró antes de cerrarla (tarea 414). Si no queda ninguno que
@@ -972,6 +976,12 @@ las reglas de los modelos.
   elige entre los libres de los que se le nombran: saltarse uno diría que hay más. El dueño los tiene todos en Boni Calendar.
 - De un registro que estuvo oculto y ya no lo está, su historial no enseña lo que tenía entonces.
 - Una propuesta de un asistente sobre lo que ya no puede ver deja de salir en su Bandeja; en la del dueño sigue.
+- Una propuesta que espera se lee con las reglas del registro que sería (D-175, `wouldBe.ts`): si al aceptarla quedaría
+  uno que una regla cierra a los modelos, o lo es ya el que cambia, no se le dice a otro asistente, ni a los lectores de
+  correo ni a la «Revisora»; la conversación sabe a lo sumo que espera una, sin su título. El asistente que la hizo la
+  sigue viendo, salvo la que cambia un registro que ya no puede leer (el punto de antes). La que nombra un registro, una
+  colección, una columna o una opción que ya no se encuentra cuenta como cerrada donde haya algo cerrado; de una ya
+  decidida cuentan también lo que se corrigió al aceptarla y lo que se guardó. De una tarjeta que pide varios registros solo se dice cuántos, como hasta ahora.
 
 **Lo que aún se puede saber**, y por qué se deja:
 
@@ -1731,6 +1741,15 @@ y sale ahí con su nombre; tampoco las quita una tarea hecha, ni un evento que s
 calendario externo sí las quita: el fichero no dice cuál de los invitados es él. Las
 horas del día, los días de la semana, el rato más corto y los calendarios que no cuentan se eligen en la misma ventana y
 quedan para la vez siguiente y para la conversación.
+
+**Un asistente conectado** también puede preguntarlo (`free_time` del MCP), y se le contestan otras horas: las que salen de
+lo que él ya puede leer, los mismos registros que le da `timeline`, con las horas, los días, el rato más corto y los calendarios
+que el dueño eligió. Ni lo cerrado ni los calendarios externos entran, así que una hora puede salir libre sin estarlo. Por eso cada respuesta lo
+avisa, dice qué colecciones contó y manda a mirar «Cuándo estás libre»; el aviso es siempre el mismo, haya algo cerrado o no,
+porque decirlo solo cuando lo hay sería decir que lo hay. De los eventos no da nada. Con un campo de la colección oculto para él,
+cada registro cuenta por las horas que sí lee, sin sus repeticiones (§6.6), y si no lee cuándo acaba, el resto de
+ese día no se da por libre; si no lee a qué hora empieza, para él es de todo el día y no quita horas. Qué colecciones cuentan
+sale de los calendarios como están definidos, nunca de sus registros: un valor oculto no cambia la respuesta.
 
 **Cuando falla (D6b)**
 

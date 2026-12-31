@@ -13,6 +13,7 @@ import {
   type ParamValue,
   paramsOf,
   SHOW_PARAMS,
+  SITUATION_TYPE,
   type Step,
 } from "@boni/automations";
 import {
@@ -197,7 +198,10 @@ export function usePlaces(draft: Automation) {
   const blocks = useStore((s) => s.pageBlocksOf);
   const rows = useStore((s) => s.rows);
   const callable = useCallable();
-  const others = draft.steps.some((s) => s.type === CALL_TYPE || s.type === FAILURE_TYPE);
+  const situations = useStore((s) => s.pageLinks?.situations ?? null);
+  const others = draft.steps.some((s) =>
+    [CALL_TYPE, FAILURE_TYPE, SITUATION_TYPE].includes(s.type),
+  );
   useNaming(others);
   const named = [
     ...new Set(
@@ -215,6 +219,10 @@ export function usePlaces(draft: Automation) {
   return useCallback(
     (step: Step): Places =>
       (of, id) => {
+        if (of === "situation")
+          return (
+            situations?.find((s) => s.id === id)?.name ?? (situations ? t("situations.gone") : "")
+          );
         if (of === "automation")
           return callable?.find((a) => a.id === id)?.name ?? (callable ? t("auto.call.gone") : "");
         if (of === "page") return pages?.find((p) => p.id === id)?.title;
@@ -233,7 +241,7 @@ export function usePlaces(draft: Automation) {
         const said = rows[target]?.rows.find((r) => r.id === id)?.values[title];
         return typeof said === "string" ? said : "";
       },
-    [t, types, pages, blocks, rows, callable],
+    [t, types, pages, blocks, rows, callable, situations],
   );
 }
 

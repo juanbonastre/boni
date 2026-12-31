@@ -975,8 +975,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   name he gave the call («Una pregunta» at first; never the question) and, at the bottom, where the thumb is, «Contestar»
   in the accent over «Ahora no», 72 dp high. With the phone in use it is Android's own call notice, with the same two.
   «Ahora no» turns the same screen into «¿Te llamo más tarde?» with «En 15 minutos», «Esta tarde», «Hoy no» and, quieter,
-  «No me llames más para esto», which asks to unlock. In the call it says «Boni habla» or «Boni te escucha», with
-  «Altavoz» and «Colgar»; at the end, «Llamada terminada» with «Seguir en Boni», and it goes by itself in 6 s. Nothing of
+  «No me llames más para esto», which asks to unlock. In the call it says «Boni habla», «Boni te escucha» or, while nothing is heard yet, «Un momento…» and, under it in 20 sp, what Boni is saying (with the
+  phone locked, only its fixed phrases), with «Altavoz», on from the start, and «Colgar»; at the end, «Llamada terminada»
+  with «Seguir en Boni», and it goes by itself in 6 s. When it could not go on, the reason is read there, for 30 s, or in a quiet notice when its screen is not open. Nothing of
   it has to be read or touched while he talks. From Android's «Call style» notices and Apple's CallKit: a call looks and
   is answered as any other.
 - **A row beside its table** (task 231, I-45; Notion's side peek and Linear's are the model). In Boni, pressing a row in
@@ -997,6 +998,16 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the text stays, to go with the next letter; a note over the limit says so in the panel; with no network the row says
   it could not be opened, with the table still there, or what is typed waits and goes later; a row deleted elsewhere says
   so, with «Restaurar» and «Descartar».
+- **A view of his own** (task 418, D-170; docs/vistas.md): a row drawn from Boni's own pieces, as cards or as wide rows,
+  with the look the gallery already has: the same tokens, the same values written in place, the title that opens the row.
+  Stars and a bar only show, and say their number to a screen reader. **In the conversation** Boni shows it as a card
+  («Vista nueva: «…»») with the first four real rows, «Huecos» folded under them (which column fills each) and «Aún no se ha
+  guardado. Para cambiar algo, dilo.», with one accent button, «Guardar vista»; a change of one saved says in how many places
+  it is used, with «Guardar cambios» and, quieter, «Guardar como otra»; one he has, for another collection, only «Usar en …».
+  Saved, the card says where and opens it. **Everywhere else** it is one more layout: «Tus vistas», by their names, under
+  the usual ones in the layout's list, and «Huecos» («3 de 4») among the view's settings, where a slot offers only the columns
+  that fit. An empty slot or value leaves no gap; a missing image keeps its background, so the cards stay level. One deleted,
+  unread or of a newer Boni is a gallery with a line that says so. On the phone, one or two cards a line by their size, and a collection's list has «Tus vistas» beside its filter (a sheet: his views, and the slots of the one open).
 - **Boni's main window** is laid out as this app: the sidebar, the main area and the right side panel. The sidebar
   (decided 2026-10-28; docs/clases.md §2.7): Buscar, «Hoy», the conversation, «Mis datos» and «Automatizaciones» at the top,
   always in view (only what is under them scrolls: task 225); then two
@@ -1937,6 +1948,21 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the button that gives it (the microphone, the notices, the download of the voices with its «%», the screen over the lock),
   then «Probar una llamada», which rings in a few seconds and keeps nothing. Then the hours, how many a day and the time
   between two. A server or an app from before shows none of it.
+- **«Situaciones»** (task 373, D-127; `SituationSettings.tsx`, docs/llamadas.md §12; shown only where the server has them
+  turned on, `SITUATIONS`): a section of its own in Ajustes, after
+  Avisos. A line says what they are for; then each one with its name, what begins it («Al conectarse este móvil a: …», or
+  «Lo nota «pixel»» from elsewhere, or «La empiezas y la acabas tú») and how it stands with who says so («Ahora sí. Desde:
+  Hoy, 14:03. Lo dice el Bluetooth», «Ahora sí. La empezaste: … Acaba: …», «Ahora no…», «No se sabe si está pasando»). What
+  stops its sign takes the place of that last line, in `--bad`, with the button that mends it, but for one begun by hand, which keeps both.
+  Its first button is the one that corrects it, always one alone: «Empezar», «Acabar» (begun by hand) or «No es así» (by its sign;
+  the line then says when it would begin again). «Empezar» opens under the row «Hasta cuándo» (until he ends it, an hour, or
+  a set time) and closes with Esc. «Cambiar» opens the form in the
+  row's place, Esc leaves it, and the focus goes back to what opened it. «Con ella empieza: …» names its automations, and
+  «Eliminar», pressed twice, says there while it asks what will not start any more.
+  «Nueva situación» everywhere. The form: the
+  name, then, on the phone, what it connects to; with none chosen he begins it and ends it, and the form says so. Before Android's question, one line says what it is for and that the choice stays on the
+  phone; after it, the devices paired for calls or music as boxes, each a whole line of 44 px. «Crear» waits for a name. In an
+  automation, the trigger's «Situación» is a list with «Ver en Ajustes» beside it; with none, «Crear en Ajustes».
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
@@ -2435,7 +2461,7 @@ AU-222). Who answers it or puts it away is what the server
   until the consent is seen by itself. With a bank, in this order: whether an account is the one his movements call
   otherwise («Sí, es esa»); what waits, «Abrir «Banco»» and «Apuntar N» (a toast with «Deshacer»), «Ver cuáles» closed,
   «Dudosos» and «Repetidos» open, each line with its words, day, account, amount on the right and its buttons under it;
-  «Apuntar solo»; «Cerrar un mes» with «Cerrar noviembre» (the last whole month; also with no bank, for whoever keeps
+  «Apuntar solo»; with several collections of money, «Dónde va tu dinero», a select of them (D-169; also with no bank); «Cerrar un mes» with «Cerrar noviembre» (the last whole month; also with no bank, for whoever keeps
   statements), which closes Ajustes and asks for it in a new conversation (D-152); each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
   accounts, each with its switch, its last reading (and how many movements were not understood) or why there was none, and
   «Cómo se apunta» closed; «Leer ahora»; «Conectar otro banco» and «Aplicación y clave», closed. «Cambiar la clave», in the
@@ -3378,6 +3404,9 @@ AU-222). Who answers it or puts it away is what the server
   Boni Calendar …», what will happen in one muted sentence (GitHub, the password once, they open again by themselves) and
   «Actualizar» as the primary; both apps go at once. While it goes, that sentence is the step («Descargando… 45 %»,
   «Instalando. Escribe tu contraseña en la ventana del sistema.»); an error is said under the row and the button stays.
+  The password's window could not show (D-174, 2026-12-31): the sentence says that Boni asks again and to close any
+  open menu if it is not seen; when it gives up, the error says that it never showed, or that the system has nothing to ask with, and
+  that trying again downloads nothing. With Boni behind another program, a system notice says it too and opens this row.
   Installed, Boni starts again at once; with something typed that is saved nowhere, the sentence says so and the button is
   «Reiniciar ahora». Closing Ajustes does not stop it: opened again it shows the step, and closed, how it ended is a
   notice. A notice says once per version and window that there is one, with «Ver»; it never updates by itself, and there

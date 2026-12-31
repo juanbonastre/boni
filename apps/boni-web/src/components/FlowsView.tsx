@@ -42,7 +42,7 @@ function FlowsCollection() {
     if (!asked) return;
     const map = views.control.list.find((v) => v.layout === "diagram");
     if (map) views.control.onSwitch(map.id);
-    else views.control.onAdd("diagram");
+    else views.control.onAdd({ layout: "diagram" });
   }, [asked?.n]);
   // The conversion's band until «Cerrar», then «⋯ → Conversión» (AU-225): asked once, as the list opens.
   const [conversion, setConversion] = useConversion();

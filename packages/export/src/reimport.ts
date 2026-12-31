@@ -253,7 +253,7 @@ function mothersFirst(types: readonly TypeDef[]): TypeDef[] {
 }
 
 /** Boni's own types whose records an export brings back; one of an older Boni that is no more stays out, and is named. */
-const OWN = new Set(["page", "conversation", "turn", "memory", "extension"]);
+const OWN = new Set(["page", "conversation", "turn", "memory", "extension", "view"]);
 
 /** Where one of Boni's own records goes: a new one, the one here that it already is, or over one Boni made by itself. */
 type Place = { is: string } | { over: string } | null;

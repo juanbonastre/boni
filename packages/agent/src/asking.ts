@@ -20,6 +20,8 @@ export const STEP_ABOUT: Readonly<Record<string, string>> = {
     'Starts when a row of a collection is created, updated or trashed ("on": a list). Its row is that row, plus "_change" and, for a watched field, "_before_<field>".',
   upload:
     'Starts when a file is uploaded to a collection. Its row is the file\'s, plus "_kind" and "_text".',
+  situation:
+    'Starts when one of the user\'s situations ("in the car") begins or ends, the first time of each day. "situation": its id, which only the user can choose; "when": "began" or "ended"; "days": ["monday", …] (none: every day), "from" and "to": hours ("14:00"). Its one row has "date".',
   failure:
     'Starts when another automation fails. Its row: "name", "step", "reason", "date", "automation", "run".',
   "boni.mail":

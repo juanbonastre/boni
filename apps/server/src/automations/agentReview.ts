@@ -46,6 +46,7 @@ import {
 } from "../learning.ts";
 import { MEASURE, sameThing } from "../mailReview.ts";
 import { sha256 } from "../sha256.ts";
+import { proposalLevels } from "../wouldBe.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { exampleOfRun, readOfRun } from "./agentExamples.ts";
 import { type BoniRow, boniEnabled, boniOf, setReviewedText } from "./boni.ts";
@@ -190,6 +191,8 @@ function proposedOf(view: unknown, collection: string, action: WriteAction): Rec
  */
 export function casesOf(store: UserStore, r: Pick<Reviewed, "areas">): AgentCase[] {
   const byKey = new Map<string, AgentCase>();
+  const level = proposalLevels(store, true);
+  const shut = new Set<string>();
   const all = r.areas.flatMap((a) => handDecisions(store, a.area).map((d) => ({ a, d })));
   all.sort((x, y) => y.d.at - x.d.at);
   for (const { a, d } of all) {
@@ -197,6 +200,13 @@ export function casesOf(store: UserStore, r: Pick<Reviewed, "areas">): AgentCase
     if (!p || p.tool !== ACCEPT_RUN) continue;
     if (p.status !== "accepted" && p.status !== "rejected") continue;
     const key = `${d.run}\u0000${a.collection}\u0000${a.action}`;
+    // What it proposed, as a row his rules close to the models: the «Revisora» gets nothing of that case, which with one
+    // of its rows left out would say another thing (D-175).
+    if (level(p) !== "visible") shut.add(key);
+    if (shut.has(key)) {
+      byKey.delete(key);
+      continue;
+    }
     let c = byKey.get(key);
     if (!c) {
       // What it read may be closed to the models since: the «Revisora» gets nothing of it (AU-166).

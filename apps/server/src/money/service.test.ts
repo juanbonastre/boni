@@ -1,7 +1,7 @@
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
 import { mcpAnswer } from "../mcp.ts";
-import { seed, type TypeSpec } from "../seed.test-util.ts";
+import { MOVEMENT_COLUMNS, seed, type TypeSpec } from "../seed.test-util.ts";
 import { StoreMoney } from "../v1/storeMoney.ts";
 import { storeNotes } from "./book.ts";
 import { categoryRows, ruleRows } from "./collections.ts";
@@ -59,6 +59,7 @@ const TYPES: TypeSpec[] = [
     folder: "registros/finanzas/movimientos/",
     sensitivity: "sensitive",
     fields: {
+      ...MOVEMENT_COLUMNS,
       date: "date",
       category: { type: "relation", to: "categoria" },
       people: { type: "relation", to: "persona", many: true },

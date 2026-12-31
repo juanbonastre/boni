@@ -13,11 +13,10 @@
 
 import type { IncomingMessage } from "node:http";
 import { conversation, fieldName, leaf, rec, typeName, type Val } from "@boni/agent";
-import type { FieldDef, Label, TypeDef } from "@boni/entities";
+import type { Label, TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
   BUTTON_ACTIONS,
-  type ButtonArg,
   type ButtonBlock,
   buttonDoes,
   buttonValues,
@@ -32,36 +31,13 @@ import { passLabel } from "./automations/controls.ts";
 import { onceOf } from "./automations/once.ts";
 import { startEvent } from "./automations/pageEvents.ts";
 import { type Out, startAutomation } from "./automations/pageStart.ts";
+import { asField } from "./buttonValue.ts";
 import { getPage } from "./pages.ts";
 import { withTouched } from "./runInfo.ts";
 
 type Who = { account: number; device: string; trust: "personal" | "shared" | "ambient" };
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const LIVE = /^[A-Za-z0-9-]{8,80}$/;
-
-/** A value of the button as a field of the record takes it; null when it cannot be one. */
-function asField(f: FieldDef, v: ButtonArg): unknown {
-  switch (f.type) {
-    case "number":
-    case "duration": {
-      const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
-      return Number.isFinite(n) ? n : null;
-    }
-    case "money": {
-      const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
-      // The same default the store's other writers give an amount that names no currency (calendarStore.ts).
-      return Number.isFinite(n) ? { amount: n, currency: "EUR" } : null;
-    }
-    case "checkbox":
-      return typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : null;
-    case "multiselect":
-      return [String(v)];
-    case "relation":
-      return f.relation?.many ? [String(v)] : String(v);
-    default:
-      return typeof v === "boolean" ? null : String(v);
-  }
-}
 
 /** `req`: the request that waits for it; once its session is closed, a turn of the button's stops (D-148). */
 export async function pressButton(

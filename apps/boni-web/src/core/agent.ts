@@ -58,6 +58,9 @@ import {
   type FilterItem,
   filterErrors,
   isPageTemplate,
+  OWN_LIMITS,
+  type OwnViewSpec,
+  ownViewErrors,
   type PageSpec,
   type PageTemplate,
   pageErrors,
@@ -2773,6 +2776,30 @@ function parseConversation(v: unknown): ConversationSummary | null {
     flow: typeof v.flow === "string" ? v.flow.slice(0, 80) : "",
   };
 }
+/** A view he built, as the server keeps it (docs/vistas.md); `spec` null: a newer Boni's, that this one cannot draw. */
+export interface OwnView {
+  id: string;
+  name: string;
+  spec: OwnViewSpec | null;
+  version: number;
+  /** In how many places it draws the rows; none, when the answer does not say. */
+  uses?: number;
+}
+/** The collection a view is drawn over, and the column of each slot there. */
+export interface OwnPlace {
+  type: string;
+  slots: Record<string, string>;
+}
+function parseOwnView(v: unknown): OwnView | null {
+  if (!isObj(v) || typeof v.version !== "number") return null;
+  const id = str(v.id, 80);
+  const name = str(v.name, OWN_LIMITS.name);
+  if (!id || !name) return null;
+  const spec = ownViewErrors(v.spec).length ? null : (v.spec as OwnViewSpec);
+  const uses = typeof v.uses === "number" ? { uses: v.uses } : {};
+  return { id, name, spec, version: v.version, ...uses };
+}
+
 /** A page's chat as the server sends it, or null. */
 function parsePageChat(v: unknown): PageChat | null {
   if (!isObj(v)) return null;
@@ -2923,6 +2950,23 @@ export interface CallSettings {
   could: boolean;
 }
 export type CallsChange = Partial<Pick<CallSettings, "on" | "from" | "to" | "perDay" | "gapMin">>;
+/** One of his situations (docs/llamadas.md §12, D-127): `on`, whether it goes on now; null, nobody knows. */
+export interface SituationView {
+  id: string;
+  name: string;
+  on: boolean | null;
+  since: number | null;
+  /** Who says so: his hand, which counts first, or its sign. */
+  by: "hand" | "sign" | null;
+  /** Begun by hand, when it ends by itself. */
+  until: number | null;
+  /** He ended it while its sign goes on: it begins again once that has gone and come back. */
+  waits: boolean;
+  /** The names of the automations that it starts. */
+  starts: string[];
+  /** What tells of it, none when only his hand does, and on which device: `here`, this one; `reached`, it still has a session. */
+  signs: { id: string; device: string; here: boolean; reached: boolean }[];
+}
 /** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
 export interface SignedInDevice {
   id: string;
@@ -5581,6 +5625,50 @@ export class AgentApi {
       could: b.could === true,
     };
   };
+  /** His situations (D-127); each change gives them as they are after it. */
+  situations = async () => (await this.situationsAt("GET", "")).situations;
+  addSituation = (name: string, hand: boolean) =>
+    this.situationsAt("POST", "", { name, ...(hand ? { hand: true } : {}) });
+  /** `now`: he says that it goes on, until an instant or until he ends it, or that it does not. */
+  changeSituation = (
+    id: string,
+    what: { name?: string; here?: true } | { now: { on: boolean; until?: number } },
+  ) => this.situationsAt("PUT", `/${encodeURIComponent(id)}`, what);
+  removeSituation = (id: string) => this.situationsAt("DELETE", `/${encodeURIComponent(id)}`);
+  private situationsAt = async (
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    body?: object,
+  ): Promise<{ situations: SituationView[]; made: string | null }> => {
+    const b = await this.call(method, path, body, "api/data/situations");
+    if (!isObj(b) || !Array.isArray(b.situations))
+      throw new ApiError(502, "bad-answer", "bad-answer");
+    const situations = b.situations.filter(isObj).flatMap((s) =>
+      typeof s.id === "string"
+        ? {
+            id: s.id,
+            name: str(s.name, 80) ?? "",
+            on: typeof s.on === "boolean" ? s.on : null,
+            since: typeof s.since === "number" ? s.since : null,
+            by: (["hand", "sign"] as const).find((x) => x === s.by) ?? null,
+            until: typeof s.until === "number" ? s.until : null,
+            waits: s.waits === true,
+            starts: (Array.isArray(s.starts) ? s.starts : []).flatMap((x) => str(x, 200) ?? []),
+            signs: (Array.isArray(s.signs) ? s.signs : []).filter(isObj).flatMap((x) =>
+              typeof x.id === "string"
+                ? {
+                    id: x.id,
+                    device: str(x.device, 200) ?? "",
+                    here: x.here === true,
+                    reached: x.reached === true,
+                  }
+                : [],
+            ),
+          }
+        : [],
+    );
+    return { situations, made: str(b.made, 80) ?? null };
+  };
   /** Who has a session on the account (D-137), and who still has once that device's is ended. */
   devices = async () => parseDevices(await this.call("GET", "", undefined, "api/data/devices"));
   closeDevice = async (id: string) =>
@@ -6035,6 +6123,28 @@ export class AgentApi {
     );
     return savedViewsOf(isObj(r) ? r.views : undefined);
   };
+  /** The views he built (docs/vistas.md); a server from before has none. */
+  ownViews = async (): Promise<OwnView[]> => {
+    const b = await this.call("GET", "", undefined, "api/views");
+    return isObj(b) && Array.isArray(b.views) ? b.views.flatMap((x) => parseOwnView(x) ?? []) : [];
+  };
+  /** One saved, changed or put in a collection: it as it is now, and the tab it has there. */
+  private ownView = async (method: "POST" | "PUT", path: string, input: unknown) => {
+    const b = await this.call(method, path, input, "api/views");
+    const view = isObj(b) ? parseOwnView(b.view) : null;
+    if (!isObj(b) || !view) throw new ApiError(0, "bad-answer", "bad-answer");
+    const [tab] = savedViewsOf([b.tab]);
+    return { view, ...(tab ? { tab } : {}) };
+  };
+  saveOwnView = (input: { id: string; name: string; spec: OwnViewSpec } & OwnPlace) =>
+    this.ownView("POST", "", input);
+  /** `base`: the version it was changed from; refused as «stale» when it is another by now. */
+  changeOwnView = (
+    id: string,
+    input: { name: string; spec: OwnViewSpec; base: number } & OwnPlace,
+  ) => this.ownView("PUT", `/${encodeURIComponent(id)}`, input);
+  placeOwnView = (id: string, input: OwnPlace) =>
+    this.ownView("POST", `/${encodeURIComponent(id)}/tab`, input);
   /** How much the models may see of a collection; `unlock` lowers a private one (its own page only). */
   setProtection = async (type: string, level: AiLevel | null, unlock = false) =>
     void (await this.call(

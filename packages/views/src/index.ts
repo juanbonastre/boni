@@ -24,6 +24,7 @@ export {
   filterRulesOf,
   isFilterGroup,
 } from "./filterShape.ts";
+export * from "./grid.ts";
 export * from "./listBox.ts";
 export * from "./listOrder.ts";
 export {
@@ -45,6 +46,8 @@ export {
   writeMarkdown,
 } from "./markdown.ts";
 export * from "./money.ts";
+export * from "./nesting.ts";
+export * from "./ownView.ts";
 export {
   BONI_BLOCKS,
   CALCS,

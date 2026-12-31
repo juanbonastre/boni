@@ -41,7 +41,9 @@ import { withInboxActions } from "./inboxActions.ts";
 import { withInvitations } from "./invitationEvents.ts";
 import { withMoneyActions } from "./money/monthActions.ts";
 import { handLabel } from "./ownerLabels.ts";
+import { withOwnViewActions } from "./ownViewActions.ts";
 import { withPageActions } from "./pageActions.ts";
+import { withPageEditActions } from "./pageEditActions.ts";
 import { withPieces } from "./pieces.ts";
 import { withKept } from "./runUndo.ts";
 import { withTurnActions } from "./turnActions.ts";
@@ -77,8 +79,12 @@ export function serverRegistry(): ToolRegistry {
                                     withTurnActions(
                                       withDataActions(
                                         withAccountActions(
-                                          withPageActions(
-                                            withFunctionSteps(withPieces(coreTools())),
+                                          withOwnViewActions(
+                                            withPageEditActions(
+                                              withPageActions(
+                                                withFunctionSteps(withPieces(coreTools())),
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -117,7 +123,15 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/pages": ["pages.create"],
   "POST /api/pages/:id/copy": ["pages.create"],
   // The editor saves the whole page: what «/» adds, a table's view, its name, icon and place.
-  "PUT /api/pages/:id": ["pages.update", "pages.add_block", "pages.set_view", "pages.set_value"],
+  "PUT /api/pages/:id": [
+    "pages.update",
+    "pages.add_block",
+    "pages.change_block",
+    "pages.move_block",
+    "pages.remove_block",
+    "pages.set_view",
+    "pages.set_value",
+  ],
   "DELETE /api/pages/:id": ["pages.delete"],
   // The owner's corrections (title, collection, «Enlazar», «Es el mismo») go with it; the acceptance is the agent's.
   // An automation a model proposed is opened as a draft by his hand here too (AU-140): automations/assistant.ts.
@@ -451,6 +465,8 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
   origin: "it says where a note came from in the MCP's own words",
   timeline:
     "it answers his dated notes, from the same code as the action (datedRecords), together with what Boni records by itself",
+  free_time:
+    "not the action's hours, which count what is closed and no model reads: worked out from what this assistant may read (DT-55, freeSeen)",
   recent_changes:
     "it answers the log's operations one by one with their numbers, to ask again from one, in the MCP's own words",
   inbox: "it answers the Bandeja's cards with their day, in the MCP's own words",
@@ -611,6 +627,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "DELETE /api/agent/banks/:id": "el permiso para leer un banco lo quita él",
   "POST /api/agent/banks/sync": "lee sus bancos ahora: hay pocas lecturas al día",
   "PUT /api/agent/banks/alone": "lo que Boni hace solo (docs/fiabilidad.md)",
+  "PUT /api/agent/banks/money": "en cuál de sus colecciones va su dinero lo elige él (D-169)",
   "PUT /api/agent/banks/accounts/:key": "qué cuentas del banco lee Boni y desde cuándo",
   "POST /api/agent/banks/enter": "lo que dio el banco pasa a ser dinero suyo cuando él lo dice",
   "POST /api/agent/banks/lines/:id": "qué movimiento es cada línea del banco lo dice él",
@@ -625,6 +642,9 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
     "una versión de una extensión se acepta viendo su código, en Ajustes (P16)",
   "DELETE /api/pages/:id/shown/:block":
     "quita lo que una automatización mostró en un bloque: volver a pulsar su botón lo muestra otra vez (AU-134)",
+  "POST /api/views": "guarda una vista que ha visto dibujada: solo su mano (D-170)",
+  "POST /api/views/:id/tab": "pone una vista suya en otra colección, que ha visto dibujada (D-170)",
+  "PUT /api/views/:id": "cambia una vista suya allí donde se usa, y la ha visto dibujada (D-170)",
   "DELETE /api/pages-trash": "vacía la papelera para siempre, sin Deshacer (D-73)",
   "DELETE /api/pages-trash/:id": "borra algo para siempre, sin Deshacer (D-73)",
   "DELETE /api/agent/conversations/:id": "lo que dijo en una conversación lo borra él",
@@ -665,6 +685,13 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "the hours, days and calendars «Cuándo estás libre» works with, chosen in its own window (DT-55)",
   "PUT /api/data/left-notice":
     "whether his devices are told each day of what was left undone, and when, chosen in «Ajustes» (A-17)",
+  "POST /api/data/situations":
+    "a situation of his («En el coche»), made in «Ajustes» on the very device that tells of it (D-127)",
+  "PUT /api/data/situations/:id":
+    "that situation's name, the device that tells of it, or that it goes on or not by his hand",
+  "DELETE /api/data/situations/:id": "a situation of his taken away in «Ajustes»",
+  "POST /api/data/situations/signs":
+    "one of his devices tells that what it noticed began or ended: what he set for then starts",
   "PUT /api/data/calls":
     "which of his phones Boni may ring to ask him something, and within what limits, chosen in «Ajustes» (D-127)",
   "POST /api/data/calls/:id": "his phone says how a call goes: it rings, he takes it, it is over",
@@ -698,9 +725,8 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "entities.origin": "origin",
   "entities.dated": "timeline",
   "entities.changes": "recent_changes",
-  "calendar.free": {
-    why: "no model may read it (DT-55): beside timeline, his free hours would say that something is kept from it",
-  },
+  // Not the same hours: an assistant is told only of what it may read (DT-55, `freeSeen`).
+  "calendar.free": "free_time",
   "pages.read": {
     why: "no tool of the MCP reads a page: an assistant reads the rows it shows with query, and writes pages by their id",
   },
@@ -757,6 +783,10 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "screen.highlight": {
     why: "The owner's screen is his app's: an assistant has its own chat, not his screen (P22)",
   },
+  "screen.draft_view": {
+    why: "it is shown in the owner's conversation and saved by his hand (P22, D-170); an assistant uses the ones he has with set_view and pages_set_view",
+  },
+  "views.list": { why: "it goes with the assistants' part of docs/vistas.md, phase 3" },
   "screen.filter": {
     why: "The owner's screen is his app's: an assistant has its own chat, not his screen (P22)",
   },
@@ -765,6 +795,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   notify: { why: "Boni tells the owner; an assistant answers in its own chat" },
   "pages.create": "pages_create",
   "pages.add_block": "pages_add_block",
+  "pages.change_block": "pages_change_block",
+  "pages.move_block": "pages_move_block",
+  "pages.remove_block": "pages_remove_block",
   "pages.set_view": "pages_set_view",
   "pages.set_value": "pages_set_value",
   "pages.figures": {

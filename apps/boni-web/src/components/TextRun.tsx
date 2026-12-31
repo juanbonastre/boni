@@ -12,10 +12,12 @@
  */
 import {
   blocksToMarkdown,
+  indentOf,
   markdownSaid,
   markdownToBlocks,
   PAGE_LIMITS,
   type PageLimitPassed,
+  type Where,
 } from "@boni/views";
 import type { Node as PMNode, Slice } from "prosemirror-model";
 import {
@@ -41,7 +43,6 @@ import {
   type TextBlock,
 } from "../core/docModel.ts";
 import { fileName } from "../core/fileName.ts";
-import type { Where } from "../core/grid.ts";
 import { inlineSpans, plainText } from "../core/inline.ts";
 import { inCell, tableOf } from "../core/mdTable.ts";
 import { blocksOfHtml, blocksOfText, copiedHere, inCellText } from "../core/pasteHtml.ts";
@@ -52,7 +53,6 @@ import {
   codeTab,
   emptyText,
   enterIn,
-  indentOf,
   kindOf,
   shortcutTyped,
   tabIn,

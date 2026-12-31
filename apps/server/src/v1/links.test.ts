@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createByName } from "../byName.ts";
 import { openDb } from "../db.ts";
 import { storeBook } from "../money/book.ts";
-import { seed } from "../seed.test-util.ts";
+import { toColumns } from "../money/places.ts";
+import { MOVEMENT_COLUMNS, seed } from "../seed.test-util.ts";
 import { captureScreen } from "./capture.ts";
 import { V1Service } from "./service.ts";
 import { V1Store } from "./store.ts";
@@ -40,7 +41,13 @@ beforeEach(() => {
         key: "movimiento",
         name: "Movimiento",
         folder: "registros/finanzas/movimientos/",
-        fields: { date: "date", category: { type: "relation", to: "categoria" } },
+        fields: {
+          ...MOVEMENT_COLUMNS,
+          date: "date",
+          category: { type: "relation", to: "categoria" },
+          people: { type: "relation", to: "persona", many: true },
+          invited: { type: "relation", to: "persona", many: true },
+        },
       },
       { key: "nota", name: "Nota", folder: "" },
     ],
@@ -52,7 +59,13 @@ beforeEach(() => {
     writable: true,
     now: () => Date.UTC(2026, 9, 19, 10),
     moneyOf: () => new StoreMoney(store),
-    intoBoni: (_account, movement, device) => createByName(store, "t_movimiento", movement, device),
+    intoBoni: (_account, movement, device) =>
+      createByName(
+        store,
+        "t_movimiento",
+        { ...movement, values: toColumns(store, "t_movimiento", movement.values) },
+        device,
+      ),
   });
 });
 afterEach(() => store.close());
@@ -392,6 +405,20 @@ describe("D-86 · what the money counts does not change with a name or a deletio
     const nota = store.schema().types.t_nota as TypeDef;
     store.applySchema(
       { op: "create_type", type: { ...nota, id: "t_deuda", key: "deuda", name: "Deudas" } },
+      meta,
+    );
+    store.applySchema(
+      {
+        op: "add_field",
+        type: "t_deuda",
+        field: {
+          id: "f_direction",
+          key: "direction",
+          name: "direction",
+          type: "text",
+          label: LABEL,
+        },
+      },
       meta,
     );
     link("t_deuda", "t_movimiento", "movement");

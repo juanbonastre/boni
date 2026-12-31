@@ -16,8 +16,9 @@ import {
   type Value,
 } from "@boni/entities";
 import type { By, UserStore, Writes } from "@boni/store";
-import { createByName, propWrites, TITLE } from "../byName.ts";
-import { storeNotes } from "./book.ts";
+import { type ByName, createByName, propWrites, TITLE } from "../byName.ts";
+import { moneyNotes, withState } from "./book.ts";
+import { BANK_KEY, bankColumns, moneyColumn, moneyIn } from "./places.ts";
 import {
   accountOf,
   byAmount,
@@ -33,7 +34,6 @@ import {
 } from "./reconcile.ts";
 import type { BankLine } from "./statements.ts";
 
-const MOVEMENTS = "t_movimiento";
 /** Who writes, in the log. */
 export const DEVICE = "bancos";
 /** What Boni writes in «Banco» by itself: no run, so taking a run back leaves it. */
@@ -54,7 +54,7 @@ const F = {
   movement: "f_banco_movimiento",
   skip: "f_banco_no_apuntar",
   /** The account it is of, by its key: he may call it otherwise later. */
-  key: "f_banco_clave",
+  key: BANK_KEY,
   /** Boni already entered it by itself once: undone, it does not come back alone. */
   tried: "f_banco_ya",
   /** It and what he noted alike are two things: said once, it is asked no more. */
@@ -78,11 +78,8 @@ const COLUMNS: [id: string, name: string, type: FieldDef["type"], hidden?: true]
   [F.apart, "Son dos distintos", "checkbox", true],
 ];
 
-/** Whether the account keeps its money in Boni: without Movimientos the lines are kept and nothing is entered. */
-export const hasMoney = (store: UserStore): boolean => {
-  const t = store.schema().types[MOVEMENTS];
-  return !!t && !t.archived;
-};
+/** Whether the account keeps its money in Boni: without its movements the lines are kept and nothing is entered. */
+export const hasMoney = (store: UserStore): boolean => moneyIn(store).movements !== null;
 
 /** The collection «Banco» this code made, or null when it is gone. */
 export const bankType = (store: UserStore, id: string | null): TypeDef | null => {
@@ -90,18 +87,20 @@ export const bankType = (store: UserStore, id: string | null): TypeDef | null =>
   return t && !t.archived ? t : null;
 };
 
-const columnsFor = (store: UserStore): FieldDef[] =>
-  COLUMNS.filter(([, , type]) => type !== "relation" || store.schema().types[MOVEMENTS]).map(
+const columnsFor = (store: UserStore): FieldDef[] => {
+  const { movements } = moneyIn(store);
+  return COLUMNS.filter(([, , type]) => type !== "relation" || movements).map(
     ([id, name, type, hidden]) => ({
       id,
       key: id.slice(2).replace(/_/g, "-"),
       name,
       type,
-      ...(type === "relation" ? { relation: { target: MOVEMENTS, many: false } } : {}),
+      ...(type === "relation" && movements ? { relation: { target: movements, many: false } } : {}),
       ...(hidden ? { hidden } : {}),
       label: OURS,
     }),
   );
+};
 
 /** Makes «Banco» beside Movimientos: in the same collection, unless that one would give it columns or a role. */
 export function makeBankType(store: UserStore, now: number): TypeDef {
@@ -109,7 +108,7 @@ export function makeBankType(store: UserStore, now: number): TypeDef {
   const taken = new Set(Object.values(types).map((t) => t.key));
   let key = "banco";
   for (let i = 2; taken.has(key); i++) key = `banco${i}`;
-  const mother = types[types[MOVEMENTS]?.parent ?? ""];
+  const mother = types[types[moneyIn(store).movements ?? ""]?.parent ?? ""];
   const plain =
     mother &&
     !mother.archived &&
@@ -121,7 +120,7 @@ export function makeBankType(store: UserStore, now: number): TypeDef {
     name: "Banco",
     ...(plain ? { parent: mother.id } : {}),
     description: {
-      text: "Lo que da el banco, tal como llega: lo trae Boni solo y nadie lo escribe a mano. Los movimientos que cuentan están en Movimiento; cada línea dice con cuál va.",
+      text: "Lo que da el banco, tal como llega: lo trae Boni solo y nadie lo escribe a mano. Los movimientos que cuentan están en tu colección de dinero; cada línea dice con cuál va.",
       label: OURS,
     },
     fields: columnsFor(store),
@@ -152,6 +151,18 @@ export function mendBankType(store: UserStore, id: string): TypeDef | null {
           { op: "archive_field", type: id, field: field.id, archived: false },
           MINE,
         );
+      // His money goes in another collection now: from here on, a line's movement is one of that one.
+      else if (field.relation && has.relation?.target !== field.relation.target)
+        store.applySchema(
+          {
+            op: "change_field_type",
+            type: id,
+            field: field.id,
+            to: "relation",
+            relation: field.relation,
+          },
+          MINE,
+        );
     }
   });
   return bankType(store, id);
@@ -179,14 +190,20 @@ export interface StoredLine {
 }
 
 export function storedLines(store: UserStore, type: string): StoredLine[] {
-  const live = new Set(
-    hasMoney(store) ? store.entities(MOVEMENTS, { body: false }).map((e) => e.id) : [],
+  const { movements } = moneyIn(store);
+  const here = new Set(
+    movements ? store.entities(movements, { body: false }).map((e) => e.id) : [],
   );
+  // One entered before he chose another collection for his money is in all the same, wherever that is.
+  const elsewhere = (id: string) => {
+    const e = movements ? store.get(id, { body: false })?.entity : undefined;
+    return !!e && e.deleted === undefined && !store.schema().types[e.type]?.archived;
+  };
   return store.entities(type, { body: false }).map(({ id, values: v }) => {
     const movement = typeof v[F.movement] === "string" ? (v[F.movement] as string) : null;
     const tried = v[F.tried] === true;
     // One Boni entered and he threw away stays away.
-    const again = movement !== null && !tried && !live.has(movement);
+    const again = movement !== null && !tried && !here.has(movement) && !elsewhere(movement);
     return {
       id,
       ref: String(v[F.ref] ?? ""),
@@ -292,7 +309,7 @@ export const asBankLine = (l: StoredLine, account: string): BankLine => ({
 });
 
 /** The movements of the account, as the reconciliation reads them. */
-const movementsOf = (store: UserStore) => storeNotes(store)(MOVEMENTS);
+const movementsOf = (store: UserStore) => withState(store, moneyNotes(store).movements());
 
 /** Whether Boni made this movement from a line and nobody has renamed it since. */
 const madeHere = (store: UserStore, id: string): boolean => {
@@ -476,12 +493,15 @@ function createFrom(
 ): string {
   const rule = ruleOf(o.rules, ln);
   const { movement } = newMovement(ln, rule, o.today);
-  return createByName(store, MOVEMENTS, movement, DEVICE, {
+  const type = moneyIn(store).movements as string;
+  const values = bankColumns(store, type, movement.values as ByName["values"], meta(o.run, o.by));
+  const column = (name: string) => moneyColumn(store.schema(), type, name)?.id ?? name;
+  return createByName(store, type, { ...movement, values }, DEVICE, {
     from: {
       integrity: "imported",
       source,
       // A name his rule gives is his; the bank's is someone else's text.
-      words: ["bank_text", ...(rule?.[1] ? [] : ["merchant", TITLE])],
+      words: [column("bank_text"), ...(rule?.[1] ? [] : [column("merchant"), TITLE])],
     },
     run: o.run,
     ...(o.by ? { by: o.by } : {}),
@@ -500,11 +520,12 @@ function joinTo(
   const { bank_text, merchant, ...rest } = joinedProps(note, ln, rule);
   const words = { bank_text: bank_text ?? null, ...(merchant && !rule?.[1] ? { merchant } : {}) };
   const his = { ...rest, ...(merchant && rule?.[1] ? { merchant } : {}) };
+  const type = moneyIn(store).movements as string;
   store.update(
     note.id,
     {
-      ...propWrites(store, MOVEMENTS, his, l("imported"), m),
-      ...propWrites(store, MOVEMENTS, words, l("external"), m),
+      ...propWrites(store, type, bankColumns(store, type, his, m), l("imported"), m),
+      ...propWrites(store, type, bankColumns(store, type, words, m), l("external"), m),
     },
     m,
   );

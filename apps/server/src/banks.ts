@@ -65,6 +65,7 @@ import {
 import { titleOf } from "./money/book.ts";
 import { ruleRows } from "./money/collections.ts";
 import { closesMonths } from "./money/month.ts";
+import { chooseMoney, moneyCandidates, moneyColumn, moneyIn } from "./money/places.ts";
 import type { SecretKey } from "./secret.ts";
 
 export const BANKS = {
@@ -146,6 +147,9 @@ export interface BanksView {
   money: boolean;
   /** Whether a month can be closed by talking with Boni (D-152): not with his money kept from the models. */
   closes: boolean;
+  /** The collections it could go in, and which it is: he chooses where there are several (D-169). */
+  places: { id: string; name: string }[];
+  place: string | null;
   alone: boolean;
   reading: boolean;
   connections: (Omit<ConnectionState, "told"> & {
@@ -303,6 +307,7 @@ export class Banks {
     const secrets = this.secrets(account);
     const s = bankState(store);
     const type = bankType(store, s.type);
+    const schema = store.schema();
     const plan = this.plan(store, s);
     this.seen(account, plan);
     const label = new Map(s.accounts.map((a) => [a.key, a.label]));
@@ -328,6 +333,8 @@ export class Banks {
       type: type?.id ?? null,
       money: hasMoney(store),
       closes: closesMonths(store),
+      places: moneyCandidates(schema).map((id) => ({ id, name: schema.types[id]?.name ?? id })),
+      place: moneyIn(store).movements,
       alone: s.alone,
       reading: this.busy.has(account),
       connections: s.connections.map(({ told: _t, ...c }) => ({
@@ -582,7 +589,13 @@ export class Banks {
     this.seen(account);
   }
 
-  /** The lines that wait, into Movimientos; his is the «Apuntar», `alone` is Boni's own. */
+  /** Which of his collections keeps his movements: from now on. What is entered already stays where it is. */
+  setMoney(account: number, type: unknown): void {
+    if (typeof type !== "string" || !chooseMoney(this.store(account), type))
+      throw new BanksError("not-found");
+  }
+
+  /** The lines that wait, into his movements; his is the «Apuntar», `alone` is Boni's own. */
   enter(account: number, alone = false): { created: number; joined: number; run: string } {
     const store = this.store(account);
     const s = bankState(store);
@@ -977,7 +990,7 @@ export function labelFor(store: UserStore, bank: string): string {
   return known?.name ?? bank.slice(0, LABEL_MAX);
 }
 const accountOptions = (store: UserStore) =>
-  fieldNamed(store.schema().types.t_movimiento?.fields ?? [], "account")?.options ?? [];
+  moneyColumn(store.schema(), moneyIn(store).movements ?? "", "account")?.options ?? [];
 /** The account of his movements that is called so, as he writes it. */
 const knownAccount = (store: UserStore, said: string) =>
   accountOptions(store).find((o) => nameKey(o.name, "-") === nameKey(said, "-"))?.name;

@@ -39,6 +39,7 @@ import {
   blockDateField,
   blockRows,
   boxOfView,
+  buttonDoes,
   type ChartData,
   type ChartSpec,
   type ControlBlock,
@@ -54,6 +55,7 @@ import {
   heldValue,
   isFilterGroup,
   markdownToBlocks,
+  NOT_CHOSEN,
   type PageBlock,
   refOf,
   rulesWithValues,
@@ -64,6 +66,7 @@ import { rowUiOf } from "./data.ts";
 import { fileFacts } from "./fileActions.ts";
 import type { MoneyReads } from "./money/book.ts";
 import { pendingFacts } from "./origin.ts";
+import { ownViewFrom } from "./ownViews.ts";
 import { getPage } from "./pages.ts";
 import { automationReader } from "./screenAutomation.ts";
 import {
@@ -491,7 +494,7 @@ export function pageRead(
   if (s?.t !== "rec" || record?.t !== "rec") return null;
   // Counted among those it may read: a gap in the count would say that there is a closed one, and where.
   const all = s.fields.visible?.t === "list" ? s.fields.visible.items : [];
-  const blocks = all.slice(from, from + max);
+  const blocks = all.slice(from, from + max).map((v) => placed(v, whole.spec.blocks, all));
   const next = from + blocks.length;
   const more = all.length - next;
   return rec(
@@ -503,6 +506,38 @@ export function pageRead(
       ...(more > 0 ? { more: leaf(more, code), next: leaf(next + 1, code) } : {}),
     },
     code,
+  );
+}
+
+/**
+ * A block with its place among the ones that are said: in a row of columns, how wide it is (of 12) and which are beside it
+ * there. One on its own, the whole width, says nothing (D-170).
+ */
+function placed(v: Val, blocks: readonly PageBlock[], all: readonly Val[]): Val {
+  const idOf = (x: Val) =>
+    x.t === "rec" && x.fields.block?.t === "v" ? x.fields.block.value : null;
+  const at = blocks.find((b) => b.id === idOf(v))?.at;
+  if (!at || v.t !== "rec") return v;
+  const code = codeLabel("screen");
+  const said = new Set(all.map(idOf));
+  const row = blocks.filter((b) => b.at?.row === at.row);
+  // With a block closed to the models among them, the width would tell that something is there.
+  if (row.some((b) => !said.has(b.id))) return v;
+  const beside = row.filter((b) => b.at?.col !== at.col);
+  return rec(
+    {
+      ...v.fields,
+      width: leaf(at.w, code),
+      ...(beside.length
+        ? {
+            beside: list(
+              beside.map((b) => leaf(b.id, code)),
+              code,
+            ),
+          }
+        : {}),
+    },
+    v.label,
   );
 }
 
@@ -774,6 +809,7 @@ function screenReader(
     const reads: MoneyReads = {
       // The whole schema: what the money needs is asked for by name, and refused here when it is closed.
       schema: () => store.schema(),
+      setting: (key) => store.setting(key),
       get: (id) => {
         const s = view.get(id);
         const got = s && open(s.entity.type) ? seen(s) : null;
@@ -917,6 +953,25 @@ function screenReader(
         : [];
     });
     if (rules.length) out.filter = list(rules, code);
+    // One of his views (docs/vistas.md): which, and the column of each slot, those he may read.
+    const own = v.layout === "own" && v.own ? view.get(v.own.view) : null;
+    const drawn = own && own.entity.deleted === undefined ? ownViewFrom(own.entity) : null;
+    if (v.own && drawn)
+      out.own = rec(
+        {
+          view: leaf(drawn.name, own?.labels.f_name ?? by),
+          slots: rec(
+            Object.fromEntries(
+              Object.entries(v.own.slots).flatMap(([slot, id]) => {
+                const f = key(def, id);
+                return f ? [[slot, leaf(fieldName(f), code)]] : [];
+              }),
+            ),
+            code,
+          ),
+        },
+        code,
+      );
     return rec(out, code);
   };
 
@@ -933,12 +988,19 @@ function screenReader(
       );
     const controls = controlsOf(page.blocks);
     // What it shows comes from an automation (AU-135): not its collection's numbers, which are not on the screen.
-    if (feedOf(b))
+    if (feedOf(b)) {
+      // Nor is it there when the collection it is over is closed to them (D-170).
+      const over = b.type === "database" ? b.source : "collection" in b ? b.collection : undefined;
+      if (over && over !== NOT_CHOSEN && !open(over)) return "closed";
       return said(b.type === "graph" ? "chart" : b.type === "database" ? "view" : b.type, {
         title: leaf("title" in b ? (b.title ?? "") : "", by),
         from: leaf("automation", code),
       });
+    }
     if (b.type === "number" || b.type === "bars" || b.type === "graph") {
+      // One just added, that counts nothing yet: it is there, for its collection to be chosen (D-170).
+      if (b.collection === NOT_CHOSEN)
+        return said(b.type === "graph" ? "chart" : b.type, { title: leaf(b.title ?? "", by) });
       const more = dataBlock(b, by, controls);
       return more
         ? said(b.type === "graph" ? "chart" : b.type, { title: leaf(b.title ?? "", by), ...more })
@@ -967,10 +1029,11 @@ function screenReader(
       // A page's value: its name, its kind, and what it holds now as the owner sees it (an option's or a record's name).
       const v = heldValue(b);
       const over = b.collection ? open(b.collection) : null;
+      // As any block over a collection closed to them, it is not there (D-170); one just added has none chosen yet.
+      if (b.collection && !over && b.collection !== NOT_CHOSEN) return "closed";
       const f = over ? key(over, b.field) : undefined;
       const option = f?.options?.find((x) => x.id === v);
       const shown =
-        // One chosen among the records or options of what is closed is not said: its id is one of them.
         v === undefined || (b.collection && !over)
           ? undefined
           : option
@@ -986,7 +1049,16 @@ function screenReader(
     }
     if (TEXT_BLOCKS.has(b.type) && "text" in b)
       return said("text", { text: leaf(b.text.slice(0, MAX_TEXT), by) });
-    if (b.type === "action") return said("button", { title: leaf(b.label, by) });
+    if (b.type === "action") {
+      // One over a collection closed to them is not said: its name would tell what is in there (D-170).
+      const over = b.collection ? open(b.collection) : null;
+      if (b.collection && !over) return "closed";
+      return said("button", {
+        title: leaf(b.label, by),
+        does: leaf(b.action ?? buttonDoes(b), code),
+        ...(over ? { collection: leaf(typeName(over), code) } : {}),
+      });
+    }
     if (b.type === "link")
       return said("link", { title: leaf(b.title ?? "", by), to: leaf(b.to, by) });
     if (b.type === "page" || b.type === "file") {

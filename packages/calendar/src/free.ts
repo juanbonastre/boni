@@ -53,7 +53,7 @@ export const takesTime = (e: Pick<CalEvent, "transparent" | "isTask" | "done">):
  * day takes no hours, as in any calendar, and is given apart for him to look at.
  */
 export function freeTime(
-  events: readonly CalEvent[],
+  events: readonly Pick<CalEvent, "title" | "when" | "transparent" | "isTask" | "done">[],
   ask: FreeAsk,
 ): { free: FreeDay[]; allDay: { day: CivilDay; title: string }[] } {
   const { from, to, tz } = ask;

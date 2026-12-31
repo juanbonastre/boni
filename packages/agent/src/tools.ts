@@ -283,7 +283,12 @@ export interface PendingProposal {
   run: string | null;
   /** What it carries comes from something the owner keeps from the models: no model reads its title. */
   closed?: true;
-  /** Something he keeps from them decided that it was made (`RunState.closed`): no model is told that it waits. */
+  /** `closed` only by the rules of the row it would become (D-175): whoever proposed it may go on seeing it. */
+  byRow?: true;
+  /**
+   * Something he keeps from them decided that it was made (`RunState.closed`), or the row it would become does not exist
+   * for them: no model is told that it waits.
+   */
   decided?: true;
   /** The changes a run of an automation asked for, when it is their proposal: only his card reads them, never a model. */
   asks?: RunAsks;
@@ -2070,6 +2075,9 @@ export function readStore(
   type Snap = Access;
   const asSeen = (s: StoredEntity | null, v: Snap = snapshot()): StoredEntity | null => {
     if (!s) return null;
+    // A view of his (docs/vistas.md) says, by its name and its slots, what the collection it was made for is like.
+    const made = s.entity.type === "view" ? String(s.entity.values.f_for ?? "") : "";
+    if (v.types[made] && !typeShown(made, v)) return null;
     const level = levelOf(s, v);
     if (closedToAi(level)) return null;
     if (level === "visible") return saidClosed(v.own.told(s));
@@ -2560,7 +2568,7 @@ export function ensureSystemTypes(store: UserStore): void {
     label: code,
   });
   const make = (
-    id: "memory" | "extension" | "page" | "conversation" | "turn",
+    id: "memory" | "extension" | "page" | "view" | "conversation" | "turn",
     name: string,
     keys: string[],
   ) => {
@@ -2578,7 +2586,8 @@ export function ensureSystemTypes(store: UserStore): void {
         op: "create_type",
         type: {
           id,
-          key: id,
+          // A collection of his called «View» has that key: this one's is not its (the export's file goes by it).
+          key: id === "view" ? "boni_view" : id,
           name,
           fields,
           titleField: fields[0]?.id as string,
@@ -2609,6 +2618,8 @@ export function ensureSystemTypes(store: UserStore): void {
   ]);
   // docs/extensiones.md 6: the user's pages (the Lienzo's blocks in `spec`, `parent` for the tree).
   make("page", "Páginas", ["title", "icon", "parent", "position", "spec"]);
+  // docs/vistas.md: the views he builds by talking to Boni, each a drawing of a row, and the collection it was made for.
+  make("view", "Vistas", ["name", "spec", "for"]);
   // docs/conversacion.md 3.1: the owner's conversations with Boni and their turns (conversations.ts).
   // `flow`: the page's chat it is written in (D-61), or empty.
   make("conversation", "Conversaciones", ["title", "key", "model", "last", "pinned", "flow"]);
