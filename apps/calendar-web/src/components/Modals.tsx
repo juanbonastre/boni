@@ -786,8 +786,8 @@ export function Palette() {
   /** When the event would be: what the preview says is what Enter makes. */
   const when = useMemo((): When | null => {
     if (!parsed) return null;
-    const { day, start, end, allDay } = parsed;
-    if (allDay || start === null) return { kind: "allday", startDay: day, endDay: day };
+    const { day, endDay, start, end, allDay } = parsed;
+    if (allDay || start === null) return { kind: "allday", startDay: day, endDay };
     const to = end ?? start + app.settings.defaultDuration;
     return timedSpan({ day, minute: start }, { day, minute: to }, tz);
   }, [parsed, tz, app.settings.defaultDuration]);
@@ -924,7 +924,9 @@ export function Palette() {
           <div className="palette-preview">
             {[
               when.kind === "allday" ? t("event.allDay") : `${hour(when.start)}–${hour(when.end)}`,
-              day(parsed.day),
+              parsed.endDay === parsed.day
+                ? day(parsed.day)
+                : `${day(parsed.day)} – ${day(parsed.endDay)}`,
               parsed.recurrence
                 ? recurrenceLabel(parsed.recurrence, app.settings.locale, thisYear)
                 : null,

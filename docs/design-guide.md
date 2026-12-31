@@ -173,7 +173,10 @@ slate `#94a3b8`.
   (task 218; every form in `quick.test.ts`). The half of the day may be said apart («esta noche a las 9», «mañana por la
   tarde a las 5»), twelve at night is the next day's 00:00 and «las 12 de la mañana» noon; a comma or a point after a
   word changes nothing, the words that lead to a date («para el lunes») go with it, and a number of the title («mesa
-  para 4 a las 21:00») stays in it (D-151). Opened to look for something (the lens, `Ctrl+K`, `/`), the events found come
+  para 4 a las 21:00») stays in it (D-151). How long is read in words too («media hora», «una hora y cuarto») beside an
+  hour, and «del 28/12 al 3/1» or «del lunes al viernes» is one all-day event of all those days, over the year's end
+  too, which the preview gives as «Lun 28 dic – Dom 3 ene 2027»; an hour said with several days stays in the title. What
+  can be read in two ways («de lunes a viernes», «cada media hora», «de 3 a 5 de marzo») stays whole in it (D-162). Opened to look for something (the lens, `Ctrl+K`, `/`), the events found come
   before «Crear evento», so `Enter` opens one instead of making another; opened with `N`, to make one, «Crear evento» is
   first. The sidebar's pencil makes the event at once, as the phone's «+» does (task 375), in the days in sight: today
   when it is one of them, else the first (task 384).
