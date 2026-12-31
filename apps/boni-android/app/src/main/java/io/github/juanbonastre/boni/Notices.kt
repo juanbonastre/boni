@@ -198,20 +198,44 @@ object NoticeRules {
 }
 
 /**
- * Boni's notices on the phone (task 62): its address with the phone's UnifiedPush distributor (the ntfy app, as Boni
- * Calendar's), registered when the app opens with a session and after a login, and each notice that arrives as a
+ * Boni's notices on the phone (task 62): its address with the phone's UnifiedPush distributor (Boni itself, OwnPush, or
+ * the ntfy app), registered when the app opens with a session and after a login, and each notice that arrives as a
  * system notification, also with the app closed: channel «Avisos», its text as plain text. A tap opens the run it is
  * about (AU-102), or Boni; a question's buttons answer it (AU-247, task 148; AnswerReceiver, AnswerWorker).
  */
 object Notices {
     const val CHANNEL = "notices"
+    private val CHANNELS = setOf(CHANNEL, ServerAlerts.CHANNEL, ServerAlerts.QUIET)
     private val pool = Executors.newSingleThreadExecutor()
 
-    /** From the app's window (the first time the distributor may ask which app to use): the permission, then the address. */
+    /** From the app's window: the permission, then who brings them, once the server says whether Boni can by itself. */
     fun start(activity: MainActivity) {
         activity.askNotificationPermission()
+        val app = activity.applicationContext
+        pool.execute {
+            runCatching { OwnPush.ask(app) }.onFailure { Log.w(MainActivity.TAG, "notices: not asked: ${it.message}") }
+            activity.runOnUiThread { receive(activity) }
+        }
+    }
+
+    /** What he chooses in Ajustes: Boni by itself, or the phone's other app. How it is left. Never on the UI thread. */
+    fun choose(activity: MainActivity, own: Boolean): JSONObject {
+        OwnPush.choose(activity, own)
+        OwnPush.ask(activity)
+        val on = OwnPush.wanted(activity)
+        activity.runOnUiThread { receive(activity) }
+        return OwnPush.said(activity, on)
+    }
+
+    /** Boni itself (OwnPush), or another distributor (the first time it may ask which app to use). */
+    private fun receive(activity: MainActivity) {
+        if (activity.isDestroyed || Shell.get(activity).inAccount() == null) return
+        if (OwnPush.wanted(activity)) return OwnPush.take(activity)
+        OwnPush.leave(activity)
+        val app = activity.applicationContext
         UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { ok ->
-            if (ok) UnifiedPush.register(activity)
+            // Nobody brings them: the server knows it, and what is for one device goes to the computer (A-17).
+            if (ok) UnifiedPush.register(activity) else pool.execute { Shell.get(app).forgetPush() }
         }
     }
 
@@ -256,7 +280,7 @@ object Notices {
     @Synchronized
     fun clear(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        for (n in nm.activeNotifications) if (n.notification.channelId == CHANNEL) nm.cancel(n.tag, n.id)
+        for (n in nm.activeNotifications) if (n.notification.channelId in CHANNELS) nm.cancel(n.tag, n.id)
     }
 
     /**

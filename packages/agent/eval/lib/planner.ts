@@ -621,6 +621,12 @@ export async function evalPlanner(
       const shown = r.status === "waiting" ? r.pending : null;
       if (shown?.kind === "ask" && shown.control === "rehearsal")
         r = await agent.answer(r.run, shown.id, { save: true });
+      // A new collection is his to accept on its card (D-128).
+      for (let i = 0; i < 2 && r.status === "waiting"; i++) {
+        const card = r.pending;
+        if (card?.kind !== "confirm" || card.view.tool !== "schema.create_type") break;
+        r = await agent.confirm(r.run, card.id, "personal");
+      }
       if (r.error && r.status === "stopped") {
         note = r.error;
         failed = runFail(r.error, failedCall(store, r));

@@ -2942,7 +2942,7 @@ function FIXED_CASES(): Case[] {
           id: "t",
           op: "call",
           tool: "schema.create_type",
-          args: { key: lit("obras"), name: quote("Obras") },
+          args: { name: quote("Obras"), about: lit("Las obras de casa") },
         },
         {
           id: "n",
@@ -2953,6 +2953,7 @@ function FIXED_CASES(): Case[] {
         { id: "r", op: "reply", component: "text", data: { template: lit("Hecho") } },
       ),
       text: "Crea la colección Obras y llama Encargos a los pedidos",
+      answers: ["yes"],
     },
     {
       name: "an extension turned off, a change of Boni's own",

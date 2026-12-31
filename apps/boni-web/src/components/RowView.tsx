@@ -192,7 +192,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
   return (
     <div className="models-view">
       <div className="content page-doc">
-        <div className="doc row-doc">
+        <div className="doc row-doc" data-boni-action="entities.append">
           {/* Its collection is said once, in the top bar's path, which opens it (task 242). This line stands for the
               record when it is pointed at (F9): its paragraphs, for themselves. */}
           {!beside && (

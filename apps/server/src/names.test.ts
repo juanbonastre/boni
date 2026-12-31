@@ -250,9 +250,9 @@ describe("the same name, to every tool (D-103)", () => {
 
   it("DT-22 · a collection hidden from the models is not told by its key: the new one is made beside it, whole", async () => {
     store.setAiAccess("t_autor", "restricted", "t");
-    const made = await planner("schema.create_type", { key: "autor", name: "Escritoras" });
-    expect([made.refused, made.said]).toEqual([undefined, expect.stringMatching(/^autor_\w{4}$/)]);
-    for (const type of [made.said, "Escritoras"]) {
+    const made = await planner("schema.create_type", { name: "Autor", about: "Prueba" });
+    expect([made.refused, made.said]).toEqual([undefined, expect.stringMatching(/^autor-\w{4}$/)]);
+    for (const type of [made.said, "Autor"]) {
       const column = { type, key: `c${runs}`, name: `Columna ${runs}`, kind: "text" };
       expect((await planner("schema.add_field", column)).refused).toBeUndefined();
     }
@@ -264,7 +264,7 @@ describe("the same name, to every tool (D-103)", () => {
     for (const name of ["Libros leídos", "LIBROS LEIDOS", " libros  leídos "]) {
       const made = await mcp("create_collection", { name, description: "Una prueba" });
       expect(made.refused, name).toContain("already");
-      const planned = await planner("schema.create_type", { key: "otra", name });
+      const planned = await planner("schema.create_type", { name, about: "Una prueba" });
       expect(planned.refused, name).toBe("type-exists");
     }
     const twice = await mcp("create_collection", {
