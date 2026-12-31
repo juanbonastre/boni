@@ -16,6 +16,7 @@ import { MS_DAY } from "@boni/calendar";
 import { LIVE, type UserStore } from "@boni/store";
 import {
   type EventSign,
+  eventsRead,
   type HoursSign,
   isServerSign,
   readServerSign,
@@ -78,6 +79,8 @@ interface Live {
   began?: number;
   over?: number;
   from?: number;
+  /** His «No es así», once its signs have gone off: until it begins after that, no end of it is one. */
+  hushed?: number;
   /** How many times it began in an hour of the clock: too many, and it starts nothing until the next one. */
   turns?: { hour: number; n: number };
 }
@@ -116,9 +119,9 @@ const keepNow = (store: UserStore, all: Situation[]) =>
     NOW,
     JSON.stringify(
       Object.fromEntries(
-        all.map(({ id, told, hand, began, over, from, turns }) => [
+        all.map(({ id, told, hand, began, over, from, hushed, turns }) => [
           id,
-          { told, hand, began, over, from, turns },
+          { told, hand, began, over, from, hushed, turns },
         ]),
       ),
     ),
@@ -140,16 +143,19 @@ function signAt(store: UserStore, s: Situation, x: Sign, at: number): SignState 
 
 /**
  * What its signs say together at a moment: on or not, null when what is not known could change it, and since when. `as`:
- * with one of them taken as that. With no signs, there is nobody to say it.
+ * for one of them, what it is taken as, or undefined. With no signs, there is nobody to say it.
  */
 function joinedAt(
   store: UserStore,
   s: Situation,
   at: number,
-  as?: { sign: string; is: SignState | null },
+  as?: (x: Sign, at: number) => SignState | null | undefined,
 ): { on: boolean | null; since: number | null } {
   if (!s.signs.length) return { on: false, since: null };
-  const all = s.signs.map((x) => (as?.sign === x.id ? as.is : signAt(store, s, x, at)));
+  const all = s.signs.map((x) => {
+    const is = as?.(x, at);
+    return is === undefined ? signAt(store, s, x, at) : is;
+  });
   // One that is `decides` settles it alone; else, all of them have to be the other way.
   const decides = !s.every;
   const alone = all.filter((x) => x?.on === decides) as SignState[];
@@ -454,8 +460,15 @@ export interface Turn {
 const tooMany = (s: Situation, at: number): boolean =>
   s.turns?.hour === Math.floor(at / HOUR) && s.turns.n > SITUATION_LIMITS.turns;
 
+/** From the moment before to that one, by how it is joined then: it begins, it ends, or neither. */
+function turnAt(on: (t: number) => boolean | null, t: number): SituationWhen | null {
+  const [before, then] = [on(t - 1), on(t)];
+  if (then === true && before !== true) return "began";
+  return then === false && before === true ? "ended" : null;
+}
+
 /**
- * One of its signs went on or off at `at`, known at `now`. Gives what that counts as, for the situation: each time that,
+ * A sign that a device tells of went on or off at `at`, known at `now`. Gives what that counts as, for the situation: each time that,
  * with this news, it begins or ends from then to now, but those that were so without it. It may be another sign, on its
  * own since later, that made it begin or end. Nothing, when the others settle it the same either way, when it was not
  * known to go on and so does not end, or when his hand says otherwise. `still`: nothing happened, it is only repeated,
@@ -464,7 +477,7 @@ const tooMany = (s: Situation, at: number): boolean =>
 function turned(
   store: UserStore,
   s: Situation,
-  x: Sign,
+  x: DeviceSign,
   on: boolean,
   o: { at: number; now: number; still: boolean },
 ): Turn[] {
@@ -475,45 +488,52 @@ function turned(
     told.heard = now;
     return [];
   }
-  const was = (t: number) => (!told ? null : isServerSign(x) ? stoodAt(told, t) : toldAt(told, t));
+  const was = (t: number) => toldAt(told, t);
   const newest = still ? toldAt(told, now)?.on !== on : !told || at >= told.at;
   const is = (t: number) => {
     // An end counts if it was known to go on then.
     if (t < at) return on ? { on: false, since: null } : was(t);
     return told && !newest && t >= (told.since ?? told.at) ? was(t) : { on, since: at };
   };
-  const turnAt = (side: typeof is, t: number): SituationWhen | null => {
-    const joined = (m: number) => joinedAt(store, s, m, { sign: x.id, is: side(m) }).on;
-    const [before, then] = [joined(t - 1), joined(t)];
-    if (then === true && before !== true) return "began";
-    return then === false && before === true ? "ended" : null;
-  };
+  const by = (side: typeof is) => (t: number) =>
+    joinedAt(store, s, t, (y, m) => (y === x ? side(m) : undefined)).on;
   const later = s.signs.flatMap((y) => [
     s.told[y.id]?.since ?? at,
-    ...(isServerSign(y) && y !== x ? serverSignTurns(store, y, at, now).map((t) => t.at) : []),
+    ...(isServerSign(y) ? serverSignTurns(store, y, at, now).map((t) => t.at) : []),
   ]);
   const turns = [...new Set([at, ...later])]
     .filter((t) => t >= at && t <= now)
     .sort((a, b) => a - b)
     .flatMap((t): Turn[] => {
-      const when = turnAt(is, t);
-      return when && when !== turnAt(was, t) ? [{ id: s.id, when, at: t }] : [];
+      const when = turnAt(by(is), t);
+      return when && when !== turnAt(by(was), t) ? [{ id: s.id, when, at: t }] : [];
     });
   // A device tells of a beginning once: again, its end was lost, and this is another. An end again is the same one; and
   // only repeated, with none known before it, nobody knows when that was.
   const since = on ? at : told?.on === false ? told.since : still && !told ? null : at;
   if (newest || !told) s.told[x.id] = { on, since, at, heard: now };
   else told.heard = now;
-  const after = joinedAt(store, s, now);
+  const left = byHisWord(s, turns, joinedAt(store, s, now).on, at);
+  if (!still) return left;
+  // Only repeated, nobody is told; but since when it goes on is known.
+  for (const t of left) (t.when === "began" ? begins : ends)(s, t.at);
+  return [];
+}
+
+/**
+ * Those that his hand lets count, and whether his word is over: `on`, how its signs leave it, by news of `at`. Of what he
+ * ended, only what begins after his word counts: what was on its way as he said it was there already.
+ */
+function byHisWord(s: Situation, turns: Turn[], on: boolean | null, at: number): Turn[] {
   const h = s.hand;
-  // Of what he ended, only what came after his word counts: what was on its way as he said it was there already.
-  const back =
-    turns.some((t) => t.when === "began" && t.at > (h?.at ?? 0)) ||
-    (after.on === true && after.since !== null && after.since > (h?.at ?? 0));
-  // What was begun by hand and reached its hour goes on by its signs, if they say so, whenever it is told.
-  if (h && !h.on && (h.hour ? after.on === true : back || (at > h.at && after.on === false)))
-    delete s.hand;
-  if (still || h?.on) return [];
+  if (h && !h.on) {
+    const back = turns.some((t) => t.when === "began" && t.at > h.at);
+    const gone = at > h.at && on === false;
+    // What was begun by hand and reached its hour goes on by its signs, if they say so, whenever it is told.
+    if (h.hour ? on === true : back || gone) delete s.hand;
+    if (!h.hour && gone && !back) s.hushed = h.at;
+  }
+  if (h?.on) return [];
   let live = !h;
   return turns.filter((t) => {
     if (h && t.at <= h.at) return false;
@@ -536,6 +556,7 @@ const ends = (s: Situation, at: number) => {
 const counted = (s: Situation, turns: readonly Turn[]): Turn[] =>
   turns.filter((t) => {
     if (t.at === (t.when === "began" ? s.began : s.over)) return false;
+    if (t.when === "ended" && s.hushed !== undefined && (s.began ?? 0) <= s.hushed) return false;
     if (t.when === "ended") ends(s, t.at);
     else {
       begins(s, t.at);
@@ -581,6 +602,8 @@ export function lookAtSigns(store: UserStore, now: number): Turn[] {
   const out: Turn[] = [];
   let changed = false;
   for (const s of all) {
+    // Started again, its calendar has not been read yet: what the hours did meanwhile waits for it.
+    if (!eventsRead(store) && s.signs.some((x) => x.kind === "event")) continue;
     const moved = s.signs.flatMap((x) => {
       if (!isServerSign(x)) return [];
       const is = serverSignAt(store, x, now);
@@ -617,9 +640,18 @@ export function lookAtSigns(store: UserStore, now: number): Turn[] {
       if (is.on !== on) turns.push({ at: x.kind === "hours" ? (is.since ?? now) : now, on: is.on });
       return turns.map((t) => ({ x, ...t }));
     });
-    for (const { x, on, at } of moved.sort((a, b) => a.at - b.at)) {
+    // Moment by moment, each sign as its own changes leave it so far: two that change at once are one turn, or none.
+    const soFar = (t: number) =>
+      joinedAt(store, s, t, (x) => (isServerSign(x) ? toldAt(s.told[x.id], t) : undefined)).on;
+    for (const at of [...new Set(moved.map((m) => m.at))].sort((a, b) => a - b)) {
       changed = true;
-      out.push(...counted(s, turned(store, s, x, on, { at, now, still: false })));
+      const before = soFar(at - 1);
+      for (const { x, on } of moved.filter((m) => m.at === at))
+        s.told[x.id] = { on, since: at, at, heard: now };
+      const then = soFar(at);
+      const when = turnAt((t) => (t < at ? before : then), at);
+      const turns: Turn[] = when ? [{ id: s.id, when, at }] : [];
+      out.push(...counted(s, byHisWord(s, turns, then, at)));
     }
   }
   if (changed) keepNow(store, all);

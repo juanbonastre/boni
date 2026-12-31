@@ -99,7 +99,7 @@ export function situationsTick(
   const known = read(signs, from, to).then(
     (of) => keepEvents(store, { from, to, of }),
     // Not read this time: what was known of the next day still holds.
-    () => undefined,
+    () => keepEvents(store, { from, to, of: new Map(signs.map((x) => [x.id, null])) }),
   );
   return [known.then(() => Promise.all(endDue(store, o)))];
 }

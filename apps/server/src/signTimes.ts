@@ -125,6 +125,8 @@ export function keepEvents(
   }
   events.set(store, now);
 }
+/** Whether his calendars have been looked at since the server started, read or not. */
+export const eventsRead = (store: UserStore): boolean => events.has(store);
 /** What was last read of one that covers that moment; null, nothing that is known. */
 export function eventsOf(store: UserStore, sign: string, at: number): readonly Stretch[] | null {
   const read = events.get(store)?.get(sign);
