@@ -118,13 +118,13 @@ export const SERVER_DEVICE = "server";
 /** The records of Boni's own that a person writes through its code (pages.ts, memories.ts). */
 const PAGED = new Set(["page", "memory"]);
 
-/** Whether an operation was made by a person's hand: in no run, by a person's device. */
+/** Whether an operation was made by a person's hand: in no run, by a person's device or by who he shares it with. */
 export function byHand(
   o: { actor: string; device: string | null; run: string | null; by: string | null },
   type?: string,
 ): boolean {
   if (o.run !== null || o.device === SERVER_DEVICE) return false;
-  if (o.actor === "user") return o.by === null || o.by.startsWith("user:");
+  if (o.actor === "user") return o.by === null || /^(user|account):/.test(o.by);
   return (
     o.actor === "system" &&
     (o.by ?? "system") === "system" &&

@@ -187,6 +187,7 @@ import {
 } from "./reply.ts";
 import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
+import { sharing } from "./shared.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { openStream } from "./streams.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
@@ -1243,6 +1244,30 @@ export function makeApp(opts: ServerOptions): App {
         if (e instanceof UpdateError)
           return send(res, e.code === "bad-request" ? 400 : 409, { error: e.code });
         throw e;
+      }
+    }
+    // A collection shared with another account of this server, on both sides (shared.ts, D-139).
+    if (/ \/api\/share[ds]\b/.test(route)) {
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (!opts.agent?.hasData) return send(res, 503, { error: "no-store" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      try {
+        const answer = await sharing({
+          db,
+          host: opts.agent,
+          account: s.user.id,
+          device: s.device,
+          route,
+          params,
+          query: url.searchParams,
+          body: () => bodyOf(req),
+        });
+        return send(res, 200, answer);
+      } catch (e) {
+        if (!(e instanceof DataError)) throw e;
+        const status = STATUS[e.code] ?? (CONFLICTS.has(e.code) ? 409 : 400);
+        return send(res, status, { error: e.code, ...e.detail });
       }
     }
     if (route.includes(" /api/data/")) {

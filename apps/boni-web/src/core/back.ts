@@ -72,7 +72,7 @@ export function backStep(
   // The phone's «Páginas» goes back a step at a time: a record to its collection, a collection or a page to the tree.
   if (s.tab === "pages" && view.kind === "row")
     return { closes: "row", leaves: { view: { kind: "collection", type: view.type } } };
-  if (s.tab === "pages" && (view.kind === "collection" || view.kind === "page"))
+  if (s.tab === "pages" && ["collection", "page", "shared"].includes(view.kind))
     return { closes: "place", leaves: { view: HOME } };
   if (view.kind === "row") return { closes: "loneRow", leaves: { view: { kind: "chat" } } };
   if (s.tab !== "home") return { closes: "tab", leaves: { tab: "home", view: HOME } };

@@ -49,7 +49,9 @@ export interface SourceRef {
     /** A flow the user saved (docs/flujos.md): what he wrote in it (its literals) is his. */
     | "flow"
     /** What Boni recorded by itself: a series and, when it is a stretch of it, from when to when (docs/datos.md DT-28). */
-    | "series";
+    | "series"
+    /** Another account of this server, with whom the collection is shared (docs/datos.md DT-57), by its number. */
+    | "account";
   id: string;
 }
 

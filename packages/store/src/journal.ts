@@ -271,6 +271,8 @@ export interface Journal
   proposalsOf(run: string): ProposalRow[];
   /** How many proposals of each state every run made: one count, never the proposals themselves (task 43). */
   proposalCounts(): { run: string; status: ProposalRow["status"]; n: number }[];
+  /** How many proposals of the runs of one origin and device wait, and how long they are in all: never read. */
+  waitingOf(origin: string, device: string): { n: number; size: number };
   /** The pending proposals' ids in one string: cheap to compare every second (Boni Calendar polls it). */
   pendingKey(): string;
   setProposal(
@@ -838,6 +840,15 @@ export function openJournal(db: DatabaseSync): Journal {
         status: ProposalRow["status"];
         n: number;
       }[],
+    waitingOf: (origin, device) => {
+      const r = db
+        .prepare(
+          `SELECT count(*) AS n, coalesce(sum(length(p.args)), 0) AS size
+           FROM proposals p JOIN runs r ON r.id = p.run WHERE p.status = 'pending' AND r.origin = ? AND r.device = ?`,
+        )
+        .get(origin, device) as { n: number; size: number };
+      return { n: Number(r.n), size: Number(r.size) };
+    },
     pendingKey: () =>
       String(
         (

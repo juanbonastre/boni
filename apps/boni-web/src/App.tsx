@@ -33,6 +33,7 @@ import { RejectedList, Unsent } from "./components/Rejected.tsx";
 import { RowMore } from "./components/RowMore.tsx";
 import { RowView } from "./components/RowView.tsx";
 import { ScreenPointer } from "./components/ScreenPointer.tsx";
+import { SharedCrumbs, SharedView } from "./components/SharedView.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { SidePanel } from "./components/SidePanel.tsx";
 import { SignedOut } from "./components/SignedOut.tsx";
@@ -57,6 +58,7 @@ import { useAskAboutCorrections } from "./core/corrections.ts";
 import { titleShown } from "./core/fileName.ts";
 import { useAskBeforeLeaving } from "./core/leaving.ts";
 import { chipTitle, drawnAt, inSidebar, inView, pointAttrs, writing } from "./core/pointing.ts";
+import { useAskAboutShared } from "./core/shared.ts";
 import { usePhoneLayout } from "./layoutSwitch.ts";
 import { MobileApp } from "./MobileApp.tsx";
 import {
@@ -111,6 +113,7 @@ export function LeavingAsked() {
 
 function AsksOnLeaving() {
   useAskAboutCorrections();
+  useAskAboutShared();
   // A note over its limit is kept nowhere, whatever is on the screen now.
   useAskBeforeLeaving(useStore((s) => Object.keys(s.longNotes).length > 0));
   // Nor may a browser have room for a page the server finds too large.
@@ -607,6 +610,8 @@ function TopBar() {
           t("nav.notes")
         ) : view.kind === "today" ? (
           t("home.today")
+        ) : view.kind === "shared" ? (
+          <SharedCrumbs />
         ) : view.kind === "memory" ? (
           t("memory.title")
         ) : view.kind === "flows" ? (
@@ -888,6 +893,8 @@ function Content() {
   if (view.kind === "allPages") return <AllPagesView />;
   if (view.kind === "today") return <TodayView />;
   if (view.kind === "memory") return <MemoryView />;
+  if (view.kind === "shared")
+    return <SharedView key={`${view.owner}:${view.type}`} owner={view.owner} type={view.type} />;
   if (view.kind === "flows") return <FlowsView />;
   if (view.kind === "collection") return <CollectionView />;
   return <Welcome error={pages?.length ? null : loadError} after={<QueueNotes />} />;

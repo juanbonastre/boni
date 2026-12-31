@@ -61,6 +61,7 @@ import { controlsOf } from "../packages/views/src/pageValues.ts";
 import { SYS } from "../packages/views/src/templates.ts";
 import { textMark } from "../packages/views/src/textMark.ts";
 
+export { sharedServer } from "./shared-rules.ts";
 export { nameKey, nameWith, placeOf, sameName, textMark };
 
 /** An answer of the server: its status and its body, as text. */
@@ -188,14 +189,14 @@ export function kept(type: Collection | undefined, field: string, v: unknown): u
 }
 
 /** The values of a write, against the collection's columns (`writesOf`). */
-function badFields(type: Collection, values: unknown): Answer | null {
+export function badFields(type: Collection, values: unknown): Answer | null {
   if (!isRec(values)) return bad("bad-values");
   const known = new Set(type.fields.map((f) => f.id));
   return Object.keys(values).some((k) => !known.has(k)) ? bad("bad-field") : null;
 }
 
 /** What of them the store refuses, and how the answer says it (`refusedValues`). */
-function badValues(type: Collection, values: Rec, held: Held, row?: string): Answer | null {
+export function badValues(type: Collection, values: Rec, held: Held, row?: string): Answer | null {
   const f = type.fields.find((x) => x.id in values && !checkValue(x, values[x.id]).ok);
   if (f) {
     const max = f.type === "text" ? MAX_TEXT : f.type === "longtext" ? MAX_LONGTEXT : null;

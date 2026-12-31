@@ -2,7 +2,7 @@
 
 **Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros), D2
 (historial), D3 (varios escritores), D4 (actores y permisos), D5 (observaciones) y D7 (la copia en el dispositivo);
-de D6, compartir, está la primera parte (§12)** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
+de D6, compartir, falta solo el dispositivo compartido (§12)** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
 medidas: la 176 (qué pesa el almacén real) y la 178 (dónde guardar observaciones; `docs/rendimiento.md`, «Dónde
 guardar las observaciones»).
 
@@ -119,13 +119,13 @@ borrar su base y su carpeta.
 
 - **DT-30** (sin fase) · Un equipo cuyos datos no son de nadie en particular es un espacio aparte, con su base y su
   carpeta. Compartir una colección con alguien no lo necesita: se queda donde está (DT-56, §12.3).
-- **DT-31** (D6c, pendiente) · Con quien se comparte tiene un nivel por colección (§4.5). Su asistente y sus
-  automatizaciones actúan ahí con el menor de los dos, el suyo y el de su dueño, y nunca leen lo que el dueño de la
-  colección tiene cerrado a la IA.
-- **DT-32** (D6c, pendiente) · Un enlace se guarda con su origen. Lo que un registro compartido señala fuera de lo
-  compartido no se enseña ni se nota: es como si el campo no lo tuviera.
-- **DT-33** (D6c, pendiente) · Una serie marcada «de otras personas» (mensajes ajenos, audio con otras voces) y lo que
-  se derive de ella no se comparten (decisión 7).
+- **DT-31** (D6c, hecho) · Con quien se comparte tiene un nivel por colección (§4.5). Su asistente y sus
+  automatizaciones no llegan a ella. Cuando lleguen, será con el menor de los dos niveles, el suyo y el de su dueño, y sin
+  leer lo que el dueño de la colección tiene cerrado a la IA.
+- **DT-32** (D6c, hecho) · Un enlace se guarda con su origen. Lo que un registro compartido señala fuera de lo
+  compartido no se enseña ni se nota. En esta versión ningún campo que enlace o lleve un fichero se comparte.
+- **DT-33** (D6c, hecho) · Una serie marcada «de otras personas» (mensajes ajenos, audio con otras voces) y lo que
+  se derive de ella no se comparten (decisión 7). Hoy no se comparte ninguna serie, marcada o no.
 
 ### 4.3 Registros: el historial como hechos
 
@@ -397,7 +397,7 @@ hecha un agente que no la construyó compara su sección con el cambio (`docs/ag
 | **D5** Observaciones | Series, meses, el proceso de análisis, interfaces en las series, retención, promover; lo derivado aparte | Una primera serie (la elige él al abrir la fase) sale en el día junto a sus eventos; en Privacidad, cuánto se guarda de ella y un «borrar este tramo» | en main |
 | **D6a** Otra cuenta en el servidor | Lo que es de una cuenta y lo que es de la máquina (§12.4) | Otra cuenta no encuentra nada suyo, no gasta sus claves de IA y no ve ni puede empezar la actualización del servidor | en main |
 | **D6b** Cuándo está libre | Una respuesta sobre su tiempo, sin dar sus datos (§12.2) | Pide cuándo puede quedar la semana que viene, ve el texto tal como saldrá y lo envía él | en main |
-| **D6c** Una colección con alguien | Un nivel para otra persona, y quitárselo (§12.3) | Comparte una colección con una segunda cuenta y los dos la cambian; lo demás suyo no lo ve la otra | pendiente |
+| **D6c** Una colección con alguien | Un nivel para otra persona, y quitárselo (§12.3) | Comparte una colección con una segunda cuenta y los dos la cambian; lo demás suyo no lo ve la otra | en main |
 | **D6d** Un dispositivo compartido | Un aparato que miran otros enseña solo lo elegido (§12.5) | Marca una tableta como compartida, elige qué enseña, y ahí no hay nada más ni se puede confirmar nada | pendiente |
 | **D7** Copia en el dispositivo | La copia local y su sincronía | Abre la app sin red, busca y edita; al volver, lo suyo entra mezclado por campo (diseño: §11) | en main |
 
@@ -955,7 +955,7 @@ las reglas de los modelos.
   para tablas por colección.
 - **SQLite, un escritor por espacio, WAL**: con una persona y sus agentes sobra. Lo que para el servidor son las
   lecturas y las copias largas (tareas 173 y 174), y esas se van al proceso de análisis, a índices o a D1.
-- **`system.db`** (D-02): en D6c gana con quién comparte cada cuenta; nada de lo que hay dentro.
+- **`system.db`** (D-02): desde D6c dice con quién comparte cada cuenta (`shares`); nada de lo que hay dentro.
 - **El motor de políticas y las etiquetas** (A-01): los permisos van por debajo, no en su lugar.
 - **La Bandeja, y la ejecución como unidad de Deshacer**: el diseño se apoya en las dos.
 - **Las interfaces en la colección, una madre por colección** (`docs/clases.md`).
@@ -1621,7 +1621,7 @@ Primero va D6b, como un texto que envía él (decidido el 2026-12-30), y despué
 |---|---|
 | Niveles por actor, y partes de una colección (D4, D-92, D-100) | Ya se puede dejar a uno leer una colección, un campo o los registros de un filtro sin que note el resto. Otra persona es un actor más: no hace falta mover nada a otra base |
 | Los cambios por campo y «Deshacer lo que hizo…» (D3) | Dos personas en la misma colección ya se mezclan, y lo que hizo una se deshace entero |
-| El chat general lo ve todo (D-113) | Lo compartido entra en el chat de quien lo recibe, con su nivel. Lo que escribe otra persona **no es del dueño**: hoy todo cambio de una persona lleva la etiqueta `user`, que da autoridad. El de otra cuenta llevará `external`, o un texto suyo mandaría en el asistente del dueño (A-01, P2) |
+| El chat general lo ve todo (D-113) | En su primera versión, lo compartido no entra en el chat de quien lo recibe. Lo que escribe otra persona **no es del dueño**: hoy todo cambio de una persona lleva la etiqueta `user`, que da autoridad. El de otra cuenta lleva `external`, o un texto suyo mandaría en el asistente del dueño (A-01, P2) |
 | Las automatizaciones que se inician al cambiar una colección (F18) | Un cambio de otra persona las inicia como cualquier otro, con lo escrito como `external`: nunca corren con más de lo que el dueño les dio |
 | La copia sin conexión (D7) | `scope` ya sabe olvidar una colección (DT-44). En su primera versión, lo compartido no se guarda en el equipo de quien lo recibe |
 | Lo creado sin red lleva el id que le pone el equipo (D-106) | Dos cuentas pueden tener el mismo id. Nombrar algo de otra cuenta lleva siempre la cuenta, nunca el id solo |
@@ -1678,16 +1678,60 @@ Que otro Boni, o una empresa, pregunte por su cuenta pide una entrada abierta a 
 
 ### 12.3 D6c: una colección con alguien
 
-- **DT-56** (D6c, pendiente) · Una colección compartida sigue en el almacén de su dueño, con sus páginas, gráficas y
+- **DT-56** (D6c, hecho) · Una colección compartida sigue en el almacén de su dueño, con sus páginas, gráficas y
   automatizaciones intactas. La otra cuenta la abre a través del servidor con un nivel (lee, propone o escribe) y con sus
   partes ocultas (§6.6), y no puede cambiar sus columnas ni compartirla. Quitarle el permiso la cierra en la llamada
   siguiente.
-- **DT-57** (D6c, pendiente) · Lo que escribe otra persona lleva la etiqueta `external` y su actor es su cuenta. El dueño
+- **DT-57** (D6c, hecho) · Lo que escribe otra persona lleva la etiqueta `external` y su actor es su cuenta. El dueño
   ve quién fue, y lo deshace como lo de cualquier otro (DT-17).
 
 **Se aparta de lo propuesto el 2026-12-01**, que era mover la colección a otra base: rompería las relaciones, las
 páginas y las automatizaciones que la usan, y con los niveles de D4 ya no aporta nada para compartir con una persona. Un
 espacio aparte queda para un equipo (DT-30).
+
+**Qué se abre, y qué no** (tarea 385). El fallo que importa aquí es enseñar de más, así que todo empieza cerrado, al revés
+que con los asistentes y las automatizaciones, que ven lo que no se les quita:
+
+- **Esa colección y ninguna otra**: ni las que tiene dentro, ni aquella de la que cuelga.
+- **Las columnas marcadas, y no «todas menos»**: una que se añade después no se ve hasta marcarla. Se cierra sola la que
+  cambia a enlace o a fichero, la que se quita y la que pasa a ser de una madre. Los identificadores salen de los nombres,
+  así que una colección o una columna rehecha con el mismo nombre es otra, y empieza cerrada. El nombre de la ficha va
+  siempre. El texto de la ficha no va si no se marca.
+- **Los textos van como están escritos**: si uno menciona una nota (`[[Título]]`) o lleva un archivo, se lee su nombre, y no
+  se abre. «Compartir» lo dice al marcar el texto.
+- **Nada que lleve a otra parte**: ni los enlaces a otras colecciones, ni los ficheros, ni las series.
+- **Ninguna señal del resto**: ni cuándo se cambió una ficha, ni cuántos cambios lleva el almacén, ni el historial, ni las
+  columnas que no ve. Un cambio en lo que no ve no cambia ninguna de sus respuestas. Queda una señal: lo que tarda la
+  respuesta puede decir que algo cambió en el almacén, no qué. Se acepta: es una persona de confianza y evitarlo costaría
+  leer la lista entera en cada pregunta.
+- **Dos llaves con el mismo número**: la fila de `shares` en `system.db` y el permiso en el almacén del dueño llevan un
+  valor que cambia cada vez que se comparte o se cambia lo compartido. Con una sola, o si no coinciden, no se abre nada,
+  así que restaurar una copia vieja de uno de los dos no devuelve ni una colección, ni una columna, ni un nivel que ya se
+  había quitado. Restaurar los dos a la vez sí deja lo compartido como estaba ese día.
+- **No llega** al chat, los asistentes, las automatizaciones, el buscador ni la copia sin conexión de quien la recibe.
+  Tampoco le avisa de nada.
+- **Solo quien lleva el servidor** ve qué otras cuentas hay y empieza a compartir con una. Otra cuenta no.
+
+Los niveles son «Ver», «Proponer» (llega a la Bandeja del dueño a nombre de esa persona, y no pasa nada hasta su «Sí») y
+«Cambiar». Se comparte desde el menú de la colección (en el teléfono, su «…»), y quien la recibe la tiene en «Compartido
+contigo».
+
+**Cuando falla (D6c)**
+
+- **Límites**: 2.000 fichas en cada respuesta, y la app pide las que faltan; 100 propuestas de una persona esperando, o 4
+  millones de caracteres entre todas, y a partir de ahí se le dice que espere. Los de un nombre y un texto son los de
+  siempre, también al proponer.
+- **Errores**: lo escrito se queda en su sitio y se dice por qué no se guardó. Una ficha nueva pedida dos veces, porque la
+  respuesta se perdió, se crea una sola vez; una propuesta aceptada entre las dos llega otra vez a la Bandeja. Con un servidor anterior no sale nada compartido, y «Compartir» lo dice.
+- **Conflicto**: si el dueño u otra persona cambió un campo o el texto mientras se escribía, no se pisa: se enseña lo que hay
+  ahora al lado de lo escrito, y guardar otra vez pone lo suyo. Un «Deshacer» de algo cambiado después no se hace, y lo dice.
+  Si otro dispositivo del dueño cambió lo compartido mientras elegía, no se guarda: ve cómo está y elige otra vez.
+  Lo que cambian otros aparece solo, en 15 segundos como mucho.
+- **Vacío**: sin otra cuenta en el servidor, «Compartir» dice qué hace falta antes. Si se deja de compartir con la colección
+  abierta, lo dice y sale de la lista; lo que estaba a medio escribir se queda ahí para copiarlo, y la colección sigue en
+  «Compartido contigo» hasta que se descarta.
+- **Móvil**: «Compartido contigo» va en «Páginas», cada ficha con su casilla, su nombre y el resto debajo. Sin conexión no se
+  abre.
 
 ### 12.4 Cómo entra otra persona, y D6a
 
@@ -1737,6 +1781,7 @@ Es de su cuenta y para su casa: no sustituye a D6c, y D6c no lo necesita.
 
 - Qué modelo de verdad elige bien `calendar.free` y separa el texto de lo que es solo para él: no se ha medido. El
   «Compartir» de Android está sin probar en un teléfono.
-- Compartir una máquina de Tailscale que lleva etiqueta, y las reglas que hacen falta: se prueba con él al llegar a D6c.
+- Compartir una máquina de Tailscale que lleva etiqueta, y las reglas que hacen falta: se prueba con el dueño al invitar a
+  la primera persona. D6c está probado con cuentas inventadas en un mismo servidor, no con otra persona de verdad.
 - Lo de otras aplicaciones se ha leído en sus páginas de ayuda a través de un buscador, sin probarlas.
 - Todas las cuentas usan la zona horaria del servidor.

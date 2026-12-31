@@ -124,6 +124,7 @@ import type { InboxService } from "./inboxActions.ts";
 import {
   ASSISTANT_RUN,
   type CardState,
+  GUEST_RUN,
   type InboxCard,
   type InboxContext,
   inboxCard,
@@ -931,21 +932,33 @@ export class AgentHost {
 
   /**
    * A change an assistant may only propose (DT-20), left in the Bandeja as any other: his «Sí» there makes it. The
-   * same one again, while it waits, is the one that waits.
+   * same one again, while it waits, is the one that waits; not when its record changed since, for that one can no longer
+   * be accepted. A person of another account proposes the same way (shared.ts), by their name as an actor.
    */
-  proposeFor(account: number, device: string, action: string, args: Record<string, Val>): string {
-    const { journal } = this.store(account);
+  proposeFor(
+    account: number,
+    device: string,
+    action: string,
+    args: Record<string, Val>,
+    origin: typeof ASSISTANT_RUN | typeof GUEST_RUN = ASSISTANT_RUN,
+  ): string {
+    const store = this.store(account);
+    const { journal } = store;
+    const about = args.id && plain(args.id);
+    const changed = typeof about === "string" ? store.get(about, { body: false }) : null;
     const said = (values: Record<string, Val>) =>
       JSON.stringify(Object.entries(values).map(([k, v]) => [k, plain(v)]));
     const same = journal.proposals("pending").find((p) => {
-      if (p.tool !== action || journal.run(p.run)?.device !== device) return false;
+      const run = p.tool === action ? journal.run(p.run) : null;
+      if (run?.device !== device || run.origin !== origin) return false;
+      if (changed && changed.entity.updated > p.created) return false;
       return said((p.args as { values: Record<string, Val> }).values) === said(args);
     });
     if (same) return same.id;
     const id = this.agent(account, true).propose({
       tool: action,
       args,
-      origin: ASSISTANT_RUN,
+      origin,
       device,
     });
     this.emit(account, "proposals", { n: 1 });
@@ -1276,8 +1289,10 @@ const OFF_ROUTES = new Set([
  */
 const isRunProposal = (store: UserStore, p: { tool: string; run: string } | null): boolean =>
   p?.tool === ACCEPT_RUN || isClash(p?.tool) || p?.tool === FOLLOW || fromAssistant(store, p);
-const fromAssistant = (store: UserStore, p: { run: string } | null): boolean =>
-  !!p && store.journal.run(p.run)?.origin === ASSISTANT_RUN;
+const fromAssistant = (store: UserStore, p: { run: string } | null): boolean => {
+  const origin = p && store.journal.run(p.run)?.origin;
+  return origin === ASSISTANT_RUN || origin === GUEST_RUN;
+};
 
 /** A conversation's turns for the device that asks; `working`, one Boni is on right now, here or for another device. */
 function turnsShown(

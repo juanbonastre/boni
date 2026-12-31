@@ -15,6 +15,7 @@ const TAB: Record<View["kind"], Tab | null> = {
   row: "pages",
   flows: "pages",
   allPages: "pages",
+  shared: "pages",
   // Inicio is today (its «Hoy»), so the two are one place.
   today: "home",
   chat: "boni",

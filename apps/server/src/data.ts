@@ -42,12 +42,14 @@ import {
   type Clash,
   closedToAi,
   filterReads,
+  kindOf,
   levelRank,
   type OpMeta,
   reaches,
   StoreError,
   titleColumn,
   type UserStore,
+  wholeOf,
   type Zone,
 } from "@boni/store";
 import {
@@ -789,7 +791,7 @@ export const writesOf = (
   store: UserStore,
   type: string,
   values: unknown,
-  device: string | undefined,
+  who: Who,
 ): Record<string, { value: unknown; label: ReturnType<typeof label> }> => {
   const def = userTypes(store).find((t) => t.id === type);
   if (!def) throw new DataError("not-found");
@@ -800,20 +802,23 @@ export const writesOf = (
     const f = def.fields.find((x) => x.id === fid && !x.archived);
     if (!f) throw new DataError("bad-field");
     out[fid] = {
-      value: chosenIn(store, type, f, value),
-      label: label(
-        "user",
-        f.sensitivity ?? def.sensitivity,
-        [{ kind: "user-edit", id: device ?? "device" }],
-        Boolean(def.thirdParty),
-      ),
+      // What an option that is there no more was called is not a guest's to be told (D-139): a text is what they sent.
+      value: isGuest(who) ? value : chosenIn(store, type, f, value),
+      label: valueLabel(who, f.sensitivity ?? def.sensitivity, Boolean(def.thirdParty)),
     };
   }
   return out;
 };
+const isGuest = (who: Who): boolean =>
+  typeof who === "object" && kindOf(who.meta.by ?? "") === "guest";
+/** What a value written in a row is labelled with: the owner's own, or what whoever writes it was given. */
+const valueLabel = (who: Who, sensitivity: TypeDef["sensitivity"], thirdParty: boolean): Label =>
+  typeof who === "object"
+    ? join(who.label, label("user", sensitivity, [], thirdParty))
+    : label("user", sensitivity, [{ kind: "user-edit", id: who ?? "device" }], thirdParty);
 
 /** What was wrong with some values a write was refused for: a text over its limit, or the kind that did not fit. */
-function refusedValues(def: TypeDef | undefined, writes: unknown): DataError {
+export function refusedValues(def: TypeDef | undefined, writes: unknown): DataError {
   const values = (writes && typeof writes === "object" ? writes : {}) as Record<string, unknown>;
   const f = def?.fields.find((x) => x.id in values && !checkValue(x, values[x.id]).ok);
   const v = f && values[f.id];
@@ -846,17 +851,11 @@ const editLabel = (who: Who, sensitivity: TypeDef["sensitivity"]): Label =>
     ? join(who.label, label("user", sensitivity, []))
     : label("user", sensitivity, [{ kind: "user-edit", id: who ?? "?" }]);
 
-export function createRow(
-  store: UserStore,
-  type: string,
-  values: unknown,
-  device?: string,
-  id?: string,
-) {
+export function createRow(store: UserStore, type: string, values: unknown, who?: Who, id?: string) {
   return refusedAs(
     () => refusedValues(store.schema().types[type], values),
     () => {
-      const e = store.create(type, writesOf(store, type, values, device), meta(device), id);
+      const e = store.create(type, writesOf(store, type, values, who), meta(who), id);
       return { id: e.entity.id, values: e.entity.values, updated: e.entity.updated };
     },
   );
@@ -1141,7 +1140,7 @@ export function updateRow(
   store: UserStore,
   id: string,
   values: unknown,
-  device?: string,
+  who?: Who,
   body?: unknown,
   was?: unknown,
   bodyPart?: unknown,
@@ -1152,13 +1151,18 @@ export function updateRow(
   if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
     throw new DataError("not-found");
   try {
-    const writes = writesOf(store, e.entity.type, values ?? {}, device);
+    const writes = writesOf(store, e.entity.type, values ?? {}, who);
+    // Who wrote what is the whole store's to say: a guest's (`access.as`) says nothing of the others.
+    const all = wholeOf(store);
     const changed = changedSince(store.schema().types[e.entity.type], e.entity.values, values, was);
     // What an automation or an assistant wrote there meanwhile gives way and is offered in the Bandeja (DT-16); what
     // another of the person's devices wrote is asked about, as he may not know of it (task 211), also when one of those
     // wrote over it after.
-    const others = changed.map(([f, known]) => [f, store.writersSince(id, f, known)] as const);
-    const his = others.filter(([, l]) => !l.length || l.some((w) => w.person)).map(([f]) => f);
+    const others = changed.map(([f, known]) => [f, all.writersSince(id, f, known)] as const);
+    // A guest is asked about any change: by which ones they are not, they would learn what a value was before.
+    const his = others
+      .filter(([, l]) => isGuest(who) || !l.length || l.some((w) => w.person))
+      .map(([f]) => f);
     if (his.length)
       throw new RowChanged(his, {
         id,
@@ -1175,16 +1179,11 @@ export function updateRow(
       const def = userTypes(store).find((t) => t.id === e.entity.type);
       writes[BODY] = {
         value: text || null,
-        label: label(
-          "user",
-          def?.sensitivity ?? "personal",
-          [{ kind: "user-edit", id: device ?? "device" }],
-          Boolean(def?.thirdParty),
-        ),
+        label: valueLabel(who, def?.sensitivity ?? "personal", Boolean(def?.thirdParty)),
       };
     }
     const u = store.batch(() => {
-      const done = store.update(id, writes, meta(device));
+      const done = store.update(id, writes, meta(who));
       const clashes = others.flatMap(([field, [other]]): Clash[] => {
         const kept = done.entity.values[field] ?? null;
         const l = e.labels[field] ?? writes[field]?.label;
@@ -1192,7 +1191,7 @@ export function updateRow(
         const left = e.entity.values[field] ?? null;
         return [{ field, was: null, kept, left, label: l, mine: false, other }];
       });
-      offerClashes(store, id, clashes, meta(device));
+      offerClashes(all, id, clashes, meta(who));
       return done;
     });
     return {
@@ -1208,32 +1207,52 @@ export function updateRow(
   }
 }
 
-export function removeRow(store: UserStore, id: string, device?: string) {
+export function removeRow(store: UserStore, id: string, who?: Who) {
   const e = store.get(id);
   if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
     throw new DataError("not-found");
-  store.remove(id, meta(device));
+  store.remove(id, meta(who));
+}
+/**
+ * Refuses a change of a row that is not as whoever asks knew it (`was`, `bodyWas`: as `updateRow` takes them), for what
+ * does not write it now: one that is deleted, or only proposed.
+ */
+export function mustBe(
+  store: UserStore,
+  e: Entity,
+  { values, was, bodyWas }: { values: unknown; was?: unknown; bodyWas?: unknown },
+): void {
+  const changed = changedSince(store.schema().types[e.type], e.values, values, was);
+  const row = { id: e.id, values: e.values, updated: e.updated };
+  if (changed.length)
+    throw new RowChanged(
+      changed.map(([f]) => f),
+      row,
+    );
+  const text = e.body ?? "";
+  if (Array.isArray(bodyWas) && !bodyWas.includes(textMark(text)))
+    throw new DataError("text-changed", { text, ...markOf(text) });
 }
 
 /**
  * A row back from the trash. Of a collection deleted since, the collection comes back with it (and those it was in),
  * as there is nowhere else to put it: answered by its name, which gets a number when another has taken it (task 244).
  */
-export function restoreRow(store: UserStore, id: string, device?: string): { collection?: string } {
+export function restoreRow(store: UserStore, id: string, who?: Who): { collection?: string } {
   const e = store.get(id);
   const def = trashTypes(store).find((t) => t.id === e?.entity.type);
   if (e?.entity.deleted === undefined || !def) throw new DataError("not-found");
   return store.batch(() => {
     const back = def.archived === true;
-    if (back) bringBack(store, def, device);
-    store.restore(id, meta(device));
+    if (back) bringBack(store, def, who);
+    store.restore(id, meta(who));
     const name = store.schema().types[def.id]?.name ?? def.name;
     return back ? { collection: name } : {};
   });
 }
 
 /** A deleted collection back with its mothers that were deleted after it. */
-function bringBack(store: UserStore, def: TypeDef, device?: string): void {
+function bringBack(store: UserStore, def: TypeDef, who?: Who): void {
   for (let t: TypeDef | undefined = def; t; t = store.schema().types[t.parent ?? ""]) {
     if (!t.archived) continue;
     const { id, key, name } = t;
@@ -1241,11 +1260,11 @@ function bringBack(store: UserStore, def: TypeDef, device?: string): void {
     const taken = (n: string) => others.some((x) => sameName(x.name, n));
     let free = name;
     for (let n = 2; taken(free); n++) free = nameWith(name, ` ${n}`);
-    store.applySchema({ op: "archive_type", type: id, archived: false }, meta(device));
+    store.applySchema({ op: "archive_type", type: id, archived: false }, meta(who));
     if (free !== name)
       store.applySchema(
-        { op: "rename_type", type: id, key, name: free, label: editLabel(device, t.sensitivity) },
-        meta(device),
+        { op: "rename_type", type: id, key, name: free, label: editLabel(who, t.sensitivity) },
+        meta(who),
       );
   }
 }
@@ -1591,7 +1610,7 @@ const usedAll = (store: UserStore, type: string, field: string) =>
     .map((e) => e.entity)
     .filter((e) => !isEmptyValue(e.values[field]));
 
-const isEmptyValue = (v: unknown) =>
+export const isEmptyValue = (v: unknown) =>
   v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length);
 
 /** How many values of `f` a change to `to` would leave empty (not valid in the new kind), the trash's included. */

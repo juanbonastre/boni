@@ -198,7 +198,9 @@ describe("accounts and sessions", () => {
     addAccount(was, "ana", PASS);
     addAccount(was, "bea", PASS);
     // As that server left it.
-    was.exec("ALTER TABLE accounts DROP COLUMN keeps_server; PRAGMA user_version = 3;");
+    was.exec(
+      "DROP TABLE shares; ALTER TABLE accounts DROP COLUMN keeps_server; PRAGMA user_version = 3;",
+    );
     was.close();
     const db = openSystemDb(path);
     expect([keepsServer(db, 1), keepsServer(db, 2)]).toEqual([true, true]);

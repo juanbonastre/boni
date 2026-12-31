@@ -13,6 +13,7 @@ import {
 } from "@boni/agent";
 import type { TypeDef } from "@boni/entities";
 import {
+  kindOf,
   languageOf,
   type ProposalRow,
   type RecentOp,
@@ -26,18 +27,19 @@ import { packaged } from "./automations/words.ts";
 import { MAIL_FLOW } from "./boniIds.ts";
 import { takenTitle } from "./clashes.ts";
 import { mapOwnerOf } from "./flowMap.ts";
-import { ASSISTANT_RUN, rowsOf, whenOf } from "./inboxCard.ts";
+import { ASSISTANT_RUN, GUEST_RUN, rowsOf, whenOf } from "./inboxCard.ts";
 import { clockRows } from "./invitationWhen.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { whatOf } from "./runInfo.ts";
+import { nameOfActor } from "./systemCollections.ts";
 
 export interface Origin {
-  /** Who made it: a flow's run, the conversation, the user, an assistant by the MCP, an import, the mail's connector,
-   * or Boni's own code. */
-  by: "flow" | "chat" | "user" | "assistant" | "import" | "connector" | "boni";
+  /** Who made it: a flow's run, the conversation, the user, an assistant by the MCP, another account's person (shared.ts), an
+   * import, the mail's connector, or Boni's own code. */
+  by: "flow" | "chat" | "user" | "assistant" | "guest" | "import" | "connector" | "boni";
   /** When it was made. */
   at: number;
-  /** The user's device, or the assistant's name. */
+  /** The user's device, or the name of the assistant or of the other person. */
   device: string | null;
   /** The run that made it or proposed it, and the node of the map it belongs to: the app draws it there. */
   run: {
@@ -128,8 +130,8 @@ function ranBy(
 ): { by: Origin["by"]; flow: string | null; input: string | null } {
   const by: Origin["by"] = run.flow
     ? "flow"
-    : run.origin === ASSISTANT_RUN
-      ? "assistant"
+    : run.origin === ASSISTANT_RUN || run.origin === GUEST_RUN
+      ? run.origin
       : run.turn || run.origin === "turn"
         ? "chat"
         : whatOf(store, run, mailAccount).kind === "mail"
@@ -144,6 +146,7 @@ function ranBy(
 const wroteBy = (by: string): Origin["by"] => {
   if (by.startsWith("user")) return "user";
   if (by.startsWith("mcp:")) return "assistant";
+  if (by.startsWith("account:")) return "guest";
   if (by === "import") return "import";
   if (by.startsWith("connector")) return "connector";
   return "boni";
@@ -211,11 +214,13 @@ export function recordOrigin(
     by: who,
     at: made.at,
     device:
-      who === "assistant"
-        ? (run?.device ?? made.by.slice("mcp:".length, 40))
-        : who === "user"
-          ? made.device
-          : null,
+      who === "guest"
+        ? nameOfActor(store, run?.device ?? made.by)
+        : who === "assistant"
+          ? (run?.device ?? made.by.slice("mcp:".length, 40))
+          : who === "user"
+            ? made.device
+            : null,
     run: run
       ? {
           id: run.id,
@@ -281,11 +286,13 @@ export function changeFacts(
   return {
     by,
     device:
-      by === "assistant"
-        ? (run?.device ?? op.by.slice("mcp:".length, 40))
-        : by === "user"
-          ? op.device
-          : null,
+      by === "guest"
+        ? nameOfActor(store, run?.device ?? op.by)
+        : by === "assistant"
+          ? (run?.device ?? op.by.slice("mcp:".length, 40))
+          : by === "user"
+            ? op.device
+            : null,
     flow: ran?.flow ? { id: ran.flow, name: flow?.name ?? ran.flow, version: null } : null,
   };
 }

@@ -16,6 +16,7 @@ import {
   openPage,
   setTableNow,
   showFlows,
+  showShared,
   useStore,
   useViews,
   watchRows,
@@ -26,6 +27,7 @@ import { ViewBar } from "./DatabaseHead.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { doneOf, LargeTitle } from "./MobileParts.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
+import { useSharedWithMe } from "./SharedView.tsx";
 import { useSteadyRows } from "./steadyRows.ts";
 import { TableFiles } from "./TableFiles.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
@@ -35,6 +37,7 @@ export function MobileLibrary() {
   const t = useStore((s) => s.t);
   const pages = useStore((s) => s.pages);
   const types = useStore((s) => s.dataTypes);
+  const shared = useSharedWithMe();
   const failed = useStore((s) => (s.dataTypes ? null : s.notLoaded.types));
   useEffect(() => {
     void loadDataTypes();
@@ -97,6 +100,27 @@ export function MobileLibrary() {
                     )}
                   </span>
                   {d.count !== undefined && <span className="m-count">{d.count}</span>}
+                  <ChevronRight size={18} strokeWidth={1.8} className="m-chev" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {shared.length > 0 && (
+        <section>
+          <h2 className="m-label">{t("shared.section")}</h2>
+          <ul className="m-group">
+            {shared.map((c) => (
+              <li key={`${c.owner.id}:${c.id}`} className="m-item">
+                <button type="button" className="m-item-main row" onClick={() => showShared(c)}>
+                  <span className="m-item-icon">
+                    <ThingIcon of={c} size={20} none={Database} />
+                  </span>
+                  <span className="m-item-text">
+                    <span className="m-item-title">{c.name}</span>
+                    <span className="m-item-sub">{c.owner.name}</span>
+                  </span>
                   <ChevronRight size={18} strokeWidth={1.8} className="m-chev" />
                 </button>
               </li>

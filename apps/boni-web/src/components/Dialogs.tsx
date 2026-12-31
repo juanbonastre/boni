@@ -1,10 +1,11 @@
 /** The dialogs that open over any screen, the computer's and the phone's: one that fails is closed, and the screen goes on. */
-import { askMovePage, closeTrash, openFind, openSettings, useStore } from "../store.ts";
+import { askMovePage, askShare, closeTrash, openFind, openSettings, useStore } from "../store.ts";
 import { FileUseDialog } from "./FileUseDialog.tsx";
 import { MovePage } from "./MovePage.tsx";
 import { Part } from "./Part.tsx";
 import { QuickFind, TrashDialog } from "./QuickFind.tsx";
 import { SettingsModal } from "./SettingsModal.tsx";
+import { ShareDialog } from "./ShareDialog.tsx";
 import { LeavingDialog } from "./Waits.tsx";
 
 export function Dialogs() {
@@ -14,6 +15,7 @@ export function Dialogs() {
   const moving = useStore((s) => s.movingPage);
   const fileUse = useStore((s) => s.fileUse);
   const leaving = useStore((s) => s.leaving);
+  const sharing = useStore((s) => s.sharing);
   return (
     <>
       {settingsOpen && (
@@ -29,6 +31,11 @@ export function Dialogs() {
       {trashOpen && (
         <Part look="over" close={closeTrash}>
           <TrashDialog />
+        </Part>
+      )}
+      {sharing !== null && (
+        <Part look="over" close={() => askShare(null)}>
+          <ShareDialog key={sharing} type={sharing} />
         </Part>
       )}
       <Part look="over" on={moving} close={() => askMovePage(null)}>

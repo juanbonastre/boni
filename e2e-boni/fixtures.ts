@@ -9,6 +9,7 @@ import { resolveTemplateLinks, templatePage } from "../packages/views/src/templa
 import { boniEngine, boniTypes } from "./boni-records.ts";
 import { type MoneyEdits, moneyEngine, moneyTypes } from "./money-records.ts";
 import type { Held } from "./server-rules.ts";
+import type { SharedSeed, SharesSeed } from "./shared-rules.ts";
 
 /** The server's documented answers (`api/examples`): the fake server below answers with them. */
 const DIR = join(import.meta.dirname, "..", "apps", "boni-web", "api", "examples");
@@ -403,6 +404,10 @@ export interface Options {
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
   /** «Cuándo estás libre» (`/api/data/free`, task 372): what only he is told, and his calendars; null: a server before it. */
   free?: { aside?: string[]; calendars?: { id: string; name: string }[] } | null;
+  /** Collections others share with this account (`/api/shared`, D-139), kept as they are changed; null: a server before it. */
+  shared?: SharedSeed[] | null;
+  /** What it shares with others and with whom it can (`/api/shares`). */
+  shares?: Partial<SharesSeed>;
   /** How many were left undone, the ones the server leaves out too. */
   leftTotal?: number;
   /**
@@ -594,7 +599,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
   await page.addInitScript(
     ({ examples, opts, pages, boni, money }) => {
       const w = window as unknown as Record<string, unknown>;
-      const { refusal, sameName, nameWith, nameKey, kept, textMark, placeOf } =
+      const { refusal, sameName, nameWith, nameKey, kept, textMark, placeOf, sharedServer } =
         w.__serverRules as typeof import("./server-rules.ts");
       const record = (key: string, v: string) => {
         const list = (w[key] as string[] | undefined) ?? [];
@@ -4561,6 +4566,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (no) record("__bodies", `${method} ${path.split("?")[0]} ${JSON.stringify(body)}`);
         return no;
       };
+      const sharedAnswer = sharedServer(
+        opts.shared ?? [],
+        { people: [], shares: [], keeps: true, ...opts.shares },
+        () => held().collections,
+      );
       let refusedLater = opts.refusedCaptures ?? [];
       const answer = (method: string, path: string, body?: unknown): [number, string] | null => {
         const p = path.split("?")[0]!;
@@ -4693,6 +4703,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           rowLog.push("$types");
         if (method !== "GET" && p.startsWith("api/pages") && !/\/(shown|feed)/.test(p))
           rowLog.push("$page");
+        const sharedNow = opts.shared === null ? null : sharedAnswer(method, path, body);
+        if (sharedNow) return sharedNow;
         const leftNow = leftAnswer(method, p, body);
         if (leftNow) return leftNow;
         const remembered = memoryAnswer(method, p, path, body);

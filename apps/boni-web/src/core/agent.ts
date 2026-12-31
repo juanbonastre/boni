@@ -53,6 +53,17 @@ import {
 } from "./pageLinks.ts";
 import { type ControlRef, type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { type MadeOf, madeIn } from "./screenReads.ts";
+import {
+  type OwnShares,
+  parseOwnShares,
+  parseSharedList,
+  parseSharedRow,
+  parseSharedRows,
+  type SharedCollection,
+  type SharedRow,
+  type SharedRows,
+  type ShareLevel,
+} from "./shared.ts";
 import { parseTalks, type TalksFound } from "./talkFound.ts";
 import type { RowWrite } from "./unsent.ts";
 import { tracked } from "./wait.ts";
@@ -1155,7 +1166,7 @@ export interface RunDetail {
 
 /** Who made a record and from what («¿De dónde viene?», apps/server origin.ts). */
 export interface Origin {
-  by: "flow" | "chat" | "user" | "assistant" | "import" | "connector" | "boni";
+  by: "flow" | "chat" | "user" | "assistant" | "import" | "connector" | "boni" | "guest";
   at: number;
   /** The user's device, or the assistant's name. */
   device: string | null;
@@ -1185,6 +1196,7 @@ const ORIGIN_BY: readonly Origin["by"][] = [
   "import",
   "connector",
   "boni",
+  "guest",
 ];
 export function parseOrigin(b: unknown): Origin | null {
   if (!isObj(b)) return null;
@@ -4243,6 +4255,13 @@ const startedOf = (b: unknown): { id: string; name: string; run: string } | null
   return id && run ? { id, run, name: str(a?.name, 200) ?? "" } : null;
 };
 
+/** A collection someone shared with this account, by who shares it. */
+export type SharedAt = Pick<SharedCollection, "owner" | "id">;
+const rowsAt = (at: SharedAt, row?: string) =>
+  `/${at.owner.id}/${encodeURIComponent(at.id)}/rows${row === undefined ? "" : `/${encodeURIComponent(row)}`}`;
+const parseSharedAnswer = (v: unknown): SharedRow | null =>
+  isObj(v) ? parseSharedRow(v.row) : null;
+
 /**
  * The whole text of a write that carries only what changed in it (`bodyPart`), by its request: what this device shows
  * without network over its copy until the copy has it (docs/datos.md DT-45).
@@ -4927,6 +4946,69 @@ export class AgentApi {
       .join("&");
     return parseActions(await this.call("GET", `actions?${qs}`, undefined, "api/data/audit/"));
   };
+  // Collections shared between two accounts of one server (core/shared.ts, D-139). What this one shares:
+  shares = async (): Promise<OwnShares> =>
+    parseOwnShares(await this.call("GET", "", undefined, "api/shares", true));
+  setShare = async (
+    type: string,
+    account: number,
+    /** `was`: the `key` of what it was chosen over, null when it was not shared; with another there, a 409. */
+    to: { level: ShareLevel; fields: string[]; was: string | null } | null,
+  ): Promise<OwnShares> => {
+    const path = `/${encodeURIComponent(type)}/${account}`;
+    return parseOwnShares(
+      await (to
+        ? this.call("PUT", path, to, "api/shares")
+        : this.call("DELETE", path, undefined, "api/shares")),
+    );
+  };
+  /** What is shared with it. */
+  sharedWithMe = async (): Promise<SharedCollection[]> =>
+    parseSharedList(await this.call("GET", "", undefined, "api/shared", true));
+  /** A page of its rows; null: nothing changed since `mark`, asked every few seconds. */
+  sharedRows = async (
+    at: SharedAt,
+    { after, mark }: { after?: string | null; mark?: string | null } = {},
+  ): Promise<SharedRows | null> => {
+    const q = new URLSearchParams({ ...(after ? { after } : {}), ...(mark ? { mark } : {}) });
+    const asked = q.size ? `?${q}` : "";
+    return parseSharedRows(
+      await this.call("GET", `${rowsAt(at)}${asked}`, undefined, "api/shared", !!mark),
+    );
+  };
+  sharedRow = async (at: SharedAt, id: string): Promise<SharedRow | null> =>
+    parseSharedAnswer(await this.call("GET", rowsAt(at, id), undefined, "api/shared"));
+  /** The row as it is then; null: it was proposed to its owner, who decides. */
+  addSharedRow = async (
+    at: SharedAt,
+    row: { id: string; values: Record<string, DataValue>; body?: string },
+  ): Promise<SharedRow | null> =>
+    parseSharedAnswer(await this.call("POST", rowsAt(at), row, "api/shared"));
+  /** `was`: what each field may hold, and the marks its text may have; any other is a 409. */
+  saveSharedRow = async (
+    at: SharedAt,
+    id: string,
+    to: {
+      values: Record<string, DataValue>;
+      was: Record<string, DataValue[]>;
+      body?: string;
+      bodyWas?: string[];
+    },
+  ): Promise<SharedRow | null> =>
+    parseSharedAnswer(await this.call("PUT", rowsAt(at, id), to, "api/shared"));
+  /** Whether it was deleted; false: proposed to its owner. `was`: only as it was then, or a 409 (`saveSharedRow`). */
+  deleteSharedRow = async (
+    at: SharedAt,
+    id: string,
+    was?: { was: Record<string, DataValue[]>; bodyWas?: string[] },
+  ): Promise<boolean> => {
+    const b = await this.call("DELETE", rowsAt(at, id), was, "api/shared");
+    return !(isObj(b) && b.proposed === true);
+  };
+  restoreSharedRow = async (at: SharedAt, id: string): Promise<SharedRow | null> =>
+    parseSharedAnswer(
+      await this.call("POST", `${rowsAt(at, id)}/restore`, undefined, "api/shared"),
+    );
   // What Boni remembers (core/memories.ts), from his personal devices.
   memories = async (): Promise<MemoryItem[]> =>
     parseMemories(await this.call("GET", "memories", undefined, "api/data/"));

@@ -539,6 +539,13 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/agent/search": "si la conversación busca en internet (D-121)",
   "PUT /api/agent/webs": "si sus automatizaciones salen a internet (IN-13)",
   "PUT /api/agent/access/:type": "quién llega a una colección y con qué nivel (DT-20)",
+  "PUT /api/shares/:type/:account": "con quién comparte una colección y qué ve de ella (D-139)",
+  "DELETE /api/shares/:type/:account": "con quién comparte una colección (D-139)",
+  "POST /api/shared/:owner/:type/rows": "lo de otra persona: lo cambia él, no su IA (D-139)",
+  "PUT /api/shared/:owner/:type/rows/:id": "lo de otra persona: lo cambia él, no su IA (D-139)",
+  "DELETE /api/shared/:owner/:type/rows/:id": "lo de otra persona: lo cambia él, no su IA (D-139)",
+  "POST /api/shared/:owner/:type/rows/:id/restore":
+    "lo de otra persona: lo cambia él, no su IA (D-139)",
   "POST /api/data/types/:type/rules": "el nivel de una parte de una colección para la IA (A-04)",
   "PUT /api/data/rules/:id": "el nivel de una parte de una colección para la IA (A-04)",
   "DELETE /api/data/rules/:id": "el nivel de una parte de una colección para la IA (A-04)",

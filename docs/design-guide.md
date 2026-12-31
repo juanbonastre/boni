@@ -2629,6 +2629,23 @@ AU-222). Who answers it or puts it away is what the server
   «Sí», «No» and «Cambiarlo…» as the card has. «Cambiarlo…» turns it into a box with «Guardar» and «Cancelar»
   (Ctrl+Enter saves, `Esc` only leaves the box). Every change says so in a toast with «Deshacer», which is Ctrl+Z too, and
   leaves the focus on that memory, or on the one beside it once it is taken out. `Esc` goes back to the conversation.
+- **A collection shared with somebody** (task 385; docs/datos.md §12.3).
+  - *Who shares it*: «Compartir…» in the collection's menu in the sidebar, and in its «…» on the phone, opens a window
+    (`ShareDialog.tsx`): with whom, «Ver», «Proponer» or «Cambiar» as a segmented control with one line that says what the
+    chosen one means, and a box for each column, the text's unticked. What is never shared and what is not yet is said under
+    them. Who has it already is listed on top with «Cambiar» and «Dejar de compartir», which has «Deshacer». Beside the
+    collection's name, «Compartida con …» in `--accent`, only while it is.
+  - *Who receives it*: «Compartido contigo» in the sidebar over «Páginas» (in «Páginas» on the phone), only when there is
+    something, each with its owner's name in `--muted`. Its screen (`SharedView.tsx`) says under the name whose it is and
+    what one may do. A box to write in adds by name alone, Enter after Enter, and keeps the focus; «Con más datos» opens the
+    form. The computer has a plain table and the phone two-line items, with the boxes ticked where they are; a name opens the
+    form (`SharedRowForm.tsx`), one control for each column.
+  - Closing the form (`Esc`, ✕, Atrás) loses nothing: what is written stays, its line says «Sin guardar», and
+    «Descartar» throws it away. In a browser a reload asks first. What somebody else changed meanwhile is said under its
+    control and what was written stays; saving again puts it.
+  - What was written and has no place any more (it stopped being shared, its record went) is under the list, to be copied or
+    thrown away (`SharedLeft.tsx`); until then the collection stays in «Compartido contigo».
+  - Every value is another person's: plain text, an address too, never a link.
 - **Two values at once** (task 262, `ClashCard` in `InboxCards.tsx`; docs/datos.md DT-16). What an automation or an
   assistant wrote in a field the owner changed at the same time: his stays and the other waits here, the same card as
   every proposal, every value as plain text painted by code. «Dos valores a la vez» as its kind, the record's title (a

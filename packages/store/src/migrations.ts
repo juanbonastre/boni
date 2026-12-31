@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { accessMigration } from "./access.ts";
+import { accessMigration, shareMigration } from "./access.ts";
 import { chainExisting } from "./audit.ts";
 import { AUTOMATION_PACKAGES_MIGRATION } from "./automationPackages.ts";
 import {
@@ -626,6 +626,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   FORMER_TITLES_MIGRATION,
   // The writes of a device that are over, for one that comes late to do nothing (D-119, task 368).
   SETTLED_WRITES_MIGRATION,
+  // The fields a guest sees of a collection shared with them (docs/datos.md §12.3, D-139, task 385).
+  shareMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

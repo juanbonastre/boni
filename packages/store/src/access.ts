@@ -1,9 +1,18 @@
+import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ancestors, type Schema, type TypeId, type Value } from "@boni/entities";
+import { isDeepStrictEqual } from "node:util";
+import {
+  ancestors,
+  type FieldDef,
+  type Schema,
+  type SchemaOp,
+  type TypeId,
+  type Value,
+} from "@boni/entities";
 import { StoreError } from "./errors.ts";
 import { LEVELS, type Level, least, type PartLevel, reaches } from "./levels.ts";
 import { type ObservationStore, seriesOf } from "./observations.ts";
-import { type Limits, openParts, type Part, seenBy } from "./parts.ts";
+import { type Limits, openParts, type Part, seenBy, TEXT } from "./parts.ts";
 import type { AiLevel, OpMeta, UserStore } from "./store.ts";
 
 /**
@@ -19,19 +28,37 @@ import type { AiLevel, OpMeta, UserStore } from "./store.ts";
 
 export type ActorKind =
   | "person"
+  | "guest"
   | "assistant"
   | "automation"
   | "extension"
   | "connection"
   | "system";
 export interface ActorRow {
-  /** `user`, `user:<device>`, `mcp:<device>`, `automation:<id>`, `extension:<id>`, `connector`, `agent`, `system`… */
+  /** `user`, `user:<device>`, `account:<n>`, `mcp:<device>`, `automation:<id>`, `extension:<id>`, `connector`, `agent`… */
   id: string;
   kind: ActorKind;
   /** Null until somebody gives it (`nameActor`); an automation's and an extension's are kept after they are deleted. */
   name: string | null;
-  /** The person it acts for; null for the person. */
+  /** The person it acts for; null for the person, and for another account's, who acts for nobody here. */
   owner: string | null;
+}
+/** What another account's person can be let do in a collection: neither its columns nor sharing it. */
+export const SHARE_LEVELS = ["read", "propose", "write"] as const satisfies readonly Level[];
+export type ShareLevel = (typeof SHARE_LEVELS)[number];
+/**
+ * A collection shared with another account's person (docs/datos.md §12.3, DT-56). The rule is the other way round than
+ * for the rest: with no row there is nothing, and with one, only this collection (none inside it) and the fields named.
+ */
+export interface Share {
+  actor: string;
+  type: TypeId;
+  level: ShareLevel;
+  /** The fields they see (`$body`: its text). One that is not here is hidden, so a column made later is too. */
+  fields: string[];
+  /** Another each time it is shared or changed: kept outside this store too, it tells an old copy of it from what it says now. */
+  key: string;
+  at: number;
 }
 /** What the owner set for one actor in one collection, or in one series (`seriesScope`: `series:<id>`). */
 export interface Grant {
@@ -59,6 +86,7 @@ const PERSON = "user";
 
 const KIND_BY_PREFIX: readonly (readonly [string, ActorKind])[] = [
   ["user:", "person"],
+  ["account:", "guest"],
   ["mcp:", "assistant"],
   ["automation:", "automation"],
   ["extension:", "extension"],
@@ -70,6 +98,13 @@ export function kindOf(id: string): ActorKind {
   if (id === CONNECTION) return "connection";
   return KIND_BY_PREFIX.find(([p]) => id.startsWith(p))?.[1] ?? "system";
 }
+/** The person of another account of this server, as an actor of the store of who shares with them. */
+export const guestActor = (account: number): string => `account:${account}`;
+/** The columns that say nothing outside their store: a record of another collection, a file. */
+const STAYS: ReadonlySet<string> = new Set(["relation", "file"]);
+/** Whether a column can be shown to another account's person; one in the trash, or kept but not shown, cannot. */
+export const canShow = (f: Pick<FieldDef, "type" | "archived" | "hidden">): boolean =>
+  !f.archived && !f.hidden && !STAYS.has(f.type);
 /** The kinds the owner can limit collection by collection; the models have their own levels (`setAiAccess`). */
 const LIMITED: ReadonlySet<ActorKind> = new Set([
   "assistant",
@@ -118,6 +153,13 @@ export function accessMigration(db: DatabaseSync): void {
      UNION ALL SELECT actor, type, NULL, level, 0 FROM grants;`);
 }
 
+/** Which fields of a shared collection its guest sees, and which of the times it was shared this is. It may run again, as the one above. */
+export function shareMigration(db: DatabaseSync): void {
+  const has = db.prepare("SELECT 1 FROM pragma_table_info('grants') WHERE name = 'shown'").get();
+  if (!has)
+    db.exec("ALTER TABLE grants ADD COLUMN shown TEXT; ALTER TABLE grants ADD COLUMN key TEXT;");
+}
+
 /** Where a store somebody limited has keeps the whole one it is over (`wholeOf`). */
 const WHOLE = Symbol("whole");
 /** The owner's own store, of one `access.as` gave; itself, when it is that one. For code that decides, never to show. */
@@ -133,12 +175,23 @@ export interface Access {
   actors(): ActorRow[];
   /** Gives an actor its name (its row, too, when it has written nothing yet); null leaves the one it has. */
   nameActor(id: string, name: string | null): void;
+  /** The name an actor was given (`nameActor`); null while it has none. */
+  nameOf(id: string): string | null;
   /** The actor each operation cites, by its number. */
   actorsOf(seqs: readonly number[]): Map<number, string>;
   /** Every permission in one list (DT-20): what the models see, whole and by parts, and what each actor was given. */
   permissions(): Permission[];
-  /** What the owner set, one row for each actor and collection, without what the models see. */
+  /** What the owner set, one row for each actor and collection, without what the models see nor what he shares. */
   grants(): Grant[];
+  /** The collections shared with other accounts' people, one row for each person and collection. */
+  shares(): Share[];
+  /** Shares a collection with a guest (`guestActor`), as it says from now on, and gives its `key`; null, no more. */
+  share(
+    actor: string,
+    type: TypeId,
+    how: { level: ShareLevel; fields: readonly string[] } | null,
+    by: string,
+  ): string | null;
   /** Sets an actor's level in a collection; null, or `admin`, takes its row away: it reaches what it did before. */
   setGrant(actor: string, type: TypeId, level: Level | null, by: string): void;
   /** The parts of collections the owner limited, one row for each actor and part (parts.ts, §6.6). */
@@ -223,7 +276,8 @@ export function openAccess(
   );
   const add = (id: string) => {
     if (known.has(id)) return;
-    put.run(id, kindOf(id), null, id === PERSON ? null : PERSON);
+    const kind = kindOf(id);
+    put.run(id, kind, null, id === PERSON || kind === "guest" ? null : PERSON);
     known.add(id);
   };
   const automationOf = db.prepare("SELECT automation FROM automation_runs WHERE id = ?");
@@ -264,11 +318,51 @@ export function openAccess(
     });
   }
 
-  const parts = openParts(db, { now: o.now, schema: o.schema, zone: () => o.store().zone });
+  const sharedWith = db.prepare(
+    "SELECT actor, type, level, shown, key, at FROM grants WHERE actor = ? ORDER BY type",
+  );
+  const shareOf = (r: unknown): Share => {
+    const { shown, ...g } = r as Omit<Share, "fields"> & { shown: string | null };
+    return {
+      ...g,
+      key: g.key ?? "",
+      fields: shown === null ? [] : (JSON.parse(shown) as string[]),
+    };
+  };
+  const isGuest = (actor: string) => kindOf(actor) === "guest";
+  const sharesOf = (actor: string): Share[] => sharedWith.all(actor).map(shareOf);
+  /** What of a shared collection its guest does not see, as parts of it at «nada»: all that was not named. */
+  const unshown = (actor: string): Part[] => {
+    if (!isGuest(actor)) return [];
+    const { types } = o.schema();
+    return sharesOf(actor).flatMap(({ type, fields, at }) => {
+      const def = types[type];
+      const gone = (def?.fields ?? []).filter((f) => !canShow(f) || !fields.includes(f.id));
+      return [...gone.map((f) => f.id), ...(fields.includes(TEXT) ? [] : [TEXT])].map((field) => ({
+        ...{ id: `${actor} ${type} ${field}`, actor, type, field, filter: null, kinds: null },
+        ...{ level: "none" as const, at, own: true as const },
+      }));
+    });
+  };
+  const parts = openParts(db, {
+    now: o.now,
+    schema: o.schema,
+    zone: () => o.store().zone,
+    also: unshown,
+  });
   const some = db.prepare("SELECT 1 FROM grants LIMIT 1");
+  const nameOf = db.prepare("SELECT name FROM actors WHERE id = ?");
   const ofActor = db.prepare("SELECT type, level FROM grants WHERE actor = ?");
   /** An actor's own level in a collection: its row there or in one above, the most closed. */
   const own = (actor: string): ((type: TypeId) => Level) => {
+    if (isGuest(actor)) {
+      const shares = new Map(sharesOf(actor).map((x) => [x.type, x]));
+      return (type) => {
+        const [x, def] = [shares.get(type), o.schema().types[type]];
+        // Its title may be another column since, one that was not shown to them.
+        return x && def && !def.archived && x.fields.includes(def.titleField) ? x.level : "none";
+      };
+    }
     const rows = new Map(
       (ofActor.all(actor) as { type: string; level: Level }[]).map((r) => [r.type, r.level]),
     );
@@ -321,6 +415,7 @@ export function openAccess(
           );
       });
     },
+    nameOf: (id) => (nameOf.get(id) as { name: string | null } | undefined)?.name ?? null,
     actorsOf(seqs) {
       const q = db.prepare(
         `SELECT o.actor AS actor, o.device AS device, o.by AS by, r.automation AS automation
@@ -360,7 +455,42 @@ export function openAccess(
         db
           .prepare("SELECT actor, type, level, at FROM grants ORDER BY type, actor")
           .all() as unknown[]
-      ).map((r) => ({ ...(r as Grant) })),
+      )
+        .map((r) => ({ ...(r as Grant) }))
+        .filter((g) => !isGuest(g.actor)),
+    shares: () =>
+      db
+        .prepare("SELECT actor, type, level, shown, key, at FROM grants ORDER BY type, actor")
+        .all()
+        .map(shareOf)
+        .filter((g) => isGuest(g.actor)),
+    share(actor, type, how, by) {
+      if (!isGuest(actor)) throw new StoreError("invalid", `"${actor}" is not another account`);
+      return o.tx(() => {
+        if (!how) {
+          db.prepare("DELETE FROM grants WHERE actor = ? AND type = ?").run(actor, type);
+          return null;
+        }
+        const t = o.schema().types[type];
+        if (!t || t.archived) throw new StoreError("not-found", `no type ${type}`);
+        if (t.system) throw new StoreError("invalid", `"${type}" is one of Boni's own types`);
+        if (!(SHARE_LEVELS as readonly string[]).includes(how.level))
+          throw new StoreError("invalid", `bad level ${how.level}`);
+        const can = new Set([TEXT, ...t.fields.filter(canShow).map((f) => f.id)]);
+        const wrong = how.fields.find((f) => !can.has(f));
+        if (wrong !== undefined) throw new StoreError("invalid", `"${wrong}" cannot be shown`);
+        // Without its title a record is nothing to show.
+        const fields = [...new Set([t.titleField, ...how.fields])];
+        const key = randomBytes(12).toString("base64url");
+        add(actor);
+        db.prepare(
+          "INSERT INTO grants (actor, type, level, at, by, shown, key) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+            "ON CONFLICT (actor, type) DO UPDATE SET level = excluded.level, at = excluded.at, by = excluded.by, " +
+            "shown = excluded.shown, key = excluded.key",
+        ).run(actor, type, how.level, o.now(), by, JSON.stringify(fields), key);
+        return key;
+      });
+    },
     setGrant(actor, type, level, by) {
       mustLimit(actor);
       if (level !== null && !LEVELS.includes(level))
@@ -424,6 +554,7 @@ export function openAccess(
     },
     carryField: (type, from, to, by) => o.tx(() => parts.carryField(type, from, to, by)),
     limited: (actors) =>
+      actors.some(isGuest) ||
       (some.get() !== undefined && actors.some((a) => ofActor.get(a) !== undefined)) ||
       parts.of(actors).length > 0,
     granted: (actors, type) => least(...actors.map((a) => own(a)(type))),
@@ -501,6 +632,40 @@ export function openAccess(
       const actor = acting(meta);
       if (!parts.kept(actor, from, to))
         throw new StoreError("forbidden", `${actor} may not move this out of "${from}"`);
+    },
+    /**
+     * After a change of the collections (`prev`: as they were): what a guest was shown is these columns and this
+     * collection, not whatever is called the same later, for both ids come from names. One gone takes its share with
+     * it. A column that changed its id is followed; one that went, that is defined in another collection now, or that is
+     * of a kind that cannot be shown is no longer among them, though it is of another again: its values are others (a
+     * link made text says another record's title). The title stays wherever it is defined: it is the record's name.
+     */
+    reshaped(prev: Schema, op: SchemaOp): void {
+      if (some.get() === undefined) return;
+      const { types } = o.schema();
+      for (const x of api.shares()) {
+        const [had, def] = [prev.types[x.type], types[x.type]];
+        if (!def) {
+          db.prepare("DELETE FROM grants WHERE actor = ? AND type = ?").run(x.actor, x.type);
+          continue;
+        }
+        const fields = x.fields.flatMap((id) => {
+          if (id === TEXT) return id;
+          const was = had?.fields.find((f) => f.id === id);
+          const at = was?.from ?? x.type;
+          const now = op.op === "set_field_id" && op.field === id && op.type === at ? op.to : id;
+          const is = def.fields.find((f) => f.id === now);
+          if (!was || !is || STAYS.has(is.type)) return [];
+          const title = was.id === had?.titleField && now === def.titleField;
+          return title || (is.from ?? x.type) === at ? now : [];
+        });
+        if (isDeepStrictEqual(fields, x.fields)) continue;
+        db.prepare("UPDATE grants SET shown = ? WHERE actor = ? AND type = ?").run(
+          JSON.stringify(fields),
+          x.actor,
+          x.type,
+        );
+      }
     },
     /** A transaction taken back may have taken an actor's row with it. */
     forget: () => known.clear(),
