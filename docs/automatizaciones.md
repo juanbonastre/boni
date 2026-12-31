@@ -6093,7 +6093,8 @@ Flow» (1977).
   - Una fila, o lo que dio un lector, citada por su sitio fuera de una condición (`$q[0].id`, `$s.tasks[0]`), un campo de la
     fila recorrida que el planificador no ve o algo que un lector no da corren paso a paso (motivo `row`, tarea 252). En el documento del traductor, si no se encontró nada, el valor salía
     nulo y el turno seguía: «borra el pedido Tres», sin ninguno así, contestaba que estaba hecho, y una copia dejaba una
-    fila a medias. Ahora para con `bad-ref`, como antes.
+    fila a medias. Ahora para con `bad-ref`, como antes. Si es una respuesta la que la cita, y nada queda por hacer,
+    el turno acaba y dice que no ha encontrado nada (D-161, `conversacion.md` §3.9).
   La prueba, `apps/server/src/automations/turnSteps.test.ts`: cada forma en los dos motores, comparado todo entero
   (etiquetas con sus fuentes, sucesos en vivo, tarjetas, respuestas, diario, auditoría y filas).
 
