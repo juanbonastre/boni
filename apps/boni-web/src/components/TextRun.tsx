@@ -1652,7 +1652,7 @@ class BlockView implements NodeView {
       drag?.id === id ? " dragging" : ""
     }${target ? ` drop-${target}` : ""}${lit ? " by-who" : ""}${core.caretId === id ? " caret" : ""}${
       this.chosen ? " ProseMirror-selectednode" : ""
-    }${ctx.acted.has(id) ? " acted-on" : ""}${isText(b) && !b.text ? " empty" : ""}${this.table ? " as-table" : ""}${over ? " over-limit" : ""}`;
+    }${ctx.acted.has(id) ? " acted-on" : ""}${isText(b) && !b.text ? " empty" : ""}${b.type === "todo" && b.done ? " done" : ""}${this.table ? " as-table" : ""}${over ? " over-limit" : ""}`;
     const d = this.drawn;
     if (cls !== d.cls) {
       this.dom.className = cls;
