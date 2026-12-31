@@ -3169,8 +3169,10 @@ AU-222). Who answers it or puts it away is what the server
   · Lectura».», «Barato se queda sin modelo. La usan 2 automatizaciones.», the count left out when none uses it) and «Quitar» / «Cancelar». Removed, «Modelo quitado» offers «Deshacer», which brings it back with its tags, its place
   and the rows «De la cuenta» it had. A field opened in place («Poner tu clave», the budget) takes the cursor, and
   «Cancelar» gives it back to its button (task 225). «Añadir modelo» opens the finder as before
-  (search, OpenRouter's models some provider serves keeping nothing, cheapest first, a box each with its name, price
-  per million tokens and providers; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
+  (search; first «Claude, con tu clave de Anthropic», the newest Claude of each size with its price and «Anthropic
+  (directa) · Borra lo que recibe en 30 días», there also when OpenRouter's list cannot be read, D-122; then «Por
+  OpenRouter», its models some provider serves keeping nothing, a box each with its name, price
+  per million tokens and providers; each group cheapest first; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
   enters at the end «Sin evaluar», asking for its connection's key in «Claves» when missing. On the phone and on a
   shared device the page only reads: no grip, no «Mover», «Cambiar», «Quitar», «Evaluar», «Añadir modelo» nor tag
   field, and a muted «Solo lectura en este dispositivo» (AU-243). Then the month's spending against the budget (a
