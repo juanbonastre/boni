@@ -11,6 +11,14 @@
     <string name="widget_pick_title">Elige una gráfica</string>
     <string name="widget_no_charts">Abre Boni y entra con tu usuario: aquí saldrán tus gráficas.</string>
     <string name="notices_channel">Avisos</string>
+    <!-- Boni's own connection for its notices (task 358): the fixed notification, and what the server's machine says. -->
+    <string name="own_push_channel">Conexión de los avisos</string>
+    <string name="own_push_on">Boni recibe tus avisos</string>
+    <string name="own_push_connecting">Conectando con el servidor de avisos…</string>
+    <string name="own_push_down">Sin conexión desde: %1$s. Los avisos llegarán cuando vuelva.</string>
+    <string name="own_push_refused">El servidor de avisos no acepta la clave de Boni</string>
+    <string name="alerts_channel">Avisos del servidor</string>
+    <string name="alerts_quiet_channel">Novedades del servidor</string>
     <!-- A question answered from its notice (task 148). -->
     <string name="notice_outside">Viene de fuera</string>
     <string name="answer_yes">Sí</string>

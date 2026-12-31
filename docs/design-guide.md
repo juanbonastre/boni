@@ -1786,6 +1786,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   repeats is there once, for its last time only: that one ticked, moved or deleted, no older one takes its place, and the
   rest of the series is not touched. One at the time of an outside event has no «Pasar a hoy». Five are shown and the
   rest wait behind «Ver 7 más» (the server gives 30 and how many there are); with none, nothing is said.
+- **«Recibir los avisos sin otra aplicación»** (task 358, `PhoneNotices.tsx`, D-114): only on the phone, first in Ajustes ›
+  **Avisos**, and only when the server gives what it needs. A switch with what it costs in its help (a fixed, silent
+  notification) and under it how it is, in `--muted`: «Conectado», «Conectando…», «Sin conexión desde: Hoy, 20:30», or
+  that the notices server does not take the key. Off, who brings them now, or that nobody does. While Android's battery
+  saving can stop it, a row under it says so with «Permitir», which opens the system's own question; allowed, the row goes.
+  Outside the app: a fixed notification of the lowest kind Android allows (channel «Conexión de los avisos», no sound, at
+  the end of the list) that says only whether it is connected, and a channel «Avisos del servidor» for what the server's machine
+  says (what it marks as minor, silent, in «Novedades del servidor»), with its own title and text as plain text.
 - **«Avisarme de lo que quedó sin hacer»** (task 331, `NoticesSettings.tsx`, A-17): in Ajustes › **Avisos**, a switch, off
   until it is turned on, and under it, once on, «Hora» (every half hour; 09:00 at first) with «Siguiente: Hoy, 20:30» in
   `--muted`, and whose hour it is when the server is in another zone («Es la hora de Asia/Tokyo»). It is the account's, the same on
@@ -2072,7 +2080,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   **confirmation** is a card with an `--accent` border holding only the code's components: the action as a question,
   each argument with its real value in full (scrolling, never cut), a calendar by its name beside its id («Quitar
   calendario»: «Viajes»; task 95), a proposal of the Bandeja with its day and time after it in `--muted`
-  («· jueves, 20 de noviembre, 21:30», the code's words from the proposed record), where it came from ("Viene de fuera · un correo")
+  («· jueves, 20 de noviembre, 21:30», the code's words from the proposed record), a new collection's columns one per line
+  under «Propiedades», each with its kind in `--muted` as a table's menu names it and a list's options after it («Color ·
+  Lista: Tinto, Blanco»; task 374, D-128), where it came from ("Viene de fuera · un correo")
   and its warnings in `--bad` (invisible or direction-changing characters, shown as `⟦U+202E⟧`, as in a file's name wherever it is read, `core/fileName.ts`, mixed alphabets, an
   international domain with its real name, long text). Its accept button waits 0.7 s and changes side with every
   confirmation, so nothing is accepted out of habit. One asked again (task 276) says why: «Modificada» after its title when

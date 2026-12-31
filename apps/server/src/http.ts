@@ -225,6 +225,7 @@ const COPY_IDLE_MS = 120_000;
  *   PUT  /api/collections/reminders { collectionId, reminders?, eventColumn? } -> {} (with BONI_WRITE):
  *        a calendar's reminders, kept in its definition
  *   GET  /api/reminders?tz=&hours=&locale=&h24= -> { notices }: the account's reminders of the coming hours
+ *   GET  /api/push -> { own }: how Boni's Android app listens to the notices server by itself, or null (tailnet)
  *   PUT  /api/push { endpoint } / DELETE /api/push: this device's UnifiedPush address (told when they change);
  *        { endpoint, for: "notices", keys: { p256dh, auth } }: Boni's app, told Boni's notices sealed for it (task 62)
  *   GET  /api/mail · PUT /api/mail { host, port, user, password?, folder, collections, on } · POST /api/mail/check ·
@@ -2194,6 +2195,10 @@ export function makeApp(opts: ServerOptions): App {
         );
         return send(res, 200, { notices });
       }
+      case "GET /api/push":
+        // Boni's app receives its notices by itself with this (D-114); null, another app of the phone brings them.
+        if (!push) return send(res, 404, { error: "no-push" });
+        return send(res, 200, { own: push.own() });
       case "PUT /api/push": {
         const b = await bodyOf(req);
         const endpoint = String(b.endpoint ?? "");

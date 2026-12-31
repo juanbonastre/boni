@@ -1,6 +1,7 @@
 package io.github.juanbonastre.boni
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,7 +48,13 @@ class BubbleTest {
     fun theCircleNeedsNoOverlayNorAForegroundService() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertFalse(manifest.contains("SYSTEM_ALERT_WINDOW"))
-        assertFalse(manifest.contains("FOREGROUND_SERVICE"))
+        // The one service in the foreground is the notices' connection (D-114), never the circle's.
+        val services = Regex("<service[^>]*>").findAll(manifest).map { it.value }.filter { "foregroundServiceType" in it }.toList()
+        assertEquals(1, services.size)
+        assertTrue(services.single().contains("android:name=\".OwnPushService\""))
+        val circle = File("src/main/java/io/github/juanbonastre/boni/Bubble.kt").readText()
+        assertFalse(circle.contains("startForeground"))
+        assertFalse(circle.contains("setOngoing(true)"))
         // A bubble is a resizable window: the activity must never refuse it.
         assertFalse(manifest.contains("resizeableActivity=\"false\""))
     }

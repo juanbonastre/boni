@@ -454,7 +454,8 @@ export function decide(
       if (origin.kind === "background") return propose("P10");
       if (!personal) return propose("P6");
       if (origin.kind !== "turn") return propose("P10");
-      return allow("P10");
+      // A new collection is his to see whole before it is there (D-128).
+      return tool.cardInTurn ? confirm("P10") : allow("P10");
     case "notify":
       return allow("P1");
     // One of the user's automations runs from his own turn, once he confirms it; nothing from outside starts one (P16),
