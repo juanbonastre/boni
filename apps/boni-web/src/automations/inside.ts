@@ -17,6 +17,7 @@ import { isDayRange } from "@boni/views";
 import type { T } from "../i18n.ts";
 import { columnWord } from "./connections.ts";
 import { type ConditionField, conditionFields, fieldsOver, isEmpty, knownFields } from "./panel.ts";
+import { addressWords } from "./web.ts";
 import { fieldName, KEY, ruleWords } from "./words.ts";
 
 /** How a step's values are said: by the words of its card, and with the names of his fields. */
@@ -94,6 +95,7 @@ export function insideWords(
   if (typeof value === "boolean") return s.t(value ? "auto.ask.yes" : "auto.ask.no");
   if (typeof value === "number") return value.toLocaleString(s.locale);
   if (isExpr(value)) return s.say(spec, value);
+  if (spec.control === "value" && spec.of === "address") return addressWords(s.t, value);
   if (spec.control === "conditions")
     return conditionLines(s, fieldsOf(s, doc, step, spec), value).join("\n");
   if (spec.control === "fields" && Array.isArray(value)) {

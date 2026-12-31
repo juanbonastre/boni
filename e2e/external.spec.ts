@@ -193,6 +193,41 @@ test("the last copy shows without a connection, and a failed download says so", 
   await expect(page.locator(".ext-settings .setting", { hasText: "Mal" })).toHaveCount(0);
 });
 
+test("386 · opened from Boni on an event (`?event=`), it shows that one, also one day of a series; one that is gone is said, and a reload does not open it again", async ({
+  page,
+}) => {
+  await open(page);
+  await addCalendar(page, "Calendario de ejemplo", "https://example.com/ejemplo.ics");
+  await expect(taller(page).first()).toBeAttached();
+  const calendar = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __app: { getState(): { settings: { externals: { id: string }[] } } };
+        }
+      ).__app.getState().settings.externals[0]?.id,
+  );
+  const goTo = (id: string) =>
+    page.goto(
+      `/?sample&now=${NOW}&tz=Europe/Madrid&event=${encodeURIComponent(`ext:${calendar}:${id}`)}`,
+    );
+  // 2 October 2025, two weeks on from the week it opens in.
+  const day = Math.floor(Date.UTC(2025, 9, 2) / 86_400_000);
+  await goTo(`taller@example.com~${day}`);
+  const detail = page.locator(".popover");
+  await expect(detail).toHaveAccessibleName("Taller externo");
+  await expect(detail).toContainText("2 oct");
+  expect(new URL(page.url()).searchParams.has("event")).toBe(false);
+  await page.reload();
+  await page.waitForSelector(".ev");
+  await expect(detail).toHaveCount(0);
+  await goTo("fiesta@example.com");
+  await expect(detail).toHaveAccessibleName("Fiesta inventada");
+  await goTo("cancelado@example.com");
+  await expect(page.locator(".toast")).toContainText("ya no está en su calendario");
+  await expect(detail).toHaveCount(0);
+});
+
 test("external events are never edited or deleted with the calendar's own", async ({ page }) => {
   await page.addInitScript((feed) => {
     const ok = (value: unknown) => ({ ok: true, value });
@@ -211,30 +246,68 @@ test("external events are never edited or deleted with the calendar's own", asyn
   await expect(taller(page).first()).toBeAttached();
 });
 
-test("«Propiedades…» and the row's button open that external calendar, not an empty form (task 375)", async ({
+test("an external calendar has its properties, as the others: name, address, colour and reminders (tasks 375 and 380)", async ({
   page,
 }) => {
   await open(page);
   await addCalendar(page, "Uno de ejemplo", "https://example.com/ejemplo.ics");
   await addCalendar(page, "Dos de ejemplo", "https://example.com/ejemplo-dos.ics");
   await page.keyboard.press("Escape");
-  const row = page.locator(".cal-row", { hasText: "Dos de ejemplo" });
-  const name = page.locator(".ext-form input").first();
-  await row.click({ button: "right" });
+  await page.locator(".cal-row", { hasText: "Dos de ejemplo" }).click({ button: "right" });
   await page.locator(".ctx").getByRole("menuitem", { name: "Propiedades…" }).click();
+  const box = page.getByRole("dialog", { name: /^Propiedades de Dos/ });
+  const name = box.getByLabel("Nombre del calendario");
   await expect(name).toHaveValue("Dos de ejemplo");
-  await expect(name).toBeFocused();
-  await expect(page.locator(".ext-form")).toBeInViewport();
   await name.fill("Dos con otro nombre");
-  await page.keyboard.press("Enter");
+  await name.press("Enter");
+  // An address that is none stays typed and says so; nothing is downloaded from it.
+  const address = box.getByLabel("Dirección iCal");
+  await address.fill("ejemplo");
+  await address.press("Tab");
+  await expect(box.getByRole("alert")).toContainText("Falta la dirección");
+  await expect(address).toHaveValue("ejemplo");
+  const asked = () =>
+    page.evaluate(() => (window as never as { __net: { asked: string[] } }).__net.asked.at(-1));
+  expect(await asked()).toBe("https://example.com/ejemplo-dos.ics");
+  await address.fill(`https://example.com/${"x".repeat(5000)}.ics`);
+  await address.press("Tab");
+  await expect(box.getByRole("alert")).toBeVisible();
+  expect(await asked()).toBe("https://example.com/ejemplo-dos.ics");
+  await address.fill("webcal://example.com/ejemplo-tres.ics");
+  await address.press("Enter");
+  await expect(box.getByRole("alert")).toHaveCount(0);
+  await expect.poll(asked).toBe("https://example.com/ejemplo-tres.ics");
+  const timed = box.locator(".setting", { hasText: "Eventos con hora" }).locator(".choice-btn");
+  await timed.click();
+  await box.getByRole("menuitemcheckbox", { name: "1 h antes" }).click();
+  await expect(timed).toHaveText("1 h antes");
   await page.keyboard.press("Escape");
-  await page.locator(".cal-row", { hasText: "Dos con otro nombre" }).hover();
-  await page.locator(".cal-row", { hasText: "Dos con otro nombre" }).locator(".gear").click();
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+
+  const row = page.locator(".cal-row", { hasText: "Dos con otro nombre" });
+  await row.hover();
+  await row.locator(".gear").click();
   await expect(name).toHaveValue("Dos con otro nombre");
+  await expect(timed).toHaveText("1 h antes");
   await page.keyboard.press("Escape");
-  // «Añadir calendario externo» is still an empty one.
+  // From Settings too, over them; taken away there, Settings is where it was.
+  await page.keyboard.press("Control+,");
+  await expect(page.locator(".reminder-cal")).toContainText("Dos con otro nombre");
+  await page
+    .locator(".ext-settings .setting", { hasText: "Dos con otro nombre" })
+    .getByTitle("Propiedades…")
+    .click();
+  await box.getByRole("button", { name: "Quitar calendario" }).click();
+  await expect(box).toHaveCount(0);
+  await expect(page.locator(".ext-settings")).not.toContainText("Dos con otro nombre");
+  // «Deshacer» brings it back with its reminders.
+  await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
+  await expect(page.locator(".reminder-cal")).toContainText("Dos con otro nombre");
+  await page.keyboard.press("Escape");
+  // «Añadir calendario externo» is still an empty form.
   await page.locator(".add-account").click();
-  await expect(name).toHaveValue("");
+  await expect(page.locator(".ext-form input").first()).toHaveValue("");
   await page.keyboard.press("Escape");
   // One of its events is only looked at: it cannot be deleted from here.
   await taller(page).first().click();

@@ -42,6 +42,8 @@ import {
   START_FROM,
   type Step,
   type StepSettings,
+  WEB_PARAMS,
+  WEB_TYPE,
 } from "@boni/automations";
 import { type FilterItem, isFilterGroup } from "@boni/views";
 import { Trash2, X } from "lucide-react";
@@ -104,12 +106,14 @@ import {
   peopleAction,
   reached,
   rowsOf,
-  SETTINGS_ROWS,
+  type SETTINGS_ROWS,
   settingsChanged,
+  settingsRows,
   stepsBefore,
   summaryOf,
 } from "../automations/panel.ts";
 import { allMarked, change, type EditorState, undo } from "../automations/state.ts";
+import { allowed } from "../automations/web.ts";
 import {
   DO,
   entryWords,
@@ -139,6 +143,7 @@ import { CodeConsole, CodeParams, CodeWould, SourceBox } from "./AutomationCode.
 import { type AgentConnections, ConnectionsTable } from "./AutomationConnections.tsx";
 import { CiteContext, type CiteView, citeNames, ValueBox } from "./AutomationExpr.tsx";
 import {
+  AgentExamples,
   BoniCap,
   ChosenCells,
   MailExamples,
@@ -176,6 +181,14 @@ import {
   useTester,
 } from "./AutomationTest.tsx";
 import { AgentTools } from "./AutomationTools.tsx";
+import {
+  listFields,
+  WebAddress,
+  WebListChoice,
+  WebOut,
+  WebPermission,
+  WebRequired,
+} from "./AutomationWeb.tsx";
 import { iconOf } from "./automationIcons.ts";
 import { FilterItemsEditor, type FilterValueSlot, RecordValue } from "./DatabaseBlock.tsx";
 import { Part } from "./Part.tsx";
@@ -1445,6 +1458,7 @@ export function AutomationStepView({
   // An «Agente»'s connections read collections by the same context (AU-41); it cites none by name in a source.
   const isAgent = step.type === AGENT_TYPE;
   const isAsk = step.type === ASK_TYPE;
+  const isWeb = step.type === WEB_TYPE;
   const agentContext = isAgent
     ? codeContextOf(
         collections,
@@ -1621,6 +1635,7 @@ export function AutomationStepView({
       <PutOut step={step} test={state.tests[step.id]} />
       <CalledOut test={state.tests[step.id]} />
       <OpenOut test={state.tests[step.id]} />
+      <WebOut test={state.tests[step.id]} locale={cite.locale} />
       <StepOutput
         key={step.id}
         state={state}
@@ -1718,6 +1733,9 @@ export function AutomationStepView({
             return [];
           // «La pueden iniciar» (AU-111) only with a server that has it: another would not publish it.
           if (param.key === START_FROM && !linked && !(START_FROM in step.params)) return [];
+          // «Una fila por cada…» (IN-09) once a test found a list to choose.
+          if (isWeb && param.key === WEB_PARAMS.list && !lastTest?.web?.lists?.length && !row.value)
+            return [];
           const Painted: Painter =
             kind && param.key === AGENT_PARAMS.model
               ? (p) => (
@@ -1759,8 +1777,9 @@ export function AutomationStepView({
                   : param.key === START_FROM && Array.isArray(value) && !value.length
                     ? edit((d) => removeOption(d, step.id, START_FROM))
                     : edit((d) => setParam(d, step.id, param.key, value, names), typing);
-          // «Leer correo»'s own panels (AU-249): called, not drawn as a component, so each keeps its own type.
-          const mail = piece
+          // «Leer correo»'s own panels (AU-249) and an «Agente»'s «Ejemplos» (D-118): called, not drawn as a component, so each keeps its own type.
+          const own = piece || (isAgent && param.key === AGENT_PARAMS.examples);
+          const mail = own
             ? {
                 t,
                 type: step.type,
@@ -1804,7 +1823,9 @@ export function AutomationStepView({
             >
               <span className="auto-param-name">{name}</span>
               <div className="auto-param-control">
-                {mail && param.key === BONI_PARAMS.rules ? (
+                {mail && isAgent ? (
+                  <AgentExamples {...mail} />
+                ) : mail && param.key === BONI_PARAMS.rules ? (
                   <SenderRules {...mail} collections={collectionList} />
                 ) : mail && param.key === BONI_PARAMS.instructions ? (
                   <MailInstructions {...mail} />
@@ -1821,6 +1842,38 @@ export function AutomationStepView({
                   />
                 ) : code && param.key === AGENT_PARAMS.tools ? (
                   <AgentTools {...code} step={step} label={name} set={setValue} />
+                ) : isWeb && param.key === WEB_PARAMS.address ? (
+                  <WebAddress
+                    t={t}
+                    value={row.value}
+                    set={setValue}
+                    label={name}
+                    marked={isMarked}
+                    locale={cite.locale}
+                    typing={view.typing}
+                  />
+                ) : isWeb && param.key === WEB_PARAMS.list ? (
+                  <WebListChoice
+                    t={t}
+                    value={row.value}
+                    test={lastTest}
+                    label={name}
+                    locale={cite.locale}
+                    set={(path) =>
+                      path === null
+                        ? edit((d) => removeOption(d, step.id, param.key))
+                        : setValue(path)
+                    }
+                  />
+                ) : isWeb &&
+                  param.key === WEB_PARAMS.required &&
+                  listFields(step, lastTest).length > 0 ? (
+                  <WebRequired
+                    value={row.value}
+                    fields={listFields(step, lastTest)}
+                    set={setValue}
+                    label={name}
+                  />
                 ) : asksOther(step, param) ? (
                   <CallFields
                     step={step}
@@ -1895,6 +1948,25 @@ export function AutomationStepView({
               )}
             </div>
           );
+          // His permission right under the address it is for (IN-07).
+          if (isWeb && param.key === WEB_PARAMS.address)
+            return [
+              shown,
+              <div
+                key={WEB_PARAMS.allowed}
+                className={`auto-param${marked.has(WEB_PARAMS.allowed) ? " marked" : ""}`}
+                data-param={WEB_PARAMS.allowed}
+              >
+                <span className="auto-param-name">{paramName(WEB_PARAMS.allowed)}</span>
+                <div className="auto-param-control">
+                  <WebPermission
+                    t={t}
+                    step={step}
+                    set={(on) => edit((d) => allowed(d, step.id, on))}
+                  />
+                </div>
+              </div>,
+            ];
           // Its connections after «Modelo», in AU-50's order.
           return isAgent && param.key === AGENT_PARAMS.model ? [shown, table] : [shown];
         })}
@@ -1964,7 +2036,7 @@ export function AutomationStepView({
   const retry = s.retry ?? { times: 0, waitMs: 0 };
   const settings = (
     <div className="auto-view-rows" role="tabpanel" aria-label={t("auto.view.settings")}>
-      {SETTINGS_ROWS.map((key) => {
+      {settingsRows(step).map((key) => {
         const name = t(KEY.setting(key));
         if (key === "onError")
           return settingRow(

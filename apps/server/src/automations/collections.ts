@@ -339,15 +339,17 @@ export function storeCollections(
       json[f.key] = Array.isArray(related)
         ? related.map((r) => r?.json ?? null)
         : (related?.json ?? null);
-      const all = [related].flat().filter((r) => r !== null);
-      const first = all[0];
-      // One of them closed to the models, or one field of one, closes the whole list.
-      const closes = all.some(
-        (r) => r.label.noModel || Object.values(r.fields ?? {}).some((x) => x.label.noModel),
+      // The list is one value: one of them from outside or closed to the models, or one field of one, is all of it.
+      const labels = new Set(
+        [related]
+          .flat()
+          .filter((r) => r !== null)
+          .flatMap((r) => [r.label, ...Object.values(r.fields ?? {}).map((x) => x.label)]),
       );
-      if (first && (closes || first.label !== row.label))
+      const [first, ...others] = labels;
+      if (first && (others.length || first !== row.label))
         fields[f.key] = {
-          label: closes ? intern(closedLabel(first.label)) : first.label,
+          label: others.length ? intern(join(first, ...others)) : first,
           derived: false,
         };
     }

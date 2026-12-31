@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.text.style.StrikethroughSpan
 import android.view.View
 import android.widget.RemoteViews
@@ -188,6 +189,7 @@ class TodayWidget : AppWidgetProvider() {
         private fun more(ctx: Context, m: TodayRules.Row.More) = listOfNotNull(
             m.today.takeIf { it > 0 }?.let { ctx.getString(R.string.today_more, it) },
             m.left.takeIf { it > 0 }?.let { ctx.getString(R.string.today_more_left, it) },
+            m.missing.takeIf { it.isNotEmpty() }?.let { ctx.getString(R.string.today_missing, it.joinToString(", ")) },
         ).joinToString(" · ")
 
         private fun note(l: Look, layout: Int, text: String) = WidgetCard.note(l.ctx, l.colours, layout, text, opensToday(l.ctx))
@@ -195,12 +197,15 @@ class TodayWidget : AppWidgetProvider() {
         private fun line(l: Look, account: String, x: TodayRules.Line) = RemoteViews(l.ctx.packageName, R.layout.widget_today_line).apply {
             val c = l.colours
             val title = x.title.ifEmpty { l.ctx.getString(R.string.today_untitled) }
-            val shown = SpannableString(title).apply {
+            // Whose it is, after its name: the first to be cut.
+            val whole = if (x.calendar.isEmpty()) title else "$title · ${x.calendar}"
+            val shown = SpannableString(whole).apply {
                 if (x.done) setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (whole != title) setSpan(ForegroundColorSpan(c.muted), title.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             setTextViewText(R.id.today_title, shown)
             setTextColor(R.id.today_title, if (x.done) c.muted else c.text)
-            setContentDescription(R.id.today_title, if (x.done) "$title. ${l.ctx.getString(R.string.today_done)}" else title)
+            setContentDescription(R.id.today_title, if (x.done) "$title. ${l.ctx.getString(R.string.today_done)}" else whole)
             setTextViewText(R.id.today_when, x.whenIs)
             setTextColor(R.id.today_when, c.muted)
             setViewVisibility(R.id.today_when, if (x.whenIs.isEmpty()) View.GONE else View.VISIBLE)
@@ -210,7 +215,7 @@ class TodayWidget : AppWidgetProvider() {
                 if (!box) R.drawable.ic_today_mark else if (x.done) R.drawable.ic_today_box_done else R.drawable.ic_today_box,
             )
             setInt(R.id.today_box, "setColorFilter", if (box && !x.done) c.muted else c.accent)
-            setOnClickPendingIntent(R.id.today_line, WidgetCard.record(l.ctx, x.id))
+            setOnClickPendingIntent(R.id.today_line, if (x.external) WidgetCard.event(l.ctx, x.id) else WidgetCard.record(l.ctx, x.id))
             // With nothing to tick it is no button of its own: a press on it is one on its line.
             val t = x.tick
             if (t != null) {

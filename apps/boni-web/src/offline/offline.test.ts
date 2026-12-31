@@ -101,6 +101,7 @@ const add = (s: Store, type: string, title: string, more: Record<string, unknown
 /** A device over the server's own `copyRead`; `line` false: its answers do not arrive. */
 function device(s: () => Store, o: Partial<SyncOver> = {}) {
   const tables = o.tables ?? memoryTables();
+  const asks = { ...who, external: [] as string[] };
   const net = { line: () => true as boolean, status: 200, asked: [] as string[] };
   const waiting: Wrote[] = [];
   const reader = new Reader(tables, () => waiting);
@@ -110,7 +111,7 @@ function device(s: () => Store, o: Partial<SyncOver> = {}) {
       net.asked.push(query);
       if (net.status !== 200) return { status: net.status, body: {} };
       const q = copy.copyAsked(new URL(query, "http://boni.invalid").searchParams);
-      const body = JSON.parse(JSON.stringify(copy.copyRead(s(), q, who)));
+      const body = JSON.parse(JSON.stringify(copy.copyRead(s(), q, asks)));
       return net.line() ? { status: 200, body } : null;
     },
     may: () => true,
@@ -132,7 +133,7 @@ function device(s: () => Store, o: Partial<SyncOver> = {}) {
     );
     return last as unknown as FoundHere;
   };
-  return { tables, net, waiting, reader, sync, read, find };
+  return { tables, net, waiting, reader, sync, read, find, asks };
 }
 type Device = ReturnType<typeof device>;
 
@@ -413,6 +414,20 @@ describe("the copy of a device", () => {
     const numbers = await d.read("POST", "api/data/blocks", { blocks: both });
     expect(Object.keys(numbers.results)).toEqual(["b9"]);
     expect(numbers.missing).toEqual({ b1: ["Tareas"], b2: ["Tareas"] });
+    s.close();
+  });
+
+  it("DT-46 · 386 · his external calendars, which are not in the copy, are said by «Buscar», and no longer once he has none", async () => {
+    const s = filled();
+    add(s, "t_tarea", "Concierto de prueba");
+    const d = device(() => s);
+    d.asks.external = ["Conciertos"];
+    await d.sync.run();
+    const found = await d.find("concierto");
+    expect([found.rows.length, found.missing]).toEqual([1, ["Conciertos"]]);
+    d.asks.external = [];
+    await d.sync.run();
+    expect((await d.find("concierto")).missing).toEqual([]);
     s.close();
   });
 

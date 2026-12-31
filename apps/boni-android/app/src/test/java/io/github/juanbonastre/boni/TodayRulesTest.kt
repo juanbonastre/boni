@@ -53,6 +53,35 @@ class TodayRulesTest {
         assertEquals(1, l.leftTotal)
     }
 
+    /** Task 386: its id is Boni Calendar's, with what its own calendar calls it, and it has nothing to tick. */
+    @Test
+    fun anEventOfAnExternalCalendarIsALineThatOpensInTheCalendar() {
+        val id = "ext:ext-ocio:concierto@example.com~20813"
+        val outside = item(id, "20:00", field = "f_done").put("external", true).put("type", "").put("task", false).put("collection", "Conciertos")
+        val bad = listOf(item("ext:sin-decirlo"), item("e_9").put("external", true), item("ext:" + "x".repeat(1000)).put("external", true))
+        val l = lists(kept(listOf(item("e_1", "17:30"), outside) + bad))!!
+        assertEquals(listOf("e_1", id), l.today.map { it.id })
+        assertEquals(listOf(false, true), l.today.map { it.external })
+        // Whose it is; of his own records, which show no collection here, nothing.
+        assertEquals(listOf("", "Conciertos"), l.today.map { it.calendar })
+        assertNull(l.today[1].tick)
+        assertEquals("20:00", l.today[1].whenIs)
+        // Begun, its line goes first when not all fit, as any event's.
+        assertTrue(lists(kept(listOf(item(id, "10:00").put("external", true).put("task", false))))!!.today[0].over)
+    }
+
+    @Test
+    fun aCalendarWhoseEventsHaveNotComeIsSaidUnderTheLines() {
+        val said = JSONObject(answer(listOf(item("e_1"), item("e_2")))).put("missing", JSONArray(listOf("Conciertos"))).toString()
+        val l = lists(TodayRules.keep(account, day, zone, now, said, null))!!
+        val last = Row.More(0, 0, listOf("Conciertos"))
+        assertEquals(listOf("Task", "Task", "More"), TodayRules.rows(l, 200).map { it::class.simpleName })
+        assertEquals(last, TodayRules.rows(l, 122).last())
+        // With no room for it, a line leaves and is counted there.
+        assertEquals(Row.More(1, 0, listOf("Conciertos")), TodayRules.rows(l, 100).last())
+        assertEquals(emptyList<String>(), lists(kept(listOf(item("e_1"))))!!.missing)
+    }
+
     @Test
     fun neverAnotherDaysListNorAnotherAccounts() {
         val k = kept(listOf(item("e_1")))

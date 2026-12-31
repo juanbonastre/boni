@@ -3,19 +3,24 @@
  * Inicio says it on the phone, and under it what was left undone (LeftUndone.tsx); in a browser, also the way to Boni
  * Calendar's page (problem 425).
  */
-import { CalendarDays } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { CalendarDays, ExternalLink } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { TodayItem } from "../core/agent.ts";
 import { today as deviceToday, untilTomorrow } from "../core/clock.ts";
 import type { NotLoaded } from "../core/notLoaded.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { host } from "../host.ts";
 import type { Lang } from "../i18n.ts";
-import { loadToday, openRowHere, tickToday, useStore, watchDay } from "../store.ts";
+import { loadToday, openOutside, openRowHere, tickToday, useStore, watchDay } from "../store.ts";
 import { FreeButton } from "./FreeTime.tsx";
 import { LeftUndone } from "./LeftUndone.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { LargeHeading } from "./titleInView.tsx";
+
+/** While an external calendar has not come to the server, today is asked for again after so long, each time longer. */
+const COMING_MS = [3000, 10_000, 30_000, 120_000];
+/** With external calendars, today is read again as often as Boni Calendar does: nothing says that one changed. */
+const OUTSIDE_MS = 10 * 60_000;
 
 /**
  * The day it is and its list. At midnight both change at once (problem 331), and a list of another day never shows as
@@ -58,15 +63,56 @@ export function useToday(): {
     void again();
   }, [again]);
   useEffect(() => watchDay(changed), [server, user, changed]);
+  const at = useStore((s) => s.todayAt);
+  const outside = useStore((s) => s.todayMissing !== null);
+  const coming = useStore((s) => (s.todayMissing?.length ?? 0) > 0);
+  const tries = useRef(0);
+  useEffect(() => {
+    if (!coming) tries.current = 0;
+    if (!outside) return;
+    const soon = coming ? COMING_MS[tries.current++] : undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void again();
+    }, soon ?? OUTSIDE_MS);
+    return () => clearInterval(timer);
+  }, [at, outside, coming, again]);
   return { day, items, failed, again };
 }
 
-/** «Se muestran 30 de 42», under a list that leaves some of today out (task 245). */
+/**
+ * Under a list that leaves some of today out: «Se muestran 30 de 42» (task 245), and the external calendars whose events
+ * the server does not have yet (task 386).
+ */
 export function TodayLeft({ className }: { className: string }) {
   const t = useStore((s) => s.t);
   const n = useStore((s) => s.today?.length ?? 0);
   const all = useStore((s) => s.todayTotal);
-  return n > 0 && all > n ? <p className={className}>{t("db.left", { n, all })}</p> : null;
+  const missing = useStore((s) => s.todayMissing);
+  return (
+    <>
+      {n > 0 && all > n && <p className={className}>{t("db.left", { n, all })}</p>}
+      {missing && missing.length > 0 && (
+        <p className={className}>{t("outside.missing", { names: missing.join(", ") })}</p>
+      )}
+    </>
+  );
+}
+
+/** Whose an event of an external calendar is, and that it opens in another app: Boni Calendar (task 386). */
+export function OutsideOf({ item }: { item: Pick<TodayItem, "collection"> }) {
+  const t = useStore((s) => s.t);
+  return (
+    <>
+      {`${item.collection} `}
+      <ExternalLink
+        className="outside-mark"
+        size={12}
+        strokeWidth={1.8}
+        role="img"
+        aria-label={t("outside.opens")}
+      />
+    </>
+  );
 }
 
 /** «jueves, 24 de diciembre». */
@@ -105,8 +151,8 @@ export function TodayView() {
         </div>
         <p className="today-day">{dayWords(day, lang)}</p>
         {items ? (
-          items.length ? (
-            <>
+          <>
+            {items.length ? (
               <ul
                 className="today-list"
                 aria-label={t("home.today")}
@@ -116,7 +162,10 @@ export function TodayView() {
                   <li
                     key={x.id}
                     className="today-item"
-                    {...pointAttrs({ kind: "row", id: x.id }, chipTitle(x.collection, x.title))}
+                    // One of an external calendar is no record: Boni cannot be told of it by its id.
+                    {...(x.external
+                      ? {}
+                      : pointAttrs({ kind: "row", id: x.id }, chipTitle(x.collection, x.title)))}
                   >
                     <span className="today-time">{x.start ?? t("home.allDay")}</span>
                     <span className="today-box">
@@ -134,21 +183,25 @@ export function TodayView() {
                       type="button"
                       className="today-main"
                       data-boni-action="screen.open"
-                      onClick={() => void openRowHere(x.type, x.id)}
+                      onClick={() =>
+                        void (x.external ? openOutside(x.id) : openRowHere(x.type, x.id))
+                      }
                     >
                       <span className={`today-title${x.done ? " done" : ""}`}>
                         {x.title || t("page.untitled")}
                       </span>
-                      <span className="today-of">{x.collection}</span>
+                      <span className="today-of">
+                        {x.external ? <OutsideOf item={x} /> : x.collection}
+                      </span>
                     </button>
                   </li>
                 ))}
               </ul>
-              <TodayLeft className="today-none" />
-            </>
-          ) : (
-            <p className="today-none">{t("home.todayNone")}</p>
-          )
+            ) : (
+              <p className="today-none">{t("home.todayNone")}</p>
+            )}
+            <TodayLeft className="today-none" />
+          </>
         ) : failed ? (
           <LoadFailed failed={failed} again={again} />
         ) : (

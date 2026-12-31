@@ -8,6 +8,7 @@ import { agentApi, errorText, reloadModelChoices, useStore } from "../store.ts";
 import { Kpi } from "./Dash.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { AccountRows, AddPanel, Budget, Connections, ModelPanel, ModelRows } from "./Models.tsx";
+import { PlanSettings } from "./PlanSettings.tsx";
 
 /**
  * Ajustes → Modelos (docs/automatizaciones.md §5.16, AU-232): one list of loaded models with their tags, no uses;
@@ -155,6 +156,8 @@ export function ModelsSettings() {
   const { spending, budget } = view;
   // Calls whose price nobody said (one given up on, a provider that does not say it): never shown as free.
   const unpriced = spending.rows.reduce((n, r) => n + r.unpriced, 0);
+  // What searching the internet cost is in the month's total, and said apart: no model of the list did it (D-121).
+  const searched = spending.rows.reduce((n, r) => n + (r.role === "searcher" ? r.eur : 0), 0);
   return (
     <div className="models-settings">
       <div className="models-head">
@@ -184,6 +187,7 @@ export function ModelsSettings() {
           onStale={stale}
         />
       </section>
+      {view.plan && <PlanSettings readOnly={readOnly} />}
       <Kpi
         label={t("models.kpi.spend")}
         value={eur(spending.eur)}
@@ -191,6 +195,7 @@ export function ModelsSettings() {
           ...(budget.monthlyEur > 0
             ? [t("models.kpi.of", { budget: eur(budget.monthlyEur) })]
             : []),
+          ...(searched > 0 ? [t("models.kpi.search", { cost: eur(searched) })] : []),
           ...(unpriced > 0 ? [t("models.kpi.unpriced", { n: unpriced })] : []),
         ].join(" · ")}
         meter={{

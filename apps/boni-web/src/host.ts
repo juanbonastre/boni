@@ -310,6 +310,11 @@ export interface Host {
    * browser, Android's intent; none: a browser's new tab. The app itself never navigates away.
    */
   openUrl?: (url: string) => Promise<"opened" | "error">;
+  /**
+   * Opens Boni Calendar on an event of it, by its id there (task 386): the app on the computer or the phone, its page in
+   * a browser. "none": that app is not on this device.
+   */
+  openCalendar?: (event: string) => Promise<"opened" | "none" | "error">;
   /** Hands a text to another app through the system's own list of them (Android's «Compartir»); none elsewhere. */
   shareText?: (text: string) => Promise<"shown" | "error">;
   /**
@@ -539,6 +544,7 @@ declare global {
       appsRestart?(): Promise<void>;
       openFile?(sha256: string, name: string): Promise<"opened" | "shown" | "offline" | "error">;
       openUrl?(url: string): Promise<"opened" | "error">;
+      openCalendar?(event: string): Promise<"opened" | "none" | "error">;
       uploadFile?(
         file: File,
         progress: (sent: number, size: number) => void,
@@ -660,6 +666,12 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
       : {}),
     ...(b.openUrl
       ? { openUrl: (url: string) => b.openUrl?.(url) ?? Promise.resolve("error" as const) }
+      : {}),
+    ...(b.openCalendar
+      ? {
+          openCalendar: (event: string) =>
+            b.openCalendar?.(event) ?? Promise.resolve("error" as const),
+        }
       : {}),
     // A shell from before 0.4.86 has none: nothing can be dropped there.
     ...(b.uploadFile
@@ -794,6 +806,9 @@ const DEFAULTS: ClientSettings = {
   autostart: false,
   layerAvailable: false,
 };
+
+/** Boni Calendar's page, on the same server. */
+const CALENDAR_PAGE = "/calendar/";
 
 /**
  * A plain browser (development with `make dev`, which proxies /api to BONI_SERVER): same-origin requests,
@@ -999,7 +1014,15 @@ export function browserHost(): Host {
     phone: null,
     ownServer: true,
     // Beside Boni's own (`/boni/`; apps/server/src/http.ts). The peek is inside Boni Calendar already.
-    ...(embed ? {} : { calendarPage: "/calendar/" }),
+    ...(embed
+      ? {}
+      : {
+          calendarPage: CALENDAR_PAGE,
+          openCalendar: async (event: string) => {
+            window.location.href = `${CALENDAR_PAGE}?event=${encodeURIComponent(event)}`;
+            return "opened" as const;
+          },
+        }),
     live: false,
     ...(embed
       ? {
@@ -1035,6 +1058,11 @@ export async function openContact(link: string): Promise<"opened" | "error"> {
   if (host.openUrl) return host.openUrl(link);
   window.location.href = link;
   return "opened";
+}
+
+/** The site of an outside address, as the browser reads it (never as a text says it); "" when it is not one. */
+export function siteOf(url: string): string {
+  return opensOutside(url) && URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : "";
 }
 
 /** An outside http(s) address, opened where the host can; only http(s), at most 2000 characters (task 55). */

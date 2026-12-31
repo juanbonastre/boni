@@ -243,6 +243,13 @@ class AndroidBridge(
             }
             null
         }
+        // An event of an external calendar (task 386), in the app that shows them; false when it is not on this phone.
+        "openCalendar" -> try {
+            context.startActivity(CalendarApp.event(a.getString(0)))
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        }
         // A text he sends himself (docs/datos.md DT-55): the phone's own list of apps, and nothing sent here.
         "shareText" -> {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.getString(0))

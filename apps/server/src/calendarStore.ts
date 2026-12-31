@@ -13,9 +13,13 @@ import {
   isoToDay,
   isProposalId,
   makeModel,
+  ownReminders,
   PALETTE,
   type PropValue,
   parseCollectionDef,
+  parseReminderDefaults,
+  REMINDER_KINDS,
+  type ReminderTexts,
   type Row,
   type RowChange,
   RULES_READ,
@@ -28,6 +32,7 @@ import {
   withNewRowProperties,
 } from "@boni/calendar";
 import {
+  allTasks,
   ancestors,
   applySchemaOp,
   branch,
@@ -916,11 +921,14 @@ export function withRoles(
     };
   }
   // By roles alone, a branch with no `done` keeps no tasks, whatever its definition said (D-64).
-  const task = done
+  const named = done
     ? { column: col(taskType, done) as string }
     : strict
       ? undefined
       : def.mapping.task;
+  // Its tasks made in a daughter: which row is one goes by its own collection (`onlyTasks`), never by the calendar.
+  const all = done && taskType === type && allTasks(schema, type);
+  const task = named && all ? { ...named, all: true as const } : named;
   const { task: _t, ...mapping } = def.mapping;
   return { ...def, columns, mapping: { ...mapping, when, ...(task ? { task } : {}) } };
 }
@@ -962,6 +970,23 @@ export function taskDoneField(store: UserStore, type: string): FieldDef | null {
     .schema()
     .types[type]?.fields.find((x) => (x.name === name || x.key === col) && !x.archived);
   return f?.type === "checkbox" ? f : null;
+}
+
+/**
+ * Whether all that a collection keeps is something to do, so that a box never touched is «not done» (rule D-140): the one
+ * place that says it, for «Hoy», the phone's lists, Boni Calendar and what was left undone. False, a record is a task only
+ * once its box holds a value, done or not. A collection whose roles are not set yet goes by its calendar's definition.
+ */
+export function onlyTasks(store: UserStore, type: string): boolean {
+  const schema = store.schema();
+  if (rolesOf(schema, type).done) return allTasks(schema, type);
+  if (!taskDoneField(store, type)) return false;
+  const p = calendarDefs(store).find(
+    (x) => x.type === type || (x.where && branch(schema, x.type).includes(type)),
+  );
+  if (p?.make) return p.make.task === type && p.make.event !== type;
+  const w = p?.def.mapping.when;
+  return !!w && !(w.kind === "split" ? w.endTime || w.endDate : w.end);
 }
 
 /** The field of `type` that each column of its calendar is, by the column's id; null when it has no calendar. */
@@ -1264,22 +1289,48 @@ export function setCalendarColor(store: UserStore, calendarId: string, color: st
   return true;
 }
 
+/** The kept definition a calendar comes from: its own, or the one split into it, at whatever depth. */
+const definitionOf = (
+  store: UserStore,
+  kept: readonly Stored[],
+  id: string,
+): Stored | undefined => {
+  const path = calendarDefs(store).find((x) => x.def.id === id)?.path;
+  return kept.find((x) => x.raw.id === (path?.[0]?.id ?? id));
+};
+
 /**
- * A calendar's reminders (its own, by kind of event) and the column of each event's own, in its definition (a split
- * one's, for every calendar it makes). "conflict": no such calendar, or a definition that would not read back.
+ * A change of a calendar's reminders. `given`: those for all that an app from before task 380 was given, and sends back
+ * as they were with the list it changes: they stay followed.
+ */
+interface ReminderEdit {
+  reminders?: ReminderTexts;
+  given?: ReminderTexts;
+  eventColumn?: boolean;
+}
+
+/**
+ * A calendar's own reminders, by kind of event (one left out follows those for all calendars, task 380), and the column
+ * of each event's own, in its definition (a split one's, for every calendar it makes). "conflict": no such calendar, or
+ * a definition that would not read back.
  */
 export function setCalendarReminders(
   store: UserStore,
   collectionId: string,
-  edit: { reminders?: { timed: string; allDay: string } | null; eventColumn?: boolean },
+  edit: ReminderEdit,
 ): "ok" | "conflict" {
-  const read = calendarDefs(store).find((x) => x.def.id === collectionId);
   const kept = storedCalendarDefs(store);
-  const p = kept.find((x) => x.raw.id === (read?.group?.id ?? read?.def.id));
+  const p = definitionOf(store, kept, collectionId);
   if (!p) return "conflict";
   const raw: Record<string, unknown> = { ...p.raw };
-  if (edit.reminders === null) delete raw.reminders;
-  else if (edit.reminders) raw.reminders = edit.reminders;
+  if (edit.reminders) {
+    const own = { ...edit.reminders };
+    const had = ownReminders(parseReminderDefaults(raw.reminders));
+    for (const k of REMINDER_KINDS)
+      if (edit.given && had[k] === undefined && own[k] === edit.given[k]) delete own[k];
+    if (Object.keys(own).length) raw.reminders = own;
+    else delete raw.reminders;
+  }
   const mapping = { ...((raw.mapping as Record<string, unknown>) ?? {}) };
   if (edit.eventColumn && !mapping.reminders) {
     const columns = Array.isArray(raw.columns) ? [...raw.columns] : [];
@@ -1365,10 +1416,7 @@ export interface CalendarSource {
     over?: readonly string[],
     reads?: number,
   ): Promise<ApplyResult>;
-  setReminders(
-    collectionId: string,
-    edit: { reminders?: { timed: string; allDay: string } | null; eventColumn?: boolean },
-  ): Promise<"ok" | "conflict">;
+  setReminders(collectionId: string, edit: ReminderEdit): Promise<"ok" | "conflict">;
   topUpSeries(): Promise<number>;
   /** The collections that could be calendars, and adding or taking away one (docs/clases.md §6, step 4). */
   candidates(): Promise<{
@@ -1394,6 +1442,11 @@ export interface CalendarSource {
   promote(calendarId: string, e: Promoted, from: Label, device: string): Promise<string | null>;
   /** Reads the store now, after a route ran a calendar's action on it: its devices hear at once. The version it is at. */
   changed(): number;
+  /**
+   * What the devices are given of its calendars changed outside the store (the reminders for all of them): they take
+   * a new snapshot, and no record counts as changed.
+   */
+  retell(): void;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -1537,10 +1590,37 @@ export class StoreCalendar implements CalendarSource {
     }
   }
 
+  /** The box of each collection whose records are all tasks (`onlyTasks`); null, of any other. For one reading of them. */
+  private boxes = new WeakMap<readonly Placed[], Map<string, string | null>>();
+  private boxOf(type: string): string | null {
+    const known = this.boxes.get(this.placed) ?? new Map<string, string | null>();
+    this.boxes.set(this.placed, known);
+    let box = known.get(type);
+    if (box === undefined) {
+      box = (onlyTasks(this.store, type) && taskDoneField(this.store, type)?.id) || null;
+      known.set(type, box);
+    }
+    return box;
+  }
+
+  /**
+   * A row as a device sent it, that says nothing of a box nobody has touched: the copy it was made on is from before that
+   * box was read as not done (`rowOf`). It is no word on it, so the record stays a task; one made an event says `null`.
+   */
+  private untouched(p: Placed, eid: string, row: Row): Row {
+    const e = this.store.get(eid, { body: false })?.entity;
+    const box = e && this.boxOf(e.type);
+    const prop = box && this.fieldsOf(p, e.type).find((x) => x.field.id === box)?.prop;
+    if (!prop || prop in row.values || (e.values[box] ?? null) !== null) return row;
+    return { ...row, values: { ...row.values, [prop]: false } };
+  }
+
   private rowOf(e: Entity, p: Placed): Row {
     const values: Record<string, PropValue> = {};
+    const box = this.boxOf(e.type);
     for (const { prop, field } of this.fieldsOf(p, e.type)) {
-      const v = this.toProp(field, e.values[field.id]);
+      // One never touched, where all is something to do, is read as not done (D-140); nothing is written for it.
+      const v = this.toProp(field, e.values[field.id]) ?? (field.id === box ? false : null);
       if (v !== null) values[prop] = v;
     }
     return {
@@ -1597,6 +1677,16 @@ export class StoreCalendar implements CalendarSource {
   changed(): number {
     this.poll();
     return this.version;
+  }
+
+  retell(): void {
+    this.poll();
+    const from = this.version;
+    this.version = this.nextVersion(false, this.seenStore);
+    const c = { version: this.version, full: true, upserts: [], removes: [] };
+    this.log.push({ from, ...c });
+    if (this.log.length > KEEP) this.log.shift();
+    for (const l of this.listeners) l(c);
   }
 
   /** Reads what changed in the store since the last look; a new version when anything did. */
@@ -2403,7 +2493,7 @@ export class StoreCalendar implements CalendarSource {
     if (others.some((f) => over(f).some((w) => w.by.person && w.by.seq <= known))) return null;
     // Another window of his wrote it, also under what an automation wrote after.
     const another = (f: string) => over(f).some((w) => w.by.person);
-    const row = this.wholeDays(p, c.row);
+    const row = this.untouched(p, eid, this.wholeDays(p, c.row));
     const dropped = new Set<string>();
     // What the row changes of the record with these fields as they were.
     const from = (was: (f: string) => Value) => {
@@ -2621,7 +2711,7 @@ export class StoreCalendar implements CalendarSource {
         if (isSet(c.row.values[prop])) left.push({ id: c.row.id, prop });
       };
       const sent = this.wholeDays(p, c.row);
-      const row = id === c.row.id ? sent : { ...sent, id };
+      let row = id === c.row.id ? sent : { ...sent, id };
       let eid = this.entityOf.get(id);
       let before = eid ? (this.rows.get(id) ?? null) : null;
       const trashed = eid ? undefined : this.store.get(id)?.entity;
@@ -2633,6 +2723,7 @@ export class StoreCalendar implements CalendarSource {
         eid = id;
         before = this.rowOf(trashed, was);
       }
+      if (eid && before) row = this.untouched(p, eid, row);
       if (eid && before && before.collectionId !== row.collectionId) {
         // Moved to another calendar: the same record (docs/clases.md §2.5: its id and its history stay; what both
         // share stays), in the collection it belongs in there (within one branch it may stay: only its field
@@ -2674,10 +2765,7 @@ export class StoreCalendar implements CalendarSource {
     return touched;
   }
 
-  async setReminders(
-    collectionId: string,
-    edit: { reminders?: { timed: string; allDay: string } | null; eventColumn?: boolean },
-  ): Promise<"ok" | "conflict"> {
+  async setReminders(collectionId: string, edit: ReminderEdit): Promise<"ok" | "conflict"> {
     if (!this.writable) throw new Error("This server does not write (BONI_WRITE)");
     const r = setCalendarReminders(this.store, collectionId, edit);
     if (r !== "ok") return r;
@@ -2692,9 +2780,8 @@ export class StoreCalendar implements CalendarSource {
    */
   async ensureLinkColumn(collectionId: string): Promise<string | null> {
     if (!this.writable) throw new Error("This server does not write (BONI_WRITE)");
-    const read = calendarDefs(this.store).find((x) => x.def.id === collectionId);
     const kept = storedCalendarDefs(this.store);
-    const p = kept.find((x) => x.raw.id === (read?.group?.id ?? read?.def.id));
+    const p = definitionOf(this.store, kept, collectionId);
     if (!p) return null;
     const raw: Record<string, unknown> = { ...p.raw };
     const mapping = { ...((raw.mapping as Record<string, unknown>) ?? {}) };

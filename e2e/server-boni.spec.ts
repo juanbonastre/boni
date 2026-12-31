@@ -93,6 +93,8 @@ test.beforeAll(async () => {
       "registros/finanzas/categorias/bebida-cafe.md":
         "---\nnombre: bebida/cafe\n---\n\n# bebida/cafe\n",
       "tareas/pilas.md": "---\ndia: 2025-09-18\nhecha: false\n---\n\n# Comprar pilas\n",
+      // As «Nuevo» makes one in Boni: nobody has touched its box (D-140).
+      "tareas/plantas.md": "---\ndia: 2025-09-18\n---\n\n# Regar las plantas\n",
       "registros/personas/lucia-ferri.md":
         "---\ntype: person\nsummary: Amiga inventada\n---\n\n# Lucia Ferri\n",
       "registros/finanzas/movimientos/2026/10/2026-10-02-cafe.md":
@@ -500,6 +502,18 @@ test("problem 61 · a collection of tasks that is no calendar is offered under t
   await expect(page.locator(".bar.task", { hasText: "Comprar pilas" })).toHaveCount(1);
   await expect(offer).toHaveCount(0);
   await expect(page.locator(".add-calendar > button")).toBeFocused();
+  // All that is kept there is something to do, a box never touched too, and nothing there can be made an event.
+  const plants = page.locator(".bar.task", { hasText: "Regar las plantas" });
+  await expect(plants).toHaveCount(1);
+  await plants.click({ button: "right" });
+  const menu = page.getByRole("menu");
+  await expect(menu).toContainText("Marcar como hecha");
+  await expect(menu).not.toContainText("Convertir en evento");
+  await page.keyboard.press("Escape");
+  await plants.click();
+  await expect(page.locator(".popover .title-input")).toHaveValue("Regar las plantas");
+  await expect(page.locator(".popover").getByRole("radiogroup", { name: "Tipo" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(other.locator(".cal-list .cal-name", { hasText: "Tareas" })).toBeVisible();
   await expect(other.locator(".task-offer")).toHaveCount(0);
   await other.close();

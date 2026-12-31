@@ -81,6 +81,8 @@ export interface Reply {
     | "filter"
     | "highlight"
     | "scroll"
+    /** What the internet answered, with its pages: from outside, always (D-121). */
+    | "web"
     /** A question Boni asked, kept as text once answered, with the answer (docs/conversacion.md §3.4, rule 3). */
     | "asked";
   data: Record<string, Painted>;
@@ -949,9 +951,33 @@ export interface Visibility {
   id: string;
   name: string;
   level: AiLevel;
+  /** Its own level, null when it has none, and the one it has then: its mother's (`under`) or the one for all. */
+  own: AiLevel | null;
+  rest: AiLevel;
+  under?: string;
   count: number;
   zone?: Zone;
 }
+/** With the level of all those with none of their own; null from a server that has no such one (D-134). */
+export interface VisibilityList {
+  all: AiLevel | null;
+  types: Visibility[];
+}
+/** A level for all to be asked, with the server's word for the collections it opens. */
+export interface LevelForAll {
+  level: AiLevel;
+  opens?: string;
+}
+const oneLevel = (v: unknown): AiLevel | undefined => AI_LEVELS.find((l) => l === v);
+/** What a collection says of where its level comes from; from a server that does not, its level is its own. */
+const levelFrom = (t: Record<string, unknown>, level: AiLevel) => {
+  const under = str(t.under, 80);
+  return {
+    own: t.own === null ? null : (oneLevel(t.own) ?? level),
+    rest: oneLevel(t.rest) ?? "visible",
+    ...(under ? { under } : {}),
+  };
+};
 
 /** What somebody may do in a collection, from nothing to everything (docs/datos.md DT-20). */
 export const ACCESS_LEVELS = ["none", "know", "read", "propose", "write", "admin"] as const;
@@ -1500,6 +1526,12 @@ export interface InstructionsExample {
   subject: string;
   want: string[];
 }
+/** An «Agente»'s example as «Ver el cambio» lists it (D-118): its day, what came in, and what to save of it (empty: nothing). */
+export interface InstructionsCase {
+  day?: string;
+  read: string;
+  want: string;
+}
 /**
  * What «Revisar instrucciones» suggests, waiting in the Bandeja (AU-211): a change of an automation's draft, with its
  * rules and examples before and what it adds, measured on his decisions. Every text is his or someone else's, painted
@@ -1519,6 +1551,8 @@ export interface InstructionsCard {
    * a model from outside text. Both painted as plain text.
    */
   text: { step: string; before: string; after: string } | null;
+  /** An «Agente»'s examples before and those it adds (D-118), as they go in its panel. */
+  cases: { step: string; before: InstructionsCase[]; added: InstructionsCase[] } | null;
   before: number;
   after: number;
   total: number;
@@ -1533,6 +1567,23 @@ const textOfWire = (x: unknown): InstructionsCard["text"] =>
         after: x.after.slice(0, 4000),
       }
     : null;
+const caseOfWire = (x: unknown): InstructionsCase[] =>
+  isObj(x) && typeof x.read === "string"
+    ? [
+        {
+          ...(typeof x.day === "string" && /^\d{4}-\d\d-\d\d$/.test(x.day) ? { day: x.day } : {}),
+          read: x.read.slice(0, 1500),
+          want: typeof x.want === "string" ? x.want.slice(0, 1500) : "",
+        },
+      ]
+    : [];
+const casesOfWire = (x: unknown): InstructionsCard["cases"] => {
+  if (!isObj(x)) return null;
+  const added = listOf(x.added, caseOfWire, 5);
+  return added.length
+    ? { step: plainName(x.step), before: listOf(x.before, caseOfWire, 5), added }
+    : null;
+};
 const ruleOfWire = (x: unknown): InstructionsRule[] =>
   isObj(x) && typeof x.sender === "string"
     ? [
@@ -1583,6 +1634,7 @@ export function instructionsCardOf(x: unknown): InstructionsCard[] {
         added: listOf(examples.added, exampleOfWire, 20),
       },
       text: textOfWire(x.text),
+      cases: casesOfWire(x.cases),
       before: counted(x.before),
       after: counted(x.after),
       total: counted(x.total),
@@ -1671,6 +1723,8 @@ export interface ModelsView {
   }[];
   /** The Claude models his own Anthropic key reaches, in dollars per million tokens (D-122); none from an older server. */
   direct: DirectModel[];
+  /** This account has its own Claude plan on the server, and this device may use it (D-126). */
+  plan: boolean;
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -1691,6 +1745,12 @@ export interface DirectModel {
   input: number;
   output: number;
   long?: { over: number; input: number; output: number };
+}
+/** The owner's Claude plan as the server finds it now (D-126): `state`, «ready» or why it cannot answer. */
+export interface ClaudePlan {
+  on: boolean;
+  state: string;
+  version: string;
 }
 export interface CatalogueModel {
   id: string;
@@ -1791,6 +1851,8 @@ export interface ModelChoices {
     state: "ok" | "no-model" | "expired";
   }[];
   models: (ModelChoice & { id: string; privacy: ModelPrivacy; server: boolean })[];
+  /** What only the chat may be answered with: the models of the owner's own Claude plan (D-126). */
+  chat: { id: string; model: string }[];
   personal: boolean;
 }
 /** What a change would leave without: the server's `409` before it is done (AU-233, AU-241). */
@@ -2141,6 +2203,7 @@ export function parseModels(b: unknown): ModelsView | null {
           : {}),
       }))
       .filter((m) => m.model),
+    plan: b.plan === true,
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
     usdToEur: num(b.usdToEur, 0.9),
@@ -2344,9 +2407,18 @@ export function parseModelChoices(b: unknown): ModelChoices | null {
             ]
           : [];
       }),
+    chat: (Array.isArray(b.chat) ? b.chat : [])
+      .filter(isObj)
+      .slice(0, 10)
+      .map((m) => ({ id: s200(m.id, 120), model: s200(m.model, 120) }))
+      .filter((m) => m.id && m.model),
     personal: b.personal !== false,
   };
 }
+export const parseClaudePlan = (b: unknown): ClaudePlan | null =>
+  isObj(b) && typeof b.state === "string"
+    ? { on: b.on === true, state: s200(b.state, 30), version: s200(b.version, 20) }
+    : null;
 export const parseModelWhere = (v: unknown): ModelWhere => ({
   ...usesOf(v),
   tagsLeft: (isObj(v) && Array.isArray(v.tagsLeft) ? v.tagsLeft : [])
@@ -2636,6 +2708,7 @@ const COMPONENTS = new Set([
   "filter",
   "highlight",
   "scroll",
+  "web",
   "asked",
 ]);
 
@@ -2767,7 +2840,14 @@ export interface TodayItem {
   /** Of a series kept in one record, which of its times and that time's day (task 325): it is ticked alone. */
   time: string | null;
   day: string | null;
+  /**
+   * An event of an external calendar (task 386): `id` is its own in Boni Calendar, `collection` its calendar's name and
+   * `type` empty. It has no box and opens there.
+   */
+  external?: true;
 }
+/** An event's id in Boni Calendar may carry the whole of what its calendar calls it. */
+const MAX_EVENT_ID = 1000;
 
 /** A task whose day passed with its box unticked, under «Hoy» (task 323). */
 export interface LeftTask {
@@ -2784,6 +2864,19 @@ export interface LeftTask {
   moves: boolean;
   /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
   doneField: string | null;
+}
+/** «Buscar en internet desde el chat» (D-121): the switch, whether there is a key for it, and today's searches. */
+export interface SearchState {
+  on: boolean;
+  key: boolean;
+  today: number;
+  max: number;
+  eur: number;
+}
+/** «Las automatizaciones pueden consultar webs» (IN-13): the switch, and the sites each automation may ask. */
+export interface WebsState {
+  on: boolean;
+  askers: { id: string; name: string; hosts: string[] }[];
 }
 /** What «Cuándo estás libre» goes by, kept in the account: hours of the day, days of the week (Sunday 0), minutes. */
 export interface FreePrefs {
@@ -2808,12 +2901,38 @@ export interface LeftNotice {
   next: number;
   zone: string;
 }
+/** A device with a session on the account (D-137): `here`, this very session; `assistant`, an assistant's key. */
+export interface SignedInDevice {
+  id: string;
+  name: string;
+  lastSeen: number;
+  sessions: number;
+  here: boolean;
+  assistant: boolean;
+}
+function parseDevices(b: unknown): SignedInDevice[] {
+  if (!isObj(b) || !Array.isArray(b.devices)) throw new ApiError(502, "bad-answer", "bad-answer");
+  return b.devices.flatMap((d) => {
+    const id = isObj(d) ? str(d.id, 80) : null;
+    if (!isObj(d) || !id) return [];
+    return {
+      id,
+      name: str(d.name, 80) ?? "",
+      lastSeen: typeof d.lastSeen === "number" ? d.lastSeen : 0,
+      sessions: typeof d.sessions === "number" ? d.sessions : 1,
+      here: d.here === true,
+      assistant: d.assistant === true,
+    };
+  });
+}
 /** What the calendars hold today, and what was left undone before it. */
 export interface Today {
   items: TodayItem[];
   total: number;
   left: LeftTask[];
   leftTotal: number;
+  /** The external calendars whose events are not there yet, by name; null when he has none, or the server says nothing. */
+  missing: string[] | null;
 }
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const hourIn = (v: unknown): string | null =>
@@ -2842,21 +2961,27 @@ function parseLeft(v: unknown): Pick<Today, "left" | "leftTotal"> {
 }
 /** «Hoy»'s answer, from the server or as a widget kept it: checked, and with nothing in it what it does not say. */
 export function parseToday(b: unknown): Today {
-  if (!isObj(b) || !Array.isArray(b.items)) return { items: [], total: 0, left: [], leftTotal: 0 };
+  if (!isObj(b) || !Array.isArray(b.items))
+    return { items: [], total: 0, left: [], leftTotal: 0, missing: null };
   const items = b.items.slice(0, 50).flatMap((x): TodayItem[] => {
     if (!isObj(x)) return [];
-    const id = str(x.id, 80);
-    const type = str(x.type, 80);
-    if (!id || !type) return [];
+    const external = x.external === true;
+    const id = str(x.id, external ? MAX_EVENT_ID : 80);
+    const type = external ? "" : str(x.type, 80);
+    if (!id || (!type && !external)) return [];
+    const said = { title: cut(x.title, 300), start: hourIn(x.start) };
+    if (external) {
+      const none = { task: false, done: false, doneField: null, time: null, day: null };
+      return [{ id, type: "", collection: cut(x.collection, 200), ...said, ...none, external }];
+    }
     const time = dayIn(x.time);
     const day = dayIn(x.day);
     return [
       {
         id,
-        type,
+        type: type ?? "",
         collection: str(x.collection, 80) ?? "",
-        title: cut(x.title, 300),
-        start: hourIn(x.start),
+        ...said,
         task: x.task === true,
         done: x.done === true,
         doneField: str(x.doneField, 80),
@@ -2866,13 +2991,15 @@ export function parseToday(b: unknown): Today {
     ];
   });
   const total = typeof b.total === "number" ? b.total : items.length;
-  return { items, total, ...parseLeft(b.left) };
+  const missing = Array.isArray(b.missing) ? strs(b.missing) : null;
+  return { items, total, ...parseLeft(b.left), missing };
 }
 /** The same, as `parseToday` reads it: what a widget keeps on the device. */
 export const saidToday = (x: Today) => ({
   items: x.items,
   total: x.total,
   left: { items: x.left, total: x.leftTotal },
+  ...(x.missing ? { missing: x.missing } : {}),
 });
 
 /** A line of a widget with a view he saved (task 336): a row's name and what tells it from another. */
@@ -3070,7 +3197,8 @@ export function reveal(text: string): string {
       (c >= 0x2060 && c <= 0x206f) ||
       c === 0x3164 ||
       (c >= 0xfe00 && c <= 0xfe0f) ||
-      c === 0xfeff;
+      c === 0xfeff ||
+      (c >= 0xe0000 && c <= 0xe0fff);
     out += hidden ? `⟦U+${c.toString(16).toUpperCase().padStart(4, "0")}⟧` : ch;
   }
   return out;
@@ -3585,6 +3713,10 @@ export interface DataType {
   seq?: number;
   /** How much the models may see of it. */
   level: AiLevel;
+  /** Where it comes from, as `Visibility` says it; none of Boni's own, nor from a server from before (D-134). */
+  own?: AiLevel | null;
+  rest?: AiLevel;
+  under?: string;
   /** The vault zone it came from, if any. */
   zone?: Zone;
   /** Parts of it with their own level: the rows that match every condition of a rule. */
@@ -3622,6 +3754,8 @@ export interface DataType {
    * the phone's lists tick and filter by. None when the collection keeps no tasks.
    */
   done?: string;
+  /** It keeps events too (D-140): a record is one of its tasks only once that box holds a value. */
+  events?: true;
 }
 export interface ProtectionRule {
   id: string;
@@ -3698,11 +3832,13 @@ function parseDataType(v: unknown): DataType | null {
     ...(typeof v.key === "string" && v.key ? { key: v.key.slice(0, 60) } : {}),
     ...(typeof v.count === "number" ? { count: v.count } : {}),
     level: levelOf(v.level),
+    ...(v.rest !== undefined ? levelFrom(v, levelOf(v.level)) : {}),
     ...(v.system === true ? { system: true as const } : {}),
     ...(Array.isArray(v.editable)
       ? { editable: v.editable.filter((x): x is string => typeof x === "string").slice(0, 20) }
       : {}),
     ...(typeof v.done === "string" ? { done: v.done } : {}),
+    ...(v.events === true ? { events: true as const } : {}),
     ...(Array.isArray(v.hiddenKeys)
       ? { hiddenKeys: v.hiddenKeys.filter((x): x is string => typeof x === "string") }
       : {}),
@@ -3925,6 +4061,30 @@ export function parseFound(v: unknown): Found[] {
     const got = rows.find((x) => isObj(x) && x.id === r.id);
     return { ...r, inTitle: isObj(got) && got.inTitle === true };
   });
+}
+
+/** An event «Buscar» found in one of his external calendars (task 386): it opens in Boni Calendar. */
+export interface FoundOutside {
+  id: string;
+  title: string;
+  /** Its calendar's name. */
+  calendar: string;
+  day: string;
+  start: string | null;
+  inTitle: boolean;
+}
+/** Those, and the calendars that are not looked in, by their names; none from a server before it. */
+export function parseOutside(v: unknown): { external: FoundOutside[]; missing: string[] } {
+  const b = isObj(v) ? v : {};
+  const external = (Array.isArray(b.external) ? b.external.slice(0, 30) : []).flatMap((x) => {
+    if (!isObj(x)) return [];
+    const [id, day] = [str(x.id, MAX_EVENT_ID), dayIn(x.day)];
+    if (!id || !day) return [];
+    const title = cut(x.title, 300);
+    const calendar = cut(x.calendar, 200);
+    return [{ id, title, calendar, day, start: hourIn(x.start), inTitle: x.inTitle === true }];
+  });
+  return { external, missing: strs(b.missing) };
 }
 
 /** The collections an answer of this device's copy says are not in it, by their names (DT-46). */
@@ -4272,8 +4432,16 @@ export class AgentApi {
         ...(seen ? { seen } : {}),
       }),
     );
-  confirm = async (run: string, confirmation: string, live?: string) =>
-    parseTurn(await this.call("POST", "confirm", { run, confirmation, ...(live ? { live } : {}) }));
+  /** `query`: the phrase of a search as he left it on its card (D-121). */
+  confirm = async (run: string, confirmation: string, live?: string, query?: string) =>
+    parseTurn(
+      await this.call("POST", "confirm", {
+        run,
+        confirmation,
+        ...(live ? { live } : {}),
+        ...(query !== undefined ? { query } : {}),
+      }),
+    );
   async conversations(): Promise<ConversationSummary[]> {
     const b = await this.call("GET", "conversations");
     return parseConversations(isObj(b) ? b.conversations : null);
@@ -4687,6 +4855,10 @@ export class AgentApi {
     parseModels(await this.call("PUT", `models/keys/${connection}`, { key }));
   setModelBudget = async (b: { monthlyEur?: number; warnAt?: number; usdToEur?: number }) =>
     parseModels(await this.call("PUT", "models/budget", b));
+  /** The owner's Claude plan (D-126): asked of the server, which asks Claude Code beside it. */
+  claudePlan = async () => parseClaudePlan(await this.call("GET", "models/plan"));
+  setClaudePlan = async (on: boolean) =>
+    parseClaudePlan(await this.call("PUT", "models/plan", { on }));
   dismissRequest = async (id: string) =>
     void (await this.call("POST", `requests/${encodeURIComponent(id)}/dismiss`));
   /** Boni's decisions counted per area (an older server: none). */
@@ -4749,10 +4921,10 @@ export class AgentApi {
       ];
     });
   }
-  async visibility(): Promise<Visibility[]> {
+  async visibility(): Promise<VisibilityList> {
     const b = await this.call("GET", "visibility");
     const list = isObj(b) && Array.isArray(b.types) ? b.types : [];
-    return list.filter(isObj).flatMap((t) => {
+    const types = list.filter(isObj).flatMap((t) => {
       const id = str(t.id, 80);
       const name = str(t.name, 120);
       const level = AI_LEVELS.find((l) => l === t.level);
@@ -4763,11 +4935,13 @@ export class AgentApi {
           id,
           name,
           level,
+          ...levelFrom(t, level),
           count: typeof t.count === "number" ? t.count : 0,
           ...(zone ? { zone } : {}),
         },
       ];
     });
+    return { all: (isObj(b) && oneLevel(b.all)) || null, types };
   }
   // The user's pages (docs/extensiones.md 6).
   pages = async (): Promise<PageInfo[]> => {
@@ -5215,6 +5389,12 @@ export class AgentApi {
       throw new ApiError(502, "bad-answer", "bad-answer");
     return { on: b.on === true, at: b.at, next: b.next, zone: str(b.zone, 80) ?? "" };
   };
+  /** Who has a session on the account (D-137), and who still has once that device's is ended. */
+  devices = async () => parseDevices(await this.call("GET", "", undefined, "api/data/devices"));
+  closeDevice = async (id: string) =>
+    parseDevices(
+      await this.call("DELETE", `/${encodeURIComponent(id)}`, undefined, "api/data/devices"),
+    );
   /** «Cuándo estás libre» (the server's free.ts) for some days of this device's zone, and what it goes by. */
   free = async (q: { from: string; to: string; tz: string }): Promise<FreeTimeView> => {
     const b = await this.call("GET", `?${new URLSearchParams(q)}`, undefined, "api/data/free");
@@ -5256,7 +5436,9 @@ export class AgentApi {
   today = async (tz: string): Promise<Today | null> => {
     let b: unknown;
     try {
-      b = await this.call("GET", `?tz=${encodeURIComponent(tz)}`, undefined, "api/data/today");
+      // `can`: this app knows an event of an external calendar when it comes.
+      const q = `?tz=${encodeURIComponent(tz)}&can=external`;
+      b = await this.call("GET", q, undefined, "api/data/today");
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
@@ -5583,9 +5765,15 @@ export class AgentApi {
   /** Of the titles a note mentions, what the records that had them are called now (task 341). */
   dataNamed = async (titles: readonly string[]) =>
     parseNamed(await this.call("POST", "", { titles }, "api/data/named"));
-  /** What «Buscar» (Ctrl+K) finds among the records and pages by the words typed (task 169). */
-  dataSearch = async (q: string) =>
-    parseFound(await this.call("GET", `?q=${queryValue(q)}`, undefined, "api/data/search"));
+  /**
+   * What «Buscar» (Ctrl+K) finds by the words typed among the records and pages (task 169), and in his external
+   * calendars, whose days are those of this device's timezone.
+   */
+  dataSearch = async (q: string, tz: string) => {
+    const path = `?q=${queryValue(q)}&tz=${encodeURIComponent(tz)}`;
+    const b = await this.call("GET", path, undefined, "api/data/search");
+    return { rows: parseFound(b), ...parseOutside(b) };
+  };
   /** `entry`: the name of this deletion, for the server to know it if it comes late (D-119). */
   deleteRow = async (id: string, entry?: string) => {
     const q = entry ? `?entry=${encodeURIComponent(entry)}` : "";
@@ -5640,7 +5828,7 @@ export class AgentApi {
     return savedViewsOf(isObj(r) ? r.views : undefined);
   };
   /** How much the models may see of a collection; `unlock` lowers a private one (its own page only). */
-  setProtection = async (type: string, level: AiLevel, unlock = false) =>
+  setProtection = async (type: string, level: AiLevel | null, unlock = false) =>
     void (await this.call(
       "PUT",
       `/${encodeURIComponent(type)}/protection`,
@@ -5664,13 +5852,49 @@ export class AgentApi {
   /** The owner's decision on a proposed version, or going back to the one before (a personal device). */
   decideExtension = async (id: string, action: "activate" | "reject" | "revert") =>
     void (await this.call("POST", `extensions/${encodeURIComponent(id)}/${action}`, {}));
-  setVisibility = async (id: string, level: AiLevel) =>
+  setVisibility = async (id: string, level: AiLevel | null) =>
     void (await this.call("PUT", `visibility/${encodeURIComponent(id)}`, { level }));
+  /**
+   * The level of all those with none of their own; `opens`, the server's word for the ones it opens, once he has read how
+   * many. What it gives takes it back.
+   */
+  async setVisibilityForAll(level: AiLevel, opens?: string): Promise<LevelForAll | null> {
+    const r = await this.call("PUT", "visibility", { level, ...(opens ? { opens } : {}) });
+    const was = isObj(r) ? oneLevel(r.was) : undefined;
+    const back = isObj(r) ? str(r.back, 80) : undefined;
+    return was ? { level: was, ...(back ? { opens: back } : {}) } : null;
+  }
   /** Who reaches each collection, by its id. */
   async access(): Promise<ReadonlyMap<string, Reached[]>> {
     const b = await this.call("GET", "access");
     const list = isObj(b) && Array.isArray(b.types) ? b.types : [];
     return new Map(list.filter(isObj).map((t) => [String(t.id), parseReached(t.actors)]));
+  }
+  /** Whether his automations may ask a web, and the sites each may (IN-13); `on` changes it. */
+  async webs(on?: boolean): Promise<WebsState> {
+    const b = await this.call(
+      on === undefined ? "GET" : "PUT",
+      "webs",
+      on === undefined ? undefined : { on },
+    );
+    if (!isObj(b) || typeof b.on !== "boolean") throw new ApiError(502, "bad-answer", "bad-answer");
+    const askers = (Array.isArray(b.askers) ? b.askers : []).filter(isObj).flatMap((a) => {
+      const [id, name] = [str(a.id, 80), str(a.name, 200)];
+      const hosts = (Array.isArray(a.hosts) ? a.hosts : []).flatMap((h) => str(h, 253) ?? []);
+      return id && hosts.length ? [{ id, name: name ?? "", hosts }] : [];
+    });
+    return { on: b.on, askers };
+  }
+  /** Whether the conversation may search the internet, today's searches and their cost (D-121); `on` changes it. */
+  async search(on?: boolean): Promise<SearchState> {
+    const b = await this.call(
+      on === undefined ? "GET" : "PUT",
+      "search",
+      on === undefined ? undefined : { on },
+    );
+    if (!isObj(b) || typeof b.on !== "boolean") throw new ApiError(502, "bad-answer", "bad-answer");
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+    return { on: b.on, key: b.key === true, today: n(b.today), max: n(b.max), eur: n(b.eur) };
   }
   setAccess = async (id: string, actor: string, level: AccessLevel | null) =>
     void (await this.call("PUT", `access/${encodeURIComponent(id)}`, { actor, level }));

@@ -288,6 +288,23 @@ describe("«Ver el cambio» of «Revisar instrucciones» (AU-211)", () => {
     expect(instructionsCardOf({ ...wire, text: "Lee solo" })[0]?.text).toBeNull();
   });
 
+  it("AU-211 · D-118 · the examples of an «Agente» are read as plain text, 5 at most, with nothing to save where it says so, and absent when none is added", () => {
+    const one = { day: "2026-10-01", read: "nota: <b>Boletín</b>", want: "" };
+    const undated = { ...one, day: "<b>ayer</b>" };
+    const cases = { step: "<i>Ordenar</i>", before: [{ read: 3 }, undated], added: [one, "x"] };
+    expect(instructionsCardOf({ ...wire, cases })[0]?.cases).toEqual({
+      step: "<i>Ordenar</i>",
+      before: [{ read: one.read, want: "" }],
+      added: [one],
+    });
+    const many = { ...cases, added: Array(9).fill({ ...one, want: "x".repeat(2000) }) };
+    const got = instructionsCardOf({ ...wire, cases: many })[0]?.cases;
+    expect(got?.added).toHaveLength(5);
+    expect(got?.added[0]?.want).toHaveLength(1500);
+    expect(instructionsCardOf(wire)[0]?.cases).toBeNull();
+    expect(instructionsCardOf({ ...wire, cases: { ...cases, added: [] } })[0]?.cases).toBeNull();
+  });
+
   it("AU-211 · an «Agente»'s suggestion says it has no mail rules or examples; a server that does not say is the mail's", () => {
     expect(instructionsCardOf({ ...wire, mail: false })[0]?.mail).toBe(false);
     expect(instructionsCardOf(wire)[0]?.mail).toBe(true);

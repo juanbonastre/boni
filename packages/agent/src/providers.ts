@@ -14,7 +14,8 @@ export interface Usage {
 }
 export interface ModelRequest {
   /** `reviewer`: the reader `review_reading`, with its own model when the owner chose one (Modelos). */
-  role: "planner" | "reader" | "decider" | "reviewer";
+  /** `searcher`: the one that asks the internet, with a question and nothing else (search.ts). */
+  role: "planner" | "reader" | "decider" | "reviewer" | "searcher";
   /** The reader it is (plan.ts), kept with the call in the journal: «Modelos» counts each reader apart (task 59b). */
   kind?: string;
   system: string;

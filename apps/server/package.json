@@ -29,6 +29,7 @@
     "@boni/net": "workspace:*",
     "@boni/sandbox": "workspace:*",
     "@boni/store": "workspace:*",
+    "@boni/subscription": "workspace:*",
     "@boni/views": "workspace:*",
     "@duckdb/node-api": "2.0.1-r.1"
   },

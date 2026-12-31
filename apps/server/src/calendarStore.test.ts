@@ -1231,7 +1231,7 @@ describe("the calendar over Boni's collections", () => {
     expect(def?.mapping.reminders).toBe("avisos");
     expect(def?.reminders?.timed).toEqual([{ kind: "before", minutes: 10 }]);
     expect((await cal.snapshot()).views[0]?.reminders).toBeDefined();
-    expect(await cal.setReminders("nada", { reminders: null })).toBe("conflict");
+    expect(await cal.setReminders("nada", { reminders: {} })).toBe("conflict");
   });
 
   it("keeps the column that links a record to an external calendar's event in the definition, once (task 50)", async () => {
@@ -1481,7 +1481,8 @@ describe("a calendar reads its collection's roles (docs/clases.md §6, D-20)", (
       date: "dia",
       startTime: "startTime",
     });
-    expect(snap.views[0]?.mapping.task).toEqual({ column: "lista" });
+    // No end: all of it is something to do (D-140).
+    expect(snap.views[0]?.mapping.task).toEqual({ column: "lista", all: true });
     expect(snap.collections[0]?.columns.filter((c) => c.id === "dia" || c.id === "lista")).toEqual([
       { id: "dia", name: "dia", type: "date", field: true },
       { id: "lista", name: "lista", type: "checkbox", field: true },
@@ -1549,7 +1550,7 @@ describe("a calendar reads its collection's roles (docs/clases.md §6, D-20)", (
     const back = calendarDefs(store)[0]?.def;
     expect(back?.id).toBe(was?.id);
     expect(back?.color).toBe(was?.color);
-    expect(back?.mapping.task).toEqual({ column: "lista" });
+    expect(back?.mapping.task).toEqual({ column: "lista", all: true });
     expect(taskDoneField(store, "t_docencia")?.id).toBe("f_lista");
     // Only the box taken away: a calendar still, with no tasks (not the definition's column).
     store.applySchema(

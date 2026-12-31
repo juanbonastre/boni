@@ -30,10 +30,13 @@ import {
   blocking,
   type Cell,
   FormatError,
+  keepOwnExamples,
   keepOwnModels,
   lowerYes,
+  OF_THE_WEB,
   parseAutomation,
   publishChecks,
+  WEB_TYPE,
   withoutFunctions,
 } from "@boni/automations";
 import { join, type Label } from "@boni/entities";
@@ -137,7 +140,10 @@ export function proposalDoc(
   if (!a.name.trim() || a.name.length > NAME_MAX) return { ok: false, problems: ["name:bad-name"] };
   const safe = kept(a, base?.automation);
   const problems = [
-    ...publishChecks(safe, contextOf(store, safe.id, {}, known)).blocks,
+    // The address of a web is his to write and to allow (IN-07): a proposal comes without it, and says so in its card.
+    ...publishChecks(safe, contextOf(store, safe.id, {}, known)).blocks.filter(
+      (p) => !OF_THE_WEB.has(p.code),
+    ),
     ...blocking(safe, aiProblems(store, safe)),
   ].map((p) => `${p.step ?? "automation"}:${p.code}`);
   // A model names only the collections it may see (D-18): one kept from the models, or one
@@ -192,7 +198,12 @@ export async function tryProposal(
   if (r.state === "invalid")
     return { problems: r.problems.length ? r.problems : ["automation:test-invalid"] };
   if (r.state === "failed") {
-    const at = r.steps.filter((x) => x.error).map((x) => `${x.step}:${x.error}`);
+    // A web he has not allowed, or not tested, gives no rows to a dry run (IN-11): it goes as far as it can.
+    const webs = new Set(doc.steps.filter((s) => s.type === WEB_TYPE).map((s) => s.id));
+    const failed = r.steps.filter((x) => x.error);
+    if (failed.length && failed.every((x) => webs.has(x.step) && UNASKED.has(x.error ?? "")))
+      return { tried: r };
+    const at = failed.map((x) => `${x.step}:${x.error}`);
     return {
       problems: at.length ? at.slice(0, 20) : [`${r.failedAt ?? "automation"}:test-failed`],
     };
@@ -200,9 +211,16 @@ export async function tryProposal(
   return { tried: r };
 }
 
-/** The floor of every document no hand wrote (AU-188, AU-243): its «Modelo»s his, and no «Sí» but those he gave. */
+/** Why a web gives nothing in a test that is not of his hand: the address is his to write, and the step to test. */
+const UNASKED: ReadonlySet<string> = new Set(["web.address", "web.untested"]);
+
+/**
+ * The floor of every document no hand wrote (AU-188, AU-243): its «Modelo»s his, the «Ejemplos» it was not told of kept
+ * (D-118), and no «Sí» but those he gave.
+ */
 function kept(a: Automation, base: Automation | undefined): Automation {
-  return lowerYes({ ...a, steps: keepOwnModels(base?.steps ?? null, a.steps) }, base);
+  const steps = keepOwnExamples(base?.steps ?? [], a.steps);
+  return lowerYes({ ...a, steps: keepOwnModels(base?.steps ?? null, steps) }, base);
 }
 
 /**

@@ -30,9 +30,7 @@ import {
   expandAll,
   extendSeries,
   type FirstDay,
-  formatReminderDefaults,
   generateCollectionSample,
-  hasReminders,
   inSeries,
   isProposalId,
   keptIn,
@@ -43,9 +41,9 @@ import {
   makeModel,
   makeProjector,
   memoryProvider,
-  NO_REMINDERS,
   type OccurrenceCache,
   occurrenceId,
+  ownReminders,
   type Projector,
   type PropertyDef,
   parseOccurrenceId,
@@ -53,12 +51,15 @@ import {
   patchFrom,
   projectsOf,
   proposalOf,
+  REMINDER_PREFS,
   type Recurrence,
   type Reminder,
   type ReminderDefaults,
   type Row,
   type RowChange,
   reconcileRows,
+  remindersForAll,
+  remindersInForce,
   resolveOccurrence,
   ruleFrom,
   type Scope,
@@ -68,6 +69,7 @@ import {
   startOfMonth,
   startOfWeek,
   supportsDescription,
+  supportsEvents,
   supportsLocation,
   supportsTasks,
   systemTimeZone,
@@ -150,6 +152,12 @@ export interface Settings {
   defaultDuration: number;
   snap: number;
   density: "compact" | "comfortable";
+  /**
+   * The reminders for all calendars, but for what one says for itself (task 380), as text. Null: a server from before
+   * them, which would not remind by them with the app closed.
+   */
+  timedReminders: string | null;
+  allDayReminders: string | null;
   /** Calendars of other services read by their iCal address (kept on this device only). */
   externals: ExternalCal[];
   /** Boni Calendar Server this device uses (the session token is kept apart); none: nobody is signed in. */
@@ -256,7 +264,11 @@ const ACCOUNT_PREFS = [
   "weekNumbers",
   "defaultDuration",
   "snap",
+  "timedReminders",
+  "allDayReminders",
 ] as const satisfies readonly (keyof Settings)[];
+/** Sent only when changed here: a device that was away never puts an old one back (task 380). */
+const isReminderPref = (k: string) => (Object.values(REMINDER_PREFS) as string[]).includes(k);
 /** Device storage: changes to the account made without a connection, still to be sent. */
 /** The change of a repeated event the window closed on before its question was answered, and its account (task 215). */
 const HALF_KEY = "boni-calendar:half-edit";
@@ -280,6 +292,8 @@ const DEFAULT_SETTINGS: Settings = {
   defaultDuration: 60,
   snap: 15,
   density: "comfortable",
+  timedReminders: "none",
+  allDayReminders: "none",
   externals: [],
   server: null,
 };
@@ -368,14 +382,14 @@ export interface AppState {
   lost: LostEvent | null;
   settingsOpen: boolean;
   /** A part of Settings to show when it opens ("external": the external calendars, to add one). */
-  settingsFocus: "external" | "feeds" | "reminders" | "data" | null;
-  /** The calendar whose reminders, or whose external address, `settingsFocus` asks for (task 375). */
-  settingsFor: string | null;
+  settingsFocus: "external" | "feeds" | "data" | null;
   paletteOpen: boolean;
   /** Opened to make an event («N»), not to look for one. */
   paletteNew: boolean;
   helpOpen: boolean;
   schemaCalendarId: string | null;
+  /** Its properties were opened for its reminders («Avisos…»). */
+  schemaFocus: "reminders" | null;
   /** The changes of definitions on their way to the server: only the properties screen shows them. */
   edits: PendingEdit[];
   /**
@@ -430,6 +444,8 @@ export interface AppState {
   setMapping: (id: string, mapping: CalendarMapping) => Promise<void>;
   /** Whether events of this calendar can be tasks (it maps a task column). */
   supportsTasks: (calendarId: string) => boolean;
+  /** Whether something in this calendar can be an event: not where all is something to do. */
+  supportsEvents: (calendarId: string) => boolean;
   /** Whether events of this calendar can keep a description (it maps a column, or the note's body, to it). */
   supportsDescription: (calendarId: string) => boolean;
   /** Whether events of this calendar can keep a place (it maps a column to it). */
@@ -495,9 +511,11 @@ export interface AppState {
    * a value that changed elsewhere while the user typed: once saved, a toast says so and can bring that value back.
    */
   editEvents: (ids: string[], patch: Partial<CalEvent>, over?: boolean) => void;
-  /** A calendar's default reminders (none when it has none), own or external. */
+  /** The reminders for all calendars. */
+  remindersForAll: () => ReminderDefaults;
+  /** Those in force in a calendar, of Boni or external: its own, or the ones for all where it `follows` them. */
   remindersOf: (calendarId: string) => ReminderDefaults;
-  /** Sets a calendar's default reminders: in its definition (vault or server), or in the account for an external one. */
+  /** Sets a calendar's own: in its definition, or in the account for an external one. What `follows` is not kept. */
   setCalendarReminders: (calendarId: string, d: ReminderDefaults) => Promise<void>;
   /**
    * The server's collections that could be calendars, adding one as a calendar and taking a calendar away (decided
@@ -948,6 +966,9 @@ const atMost = (ms: number, work: Promise<unknown>): Promise<void> =>
         done();
       });
   });
+/** The definition a calendar comes from: its own, or the one whose split made it. */
+const rootOf = (v: { id: string; path?: { id: string }[] }): string => v.path?.[0]?.id ?? v.id;
+
 /** The column an event's own reminders go to, added to its calendar the first time one has them. */
 const EVENT_REMINDERS_COLUMN = { id: "avisos", name: "Avisos" };
 /** The column that links a record to an external calendar's event (task 50), added the first time one is linked. */
@@ -1400,7 +1421,7 @@ export const useApp = create<AppState>((set, get) => {
 
   const persistReminders = async (
     collectionId: string,
-    edit: { reminders?: { timed: string; allDay: string } | null; eventColumn?: boolean },
+    edit: Parameters<Remote["setCollectionReminders"]>[1],
   ) => {
     const s = get();
     try {
@@ -1439,6 +1460,22 @@ export const useApp = create<AppState>((set, get) => {
       string,
       string | number | boolean | null
     >;
+  /** Of this device's preferences, those changed here and not sent yet (`p.keys`; an older app did not say which). */
+  const changedHere = (p: Pending) =>
+    Object.fromEntries(
+      Object.entries(accountPrefs(get().settings)).filter(([k]) =>
+        p.keys ? p.keys.includes(k) : !isReminderPref(k),
+      ),
+    );
+  /** What goes to the account: of the reminders for all, only what was changed here. */
+  const prefsToSend = () => {
+    const { keys = [] } = pending();
+    return Object.fromEntries(
+      Object.entries(accountPrefs(get().settings)).filter(
+        ([k]) => !isReminderPref(k) || keys.includes(k),
+      ),
+    );
+  };
   /** Settings changed because the account changed: not sent back. */
   let applyingAccount = false;
   /** The last sending of the external calendars (a new one is downloaded by the server after it). */
@@ -1464,12 +1501,17 @@ export const useApp = create<AppState>((set, get) => {
     const remote = server.remote;
     // What is held here goes only to the account it is of, and only while its session is the device's.
     if (!remote || !following(remote) || server.key !== get().heldAccount) return Promise.resolve();
-    const st = get().settings;
+    const mine = () => JSON.stringify(changedHere(pending()));
+    const was = mine();
     const sent =
-      what === "prefs" ? remote.putPrefs(accountPrefs(st)) : remote.putExternals(st.externals);
+      what === "prefs"
+        ? remote.putPrefs(prefsToSend())
+        : remote.putExternals(get().settings.externals);
     return sent.then(
       () => {
         if (!following(remote)) return;
+        // Changed again meanwhile: that goes next, and what it changed is still to be known.
+        if (what === "prefs" && mine() !== was) return;
         const { own, ...p } = pending();
         setPending({ ...p, ...(own && what === "prefs" ? { own } : {}), [what]: false });
       },
@@ -1590,7 +1632,8 @@ export const useApp = create<AppState>((set, get) => {
     const st = get().settings;
     const patch: Partial<Settings> = {};
     for (const k of ACCOUNT_PREFS) {
-      const v = prefs[k];
+      // A server that says nothing of the reminders for all keeps none: neither does this device.
+      const v = isReminderPref(k) ? (prefs[k] ?? null) : prefs[k];
       const cur = st[k];
       if (v === undefined || v === cur) continue;
       if (cur === null || v === null || typeof v === typeof cur)
@@ -1682,11 +1725,9 @@ export const useApp = create<AppState>((set, get) => {
         ...(prefs ? { prefs, prefsOf: key, ...(p.keys && kept ? { keys: p.keys } : {}) } : {}),
       });
       // Those changed here over the account's: the rest of the device's may be another account's.
-      const here = accountPrefs(get().settings);
-      const changed = Object.fromEntries(
-        Object.entries(here).filter(([k]) => kept && (p.keys ?? []).includes(k)),
-      );
-      applyAccount(acc.updated === 0 ? here : { ...acc.prefs, ...changed }, merged);
+      const changed = kept ? changedHere({ ...p, keys: p.keys ?? [] }) : {};
+      const start = acc.updated === 0 ? changedHere({}) : {};
+      applyAccount({ ...acc.prefs, ...start, ...changed }, merged);
       if (mine.length > 0) {
         externalsSent = pushAccount("externals");
         await externalsSent;
@@ -1699,7 +1740,7 @@ export const useApp = create<AppState>((set, get) => {
     }
     const p = pending();
     applyAccount(
-      p.prefs ? accountPrefs(get().settings) : acc.prefs,
+      p.prefs ? { ...acc.prefs, ...changedHere(p) } : acc.prefs,
       p.externals ? get().settings.externals : acc.externals,
     );
     if (p.prefs) await pushAccount("prefs");
@@ -1748,11 +1789,11 @@ export const useApp = create<AppState>((set, get) => {
     lost: null,
     settingsOpen: false,
     settingsFocus: null,
-    settingsFor: null,
     paletteOpen: false,
     paletteNew: false,
     helpOpen: false,
     schemaCalendarId: null,
+    schemaFocus: null,
     edits: [],
     newEventId: null,
     ctxMenu: null,
@@ -1963,6 +2004,7 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     supportsTasks: (calendarId) => supportsTasks(get().projector.model, calendarId),
+    supportsEvents: (calendarId) => supportsEvents(get().projector.model, calendarId),
 
     supportsLocation: (calendarId) => supportsLocation(get().projector.model, calendarId),
     supportsDescription: (calendarId) => supportsDescription(get().projector.model, calendarId),
@@ -2303,12 +2345,16 @@ export const useApp = create<AppState>((set, get) => {
       );
     },
 
+    remindersForAll: () => remindersForAll({ ...get().settings }),
+
     remindersOf: (calendarId) => {
+      const all = get().remindersForAll();
       if (isExternalCalendar(calendarId)) {
         const c = get().settings.externals.find((x) => x.id === calendarId);
-        return parseReminderDefaults(c?.reminders);
+        return remindersInForce(c?.reminders && parseReminderDefaults(c.reminders), all);
       }
-      return get().views.find((v) => v.id === calendarId)?.reminders ?? NO_REMINDERS;
+      const own = get().views.find((v) => v.id === calendarId || rootOf(v) === calendarId);
+      return remindersInForce(own?.reminders, all);
     },
 
     notOffered: ui.notOffered ?? [],
@@ -2371,20 +2417,23 @@ export const useApp = create<AppState>((set, get) => {
 
     setCalendarReminders: async (calendarId, d) => {
       if (isExternalCalendar(calendarId)) {
-        get().updateExternal(calendarId, { reminders: formatReminderDefaults(d) });
+        const own = ownReminders(d);
+        const reminders = Object.keys(own).length ? own : undefined;
+        get().updateExternal(calendarId, { reminders });
         return;
       }
       const s = get();
-      const view = s.views.find((v) => v.id === calendarId);
+      const view = s.views.find((v) => v.id === calendarId || rootOf(v) === calendarId);
       if (!view || view.readOnly) return;
-      const { reminders: _old, ...rest } = view;
+      // The calendars a split made share their definition's.
       setDefinitions({
-        views: s.views.map((v) =>
-          v.id === calendarId ? { ...rest, ...(hasReminders(d) ? { reminders: d } : {}) } : v,
-        ),
+        views: s.views.map((v) => (rootOf(v) === rootOf(view) ? { ...v, reminders: d } : v)),
       });
+      const own = ownReminders(d);
+      // A server from before those for all keeps nothing only when told null: «{}» would be a «none» of its own.
+      const old = s.settings.timedReminders === null && !Object.keys(own).length;
       await persistReminders(view.collectionId, {
-        reminders: hasReminders(d) ? formatReminderDefaults(d) : null,
+        reminders: old ? null : { ...own, follows: d.follows ?? [] },
       });
     },
 

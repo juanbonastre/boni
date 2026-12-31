@@ -76,9 +76,11 @@ export type WhenMapping =
  *  - select column: any value is a task; it is done when the value is in `doneValues`.
  *    `openValue` is written when an event becomes an open task (defaults to the first option
  *    that is not a done value).
+ * With `all` (the server says it, D-140) everything in the calendar is something to do: an empty checkbox is an open task.
  */
 export interface TaskMapping {
   column: string;
+  all?: true;
   doneValues?: string[];
   openValue?: string;
 }
@@ -118,7 +120,7 @@ export interface CalendarView {
   /** Timezone for rows that do not carry their own. Falls back to the model default. */
   tz?: string;
   mapping: CalendarMapping;
-  /** Reminders of its events unless an event has its own (none when missing). */
+  /** Reminders of its events unless an event has its own; missing, those for all calendars (task 380). */
   reminders?: ReminderDefaults;
   /** For a calendar made by a split: the node right above it (docs/clases.md §6, D-24). */
   group?: { id: string; name: string; field: string; fieldName: string };
@@ -168,6 +170,11 @@ export function makeModel(
 /** Whether events of this calendar can be tasks (the view maps a task column). */
 export function supportsTasks(model: Model, calendarId: string): boolean {
   return !!model.views.get(calendarId)?.mapping.task;
+}
+
+/** Whether something in this calendar can be an event: not where all that is kept is something to do (`TaskMapping.all`). */
+export function supportsEvents(model: Model, calendarId: string): boolean {
+  return !model.views.get(calendarId)?.mapping.task?.all;
 }
 
 /** Whether events of this calendar can keep a description (the view maps a column, or the note's body, to it). */

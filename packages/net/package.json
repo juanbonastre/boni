@@ -15,6 +15,9 @@
     "test": "vitest run",
     "test:timed": "BONI_TESTS=timed vitest run"
   },
+  "dependencies": {
+    "@boni/entities": "workspace:*"
+  },
   "devDependencies": {
     "@boni/pace": "workspace:*",
     "@types/node": "24.19.2",

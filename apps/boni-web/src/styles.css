@@ -1998,6 +1998,22 @@ button.refused {
 .access > .setting {
   min-height: 40px;
 }
+/* The name and its level in one line, on a phone too: what the longest choice says does not decide the row. */
+.access[data-collection] .setting-label {
+  flex-basis: 5.5rem;
+}
+.access[data-collection] .setting-control > .input {
+  max-width: 190px;
+}
+.access-apart {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.access-add {
+  margin: 10px 0;
+}
 .access > .disclosure > .disclosure-head {
   min-height: 32px;
   padding: 0 0 6px;
@@ -2097,8 +2113,44 @@ button.refused {
   border: 1px solid var(--line-strong);
   border-radius: 10px;
 }
+/* The automations that ask a web (IN-13), each with its sites. */
+.webs-setting {
+  margin-bottom: 16px;
+}
+.webs-askers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.webs-askers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+  overflow-wrap: anywhere;
+}
 .setting-note {
   margin: 0 0 8px;
+}
+/* «Dispositivos» (D-137): who has a session on the account; a name may be as long as whoever wrote it wanted. */
+.devices {
+  margin-top: 20px;
+}
+.devices h4 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  outline: none; /* only where the focus goes when the row that had it is gone */
+}
+.devices ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.devices .setting-label {
+  overflow-wrap: anywhere;
 }
 /* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
 .bank-steps {
@@ -2464,6 +2516,22 @@ html.widget-page body {
 .day-line.done .day-title {
   color: var(--muted);
   text-decoration: line-through;
+}
+/* Whose an event of an external calendar is; its name first, when both do not fit. */
+.day-of-calendar {
+  flex: 0 1 auto;
+  max-width: 40%;
+  margin-left: 10px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* It opens in another app. */
+.outside-mark {
+  margin-left: 5px;
+  vertical-align: -1px;
 }
 .day-when {
   flex: none;
@@ -3413,6 +3481,28 @@ html.widget-page body {
 .reply-ext {
   padding-left: 0;
 }
+/* What the internet answered: its words, then its pages with the site each one is. */
+.reply-web .reply-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.reply-web ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.reply-web li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.reply-web .link-btn {
+  text-align: left;
+}
 /* A list's sections (its `group` field): a small upper-case label with the count, then its lines. */
 .reply-section + .reply-section {
   margin-top: 10px;
@@ -3560,6 +3650,14 @@ html.widget-page body {
   flex-direction: column;
   gap: 8px;
 }
+/* The whole phrase is in sight: what goes out is never under a scroll. */
+.confirm-card .input.confirm-query {
+  height: auto;
+  min-height: 54px;
+  padding: 6px 8px;
+  resize: vertical;
+  field-sizing: content;
+}
 .confirm-row {
   display: grid;
   grid-template-columns: minmax(5rem, 9rem) minmax(0, 1fr);
@@ -3701,6 +3799,9 @@ html.widget-page body {
   z-index: 30;
   display: flex;
   flex-direction: column;
+  /* As wide as its longest name with what is said beside it, never past the phone. */
+  width: max-content;
+  max-width: min(320px, calc(100vw - 100px));
   min-width: 240px;
   padding: 4px;
   background: var(--surface);
@@ -15182,6 +15283,7 @@ button.auto-log-line {
 }
 .auto-out-stale {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   color: var(--warn, #d9a441);
@@ -15682,6 +15784,47 @@ button.auto-log-line {
 .auto-param-cost.over {
   color: var(--bad);
 }
+/* The address of a web (IN-02): its pieces under each other, a day on a line of its own between them. */
+.auto-web-address {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.auto-web-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--accent);
+}
+/* A day cut in half says another: each takes its own line before it is cut. */
+.auto-web-form {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+.auto-web-day .input {
+  flex: 1 0 auto;
+  width: auto;
+}
+.auto-web-put {
+  align-self: flex-start;
+}
+.auto-web-address > .auto-param-cost,
+.auto-web-asked {
+  overflow-wrap: anywhere;
+}
+.auto-web-asked {
+  margin: 2px 0 0;
+}
+.auto-web-allow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
 /* «Lo que hizo» of an «Agente» (AU-54): its cost, then what each unit read, asked and saved, as plain text. */
 .auto-did {
   margin-top: 10px;
@@ -15805,6 +15948,9 @@ button.auto-log-line {
 .auto-example-name {
   font-size: 12px;
   color: var(--muted);
+}
+.auto-example-day {
+  align-self: flex-start;
 }
 /* A mail's words keep their mark (AU-255): the pill of «de fuera» of the Bandeja. */
 .auto-outside {
@@ -15995,6 +16141,19 @@ button.auto-log-line {
 }
 .instructions-text .run-asked-outside {
   margin-right: 6px;
+}
+/* An «Agente»'s examples (D-118): what came in and what to save of it, as they go in its panel. */
+.instructions-case dl {
+  margin: 0;
+}
+.instructions-case dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.instructions-case dd {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .instructions-new {
   margin-right: 6px;

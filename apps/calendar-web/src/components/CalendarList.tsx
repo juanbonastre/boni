@@ -4,16 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { EXTERNAL_ACCOUNT, type ExternalStatus, isExternalCalendar } from "../external.ts";
 import { t } from "../i18n.ts";
 import type { CalendarCandidates } from "../remote.ts";
-import { type AppState, useApp } from "../store.ts";
+import { useApp } from "../store.ts";
 import { useWhere } from "../where.ts";
 import { statusText } from "./ExternalSettings.tsx";
 import { Menu } from "./Menu.tsx";
-
-/** What "properties" opens for a calendar: its schema, or for an external one its Settings section. */
-export const propertiesOf = (id: string): Partial<AppState> =>
-  isExternalCalendar(id)
-    ? { settingsOpen: true, settingsFocus: "external", settingsFor: id }
-    : { schemaCalendarId: id };
 
 /** The sidebar's groups: Boni's calendars as one («Calendarios»; decided 2026-11-02) and the external ones. */
 const BONI = "boni";
@@ -394,7 +388,7 @@ function CalRow({ c, depth = 0 }: { c: CalendarDef; depth?: number }) {
         type="button"
         className="icon-btn row-btn gear"
         title={t("sidebar.properties")}
-        onClick={() => useApp.getState().set(propertiesOf(c.id))}
+        onClick={() => useApp.getState().set({ schemaCalendarId: c.id })}
       >
         <SlidersHorizontal size={13} strokeWidth={1.8} />
       </button>

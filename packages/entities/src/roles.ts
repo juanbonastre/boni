@@ -113,3 +113,22 @@ export function rolesOf(schema: Schema, type: TypeId): Roles {
   }
   return out;
 }
+
+/**
+ * What a box never touched says in a collection (rule D-140): `true`, that it is not done yet, since all that is kept
+ * there is something to do; `false`, that the record is no task, since the collection keeps events too and only a box
+ * that holds a value makes one of them a task. An event has an end and a task has not, so a collection keeps events when
+ * it has one; not when the end is its mother's and the box its own: it is the daughter made for the tasks among them.
+ */
+export function allTasks(schema: Schema, type: TypeId): boolean {
+  const roles = rolesOf(schema, type);
+  if (!roles.done) return false;
+  const ends = ["end", "endTime", "endDate"] as const;
+  if (!ends.some((r) => roles[r])) return true;
+  // The nearest that names the box: what it has above it is what it was given.
+  const at = [type, ...ancestors(schema, type)].find((t) => schema.types[t]?.roles?.done);
+  const mother = at && schema.types[at]?.parent;
+  if (!mother) return false;
+  const given = rolesOf(schema, mother);
+  return !given.done && ends.every((r) => !roles[r] || given[r] === roles[r]);
+}

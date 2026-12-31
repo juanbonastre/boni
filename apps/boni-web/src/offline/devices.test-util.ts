@@ -4,7 +4,7 @@
  * that is cut, or loses an answer, when the test says.
  */
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type Server as HttpServer, request } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -416,8 +416,14 @@ export class Device {
       keepUnsent: (text: string) => {
         if (window.gone) return;
         // Android's list is the page's as it gives it, but for what was answered (`Shell.keepUnsent`).
-        if (this.phone) rmSync(join(dir, "unsent.json"), { force: true });
-        return list.keep(text);
+        if (!this.phone) return list.keep(text);
+        rmSync(join(dir, "unsent.json"), { force: true });
+        const said = list.keep(text);
+        // Two entries of one row are not joined there (`Book.left`): the page has to give one.
+        const all = (JSON.parse(text) as Any[]).filter((x) => x.kind === "row" && !x.body);
+        if (new Set(all.map((x) => x.path)).size < all.length)
+          writeFileSync(join(dir, "unsent.json"), text);
+        return said;
       },
       everyUnsent: async () => this.lists.every(),
       changeMade: (ops: readonly MadeOp[]) => (window.gone ? null : changeMade(dir, ops)),

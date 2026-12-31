@@ -1,14 +1,7 @@
 import { CalendarCheck, Eye, EyeOff, Plus, Table2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import {
-  type AccessLevel,
-  type AccessPartEdit,
-  AI_LEVELS,
-  type AiLevel,
-  type MailAuthserv,
-  type MailView,
-  type Visibility,
-} from "../core/agent.ts";
+import { inAccount } from "../core/account.ts";
+import type { MailAuthserv, MailView, Visibility } from "../core/agent.ts";
 import { localeOf, moment } from "../core/format.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { EMPTY_FORM, mailDraft, useMailDraft } from "../core/mailDraft.ts";
@@ -21,9 +14,6 @@ import {
   addWidget,
   agentApi,
   answerSuggestion,
-  changeAccess,
-  changeAccessPart,
-  changeVisibility,
   checkMail,
   configured,
   forgetMail,
@@ -49,10 +39,11 @@ import {
   useStore,
   useVisibleCharts,
 } from "../store.ts";
-import { AccessList } from "./AccessList.tsx";
+import { AiLevels } from "./AiLevels.tsx";
 import { AppsUpdate } from "./AppsUpdate.tsx";
 import { BankSettings } from "./BankSettings.tsx";
 import { ACCENT } from "./Chart.tsx";
+import { Devices } from "./Devices.tsx";
 import { Disclosure, Loading } from "./Disclosure.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
 import { LearnedCells, shownCells } from "./LearnedCells.tsx";
@@ -62,12 +53,12 @@ import { NoticesSettings } from "./NoticesSettings.tsx";
 import { OfflineSettings } from "./OfflineSettings.tsx";
 import { Part } from "./Part.tsx";
 import { BackRow, MenuRow, NextRow, PopButton } from "./Popover.tsx";
-import { RecordedSection } from "./Recorded.tsx";
+import { SearchSetting } from "./SearchSetting.tsx";
 import { CopyFolder, ServerCopies } from "./ServerCopies.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
 import { Sure } from "./Sure.tsx";
-import { beforeIsNull, offIsNull, useRead } from "./useRead.ts";
-import { WakeSection } from "./Wake.tsx";
+import { offIsNull, useRead } from "./useRead.ts";
+import { WebsSetting } from "./WebsSetting.tsx";
 
 /** Settings (Boni Calendar's modal): account, appearance and, on the desktop, the tray and the widgets. */
 export function SettingsModal() {
@@ -180,9 +171,20 @@ export function SettingsModal() {
             {section !== "models" && <h3>{t(`settings.section.${section}`)}</h3>}
             <Part>
               {section === "account" && <Account />}
+              {section === "account" && inAccount(settings) && settings.user && (
+                <Part>
+                  <Devices key={`${settings.serverUrl} ${settings.user}`} />
+                </Part>
+              )}
               {/* What configures the models (D-05); what they do is on the map's steps (docs/sistema.md §4.4). */}
               {section === "models" && <ModelsSettings />}
-              {section === "ai" && <AiVisibility />}
+              {section === "ai" && (
+                <>
+                  <SearchSetting />
+                  <WebsSetting />
+                  <AiLevels />
+                </>
+              )}
               {section === "decisions" && <Decisions />}
               {section === "mail" && <MailSettings />}
               {section === "banks" && <BankSettings />}
@@ -755,112 +757,6 @@ function BackupSettings() {
 }
 
 /**
- * «Privacidad»: per collection, what the models may see (docs/nucleo.md 7.3) and who else reaches it, each up to where
- * (docs/datos.md §6.4). The owner's choice only: the agent has no tool for it, and the server takes it from a personal
- * device only.
- */
-function AiVisibility() {
-  const t = useStore((s) => s.t);
-  const {
-    value: types,
-    setValue: setTypes,
-    failed,
-    again,
-  } = useRead(() => offIsNull(agentApi.visibility()));
-  const access = useRead(() => beforeIsNull(agentApi.access()));
-  const choose = async (id: string, level: AiLevel) => {
-    const before = types;
-    setTypes((ts) => ts?.map((x) => (x.id === id ? { ...x, level } : x)) ?? ts);
-    if (!(await changeVisibility(id, level))) setTypes(before);
-    // What the assistants reach follows it.
-    else void access.again();
-  };
-  const limit = async (id: string, actor: string, level: AccessLevel | null) => {
-    const before = access.value;
-    access.setValue(
-      (all) =>
-        all &&
-        new Map(all).set(
-          id,
-          (all.get(id) ?? []).map((a) =>
-            a.actor === actor ? { ...a, set: level, level: level ?? a.most } : a,
-          ),
-        ),
-    );
-    if (!(await changeAccess(id, actor, level))) access.setValue(before);
-    // Its own level and that of the collections inside, as the server has them now, whoever changed them.
-    void access.again();
-  };
-  const part = async (id: string, actor: string, edit: AccessPartEdit) => {
-    const actors = await changeAccessPart(id, actor, edit);
-    if (actors) access.setValue((all) => all && new Map(all).set(id, actors));
-    // The collections inside have it too; and one refused may be a list from before.
-    void access.again();
-    return actors !== null;
-  };
-  return (
-    <>
-      {!failed && (
-        <RecordedSection
-          access={access.value ?? null}
-          limit={(id, actor, level) => void limit(id, actor, level)}
-          reread={() => void access.again()}
-        />
-      )}
-      <WakeSection />
-      {access.failed && !failed && <LoadFailed failed={access.failed} again={access.again} />}
-      {failed ? (
-        // Both, or the list, which came to nothing with it, would not hear that the connection is back.
-        <LoadFailed
-          failed={failed}
-          again={async () => void (await Promise.all([again(), access.again()]))}
-        />
-      ) : types === undefined ? null : types === null ? (
-        <p className="muted small setting-note">{t("ai.off")}</p>
-      ) : (
-        types.map((v) => (
-          <div className="access" key={v.id}>
-            <div className="setting">
-              <div className="setting-label">
-                <span>{v.name}</span>
-                <span className="muted small">{t("ai.count", { n: v.count })}</span>
-              </div>
-              <div className="setting-control">
-                <select
-                  className="input auto-width"
-                  aria-label={v.name}
-                  disabled={v.level === "private"}
-                  // What the level chosen means, said nowhere else here (problem 445).
-                  title={t(
-                    v.level === "private" ? "protect.lockedHere" : `ai.level.${v.level}.help`,
-                  )}
-                  value={v.level}
-                  onChange={(e) => void choose(v.id, e.target.value as AiLevel)}
-                >
-                  {AI_LEVELS.map((l) => (
-                    <option key={l} value={l}>
-                      {t(`ai.level.${l}`)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <AccessList
-              collection={v.name}
-              type={v.id}
-              seen={v.level}
-              actors={access.value?.get(v.id) ?? []}
-              choose={(actor, level) => void limit(v.id, actor, level)}
-              part={(actor, edit) => part(v.id, actor, edit)}
-            />
-          </div>
-        ))
-      )}
-    </>
-  );
-}
-
-/**
  * "Correo": the account's mailbox (docs/nucleo.md, mail as a source). Boni reads it, read-only, every few
  * minutes; each new mail lands in "Correos" as outside text and the tasks it asks become proposals in the
  * inbox, into one of the collections marked here (the AI picks which). The password is sent once and never
@@ -941,7 +837,10 @@ function MailSettings() {
   } = useRead(async () => {
     const [mail, types] = await Promise.all([
       agentApi.mail(),
-      agentApi.visibility().catch(() => null),
+      agentApi.visibility().then(
+        (v) => v.types,
+        () => null,
+      ),
     ]);
     return { mail, types };
   });

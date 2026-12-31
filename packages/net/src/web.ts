@@ -1,0 +1,172 @@
+import type { LookupAddress } from "node:dns";
+import https from "node:https";
+import { siteFault } from "@boni/entities";
+import { isBlockedAddress } from "./address.ts";
+import { NetSafetyError, safeLookup, systemResolve } from "./fetch.ts";
+
+/**
+ * One request of an automation to a web (docs/internet.md, IN-01, IN-04, IN-10): narrower than `fetchText`, which the
+ * calendars use and which accepts `http`, any port and a redirect to another site.
+ *
+ * It only reads: `GET`, no body, no cookies, no key, and always the same headers, so nothing but the address says
+ * anything. `https` at its usual port with a certificate valid for that name; public addresses only, looked at when
+ * connecting; a redirect is followed only within the same site. It gives the answer's bytes as they came, with what
+ * they say to be: reading them is the caller's.
+ */
+export interface WebAnswer {
+  status: number;
+  /** The `content-type` it came with, as it came; empty when it said none. */
+  type: string;
+  body: Buffer;
+}
+
+/** Why there is no answer. `shape`: the address may not be asked (`siteFault`). */
+export class WebError extends Error {
+  readonly code:
+    | "shape"
+    | "not-public"
+    | "certificate"
+    | "no-answer"
+    | "other-site"
+    | "redirects"
+    | "too-large";
+  /** `other-site`: the host it wanted to send to. */
+  readonly host: string | undefined;
+  constructor(code: WebError["code"], message: string, host?: string) {
+    super(message);
+    this.name = "WebError";
+    this.code = code;
+    this.host = host;
+  }
+}
+
+/** Tests only, against a server of the test itself: never read from a setting nor from the environment. */
+export interface WebTestOptions {
+  resolve?: (host: string) => Promise<LookupAddress[]>;
+  isBlocked?: (ip: string) => boolean;
+  /** Connects to this port while the address keeps the usual one. */
+  port?: number;
+  /** The certificate of the test's server. */
+  ca?: string;
+}
+
+const HEADERS = {
+  accept: "application/json, text/csv;q=0.9, text/plain;q=0.8",
+  "accept-encoding": "identity",
+  "user-agent": "Boni",
+} as const;
+
+type Once = { status: number; location: string | null; type: string; body: Buffer };
+
+function getOnce(
+  url: URL,
+  maxBytes: number,
+  signal: AbortSignal,
+  test: WebTestOptions,
+): Promise<Once> {
+  const lookup = safeLookup(test.resolve ?? systemResolve, test.isBlocked ?? isBlockedAddress);
+  return new Promise((resolve, reject) => {
+    const large = () => reject(new WebError("too-large", "the answer is too large"));
+    const req = https.request(
+      url,
+      {
+        method: "GET",
+        agent: false,
+        lookup,
+        signal,
+        headers: HEADERS,
+        rejectUnauthorized: true,
+        ...(test.port === undefined ? {} : { port: test.port }),
+        ...(test.ca === undefined ? {} : { ca: test.ca }),
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const type = res.headers["content-type"] ?? "";
+        const location = status >= 300 && status < 400 ? (res.headers.location ?? null) : null;
+        if (location !== null || status < 200 || status >= 300) {
+          // What an error or a redirect says is not read.
+          res.destroy();
+          resolve({ status, location, type, body: Buffer.alloc(0) });
+          return;
+        }
+        if (Number(res.headers["content-length"] ?? 0) > maxBytes) {
+          large();
+          res.destroy();
+          return;
+        }
+        const parts: Buffer[] = [];
+        let size = 0;
+        res.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > maxBytes) {
+            // Settle first: once cut, the response may still end as if nothing happened.
+            large();
+            res.destroy();
+            return;
+          }
+          parts.push(chunk);
+        });
+        res.on("end", () =>
+          // One cut before its end is no answer: never half of it.
+          res.complete
+            ? resolve({ status, location: null, type, body: Buffer.concat(parts) })
+            : reject(new WebError("no-answer", "the answer was cut")),
+        );
+        res.on("error", reject);
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+/** The codes Node gives a certificate it does not take: whatever begins so, and the ones of OpenSSL by name. */
+const isCertificate = (code: string) =>
+  code.startsWith("ERR_TLS_CERT") ||
+  code.startsWith("CERT_") ||
+  code.startsWith("UNABLE_TO_") ||
+  code.includes("SELF_SIGNED") ||
+  code === "HOSTNAME_MISMATCH";
+
+function errorOf(e: unknown): WebError {
+  if (e instanceof WebError) return e;
+  if (e instanceof NetSafetyError) return new WebError("not-public", e.message);
+  const code = String((e as NodeJS.ErrnoException)?.code ?? "");
+  if (isCertificate(code))
+    return new WebError("certificate", `its certificate is refused: ${code}`);
+  return new WebError("no-answer", `no answer${code ? `: ${code}` : ""}`);
+}
+
+/** Asks one address (see above). Any status is an answer; what is not one throws `WebError`. */
+export async function askWeb(
+  address: string,
+  o: { maxBytes: number; timeoutMs: number; redirects: number },
+  test: WebTestOptions = {},
+): Promise<WebAnswer> {
+  const signal = AbortSignal.timeout(o.timeoutMs);
+  let url: URL | null = null;
+  let next = address;
+  for (let hop = 0; hop <= o.redirects; hop++) {
+    const fault = siteFault(next);
+    if (fault) throw new WebError("shape", `the address may not be asked: ${fault}`);
+    url = new URL(next);
+    let r: Once;
+    try {
+      r = await getOnce(url, o.maxBytes, signal, test);
+    } catch (e) {
+      throw errorOf(e);
+    }
+    if (r.location === null) return { status: r.status, type: r.type, body: r.body };
+    let to: URL;
+    try {
+      to = new URL(r.location, url);
+    } catch {
+      throw new WebError("redirects", "it sends nowhere");
+    }
+    // Another site, another port or `http` is another place: the owner allowed this one.
+    if (to.origin !== url.origin)
+      throw new WebError("other-site", "it sends to another site", to.hostname);
+    next = to.href;
+  }
+  throw new WebError("redirects", "too many redirects");
+}

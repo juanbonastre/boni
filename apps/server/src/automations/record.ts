@@ -19,6 +19,7 @@ import {
   type StepRecord,
   type StepWrites,
   stepPrints,
+  WEB_LIMITS,
 } from "@boni/automations";
 import { newId } from "@boni/entities";
 import type { UserStore } from "@boni/store";
@@ -100,12 +101,21 @@ export function keepStep(
   record: StepRecord,
 ): void {
   const rows: Record<string, string[]> = {};
-  for (const [output, list] of Object.entries(record.out))
+  // Of what a web gave, the first rows; how many there were is in its record (IN-12).
+  const kept = record.web
+    ? {
+        ...record,
+        out: Object.fromEntries(
+          Object.entries(record.out).map(([k, v]) => [k, v.slice(0, WEB_LIMITS.keptRows)]),
+        ),
+      }
+    : record;
+  for (const [output, list] of Object.entries(kept.out))
     rows[output] = list.map((r) => JSON.stringify(r));
   store.journal.keepAutomationRunStep(run, {
     step,
     n,
-    record: JSON.stringify(recordOfStep(record)),
+    record: JSON.stringify(recordOfStep(kept)),
     rows,
   });
 }

@@ -1,21 +1,33 @@
 import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join, normalize, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { ToolRegistry } from "@boni/agent";
 import {
   type CalEvent,
   dayToIso,
   formatReminderDefaults,
   isZone,
+  occurrenceKey,
+  ownReminders,
   parseReminderDefaults,
   type RowChange,
+  remindersForAll,
   todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
-import { assistantSession, keepsServer } from "@boni/identity";
+import { assistantSession, closeDevice, keepsServer, signedInDevices } from "@boni/identity";
 import { languageOf, setLanguage, type UserStore } from "@boni/store";
 import { automationRowTarget, dataRowTarget, readShow } from "@boni/views";
-import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
+import {
+  accountForDevices,
+  keepReminderPrefs,
+  readAccount,
+  saveExternals,
+  savePrefs,
+  validExternals,
+  validPrefs,
+} from "./account.ts";
 import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
 import { type AgentHost, serveAgent } from "./agent.ts";
 import {
@@ -97,7 +109,7 @@ import {
 } from "./data.ts";
 import type { Db } from "./db.ts";
 import { receiveDrop } from "./drops.ts";
-import { ExternalItems } from "./externalItems.ts";
+import { ExternalItems, recordsOf } from "./externalItems.ts";
 import { failuresShown } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
 import {
@@ -109,7 +121,7 @@ import {
 import { type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
-import { changeLeft } from "./leftUndone.ts";
+import { changeLeft, modelOf, ownEvents } from "./leftUndone.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
 import { MailError, type Mails } from "./mail.ts";
 import { mcpAnswer } from "./mcp.ts";
@@ -150,13 +162,14 @@ import { readFor, rowsRead } from "./reads.ts";
 import { ReadThreads } from "./readThreads.ts";
 import {
   foundRows,
+  MAX_QUERY,
   namedNow,
   relatedReads,
   relatedTo,
   titledRows,
   titlesLearnt,
 } from "./related.ts";
-import { noticesOfAccount, type Push } from "./reminders.ts";
+import { noticesOfAccount, type Push, withReminders } from "./reminders.ts";
 import {
   BadBody,
   bodyOf,
@@ -226,7 +239,7 @@ const COPY_IDLE_MS = 120_000;
  *   POST /api/collections/link-column { collectionId } -> { column } (with BONI_WRITE): the column a record keeps
  *        its link to an external calendar's event in, made and mapped if missing (task 50)
  *   PUT  /api/collections/reminders { collectionId, reminders?, eventColumn? } -> {} (with BONI_WRITE):
- *        a calendar's reminders, kept in its definition
+ *        a calendar's own reminders, kept in its definition; a list left out follows the ones for all calendars
  *   GET  /api/reminders?tz=&hours=&locale=&h24= -> { notices }: the account's reminders of the coming hours
  *   GET  /api/push -> { own }: how Boni's Android app listens to the notices server by itself, or null (tailnet)
  *   PUT  /api/push { endpoint } / DELETE /api/push: this device's UnifiedPush address (told when they change);
@@ -240,6 +253,8 @@ const COPY_IDLE_MS = 120_000;
  *        POST /api/mail/forget: the account's mailbox (mail.ts; a personal device; the password never comes back)
  *   GET  /api/backups -> the account's sealed copies · GET /api/backups/part?name=&from= -> bytes of one: for its desktop
  *        app, which keeps them on another computer (copiesOut.ts, D-115; a personal device, on the tailnet only)
+ *   GET  /api/data/devices -> { devices }: who has a session on the account · DELETE /api/data/devices/:id -> { closed,
+ *        devices }: that device's ended, never the one that asks (D-137; a personal device, on the tailnet only)
  *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
@@ -496,6 +511,25 @@ export function makeApp(opts: ServerOptions): App {
     return got;
   };
   const external = new ExternalItems(opts.feeds, tz);
+  const externalsOf = (account: number) => readAccount(db, key, account).externals;
+  /**
+   * What «Buscar» finds in the account's external calendars (task 386), without those that are a record of his: that
+   * record is found in their place (`records`).
+   */
+  const outsideFound = async (user: { id: number }, q: string, tz: string, now: number) => {
+    const calendars = q.length <= MAX_QUERY ? externalsOf(user.id) : [];
+    const { events: hits, missing } = external.found(user.id, calendars, q, {
+      tz,
+      today: todayIn(tz, now),
+    });
+    const calendar = hits.length ? calendarOf(user) : null;
+    const snap = await calendar?.snapshot();
+    const own = snap ? recordsOf(ownEvents(modelOf(snap, tz), snap.rows)) : new Map();
+    return {
+      records: hits.flatMap((h) => own.get(occurrenceKey(h.id)) ?? []),
+      said: { external: hits.filter((h) => !own.has(occurrenceKey(h.id))), missing },
+    };
+  };
   /** What «Cuándo estás libre» is worked out from (free.ts), with the days as they are in `tz`; null without a store. */
   const freeSource = (account: number, tz: string): FreeSource | null => {
     const calendar = calendarOf({ id: account });
@@ -1108,6 +1142,20 @@ export function makeApp(opts: ServerOptions): App {
       }
       return send(res, 404, { error: "not-found" });
     }
+    if (route === "GET /api/data/devices" || route === "DELETE /api/data/devices/:id") {
+      // Who has a session on his account, and closing another's (D-137): only his own account's, from a personal device.
+      const token = tokenOf(req) ?? "";
+      const s = sessionUser(db, token);
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const closed = params.id ? closeDevice(db, s.user.id, params.id, token) : 0;
+      if (closed === null) return send(res, 404, { error: "not-found" });
+      if (closed) console.log(`${closed} session(s) of a device closed from another one`);
+      return send(res, 200, {
+        ...(params.id ? { closed } : {}),
+        devices: signedInDevices(db, s.user.id, token),
+      });
+    }
     if (route.endsWith(" /api/mcp")) {
       // Boni's MCP (mcp.ts): the assistants' tools over the account's collections. JSON answers only (no
       // stream to open), a personal device's session (`cli.ts token`).
@@ -1273,12 +1321,20 @@ export function makeApp(opts: ServerOptions): App {
             linked: (own: CalEvent[]) =>
               external.linked(s.user.id, readAccount(db, key, s.user.id).externals, own),
           };
-          if (route === "GET /api/data/today")
+          if (route === "GET /api/data/today") {
+            if (!calendar) return send(res, 200, { day: null, items: [], total: 0 });
+            // Only to an app that knows what an event of an external calendar is: another would open it as a record.
+            const calendars = url.searchParams.get("can") === "external" && externalsOf(s.user.id);
+            const outside = calendars && {
+              calendars,
+              merged: (own: readonly CalEvent[]) => external.merged(s.user.id, calendars, own),
+            };
             return send(
               res,
               200,
-              calendar ? await todayOf(store, calendar, at) : { day: null, items: [], total: 0 },
+              await todayOf(store, calendar, { ...at, ...(outside ? { external: outside } : {}) }),
             );
+          }
           // A task left undone, ticked or put on today (leftUndone.ts, task 323).
           const body = await bodyOf(req);
           const r = await changeLeft(store, calendar, body, at);
@@ -1481,6 +1537,7 @@ export function makeApp(opts: ServerOptions): App {
               device: s.device,
               mailType: opts.agent?.mailTypeOf?.(s.user.id) ?? null,
               zone: opts.tz ?? "Europe/Madrid",
+              external: externalsOf(s.user.id).map((c) => c.name),
             },
             gzip: String(req.headers["accept-encoding"] ?? "").includes("gzip"),
           };
@@ -1557,8 +1614,13 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, namedNow(store, body));
         }
         // What «Buscar» (Ctrl+K) finds among the records and pages (task 169).
-        if (route === "GET /api/data/search")
-          return send(res, 200, foundRows(store, url.searchParams.get("q") ?? ""));
+        if (route === "GET /api/data/search") {
+          const q = url.searchParams.get("q") ?? "";
+          const tz = url.searchParams.get("tz") ?? "";
+          // An app from before says no zone, and shows only records.
+          const events = isZone(tz) ? await outsideFound(s.user, q, tz, now()) : null;
+          return send(res, 200, { ...foundRows(store, q, events?.records), ...events?.said });
+        }
         // «Memoria» (memories.ts): what Boni remembers, by part, for him to correct, move or take out.
         if (route === "GET /api/data/memories")
           return send(res, 200, { memories: memoriesView(store) });
@@ -2167,12 +2229,16 @@ export function makeApp(opts: ServerOptions): App {
       case "GET /api/me":
         return send(res, 200, { user: { name: user.name }, write: writable });
       case "GET /api/account":
-        return send(res, 200, readAccount(db, key, user.id));
+        return send(res, 200, accountForDevices(readAccount(db, key, user.id)));
       case "PUT /api/account/prefs": {
-        const prefs = validPrefs((await bodyOf(req)).prefs);
-        if (!prefs) return send(res, 400, { error: "bad-request" });
+        const sent = validPrefs((await bodyOf(req)).prefs);
+        if (!sent) return send(res, 400, { error: "bad-request" });
+        const was = readAccount(db, key, user.id).prefs;
+        const prefs = keepReminderPrefs(sent, was);
         const updated = savePrefs(db, user.id, prefs);
         accountChanged(user.id, updated);
+        // Its calendars carry them (`withReminders`): the devices take their definitions again.
+        if (!isDeepStrictEqual(remindersForAll(was), remindersForAll(prefs))) calendar?.retell();
         return send(res, 200, { updated });
       }
       case "PUT /api/account/externals": {
@@ -2336,15 +2402,20 @@ export function makeApp(opts: ServerOptions): App {
         if (!calendar.writable) return send(res, 403, { error: "read-only" });
         const b = await bodyOf(req);
         if (typeof b.collectionId !== "string") return send(res, 400, { error: "bad-request" });
+        // An app from before task 380 says «none» with null: not «as all the calendars».
+        const said =
+          b.reminders === null ? { timed: "none", allDay: "none" } : (b.reminders ?? undefined);
+        if (said !== undefined && (typeof said !== "object" || Array.isArray(said)))
+          return send(res, 400, { error: "bad-request" });
         // Only what parses as reminders is written (never free text into a definition).
-        const reminders =
-          b.reminders === null
-            ? null
-            : b.reminders === undefined
-              ? undefined
-              : formatReminderDefaults(parseReminderDefaults(b.reminders));
+        const reminders = said && ownReminders(parseReminderDefaults(said));
+        // It also sends both lists as it was given them, and does not say which follow the rest (`follows`).
+        const given =
+          said && !("follows" in said)
+            ? formatReminderDefaults(remindersForAll(readAccount(db, key, user.id).prefs))
+            : undefined;
         const r = await calendar.setReminders(b.collectionId, {
-          ...(reminders !== undefined ? { reminders } : {}),
+          ...(reminders !== undefined ? { reminders, given } : {}),
           ...(b.eventColumn === true ? { eventColumn: true } : {}),
         });
         return r === "ok" ? send(res, 200, {}) : send(res, 409, { error: "conflict" });
@@ -2408,7 +2479,11 @@ export function makeApp(opts: ServerOptions): App {
         return send(res, 200, { version: calendar.changed(), ...(over ? { over: name } : {}) });
       }
       case "GET /api/snapshot":
-        return send(res, 200, await calendar.snapshot());
+        return send(
+          res,
+          200,
+          withReminders(await calendar.snapshot(), readAccount(db, key, user.id).prefs),
+        );
       case "GET /api/changes": {
         await calendar.snapshot();
         const since = Number(url.searchParams.get("since"));

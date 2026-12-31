@@ -53,6 +53,7 @@ import type { FilterItem, ShownAs } from "@boni/views";
 import { toExpression, toFixed } from "./cite.ts";
 import { isEmpty, PEOPLE_ACTIONS, rowsOf } from "./panel.ts";
 import type { AddAt } from "./state.ts";
+import { pastedWeb, withoutPermission } from "./web.ts";
 import { type Namer, uniqueName } from "./words.ts";
 
 export const sameArrow = (a: Arrow, b: Arrow) =>
@@ -303,7 +304,7 @@ export function pasteSteps(
   const pasted = alone.steps.map((s) => {
     const id = newId();
     ids[s.id] = id;
-    return { ...s, id };
+    return { ...pastedWeb(s), id };
   });
   const arrows = clip.arrows
     .filter((a) => ids[a.from.step] && ids[a.to.step])
@@ -625,7 +626,8 @@ export function setParam(
 ): Automation {
   const before = draft.steps.find((s) => s.id === step);
   if (!before) return draft;
-  const after = withoutLeftovers({ ...before, params: { ...before.params, [key]: value } });
+  const params = { ...withoutPermission(before.params, before.type, key), [key]: value };
+  const after = withoutLeftovers({ ...before, params });
   return followed(draft, before, after, names);
 }
 

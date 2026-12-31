@@ -21,6 +21,7 @@ import {
   templateTypes,
   UPLOAD_TYPE,
   WAIT_TYPE,
+  WEB_TYPE,
 } from "@boni/automations";
 import type { PageLinks } from "../core/pageLinks.ts";
 import type { PackedTemplate } from "./packages.ts";
@@ -112,7 +113,7 @@ const entriesOfType = (spec: StepTypeSpec): PanelEntry[] =>
 /** The types of calls.ts (F18): a server has all of them or none. */
 const CALLS: readonly string[] = [WAIT_TYPE, BATCH_TYPE, CALL_TYPE, RETURN_TYPE, FAILURE_TYPE];
 /**
- * The steps that work with a page (F17) or with other automations (F18) that the server does not have: each came with a
+ * The steps that work with a page (F17), with other automations (F18) or with a web (F20) that the server does not have: each came with a
  * version of it.
  */
 export const missingTypes = (links: PageLinks | null): readonly string[] => [
@@ -125,6 +126,7 @@ export const missingTypes = (links: PageLinks | null): readonly string[] => [
   ),
   ...(links?.callable ? [] : CALLS),
   ...(links?.knows.includes("changes") ? [] : [CHANGE_TYPE, UPLOAD_TYPE]),
+  ...(links?.knows.includes("web") ? [] : [WEB_TYPE]),
 ];
 
 /** Everything the panel lists, in its order: what the arrows go through and the search looks in. */

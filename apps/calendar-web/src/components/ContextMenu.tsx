@@ -40,7 +40,6 @@ import { appRect, eventTarget, findInApp, keyTarget, onKeys } from "../host.ts";
 import { t } from "../i18n.ts";
 import { type CtxTarget, useApp } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
-import { propertiesOf } from "./CalendarList.tsx";
 import { statusText } from "./ExternalSettings.tsx";
 import { openByKeys } from "./useEventKeys.ts";
 import { focusMenu, useMenuKeys } from "./useMenuKeys.ts";
@@ -317,6 +316,7 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
     (e) => calendars.find((c) => c.id === e.calendarId)?.readOnly === true,
   );
   const canTask = targets.every((e) => useApp.getState().supportsTasks(e.calendarId));
+  const canEvent = targets.every((e) => useApp.getState().supportsEvents(e.calendarId));
   // Each line says how many it changes, not how many are selected.
   const tasks = targets.filter((e) => e.isTask);
   const plain = targets.filter((e) => !e.isTask);
@@ -376,7 +376,7 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
             : t("ctx.markUndone") + count(tasks.length)}
         </Item>
       )}
-      {canTask && (
+      {canTask && (plain.length > 0 || canEvent) && (
         <Item
           icon={<CalendarDays size={14} />}
           disabled={locked}
@@ -525,14 +525,18 @@ function CalendarItems({ id, close }: { id: string; close: () => void }) {
           {t("ctx.showAll")}
         </Item>
       )}
-      <Item icon={<SlidersHorizontal size={14} />} onClick={run(() => app.set(propertiesOf(id)))}>
+      <Item
+        icon={<SlidersHorizontal size={14} />}
+        onClick={run(() => app.set({ schemaCalendarId: id }))}
+      >
         {t("ctx.properties")}
       </Item>
       {(!cal.readOnly || isExternalCalendar(id)) && (
         <Item
           icon={<Bell size={14} />}
           onClick={run(() =>
-            app.set({ settingsOpen: true, settingsFocus: "reminders", settingsFor: id }),
+            // Those of the calendars a split made are the definition's.
+            app.set({ schemaCalendarId: cal.path?.[0]?.id ?? id, schemaFocus: "reminders" }),
           )}
         >
           {t("ctx.reminders")}

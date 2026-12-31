@@ -66,7 +66,9 @@ import {
   stepPrints,
   UPLOAD_TYPE,
   type Watch,
+  type WebSite,
   watchOf,
+  webSites,
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
 import type { AutomationVersionInfo, UserStore } from "@boni/store";
@@ -185,6 +187,7 @@ export function contextOf(
     ...boniContextFor(store, id),
     // The other automations it calls (AU-112), as they run now.
     calls: (to) => calledShape(store, id, to),
+    web: true,
   };
 }
 
@@ -263,6 +266,8 @@ export interface PublishView {
   outside: string[];
   /** What it writes that starts automations (AU-113). */
   starts: StartedByWriting[];
+  /** The sites it asks, each with the triggers that start it (IN-08). */
+  webs: WebSite[];
   /** The saved functions it would run with (AU-147), each by its name with its print: sent back, as `rev` is. */
   functions: Record<string, string>;
 }
@@ -414,6 +419,7 @@ export function publishView(
     abilities: abilities(a, { collectionNamed: collectionNamed(store), outside }),
     outside: [...outside].sort(),
     starts: startedByWriting(store, id, a),
+    webs: webSites(a),
     functions: functionPrints(a),
   };
 }
@@ -588,7 +594,7 @@ export async function runPublished(
   hand: Hand & { trust: Trust; zone: string },
   run: string,
   box: Box = sandboxBox(),
-  watch: Pick<RunDeps, "onStep" | "calls" | "mostMs"> & {
+  watch: Pick<RunDeps, "onStep" | "calls" | "mostMs" | "web"> & {
     boni?: BoniStart;
     chat?: ChatMessage;
   } = {},

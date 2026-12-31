@@ -58,6 +58,7 @@ export {
 } from "./ops.ts";
 export { optionAs, placeOf, valueAs } from "./places.ts";
 export {
+  allTasks,
   type Interface,
   interfacesOf,
   ROLE_TYPES,
@@ -103,6 +104,13 @@ export {
   type Word,
   withTitle,
 } from "./searchText.ts";
+export {
+  credentialParam,
+  SITE_FAULTS,
+  type SiteFault,
+  siteFault,
+  WEB_ADDRESS_MAX,
+} from "./site.ts";
 export {
   type CheckedField,
   checkValue,

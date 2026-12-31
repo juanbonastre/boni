@@ -25,7 +25,14 @@ const path = require("node:path");
 const { allowedPath, timeoutFor } = require("./paths.cjs");
 const F = require("./files.cjs");
 const U = require("./uploads.cjs");
-const { linkIn, outsideLink, peekScreen, screenOfUrl, windowScreen } = require("./links.cjs");
+const {
+  calendarEvent,
+  linkIn,
+  outsideLink,
+  peekScreen,
+  screenOfUrl,
+  windowScreen,
+} = require("./links.cjs");
 const { createLive } = require("./live.cjs");
 const { createNotices, noticeBody } = require("./notices.cjs");
 const S = require("./settings.cjs");
@@ -1246,6 +1253,25 @@ ipcMain.handle("url:open", async (_e, url) => {
   return "opened";
 });
 
+// An event of an external calendar, which opens in Boni Calendar's app (task 386): the one running is told, or it starts.
+// Its id goes as one argument, never through a shell. "none": that app is not on this computer.
+/** Where its .deb puts it. */
+const CALENDAR_APP = "/usr/bin/boni-calendar";
+ipcMain.handle("calendar:open", (_e, event) => {
+  if (!calendarEvent(event)) return "error";
+  return new Promise((done) => {
+    const child = spawn(CALENDAR_APP, [`--event=${event}`], { detached: true, stdio: "ignore" });
+    child.once("spawn", () => {
+      child.unref();
+      done("opened");
+    });
+    child.once("error", (e) => {
+      log(`calendar: ${e.message}`);
+      done(e.code === "ENOENT" ? "none" : "error");
+    });
+  });
+});
+
 // ---------- small files of the page (queue, last chart answers, widget list) ----------
 const STORE_NAME = /^[A-Za-z0-9._-]+\.json$/;
 const storeFile = (name) => {
@@ -1343,7 +1369,7 @@ ipcMain.handle("apps:update", async (_e, wanted) => {
   // Boni Calendar's new program tells the one running to start again. Boni's window says when Boni does: it alone knows
   // whether something typed there would be lost. With no window there is nothing to lose.
   if (r.updated.includes("calendar") && calendarRuns())
-    spawn("/usr/bin/boni-calendar", ["--updated"], { detached: true, stdio: "ignore" })
+    spawn(CALENDAR_APP, ["--updated"], { detached: true, stdio: "ignore" })
       .on("error", (e) => log(`calendar: ${e.message}`))
       .unref();
   if (!windowsOpen()) startUpdated();
