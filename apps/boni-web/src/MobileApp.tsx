@@ -719,7 +719,7 @@ function ScreenSheet({ screen }: { screen: Screen }) {
           return (
             <FormView
               // Another shortcut's, or another refused one's, is another form: with its own data (task 332).
-              key={`${c.id}:${shortcut ?? again?.request.client_id ?? ""}`}
+              key={`${c.id}:${shortcut ?? again?.request.client_id ?? JSON.stringify(initial ?? "")}`}
               form={c}
               loadOptions={optionList}
               initial={initial}
