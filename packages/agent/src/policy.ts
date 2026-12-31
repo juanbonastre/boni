@@ -26,6 +26,11 @@ export interface Call {
   args: Readonly<Record<string, Val>>;
   /** The label of what decided that the step runs (its `when` / `each`), when there is one. */
   control: Label | null;
+  /**
+   * Something the owner keeps from the models decided that the turn got here, or is in what the call says (P31): what it
+   * does shows in his data, which the next turn reads.
+   */
+  closed?: boolean;
   /** The call is a step of an automation (`boniCall`), not of a plan a model wrote for a turn. */
   flow?: boolean;
   /** «Probar»: nothing is written, proposed or confirmed; what a step would do is said. */
@@ -357,6 +362,23 @@ export function decide(
   counters: RunCounters,
   limits: Limits = DEFAULT_LIMITS,
 ): Decision {
+  const d = ruled(call, origin, counters, limits);
+  return call.closed && origin.kind === "turn" ? byClosed(call, d) : d;
+}
+
+/** What only tells or reads: nothing of it is there for the next turn to find. */
+const LEAVES_NOTHING: ReadonlySet<ToolDef["effect"]> = new Set(["read", "piece", "notify"]);
+/**
+ * P31 (task 379, docs/nucleo.md §7.3): an act of a turn that something closed to the models decided is seen by the next
+ * turn in his data (a task that is there or not), so it is done only once he says «Sí» to its card, whatever would let it
+ * go alone. What waits in the Bandeja waits there as always, and no model is told that it does (`pendingVal`).
+ */
+function byClosed(call: Call, d: Decision): Decision {
+  if (!call.tool || LEAVES_NOTHING.has(call.tool.effect)) return d;
+  return d.kind === "allow" ? confirm("P31") : d;
+}
+
+function ruled(call: Call, origin: Origin, counters: RunCounters, limits: Limits): Decision {
   const tool = call.tool;
   if (!tool) return deny("P0", "unregistered-tool");
   const entries = Object.entries(call.args);

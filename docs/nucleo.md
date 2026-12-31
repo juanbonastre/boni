@@ -25,7 +25,7 @@ título siguiente. Quien añade, quita o renombra un apartado cambia su línea a
   - **7.3 Planificador**: qué recibe el modelo que planifica y qué no ve nunca.
   - **7.4 Lectores en cuarentena**: modelos sin herramientas y con salida de esquema fijo que leen lo de fuera, y el reintento con la entrada acortada.
   - **7.4b Lectura de correos por módulos y guía que aprende (decidido el 2026-10-21)**: una lectura por correo con módulos, la guía de lectura de la cuenta y la revisora que solo propone.
-  - **7.5 Motor de políticas**: `decide` como función pura, el registro de herramientas en lista blanca, las reglas base P1 a P30 y cómo se pintan y cuánto valen las confirmaciones.
+  - **7.5 Motor de políticas**: `decide` como función pura, el registro de herramientas en lista blanca, las reglas base P1 a P31 y cómo se pintan y cuánto valen las confirmaciones.
   - **7.6 Bandeja de propuestas**: qué es una propuesta, cómo se agrupan y qué pasa al aceptar una.
   - **7.7 Registro y deshacer**: toda mutación es una operación en `ops`; se deshace una operación o una ejecución entera.
   - **7.8 Monitor**: reglas en código sobre el registro, no un modelo.
@@ -509,6 +509,29 @@ type Expr =
   proponer una automatización se le dice cuántas filas da cada paso, así que esa prueba lee solo lo que los modelos ven
   entero (`readWhole`), también las filas relacionadas, el código, las acciones y las funciones; y por el MCP una nota que
   «solo sabe que existe» no se encuentra por un filtro, sus palabras ni su título, aunque sale en la lista sin filtrar.
+- **Lo que algo cerrado decide (decidido el 2026-12-30, tarea 379, D-133).** Un registro del que el planificador «solo sabe
+  que existe» también se nota por lo que Boni hace o deja de hacer: una respuesta que solo sale si su texto dice algo,
+  una por cada fila que encuentra un filtro, un turno que se para porque no había ninguna, una tarea creada o no. Desde
+  que un turno se guía por un valor cerrado (una condición, una lista recorrida, una función, una parte de un valor o un
+  argumento: `RunState.closed`), y hasta que acaba:
+  - Lo que contesta el dueño lo ve igual, pero se guarda cerrado y el turno siguiente no sabe que se contestó
+    (`repliesTold`): no se le da una marca, porque también diría que se llegó hasta ahí. Lo contestado antes sigue. Un
+    turno que se para deja las mismas respuestas que uno que sigue.
+  - Lo que hace espera su «Sí» (P31, en 7.5), también lo que en su turno iría solo; con él, queda como cualquier cosa
+    suya. Lo que espera en la Bandeja espera igual, y a ningún modelo se le dice que hay algo (`pendingVal`).
+  - De un registro cerrado, el planificador tampoco recibe qué campos tiene rellenos, ni un asa dice cuánto mide un
+    texto, si está vacío o quién lo escribió.
+  - Lo que no se encuentra también lo dice: una búsqueda o un filtro donde hay alguno cerrado da una lista cerrada aunque
+    no encuentre nada, y un registro sin el campo por el que se pregunta cuenta como cerrado (`opaqueIn`, `labelIn`). De
+    una lista así, el turno siguiente recibe solo los registros abiertos, como si los otros no existieran.
+  - Un cambio en cada fila de una lista así se hace primero en las abiertas, sin preguntar, y después en las cerradas, cada
+    una con su «Sí»: lo de las abiertas pasa igual diga lo que diga una cerrada.
+  - Con algo cerrado así en la cuenta, un plan que decide o calcula con lo que lee corre paso a paso (`TURN_STEPS`,
+    «closed»), que es donde se ve cada valor por el que se guía.
+  - Lo que el dueño cierra después cierra entero el turno que decidía con ello (`historyNow`).
+  Cuántos registros hay sin filtrar sí lo sabe: es lo que quiere decir que existen. No se cierra que se llame a un lector
+  o no dentro de ese turno: el turno siguiente no lo ve, y a quien da el modelo solo le dice que se le pidió algo.
+  Tampoco que se abra en su pantalla un registro cerrado, del que la pantalla solo dice que hay algo abierto.
   Diario y Salud empiezan ocultas (la importación lo pone solo si el dueño no ha elegido). `private/` y `restricted/`
   siguen sin entrar en Boni de ninguna forma.
 - **Reglas dentro de una colección (decidido el 2026-10-20; diseño propuesto):** además del nivel de la colección,
@@ -695,6 +718,7 @@ Es una función pura: `decide(call, ctx) → allow | deny(motivo) | confirm(vist
 | P28 | Lo que escribe en una colección un paso de una versión publicada de una automatización, en una ejecución de verdad (origen `automation`: la inicie la mano del dueño o empiece sola, que no llega a `decide`), después de P2, P14 y P9, que no cambian | allow, con el Deshacer de la ejecución, crear, modificar o mandar a la papelera cuando la versión publicada guardada dice «Sí» para esa colección y esa acción (lo lee el servidor, nunca la llamada de un modelo), también con un valor `external` o un camino que depende de algo de fuera, y lo guardado conserva su etiqueta; sin ese «Sí», propose crear y modificar y confirm mandar a la papelera (P5), que van en la propuesta de la ejecución; un valor `model` sigue al «Sí» como cualquier otro, también lo que elige un «Agente» y también con algo de fuera (AU-204); propose un valor `ambient` (de un turno ambiental), con «Sí» o sin él; deny `egress`, `send` y lo irreversible. Un aviso de «Avisar» (`notify`, sin destinatario; AU-201, F15 S2) es P1, como desde un turno o el segundo plano. P11 no cuenta: el tope son las filas escritas de la ejecución (AU-17) |
 | P29 | La llamada de un paso de IA de una automatización a una colección (una llamada con `reach`: la conexión de su paso, leída por el servidor de la versión guardada, la fila y lo que el paso lleva escrito en la ejecución con esa acción; `docs/automatizaciones.md` AU-205), después de P0, P26, P14 y P2 y antes de la regla de cada origen | deny una acción que no es la de la llamada (`not-the-action`), una colección privada para un modelo (`private-collection`), una sin conectar (`not-connected`), una acción en «No» (`action-off`), una fila que no cumple el filtro de leer y el de la acción, o que no está (`outside-rows`), un campo fuera de «Solo estos campos» (`outside-fields`) y lo que pasaría «Como mucho» (`over-limit`); deny la llamada de un «Agente» (`byAgent`) a una colección sin `reach` (`no-reach`). Lo que pasa sigue por las demás reglas. Sin `reach` ni `byAgent`, la regla no se aplica |
 | P30 | `read` de una herramienta que mira en toda la cuenta sin nombrar una colección (`wide`: `entities.dated`, `entities.changes`, `pages.read`, `calendar.free`; `docs/sistema.md` §4.7, undécima parte, D-113) | allow solo en un turno suyo desde un dispositivo personal; deny (`wide-outside-turn`) en un flujo, una automatización, un botón, el segundo plano, una mini-app o un dispositivo que no es suyo: lo que corre solo nombra las colecciones que lee. Un asistente por el MCP sigue por P24, como antes. Lo cerrado a los modelos no sale en ninguno |
+| P31 | En un turno, cualquier acto que no solo lee o avisa, desde que algo cerrado a los modelos decidió que se llegara a él o va en lo que dice (`closed`; 7.3, D-133; en la pantalla, P22, y en los cambios de una función, que ya no caben en un sitio más abierto (A-09), solo lo primero), después de todas las demás | confirm lo que las demás dejarían ir solo: su «Sí» es lo que hace que esté en sus datos. Lo que ellas niegan, confirman o proponen sigue igual, y de lo propuesto no se le dice a ningún modelo que espera. Estas tarjetas no cuentan en el tope de confirmaciones de una ejecución |
 
 P28 es la única excepción a P4 y a P15, y solo para ese origen: el asistente en un turno, el MCP, el segundo plano
 de antes y una mini-app siguen como en la tabla de arriba. Una ejecución que inicia la mano del dueño («Ejecutar»)

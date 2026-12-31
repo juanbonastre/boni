@@ -41,7 +41,7 @@ import {
   type UserStore,
 } from "@boni/store";
 import type { DayClock } from "@boni/views";
-import { closedSinceRead, historyNow } from "./closedSince.ts";
+import { closedRow, closedSinceRead, closedWhole, historyNow, repliesTold } from "./closedSince.ts";
 import {
   type ConfirmRow,
   type ConfirmView,
@@ -137,6 +137,7 @@ import {
   readStore,
   readWhole,
   type StepWords,
+  someOpaque,
   stepWords,
   type ToolDef,
   ToolError,
@@ -871,7 +872,7 @@ interface RunState {
   };
   replies: Reply[];
   /** For the conversation history: replies as labelled values. */
-  replyVals: { component: string; data: Record<string, Val> }[];
+  replyVals: { component: string; data: Record<string, Val>; closed?: true }[];
   /**
    * While a turn runs on the new engine (`runOnNew`): its journal's lines, held so that each proposal, made once the
    * run ends, takes its place among them (a number: the index of what the policy proposed). Absent otherwise.
@@ -885,6 +886,11 @@ interface RunState {
   onNew?: EngineWait;
   /** The list being walked step by step on the new engine: it works a step's items one after another (`stepByStep`). */
   walk?: Walk | undefined;
+  /**
+   * From here on the turn goes by something the owner keeps from the models (`goesBy`, D-133): that it says or does
+   * anything more is something of it, so the next turn is not told what it says and P31 decides what it does.
+   */
+  closed?: boolean;
   /** The card his «Sí» was for, until the call it asked about runs or asks again (`cardAgain`). */
   saidYes?: { hash: string; expired: boolean; seen: string; view: ConfirmView | null };
   /** It waits in the journal too (`keep`): whoever takes it from there is the only one that goes on (`take`). */
@@ -978,6 +984,11 @@ interface Walk {
   items: Val[];
   zip: Val[] | null;
   control: Label;
+  /**
+   * Found among some rows closed to the models, and walked with the open ones first: where in the list each of `items`
+   * was.
+   */
+  at?: number[];
 }
 
 /** What the policy answered a write of a turn on the new engine that is proposed or confirmed, by its plan step. */
@@ -1045,6 +1056,8 @@ const neutral = label("user", "public", []);
  * message private data.
  */
 const decidedBy = (l: Label): Label => label(l.integrity, "public", l.sources);
+const mapVals = (o: Record<string, Val>, f: (v: Val) => Val): Record<string, Val> =>
+  Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -1663,6 +1676,7 @@ export class Agent {
           id,
           rowCollectionIn(this.o.store),
           turnFieldIn(this.o.store),
+          someOpaque(this.o.store),
         )
       : stepsRoute(st.plan, this.limits, id, "translation");
     if (route.by === "translation") {
@@ -2310,7 +2324,7 @@ export class Agent {
         this.stepStarts(st, step);
         const walk = this.walkOf(st, step, step.each as NonNullable<Step["each"]>);
         st.walk = walk;
-        if (!walk.items.length) this.stepGave(st, step, list([], walk.control, true));
+        if (!walk.items.length) this.stepGave(st, step, this.walked(st, walk));
         return { rows: walk.items.map((_, i) => ({ json: { [TURN_ITEM]: i } })), label: code };
       }
       if (!step.each) {
@@ -2333,7 +2347,7 @@ export class Agent {
       if (st.partial.length === walk.items.length) {
         st.env.delete("item");
         st.env.delete("zip");
-        this.stepGave(st, step, list(st.partial, walk.control, true));
+        this.stepGave(st, step, this.walked(st, walk));
         delete st.walk;
       }
       return { value: true, label: code };
@@ -2697,7 +2711,9 @@ export class Agent {
     );
     // This turn is already kept (running): the history is the turns before it, and none sent from another device since.
     const own = kept.findIndex((h) => h.run === st.id);
-    return (own < 0 ? kept : kept.slice(0, own)).slice(-10);
+    return (own < 0 ? kept : kept.slice(0, own))
+      .slice(-10)
+      .map((t) => ({ ...t, replies: repliesTold(t.replies) }));
   }
 
   /** The tools the planner is given: every one but those with nothing to act on now (`idle`). */
@@ -2937,6 +2953,14 @@ export class Agent {
     return label(integrity, "public", [{ kind: "turn", id: st.turn.id }]);
   }
 
+  /**
+   * The turn went by a value: a condition, a list walked, a part of it or something worked out from it, all of which
+   * may take the turn another way, or stop it, for what the value is. One he keeps from the models closes the rest.
+   */
+  private goesBy(st: RunState, l: Label): void {
+    if (l.noModel && st.origin.kind === "turn") st.closed = true;
+  }
+
   /** In a condition (`lenient`), a path that does not exist is null instead of an error. */
   private evalAtom(st: RunState, a: Expr, lenient = false): Val {
     if ("lit" in a) return leaf(a.lit, st.litLabel ?? modelLabel(st.id));
@@ -2944,9 +2968,10 @@ export class Agent {
     if ("ref" in a) {
       const path = parseRef(a.ref);
       const head = path ? st.env.get(path[0] as string) : undefined;
-      if (lenient && path && head) return atOrNull(head, path.slice(1));
-      const v = path && head ? at(head, path.slice(1)) : null;
+      const part = path && head ? path.slice(1) : [];
+      const v = path && head ? (lenient ? atOrNull(head, part) : at(head, part)) : null;
       if (!v) throw new Stop("bad-ref");
+      if (part.length) this.goesBy(st, join((head as Val).label, deepLabel(v)));
       return v;
     }
     throw new Stop("bad-expression");
@@ -2955,13 +2980,11 @@ export class Agent {
   private evalExpr(st: RunState, e: Expr, lenient = false): Val {
     if ("fn" in e) {
       try {
-        return callFn(
-          e.fn,
-          e.args.map((a) =>
-            "fn" in a ? this.evalExpr(st, a, lenient) : this.evalAtom(st, a, lenient),
-          ),
-          this.today(),
+        const args = e.args.map((a) =>
+          "fn" in a ? this.evalExpr(st, a, lenient) : this.evalAtom(st, a, lenient),
         );
+        for (const a of args) this.goesBy(st, deepLabel(a));
+        return callFn(e.fn, args, this.today());
       } catch (err) {
         if (err instanceof FnError) throw new Stop(`fn-${err.message}`);
         throw err;
@@ -3033,6 +3056,7 @@ export class Agent {
     st.control = null;
     if (!step.when) return true;
     const w = this.evalExpr(st, step.when, true);
+    this.goesBy(st, deepLabel(w));
     st.control = decidedBy(deepLabel(w));
     if (truthy(w)) return true;
     st.env.set(step.id, leaf(null, st.control, true));
@@ -3109,19 +3133,43 @@ export class Agent {
   /** The list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
   private walkOf(st: RunState, step: Step, each: NonNullable<Step["each"]>): Walk {
     const items = this.evalAtom(st, each);
+    // A write for each open row is done whatever the closed ones say, as long as those come after it: only what comes
+    // from there on goes by them (D-133).
+    const openFirst =
+      !!items.label.noModel &&
+      !step.zip &&
+      step.op === "call" &&
+      this.o.registry.get(step.tool)?.effect === "write";
+    if (!openFirst) this.goesBy(st, items.label);
     if (items.t !== "list") throw new Stop("each-not-a-list");
     if (items.items.length > MAX_EACH) throw new Stop("too-many-items");
     // A second list walked along (`zip`): the same length, or the step stops.
     const zip = step.zip ? this.evalAtom(st, step.zip) : null;
+    if (zip) this.goesBy(st, zip.label);
     if (zip && (zip.t !== "list" || zip.items.length !== items.items.length))
       throw new Stop("zip-length");
     // Which items there are decides that each iteration runs: that is control (P15).
     const control = st.control ? join(st.control, decidedBy(items.label)) : decidedBy(items.label);
-    return { items: items.items, zip: zip?.t === "list" ? zip.items : null, control };
+    if (!openFirst)
+      return { items: items.items, zip: zip?.t === "list" ? zip.items : null, control };
+    const shut = items.items.map(closedRow);
+    const at = [...shut.keys()].sort((a, b) => Number(shut[a]) - Number(shut[b]));
+    return { items: at.map((i) => items.items[i] as Val), zip: null, control, at };
+  }
+
+  /** What a list walked gave, each in its item's place. */
+  private walked(st: RunState, walk: Walk): Val {
+    if (!walk.at) return list(st.partial, walk.control, true);
+    st.closed = true;
+    const gave: Val[] = [];
+    for (const [i, place] of walk.at.entries()) gave[place] = st.partial[i] as Val;
+    return list(gave, walk.control, true);
   }
 
   /** Puts an item of the list (and the one beside it) where the step's expressions name it. */
-  private atItem(st: RunState, walk: { items: Val[]; zip: Val[] | null }, i: number): void {
+  private atItem(st: RunState, walk: Walk, i: number): void {
+    // From the first closed one on, the turn goes by it.
+    if (walk.at && closedRow(walk.items[i] as Val)) st.closed = true;
     st.iter = i;
     st.env.set("item", walk.items[i] as Val);
     if (walk.zip) st.env.set("zip", walk.zip[i] as Val);
@@ -3208,7 +3256,7 @@ export class Agent {
         }
         st.env.delete("item");
         st.env.delete("zip");
-        result = list(st.partial, walk.control, true);
+        result = this.walked(st, walk);
       } else {
         result = await this.execStep(st, step, st.control);
         if (result === BLOCKED) return BLOCKED;
@@ -3348,7 +3396,11 @@ export class Agent {
     data: Record<string, Val>,
     rows: Record<string, RowsOf> = {},
   ) {
-    st.replyVals.push({ component, data });
+    // What went by something closed is kept closed, and the next turn is not told of it (`repliesTold`).
+    st.replyVals.push({
+      component,
+      ...(st.closed ? { data: mapVals(data, closedWhole), closed: true as const } : { data }),
+    });
     const reply: Reply = {
       component,
       data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, paint(v)])),
@@ -3368,6 +3420,7 @@ export class Agent {
     if (tool?.name === UNDO_TURN && (st.counters.writes > 0 || st.corrects || st.tookBack))
       throw new Stop("undo-after-writes");
     const preset = st.preset.get(step.id);
+    const before = !!st.closed;
     const raw: Record<string, Val> =
       preset ??
       Object.fromEntries(Object.entries(step.args).map(([k, e]) => [k, this.evalExpr(st, e)]));
@@ -3379,10 +3432,17 @@ export class Agent {
         : raw,
     );
     const rows = tool?.rows?.(args);
+    // What it says, closed whole or in part, is in the act, and in what stops it.
+    for (const v of Object.values(raw)) this.goesBy(st, deepLabel(v));
     const request: PolicyRequest = {
       tool,
       args,
       control,
+      // On his screen, what is closed says only that something is open (screen.ts), and a function's changes made of it are
+      // refused where a model could read them (A-09): there what decided the act counts, not what it is of.
+      ...((tool?.effect === "screen" || tool?.functions ? before : st.closed)
+        ? { closed: true }
+        : {}),
       flow: !!st.flowRun,
       dry: !!st.dry,
       ...(rows !== undefined ? { rows } : {}),
@@ -3464,7 +3524,7 @@ export class Agent {
       case "propose": {
         // The reason the inbox shows with it (a reader's quote of the mail): shown as text, never applied.
         const why = step.why ? this.evalExpr(st, step.why) : null;
-        const before = tool.effect === "memory" ? this.askedToRemember(args) : null;
+        const before = tool.effect === "memory" ? this.askedToRemember(args, !!st.closed) : null;
         if (before?.status === "rejected") {
           // He said no to these very words: they are not asked again (docs/preferencias.md §5), and the turn says so.
           this.log(st, step, "call", "propose", d.rule, { ...info, refused: before.id });
@@ -3501,7 +3561,8 @@ export class Agent {
         const seen = versionsNow(origins, ro);
         st.granted = null;
         if (outOfDate(st, origins, ro, this.o.store)) throw new Stop(CARD_STALE);
-        st.counters.confirmations++;
+        // A card for each closed row of a list is not a plan that asks too much: the list's own limit holds it.
+        if (d.rule !== "P31") st.counters.confirmations++;
         if (st.counters.confirmations > this.limits.maxConfirmations)
           throw new Stop("P5-too-many-confirmations");
         const id = randomUUID();
@@ -3596,13 +3657,18 @@ export class Agent {
    * The «¿Lo recuerdo?» of these same words that waits or that he refused last, if any; or the memory of a model's that
    * he said no to in «Memoria», where it waited.
    */
-  private askedToRemember(args: Record<string, Val>): Pick<ProposalRow, "id" | "status"> | null {
+  private askedToRemember(
+    args: Record<string, Val>,
+    closed: boolean,
+  ): Pick<ProposalRow, "id" | "status"> | null {
     const words = (v: unknown) =>
       typeof v === "string" ? v.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase() : null;
     const now = words(args.text ? plain(args.text) : null);
     if (!now) return null;
     const same = (p: ProposalRow) => {
       if (this.o.registry.get(p.tool)?.effect !== "memory") return false;
+      // Asked before for something closed to the models: that it was is not to be told by not asking now (D-133).
+      if (!closed && (p.args as { closed?: true }).closed) return false;
       const v = (p.args as { values?: Record<string, unknown> }).values?.text;
       return v !== undefined && words(plain(thaw(v))) === now;
     };
@@ -3635,6 +3701,7 @@ export class Agent {
         ...(why ? { why: freeze(why) } : {}),
         // The step that made it: the map's run shows it in that step's panel.
         step,
+        ...(st.closed ? { closed: true } : {}),
       },
       view: this.viewOf(tool, args, st.id, st),
       sources: [
@@ -3966,6 +4033,8 @@ export class Agent {
     if (preset) {
       for (const [k, v] of Object.entries(preset)) if (k !== TURN_READER_INPUT) params[k] = v;
     } else for (const [k, e] of Object.entries(step.params ?? {})) params[k] = this.evalExpr(st, e);
+    // R3 stops the turn here for one closed.
+    for (const v of [input, ...Object.values(params)]) this.goesBy(st, deepLabel(v));
     // classify's `given` (docs/sistema.md §4.2): a choice already made, one of its options (a rule of the user's
     // reading guide names the collection); it is the answer, and no model is asked.
     if (step.reader === "classify" && params.given !== undefined) {
@@ -4601,6 +4670,7 @@ export class Agent {
     if (step.control === "rehearsal") return this.rehearse(st, step, control);
     const prompt = this.evalExpr(st, step.prompt);
     const options = step.options ? this.evalExpr(st, step.options) : null;
+    for (const v of [prompt, options]) if (v) this.goesBy(st, deepLabel(v));
     if (step.options && options?.t !== "list") throw new Stop("ask-bad-options");
     const field = step.field ? this.askField(st, step.field) : null;
     let items = options?.t === "list" ? options.items : [];
@@ -5023,12 +5093,16 @@ export class Agent {
     const tool = this.o.registry.get(step.tool);
     if (!tool) return {};
     const args: Record<string, Val> = {};
+    // Read only to say what the step does: the turn goes by nothing yet (`goesBy`).
+    const was = st.closed;
     for (const [k, e] of Object.entries(step.args))
       try {
         args[k] = this.evalExpr(st, e);
       } catch {
         // Not readable yet: the words go without it.
       }
+    if (was) st.closed = was;
+    else delete st.closed;
     try {
       return { words: stepWords(readStore(this.o.store), tool, args) };
     } catch {
