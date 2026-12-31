@@ -3,6 +3,8 @@
  * the records a filter matches, each with less than the collection. What is at «Nada» is for it as if it did not exist.
  * Names come from the store: plain text.
  */
+
+import { PART_LEVELS } from "@boni/entities/shared";
 import type { DatabaseFilter } from "@boni/views";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -268,7 +270,7 @@ export function AccessParts({
 }
 
 /** From more to less, as the collection's own select. */
-const ORDER: readonly PartLevel[] = ["propose", "read", "none"];
+const ORDER: readonly PartLevel[] = [...PART_LEVELS].reverse();
 
 /** The field a new part starts on: the title is the one least often kept from somebody. */
 const firstOf = (free: readonly { id: string }[], def: DataType) =>

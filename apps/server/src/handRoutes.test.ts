@@ -15,7 +15,8 @@ import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
-import { MailError, type Mails } from "./mail.ts";
+import type { Mails } from "./mail.ts";
+import { MailError } from "./mailSettings.ts";
 
 /**
  * «Mis datos» and the pages by the owner's hand (`ROUTE_RUNS`, docs/sistema.md §4.1, task 95): renaming, moving and deleting

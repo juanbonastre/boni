@@ -46,6 +46,7 @@ import {
 import { pruneRuns } from "./keep.ts";
 import { drawFetchMail } from "./mailAutomation.ts";
 import { setEnabled, versionsOf } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import { drawReview } from "./review.ts";
 import { CONVERSION_ROUTES, NOT_IN_MCP, SHARED_DEVICE_ROUTES } from "./routes.ts";
 import {
@@ -61,7 +62,7 @@ import {
   ZONE,
 } from "./run.test-util.ts";
 import { undoAutomationRun } from "./runs.ts";
-import { automationView, publishedOf, testAutomation } from "./service.ts";
+import { automationView, testAutomation } from "./service.ts";
 
 const DAY = 24 * HOUR;
 const lit = (v: unknown) => ({ lit: v });

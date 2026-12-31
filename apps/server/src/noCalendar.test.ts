@@ -159,6 +159,35 @@ describe("an account with no calendar (task 338)", () => {
     expect(addresses()).toEqual([]);
   });
 
+  it("D-167 · «Hoy» has its tasks all the same, and one left undone is ticked", async () => {
+    const store = host.store(1);
+    const [today, yesterday] = [iso(todayIn(TZ)), iso(todayIn(TZ) - 1)];
+    const notes = Object.fromEntries(
+      [today, yesterday].map((d) => [`recados/${d}.md`, `---\ncuando: ${d}\nhecho: false\n---\n`]),
+    );
+    const fields = { cuando: "date", hecho: "checkbox" } as const;
+    seed(store, [{ key: "recados", name: "Recados", folder: "recados/", fields }], notes);
+    const roles = { date: "f_cuando", done: "f_hecho" };
+    store.applySchema({ op: "set_roles", type: "t_recados", roles }, { actor: "import" });
+    const { call } = await signedIn("navegador");
+    const path = `/api/data/today?tz=${TZ}`;
+    const said = (await call("GET", path)).body;
+    expect(said).toMatchObject({
+      day: today,
+      items: [{ title: today, collection: "Recados" }],
+      left: { items: [{ title: yesterday }], total: 1 },
+    });
+    const { id, day, time } = said.left.items[0];
+    const done = await call("POST", path, { id, day, time, to: "done" });
+    expect(done).toEqual({ status: 200, body: { undo: [expect.any(Number)] } });
+    expect((await call("GET", path)).body.left.total).toBe(0);
+    expect((await call("GET", "/api/snapshot")).body).toEqual({ error: "no-calendar" });
+    // Its day and its box taken away, it is there no more, nor among what could be a calendar.
+    const none = { date: null, done: null };
+    store.applySchema({ op: "set_roles", type: "t_recados", roles: none }, { actor: "import" });
+    expect((await call("GET", path)).body).toMatchObject({ day: today, items: [], total: 0 });
+  });
+
   it("has its external calendars, downloaded and reminded of", async () => {
     const { call } = await signedIn("navegador");
     const ext = {

@@ -5,12 +5,14 @@
  * a step whose rows depend on a run («Código», an AI step, the rows of «Salir por error») makes the answer unknown. The
  * editor's own walk (`knownFields`, apps/boni-web panel.ts) offers what it can, with names; this one only says no.
  */
+
 import { BATCH_TYPE, FAILURE_ROW, FAILURE_TYPE, RETURN_TYPE, WAIT_TYPE } from "./calls.ts";
 import { actionOf, IN, paramsOf, paramValue, resultName } from "./catalogue.ts";
 import { CHANGE_TYPE, givenBeside, UPLOAD_TYPE } from "./changes.ts";
 import type { CollectionShape, FieldShape } from "./effects.ts";
-import { type Automation, isExpr, MAIN, OUT, type ParamValue, type Step } from "./format.ts";
+import { type Automation, MAIN, OUT, type Step } from "./format.ts";
 import { CONTROL_PARAMS, PAGE_READ_TYPE } from "./pageControls.ts";
+import { isExpr, type ParamValue } from "./paramValue.ts";
 
 /** The fields by key; null for one whose type the draft does not say (a value a step writes). */
 export type ArrivingFields = ReadonlyMap<string, FieldShape | null>;

@@ -5,6 +5,7 @@
 // Pending: the phase's first PR brings one test per rule and its builders make each real, the rule's id kept in its
 // name (`make check` reads them, T-10). They will run the real server with a store per test, an invented page with
 // its collections and a scripted model.
+
 import {
   type Automation,
   BONI_TRIGGERS,
@@ -17,9 +18,10 @@ import {
 import { label, labeled, newId } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { handLabel } from "../actions.ts";
+import { automationLabel, handLabel } from "../ownerLabels.ts";
 import { wireBoni } from "./boni.ts";
 import { automationPolicy, consentIn } from "./policy.ts";
+import { publishedOf } from "./published.ts";
 import {
   CODE,
   CREATE,
@@ -32,7 +34,7 @@ import {
   START,
   type StepSpec,
 } from "./run.test-util.ts";
-import { automationLabel, publishedOf, runDeps } from "./service.ts";
+import { runDeps } from "./service.ts";
 
 const dir = folder("chat");
 afterAll(() => dir.done());

@@ -14,10 +14,10 @@ import {
   recheck,
   recheckOnAccept,
   rejectedSince,
-  TIME_AREA,
   timeOnAccept,
 } from "./inboxCard.ts";
 import { pendingFacts } from "./origin.ts";
+import { TIME_AREA } from "./proposalReading.ts";
 import { seed } from "./seed.test-util.ts";
 
 /** An invented calendar (never real notes) and mail, as the inbox meets them. */

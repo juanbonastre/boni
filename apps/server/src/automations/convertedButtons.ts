@@ -8,6 +8,7 @@
  * Boni's («De Boni»); the one before stays in «Versiones». His own version, published since, is his word and stays as it
  * is. One that a check would block today is left, and tried again at the next opening.
  */
+
 import {
   type Automation,
   blocking,
@@ -24,7 +25,7 @@ import { collectionNamed } from "./collections.ts";
 import { pageButtons } from "./pages.ts";
 import { aiProblems, contextOf, docHash } from "./publish.ts";
 import { publishedOf } from "./published.ts";
-import { scheduleColumn } from "./scheduler.ts";
+import { scheduleColumn } from "./scheduleColumn.ts";
 
 /** The same document with its first «Disparado por el usuario» open to pages; the same object when it has none or is. */
 function opened(a: Automation): Automation {

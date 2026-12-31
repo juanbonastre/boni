@@ -2,8 +2,8 @@ import { leaf, rec } from "@boni/agent";
 import { label } from "@boni/entities";
 import { openUserStore, type ProposalRow } from "@boni/store";
 import { describe, expect, it } from "vitest";
-import { TIME_AREA } from "./inboxCard.ts";
 import { corrected, intoOf, linkOf, mergeInto } from "./proposalEdits.ts";
+import { TIME_AREA } from "./proposalReading.ts";
 import { seed } from "./seed.test-util.ts";
 
 describe("a proposal accepted linked to an external event (task 51)", () => {

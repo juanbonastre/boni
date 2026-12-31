@@ -4,6 +4,7 @@
 // The port is the server's (S1: providers, «Modelos», the month's budget, the readers of packages/agent and their
 // schemas); a test gives a scripted one. Nothing here imports a provider of models (A-02), and nothing a reader answers
 // is trusted: the engine checks it again against the step's own closed shape (`answerOf`).
+
 import { isDay, join, type Label, LINK_OR_HTML, label as makeLabel } from "@boni/entities";
 import type { AgentCall, AgentReply } from "./agent.ts";
 import {
@@ -17,7 +18,8 @@ import {
 } from "./boni.ts";
 import { citationsIn, type Scope } from "./expression.ts";
 import { StepFault } from "./failures.ts";
-import type { ParamValue, Step } from "./format.ts";
+import type { Step } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import { type Cell, cellOf, type Row } from "./rows.ts";
 
 // ---------------------------------------------------------------- the port

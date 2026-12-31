@@ -43,7 +43,7 @@ export const MODEL_REFUSALS = [
 
 /** A code as the server writes one: short, lower-case, fixed. Anything else is not painted. */
 const CODE = /^[a-z0-9.-]{1,40}$/;
-/** A Boni piece's fault, as the server's `BoniFault` writes it (`boni.ts`): `boni: <code>`. */
+/** A Boni piece's fault, as the server's `BoniFault` writes it (`boniFault.ts`): `boni: <code>`. */
 const BONI = /^boni: ([a-z0-9.-]{1,40})$/;
 /** The codes of a Boni piece that are a model call not answered: said as an AI step's refusal is. */
 const REFUSAL = /^(?:model-[a-z0-9-]+|budget|daily-cap|no-model|no-key|timeout)$/;

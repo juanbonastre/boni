@@ -5,12 +5,15 @@
  *
  * Contracts of phase F14a: the types are final, the functions marked «not built» are the builder's.
  */
+
 import type { FILTER_OPS } from "@boni/views";
 import { AGENT_PARAMS, AGENT_TOOLS, type AgentCodeTool } from "./agent.ts";
 import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
 import { type Connection, parseConnection } from "./connections.ts";
 import { renameInText } from "./expression.ts";
+import { FormatError } from "./formatError.ts";
 import { renameInCode } from "./javascript.ts";
+import { type Expr, isExpr, type ParamValue } from "./paramValue.ts";
 
 /**
  * The version of this format. A saved automation carries the one it was written with, and a deploy migrates it to
@@ -80,34 +83,6 @@ export const OUT = { main: MAIN, yes: "yes", no: "no", other: "other", error: "e
 export const ACTION = "action";
 
 // ---------------------------------------------------------------- values
-
-/**
- * A value calculated when the step runs. Until F14c it is text with simple citations between `{{ }}`
- * (expression.ts), which the server resolves with no sandbox (AU-162); F14c lets JavaScript in (AU-22).
- */
-export interface Expr {
-  expr: string;
-}
-
-/**
- * What a parameter holds: a fixed value, an expression, or a structure of them (a list's rows, conditions, the
- * fields of a row). An object whose only key is `expr` is always an expression, at any depth: `isExpr`.
- */
-export type ParamValue =
-  | string
-  | number
-  | boolean
-  | null
-  | Expr
-  | ParamValue[]
-  | { [key: string]: ParamValue };
-
-export const isExpr = (v: unknown): v is Expr =>
-  typeof v === "object" &&
-  v !== null &&
-  !Array.isArray(v) &&
-  Object.keys(v).length === 1 &&
-  typeof (v as { expr?: unknown }).expr === "string";
 
 /** A create or modify cell with each of its fixed values passed through `rewrite`. */
 const withFixed = <C extends { fixed?: Record<string, ParamValue> }>(
@@ -217,16 +192,6 @@ export function limitsOf(automation: Pick<Automation, "settings">): RunLimits {
 }
 
 // ---------------------------------------------------------------- reading and changing
-
-/** What was saved is not an automation of this format: `path` says where («steps.2.params»). */
-export class FormatError extends Error {
-  readonly path: string;
-  constructor(path: string, message: string) {
-    super(`${path}: ${message}`);
-    this.name = "FormatError";
-    this.path = path;
-  }
-}
 
 /** One change of the format: what a deploy applies to every saved automation written in `from` (AU-08). */
 export interface Migration {
