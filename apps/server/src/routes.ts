@@ -320,6 +320,12 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "PUT /api/data/language": "tailnet",
   "GET /api/data/left-notice": "tailnet",
   "PUT /api/data/left-notice": "tailnet",
+  // His phone ringing to ask him something (calls.ts, D-127).
+  "GET /api/data/calls": "tailnet",
+  "PUT /api/data/calls": "tailnet",
+  "GET /api/data/calls/:id": "tailnet",
+  "POST /api/data/calls/:id": "tailnet",
+  "POST /api/data/calls/:id/answer": "tailnet",
   "PUT /api/data/types/:type/protection": "tailnet",
   "PUT /api/data/types/:type/row-ui": "tailnet",
   "PUT /api/data/types/:type/tree": "tailnet",

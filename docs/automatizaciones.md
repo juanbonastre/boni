@@ -3027,7 +3027,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   deja una tarjeta con su texto, la automatización que lo manda y «Descartar», sin nada que contestar; la apartan
   un dispositivo personal o uno compartido, nunca un altavoz, y caduca a los 30 días. Una pregunta con «Bandeja»
   deja su tarjeta de siempre (AU-125); sin ella, ninguna. La política ve por dónde va cada aviso (`via` de la
-  herramienta de aviso). En el editor son casillas, y la última marcada no se desmarca. La prueba:
+  herramienta de aviso). En el editor son casillas, y la última marcada no se desmarca. «Preguntar» tiene una tercera,
+  «Llamada» (D-127, `llamadas.md` §11): Boni llama al móvil y pregunta en voz alta; pide que solo empiecen la
+  automatización una hora o la mano del dueño, y que lo que dice sea fijo. La prueba:
   `packages/automations/src/people.test.ts` («AU-246 · «Por dónde» is fixed in the step…»),
   `apps/server/src/automations/ai.test.ts` («AU-246 · «Por dónde» of an «Avisar»…») y
   `e2e-boni/automations-ai.spec.ts` («AU-248 · AU-246 · «Avisar» and «Preguntar» are one step with «Acción»…» y
