@@ -194,6 +194,7 @@ import * as F from "./core/formLogic.ts";
 import { onlyHere } from "./core/leaving.ts";
 import type { DropRow, MadeEntry, MadeOp, NewRow, Refused } from "./core/made.ts";
 import { names, renamedIn, rowOfMade } from "./core/made.ts";
+import { mailError } from "./core/mailWords.ts";
 import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.ts";
 import { newest } from "./core/newest.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
@@ -6069,16 +6070,18 @@ export async function saveMail(input: MailInput): Promise<MailView | { error: st
   }
 }
 
+/** Says why something asked of the mailbox was not done. */
+const mailFailed = (e: unknown) =>
+  toast(mailError(useStore.getState().t, e instanceof ApiError ? e.code : "offline"));
+
 /** The reviewer now; the mailbox's view with its suggestion (if any). */
 export async function reviewMail(): Promise<MailView | null> {
   try {
     return await agent.reviewMail();
   } catch (e) {
     // «Revisar la guía» is off, or there are no models: said as such (D-51).
-    const t = useStore.getState().t;
-    toast(
-      e instanceof ApiError && e.status === 409 ? t("mail.review.off") : t("mail.error.failed"),
-    );
+    if (e instanceof ApiError && e.status === 409) toast(useStore.getState().t("mail.review.off"));
+    else mailFailed(e);
     return null;
   }
 }
@@ -6087,8 +6090,8 @@ export async function reviewMail(): Promise<MailView | null> {
 export async function answerSuggestion(id: string, accept: boolean, changed = false) {
   try {
     return await agent.answerSuggestion(id, accept, changed);
-  } catch {
-    toast(useStore.getState().t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return null;
   }
 }
@@ -6135,8 +6138,8 @@ export async function saveMailGuide(
 export async function checkMail(): Promise<MailView | null> {
   try {
     return await agent.checkMail();
-  } catch {
-    toast(useStore.getState().t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return null;
   }
 }
@@ -6148,8 +6151,8 @@ export async function rereadMail(days: number): Promise<boolean> {
     const r = await agent.rereadMail(days);
     toast(t("mail.reread.done", { n: r.mails }));
     return true;
-  } catch {
-    toast(t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return false;
   }
 }
@@ -6158,8 +6161,8 @@ export async function forgetMail(): Promise<boolean> {
   try {
     await agent.forgetMail();
     return true;
-  } catch {
-    toast(useStore.getState().t("mail.error.failed"));
+  } catch (e) {
+    mailFailed(e);
     return false;
   }
 }
