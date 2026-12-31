@@ -23,6 +23,7 @@ export * from "./sample.ts";
 export * from "./sampleCollections.ts";
 export * from "./seen.ts";
 export * from "./series.ts";
+export * from "./seriesRecords.ts";
 export * from "./shift.ts";
 export * from "./text.ts";
 export * from "./time.ts";

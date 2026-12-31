@@ -328,6 +328,12 @@ slate `#94a3b8`.
   events" (cancel is always possible), or, with several chosen, "Only the selected events" and so on; the notice says how many
   went when a series is deleted (one with no end has no number). Several of one series dragged with «…and the following of
   their series» move it once, by the earliest (task 244). A repetition cannot end before its event starts (task 224). Changing the repetition rule itself applies to the whole series.
+- **The same question in Boni** (task 390, D-143): deleting or changing a day of a repeated event from a table, its page,
+  its panel, «Hoy» or the phone asks it with the calendar's words (`SeriesDialog.tsx`), under the event's name and day. The
+  first answer has the focus; Esc, the ✕ or a press outside leaves everything as it was, also the cell just written. With
+  several rows chosen it asks once for all of them. On the phone it comes from the bottom. One notice says what went, with
+  one «Deshacer». The done box, the row's own text, «Mover a» and an event that does
+  not repeat ask nothing.
 - **Every second Tuesday** (task 306): beside «Cada mes», «Repetir» offers the weekday of the month by the
   event's own day: «Cada mes, el segundo martes», and «el último martes» when it is the last one (a fifth one only as
   the last). In the dialog, «Cae» chooses among the same for a repetition by months. One of these put on another day goes
@@ -2221,7 +2227,11 @@ AU-222). Who answers it or puts it away is what the server
   already ticked), «En el calendario: …», or «Pasado» (its hour ended; a task without a time, its day).
   The words are the state, never a sentence; nothing leaves the Bandeja by itself. «Aceptar» on a card whose word
   changed since it was drawn is not taken: «Modificada» under the buttons, and the card read again shows its
-  word; pressed again, it goes. The proposal's own page says the same line under its title. The mail's line ends
+  word; pressed again, it goes. The proposal's own page says the same line under its title. A mail that asks for
+  something done in a website the user has told Boni of has, under the mail's line, a small button with the outside
+  link's icon and the site's name, «Abrir asistencia.example.org» (D-142, `docs/correo.md` §9), on the card small or
+  whole and on its page: one line, a long name cut at its end, the whole address in its title. It opens the site and
+  decides nothing: the card stays. The mail's line ends
   in «· Leído» (never cut by a long sender) once the owner opened that mail in his mailbox. Where it came
   from once (the mailbox and the sender, or the note's path; never "Viene de fuera" on every row), its day and times,
   and a mini calendar: the day (detailed) or the day before, the day and the day after (compact), each a short list in

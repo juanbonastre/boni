@@ -876,15 +876,17 @@ export function copyRow(
   id: unknown,
   title: unknown,
   device?: string,
+  /** Its id, and the values it has instead of the copied ones (a day of a series set apart: seriesEdit.ts). */
+  own?: { id: string; values: Record<string, unknown> },
 ) {
   const e = typeof id === "string" ? store.get(id) : null;
   const def = userTypes(store).find((t) => t.id === type);
   if (!e || !def || e.entity.type !== type || e.entity.deleted !== undefined)
     throw new DataError("not-found");
-  const own = label("user", def.sensitivity, [{ kind: "user-edit", id: device ?? "device" }]);
+  const mine = label("user", def.sensitivity, [{ kind: "user-edit", id: device ?? "device" }]);
   const from = (field: string) => {
     const was = e.labels[field];
-    return was ? join(was, own) : own;
+    return was ? join(was, mine) : mine;
   };
   const writes: Record<string, { value: unknown; label: Label }> = {};
   for (const f of def.fields) {
@@ -902,7 +904,10 @@ export function copyRow(
   if (typeof title === "string" && title.length <= MAX_TEXT && writes[def.titleField])
     writes[def.titleField] = { value: title, label: from(def.titleField) };
   if (e.entity.body) writes[BODY] = { value: e.entity.body, label: from(BODY) };
-  const { entity } = store.create(type, writes, meta(device));
+  for (const [f, w] of Object.entries(own ? writesOf(store, type, own.values, device) : {}))
+    if (isEmptyValue(w.value as Value)) delete writes[f];
+    else writes[f] = w;
+  const { entity } = store.create(type, writes, meta(device), own?.id);
   // With its text, which this device has not: a duplicate opened without network would show none (DT-45).
   return {
     id: entity.id,

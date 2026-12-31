@@ -112,7 +112,7 @@ export function LeftUndone({ day }: { day: string }) {
                 type="button"
                 className="today-main"
                 data-boni-action="screen.open"
-                onClick={() => void openRowHere(x.type, x.id)}
+                onClick={() => void openRowHere(x.type, x.id, undefined, x.time)}
               >
                 <span className="today-title">{title}</span>
                 <span className="today-of">
@@ -164,7 +164,7 @@ export function MobileLeft({ day }: { day: string }) {
               <button
                 type="button"
                 className="m-item-main"
-                onClick={() => void openRowById(x.id, x.type)}
+                onClick={() => void openRowById(x.id, x.type, x.time)}
               >
                 <span className="m-item-title">{title}</span>
                 <span className="m-item-sub">{[when, x.collection].join(" · ")}</span>

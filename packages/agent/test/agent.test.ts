@@ -433,6 +433,29 @@ describe("the agent, with a planner that behaves", () => {
     expect(env.store.journal.proposal(id)?.status).toBe("pending");
   });
 
+  const SITE_SAID = "La asistencia la paso en https://asistencia.example.org/hoy";
+  it.each([
+    ["his whole message", SITE_SAID, true],
+    // It is his by its label too, and nobody has read it yet.
+    ["part of a mail he pasted", `¿Qué me piden? «Hola. ${SITE_SAID}. Gracias»`, true],
+    ["a model's words", "recuerda esto", false],
+  ])(
+    "D-142 · a website is asked before it is remembered (%s): he sees the address whole on the card, and his yes keeps it as it was",
+    async (_, text, quoted) => {
+      const { agent, kept } = remembers([quoted ? { quote: SITE_SAID } : lit(SITE_SAID)]);
+      const res = await agent.turn({ text, origin: PERSONAL });
+      expect([res.status, res.error, kept()]).toEqual(["done", null, []]);
+      const id = res.proposals[0] as string;
+      expect(JSON.stringify(env.store.journal.proposal(id)?.view)).toContain(SITE_SAID);
+      await agent.acceptProposal(id, "personal");
+      expect(kept()).toEqual([SITE_SAID]);
+      const l = env.store.list("memory")[0]?.labels.f_text;
+      expect(l?.integrity).toBe("user");
+      // What makes it a website of his (the server's sites.ts): that he has seen it and said yes.
+      expect(l?.sources).toContainEqual({ kind: "user-edit", id });
+    },
+  );
+
   it("«Cambiarlo…» keeps the owner's words instead of the model's, and nothing else of it can be changed (A-11)", async () => {
     const { agent, kept, told } = remembers([lit("No está los martes")]);
     const res = await agent.turn({ text: "los martes por la tarde no puedo", origin: PERSONAL });

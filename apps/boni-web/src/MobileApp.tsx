@@ -367,10 +367,7 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
               label: t("more.delete"),
               icon: <Trash2 size={20} strokeWidth={1.8} />,
               danger: true,
-              run: () => {
-                goBack();
-                void deleteRow(view.type, view.id);
-              },
+              run: () => void deleteRow(view.type, view.id, goBack),
             },
           ],
         }

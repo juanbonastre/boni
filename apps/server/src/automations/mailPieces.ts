@@ -9,7 +9,7 @@
  * - «Leer invitación»: the row passes, and the .ics's event becomes a row of its own unless a calendar of his already
  *   holds it. It creates nothing.
  * - «Lectora»: one read of the mail (and of what that sender already has waiting, as outside text), one row per
- *   thing it found.
+ *   thing it found; with the website of his where he does it, when he has told Boni of one for that (sites.ts).
  * - «Plegar hilo»: what the thread already proposed the same is dropped; what it changed keeps the earlier one as
  *   `before`. Putting that «Antes» on the card and withdrawing the earlier card are the card's (AU-251, mail.ts
  *   `foldThread`): a failed run must withdraw nothing, so nothing is withdrawn before the run's own card exists.
@@ -53,6 +53,7 @@ import {
   type Cell,
   CHOSEN,
   EXAMPLE_SOURCE,
+  PIECE_SITES,
   type Row,
 } from "@boni/automations";
 import { join, type Label, label, rolesOf } from "@boni/entities";
@@ -64,6 +65,7 @@ import { beyondDay, sameInvitation, spanKept } from "../invitation.ts";
 import { samePlace } from "../invitationPlace.ts";
 import { clockRows, instantsOf } from "../invitationWhen.ts";
 import { CELL_AREA } from "../learning.ts";
+import { sitesOf } from "../sites.ts";
 import { likeTitle, normalizeTitle, repeated, whenOf, whenParts } from "../thread.ts";
 import { ACCEPT_RUN } from "./acceptRunName.ts";
 import { BoniFault } from "./boni.ts";
@@ -376,7 +378,12 @@ export function pendingTitles(
       if (p.edits || !open(p)) return false;
       const outside = p.sources.filter(
         (s) =>
-          !s.startsWith("code:") && !s.startsWith("model:") && !s.startsWith(OWN) && s !== EXAMPLE,
+          !s.startsWith("code:") &&
+          !s.startsWith("model:") &&
+          // What he told Boni of his websites (sites.ts), as his panels.
+          !s.startsWith("guide:") &&
+          !s.startsWith(OWN) &&
+          s !== EXAMPLE,
       );
       return outside.length > 0 && outside.every((s) => s.toLowerCase() === mine);
     })
@@ -658,6 +665,7 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     );
     const raw = param(call, BONI_PARAMS.modules);
     const mods = modulesOf(Array.isArray(raw) ? (raw as string[]) : ["tasks", "events"]);
+    const sites = sitesOf(store).slice(0, PIECE_SITES.n);
     const got = await readChecked<Reading>(
       call,
       {
@@ -666,9 +674,12 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
           ...known.map((t) => ({ value: t, label: join(aside, mail), derived: false })),
         ],
         userIn: hooks.userIn(v),
+        ...(sites.length
+          ? { sites: sites.map((s) => ({ value: s.said, label: s.label, derived: false })) }
+          : {}),
       },
       (a) => {
-        const x = checkReadMessage(a, mods);
+        const x = checkReadMessage(a, mods, sites.length);
         return x && { value: x.reading, kept: x.reading.all.length, left: x.left };
       },
       bothReadings,
@@ -687,6 +698,8 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
           start: i.start ?? null,
           end: i.end ?? null,
           quote: i.quote ?? "",
+          // The website of his he does it in, by its id: the card reads its address (D-142).
+          ...(i.site ? { [CHOSEN.site]: sites[i.site - 1]?.id ?? null } : {}),
         },
       })),
       label: join(got.label, mail),

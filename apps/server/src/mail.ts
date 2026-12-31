@@ -2157,6 +2157,10 @@ export class Mails {
       const day = new Date(this.now() - (this.o.firstDays ?? 3) * 86_400_000)
         .toISOString()
         .slice(0, 10);
+      // Where the mailbox ends, asked before its recent mail when it does not say it: a mail that arrives between the
+      // two would be taken for one already seen, and never brought.
+      const next =
+        restart && !box.uidNext ? ((await r.search({ afterUid: 0 })).at(-1) ?? 0) + 1 : box.uidNext;
       const uids = restart
         ? await r.search({ since: day })
         : await r.search({ afterUid: st.lastUid });
@@ -2180,9 +2184,7 @@ export class Mails {
         if (st.box !== undefined && st.box !== mine) st.count = 0;
         // From the first of the recent ones on, or from the last of all with none recent: the next check, or this one
         // tried again after the connection drops, never goes through the whole mailbox.
-        st.lastUid = uids[0]
-          ? uids[0] - 1
-          : (box.uidNext || ((await r.search({ afterUid: 0 })).at(-1) ?? 0) + 1) - 1;
+        st.lastUid = (uids[0] ?? next) - 1;
         if (overlap) st.overlap = overlap;
         else delete st.overlap;
       }

@@ -4,6 +4,7 @@ import { FileUseDialog } from "./FileUseDialog.tsx";
 import { MovePage } from "./MovePage.tsx";
 import { Part } from "./Part.tsx";
 import { QuickFind, TrashDialog } from "./QuickFind.tsx";
+import { SeriesDialog } from "./SeriesDialog.tsx";
 import { SettingsModal } from "./SettingsModal.tsx";
 import { LeavingDialog } from "./Waits.tsx";
 
@@ -13,6 +14,7 @@ export function Dialogs() {
   const trashOpen = useStore((s) => s.trash != null);
   const moving = useStore((s) => s.movingPage);
   const fileUse = useStore((s) => s.fileUse);
+  const seriesAsk = useStore((s) => s.seriesAsk);
   const leaving = useStore((s) => s.leaving);
   return (
     <>
@@ -36,6 +38,9 @@ export function Dialogs() {
       </Part>
       <Part look="over" on={fileUse} close={() => fileUse?.answer(false)}>
         <FileUseDialog />
+      </Part>
+      <Part look="over" on={seriesAsk} close={() => seriesAsk?.answer(null)}>
+        <SeriesDialog />
       </Part>
       <Part look="over" on={leaving} close={() => leaving?.answer(false)}>
         <LeavingDialog />
