@@ -25,17 +25,18 @@
 import { type Box, CHANGE_LIMITS, mayFollow, UPLOAD_TYPE, type Watch } from "@boni/automations";
 import type { TypeDef } from "@boni/entities";
 import {
-  byOf,
   type Change,
   reaches,
   SERVER_DEVICE,
   type StoredEntity,
   type UserStore,
 } from "@boni/store";
+import { byHisHand } from "../hands.ts";
 import { isUndoBy } from "../undoBy.ts";
 import { actorOfAutomation, type ChangeStart, chainOfRun, watchesOf } from "./calls.ts";
 import { fileIn, filterFields, heldBefore, liveFields, passesOf, typeOfKey } from "./changedRow.ts";
 import { atTurn, isBusy, keepMissed, queueKept, startByChange } from "./runs.ts";
+import { fromOutside, stillGoing } from "./situationPort.ts";
 
 /** Changes read, and rows judged, in one look: the next look, a second later, goes on. */
 export const LOOK = 500;
@@ -69,6 +70,8 @@ interface Heard {
   rows: Record<string, Waiting>;
   /** New rows that did not start it yet, and since when they are new. */
   fresh: Record<string, number>;
+  /** Whose changes those have had so far, of the ones that had any but his own (`Waiting`). */
+  whose?: Record<string, Pick<Waiting, "runs" | "others">>;
   /** Rows left out and not told yet, the last one when, and what their changes come through. */
   left?: { n: number; at: number } & Pick<ChangeStart, "chain" | "afterFailure">;
 }
@@ -329,7 +332,15 @@ function look(
     const h = kept.heard[keyOf(w)] as Heard;
     judged++;
     const j = judge(w.seen, w.watch, w.type, passes.get(w) as Passes, row, r);
-    if (j === "fresh") h.fresh[row] = r.born as number;
+    if (j === "fresh") {
+      h.fresh[row] = r.born as number;
+      const { runs, others } = r;
+      if (runs || others)
+        h.whose = {
+          ...h.whose,
+          [row]: { ...(runs ? { runs } : {}), ...(others ? { others } : {}) },
+        };
+    }
     if (j === null || j === "fresh") delete h.rows[row];
     return j;
   };
@@ -382,7 +393,7 @@ function look(
     const rest = j.what === "file" ? otherFiles(w.type, r.was, j.was) : {};
     if (Object.keys(rest).length) rows[row] = { ...r, was: rest };
     else delete rows[row];
-    const { chain, afterFailure, runs, others } = r;
+    const { chain, afterFailure } = r;
     starts.push({
       w,
       start: {
@@ -393,8 +404,7 @@ function look(
         decided: [...new Set([...filterFields(w.type, w.watch.where), ...Object.keys(j.was)])],
         chain,
         ...(afterFailure ? { afterFailure } : {}),
-        ...(runs ? { runs } : {}),
-        ...(others ? { others } : {}),
+        ...sayOf(store, r),
       },
     });
     kept.starts[w.automation] = [...(kept.starts[w.automation] ?? []), now];
@@ -410,6 +420,10 @@ function look(
     const old = Object.entries(h.fresh).filter(([, at]) => at <= now - CHANGE_LIMITS.freshMs);
     for (const [row] of old) delete h.fresh[row];
     for (const row of Object.keys(h.fresh).slice(0, -FRESH)) delete h.fresh[row];
+    // While it waits to be judged again too: it may go back to being new.
+    const known = Object.entries(h.whose ?? {}).filter(([row]) => row in h.fresh);
+    if (known.length) h.whose = Object.fromEntries(known);
+    else delete h.whose;
     for (const [, r] of rowsOf(w)) due = Math.min(due, r.ready ? now : stillAt(w.watch, r));
     if (h.left) due = Math.min(due, h.left.at + TOLD_MS);
   }
@@ -429,12 +443,21 @@ function look(
 
 /**
  * Whose a change is (D-180): his hand's, which a «Sí» of his in the Bandeja is too; an automation's, by its run; or
- * somebody else's, an assistant, the chat's model or who he shares the collection with.
+ * somebody else's, an assistant, the chat's model, a shared device or who he shares the collection with (hands.ts).
  */
-const his = (device: string | null) => byOf("user", device);
 function madeBy(store: UserStore, c: Change): { run?: string; others?: true } {
   if (c.run && store.journal.automationRun(c.run)) return { run: c.run };
-  return c.actor === "user" && (c.by ?? his(c.device)) === his(c.device) ? {} : { others: true };
+  return byHisHand(store, c) ? {} : { others: true };
+}
+/**
+ * What is kept of the runs that made a row's changes as it starts another: that something from outside had a say, once for
+ * all, since those runs may be let go (AU-103) before this one ends; and those still going, whose say is yet to come.
+ */
+function sayOf(store: UserStore, r: Waiting): Pick<ChangeStart, "runs" | "others"> {
+  if (r.others || r.runs?.some((x) => fromOutside(store, x, { way: true })))
+    return { others: true };
+  const runs = r.runs?.filter((x) => stillGoing(store, x)) ?? [];
+  return runs.length ? { runs } : {};
 }
 
 /** The changes read, each with the rows that wait: none is judged here. */
@@ -480,7 +503,8 @@ function hear(
       if (!had && !hears(w, c, born !== undefined)) continue;
       const chain = [...new Set([...(had?.chain ?? []), ...by.chain])];
       const whose = madeBy(store, c);
-      const runs = [...new Set([...(had?.runs ?? []), ...(whose.run ? [whose.run] : [])])];
+      const so = had ?? (born === undefined ? undefined : h.whose?.[c.target]);
+      const runs = [...new Set([...(so?.runs ?? []), ...(whose.run ? [whose.run] : [])])];
       h.rows[c.target] = {
         at: c.at,
         from: had?.from ?? c.at,
@@ -490,7 +514,7 @@ function hear(
         chain,
         ...(had?.afterFailure || by.afterFailure ? { afterFailure: true as const } : {}),
         ...(runs.length ? { runs } : {}),
-        ...(had?.others || whose.others ? { others: true as const } : {}),
+        ...(so?.others || whose.others ? { others: true as const } : {}),
         ...(had?.ready ? { ready: true as const } : {}),
       };
     }

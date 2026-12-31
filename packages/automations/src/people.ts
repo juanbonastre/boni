@@ -209,6 +209,11 @@ export interface AskRecord {
    * its rows came through after: a label can be lost with the rows, or be joined with a lower one; this cannot.
    */
   overheard?: true;
+  /**
+   * One of its questions was answered, or put away, on a device that is not his alone: what follows is no hand of his for
+   * who may interrupt him (D-180). Written by the server into the run it keeps.
+   */
+  shared?: true;
   /** How it ended, once it did: answered, or left by «sin respuesta». Absent while it waits. */
   ended?: "answered" | "noAnswer";
   /**

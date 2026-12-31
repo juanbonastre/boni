@@ -126,6 +126,7 @@ import {
   withFlows,
 } from "./flowsCollection.ts";
 import { busyNow, type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
+import { othersWrote } from "./hands.ts";
 import { happening } from "./happening.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { intentionView, noteMissed, setIntention, tidyIntention } from "./intention.ts";
@@ -634,12 +635,17 @@ export function makeApp(opts: ServerOptions): App {
       const source = freeSource(account, agentHost.tz);
       return source && freeOf(source, asked);
     };
+    agentHost.sharedDevice = (account, device) =>
+      db
+        .prepare("SELECT 1 FROM devices WHERE account_id = ? AND name = ? AND trust <> 'personal'")
+        .get(account, device) !== undefined;
     agentHost.happening = async (account, signs, from, to) => {
       const { externals } = readAccount(db, key, account);
       const store = agentHost.store(account);
+      const calendar = calendarOf({ id: account });
       return happening(
         {
-          calendar: calendarOf({ id: account }),
+          calendar,
           external: externals,
           merged: (own, ids) =>
             external.merged(
@@ -650,6 +656,8 @@ export function makeApp(opts: ServerOptions): App {
           shared: new Set(
             ownShares(db, store, account).shares.flatMap((x) => branch(store.schema(), x.type)),
           ),
+          others: (event, columns) =>
+            othersWrote(store, event, calendar?.shownIn(event, columns) ?? []),
           tz: agentHost.tz,
         },
         signs,

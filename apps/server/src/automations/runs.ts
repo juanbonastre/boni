@@ -1402,6 +1402,8 @@ function finish(
 
 /** By the «Preguntar»'s step, by the question's place: its answer, or null for none (put away). */
 type KeptAnswers = Record<string, Record<string, GivenAnswer | null>>;
+/** Beside a step's answers: one of them, or that it was put away, came from a device that is not his alone (D-180). */
+const SHARED = "shared";
 
 const keptAnswers = (text: string): KeptAnswers => {
   try {
@@ -1475,6 +1477,7 @@ async function carryOn(
   for (const [step, ask] of waitingAsks(kept)) {
     const got = given[step];
     if (got && ask.questions.every((_, i) => String(i) in got)) {
+      if (SHARED in got) ask.shared = true;
       answers[step] = ask.questions.map((_, i) => got[String(i)] ?? null);
     }
   }
@@ -1743,6 +1746,7 @@ function answerPlace(
           by: answerLabel(hand),
           ...(hand.overheard ? { overheard: true as const } : {}),
         };
+  if (hand.trust !== "personal") step[SHARED] = null;
   answers[place.step] = step;
   const whole = ask.questions.every((_, i) => String(i) in step);
   store.journal.setAutomationWaitAnswers(place.run, JSON.stringify(answers), whole);

@@ -2229,7 +2229,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               ["create", "update", "delete"].includes(
                 String((s as { params?: { action?: string } }).params?.action),
               ),
-          )
+          ) || is("situationSet")
             ? ["writes"]
             : []),
           ...(is("agent", "extract", "classify", "summarize", "write") ? ["ai"] : []),

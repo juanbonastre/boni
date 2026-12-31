@@ -66,8 +66,10 @@ import * as situations from "./situations.ts";
 import {
   addSituation,
   changeSituation,
+  endedByHour,
   removeSituation,
   SITUATIONS,
+  sayByAutomation,
   sayByHand,
   situationNames,
   situationsView,
@@ -1597,6 +1599,42 @@ describe("whether a call may interrupt him now (D-171)", () => {
       await looks(w, TEN + HOUR);
       expect([calls(w), w.notices.length], `${by} ${still}`).toEqual([rings, 1 - rings]);
     }
+  });
+
+  it("D-180 · held by the situation that started it, it does not ring at the hour an automation of his chose for its end", async () => {
+    const w = await world();
+    const car = addSituation(w.store, PHONE, {
+      name: "En el coche",
+      signs: [{ kind: "bluetooth" }],
+    }) as { id: string };
+    const sign = situationsView(w.store, {
+      me: PHONE,
+      now: w.now,
+      signedIn: () => true,
+      starts: () => [],
+    }).situations[0]?.signs[0]?.id;
+    const a = made(w.store, [WHILE(car.id), ASK()], { at: TEN - 3 * HOUR });
+    ok(a.publish());
+    setIntention(w.store, { situation: car.id, rule: { calls: "later" } }, w.now);
+    w.now = TEN;
+    await toldSign(w.store, PHONE, { sign, state: "began", ago: 0 }, { now: TEN, zone: ZONE });
+    await settled(w.store);
+    await w.calls.settled();
+    expect([calls(w), list(w)[0]?.how]).toEqual([0, "later"]);
+    sayByAutomation(
+      w.store,
+      car.id,
+      { when: "began", until: TEN + HOUR, test: false },
+      TEN + 5 * MINUTE,
+    );
+    w.now = TEN + 10 * MINUTE;
+    await toldSign(w.store, PHONE, { sign, state: "ended", ago: 0 }, { now: w.now, zone: ZONE });
+    await w.calls.tick([1]);
+    expect(calls(w)).toBe(0);
+    w.now = TEN + HOUR;
+    expect(endedByHour(w.store, w.now)).toMatchObject([{ when: "ended", auto: true }]);
+    await w.calls.tick([1]);
+    expect([calls(w), w.notices.length]).toEqual([0, 1]);
   });
 
   it("D-171 · turned off while one waited, it rings no more, and the list says so", async () => {

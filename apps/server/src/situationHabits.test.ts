@@ -196,6 +196,32 @@ describe("four in a row the same way (D-180)", () => {
     expect(kept[s].notSo).toEqual({ n: 3, signs: sign });
   });
 
+  it("D-180 · a «No» to a rule for his calls leaves the other proposal: three «No es así» are asked about though he goes on putting them off", () => {
+    const w = world();
+    const car = w.make("En el coche", [{ kind: "bluetooth" }]);
+    sayByHand(w.store, car, { on: true }, NOW);
+    w.calls("later", "later", "later", "later");
+    expect(w.answer(car, "later", false)).toBe("ok");
+    for (let i = 0; i < 3; i++) noteNotSo(w.store, car);
+    w.calls("later", "later", "later", "later");
+    w.later(2 * DAY);
+    expect(w.cards()).toEqual([[car, "signs"]]);
+  });
+
+  it("D-180 · one deleted with «Aprender» off leaves nothing counted, and with the switch off nothing is lost", () => {
+    const w = world();
+    const car = w.on("En el coche");
+    w.calls("later", "later");
+    SITUATIONS.on = false;
+    tidyHabits(w.store, NOW);
+    SITUATIONS.on = true;
+    expect(Object.keys(habitCounts(w.store))).toEqual([car]);
+    setLearning(w.store, false);
+    removeSituation(w.store, car);
+    tidyHabits(w.store, NOW);
+    expect(habitCounts(w.store)).toEqual({});
+  });
+
   it("D-180 · deleted, nothing of it is left; its counts are in no daily copy; and an answer that does not fit is refused", () => {
     const w = world();
     const car = w.on("En el coche");

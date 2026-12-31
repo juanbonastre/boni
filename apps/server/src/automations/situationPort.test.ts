@@ -15,6 +15,7 @@ import {
   SITUATIONS,
   sayByAutomation,
   situationsView,
+  whatBegan,
 } from "../situations.ts";
 import { lookAtChanges } from "./changes.ts";
 import {
@@ -33,21 +34,32 @@ import {
   ok,
   PEDIDO,
   ran,
+  SHARED,
   type StepSpec,
   scheduler,
   ZONE,
 } from "./run.test-util.ts";
-import { onRunEvent, runsOf, runView, settled, startRun, undoAutomationRun } from "./runs.ts";
+import {
+  answerAsk,
+  onRunEvent,
+  retryRun,
+  runsOf,
+  runView,
+  settled,
+  startRun,
+  undoAutomationRun,
+} from "./runs.ts";
 import { testAutomation } from "./service.ts";
 import {
   byHand,
+  forgetBegun,
   type ReadCalendar,
   runMayRing,
   situationsTick,
   toldSign,
   turnsStart,
 } from "./situation.ts";
-import { onPeople } from "./waits.ts";
+import { askCardId, onPeople } from "./waits.ts";
 
 const files = folder("situation-set");
 afterAll(files.done);
@@ -79,6 +91,7 @@ const WHEN = (situation: string, params: object = {}): StepSpec => [
   "situation",
   { situation, from: "00:00", to: "23:59", ...params },
 ];
+const ONE: StepSpec = ["Una", "limit", { count: 1 }];
 const FIND: StepSpec = ["Buscar", "collection", { collection: "pedido", action: "find" }];
 const LESSONS = { kind: "event", calendars: ["cal_clases"], lasts: "timed" };
 
@@ -107,9 +120,9 @@ function world() {
       return s && [s.on, s.by, s.until];
     },
     sign: (id: string) => all().find((x) => x.id === id)?.signs[0]?.id ?? "",
-    async tell(id: string, state: "began" | "ended") {
+    async tell(id: string, state: "began" | "ended", ago = 0) {
       const sign = all().find((x) => x.id === id)?.signs[0]?.id;
-      await toldSign(store, PHONE, { sign, state, ago: 0 }, at());
+      await toldSign(store, PHONE, { sign, state, ago }, at());
       await settled(store);
     },
     async hand(id: string, now: object) {
@@ -355,7 +368,6 @@ describe("nobody else has a say (D-180)", () => {
     const s = w.make("Concentrado");
     const by = w.his([CHANGES, SET(s)]);
     await looked(w);
-    const ONE: StepSpec = ["Una", "limit", { count: 1 }];
     const states = () => by.runs().map((r) => r.state);
     // What it writes is all his, by fixed values: only the run that wrote it knows of the mail.
     await w.his([BEGIN, FIND, ONE, CREATE("Fijo")]).go();
@@ -378,6 +390,161 @@ describe("nobody else has a say (D-180)", () => {
     await looked(w);
     expect(states()).toHaveLength(4);
     expect(w.is(s)?.[0]).toBe(true);
+  });
+
+  it("D-180 · refused after a shared device answered what the run asked, or put it away; answered on his own, it begins", async () => {
+    for (const [answer, given, hand, on] of [
+      ["yesNo", { yes: true }, SHARED, false],
+      ["text", { text: "vale" }, SHARED, false],
+      ["yesNo", null, SHARED, false],
+      ["yesNo", { yes: true }, OWNER, true],
+    ] as const) {
+      const w = world();
+      const s = w.make("Concentrado");
+      const ask: StepSpec = ["Preguntar", "ask", { question: "¿Empiezo?", answer }];
+      const a = w.his(
+        [BEGIN, ask, SET(s), SET(s, {}, "Sin respuesta")],
+        [
+          ["Inicio", "Preguntar"],
+          ["Preguntar", "Situación"],
+          ["Preguntar", "Sin respuesta", "noAnswer"],
+        ],
+      );
+      const r = await a.go();
+      expect(r.state).toBe("waiting");
+      const card = askCardId(r.id, a.step("Preguntar"), 0);
+      expect(answerAsk(w.store, card, given, { ...hand, now: Date.now() })).toMatchObject({
+        run: r.id,
+      });
+      await settled(w.store);
+      expect([a.runs()[0]?.state, w.is(s)?.[0]], `${answer} ${hand.device}`).toEqual([
+        on ? "done" : "failed",
+        on,
+      ]);
+    }
+  });
+
+  it("D-180 · refused when an assistant made the row and an automation of his only filled in what was missing for it to start", async () => {
+    const w = world();
+    const field = (key: string) =>
+      w.store.schema().types[PEDIDO]?.fields.find((x) => x.key === key)?.id as string;
+    const s = w.make("Concentrado");
+    const by = w.his([
+      [
+        "Cambia",
+        "change",
+        {
+          collection: "pedido",
+          on: ["created"],
+          where: [{ field: "importe", op: "gt", value: 5 }],
+        },
+      ],
+      SET(s),
+    ]);
+    await looked(w);
+    w.store.create(
+      PEDIDO,
+      { [field("nota")]: { value: "Suya", label: HIS } },
+      { actor: "agent", by: "mcp:d_ayudante", device: "d_ayudante" },
+    );
+    await looked(w);
+    expect(by.runs()).toHaveLength(0);
+    await w
+      .his([
+        BEGIN,
+        [
+          "Poner",
+          "collection",
+          {
+            collection: "pedido",
+            action: "update",
+            target: "matching",
+            where: [{ field: "nota", op: "is", value: "Suya" }],
+            fields: [{ field: "importe", value: 9 }],
+            permission: "yes",
+          },
+        ],
+      ])
+      .go();
+    await looked(w);
+    expect(by.runs().map((r) => r.state)).toEqual(["failed"]);
+  });
+
+  it("D-180 · «Reintentar» of one that was called by a run that read a mail is refused as that one was", async () => {
+    const w = world();
+    fromMail(w);
+    const s = w.make("Concentrado");
+    const sets = w.his([BEGIN, SET(s)]);
+    await w.his([BEGIN, FIND, ["Llamar", "call", { automation: sets.id, fields: [] }]]).go();
+    const [r] = sets.runs();
+    expect(r?.state).toBe("failed");
+    vi.setSystemTime(Date.now() + MINUTE);
+    ok(await retryRun(w.store, sets.id, r?.id as string, {}, { ...OWNER, now: Date.now() }));
+    await settled(w.store);
+    expect(sets.runs()[0]?.state).toBe("failed");
+    expect(w.is(s)?.[0]).toBe(false);
+  });
+
+  it("D-180 · refused though the steps of the run that read a mail were let go since (AU-103); one that is known to have read nothing still begins it", async () => {
+    for (const [mail, when] of [
+      [true, "waiting"],
+      [true, "before"],
+      [false, "waiting"],
+    ] as const) {
+      const w = world();
+      fromMail(w);
+      const s = w.make("Concentrado");
+      const wait: StepSpec = ["Esperar", "wait", { how: "for", amount: 1, unit: "days" }];
+      const by = w.his([CHANGES, ...(when === "waiting" ? [wait] : []), SET(s)]);
+      const makes = w.his([BEGIN, ...(mail ? [FIND, ONE] : []), CREATE("Fijo")]);
+      const letGo = () => {
+        const id = makes.runs()[0]?.id ?? "";
+        const all = { keep: 0, since: Date.now() + 1, tests: 0, now: Date.now(), batch: 100 };
+        w.store.journal.pruneAutomationRuns(makes.id, all);
+        expect(w.store.journal.automationRun(id)?.pruned).not.toBeNull();
+      };
+      await looked(w);
+      await makes.go();
+      if (when === "before") letGo();
+      await looked(w);
+      if (when === "waiting") {
+        expect(by.runs()[0]?.state).toBe("waiting");
+        letGo();
+        vi.setSystemTime(Date.now() + DAY + HOUR);
+        await scheduler(w.store).at(Date.now());
+      }
+      expect([by.runs()[0]?.state, w.is(s)?.[0]], `${mail} ${when}`).toEqual(
+        mail ? ["failed", false] : ["done", true],
+      );
+    }
+  });
+
+  it("D-180 · refused when a model decided the way of the run whose row starts it, as in that run itself", async () => {
+    const w = world();
+    const nota = w.store.schema().types[PEDIDO]?.fields.find((x) => x.key === "nota")?.id as string;
+    const [e] = w.store.list(PEDIDO);
+    const model = label("model", "personal", []);
+    w.store.update(
+      e?.entity.id as string,
+      { [nota]: { value: "Empieza", label: model } },
+      { actor: "agent" },
+    );
+    const s = w.make("Concentrado");
+    const IF: StepSpec = ["Si", "if", { where: [{ field: "nota", op: "is", value: "Empieza" }] }];
+    const arrows = (last: string): ArrowSpec[] => [
+      ["Inicio", "Buscar"],
+      ["Buscar", "Si"],
+      ["Si", last, "yes"],
+    ];
+    expect((await w.his([BEGIN, FIND, IF, SET(s)], arrows("Situación")).go()).state).toBe("failed");
+    const by = w.his([CHANGES, SET(s)]);
+    await looked(w);
+    expect((await w.his([BEGIN, FIND, IF, CREATE("Fija")], arrows("Crear")).go()).state).toBe(
+      "done",
+    );
+    await looked(w);
+    expect(by.runs().map((x) => x.state)).toEqual(["failed"]);
+    expect(w.is(s)?.[0]).toBe(false);
   });
 
   it("D-180 · refused in what one calls from inside a «Por tandas» that has read something from outside, though nothing of that is kept yet", async () => {
@@ -573,5 +740,60 @@ describe("nobody else has a say (D-180)", () => {
     expect(rings.runs()).toHaveLength(2);
     expect(may()).toBe(true);
     expect(await call()).toMatchObject({ say: "yes" });
+  });
+
+  it("D-180 · late news of a sign, of before, do not take away that an automation ended it last: what needs it rings no phone", async () => {
+    const w = world();
+    const car = w.make("En el coche", [{ kind: "bluetooth" }]);
+    const work = w.make("En el trabajo", [{ kind: "bluetooth" }]);
+    const only = w.his([
+      WHEN(work, { only: car }),
+      ["Preguntar", "ask", { question: "¿Qué?", answer: "text", via: ["call"] }],
+    ]);
+    await w.his([BEGIN, SET(car)]).go();
+    vi.setSystemTime(NOW + HOUR);
+    await w.his([BEGIN, SET(car, { when: "ended" })]).go();
+    expect(madeByAutomation(w.store, car)).toBe(true);
+    // The phone had no network: two hours ago he was in the car for a while.
+    vi.setSystemTime(NOW + HOUR + MINUTE);
+    await w.tell(car, "began", 2 * HOUR);
+    await w.tell(car, "ended", 1.9 * HOUR);
+    await w.tell(work, "began");
+    expect(only.runs()).toHaveLength(1);
+    expect(runMayRing(w.store, only.runs()[0]?.id ?? "")).toBe(false);
+  });
+
+  it("D-180 · the server of before and this one again: a run still says what began it, and the first time of the day is still the first", async () => {
+    const w = world();
+    const car = w.make("En el coche", [{ kind: "bluetooth" }]);
+    const a = w.his([WHEN(car), CREATE("Hola")]);
+    await w.tell(car, "began");
+    expect(a.runs()).toHaveLength(1);
+    const run = a.runs()[0]?.id as string;
+    SITUATIONS.on = false;
+    forgetBegun(w.store, Date.now());
+    SITUATIONS.on = true;
+    expect(whatBegan(w.store, run)).not.toBeNull();
+    vi.setSystemTime(NOW + HOUR);
+    await w.tell(car, "ended");
+    vi.setSystemTime(NOW + 2 * HOUR);
+    await w.tell(car, "began");
+    expect(a.runs()).toHaveLength(1);
+  });
+
+  it("D-180 · «Probar» says on a personal device that nothing would change, and on a shared one never how it stands", async () => {
+    const w = world();
+    const s = w.make("Concentrado");
+    const a = w.his([BEGIN, SET(s)]);
+    const said = async (hand: typeof OWNER | typeof SHARED) => {
+      const o = { ...hand, now: Date.now() };
+      const r = await testAutomation(w.store, a.id, { trigger: a.step("Inicio"), fields: {} }, o);
+      return JSON.stringify(ok(r)).match(/"situationSet":\{[^}]*\}/)?.[0];
+    };
+    const before = await said(SHARED);
+    expect(before).toContain('"set":false');
+    await w.hand(s, { on: true });
+    expect(await said(SHARED)).toBe(before);
+    expect(await said(OWNER)).toContain('"nothing":true');
   });
 });

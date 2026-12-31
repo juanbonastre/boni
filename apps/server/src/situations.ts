@@ -81,6 +81,8 @@ interface Live {
    * his hand before it, so anything he says takes this away.
    */
   auto?: { since: number; at: number; until?: number };
+  /** The last time that it went on by one, from when to when: news of its signs from then, told late, change nothing. */
+  autoWas?: { from: number; to: number };
   /** What last began it, or ended it, was an automation: nothing that comes of that makes his phone ring. */
   made?: true;
   /** When it last began, and when it last ended; `from`: when that one had begun, if it is known. */
@@ -127,9 +129,9 @@ const keepNow = (store: UserStore, all: Situation[]) =>
     NOW,
     JSON.stringify(
       Object.fromEntries(
-        all.map(({ id, told, hand, auto, made, began, over, from, hushed, turns }) => [
+        all.map(({ id, told, hand, auto, autoWas, made, began, over, from, hushed, turns }) => [
           id,
-          { told, hand, auto, made, began, over, from, hushed, turns },
+          { told, hand, auto, autoWas, made, began, over, from, hushed, turns },
         ]),
       ),
     ),
@@ -228,6 +230,10 @@ export function onOrJust(store: UserStore, id: string, at: number, now: number):
 /** Whether what goes on, or went on last, was begun by an automation of his. */
 export const madeByAutomation = (store: UserStore, id: string): boolean =>
   listOf(store).some((s) => s.id === id && (!!s.auto || !!s.made));
+
+/** Whether it is over, and by what an automation of his chose. */
+export const endedByAutomation = (store: UserStore, id: string, now: number): boolean =>
+  listOf(store).some((s) => s.id === id && !!s.made && standing(store, s, now).on === false);
 
 const rings = (s: Situation) => s.signs.every((x) => RINGING.has(x.kind));
 /** Whether what begins it may make his phone ring (`RINGING`); not one that is not there. */
@@ -436,7 +442,7 @@ export function sayByHand(
   const was = standing(store, s, now);
   // Ended already, there or by its sign: his word changes nothing.
   if (!b.on && was.on === false) return { counts: null };
-  delete s.auto;
+  noAuto(s, now);
   if (b.on) delete s.made;
   s.hand = b.on
     ? {
@@ -482,25 +488,31 @@ export function sayByAutomation(
   }
   s.auto = {
     since: was.on ? (was.since ?? now) : now,
-    at: now,
+    // Said again while it goes on by one, it is since the first.
+    at: s.auto?.at ?? now,
     ...(said.until === null ? {} : { until: said.until }),
   };
   const turns = was.on ? [] : counted(s, [{ id, when: "began", at: now }], true);
   keepNow(store, all);
   return { did: true, turns: [...late, ...turns] };
 }
+/** What an automation said is over at `at`. */
+function noAuto(s: Situation, at: number): void {
+  if (s.auto) s.autoWas = { from: s.auto.at, to: at };
+  delete s.auto;
+}
 /**
  * What an automation said is over at `at`, unless its signs say, as is known now, that it goes on: from then on it is as if
  * they had begun it. It ends when the automation chose, even if a sign had begun it, so that end rings no phone either.
  */
 function autoOver(store: UserStore, s: Situation, at: number, now: number): Turn[] {
-  delete s.auto;
+  noAuto(s, at);
   if (standing(store, s, now).on) {
     delete s.made;
     return [];
   }
   s.made = true;
-  return counted(s, [{ id: s.id, when: "ended", at }]);
+  return counted(s, [{ id: s.id, when: "ended", at }], true);
 }
 
 /**
@@ -597,7 +609,12 @@ function turned(
   const since = on ? at : told?.on === false ? told.since : still && !told ? null : at;
   if (newest || !told) s.told[x.id] = { on, since, at, heard: now };
   else told.heard = now;
-  const left = byHisWord(s, turns, joinedAt(store, s, now).on, at);
+  const { on: goes, since: from } = joinedAt(store, s, now);
+  const left = byHisWord(s, turns, goes, at);
+  // Another sign had it on since before his «No es así»: that is what he said no to, and it has not begun since.
+  const no = s.hushed;
+  if (!s.hand && no !== undefined && (s.began ?? 0) <= no && goes && from !== null && from <= no)
+    s.hand = { on: false, at: no };
   if (!still) return left;
   // Only repeated, nobody is told; but since when it goes on is known.
   for (const t of left) {
@@ -621,8 +638,10 @@ function byHisWord(s: Situation, turns: Turn[], on: boolean | null, at: number):
     if (!h.hour && gone && !back) s.hushed = h.at;
   }
   if (h?.on || s.auto) return [];
+  const { from, to } = s.autoWas ?? { from: 0, to: 0 };
   let live = !h;
   return turns.filter((t) => {
+    if (t.at >= from && t.at < to) return false;
     if (h && t.at <= h.at) return false;
     live ||= t.when === "began";
     return live;
@@ -652,21 +671,25 @@ const ends = (s: Situation, at: number) => {
   if (s.began !== undefined && s.began <= at) s.from = s.began;
   else delete s.from;
 };
-/** Those of `turned` that may start something: none twice, and none of one that begins too many times in that hour. */
+/**
+ * Those of `turned` that may start something: none twice, and none of one that begins too many times in that hour. `made`:
+ * an automation says it. News of before what came last do not change who that was.
+ */
 const counted = (s: Situation, turns: readonly Turn[], made = false): Turn[] =>
   turns.flatMap((t) => {
     if (t.at === (t.when === "began" ? s.began : s.over)) return [];
     if (t.when === "ended" && s.hushed !== undefined && (s.began ?? 0) <= s.hushed) return [];
+    const last = t.at >= Math.max(s.began ?? 0, s.over ?? 0);
+    if (made) s.made = true;
+    else if (last) delete s.made;
     if (t.when === "ended") ends(s, t.at);
     else {
-      if (made) s.made = true;
-      else delete s.made;
       begins(s, t.at);
       const hour = Math.floor(t.at / HOUR);
       if (s.turns?.hour === hour) s.turns.n++;
       else if (!s.turns || s.turns.hour < hour) s.turns = { hour, n: 1 };
     }
-    return tooMany(s, t.at) ? [] : [{ ...t, ...(s.made ? { auto: true as const } : {}) }];
+    return tooMany(s, t.at) ? [] : [{ ...t, ...(made ? { auto: true as const } : {}) }];
   });
 
 /**
@@ -768,9 +791,11 @@ export function lookAtSigns(store: UserStore, now: number): Turn[] {
 
 /**
  * Which situation began each run (docs/situaciones.md §7), kept apart from the run so that it can be forgotten: with no
- * situation any more, or a month later, the run no longer says that one began it. Gives the runs to forget.
+ * situation any more, or a month later, the run no longer says that one began it. Gives the runs to forget. A server of
+ * before, with the situations off, forgets all that it finds in `situation-runs`, so it is kept by another name: gone back
+ * to it and come here again, the first time of that day is still the first.
  */
-const RUNS = "situation-runs";
+const RUNS = "situations-began";
 /** `auto`: an automation of his had begun it (D-180); `outside`: what made it go on is something that others write. */
 export type Began = {
   run: string;
@@ -795,7 +820,9 @@ export function forgetRuns(store: UserStore, now: number, forget: (run: string) 
   const all = runsOf(store);
   if (!all.length) return;
   const there = new Set(listOf(store).map((s) => s.id));
-  const left = all.filter((b) => (there.has(b.situation) && now - b.at < RUN_MS) || !forget(b.run));
+  // Turned off, none is there, and none is gone.
+  const is = (id: string) => !SITUATIONS.on || there.has(id);
+  const left = all.filter((b) => (is(b.situation) && now - b.at < RUN_MS) || !forget(b.run));
   if (left.length < all.length) store.setSetting(RUNS, JSON.stringify(left));
 }
 

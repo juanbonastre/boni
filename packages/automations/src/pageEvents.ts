@@ -10,6 +10,7 @@ import { AGENT_TYPE, CODE_TYPE } from "./code.ts";
 import type { Automation, Step } from "./format.ts";
 import { PAGE_ACTS } from "./pageActs.ts";
 import { ASK_TYPE, NOTIFY_TYPE, REPLY_TYPE } from "./people.ts";
+import { SITUATION_SET_TYPE } from "./situationSet.ts";
 import { WEB_TYPE } from "./web.ts";
 import { stepChanges } from "./writes.ts";
 
@@ -24,6 +25,8 @@ function ofStep(
   const writes = stepChanges(step, context).some((c) => c.actions.some((a) => a.mode !== false));
   if (step.type === AGENT_TYPE || readerStep(step.type)) return writes ? ["writes", "ai"] : ["ai"];
   if (step.type === CODE_TYPE) return writes ? ["writes"] : [];
+  // What he is doing decides who may interrupt him: it is his to say (D-180).
+  if (step.type === SITUATION_SET_TYPE) return ["writes"];
   if (step.type === NOTIFY_TYPE || step.type === ASK_TYPE) return ["tells"];
   // What the other one does is not in this document: its word is asked as if it did all.
   if (step.type === CALL_TYPE) return DOES_ALONE;

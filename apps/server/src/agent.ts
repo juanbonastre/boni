@@ -127,6 +127,7 @@ import { filesService, imageOf } from "./fileActions.ts";
 import { flowMap, mapOwnerOf } from "./flowMap.ts";
 import type { FreeAnswer, FreeAsked, FreeService } from "./free.ts";
 import type { Runner } from "./functions.ts";
+import { onShared } from "./hands.ts";
 import { Health, watched } from "./health.ts";
 import type { InboxService } from "./inboxActions.ts";
 import {
@@ -352,6 +353,8 @@ export class AgentHost {
         to: number,
       ) => Promise<ReadonlyMap<string, readonly Stretch[] | null>>)
     | null = null;
+  /** Whether a device of the account is not his alone, by its name (hands.ts); set by the server. */
+  sharedDevice: ((account: number, device: string) => boolean) | null = null;
   /** The devices of the account that can still ask in its name, by name (accessList.ts); set by the server. */
   devicesOf: ((account: number) => ReadonlySet<string>) | null = null;
   /** The accounts' mailboxes (mail.ts), for the actions of «Conectores» (connectorActions.ts); set by the server. */
@@ -566,6 +569,7 @@ export class AgentHost {
         this.calls?.ran(account, s as UserStore, e);
       });
       // A value that did not stay (DT-16) waits in the Bandeja: its devices ask for it again.
+      onShared(s, (device) => this.sharedDevice?.(account, device) ?? false);
       onClash(s, () => this.emit(account, "proposals", {}));
       // A run's «Avisar» goes where its «Dónde» says, among his own devices (AU-201): the app's stream (the desktop
       // app and any app open), the phone, or both; a «Preguntar» refreshes the Bandeja (AU-203; automations/waits.ts).

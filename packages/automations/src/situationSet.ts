@@ -54,24 +54,30 @@ export interface SituationSetRecord {
 /** Who may have decided that a situation begins: his hand, his data and what code works out of them. */
 const HIS: readonly Integrity[] = ["user", "own", "imported"];
 
-/** Whether a run has read something from outside, by what each of its steps kept, or something not his decided its way. */
+/**
+ * Whether a run has read something from outside, by what each of its steps kept, or something not his decided its way:
+ * `path`, this step's, or, with `way`, any of theirs.
+ */
 export function readOutside(
   steps: Readonly<
     Record<string, Pick<StepRecord, "out"> & Partial<Pick<StepRecord, "ask" | "web">>>
   >,
   path: Label | null,
+  way = false,
 ): boolean {
-  if (path && !HIS.includes(path.integrity)) return true;
+  const decided = (l: Label | null | undefined) => !!l && !HIS.includes(l.integrity);
+  if (decided(path)) return true;
   const theirs = (l: Label | null | undefined) => l?.integrity === "external";
   return Object.values(steps).some(
     (s) =>
       !!s.web ||
       !!s.ask?.overheard ||
+      !!s.ask?.shared ||
       Object.values(s.out).some((rows) =>
         rows.some(
           (r) =>
             theirs(r.label) ||
-            theirs(r.path) ||
+            (way ? decided : theirs)(r.path) ||
             Object.values(r.fields ?? {}).some((f) => theirs(f.label)),
         ),
       ),

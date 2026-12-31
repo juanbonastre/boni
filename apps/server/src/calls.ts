@@ -29,6 +29,7 @@ import {
   type Why,
 } from "./intention.ts";
 import { noteCall, type Taken } from "./situationHabits.ts";
+import { endedByAutomation } from "./situations.ts";
 
 const SETTING = "calls/setting";
 const STATE = "calls/state";
@@ -440,6 +441,10 @@ export class Calls {
   ): Promise<Exclude<Stop, "wait"> | null> {
     const store = this.o.host.store(account);
     const now = this.now();
+    // It waited for the end of the situation that began it, and an automation of his chose that end (D-180).
+    const r = c.held?.own && !c.again ? store.journal.automationRun(c.run) : null;
+    const by = r && situationOfRun(store, r)?.id;
+    if (by && endedByAutomation(store, by, now)) return { say: "notice", why: { by: "outside" } };
     // Put off, it is for the moment he chose.
     if (!c.again && !c.held?.own && !stillDue(store, c.run, now))
       return { say: "notice", why: { by: "over" } };

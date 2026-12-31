@@ -1711,6 +1711,8 @@ export interface CalendarSource {
    * saying where it comes from (`from`). Its record's id; null for a calendar that is not there or takes none.
    */
   promote(calendarId: string, e: Promoted, from: Label, device: string): Promise<string | null>;
+  /** The fields, by their ids, that these columns of an event's calendar show; none, of one that is in no calendar. */
+  shownIn(event: string, columns: readonly string[]): string[];
   /** Reads the store now, after a route ran a calendar's action on it: its devices hear at once. The version it is at. */
   changed(): number;
   /**
@@ -1927,6 +1929,14 @@ export class StoreCalendar implements CalendarSource {
   private placedOf(e: { type: string; values: Record<string, unknown> }) {
     const schema = this.store.schema();
     return this.placed.find((p) => inCalendar(schema, p, e));
+  }
+
+  shownIn(event: string, columns: readonly string[]): string[] {
+    const e = this.store.get(event, { body: false })?.entity;
+    const p = e && this.placedOf(e);
+    return p
+      ? this.fieldsOf(p, e.type).flatMap((x) => (columns.includes(x.prop) ? x.field.id : []))
+      : [];
   }
 
   /** The records a calendar takes, each once (the first calendar that takes it wins). */

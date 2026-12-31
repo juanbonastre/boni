@@ -84,16 +84,18 @@ export function noteNotSo(store: UserStore, id: string): void {
 const RULE = { later: "later", passed: "notice" } as const satisfies Partial<
   Record<Taken, CallRule>
 >;
-/** What its counts say now; null, nothing, or something that its rule says already. */
-function saidBy(store: UserStore, id: string, c: Counted): Habit | null {
+/** What its counts say now, but what he said no to; null, nothing, or something that its rule says already. */
+function saidBy(store: UserStore, id: string, c: Counted, no: readonly Habit[]): Habit | null {
   const last = c.calls.slice(-IN_A_ROW);
   const [how] = last;
   if (how && how !== "taken" && last.length === IN_A_ROW && last.every((x) => x === how)) {
     const set = ruleOf(store, id).calls;
-    if (!set || CALL_RULES.indexOf(set) < CALL_RULES.indexOf(RULE[how])) return RULE[how];
+    const changes = !set || CALL_RULES.indexOf(set) < CALL_RULES.indexOf(RULE[how]);
+    if (changes && !no.includes(RULE[how])) return RULE[how];
   }
   const { n = 0, signs } = c.notSo ?? {};
-  return n >= NOT_SO && signs === situationSigns(store, id).join(" ") ? "signs" : null;
+  const look = n >= NOT_SO && signs === situationSigns(store, id).join(" ");
+  return look && !no.includes("signs") ? "signs" : null;
 }
 
 /** One more waits for his answer, if the counts say so and it may be proposed today. */
@@ -103,8 +105,8 @@ function propose(store: UserStore, now: number): boolean {
   const there = new Set(situationNames(store).map((s) => s.id));
   for (const [id, c] of Object.entries(read<Counted>(store, COUNTS))) {
     if (!there.has(id) || asked[id]?.waits) continue;
-    const habit = saidBy(store, id, c);
-    if (!habit || asked[id]?.no?.includes(habit)) continue;
+    const habit = saidBy(store, id, c, asked[id]?.no ?? []);
+    if (!habit) continue;
     write(store, ASKED, { ...asked, [id]: { ...asked[id], waits: habit } });
     markSuggested(store, now);
     return true;
@@ -117,13 +119,14 @@ function propose(store: UserStore, now: number): boolean {
  * now; and what the counts say is proposed, if it may be today. Gives whether what waits for him changed.
  */
 export function tidyHabits(store: UserStore, now: number): boolean {
-  if (!learns(store) || !(store.setting(COUNTS) || store.setting(ASKED))) return false;
+  if (!SITUATIONS.on || !(store.setting(COUNTS) || store.setting(ASKED))) return false;
   const there = new Set(situationNames(store).map((s) => s.id));
   for (const key of [COUNTS, ASKED]) {
     const all = read<unknown>(store, key);
     const left = Object.fromEntries(Object.entries(all).filter(([id]) => there.has(id)));
     if (Object.keys(left).length < Object.keys(all).length) write(store, key, left);
   }
+  if (!learns(store)) return false;
   const asked = read<Answered>(store, ASKED);
   const counts = read<Counted>(store, COUNTS);
   let moved = false;

@@ -486,8 +486,11 @@ export function answerOf(
   }
   throw callFault(r.state === "cancelled" ? "call.cancelled" : "call.failed", { run });
 }
-/** Whether a run had read something from outside (D-180), by the rows of its steps. */
-export function ranOutside(store: UserStore, run: string): boolean {
+/**
+ * Whether a run had read something from outside (D-180), by the rows of its steps; `way`: or a model, or a shared device,
+ * decided the way of any of them.
+ */
+export function ranOutside(store: UserStore, run: string, way: boolean): boolean {
   return store.journal.automationRunSteps(run).some((s) => {
     const r = JSON.parse(s.record) as Omit<StepRecord, "out"> & { out: Record<string, number> };
     const out = Object.fromEntries(
@@ -496,7 +499,7 @@ export function ranOutside(store: UserStore, run: string): boolean {
         store.journal.automationRunRows(run, s.step, name, 0, n) as Row[],
       ]),
     );
-    return readOutside({ [s.step]: { ...r, out } }, null);
+    return readOutside({ [s.step]: { ...r, out } }, null, way);
   });
 }
 const returning = (doc: Pick<Automation, "steps">) =>

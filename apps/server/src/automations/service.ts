@@ -945,7 +945,7 @@ export function runDeps(
     ...(boni ? { boni } : {}),
     // «Avisar» and «Preguntar» (AU-201, AU-203): a test's never notifies, and its waits are not counted.
     people: peoplePort(store, id, own, run ?? null),
-    situations: situationPort(store, run ?? null),
+    situations: situationPort(store, run ?? null, hand.trust === "personal"),
     // «Mostrar en un bloque» (AU-134): a test's shows nothing.
     pages: pagesPort(seen, id, run ?? null, doc, hand.device, actors),
     collections: storeCollections(seen, {
