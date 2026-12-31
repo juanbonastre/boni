@@ -33,6 +33,7 @@ import type {
   PreparedReply,
   Problem,
   RunReply,
+  SituationSetRecord,
   StepError,
   StepFailure,
   StepState,
@@ -110,6 +111,8 @@ export interface StepTest {
   shown?: { page: string; block: string; content: ShownContent; shown: boolean };
   /** What a «Poner valor» would put in a control, or put in its run: `kept`, he had changed it, so it stayed. */
   pageSet?: ControlSetRecord;
+  /** What an «Empezar o acabar una situación» said, or would say in a test (D-180). */
+  situationSet?: SituationSetRecord;
   /** What it called and its runs, none in a test (AU-112); until when it waits or would (AU-119); its groups (AU-119). */
   called?: CalledRecord;
   wait?: WaitRecord;
@@ -465,6 +468,7 @@ export interface RunStep {
   /** What a step showed in a block, and what it put in a control (AU-134). */
   shown?: StepTest["shown"];
   pageSet?: ControlSetRecord;
+  situationSet?: SituationSetRecord;
   /** What it called (AU-112), until when it waits (AU-119) and its groups. */
   called?: CalledRecord;
   wait?: WaitRecord;

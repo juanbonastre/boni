@@ -3018,6 +3018,10 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   20 ejecuciones esperando, 2 MB y los días de espera.
   Revisado en la tarea 129 (2026-12-24): la prueba propia de la pausa al seguir está en `learning.test.ts` («AU-210
   AU-203 · a run that waits for an answer reads the pause when it goes on…»).
+- **D-180** (tarea 426; apagado con el resto de las situaciones) · **«Empezar o acabar una situación»**, en Personas: cuál, si
+  la empieza o la acaba y cuánto dura, fijos en el paso. Lo que él dice a mano cuenta antes. Se niega si la ejecución leyó
+  algo de fuera, y nada de lo que empiece por él hace sonar el móvil (`situaciones.md` §4.2). Las filas siguen como
+  llegaron. La prueba: `apps/server/src/automations/situationPort.test.ts` («D-180 · …»).
 - **AU-246** (F15, hecho) · **Por dónde** de «Avisar» y de «Preguntar» (decisión 29 del §10): «Notificación» y
   «Bandeja», una o las dos, en la primera vista del paso. Es una lista cerrada de las vías del dueño, fija en el paso
   y nunca una expresión: ni algo de fuera ni un modelo la elige, ni elige un destinatario (P2, P14). «Avisar» nace

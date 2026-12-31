@@ -117,6 +117,9 @@ function read<T>(store: UserStore, key: string, none: T): T {
 }
 const rulesOf = (store: UserStore) =>
   read<{ rules: Record<string, Rule> }>(store, RULES, { rules: {} }).rules;
+/** What he set for one of them. */
+export const ruleOf = (store: UserStore, situation: string): Rule =>
+  rulesOf(store)[situation] ?? {};
 const stateOf = (store: UserStore) => read<State>(store, STATE, { missed: [] });
 /** Changes what is kept, all in one go: nothing else runs between what it reads and what it writes. */
 function change(store: UserStore, now: number, f: (s: State) => void): void {
@@ -196,7 +199,7 @@ export async function mayCall(
     if (word) return { say: "later", why: { by: "now" } };
     if (
       o.during?.length &&
-      goingOn(store, o.now).some((s) => !s.outside && o.during?.includes(s.id))
+      goingOn(store, o.now).some((s) => !s.outside && !s.auto && o.during?.includes(s.id))
     )
       return { say: "yes" };
     const a = byRule(store, o.now, CALL_RULES, (r) => r.calls, "notice");

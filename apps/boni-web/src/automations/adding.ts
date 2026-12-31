@@ -18,6 +18,7 @@ import {
   PAGE_SHOW_TYPE,
   PEOPLE_CATEGORY,
   RETURN_TYPE,
+  SITUATION_SET_TYPE,
   SITUATION_TYPE,
   type StepTypeSpec,
   templateTypes,
@@ -130,11 +131,11 @@ export const missingTypes = (links: PageLinks | null): readonly string[] => [
   ...(links?.knows.includes("changes") ? [] : [CHANGE_TYPE, UPLOAD_TYPE]),
   ...(links?.knows.includes("web") ? [] : [WEB_TYPE]),
   ...(links?.knows.includes("mail") ? [] : MAIL_TYPES),
-  ...(links?.knows.includes("situations") ? [] : [SITUATION_TYPE]),
+  ...(links?.knows.includes("situations") ? [] : [SITUATION_TYPE, SITUATION_SET_TYPE]),
 ];
 
 /** What no server has yet, for its switch is off (docs/situaciones.md §9): whoever turns it on empties this. */
-export const TURNED_OFF: readonly string[] = [SITUATION_TYPE];
+export const TURNED_OFF: readonly string[] = [SITUATION_TYPE, SITUATION_SET_TYPE];
 
 /** Everything the panel lists, in its order: what the arrows go through and the search looks in. */
 export const entriesIn = (list: PanelList): PanelEntry[] =>

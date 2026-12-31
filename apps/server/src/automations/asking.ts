@@ -53,6 +53,7 @@ import {
   publishChecks,
   readCode,
   readEdit,
+  SITUATION_SET_TYPE,
   SITUATION_TYPE,
   type Step,
   type StepTypeSpec,
@@ -393,7 +394,7 @@ async function askChange(t: Turn): Promise<AskAnswer> {
         // A mail's steps, only to who receives mail: with no mailbox they would never run.
         (s.type in STEP_ABOUT &&
           (mail || !MAIL_TYPES.includes(s.type)) &&
-          (SITUATIONS.on || s.type !== SITUATION_TYPE)),
+          (SITUATIONS.on || (s.type !== SITUATION_TYPE && s.type !== SITUATION_SET_TYPE))),
     ).map(told),
     collections: collectionsFor(t, context),
     automations: callables(store)

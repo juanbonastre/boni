@@ -11,7 +11,7 @@ import { type CallsPhone, host } from "../host.ts";
 import { agentApi, toast, useStore } from "../store.ts";
 import { Loading } from "./Disclosure.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
-import { Switch } from "./Recorded.tsx";
+import { Switch } from "./Switch.tsx";
 import { useKept } from "./useKept.ts";
 import { useRead } from "./useRead.ts";
 

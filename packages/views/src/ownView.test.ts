@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   barPart,
   fillSlots,
+  keepSlots,
   OWN_LIMITS,
   type OwnViewSpec,
   ownColumns,
@@ -137,6 +138,20 @@ describe("D-170: an own view is drawn from a closed list of pieces", () => {
     // Another layout chosen for a moment keeps what it had, to come back to it.
     expect(databaseViewOk({ layout: "table", own })).toBe(true);
     expect(savedViewsOf([{ id: "v_1", name: "Fichas", layout: "own", own }])).toHaveLength(1);
+  });
+
+  it("a place keeps the columns of the slots a drawing took away, never more than it may have", () => {
+    const spec = { ...CARD, slots: [{ id: "a", name: "A", kind: "any" as const }] };
+    expect(keepSlots(spec, { a: "f_1", vieja: "f_2" }, { a: "f_3" })).toEqual({
+      vieja: "f_2",
+      a: "f_3",
+    });
+    // Left with no column by his hand, it has none.
+    expect(keepSlots(spec, { a: "f_1" }, {})).toEqual({});
+    const many = Object.fromEntries(Array.from({ length: 12 }, (_, n) => [`s${n}`, "f_1"]));
+    const kept = keepSlots(spec, many, { a: "f_3" });
+    expect(kept.a).toBe("f_3");
+    expect(ownUseOk({ view: "e_vista", slots: kept })).toBe(true);
   });
 
   it("a bar is a part of its whole: never less than none nor more than all, and none without both", () => {

@@ -99,6 +99,7 @@ import {
   type RunEvent,
   tellLearned,
 } from "./automations/runs.ts";
+import { turnsStart } from "./automations/situation.ts";
 import { triggerMail } from "./automations/triggerMail.ts";
 import { turnEngineFor } from "./automations/turn.ts";
 import {
@@ -185,6 +186,8 @@ import {
   screenRefs,
 } from "./screen.ts";
 import type { EventSign, Stretch } from "./signTimes.ts";
+import { habitCards } from "./situationHabits.ts";
+import { doingNow, SITUATIONS, toldBefore } from "./situations.ts";
 import { openStream } from "./streams.ts";
 import type { LeftItem } from "./today.ts";
 import { purged } from "./trash.ts";
@@ -569,6 +572,13 @@ export class AgentHost {
       onPeople(s, (e) => {
         if (e.kind === "asked") return this.emit(account, "requests", {});
         if (e.kind === "call") return this.calls?.asks(account, e);
+        // Out of the turn of the run that said it: what this starts waits for its own.
+        if (e.kind === "situation") {
+          Promise.all(turnsStart(s as UserStore, e.turns, { now: e.now, zone: this.tz }))
+            .then(() => this.door.tick([account]))
+            .catch((x) => console.error(`situations of account ${account}:`, x));
+          return;
+        }
         const n = e.notice;
         const text = noticeText(n);
         const about = e.run ? { automation: e.automation, run: e.run } : undefined;
@@ -677,6 +687,13 @@ export class AgentHost {
         registry: this.registry,
         leaves: leaving,
         planner: p.planner,
+        // A turn that waited for his «Sí» over a restart goes on with the model its conversation has, or with none.
+        plannerOf: (turn) => {
+          const c = turn.conversation && conversation(this.store(account), turn.conversation);
+          return c && c.model
+            ? (this.plannerFor?.(account, c.model, turn.origin.trust) ?? null)
+            : null;
+        },
         reader: p.reader,
         ...(p.decider ? { decider: p.decider } : {}),
         ...(p.reviewer ? { reviewer: p.reviewer } : {}),
@@ -705,6 +722,11 @@ export class AgentHost {
         }),
         // The views he built, for the one he asks for to be one of them when it can (docs/vistas.md).
         views: (said) => viewsTold(readStore(this.store(account), Date.now, this.tz), said),
+        // What he is doing, while he lets the chat know it (D-180).
+        doing: {
+          now: () => doingNow(this.store(account), this.now(), this.tz),
+          closed: (run) => toldBefore(this.store(account), run),
+        },
         // The steps «Función» and «Aplicar cambios» (task 93): this account's store, and the box.
         functions: (store, callers) => ({
           store: () => store,
@@ -1177,6 +1199,9 @@ export class AgentHost {
     this.lives.set(this.liveKey(account, id), live);
     return (e) => {
       if (e.type === "start") live.run = e.run;
+      // The answer as it is written goes apart, whole each time: an app from before counts the events it knows (D-176).
+      if (e.type === "text" || e.type === "reply") live.text = e.type === "text" ? e.text : "";
+      if (e.type === "text") return;
       if (e.type === "end" || e.type === "waiting") live.done = true;
       if (live.events.length < LIVE_EVENTS) live.events.push(e);
     };
@@ -1186,11 +1211,12 @@ export class AgentHost {
     account: number,
     id: string,
     after: number,
-  ): { events: LiveEvent[]; done: boolean } | null {
+  ): { events: LiveEvent[]; done: boolean; text?: string } | null {
     this.liveSweep();
     const live = this.lives.get(this.liveKey(account, id));
     if (!live) return null;
-    return { events: live.events.slice(Math.max(0, after)), done: live.done };
+    const { events, done, text } = live;
+    return { events: events.slice(Math.max(0, after)), done, ...(text ? { text } : {}) };
   }
   /** The run of the turn `id` of this account, once it started. */
   liveRun(account: number, id: string): string | null {
@@ -1296,6 +1322,8 @@ interface Live {
   run: string | null;
   done: boolean;
   at: number;
+  /** The answer as far as it is written. */
+  text?: string;
 }
 const LIVE_MS = 15 * 60_000;
 const LIVE_EVENTS = 500;
@@ -1745,6 +1773,7 @@ async function turnAsked(
     conversation: c.id,
     live: host.told(started, live ? host.liveStart(who.account, live) : null),
     ...(planner ? { planner } : {}),
+    ...(host.models?.looks(who.account) ? { looks: true } : {}),
     ...(screen ? { screen } : {}),
     ...(chips.length ? { chips } : {}),
     ...(corrects ? { corrects } : {}),
@@ -2065,6 +2094,8 @@ async function answerAgent(
           ...n,
           mayDecide: who.trust === "personal",
         })),
+        // What he does with Boni's calls again and again (D-180): his situations are told to a device of his alone.
+        ...(who.trust === "personal" && SITUATIONS.on ? { habits: habitCards(store) } : {}),
         // What «Revisar instrucciones» suggests (AU-211): a change of a draft, which only a personal device takes.
         instructions: instructionsNotices(store, REVIEW_FLOW).map((n) => ({
           ...n,

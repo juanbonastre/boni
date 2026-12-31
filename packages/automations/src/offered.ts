@@ -12,6 +12,7 @@ import { AGENT_TYPE, CODE_TYPE } from "./code.ts";
 import { PAGE_ACTS } from "./pageActs.ts";
 import { PEOPLE_TYPES } from "./people.ts";
 import { SITUATION_TYPE } from "./situation.ts";
+import { SITUATION_SET_TYPE } from "./situationSet.ts";
 import { WEB_TYPE } from "./web.ts";
 
 /**
@@ -37,6 +38,7 @@ export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
   CHANGE_TYPE,
   UPLOAD_TYPE,
   SITUATION_TYPE,
+  SITUATION_SET_TYPE,
   FAILURE_TYPE,
   BONI_TRIGGERS.mail,
   WEB_TYPE,

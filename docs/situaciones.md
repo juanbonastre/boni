@@ -154,6 +154,64 @@ qué pasa al volver a una versión anterior: `datos.md` §6.5.
 - **Móvil**: en el ordenador se ve de qué móvil es cada señal y se puede quitar. Al cerrar la sesión, el móvil olvida los
   sitios que miraba (A-61); al volver a entrar, los pide otra vez al abrir Ajustes → Situaciones.
 
+### 4.2 Lo que se apoya en ellas, como está hecho (pieza 4, tarea 426, D-180)
+
+Construido y sin encender (§9).
+
+**«Hoy»** (`GoingOn.tsx`). Arriba, en el ordenador y en Inicio del móvil, una línea por cada situación en curso, con desde
+cuándo y su botón: «No es así» si la dice una señal o una automatización, «Acabar» si la empezó él. Sin ninguna en curso no
+sale nada. Se lee al abrir, al volver a la app y cada minuto mientras está a la vista, y solo si tiene situaciones.
+
+**El paso «Empezar o acabar una situación»** (`packages/automations/src/situationSet.ts`, `apps/server/src/automations/situationPort.ts`).
+Una automatización dice que una situación suya empieza, por unas horas o hasta que algo la acabe, o que ha acabado. Qué
+situación, qué se hace y cuánto dura son fijos en el paso.
+
+- **Quién manda.** Su mano, siempre: lo que él empezó, una automatización ni lo acaba ni lo acorta, y lo que él acabó sigue
+  acabado hasta que pase algo nuevo. La automatización va antes que las señales. Acabada su hora, quedan las señales: si
+  alguna sigue diciendo que sí, la situación sigue. Acabar por este paso acaba lo que empezó otro paso, no lo que dicen
+  las señales.
+- **Nada de fuera la empieza.** Una situación decide quién puede interrumpirle, así que el paso se niega si la ejecución ha
+  leído algo de otros (un correo, una web, un archivo que llegó, una respuesta dicha con el móvil bloqueado), en la rama que sea y también
+  antes de una espera; si un modelo decidió el camino; y si la inició algo así, aunque sea a través de otra automatización
+  o de una situación con un calendario donde escriben otros. Cuando ya se sabe al publicar (detrás de «Llega un correo», de
+  un archivo o de una web), no se publica.
+- **Nunca es un modo de hacer sonar el móvil.** Lo que empieza porque una automatización empezó una situación no llama: deja
+  su aviso. «Llamar también durante…» tampoco cuenta una situación empezada así. Lo que sí puede es callar, que es lo que él ha montado.
+- **Empezar lo que ya está en curso** no inicia nada otra vez. Más de seis principios en una hora se paran como los demás.
+- **Lo que queda en la ejecución**: que empezó o acabó una situación y hasta cuándo, sin cuál. «Probar» no cambia nada.
+
+**El chat** (`doingNow` en `situations.ts`). En Ajustes → Privacidad, «El chat sabe qué estás haciendo», cerrado hasta que él
+lo abre. Abierto, un turno que él inicia desde un dispositivo personal lleva al modelo el nombre de cada situación en curso
+y desde cuándo, con una frase que dice para qué: contestar en una o dos frases y ofrecer dejar el resto. Nunca la señal, el
+aparato, el sitio ni las que no están en curso. No lo llevan el chat de una página, lo que corre solo, un dispositivo
+compartido ni un asistente conectado. Al cerrarlo, lo que Boni contestó mientras estuvo abierto deja de dársele al modelo
+(él lo sigue viendo): puede nombrar lo que hacía, y no se guarda qué se le dijo, porque sería un historial. Sin nada en
+curso, o cerrado, el modelo no recibe ni una palabra de esto.
+
+Medido con Haiku 5.5 y datos inventados (2026-12-31, `apps/server/eval/chat.ts --doing=…`, una a tres repeticiones, así que
+es orientativo), por el camino que mira antes de contestar:
+
+| Situación | Mensajes como se pidió | Palabras (mediana) |
+|---|---|---|
+| Ninguna | 35 de 36 | 41 y 43 |
+| «De vacaciones» | 35 de 36 | 37 y 48 |
+| «Dando clase» | 14 de 14 | 25 |
+| «En el coche» (otra conversación) | 10 de 12 | 28 |
+
+Los dos fallos del coche fueron de la comprobación, que exigía la palabra «transporte»; se amplió después y no se repitió.
+En el coche, «Qué tengo esta semana» aún salió como lista una de tres veces. La frase va al final, junto a la petición:
+puesta antes de los datos, las respuestas del coche tenían 73 palabras de mediana.
+
+**Lo que propone** (`situationHabits.ts`): en §5, «Cómo aprende».
+
+**Lo que hay que saber**
+
+- El paso mira lo que la ejecución ha leído **hasta ese momento**. Con dos ramas a la vez, si la de fuera va después, el paso
+  ya se hizo.
+- «Probar» una automatización que otra llama puede decir que sí donde la ejecución de verdad se niega: en la prueba no hay
+  quien la llame.
+- «Hasta que algo la acabe» es eso: sin otro paso, una señal suya que diga que acaba, o él, sigue.
+
 ## 5. Intención: si interrumpe
 
 **La pregunta.** Antes de sonar o vibrar, Boni pregunta a esta pieza: qué quiere hacer (llamar o avisar), por qué
@@ -194,6 +252,14 @@ una frase, no cuesta y no saca de casa dónde está.
 sitios. De los avisos no cuenta nada, porque el móvil no dice si se han leído. Con cuatro seguidas en el mismo sentido
 propone una regla en la Bandeja: «En el coche has aplazado las últimas cuatro llamadas. ¿Espero a que llegues?». «Sí»
 cambia la línea 4, a la vista; «No» calla esa propuesta. Es la clase 5 de `preferencias.md` §4, y se para con «Aprender». Tres «No es así» de la misma situación proponen revisar sus señales.
+
+Como está hecho (pieza 4, D-180; `situationHabits.ts`): cuenta la situación que empezó la última de las que hay en curso.
+Atendida es que habló; aplazada, que dijo cuándo; sin coger, que nadie la tocó o dijo «Ahora no». La que no llegó a sonar no
+cuenta, ni la de una pregunta que puede sonar también durante esa situación. Aplazadas, propone que esperen; sin coger, un
+aviso. No propone lo que su regla ya dice o lo que diría menos, y la tarjeta se va si él pone la regla antes. Como los demás
+aprendices, una propuesta al día entre todos. Contestada, vuelve a contar desde cero; un «No» es para siempre en esa
+situación. Cambiarle las señales pone a cero sus «No es así». Las últimas veinte se ven en la situación, en Ajustes:
+«Últimas llamadas: 3 cogidas, 4 aplazadas, 1 sin coger». No van en la copia diaria, y se borran con ella.
 
 ### Cómo está hecha (pieza 2, tarea 424)
 
@@ -289,6 +355,7 @@ acaba de pedir en la pantalla tampoco es una interrupción.
   estuvo allí. Con los sitios fuera de la serie, al borrar el tramo Boni pregunta cuáles de esos sitios olvida también.
 
 - **D-179** (pieza 3, hecho): qué señales hay, quién las dice, cuáles pueden hacer sonar el móvil y quién ve los sitios.
+- **D-180** (pieza 4, hecho): quién más puede decir que una situación empieza, qué sabe el chat y qué propone Boni.
 
 **La elección de fondo** es quién sabe y quién decide:
 
@@ -356,6 +423,19 @@ Vale para todas las piezas; cada una añade lo suyo antes de su primer PR.
 - **Móvil**: el aviso sin sonido sale por su canal, que él puede cambiar en Android sin tocar el de los demás; una app
   anterior no lo recibe. La pantalla se lee entera a 360 px, y en el paso «Preguntar» se ve sin poder cambiarla.
 - **Deshacer**: su palabra para ahora se quita con «Quitarlo», y una regla con «Como siempre». Lo que ya sonó, no.
+
+**De lo que se apoya en ellas (pieza 4):**
+
+- **Límites**: una propuesta al día; las últimas veinte llamadas de cada situación; en el paso, de una a 24 horas o sin fin.
+- **Errores**: en «Hoy», si «No es así» no llega se dice y la línea se queda; si no se puede leer qué hay en curso, no sale
+  nada, porque podría ser de antes. En la tarjeta, se dice y sigue ahí. En el paso, una situación que ya no existe o algo
+  leído de fuera lo paran, y «Ejecuciones» dice por qué; «Si falla» decide como en cualquier paso.
+- **Conflicto**: acabada desde otro dispositivo, la línea se va al volver a la app. Una propuesta contestada en otro, o que él
+  ya puso a mano, dice «Esta sugerencia ya no hace falta» y se va. Un «No es así» mientras una automatización la empieza: vale lo suyo.
+- **Vacío**: sin nada en curso no hay línea. Sin situaciones, el paso ofrece «Crear en Ajustes».
+- **Móvil**: la línea está en Inicio, entera a 360 px con un nombre largo; la tarjeta, en su Bandeja.
+- **Deshacer**: lo que se dijo por error en «Hoy» se vuelve a empezar en Ajustes → Situaciones. La regla de un «Sí» se quita
+  ahí con «Como siempre». Deshacer una ejecución no vuelve atrás una situación, como no recoge un aviso.
 
 ## 11. Lo que no se toma
 

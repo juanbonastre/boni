@@ -14,6 +14,7 @@ import { type Automation, MAIN, OUT, type Step } from "./format.ts";
 import { CONTROL_PARAMS, PAGE_READ_TYPE } from "./pageControls.ts";
 import { isExpr, type ParamValue } from "./paramValue.ts";
 import { SITUATION_TYPE } from "./situation.ts";
+import { SITUATION_SET_TYPE } from "./situationSet.ts";
 
 /** The fields by key; null for one whose type the draft does not say (a value a step writes). */
 export type ArrivingFields = ReadonlyMap<string, FieldShape | null>;
@@ -122,6 +123,7 @@ function walk(
       case WAIT_TYPE:
       case BATCH_TYPE:
       case RETURN_TYPE:
+      case SITUATION_SET_TYPE:
       case "filter":
       case "sort":
       case "limit":

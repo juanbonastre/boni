@@ -82,6 +82,7 @@ import {
   type FoundOutside,
   type Found as FoundRecord,
   fieldEditable,
+  type HabitCard,
   type InboxRequest,
   type InstructionsCard,
   isGone,
@@ -564,6 +565,8 @@ export interface LiveTurn {
   thinking: boolean;
   steps: LiveStep[];
   replies: Reply[];
+  /** The answer as far as it is written (D-176). */
+  text: string;
 }
 
 export type SubmitOutcome =
@@ -652,6 +655,8 @@ export interface State {
   ahead: readonly Visited[];
   /** The page «Mover a…» is choosing a place for. */
   movingPage: string | null;
+  /** «Tus vistas» (docs/vistas.md §3), open on one of them or, "", on its list. */
+  yourViews: string | null;
   /** The panel is another moment's: what was typed in it waits, unseen, for its account to be back. */
   panelAway: boolean;
   sidebarOpen: boolean;
@@ -902,6 +907,8 @@ export interface State {
   requests: InboxRequest[];
   /** The pauses and the suggestions of the automations' cells that wait (AU-209, AU-210). */
   cellNotices: LearningCard[];
+  /** What Boni proposes of how he takes its calls while a situation of his goes on (D-180). */
+  habitNotices: HabitCard[];
   /** What «Revisar instrucciones» suggests, waiting (AU-211). */
   instructionNotices: InstructionsCard[];
   /** The inbox is being read for a proposal opened by its id (its page waits instead of saying it is gone). */
@@ -1405,6 +1412,7 @@ export const useStore = create<State>(() => ({
   trail: [],
   ahead: [],
   movingPage: null,
+  yourViews: null,
   panelAway: false,
   sidebarOpen: true,
   settingsOpen: false,
@@ -1510,6 +1518,7 @@ export const useStore = create<State>(() => ({
   inbox: [],
   requests: [],
   cellNotices: [],
+  habitNotices: [],
   instructionNotices: [],
   inboxLoading: false,
   deciding: {},
@@ -2684,13 +2693,18 @@ async function readPlace(v: View) {
  * so that none leaves out a card the others count.
  */
 export const inboxCount = (s: State): number =>
-  s.inbox.length + s.requests.length + s.cellNotices.length + s.instructionNotices.length;
+  s.inbox.length +
+  s.requests.length +
+  s.cellNotices.length +
+  s.instructionNotices.length +
+  s.habitNotices.length;
 
 /** On the computer, what is open over the screen, or a row beside its table, that Back closes first. */
 export const dialogsOpen = (s: State) =>
   +s.settingsOpen +
   +s.findOpen +
   +(s.movingPage !== null) +
+  +(s.yourViews !== null) +
   +(s.trash !== null) +
   +(s.side !== null);
 /** The computer's Back (`-1`) and Forward (`1`), `steps` at a time: what is over the screen, then the screens. */
@@ -2701,6 +2715,7 @@ export function walk(steps: number) {
       if (s.settingsOpen) openSettings(false);
       else if (s.findOpen) openFind(false);
       else if (s.movingPage) askMovePage(null);
+      else if (s.yourViews !== null) askYourViews(null);
       else if (s.trash) closeTrash();
       else closePanel();
       continue;
@@ -4146,7 +4161,7 @@ async function agentCall(
   if (card) answeredHere.add(card);
   set({
     chatBusy: true,
-    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [] },
+    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [], text: "" },
   });
   let after = 0;
   /** What the turn did since the last look; true once it ended or waits on the owner. */
@@ -4155,7 +4170,10 @@ async function agentCall(
     if (!r) return false;
     after += r.events.length;
     const l = get().live;
-    if (l?.id === liveId && r.events.length) set({ live: r.events.reduce(applyLive, l) });
+    if (l?.id === liveId && (r.events.length || r.text !== l.text)) {
+      const now = r.events.reduce(applyLive, l);
+      set({ live: { ...now, text: r.text, ...(r.text ? { thinking: false } : {}) } });
+    }
     return r.done;
   };
   // One look at a time, each from where the last ended: the last look, made once it answers, could otherwise ask
@@ -4876,7 +4894,7 @@ export function refsOf(s: State): ScreenRefs {
 
 /** What Boni's «open» reply opens (F9), when it may: never what something from outside chose. */
 export type OpenTarget = (
-  | { kind: "place"; place: "inbox" | "flows" | "log" | "data" }
+  | { kind: "place"; place: "inbox" | "flows" | "log" | "data" | "views" }
   | { kind: "collection"; type: DataType }
   | { kind: "record"; id: string; title: string | null; type: string | null }
   | { kind: "run"; run: string }
@@ -4901,7 +4919,11 @@ export function openTarget(r: Reply, types: readonly DataType[] | null): OpenTar
   if (d.place) {
     const place = text(d.place);
     return !outside(d.place) &&
-      (place === "inbox" || place === "flows" || place === "log" || place === "data")
+      (place === "inbox" ||
+        place === "flows" ||
+        place === "log" ||
+        place === "data" ||
+        place === "views")
       ? { kind: "place", place, map: false }
       : null;
   }
@@ -4995,6 +5017,8 @@ function screenActs(replies: readonly Reply[], wrote: readonly string[] = []) {
 export function openOnScreen(target: OpenTarget, area = true) {
   const s = get();
   const fromChat = s.view.kind === "chat";
+  // A window over the screen he is on, which stays.
+  if (target.kind === "place" && target.place === "views") return askYourViews("");
   if (target.kind === "place") {
     if (target.place === "inbox") showInbox();
     else if (target.place === "flows") showFlows();
@@ -5774,6 +5798,7 @@ export async function loadInbox() {
     if (!worth()) return;
     const requests = asked?.requests ?? get().requests;
     const cellNotices = asked?.learning ?? get().cellNotices;
+    const habitNotices = asked?.habits ?? get().habitNotices;
     const instructionNotices = asked?.instructions ?? get().instructionNotices;
     // Something new since the last look (not the first one, when the window opens): the panel comes out.
     const ids = [
@@ -5806,6 +5831,7 @@ export async function loadInbox() {
       decideErrors: errors,
       requests: stay(get().requests, requests),
       cellNotices,
+      habitNotices,
       instructionNotices,
       ...(fresh && !ownWindow ? { inboxOpen: true } : {}),
     });
@@ -5851,6 +5877,27 @@ export const dropLearning = (c: { automation: string } & CellName) =>
         ),
     ),
   });
+/**
+ * His answer to what Boni proposes of a situation (D-180): its card goes. Gone already (answered from another device, or
+ * changed in Ajustes) it goes too, and that is said.
+ */
+export async function answerHabit(c: HabitCard, yes: boolean): Promise<boolean> {
+  const { t } = get();
+  try {
+    await agent.answerHabit(c, yes);
+  } catch (e) {
+    const gone = e instanceof ApiError && e.status === 404;
+    if (gone) await loadInbox();
+    toast(gone ? t("inbox.habit.gone") : errorText(t, e));
+    return false;
+  }
+  set({
+    habitNotices: get().habitNotices.filter(
+      (x) => x.situation !== c.situation || x.habit !== c.habit,
+    ),
+  });
+  return true;
+}
 /** A suggestion of «Revisar instrucciones» taken or turned down (AU-211): its card goes. */
 export const dropInstructions = (id: string) =>
   set({ instructionNotices: get().instructionNotices.filter((x) => x.id !== id) });
@@ -7558,6 +7605,7 @@ async function standPage(id: string, to: { parent: string | null; position: numb
 }
 /** «Mover a…» of a page's menu: the list of where it may go (null closes it). */
 export const askMovePage = (movingPage: string | null) => set({ movingPage });
+export const askYourViews = (yourViews: string | null) => set({ yourViews });
 
 /** «Papelera»: its first page of what was deleted. */
 export async function loadTrash() {
@@ -7631,6 +7679,14 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
       void loadRows(SYS.flows.id);
       set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
       return toast(t("auto.del.recovered", { name: item.title ?? "" }));
+    } else if (item.kind === "view") {
+      const name = (await broughtBack(agent.restoreOwnView(item.id)))?.name ?? item.title ?? "";
+      set((s) => ({
+        trash: s.trash?.filter((x) => x.id !== item.id) ?? null,
+        // Where it is used is drawn with it again.
+        refreshTick: s.refreshTick + 1,
+      }));
+      return toast(t("views.restored", { name }));
     } else if (item.kind === "collection") {
       await broughtBack(agent.restoreRow(SYS.data.row + item.id));
       await afterMyData();
@@ -7645,6 +7701,8 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
     set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
     toast(t(item.kind === "row" ? "db.restored" : "chats.restored"));
   } catch (e) {
+    if (item.kind === "view" && e instanceof ApiError && e.code === "too-many")
+      return toast(t("views.err.too-many"));
     toast(whyNot(e, item.kind === "page" || item.kind === "collection" ? item.kind : "row"));
   }
 }

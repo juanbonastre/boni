@@ -6,7 +6,7 @@
 import type { Label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { type HistoryTurn, history } from "./conversations.ts";
-import type { Step } from "./plan.ts";
+import type { Plan, Step } from "./plan.ts";
 import { type Closed, closedNow, UNNAMED_READS } from "./tools.ts";
 import { goesBy } from "./turnEngine.ts";
 import { eachField, type Val } from "./values.ts";
@@ -67,6 +67,8 @@ export function repliesTold(replies: HistoryTurn["replies"]): HistoryTurn["repli
 const decides = (plan: unknown): boolean => {
   const steps = (plan as { steps?: unknown } | null)?.steps;
   if (!Array.isArray(steps)) return false;
+  // A turn as a loop (D-176): all it did after a look was chosen by what it had seen.
+  if ((plan as Plan).looks) return true;
   try {
     return (steps as Step[]).some(
       (s) => goesBy(s) || (s.op === "call" && Object.keys(s.args).some((k) => LOOKS_FOR.has(k))),
@@ -159,8 +161,14 @@ export function historyNow(
   id: string,
   n = 10,
   ranClosed?: (run: string) => boolean,
+  /** That run was told what he was doing, which he has closed since (D-180): what it said is not told again. */
+  toldDoing?: (run: string) => boolean,
 ): HistoryTurn[] {
-  const turns = history(store, id, n);
+  const turns = history(store, id, n).map((t) =>
+    t.run && toldDoing?.(t.run)
+      ? { ...t, replies: t.replies.map((r) => ({ ...r, closed: true as const })) }
+      : t,
+  );
   const closed = closedNow(store);
   if (!closed.some) return turns;
   // A total closed since was in the history the turns after it were planned with, and nothing says who used it.

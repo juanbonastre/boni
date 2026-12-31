@@ -37,6 +37,7 @@ const situation = (n: number, name: string, more: object = {}) => ({
   restless: false,
   every: false,
   starts: [],
+  calls: null,
   signs: [
     {
       id: `g_${n}`,

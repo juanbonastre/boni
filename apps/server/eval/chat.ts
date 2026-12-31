@@ -9,6 +9,9 @@
  * `--max-cost=<dollars>` (0.3 without it): once spent, no call starts. The conversations run at once, so each may have one
  * under way then, paid all the same: with a dear model, a few at a time (`--only`). `--only=<name,name>` runs those conversations, `--times=<n>`
  * each n times, `--effort=low|medium|high|off` says how much the planner reasons (none: as the server asks).
+ * `--doing=<name>` has him in that situation in every conversation, with the chat let know (D-180); its median of words says
+ * whether the answers are shorter for it.
+ * `--looks` asks with the chat that looks before it answers (D-176, as the server does unless he turns it off).
  * `--json=<file>` keeps everything it saw. Start the code's box first (`node apps/sandbox/src/main.ts`, with
  * BONI_SANDBOX_SOCKET set for both), as the server has it.
  */
@@ -27,6 +30,7 @@ import {
 } from "@boni/agent";
 import { capped, maxCostFlag, newSpend } from "@boni/agent/evals";
 import { AgentHost } from "../src/agent.ts";
+import { addSituation, SITUATIONS, sayByHand, setChatKnows } from "../src/situations.ts";
 import { CHATS, type Chat, lifeOf, type Said } from "./lib/chats.ts";
 import { LIFE_NOW, seedLife } from "./lib/life.ts";
 
@@ -43,6 +47,8 @@ const readerModel = args[1] ?? "deepseek/deepseek-v4.1-flash";
 const only = flag("only")?.split(",");
 const times = Number(flag("times")) || 1;
 const effort = flag("effort");
+const looks = process.argv.includes("--looks");
+const doing = flag("doing");
 const maxCost = maxCostFlag(process.argv, 0.3);
 const spend = newSpend();
 
@@ -69,24 +75,30 @@ function provider(
       body.reasoning = effort === "off" ? { enabled: false } : { effort };
     const t0 = performance.now();
     const res = await fetch(url, { ...init, body: JSON.stringify(body) });
-    const text = await res.text();
-    const u = (() => {
+    // An answer told as it is written goes on as it comes, and is read apart for what it says of its cost at its end.
+    const [on, apart] = res.body?.tee() ?? [null, null];
+    const text = async () => {
+      const all = await new Response(apart).text();
+      const last = all.split("\n").findLast((l) => l.startsWith("data: ") && l.includes('"usage"'));
       try {
-        return JSON.parse(text).usage ?? {};
+        return JSON.parse(last?.slice("data: ".length) ?? all).usage ?? {};
       } catch {
         return {};
       }
-    })();
-    heard({
-      role,
-      ms: Math.round(performance.now() - t0),
-      input: u.prompt_tokens ?? 0,
-      cached: u.prompt_tokens_details?.cached_tokens ?? 0,
-      output: u.completion_tokens ?? 0,
-      reasoning: u.completion_tokens_details?.reasoning_tokens ?? 0,
-      cost: u.cost ?? 0,
-    });
-    return new Response(text, { status: res.status, headers: res.headers });
+    };
+    const told = (u: Awaited<ReturnType<typeof text>>) =>
+      heard({
+        role,
+        ms: Math.round(performance.now() - t0),
+        input: u.prompt_tokens ?? 0,
+        cached: u.prompt_tokens_details?.cached_tokens ?? 0,
+        output: u.completion_tokens ?? 0,
+        reasoning: u.completion_tokens_details?.reasoning_tokens ?? 0,
+        cost: u.cost ?? 0,
+      });
+    const read = text().then(told);
+    if (!body.stream) await read;
+    return new Response(on, { status: res.status, headers: res.headers });
   };
   return capped(
     new OpenAIProvider({
@@ -173,6 +185,8 @@ interface TurnSeen {
   shown: string;
   calls: Call[];
   tools: string[];
+  /** The calls that were not done, and why, as the journal says it. */
+  errors: string[];
 }
 
 const personal = { kind: "turn" as const, trust: "personal" as const };
@@ -196,6 +210,14 @@ async function run(chat: Chat): Promise<void> {
   try {
     const store = host.store(1);
     seedLife(store);
+    const now = chat.doing ?? doing;
+    if (now) {
+      SITUATIONS.on = true;
+      const s = addSituation(store, { id: "d_ejemplo", name: "Móvil" }, { name: now });
+      if (typeof s === "string") throw new Error(s);
+      sayByHand(store, s.id, { on: true }, LIFE_NOW - 1_800_000);
+      setChatKnows(store, { chat: true }, LIFE_NOW - 1_800_000);
+    }
     const agent = host.agent(1);
     const conversation = createConversation(store, { now: LIFE_NOW });
     for (const turn of chat.turns) {
@@ -207,7 +229,8 @@ async function run(chat: Chat): Promise<void> {
       let first = 0;
       const tools: string[] = [];
       const live = (e: LiveEvent) => {
-        if (!first && (e.type === "reply" || e.type === "waiting")) first = performance.now() - t0;
+        if (!first && (e.type === "reply" || e.type === "waiting" || (e.type === "text" && e.text)))
+          first = performance.now() - t0;
         if (e.type === "step" && e.state === "start" && e.op !== "reply") tools.push(e.what);
       };
       const lines: string[] = [];
@@ -216,6 +239,7 @@ async function run(chat: Chat): Promise<void> {
         origin: personal,
         conversation,
         live,
+        looks,
       });
       let taps = 0;
       const take = (x: TurnResult, from: number) => {
@@ -263,6 +287,10 @@ async function run(chat: Chat): Promise<void> {
         shown: said.text,
         calls,
         tools,
+        errors: store.journal
+          .steps(r.run)
+          .filter((x) => x.kind === "error")
+          .map((x) => `${x.step} ${JSON.stringify(x.detail)}`),
       };
       seen.push(t);
       const s = (ms: number) => (ms / 1000).toFixed(1);
@@ -273,6 +301,7 @@ async function run(chat: Chat): Promise<void> {
         `     ${calls.map((c) => `${c.role} ${s(c.ms)} s in ${c.input} (cached ${c.cached}) out ${c.output} (reasoning ${c.reasoning}) $${c.cost.toFixed(4)}`).join("; ")}`,
       );
       out.push(`     did: ${tools.join(", ") || "nothing"}`);
+      if (t.errors.length) out.push(`     not done: ${t.errors.join("; ")}`);
       out.push(said.text.replace(/^/gm, "   | "));
     }
   } finally {
@@ -302,7 +331,7 @@ const waited = sum((t) => t.totalMs);
 const inModel = (role: string) =>
   sum((t) => t.calls.filter((c) => c.role === role).reduce((n, c) => n + c.ms, 0));
 console.log(
-  `\n${plannerModel}${effort ? ` (${effort})` : ""}: ${seen.filter((t) => t.ok).length}/${seen.length} turns as asked; first shown ${(mid(seen.map((t) => t.firstMs)) / 1000).toFixed(1)} s, ended ${(mid(seen.map((t) => t.totalMs)) / 1000).toFixed(1)} s (medians), slowest ${(Math.max(0, ...seen.map((t) => t.totalMs)) / 1000).toFixed(1)} s`,
+  `\n${plannerModel}${effort ? ` (${effort})` : ""}: ${seen.filter((t) => t.ok).length}/${seen.length} turns as asked; first shown ${(mid(seen.map((t) => t.firstMs)) / 1000).toFixed(1)} s, ended ${(mid(seen.map((t) => t.totalMs)) / 1000).toFixed(1)} s (medians), ${mid(seen.map((t) => t.shown.trim().split(/\s+/).length))} words, slowest ${(Math.max(0, ...seen.map((t) => t.totalMs)) / 1000).toFixed(1)} s`,
 );
 console.log(
   `of the wait: planner ${Math.round((100 * inModel("planner")) / waited)} %, readers ${Math.round((100 * inModel("reader")) / waited)} %, Boni's own code the rest; spent $${spend.cost.toFixed(4)} in ${spend.calls} calls`,

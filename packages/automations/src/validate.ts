@@ -131,6 +131,7 @@ import {
   situationHoursWrong,
   situationsIn,
 } from "./situation.ts";
+import { SITUATION_SET_TYPE } from "./situationSet.ts";
 import {
   aboveWeb,
   addressFault,
@@ -201,6 +202,7 @@ export const PROBLEMS = [
   "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
   // «Llamada» in the «Por dónde» of a «Preguntar» (phoneCall.ts, D-127)
   "situation.hours", // «Cuando empieza o acaba una situación» ends before it begins. param
+  "situation.outside", // «Empezar o acabar una situación» after a mail, a file or a web: it would always be refused (D-180)
   "situation.unknown", // he has none with that id (any more). param; detail: gone, how many of several
   "call.start", // something besides a «Programada», a situation or his own hand may start it. detail: name
   "call.situation", // a situation that starts it has a sign that others may write (D-179). param
@@ -402,6 +404,7 @@ export function validate(
     if (isChangeType(step.type)) changeParams(step, context, add);
     if (step.type === SITUATION_TYPE && situationHoursWrong(step))
       add("situation.hours", { ...at, param: SITUATION_PARAMS.to });
+    if (onlyAfterOutside(automation, step)) add("situation.outside", at);
     if (isBoniType(step.type)) boniParams(step, add);
     for (const { code, ...where } of mailReplyFaults(automation, step))
       add(code, { ...at, ...where });
@@ -1529,3 +1532,20 @@ const withoutPlace = (d: Record<string, string | number> | undefined) =>
 /** Whether a list of problems lets the automation run: no errors (warnings do not count). */
 export const canRun = (problems: readonly Pick<Problem, "severity">[]): boolean =>
   problems.every((p) => p.severity !== "error");
+
+/**
+ * Whether a step could only run after something from outside, whatever happens: a mail or a file starts it, or its run
+ * asks a web, which is always asked before any step.
+ */
+function onlyAfterOutside(a: Pick<Automation, "steps" | "arrows">, step: Step): boolean {
+  if (step.type !== SITUATION_SET_TYPE || step.settings?.off) return false;
+  const down = downstream(a as Automation);
+  const webs = a.steps.filter((s) => s.type === WEB_TYPE && !s.settings?.off).map((s) => s.id);
+  return a.steps.some((s) => {
+    const after = down.get(s.id);
+    if (!after?.has(step.id)) return false;
+    return (
+      s.type === BONI_TRIGGERS.mail || s.type === UPLOAD_TYPE || webs.some((w) => after.has(w))
+    );
+  });
+}

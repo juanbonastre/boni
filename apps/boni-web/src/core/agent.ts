@@ -1515,6 +1515,23 @@ export function learningCardOf(x: unknown): LearningCard[] {
   ];
 }
 
+/**
+ * What Boni proposes by how he takes its calls while a situation of his goes on (D-180): that they wait for its end, that
+ * they come as a notice, or that he looks at what tells of it. The app words it; `name` is his, painted as plain text.
+ */
+export const HABITS = ["later", "notice", "signs"] as const;
+export interface HabitCard {
+  situation: string;
+  name: string;
+  habit: (typeof HABITS)[number];
+}
+export function habitCardOf(x: unknown): HabitCard[] {
+  if (!isObj(x)) return [];
+  const situation = str(x.situation, 80);
+  const habit = HABITS.find((h) => h === x.habit);
+  return situation && habit ? [{ situation, name: plainName(x.name), habit }] : [];
+}
+
 /** What takes back an answer to a cell: his «No», or his «Quitar pausa». */
 export type CellUndo = "undecline" | "repause";
 export const cellUndoOf = (v: unknown): CellUndo | null =>
@@ -1763,6 +1780,8 @@ export interface ModelsView {
   direct: DirectModel[];
   /** This account has its own Claude plan on the server, and this device may use it (D-126). */
   plan: boolean;
+  /** The chat looks at his data before it answers (D-176); null from a server that cannot. */
+  looks: boolean | null;
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -2216,6 +2235,7 @@ export function parseModels(b: unknown): ModelsView | null {
       }))
       .filter((m) => m.model),
     plan: b.plan === true,
+    looks: typeof b.looks === "boolean" ? b.looks : null,
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
     usdToEur: num(b.usdToEur, 0.9),
@@ -2791,6 +2811,71 @@ export interface OwnPlace {
   type: string;
   slots: Record<string, string>;
 }
+/** A place that draws its rows with a view: a tab of the collection `type`, or a table of a page over it. */
+export interface OwnViewUse {
+  type: string;
+  slots: Record<string, string>;
+  tab?: { id: string; name: string };
+  page?: { id: string; title: string; block: string };
+}
+/** One of his views for «Tus vistas»: its places and the drawings it had, the one of now first. */
+export interface OwnViewDetail {
+  view: OwnView;
+  /** The collection it was made for. */
+  madeFor: string | null;
+  uses: OwnViewUse[];
+  versions: { seq: number; at: number; name: string; spec: OwnViewSpec | null }[];
+  /** How many versions there are before those. */
+  older: number;
+}
+function parseOwnDetail(b: unknown): OwnViewDetail | null {
+  const view = isObj(b) ? parseOwnView(b.view) : null;
+  if (!isObj(b) || !view) return null;
+  const all = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : []);
+  return {
+    view,
+    madeFor: str(b.madeFor, 80) ?? null,
+    uses: all(b.uses).flatMap((u): OwnViewUse[] => {
+      const type = str(u.type, 80);
+      const slots = Object.fromEntries(
+        Object.entries(isObj(u.slots) ? u.slots : {}).filter(
+          (e): e is [string, string] => typeof e[1] === "string",
+        ),
+      );
+      if (!type) return [];
+      if (isObj(u.tab))
+        return [
+          { type, slots, tab: { id: str(u.tab.id, 80) ?? "", name: str(u.tab.name, 80) ?? "" } },
+        ];
+      if (!isObj(u.page)) return [];
+      const { id, title, block } = u.page;
+      return [
+        {
+          type,
+          slots,
+          page: {
+            id: str(id, 80) ?? "",
+            title: str(title, 200) ?? "",
+            block: str(block, 80) ?? "",
+          },
+        },
+      ];
+    }),
+    versions: all(b.versions).flatMap((v) =>
+      typeof v.seq === "number" && typeof v.at === "number"
+        ? [
+            {
+              seq: v.seq,
+              at: v.at,
+              name: str(v.name, OWN_LIMITS.name) ?? "",
+              spec: ownViewErrors(v.spec).length ? null : (v.spec as OwnViewSpec),
+            },
+          ]
+        : [],
+    ),
+    older: typeof b.older === "number" ? b.older : 0,
+  };
+}
 function parseOwnView(v: unknown): OwnView | null {
   if (!isObj(v) || typeof v.version !== "number") return null;
   const id = str(v.id, 80);
@@ -2976,8 +3061,11 @@ export interface Intention {
   now: { mode: "quiet" | "open"; until: number } | null;
   rules: Record<string, WhileRule>;
   missed: MissedNotice[];
+  /** The model of the chat is told what he is doing (D-180): his to open, in Ajustes › Privacidad. */
+  chat: boolean;
 }
 export type IntentionChange =
+  | { chat: boolean }
   | { now: Intention["now"] }
   | {
       situation: string;
@@ -2989,6 +3077,7 @@ function parseIntention(b: unknown): Intention {
   const n = isObj(b.now) ? b.now : null;
   const mode = (["quiet", "open"] as const).find((m) => m === n?.mode);
   return {
+    chat: b.chat === true,
     now: mode && typeof n?.until === "number" ? { mode, until: n.until } : null,
     rules: Object.fromEntries(
       Object.entries(b.rules).map(([id, r]) => {
@@ -4739,8 +4828,14 @@ export class AgentApi {
     }
     return out;
   }
-  /** What the turn `id` did since event `after`; null while the server does not know it yet. */
-  async live(id: string, after: number): Promise<{ events: LiveEvent[]; done: boolean } | null> {
+  /**
+   * What the turn `id` did since event `after`, and its answer as far as it is written (D-176); null while the server does
+   * not know it yet.
+   */
+  async live(
+    id: string,
+    after: number,
+  ): Promise<{ events: LiveEvent[]; done: boolean; text: string } | null> {
     try {
       const b = await this.call("GET", `live/${encodeURIComponent(id)}?after=${after}`);
       if (!isObj(b)) return null;
@@ -4750,6 +4845,7 @@ export class AgentApi {
           return x ? [x] : [];
         }),
         done: b.done === true,
+        text: typeof b.text === "string" ? b.text.slice(0, 20_000) : "",
       };
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
@@ -4846,21 +4942,24 @@ export class AgentApi {
   }
   /**
    * `GET requests`: the questions that wait, the pauses and suggestions of the automations (AU-209, AU-210), and what
-   * «Revisar instrucciones» suggests (AU-211).
+   * «Revisar instrucciones» suggests (AU-211), and what it proposes of his situations (D-180).
    */
   async asks(): Promise<{
     requests: InboxRequest[];
     learning: LearningCard[];
     instructions: InstructionsCard[];
+    habits: HabitCard[];
   }> {
     const b = await this.call("GET", "requests");
     const list = isObj(b) && Array.isArray(b.requests) ? b.requests : [];
     const learning = isObj(b) && Array.isArray(b.learning) ? b.learning : [];
     const instructions = isObj(b) && Array.isArray(b.instructions) ? b.instructions : [];
+    const habits = isObj(b) && Array.isArray(b.habits) ? b.habits : [];
     return {
       requests: this.requestsOf(list),
       learning: learning.slice(0, 200).flatMap(learningCardOf),
       instructions: instructions.slice(0, 5).flatMap(instructionsCardOf),
+      habits: habits.slice(0, 200).flatMap(habitCardOf),
     };
   }
   private requestsOf(list: unknown[]): InboxRequest[] {
@@ -5063,6 +5162,9 @@ export class AgentApi {
     parseModels(await this.call("PUT", `models/keys/${connection}`, { key }));
   setModelBudget = async (b: { monthlyEur?: number; warnAt?: number; usdToEur?: number }) =>
     parseModels(await this.call("PUT", "models/budget", b));
+  /** Whether the chat looks at his data before it answers (D-176). */
+  setChatLooks = async (looks: boolean) =>
+    parseModels(await this.call("PUT", "models/chat", { looks }));
   /** The owner's Claude plan (D-126): asked of the server, which asks Claude Code beside it. */
   claudePlan = async () => parseClaudePlan(await this.call("GET", "models/plan"));
   setClaudePlan = async (on: boolean) =>
@@ -5683,6 +5785,10 @@ export class AgentApi {
   /** Whether Boni may interrupt him and what did not sound (D-171), and a change of one thing of it. */
   intention = async (change?: IntentionChange): Promise<Intention> =>
     parseIntention(await this.call(change ? "PUT" : "GET", "", change, "api/data/intention"));
+  /** His answer to what it proposes of one of his situations (D-180). */
+  answerHabit = async ({ situation, habit }: HabitCard, yes: boolean): Promise<void> => {
+    await this.call("PUT", "", { situation, habit, yes }, "api/data/intention");
+  };
   /** His situations (D-127); each change gives them as they are after it. */
   situations = async () => (await this.situationsAt("GET", "")).situations;
   addSituation = (what: SituationSent) => this.situationsAt("POST", "", what);
@@ -6178,12 +6284,34 @@ export class AgentApi {
     const [tab] = savedViewsOf([b.tab]);
     return { view, ...(tab ? { tab } : {}) };
   };
-  saveOwnView = (input: { id: string; name: string; spec: OwnViewSpec } & OwnPlace) =>
-    this.ownView("POST", "", input);
+  /** `instead`: the view its place had («Solo aquí»); `from`, the one it is made from. With no place, only the view is made. */
+  saveOwnView = (
+    input: { id: string; name: string; spec: OwnViewSpec } & (
+      | (OwnPlace & { instead?: string; from?: string })
+      | { madeFor: string; from: string }
+    ),
+  ) => this.ownView("POST", "", input);
+  ownViewDetail = async (id: string): Promise<OwnViewDetail> => {
+    const got = parseOwnDetail(
+      await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/views"),
+    );
+    if (!got) throw new ApiError(0, "bad-answer", "bad-answer");
+    return got;
+  };
+  /** To the Papelera; `base`, the version he saw. */
+  removeOwnView = async (id: string, base: number) =>
+    void (await this.call(
+      "DELETE",
+      `/${encodeURIComponent(id)}?base=${base}`,
+      undefined,
+      "api/views",
+    ));
+  restoreOwnView = async (id: string): Promise<OwnView> =>
+    (await this.ownView("POST", `/${encodeURIComponent(id)}/restore`, {})).view;
   /** `base`: the version it was changed from; refused as «stale» when it is another by now. */
   changeOwnView = (
     id: string,
-    input: { name: string; spec: OwnViewSpec; base: number } & OwnPlace,
+    input: { name?: string; spec?: OwnViewSpec; base: number } & Partial<OwnPlace>,
   ) => this.ownView("PUT", `/${encodeURIComponent(id)}`, input);
   placeOwnView = (id: string, input: OwnPlace) =>
     this.ownView("POST", `/${encodeURIComponent(id)}/tab`, input);

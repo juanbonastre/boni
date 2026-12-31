@@ -722,6 +722,7 @@ function askedModels(route: string, b: Rec, { own, tags }: Held["models"]): Answ
   const role = /^PUT models\/roles\/([^/]+)$/.exec(route)?.[1];
   if (role && !(USES as readonly string[]).includes(role)) return no(404, "not-found");
   if (role) return b.connection === undefined || isModel(role, b) ? null : bad("invalid");
+  if (route === "PUT models/chat") return typeof b.looks === "boolean" ? null : badRequest();
   if (route === "PUT models/plan") return typeof b.on === "boolean" ? null : badRequest();
   if (route === "PUT models/budget") {
     const n = (v: unknown, was: number) => (typeof v === "number" ? v : was);
@@ -1028,7 +1029,10 @@ const saidByHand = (x: unknown) => {
   return on && ahead > 0 && ahead <= 31 * 24 * 60 * 60_000;
 };
 
-/** Whether Boni may interrupt him (intention.ts): his word for now, until a day later at most, or a situation's rule. */
+/**
+ * Whether Boni may interrupt him (intention.ts): his word for now, until a day later at most, or a situation's rule; his
+ * answer to what it proposes of one (situationHabits.ts); and whether the chat knows what he is doing.
+ */
 const askedIntention = (b: Rec) => {
   const keys = Object.keys(b).sort().join();
   if (keys === "now") {
@@ -1038,6 +1042,13 @@ const askedIntention = (b: Rec) => {
     const known = (mode === "quiet" || mode === "open") && !Object.keys(more).length;
     return known && ahead > 0 && ahead <= 25 * 60 * 60_000;
   }
+  if (keys === "chat") return typeof b.chat === "boolean";
+  if (keys === "habit,situation,yes")
+    return (
+      typeof b.situation === "string" &&
+      ["later", "notice", "signs"].includes(b.habit as string) &&
+      typeof b.yes === "boolean"
+    );
   const said: Rec = {
     calls: ["later", "notice", "no", null],
     notices: ["silent", "later", "no", null],

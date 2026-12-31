@@ -10,7 +10,6 @@ import {
   parseAutomation,
   SCHEDULE_DAYS,
   SITUATION_TYPE,
-  type SituationWhen,
   situationOf,
   situationStarts,
   situationsIn,
@@ -18,17 +17,21 @@ import {
 import { fromLocal, MS_DAY, toLocal, weekday } from "@boni/calendar";
 import type { AutomationRunRow, UserStore } from "@boni/store";
 import { type EventSign, keepEvents, type Stretch } from "../signTimes.ts";
+import { noteNotSo } from "../situationHabits.ts";
 import {
   type Device,
   endedByHour,
   eventSigns,
   forgetRuns,
   lookAtSigns,
+  madeByAutomation,
   noteSign,
   onOrJust,
+  saidByOthers,
   sayByHand,
   situationRings,
   type Turn,
+  whatBegan,
 } from "../situations.ts";
 import { publishedOf } from "./published.ts";
 import { startBySituation } from "./runs.ts";
@@ -72,6 +75,7 @@ export async function byHand(
   await Promise.all(endDue(store, o));
   const r = sayByHand(store, id, said, o.now);
   if (typeof r === "string") return r;
+  if (r.notSo) noteNotSo(store, id);
   if (r.counts) await Promise.all(situationChanged(store, { ...o, id, when: r.counts, at: o.now }));
   return "ok";
 }
@@ -104,18 +108,25 @@ export function situationsTick(
   return [known.then(() => Promise.all(endDue(store, o)))];
 }
 const endDue = (store: UserStore, o: { now: number; zone: string; box?: Box }) =>
-  [
-    ...endedByHour(store, o.now).map((e): Turn => ({ ...e, when: "ended" })),
-    ...lookAtSigns(store, o.now),
-  ].flatMap((t) => situationChanged(store, { ...o, ...t }));
+  [...endedByHour(store, o.now), ...lookAtSigns(store, o.now)].flatMap((t) =>
+    situationChanged(store, { ...o, ...t }),
+  );
 
 /** Runs that began by a situation a month ago, or by one that is gone, no longer say so; one still open waits for its end. */
 export const forgetBegun = (store: UserStore, now: number): void =>
   forgetRuns(store, now, (run) => store.journal.forgetWhatStarted(run));
 
+/** What began or ended by an automation of his (situationPort.ts), once its step is over: what waits for that starts. */
+export const turnsStart = (
+  store: UserStore,
+  turns: readonly Turn[],
+  o: { now: number; zone: string; box?: Box },
+): Promise<unknown>[] => turns.flatMap((t) => situationChanged(store, { ...o, ...t }));
+
+/** One began or ended: each automation that waits for that starts. */
 function situationChanged(
   store: UserStore,
-  o: { id: string; when: SituationWhen; at: number; now: number; zone: string; box?: Box },
+  o: Turn & { now: number; zone: string; box?: Box },
 ): Promise<unknown>[] {
   const { at, zone } = o;
   const { day, minute } = toLocal(at, zone);
@@ -139,7 +150,11 @@ function situationChanged(
       return (
         startBySituation(store, a.id, s.id, at, {
           ...o,
-          situation: o.id,
+          situation: {
+            situation: o.id,
+            ...(o.auto || (only && madeByAutomation(store, only)) ? { auto: true } : {}),
+            ...(o.outside || (only && saidByOthers(store, only, at)) ? { outside: true } : {}),
+          },
           late: o.now - at > GRACE_MS,
         }) ?? []
       );
@@ -166,10 +181,14 @@ function triggerOf(store: UserStore, r: AutomationRunRow) {
   const v = r.version === null ? null : store.journal.automationVersion(r.automation, r.version);
   return (v && parseAutomation(JSON.parse(v.doc)).steps.find((s) => s.id === r.trigger)) || null;
 }
-/** Whether what started a run may still make his phone ring (D-127): his situations may have another sign since. */
+/**
+ * Whether what started a run may still make his phone ring (D-127): his situations may have another sign since. Never one
+ * that an automation had begun (D-180).
+ */
 export function runMayRing(store: UserStore, run: string): boolean {
   const r = store.journal.automationRun(run);
   if (r?.startedBy !== SITUATION_TYPE) return true;
   const step = triggerOf(store, r);
+  if (whatBegan(store, run)?.auto) return false;
   return !!step && situationsIn(step).every((id) => situationRings(store, id));
 }

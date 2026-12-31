@@ -14,8 +14,7 @@
     "apps/boni-web/src/components/PhoneRows.tsx",
     "apps/boni-web/src/components/Protection.tsx",
     "apps/boni-web/src/components/Recorded.tsx",
-    "apps/boni-web/src/components/RowStart.tsx",
-    "apps/boni-web/src/components/Wake.tsx"
+    "apps/boni-web/src/components/RowStart.tsx"
   ],
   [
     "packages/agent/src/agent.ts",

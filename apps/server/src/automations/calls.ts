@@ -35,6 +35,7 @@ import {
   RETURN_TYPE,
   ROW_FIELD,
   type Row,
+  readOutside,
   returnedRows,
   type Step,
   type StepRecord,
@@ -428,7 +429,7 @@ export function didSomething(store: UserStore, run: string): boolean {
         !!store.journal.automationRun(id)?.proposal ||
         store.journal.automationRunSteps(id).some((s) => {
           const r = JSON.parse(s.record) as Partial<StepRecord>;
-          return !!r.ask || !!r.notices?.notices.length;
+          return !!r.ask || !!r.notices?.notices.length || !!r.situationSet?.set;
         }),
     )
   );
@@ -478,6 +479,19 @@ export function answerOf(
     return Promise.resolve({ kind: "waiting", run, until: Math.max(until, now) + AFTER });
   }
   throw callFault(r.state === "cancelled" ? "call.cancelled" : "call.failed", { run });
+}
+/** Whether a run had read something from outside (D-180), by the rows of its steps. */
+export function ranOutside(store: UserStore, run: string): boolean {
+  return store.journal.automationRunSteps(run).some((s) => {
+    const r = JSON.parse(s.record) as Omit<StepRecord, "out"> & { out: Record<string, number> };
+    const out = Object.fromEntries(
+      Object.entries(r.out).map(([name, n]) => [
+        name,
+        store.journal.automationRunRows(run, s.step, name, 0, n) as Row[],
+      ]),
+    );
+    return readOutside({ [s.step]: { ...r, out } }, null);
+  });
 }
 const returning = (doc: Pick<Automation, "steps">) =>
   doc.steps.filter((s) => s.type === RETURN_TYPE).map((s) => s.id);

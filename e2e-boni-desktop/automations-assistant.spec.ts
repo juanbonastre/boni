@@ -31,19 +31,49 @@ let dir = "";
 let server: Server | null = null;
 let model: HttpServer | null = null;
 let app: ElectronApplication | null = null;
-/** The automation the scripted plan names, and what the model was sent. */
+/** The automation the script asks for, and what the model was sent. */
 let target = "";
 const sent: string[] = [];
 
-const lit = (v: unknown) => ({ lit: v });
-const plan = () => [
-  {
-    id: "s1",
-    op: "call",
-    tool: "automations.run",
-    args: { id: lit(target), fields: { fn: "obj", args: [lit("titulo"), lit("Largo")] } },
-  },
-];
+/** What the model answers, as its provider sends it: one call of the tool, event by event (D-176). */
+const answer = (asked: string) => {
+  const input = JSON.stringify({ id: target, fields: { titulo: "Largo" } });
+  const events: [string, object][] = [
+    [
+      "message_start",
+      {
+        message: {
+          id: "msg_ejemplo",
+          type: "message",
+          role: "assistant",
+          model: asked,
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 100, output_tokens: 1 },
+        },
+      },
+    ],
+    [
+      "content_block_start",
+      {
+        index: 0,
+        content_block: {
+          type: "tool_use",
+          id: "toolu_ejemplo",
+          name: "automations_run",
+          input: {},
+        },
+      },
+    ],
+    ["content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: input } }],
+    ["content_block_stop", { index: 0 }],
+    ["message_delta", { delta: { stop_reason: "tool_use" }, usage: { output_tokens: 10 } }],
+    ["message_stop", {}],
+  ];
+  return events
+    .map(([type, more]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`)
+    .join("");
+};
 
 test.beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "boni-desktop-asistente-"));
@@ -55,18 +85,8 @@ test.beforeAll(async () => {
     req.on("end", () => {
       sent.push(body);
       const { model: asked } = JSON.parse(body) as { model: string };
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          id: "msg_ejemplo",
-          type: "message",
-          role: "assistant",
-          model: asked,
-          content: [{ type: "text", text: JSON.stringify({ version: 1, steps: plan() }) }],
-          stop_reason: "end_turn",
-          usage: { input_tokens: 100, output_tokens: 10 },
-        }),
-      );
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(answer(asked));
     });
   });
   await new Promise<void>((resolve) => model?.listen(0, "127.0.0.1", resolve));

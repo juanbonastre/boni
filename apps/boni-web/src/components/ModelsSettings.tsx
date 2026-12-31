@@ -4,11 +4,12 @@ import type { ModelsList, ModelsView as View } from "../core/agent.ts";
 import { localeOf, money } from "../core/format.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { phoneLayout } from "../host.ts";
-import { agentApi, errorText, reloadModelChoices, useStore } from "../store.ts";
+import { agentApi, errorText, reloadModelChoices, toast, useStore } from "../store.ts";
 import { Kpi } from "./Dash.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { AccountRows, AddPanel, Budget, Connections, ModelPanel, ModelRows } from "./Models.tsx";
 import { PlanSettings } from "./PlanSettings.tsx";
+import { Switch } from "./Switch.tsx";
 
 /**
  * Ajustes → Modelos (docs/automatizaciones.md §5.16, AU-232): one list of loaded models with their tags, no uses;
@@ -26,6 +27,7 @@ export function ModelsSettings() {
   const [listError, setListError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ model: string } | "add" | null>(null);
   const [keys, setKeys] = useState(false);
+  const [turning, setTurning] = useState(false);
   // Counts what this page changed: an answer asked for before a change says what was, and is not painted over it.
   const changes = useRef(0);
   const reads = useRef({ asked: 0, shown: 0 });
@@ -101,6 +103,17 @@ export function ModelsSettings() {
     setView(v);
   };
   const stale = () => void load();
+  const looks = async (on: boolean) => {
+    setTurning(true);
+    try {
+      const v = await agentApi.setChatLooks(on);
+      if (v) changedView(v);
+    } catch (e) {
+      toast(errorText(t, e));
+    } finally {
+      setTurning(false);
+    }
+  };
   const eur = (x: number) => money(x, { locale: localeOf(lang) });
   const title = <h3>{t("settings.section.models")}</h3>;
   if (!view || !list)
@@ -175,6 +188,18 @@ export function ModelsSettings() {
         <h4>{t("models.account")}</h4>
         <AccountRows t={t} list={list} readOnly={readOnly} onList={changedList} onStale={stale} />
       </section>
+      {view.looks !== null && (
+        <section className="settings-group" aria-label={t("models.chat")} aria-busy={turning}>
+          <h4>{t("models.chat")}</h4>
+          <Switch
+            name={t("models.looks")}
+            help={t("models.looks.help")}
+            on={view.looks}
+            disabled={readOnly || turning}
+            turn={(on) => void looks(on)}
+          />
+        </section>
+      )}
       <section className="settings-group">
         {listError && <p className="form-error">{listError}</p>}
         <ModelRows

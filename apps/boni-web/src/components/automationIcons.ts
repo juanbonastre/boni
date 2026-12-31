@@ -30,6 +30,7 @@ import {
   type LucideIcon,
   Mail,
   MapPinCheck,
+  MapPinPlus,
   Merge,
   MessageCircleQuestion,
   MousePointerClick,
@@ -92,6 +93,7 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   change: DatabaseZap,
   upload: FileUp,
   situation: MapPinCheck,
+  situationSet: MapPinPlus,
   // A template of «Nueva» (AU-146), which is no step.
   template: LayoutTemplate,
   pageOpen: SquareArrowOutUpRight,

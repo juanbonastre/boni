@@ -28,6 +28,7 @@ import {
   settle,
   type Why,
 } from "./intention.ts";
+import { noteCall, type Taken } from "./situationHabits.ts";
 
 const SETTING = "calls/setting";
 const STATE = "calls/state";
@@ -727,6 +728,8 @@ export class Calls {
       });
       return ok ? { ok: true } : gone;
     }
+    /** How he took it, counted for what he is doing now (D-180). */
+    const taken = (how: Taken) => noteCall(store, how, now, c?.during);
     if (b.what === "missed") {
       let n = 0;
       const ok = from(["ringing"], (x, s) => {
@@ -736,6 +739,7 @@ export class Calls {
         if (n >= MISSED_IN_A_ROW) delete s.missed[x.automation];
       });
       if (!ok || !c) return gone;
+      taken("passed");
       if (n >= MISSED_IN_A_ROW) {
         store.journal.setAutomationEnabled(c.automation, false, now);
         cancelWaits(store, c.automation, now);
@@ -775,6 +779,7 @@ export class Calls {
             : fromLocal(toLocal(now, this.o.tz).day, AFTERNOON, this.o.tz);
         x.until = x.at + LATE_MS;
       });
+      if (ok) taken(when !== "no" ? "later" : c?.state === "talking" ? "taken" : "passed");
       return ok ? { ok: true } : gone;
     }
     if (b.what === "over") {
@@ -784,6 +789,7 @@ export class Calls {
         this.end(x);
       });
       if (!ok || !c) return gone;
+      taken(c.state === "talking" ? "taken" : "passed");
       // Cut, or nothing understood: what is left waits, and he is told.
       if (questionsOf(store, c.run).length)
         await this.lane(account, () =>

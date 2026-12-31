@@ -61,6 +61,7 @@ import {
 } from "./intention.ts";
 import { Push } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
+import { habitCounts } from "./situationHabits.ts";
 import * as situations from "./situations.ts";
 import {
   addSituation,
@@ -1326,6 +1327,30 @@ describe("whether a call may interrupt him now (D-171)", () => {
     await w.calls.tick([1]);
   };
   const calls = (w: World) => w.told.filter((m) => m.kind === "call").length;
+
+  it("D-180 · how he takes each call counts for the situation that goes on: put off, let go or taken; one that never rang, for none", async () => {
+    const w = await world();
+    const car = during(w, "En el coche");
+    const counts = () => habitCounts(w.store)[car] ?? { taken: 0, later: 0, passed: 0 };
+    ringing(w);
+    await w.at(TEN);
+    await w.rings();
+    expect(counts()).toEqual({ taken: 0, later: 0, passed: 0 });
+    expect(await w.say({ what: "later", when: "soon" })).toMatchObject({ ok: true });
+    expect(counts()).toEqual({ taken: 0, later: 1, passed: 0 });
+    await looks(w, TEN + 15 * MINUTE);
+    await w.rings();
+    expect(await w.say({ what: "missed" })).toEqual({ ok: true });
+    expect(counts()).toEqual({ taken: 0, later: 1, passed: 1 });
+    await w.at(TEN + 2 * HOUR);
+    await w.talks();
+    expect(await w.say({ what: "over" })).toEqual({ ok: true });
+    expect(counts()).toEqual({ taken: 1, later: 1, passed: 1 });
+    // The phone does not take the next one: he never heard it.
+    w.takes = false;
+    await w.at(TEN + 4 * HOUR);
+    expect(counts()).toEqual({ taken: 1, later: 1, passed: 1 });
+  });
 
   it("D-171 · with nothing that says otherwise each call rings or leaves its notice as before: turned off, on with no situation, and with one that has no rule", async () => {
     const traced = async (set: (w: World) => void) => {

@@ -84,7 +84,7 @@ import { isFileRow } from "../fileActions.ts";
 import { automationLabel, handLabel } from "../ownerLabels.ts";
 import { getPage } from "../pages.ts";
 import { sha256 } from "../sha256.ts";
-import { beganRun, repeatedRun } from "../situations.ts";
+import { type Began, beganRun, repeatedRun } from "../situations.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { asksInTurn, keepRan, turnRunEnded } from "./assistantRuns.ts";
 import { boniTestRow } from "./boni.ts";
@@ -820,7 +820,7 @@ interface Asked {
   startedBy: StartedBy;
   slot?: number;
   /** Which situation of his starts it: kept apart from the run, to be forgotten (situations.ts). */
-  situation?: { id: string; at: number };
+  situation?: Omit<Began, "run">;
   /** Boni's code starts it (`runBoni`), and is told when it has ended. */
   boni?: BoniStart;
   /** A page's chat's message starts it (`runChat`), which is told what the run did. */
@@ -917,7 +917,7 @@ function keepRun(
   });
   if (o.turn?.run) keepRan(store, o.turn.run, run);
   // When it happened, not when it was told: a stretch of then that he deletes takes this with it.
-  if (o.situation) beganRun(store, { run, situation: o.situation.id, at: o.situation.at });
+  if (o.situation) beganRun(store, { ...o.situation, run });
   else if (o.retryOf && o.startedBy === SITUATION_TYPE) repeatedRun(store, run, o.retryOf);
   return run;
 }
@@ -1051,13 +1051,19 @@ export function startBySituation(
   id: string,
   trigger: string,
   at: number,
-  o: { situation: string; zone: string; now: number; late: boolean; box?: Box },
+  o: {
+    situation: Omit<Began, "run" | "at">;
+    zone: string;
+    now: number;
+    late: boolean;
+    box?: Box;
+  },
 ): Promise<unknown> | null {
   const request = { trigger, fields: { date: at } };
   const { box } = o;
   const asked: Asked = {
     startedBy: SITUATION_TYPE,
-    situation: { id: o.situation, at },
+    situation: { ...o.situation, at },
     alone: true,
     ...(box ? { box } : {}),
   };

@@ -95,6 +95,12 @@ import {
   VIA_BORN,
 } from "./people.ts";
 import { SITUATION_BORN, SITUATION_PARAMS, SITUATION_TYPE, SITUATION_WHEN } from "./situation.ts";
+import {
+  SITUATION_LASTS,
+  SITUATION_SET_BORN,
+  SITUATION_SET_PARAMS,
+  SITUATION_SET_TYPE,
+} from "./situationSet.ts";
 import { WEB_PARAMS, WEB_READS, WEB_TYPE } from "./web.ts";
 
 export const CATEGORIES = ["trigger", "data", "transform", "logic"] as const;
@@ -2032,6 +2038,50 @@ const FLOW_STEPS: Readonly<Record<string, StepTypeSpec>> = {
       shape: true,
     },
   ]),
+  // «Empezar o acabar una situación» (situationSet.ts, D-180): it touches no data, and the rows pass on as they came.
+  [SITUATION_SET_TYPE]: {
+    type: SITUATION_SET_TYPE,
+    category: PEOPLE_CATEGORY,
+    inputs: [MAIN],
+    params: [],
+    actions: [
+      {
+        key: RUN,
+        effect: "none",
+        destroys: false,
+        mode: "all",
+        pairs: true,
+        outputs: [MAIN],
+        params: [
+          {
+            key: SITUATION_SET_PARAMS.situation,
+            control: "picker",
+            of: "situation",
+            place: "shown",
+            required: true,
+            shape: true,
+          },
+          {
+            key: SITUATION_SET_PARAMS.when,
+            control: "choice",
+            options: SITUATION_WHEN,
+            place: "shown",
+            shape: true,
+            default: SITUATION_SET_BORN.when,
+          },
+          {
+            key: SITUATION_SET_PARAMS.lasts,
+            control: "choice",
+            options: SITUATION_LASTS,
+            place: "shown",
+            shape: true,
+            default: SITUATION_SET_BORN.lasts,
+            when: { param: SITUATION_SET_PARAMS.when, in: ["began"] },
+          },
+        ],
+      },
+    ],
+  },
   // «Al subir un archivo» (AU-117): the row and its file, with the text Boni reads in it, from outside.
   [UPLOAD_TYPE]: startsBy(
     UPLOAD_TYPE,

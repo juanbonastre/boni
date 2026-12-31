@@ -1020,6 +1020,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the usual ones in the layout's list, and «Huecos» («3 de 4») among the view's settings, where a slot offers only the columns
   that fit. An empty slot or value leaves no gap; a missing image keeps its background, so the cards stay level. One deleted,
   unread or of a newer Boni is a gallery with a line that says so. On the phone, one or two cards a line by their size, and a collection's list has «Tus vistas» beside its filter (a sheet: his views, and the slots of the one open).
+- **«Tus vistas»** (task 418, D-170; docs/vistas.md §3, `YourViews.tsx`): a window over any screen, opened by «Ver todas» under
+  his views in the layout's list, by «Ver «…»» under «Huecos», by «Buscar» and by asking Boni. On the left his views, each
+  with «Se usa en 2 sitios» or «No se usa»; beside it the one chosen: drawn with three real rows, **«Dónde se usa»** (a press
+  opens the place and closes the window) and **«Versiones»**, the one of now first, each with what it changed. An older one is
+  only looked at until «Volver a esta», the window's one accent button. «Borrar vista» asks in its own place, saying in how many places
+  it is used, and its notice has «Deshacer». On the phone the list and then the view, each the whole screen, and Back a step
+  at a time. **«Solo aquí»** (under «Huecos», while others use it too) gives that place a view of its own; in the
+  conversation a change of a view used in several places offers «Cambiar en los 3» and, quieter, «Solo en Libros».
 - **Boni's main window** is laid out as this app: the sidebar, the main area and the right side panel. The sidebar
   (decided 2026-10-28; docs/clases.md §2.7): Buscar, «Hoy», the conversation, «Mis datos» and «Automatizaciones» at the top,
   always in view (only what is under them scrolls: task 225); then two
@@ -1049,7 +1057,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   page would have less than 640 px (`sidebarOver.ts`); its button or `[` then brings it over the page, until
   something is opened in it, a click outside or Esc. A window of 860 px or less folds the sidebar by itself, and unfolds
   it when there is room again; its button opens it meanwhile (task 219). What is deleted leaves «Recientes». The trash,
-  settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages,
+  settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages, the views he built,
   rows, notes, files, conversations, automations and collections (D-145), each with its title, in `--muted` where it was and when it went («Tareas · hoy,
   09:12»; a file whose contents are no longer kept adds «sin contenido») and «Restaurar», which puts it back where it
   was (its collection with it, when that was deleted too, and the notice says so; task 244); fifty at a time, with
@@ -1996,6 +2004,16 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   has «Llamar también durante»: his situations as boxes, and a line that says what it passes over and what it never does.
 - **A notice with no sound** (D-171): on Android, a channel of its own, «Avisos sin sonido», of low importance: in the
   phone's list, never over the screen. On the desktop, a notification without sound and of low urgency.
+- **What he is doing, in «Hoy»** (task 426, D-180; `GoingOn.tsx`): under the date, and on the phone's Inicio over «Seguir
+  con», a line for each situation that goes on: «Ahora: En el coche», «Desde: Hoy, 14:03» in `--muted`, and at the right the
+  one button that corrects it, «No es así», or «Acabar» for one he began. Nothing at all with none, not even its room. As
+  its line goes, the focus stays in the screen.
+- **What Boni proposes of a situation** (D-180; `HabitCard.tsx`): a card of the Bandeja like the other suggestions, with the
+  lightbulb and «Sugerencia»; its title says what he did and asks («Has aplazado las cuatro últimas llamadas durante «En el
+  coche». ¿Espero a que acabe para llamarte?»), a line where to change it, and [Sí] (primary) [No]; of its signs, [Revisar]
+  (primary) opens Ajustes › Situaciones. In that section a line under each one says how he took its last calls.
+- **«El chat sabe qué estás haciendo»** (D-180; `Intention.tsx`): one switch in Ajustes › Privacidad, off until he turns it on,
+  with a line of what the model gets and what it never does.
 - **«Sitios»** (D-179; `SituationPlaces.tsx`): folded under the situations, his places by name with «Cambiar el nombre»
   (a box in the row's place; Enter keeps it, Esc leaves it, and the focus goes back to the button) and «Olvidar», pressed twice, which says that there is no undo
   and whether a situation uses it. No coordinates and no map are shown. On deleting a stretch of «Dónde has estado», the
@@ -2216,7 +2234,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   («Hecha: no»), never as the code writes it; a tool the app does not word (an extension's) keeps its own title. Each step of an action starts with its action's
   icon (12 px, `--muted`; its definition's, task 95: the same one «Buscar» and «Añadir paso» show). The one going on has a pulsing
   `--accent` dot on its left (still with reduced motion) and the done ones with a tick; once it answered, its steps fold
-  into a quiet «Pasos (n)» above the answer. **The bar** (3.6): one rounded box (16 px) whose text grows with what is
+  into a quiet «Pasos (n)» above the answer. With the chat that looks before it answers (D-176) «Pensando…» comes back under the steps done
+  each time it thinks over what they gave, and its answer is painted under them as it is written, as plain text in the
+  answer's own type and place, so that nothing moves when it ends. **The bar** (3.6): one rounded box (16 px) whose text grows with what is
   written, up to about eight lines, with no resize grip; inside, below the text, the model the conversation plans with, by its name
   («Claude Opus 5.5»; `calledModel`, wherever a model is named; one the code does not know is said by its id)
   (a quiet chip; its menu lists «El de la cuenta» with the model that answers it and the models offered for «Agente»,
@@ -2917,7 +2937,8 @@ AU-222). Who answers it or puts it away is what the server
   says «Solo desde un dispositivo personal.» under it and the proposal keeps waiting. Under a finished turn of the
   conversation, beside «Deshacer», a link-styled «Guardar como automatización» (the workflow icon) saves what the
   turn did as a draft named after the first line of the request and opens it; a turn whose plan cannot become one
-  says «No se puede guardar como automatización» under it.
+  says «No se puede guardar como automatización. Pídele en el chat una que lo haga.» under it, and so does one that
+  looked before it answered (D-176) and did nothing but look: its answer was that day's.
 - **The canvas** (F14b C2 and D, `AutomationCanvas.tsx`; AU-05, AU-63, AU-65, AU-66, AU-68, AU-69, AU-86, AU-87; the
   sketch's screens 2 and 3), on React Flow like the map, on a dotted `--surface`: it reads left to
   right. A step is a card of 220 px: its type's icon in a rounded square of `--hover` (the app's choice per type: the
@@ -3503,7 +3524,10 @@ AU-222). Who answers it or puts it away is what the server
   per million tokens and providers; each group cheapest first; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
   enters at the end «Sin evaluar», asking for its connection's key in «Claves» when missing. On the phone and on a
   shared device the page only reads: no grip, no «Mover», «Cambiar», «Quitar», «Evaluar», «Añadir modelo» nor tag
-  field, and a muted «Solo lectura en este dispositivo» (AU-243). **«Tu plan de Claude»** (task 363, D-126), only for the
+  field, and a muted «Solo lectura en este dispositivo» (AU-243). **«Chat»** (task 420, D-176), under «De la cuenta»: one
+  switch, «Mirar tus datos antes de contestar», on until he turns it off, with what he gains and what he loses under it in
+  muted text, both in the same breath; seen but not moved on the phone and on a shared device, and not there with a server
+  from before. **«Tu plan de Claude»** (task 363, D-126), only for the
   account whose plan the server has and on a personal device: one box with a switch, «Contestar en el chat con mi plan de
   Claude»; under it, muted, what it spends and where it is used, what Anthropic keeps, with «Verlo en Claude», and its state in
   a line («Listo: Claude Code 2.1.358, con la sesión iniciada», «Falta iniciar sesión: …», «El contenedor de Claude Code no

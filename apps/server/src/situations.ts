@@ -12,7 +12,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { SituationWhen } from "@boni/automations";
-import { MS_DAY } from "@boni/calendar";
+import { dayToIso, MS_DAY, toLocal } from "@boni/calendar";
 import { LIVE, type UserStore } from "@boni/store";
 import {
   type EventSign,
@@ -75,6 +75,13 @@ interface Live {
   hand?:
     | { on: true; since: number; at: number; until?: number }
     | { on: false; at: number; hour?: true };
+  /**
+   * What an automation of his said (D-180): begun, until an hour or until something ends it. It counts before the signs, and
+   * his hand before it, so anything he says takes this away.
+   */
+  auto?: { since: number; at: number; until?: number };
+  /** What last began it was an automation: nothing that comes of that makes his phone ring. */
+  made?: true;
   /** When it last began, and when it last ended; `from`: when that one had begun, if it is known. */
   began?: number;
   over?: number;
@@ -117,9 +124,9 @@ const keepNow = (store: UserStore, all: Situation[]) =>
     NOW,
     JSON.stringify(
       Object.fromEntries(
-        all.map(({ id, told, hand, began, over, from, turns }) => [
+        all.map(({ id, told, hand, auto, made, began, over, from, turns }) => [
           id,
-          { told, hand, began, over, from, turns },
+          { told, hand, auto, made, began, over, from, turns },
         ]),
       ),
     ),
@@ -169,12 +176,15 @@ interface Standing {
   /** Null: nobody knows. */
   on: boolean | null;
   since: number | null;
-  by: "hand" | "sign" | null;
+  by: "hand" | "automation" | "sign" | null;
   until: number | null;
 }
-/** How it stands, by his hand first and then by its signs. */
+/** How it stands, by his hand first, then by an automation of his and then by its signs. */
 function standing(store: UserStore, s: Situation, now: number): Standing {
   const h = s.hand;
+  const a = s.auto;
+  if (a && (a.until === undefined || now < a.until))
+    return { on: true, since: a.since, by: "automation", until: a.until ?? null };
   const said = joinedAt(store, s, now);
   // What he ended stays ended; but nobody knows what came after, once its device has said nothing for so long.
   const lost = said.on === null && h && now - h.at > SILENT_MS;
@@ -209,6 +219,10 @@ export function onOrJust(store: UserStore, id: string, at: number, now: number):
   return s.over !== undefined && s.over >= at - JUST_MS && by(s.from);
 }
 
+/** Whether what goes on, or went on last, was begun by an automation of his. */
+export const madeByAutomation = (store: UserStore, id: string): boolean =>
+  listOf(store).some((s) => s.id === id && (!!s.auto || !!s.made));
+
 const rings = (s: Situation) => s.signs.every((x) => RINGING.has(x.kind));
 /** Whether what begins it may make his phone ring (`RINGING`); not one that is not there. */
 export const situationRings = (store: UserStore, id: string): boolean =>
@@ -216,6 +230,12 @@ export const situationRings = (store: UserStore, id: string): boolean =>
 
 export const situationNames = (store: UserStore): { id: string; name: string; rings: boolean }[] =>
   listOf(store).map((s) => ({ id: s.id, name: s.name, rings: rings(s) }));
+
+/** The ids of its signs, in their order; none of one that is not there. */
+export const situationSigns = (store: UserStore, id: string): string[] =>
+  listOf(store)
+    .find((s) => s.id === id)
+    ?.signs.map((x) => x.id) ?? [];
 
 /** The named places that a sign is of: forgetting one takes its sign away. */
 export const placesInUse = (store: UserStore): ReadonlySet<string> =>
@@ -238,6 +258,8 @@ export function situationsView(
     now: number;
     signedIn: (device: string) => boolean;
     starts: (id: string) => string[];
+    /** How he took the calls of when each went on (situationHabits.ts), by its id. */
+    calls?: Readonly<Record<string, object>>;
   },
 ) {
   const places = store.observations.places();
@@ -248,10 +270,12 @@ export function situationsView(
       every: !!s.every,
       ...standing(store, s, o.now),
       // Ended by him while its signs still say that it goes on: it begins again when they go and come back.
-      waits: s.hand?.on === false && !s.hand.hour && joinedAt(store, s, o.now).on === true,
+      waits:
+        s.hand?.on === false && !s.hand.hour && !s.auto && joinedAt(store, s, o.now).on === true,
       // It began too many times this hour: it starts nothing until the next one.
       restless: tooMany(s, o.now),
       starts: o.starts(s.id),
+      calls: o.calls?.[s.id] ?? null,
       signs: s.signs.map((x) => {
         const on = signAt(store, s, x, o.now)?.on ?? null;
         if (isServerSign(x)) return { ...x, on };
@@ -384,14 +408,14 @@ export function removeSituation(store: UserStore, id: string): boolean {
 /**
  * He says with his hand that one begins, until an instant or until he ends it, or that it does not go on. Gives what that
  * counts as: `null`, as nothing. Ending what its sign said («No es así») is no end: it was not going on, and nothing that
- * waits for its end starts. `bad`, `gone`: refused.
+ * waits for its end starts. `notSo`: that is what he said, of its signs. `bad`, `gone`: refused.
  */
 export function sayByHand(
   store: UserStore,
   id: string,
   said: unknown,
   now: number,
-): { counts: SituationWhen | null } | "bad" | "gone" {
+): { counts: SituationWhen | null; notSo?: true } | "bad" | "gone" {
   const b = (said ?? {}) as Record<string, unknown>;
   if (typeof b.on !== "boolean" || Object.keys(b).some((k) => k !== "on" && k !== "until"))
     return "bad";
@@ -406,6 +430,8 @@ export function sayByHand(
   const was = standing(store, s, now);
   // Ended already, there or by its sign: his word changes nothing.
   if (!b.on && was.on === false) return { counts: null };
+  delete s.auto;
+  if (b.on) delete s.made;
   s.hand = b.on
     ? {
         on: true,
@@ -419,18 +445,63 @@ export function sayByHand(
   if (b.on && !was.on) begins(s, now);
   keepNow(store, all);
   if (b.on) return { counts: was.on ? null : "began" };
-  return { counts: ended ? "ended" : null };
+  return { counts: ended ? "ended" : null, ...(was.by === "sign" ? { notSo: true as const } : {}) };
 }
 
 /**
- * Those begun by hand whose hour has passed: each ends then, unless its signs say that it goes on. Looked at before
+ * An automation of his says that one begins, until an instant or until something ends it, or that it is over (D-180). Gives
+ * what that counts as, or null: nothing changed. What he began with his hand stays as he said it; and what something else
+ * began is not an automation's to end.
+ */
+export function sayByAutomation(
+  store: UserStore,
+  id: string,
+  said: { when: SituationWhen; until: number | null; test: boolean },
+  now: number,
+): { did: boolean; turns: Turn[] } | "gone" {
+  // One whose hour has passed ends first, whoever began it.
+  const late = said.test ? [] : endedByHour(store, now);
+  const all = listOf(store);
+  const s = all.find((x) => x.id === id);
+  if (!s) return "gone";
+  const was = standing(store, s, now);
+  const began = said.when === "began";
+  if (began ? was.by === "hand" && was.on : was.by !== "automation")
+    return { did: false, turns: late };
+  if (said.test) return { did: true, turns: [] };
+  if (!began) {
+    const turns = autoOver(store, s, now, now);
+    keepNow(store, all);
+    return { did: true, turns: [...late, ...turns] };
+  }
+  s.auto = {
+    since: was.on ? (was.since ?? now) : now,
+    at: now,
+    ...(said.until === null ? {} : { until: said.until }),
+  };
+  const turns = was.on ? [] : counted(s, [{ id, when: "began", at: now }], true);
+  keepNow(store, all);
+  return { did: true, turns: [...late, ...turns] };
+}
+/** What an automation began is over at `at`, unless its signs say, as is known now, that it goes on. */
+function autoOver(store: UserStore, s: Situation, at: number, now: number): Turn[] {
+  delete s.auto;
+  return standing(store, s, now).on ? [] : counted(s, [{ id: s.id, when: "ended", at }]);
+}
+
+/**
+ * Those begun by hand or by an automation whose hour has passed: each ends then, unless its signs say that it goes on. Looked at before
  * anything else is told of one (situation.ts), so between two looks none is past its hour.
  */
-export function endedByHour(store: UserStore, now: number): { id: string; at: number }[] {
+export function endedByHour(store: UserStore, now: number): Turn[] {
   const all = listOf(store);
-  const ended: { id: string; at: number }[] = [];
+  const ended: Turn[] = [];
   let due = false;
   for (const s of all) {
+    if (s.auto?.until !== undefined && now >= s.auto.until) {
+      due = true;
+      ended.push(...autoOver(store, s, s.auto.until, now));
+    }
     const h = s.hand;
     if (!h?.on || h.until === undefined || now < h.until) continue;
     due = true;
@@ -438,7 +509,7 @@ export function endedByHour(store: UserStore, now: number): { id: string; at: nu
     else {
       ends(s, h.until);
       s.hand = { on: false, at: h.until, hour: true };
-      ended.push({ id: s.id, at: h.until });
+      ended.push({ id: s.id, when: "ended", at: h.until });
     }
   }
   if (due) keepNow(store, all);
@@ -450,6 +521,10 @@ export interface Turn {
   id: string;
   when: SituationWhen;
   at: number;
+  /** An automation of his had begun it: what starts by it rings no phone. */
+  auto?: true;
+  /** Its signs say it only by what others may have written: an automation that it starts says nothing of his situations. */
+  outside?: true;
 }
 
 const tooMany = (s: Situation, at: number): boolean =>
@@ -514,7 +589,7 @@ function turned(
   // What was begun by hand and reached its hour goes on by its signs, if they say so, whenever it is told.
   if (h && !h.on && (h.hour ? after.on === true : back || (at > h.at && after.on === false)))
     delete s.hand;
-  if (still || h?.on) return [];
+  if (still || h?.on || s.auto) return [];
   let live = !h;
   return turns.filter((t) => {
     if (h && t.at <= h.at) return false;
@@ -522,6 +597,19 @@ function turned(
     return live;
   });
 }
+
+/** Whether, without what others may have written, or what cannot be read of a calendar, its signs would not say it. */
+function byOthers(store: UserStore, s: Situation, at: number): boolean {
+  if (!s.signs.some((x) => x.kind === "event")) return false;
+  const own = (x: Sign) =>
+    x.kind === "event" ? ownEventAt(store, x, at) : signAt(store, s, x, at)?.on === true;
+  return !(s.every ? s.signs.every(own) : s.signs.some(own));
+}
+/** What its signs began or ended, with whether others may have. */
+const bySigns = (store: UserStore, s: Situation, turns: readonly Turn[]): Turn[] =>
+  turns.map((t) =>
+    byOthers(store, s, t.when === "began" ? t.at : t.at - 1) ? { ...t, outside: true } : t,
+  );
 
 /** It begins or ends then: kept for «Solo si también está en curso» (`onOrJust`). */
 const begins = (s: Situation, at: number) => {
@@ -534,17 +622,19 @@ const ends = (s: Situation, at: number) => {
   else delete s.from;
 };
 /** Those of `turned` that may start something: none twice, and none of one that begins too many times in that hour. */
-const counted = (s: Situation, turns: readonly Turn[]): Turn[] =>
-  turns.filter((t) => {
-    if (t.at === (t.when === "began" ? s.began : s.over)) return false;
+const counted = (s: Situation, turns: readonly Turn[], made = false): Turn[] =>
+  turns.flatMap((t) => {
+    if (t.at === (t.when === "began" ? s.began : s.over)) return [];
     if (t.when === "ended") ends(s, t.at);
     else {
+      if (made) s.made = true;
+      else delete s.made;
       begins(s, t.at);
       const hour = Math.floor(t.at / HOUR);
       if (s.turns?.hour === hour) s.turns.n++;
       else if (!s.turns || s.turns.hour < hour) s.turns = { hour, n: 1 };
     }
-    return !tooMany(s, t.at);
+    return tooMany(s, t.at) ? [] : [{ ...t, ...(s.made ? { auto: true as const } : {}) }];
   });
 
 /**
@@ -563,12 +653,18 @@ export function noteSign(
     for (const x of s.signs) {
       if (isServerSign(x) || x.id !== sign || x.device.id !== me.id) continue;
       if (x.kind === "place" && !store.observations.hasPlace(x.place)) return null;
-      const turns = counted(s, turned(store, s, x, state === "began", o));
+      const turns = bySigns(store, s, counted(s, turned(store, s, x, state === "began", o)));
       keepNow(store, all);
       return turns;
     }
   return null;
 }
+
+/** Whether only what others may have written said, at that moment, that it was going on. */
+export const saidByOthers = (store: UserStore, id: string, at: number): boolean =>
+  listOf(store).some(
+    (s) => s.id === id && !s.hand?.on && !s.auto && !s.made && byOthers(store, s, at),
+  );
 
 /** When each sign of the server was last looked at: what is written later into a time before it starts nothing. */
 const looked = new WeakMap<UserStore, Map<string, number>>();
@@ -620,7 +716,8 @@ export function lookAtSigns(store: UserStore, now: number): Turn[] {
     });
     for (const { x, on, at } of moved.sort((a, b) => a.at - b.at)) {
       changed = true;
-      out.push(...counted(s, turned(store, s, x, on, { at, now, still: false })));
+      const turns = counted(s, turned(store, s, x, on, { at, now, still: false }));
+      out.push(...bySigns(store, s, turns));
     }
   }
   if (changed) keepNow(store, all);
@@ -632,11 +729,21 @@ export function lookAtSigns(store: UserStore, now: number): Turn[] {
  * situation any more, or a month later, the run no longer says that one began it. Gives the runs to forget.
  */
 const RUNS = "situation-runs";
-type Began = { run: string; situation: string; at: number };
+/** `auto`: an automation of his had begun it (D-180); `outside`: what made it go on is something that others write. */
+export type Began = {
+  run: string;
+  situation: string;
+  at: number;
+  auto?: true;
+  outside?: true;
+};
 const runsOf = (store: UserStore): Began[] => read<Began[]>(store, RUNS, []);
 export function beganRun(store: UserStore, b: Began): void {
   store.setSetting(RUNS, JSON.stringify([...runsOf(store), b]));
 }
+/** What is still kept of the situation that began a run; null for any other run, and for one that has forgotten it. */
+export const whatBegan = (store: UserStore, run: string): Began | null =>
+  runsOf(store).find((b) => b.run === run) ?? null;
 /** A run repeated is forgotten with the one it repeats. */
 export function repeatedRun(store: UserStore, run: string, was: string): void {
   const b = runsOf(store).find((x) => x.run === was);
@@ -652,20 +759,18 @@ export function forgetRuns(store: UserStore, now: number, forget: (run: string) 
 
 /**
  * Those going on now, for who asks whether to interrupt him (intention.ts); one that nobody knows of is not among them.
- * `outside`: what says it is something that others write too, which may silence a notice and never hold it back.
+ * `outside`: what says it is something that others write too, which may silence a notice and never hold it back. `auto`: an
+ * automation of his says it, so no call may ring for it.
  */
 export const goingOn = (
   store: UserStore,
   now: number,
-): { id: string; name: string; since: number | null; outside: boolean }[] =>
+): { id: string; name: string; since: number | null; outside: boolean; auto: boolean }[] =>
   listOf(store).flatMap((s) => {
     const { on, since, by } = standing(store, s, now);
     if (!on) return [];
-    // Without what others may have written, or what cannot be read of a calendar, would it still go on?
-    const own = (x: Sign) =>
-      x.kind === "event" ? ownEventAt(store, x, now) : signAt(store, s, x, now)?.on === true;
-    const outside = by === "sign" && !(s.every ? s.signs.every(own) : s.signs.some(own));
-    return [{ id: s.id, name: s.name, since, outside }];
+    const outside = by === "sign" && byOthers(store, s, now);
+    return [{ id: s.id, name: s.name, since, outside, auto: by === "automation" }];
   });
 /**
  * A stretch of where he has been is gone for good, and with it what the runs of then said of it: those that a situation
@@ -684,4 +789,52 @@ export function forgetStretch(
     return forget(b.run) ? [] : [{ ...b, at: 0 }];
   });
   store.setSetting(RUNS, JSON.stringify(left));
+}
+
+// ---------------------------------------------------------------- what the chat knows of it (§7, D-180)
+
+/** From when he let the models know what he is doing and, closed again, until when; none, never. */
+const CHAT = "situations-chat";
+interface ChatKnows {
+  from: number;
+  to?: number;
+}
+
+/** Whether the model of the chat is told what goes on: born closed, and his alone to open (Ajustes › Privacidad). */
+export function chatKnows(store: UserStore): boolean {
+  const c = SITUATIONS.on ? read<ChatKnows | null>(store, CHAT, null) : null;
+  return !!c && c.to === undefined;
+}
+/** `{ chat }`: he opens it or closes it. */
+export function setChatKnows(store: UserStore, body: unknown, now: number): "ok" | "bad" {
+  const { chat, ...rest } = (body ?? {}) as Record<string, unknown>;
+  if (typeof chat !== "boolean" || Object.keys(rest).length) return "bad";
+  if (chat === chatKnows(store)) return "ok";
+  // From the first time: what was said then is closed by each time he closes it.
+  const from = read<ChatKnows | null>(store, CHAT, null)?.from ?? now;
+  store.setSetting(CHAT, JSON.stringify({ from, ...(chat ? {} : { to: now }) }));
+  return "ok";
+}
+/** What goes on, by the names he gave and since when, as the chat's model gets it: never what tells of it, or where. */
+export function doingNow(
+  store: UserStore,
+  now: number,
+  zone: string,
+): { name: string; since?: string }[] {
+  if (!chatKnows(store)) return [];
+  return goingOn(store, now).map(({ name, since }) => {
+    if (!since) return { name };
+    const at = toLocal(since, zone);
+    const [h, m] = [at.minute / 60, at.minute % 60].map((n) =>
+      String(Math.floor(n)).padStart(2, "0"),
+    );
+    return { name, since: `${dayToIso(at.day)} ${h}:${m}` };
+  });
+}
+/** Whether this run may have been told what he was doing, and he has closed that since: what it said is told no more. */
+export function toldBefore(store: UserStore, run: string): boolean {
+  const c = read<ChatKnows | null>(store, CHAT, null);
+  if (!c || chatKnows(store)) return false;
+  const at = store.journal.run(run)?.started;
+  return at !== undefined && at >= c.from && at <= (c.to ?? at);
 }

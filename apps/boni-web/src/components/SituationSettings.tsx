@@ -317,6 +317,7 @@ function Situation(p: {
               {t("situations.restless")}
             </span>
           )}
+          {s.calls && <span className="muted small">{t("situations.calls", s.calls)}</span>}
           {s.starts.length > 0 && (
             <span className="muted small" role={asked ? "status" : undefined}>
               {t(asked ? "situations.starts.lost" : "situations.starts.these", {
@@ -347,9 +348,9 @@ function Situation(p: {
               {t(
                 !s.on
                   ? "situations.start"
-                  : s.by === "sign"
-                    ? "situations.notSo"
-                    : "situations.end",
+                  : s.by === "hand"
+                    ? "situations.end"
+                    : "situations.notSo",
               )}
             </button>
           )}
@@ -446,6 +447,10 @@ function nowWords(t: T, s: SituationView, at: (ms: number) => string): string {
   if (s.since === null) return t(s.on ? "situations.on.plain" : "situations.off.plain");
   const when = at(s.since);
   if (!s.on) return t("situations.off", { when });
+  if (s.by === "automation")
+    return s.until === null
+      ? t("situations.on.auto", { when })
+      : t("situations.on.auto.until", { when, until: at(s.until) });
   if (s.by !== "hand") return t(bluetooth ? "situations.on" : "situations.on.signs", { when });
   return s.until === null
     ? t("situations.on.hand", { when })

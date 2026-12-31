@@ -35,6 +35,7 @@ import {
   fillSlots,
   filterErrors,
   heldValue,
+  keepSlots,
   type OwnUse,
   type OwnViewSpec,
   ownColumns,
@@ -114,10 +115,9 @@ export const isObj = (x: unknown): x is Record<string, unknown> =>
 
 /** A block or a view that does not fit, with why in words of the code's own (what the MCP says beside the code). */
 export class UnfitError extends ToolError {
-  why: string | undefined;
   constructor(code: string, why?: string) {
     super(code);
-    this.why = why;
+    if (why !== undefined) this.why = why;
   }
 }
 
@@ -570,12 +570,12 @@ export function slotsFrom(
   if (wrong) throw new UnfitError("bad-view", wrong);
   // What was not named stays as it was, also what this model cannot judge: a column closed to it, or of what it points to.
   if (had)
-    return {
+    return keepSlots(spec, had, {
       ...Object.fromEntries(
         Object.entries(had).filter(([k]) => !none.has(k) && spec.slots.some((s) => s.id === k)),
       ),
       ...said,
-    };
+    });
   const left = spec.slots.filter((s) => !none.has(s.id));
   return fillSlots(left, columns, said);
 }

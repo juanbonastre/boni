@@ -46,6 +46,8 @@ import {
   REVIEWER_TYPE,
   ROW_FIELD,
   SITUATION_PARAMS,
+  SITUATION_SET_PARAMS,
+  SITUATION_SET_TYPE,
   SITUATION_TYPE,
   START_FROM,
   type Step,
@@ -166,6 +168,7 @@ import {
   placeChosen,
   placeOf,
   ShownOut,
+  SituationOut,
   StartedByButtons,
   useControlOf,
   usePageFields,
@@ -1695,6 +1698,7 @@ export function AutomationStepView({
       <PutOut step={step} test={state.tests[step.id]} />
       <CalledOut test={state.tests[step.id]} />
       <OpenOut test={state.tests[step.id]} />
+      <SituationOut step={step} test={state.tests[step.id]} />
       <PreparedOut test={state.tests[step.id]} />
       <WebOut test={state.tests[step.id]} locale={cite.locale} />
       <StepOutput
@@ -2007,6 +2011,9 @@ export function AutomationStepView({
                 )}
                 {asks && param.key === ASK_PARAMS.callDuring && (
                   <p className="muted small">{t("while.during")}</p>
+                )}
+                {step?.type === SITUATION_SET_TYPE && param.key === SITUATION_SET_PARAMS.when && (
+                  <p className="muted small">{t("situations.set.help")}</p>
                 )}
                 {step?.type === SITUATION_TYPE && param.key === SITUATION_PARAMS.only && (
                   <p className="muted small">{t("situations.only.help")}</p>

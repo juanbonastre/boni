@@ -173,6 +173,9 @@ describe("the panel «Añadir un paso»", () => {
       searchPanel("situación", "triggers", say, missingTypes({ ...calls, knows }));
     expect(waits(["open", "changes"])).toEqual([]);
     expect(waits(["situations"])).toEqual([{ type: "situation" }]);
+    const says = (knows: string[]) =>
+      searchPanel("situación", "steps", say, missingTypes({ ...calls, knows }));
+    expect([says(["open"]), says(["situations"])]).toEqual([[], [{ type: "situationSet" }]]);
     expect(searchPanel("falla", "triggers", say, before)).toEqual([]);
     expect(panelList("triggers", before)).toEqual({
       kind: "triggers",
@@ -216,13 +219,13 @@ describe("the panel «Añadir un paso»", () => {
     const cats = new Set(searchPanel("a", "steps", say).map((e) => specOf(e.type)?.category));
     expect(cats.size).toBe(PANEL_CATEGORIES.length);
     expect(searchPanel("zzzz", "steps", say)).toEqual([]);
-    // Empty, it is the whole list, with «Consultar una web», «Código», the five of «Usar IA», the three of «Preguntar o avisar» and «Preparar respuesta», the four of
+    // Empty, it is the whole list, with «Consultar una web», «Código», the five of «Usar IA», the three of «Preguntar o avisar», «Preparar respuesta» and «Empezar o acabar una situación», the four of
     // «Actuar en una página» and the four of calls.ts beside the catalogue (AU-30); over the triggers when the panel
     // lists them.
     expect(searchPanel("", "steps", say)).toHaveLength(
       CATALOGUE.filter((s) => s.category !== "trigger").reduce(
         (n, s) => n + (s.type === "collection" ? s.actions.length : 1),
-        19,
+        20,
       ),
     );
     expect(searchPanel("código", "steps", say)).toEqual([{ type: "code" }]);
@@ -243,6 +246,7 @@ describe("the panel «Añadir un paso»", () => {
       { type: "notify" },
       { type: "reply" },
       { type: "boni.mailReply" },
+      { type: "situationSet" },
     ]);
     expect(searchPanel("avisar", "steps", say)).toEqual([{ type: "notify" }]);
     expect(searchPanel("usuario", "empty", say)).toEqual([{ type: "manual" }]);

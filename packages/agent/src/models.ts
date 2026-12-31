@@ -124,15 +124,25 @@ const FAMILY: [RegExp, [number, number]][] = [
   [/haiku/, [1, 5]],
 ];
 
-/** What a call to Anthropic's API cost, in dollars (Haiku 5.5 costs more past 100K input tokens). */
-export function anthropicCost(model: string, input: number, output: number): number {
+/**
+ * What a call to Anthropic's API cost, in dollars (Haiku 5.5 costs more past 100K input tokens). `kept`: what it wrote to
+ * its cache, at a quarter more than a token's price, and what it read of it, at a tenth: some models charge half of
+ * that, so it may say a little more than was charged, never less.
+ */
+export function anthropicCost(
+  model: string,
+  fresh: number,
+  output: number,
+  kept: { wrote: number; read: number } = { wrote: 0, read: 0 },
+): number {
+  const input = fresh + kept.wrote + kept.read;
   const id = model.replace(/-\d{8}$/, "");
   const over = LONG_PRICES[id];
   const [i, o] =
     over && input > over.over
       ? [over.input, over.output]
       : (ANTHROPIC_PRICES[id] ?? FAMILY.find(([re]) => re.test(id))?.[1] ?? [10, 50]);
-  return (input * i + output * o) / 1_000_000;
+  return ((fresh + kept.wrote * 1.25 + kept.read * 0.1) * i + output * o) / 1_000_000;
 }
 
 /** A model reached with the account's own Anthropic key, and its dollars per million tokens. */

@@ -254,6 +254,13 @@ import {
 import { asksByCall } from "./phoneCall.ts";
 import type { Cell, FieldLabel, Row } from "./rows.ts";
 import { SITUATION_TYPE } from "./situation.ts";
+import {
+  readOutside,
+  SITUATION_SET_TYPE,
+  type SituationPort,
+  type SituationSetRecord,
+  setSituation,
+} from "./situationSet.ts";
 import { copy, fieldLabel, joinAll, StopRun, setField, TRANSFORM_AND_LOGIC } from "./steps.ts";
 import {
   batchFits,
@@ -411,6 +418,8 @@ export interface StepRecord {
   pageRead?: ControlsReadRecord;
   /** What a «Poner valor» put in a control or, in a test, would put (AU-134). */
   pageSet?: ControlSetRecord;
+  /** What an «Empezar o acabar una situación» said or, in a test, would say (D-180). */
+  situationSet?: SituationSetRecord;
   /** What a «Llamar automatización» called, and the call it waits on while its run waits (AU-112). */
   called?: CalledRecord;
   /** Until when an «Esperar» waits or waited or, in a test, would wait (AU-119). */
@@ -584,6 +593,8 @@ export interface RunDeps {
    * does not run: validation refuses it (`step.unknownType`).
    */
   pages?: PagesPort;
+  /** How «Empezar o acabar una situación» reaches his situations (situationSet.ts, D-180): the server's. */
+  situations?: SituationPort;
   /**
    * How «Llamar automatización» reaches the others (calls.ts, F18): the server's; a test's. Without one it does not run:
    * validation refuses it (`step.unknownType`).
@@ -1884,6 +1895,23 @@ class Run {
     };
   }
 
+  /** Says that one of his situations begins or is over (D-180), unless something from outside was read or decided it. */
+  setSituation(step: Step, record: StepRecord, path: Label | null): void {
+    record.situationSet = setSituation(this.deps.situations, step, {
+      test: this.input.test,
+      outside: this.outside(path),
+      now: this.deps.clock.now(),
+    });
+  }
+  /** Whether the run has read something from outside so far; a web is asked before its first step. */
+  private outside(path: Label | null): boolean {
+    const asks = this.order.some((id) => {
+      const s = this.byId.get(id);
+      return s?.type === WEB_TYPE && !s.settings?.off;
+    });
+    return asks || readOutside(this.records, path);
+  }
+
   /** What a page's controls hold now (AU-134), as the row a «Leer valores» gives. */
   readPage(step: Step, record: StepRecord): RowOut {
     const { page, held, json, label, fields } = readControls(this.controls(), step);
@@ -2144,17 +2172,19 @@ class Run {
                     ? PAGE_SET_EXECUTOR
                     : step.type === PAGE_OPEN_TYPE
                       ? PAGE_OPEN_EXECUTOR
-                      : step.type === REPLY_TYPE
-                        ? REPLY_EXECUTORS[action.mode]
-                        : step.type === CREATE_CHOSEN
-                          ? CHOSEN_EXECUTORS[action.mode]
-                          : isBoniType(step.type)
-                            ? BONI_EXECUTORS[action.mode]
-                            : flowStep(step.type)
-                              ? FLOW_EXECUTORS[step.type === CALL_TYPE ? action.mode : "pass"]
-                              : step.type === WEB_TYPE
-                                ? WEB_EXECUTOR
-                                : EXECUTORS[executorKey(step.type, action.key)]
+                      : step.type === SITUATION_SET_TYPE
+                        ? SITUATION_SET_EXECUTOR
+                        : step.type === REPLY_TYPE
+                          ? REPLY_EXECUTORS[action.mode]
+                          : step.type === CREATE_CHOSEN
+                            ? CHOSEN_EXECUTORS[action.mode]
+                            : isBoniType(step.type)
+                              ? BONI_EXECUTORS[action.mode]
+                              : flowStep(step.type)
+                                ? FLOW_EXECUTORS[step.type === CALL_TYPE ? action.mode : "pass"]
+                                : step.type === WEB_TYPE
+                                  ? WEB_EXECUTOR
+                                  : EXECUTORS[executorKey(step.type, action.key)]
       : undefined;
     // A web's retries are its own, before the run starts (IN-10): here it would only read the same answer again.
     const tries = step.type === WEB_TYPE ? 1 : 1 + Math.max(0, settings.retry.times);
@@ -2385,6 +2415,8 @@ class Run {
           if (step.type === PAGE_READ_TYPE) ctx.readPage = () => this.readPage(step, record);
           if (step.type === PAGE_SET_TYPE)
             ctx.setPage = (value) => this.setPage(step, record, value, path);
+          if (step.type === SITUATION_SET_TYPE)
+            ctx.setSituation = () => this.setSituation(step, record, path);
           if (step.type === CALL_TYPE) ctx.call = () => this.call(step, record, scope, path, index);
           if (step.type === BATCH_TYPE) {
             const size = ctx.value(step.params[BATCH_PARAMS.size] ?? BATCH_LIMITS.size.born).value;
@@ -3813,6 +3845,8 @@ export interface StepContext {
   readPage?(): RowOut;
   /** A «Poner valor» only (AU-134): puts it in its control; in a test, keeps what it would put. */
   setPage?(value: Labeled<Cell>): void;
+  /** An «Empezar o acabar una situación» only (D-180): says it. */
+  setSituation?(): void;
   /** An «Abrir página» only (AU-134): says which page opens as the run ends. */
   openPage?(): void;
   /**
@@ -3972,6 +4006,15 @@ const PAGE_SET_EXECUTOR: Executor = {
     if (!ctx.setPage)
       throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
     ctx.setPage(ctx.value(ctx.step.params[CONTROL_PARAMS.value] ?? null));
+    return { [OUT.main]: passOn(input) };
+  },
+};
+/** «Empezar o acabar una situación» (D-180): once with all the rows, which pass on. */
+const SITUATION_SET_EXECUTOR: Executor = {
+  mode: "all",
+  run: async (ctx, input) => {
+    if (!ctx.setSituation) throw new Error("no way to his situations");
+    ctx.setSituation();
     return { [OUT.main]: passOn(input) };
   },
 };

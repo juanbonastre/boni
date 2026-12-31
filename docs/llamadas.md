@@ -272,7 +272,7 @@ sin encender hasta que estén las demás partes de `situaciones.md`. Apagado, un
 - **Qué señales pueden hacerla sonar**: su mano, el Bluetooth, un sitio o unas horas; nunca algo que venga del calendario,
   donde también escriben otros, ni de una automatización. Se mira al publicar y otra vez al sonar (`situaciones.md` §4.1).
 
-**Queda para después** (`situaciones.md`): que una automatización la empiece.
+Una automatización también la empieza y la acaba, y entonces no llama (`situaciones.md` §4.2, D-180).
 
 **Cuando falla**
 

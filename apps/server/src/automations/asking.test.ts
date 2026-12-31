@@ -8,7 +8,13 @@ import {
   ProviderError,
   STEP_ABOUT,
 } from "@boni/agent";
-import { CODE_TYPE, MAIL_TYPES, OFFERED, SITUATION_TYPE } from "@boni/automations";
+import {
+  CODE_TYPE,
+  MAIL_TYPES,
+  OFFERED,
+  SITUATION_SET_TYPE,
+  SITUATION_TYPE,
+} from "@boni/automations";
 import { label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -242,7 +248,7 @@ describe("AU-141: «Pedir a Boni» on the server", () => {
     const steps = inputOf().steps as { type: string }[];
     // With no mailbox, not those of a mail (D-157); nor a situation, while they are turned off (D-127).
     const about = Object.keys(STEP_ABOUT)
-      .filter((t) => t !== SITUATION_TYPE)
+      .filter((t) => t !== SITUATION_TYPE && t !== SITUATION_SET_TYPE)
       .sort();
     expect(steps.map((s) => s.type).sort()).toEqual(about.filter((t) => !MAIL_TYPES.includes(t)));
     wireBoni({

@@ -27,9 +27,12 @@ import { SYS_FLOWS } from "./flowsCollection.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import type { MemoryView } from "./memories.ts";
+import { newPlace } from "./observations/service.ts";
 import { pendingFacts } from "./origin.ts";
 import { createPage } from "./pages.ts";
 import { keep } from "./runUndo.ts";
+import { noteCall } from "./situationHabits.ts";
+import { addSituation, SITUATIONS, sayByHand } from "./situations.ts";
 
 /** The conversation API over HTTP with a scripted planner (no model, no network). */
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -2031,5 +2034,137 @@ describe("a message the server was answering when it stopped (task 324)", () => 
     ]);
     go({ version: 1, steps: [] });
     await cut;
+  });
+});
+
+describe("what he is doing, for the chat (D-180, A-12)", () => {
+  it("D-180 · born closed; opened in Privacidad, a turn of his is told its name and since when, and nothing of what tells of it; from a shared device, none; closed again, nor what was answered then", async () => {
+    SITUATIONS.on = true;
+    try {
+      const token = await login(base, "elena");
+      const store = host.store(1);
+      const call = async (method: string, path: string, body?: unknown) => {
+        const r = await fetch(`${base}${path}`, {
+          method,
+          headers: { authorization: `Bearer ${token}` },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+        return { status: r.status, body: await r.json() };
+      };
+      const at = "/api/data/intention";
+      const { conversation } = (await call("POST", "/api/agent/conversations", {})).body;
+      /** All that the model is asked with, and what it says of what he does. */
+      const told = async (reply = "De acuerdo") => {
+        plans.push({
+          version: 1,
+          steps: [{ id: "r", op: "reply", component: "text", data: { template: lit(reply) } }],
+        });
+        const r = await call("POST", "/api/agent/turn", {
+          text: "hola",
+          conversation: conversation.id,
+        });
+        expect(r.body.status).toBe("done");
+        const { input } = asked.at(-1) as { input: { doing?: { now: unknown } } };
+        return { now: input.doing?.now, all: JSON.stringify(asked.at(-1)) };
+      };
+      const place = store.observations.putPlace(newPlace("Oficina inventada", 40.4, 0));
+      const device = { id: "d_ejemplo", name: "Aparato inventado" };
+      const made = (name: string, signs: object[]) => {
+        const s = addSituation(store, device, { name, signs });
+        if (typeof s === "string") throw new Error(s);
+        return s.id;
+      };
+      made("En el despacho", [{ kind: "place", place: place.id as string }]);
+      const car = made("En el coche", [{ kind: "bluetooth" }]);
+      const since = Date.now() - 3_600_000;
+      sayByHand(store, car, { on: true }, since);
+
+      expect((await call("GET", at)).body.chat).toBe(false);
+      expect((await told()).all).not.toContain("coche");
+      for (const bad of [{ chat: 1 }, { chat: true, now: null }])
+        expect((await call("PUT", at, bad)).status).toBe(400);
+      expect((await call("PUT", at, { chat: true })).body.chat).toBe(true);
+      const open = await told("Vas en marcha: te lo dejo para luego");
+      const local = new Intl.DateTimeFormat("sv-SE", {
+        dateStyle: "short",
+        timeStyle: "short",
+        timeZone: host.tz,
+      }).format(since);
+      expect(open.now).toEqual([{ name: "En el coche", since: local }]);
+      for (const not of ["despacho", "Oficina", "inventado", "d_ejemplo", "bluetooth", car])
+        expect(open.all, not).not.toContain(not);
+
+      // A device that others use too is told nothing, though he writes there.
+      const { device: mine = "" } = sessionUser(db, token) ?? {};
+      const trust = (t: string) =>
+        db.prepare("UPDATE devices SET trust = ? WHERE name = ?").run(t, mine);
+      trust("shared");
+      expect((await told()).now).toBeUndefined();
+      expect((await call("PUT", at, { chat: false })).status).toBe(403);
+      trust("personal");
+
+      expect((await told()).all).toContain("Vas en marcha");
+      // With nothing going on, no word of it.
+      sayByHand(store, car, { on: false }, Date.now());
+      expect((await told()).all).not.toContain('"doing"');
+      sayByHand(store, car, { on: true }, Date.now());
+      await call("PUT", at, { chat: false });
+      const shut = await told("Después de cerrar");
+      expect(shut.now).toBeUndefined();
+      expect(shut.all).not.toContain("Vas en marcha");
+      expect((await told()).all).toContain("Después de cerrar");
+      // Opened again, it is as it was.
+      await call("PUT", at, { chat: true });
+      expect((await told()).all).toContain("Vas en marcha");
+      // With none of it on this server, as closed.
+      SITUATIONS.on = false;
+      const off = await told();
+      expect([off.now, off.all.includes("Vas en marcha")]).toEqual([undefined, false]);
+    } finally {
+      SITUATIONS.on = false;
+    }
+  });
+
+  it("D-180 · what Boni proposes of a situation waits in the Bandeja of a device of his alone, and his «Sí» there is its rule", async () => {
+    SITUATIONS.on = true;
+    try {
+      const token = await login(base, "elena");
+      const store = host.store(1);
+      const call = async (method: string, path: string, body?: unknown) => {
+        const r = await fetch(`${base}${path}`, {
+          method,
+          headers: { authorization: `Bearer ${token}` },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+        return { status: r.status, body: await r.json() };
+      };
+      const s = addSituation(store, { id: "d", name: "Aparato" }, { name: "Dando clase" });
+      if (typeof s === "string") throw new Error(s);
+      sayByHand(store, s.id, { on: true }, Date.now());
+      for (let i = 0; i < 4; i++) noteCall(store, "passed", Date.now());
+      const waits = async () => (await call("GET", "/api/agent/requests")).body.habits;
+      expect(await waits()).toEqual([]);
+      const emitted = vi.spyOn(host, "emit");
+      await host.door.tick([1]);
+      expect(emitted.mock.calls).toContainEqual([1, "requests", {}]);
+      const card = { situation: s.id, name: "Dando clase", habit: "notice" };
+      expect(await waits()).toEqual([card]);
+      const { device: mine = "" } = sessionUser(db, token) ?? {};
+      const trust = (t: string) =>
+        db.prepare("UPDATE devices SET trust = ? WHERE name = ?").run(t, mine);
+      trust("shared");
+      expect(await waits()).toBeUndefined();
+      trust("personal");
+      const at = "/api/data/intention";
+      const { name: _name, ...answer } = card;
+      expect((await call("PUT", at, { ...answer, yes: "sí" })).status).toBe(400);
+      const yes = await call("PUT", at, { ...answer, yes: true });
+      expect(yes).toMatchObject({ status: 200, body: { rules: { [s.id]: { calls: "notice" } } } });
+      expect((await call("PUT", at, { ...answer, yes: true })).status).toBe(404);
+      expect(await waits()).toEqual([]);
+      emitted.mockRestore();
+    } finally {
+      SITUATIONS.on = false;
+    }
   });
 });

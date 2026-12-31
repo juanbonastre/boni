@@ -23,6 +23,7 @@ import {
   tryAgain,
   type Waits,
 } from "./intention.ts";
+import { tidyHabits } from "./situationHabits.ts";
 import { SITUATIONS, situationNames } from "./situations.ts";
 
 export interface Outgoing {
@@ -190,6 +191,7 @@ export class NoticeDoor {
       const store = host.store(account);
       const now = host.now();
       tidyIntention(store, now);
+      if (tidyHabits(store, now)) this.host.emit(account, "requests", {});
       const held = heldOf(store);
       if (!held.length) return;
       const answered = held.filter((m) => !stillAsks(store, m));

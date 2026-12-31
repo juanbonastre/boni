@@ -144,6 +144,7 @@ import {
   useWoken,
 } from "./Dictation.tsx";
 import { DraftView } from "./DraftView.tsx";
+import { HabitCard } from "./HabitCard.tsx";
 import {
   InboxEmpty,
   learningKey,
@@ -1303,12 +1304,6 @@ function Steps({
   return (
     <div className="turn-steps" aria-live="polite">
       <ol>
-        {thinking && (
-          <li className="going">
-            <span className="step-dot" aria-hidden="true" />
-            {t("chat.planning")}
-          </li>
-        )}
         {steps.map((s) => (
           <li key={s.id} className={s.done ? "done" : "going"}>
             {s.done ? (
@@ -1323,6 +1318,12 @@ function Steps({
             </span>
           </li>
         ))}
+        {thinking && (
+          <li className="going">
+            <span className="step-dot" aria-hidden="true" />
+            {t("chat.planning")}
+          </li>
+        )}
       </ol>
     </div>
   );
@@ -1616,6 +1617,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
           {live.replies.map((reply, i) => (
             <ReplyView key={i} reply={reply} />
           ))}
+          {live.text && <p className="reply-text">{live.text}</p>}
         </div>
       )}
     </div>
@@ -3120,6 +3122,7 @@ export function InboxView() {
   const queue = useInboxQueue();
   const learning = useStore((s) => s.cellNotices);
   const instructions = useStore((s) => s.instructionNotices);
+  const habits = useStore((s) => s.habitNotices);
   const list = useRef<HTMLDivElement>(null);
   const focus = useCardFocus(list);
   useEffect(() => {
@@ -3128,7 +3131,7 @@ export function InboxView() {
   return (
     <div className="agent-page" ref={list} {...focus}>
       <p className="muted small">{t("inbox.help")}</p>
-      {queue.length + learning.length + instructions.length === 0 && <InboxEmpty />}
+      {queue.length + learning.length + instructions.length + habits.length === 0 && <InboxEmpty />}
       {queue.map((x) =>
         "p" in x ? (
           <ProposalCard key={x.p.id} p={x.p} wide />
@@ -3144,6 +3147,11 @@ export function InboxView() {
       {learning.map((c) => (
         <Part key={learningKey(c)} on={c}>
           <LearningCard c={c} />
+        </Part>
+      ))}
+      {habits.map((c) => (
+        <Part key={c.situation} on={c}>
+          <HabitCard c={c} />
         </Part>
       ))}
     </div>
