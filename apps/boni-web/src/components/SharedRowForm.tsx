@@ -73,6 +73,8 @@ export function SharedRowForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wrong, setWrong] = useState<Record<string, string>>({});
+  /** Of a new one whose amount has a sign: earned, not spent. Kept with what is written, once something is. */
+  const [earned, setEarned] = useState(!!draft?.earned);
   const id = useId();
   // What was written before the level went down is still there to be read, and thrown away by hand.
   const may = c.level !== "read" || !!draft;
@@ -97,7 +99,8 @@ export function SharedRowForm({
   /** Writes in what is being written; put back as it was, it is not a change any more. */
   const change = (to: (d: SharedDraft) => SharedDraft) => {
     if (busy) return;
-    setSharedDraft(key, to(sharedDraft(key) ?? newDraft(c, isNew ? null : whole)));
+    const first = { ...newDraft(c, isNew ? null : whole), ...(earned ? { earned } : {}) };
+    setSharedDraft(key, to(sharedDraft(key) ?? first));
     setError(null);
   };
   const type = (f: DataField, v: string | string[] | boolean) => {
@@ -108,6 +111,9 @@ export function SharedRowForm({
       typeof v === "boolean" ? as === true : Array.isArray(v) ? (as ?? []) : cellText(f, as, lang);
     change((d) => ({ ...d, typed: same(v, before) ? rest : { ...rest, [f.id]: v } }));
   };
+  /** What is chosen gives an amount its sign, not how it was typed: one with none was kept as earned (D-144). */
+  const signed = (v: DataValue): DataValue =>
+    typeof v === "number" ? (earned ? Math.abs(v) : -Math.abs(v)) : v;
   const save = async () => {
     if (busy) return;
     if (!draft) return onClose();
@@ -124,7 +130,7 @@ export function SharedRowForm({
       if (f.type === "select") to[f.id] = v || null;
       else {
         const got = readCell(f, v, { lang, was: as });
-        if (got.ok) to[f.id] = got.value;
+        if (got.ok) to[f.id] = isNew && f.id === c.signed ? signed(got.value) : got.value;
         else bad[f.id] = problemText(t, got.problem, f, lang);
       }
     }
@@ -363,6 +369,26 @@ export function SharedRowForm({
               <p className="shared-now" role="status">
                 {t("shared.goneRow")}
               </p>
+            )}
+            {isNew && may && c.signed && (
+              <fieldset className="field shared-choices" aria-label={t("shared.kind")}>
+                <div className="choices">
+                  {[false, true].map((is) => (
+                    <button
+                      key={String(is)}
+                      type="button"
+                      className={`choice${earned === is ? " on" : ""}`}
+                      aria-pressed={earned === is}
+                      onClick={() => {
+                        setEarned(is);
+                        if (draft) change((d) => ({ ...d, earned: is }));
+                      }}
+                    >
+                      {t(is ? "shared.earned" : "shared.spent")}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
             )}
             {c.fields.map(control)}
             {c.text &&

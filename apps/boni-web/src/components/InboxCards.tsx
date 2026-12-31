@@ -1,6 +1,7 @@
 // By its path: the calendar's rule for a start that moves, and nothing else of its package.
 
 import {
+  clockIn,
   END_PARTS,
   endsBeforeStart,
   hasLength,
@@ -339,6 +340,14 @@ const partsOf = (x: DataType, values: Record<string, DataValue>): WhenParts =>
   Object.fromEntries(
     whenFields(x).map((f, i) => [WHEN_PARTS[i], (f?.key && values[f.key]) ?? null]),
   );
+/** When it is by the clock of here, one with a zone of its own too (D-141), as the server says it of the card. */
+function seenWhen(x: DataType, values: Record<string, DataValue>) {
+  const { day, start, end } = saidWhen(partsOf(x, values), deviceZone());
+  const own = x.fields.find((f) => f.id === x.zoneField)?.key;
+  return day === null
+    ? { day, start, end }
+    : clockIn({ day, start, end }, own && values[own], deviceZone());
+}
 /**
  * The values with one changed on the card (problem 26): a start that moves takes its end with it, seen at once, and
  * one that would leave the end before the start is null (the card keeps what it had and says so).
@@ -652,11 +661,9 @@ function useCorrection(p: Proposal) {
       collection: name ?? c.collection,
     };
     if (!chosen) return base;
-    const at = saidWhen(partsOf(chosen, edit.values), deviceZone());
+    const at = seenWhen(chosen, edit.values);
     const from = types?.find((x) => x.id === c.collectionId);
-    const was = from
-      ? saidWhen(partsOf(from, proposed.values), deviceZone())
-      : { day: c.day, start: c.start, end: c.end };
+    const was = from ? seenWhen(from, proposed.values) : { day: c.day, start: c.start, end: c.end };
     if (at.day === was.day && at.start === was.start && at.end === was.end) return base;
     const calendar = c.calendar && {
       ...c.calendar,

@@ -40,7 +40,8 @@ export interface TodayItem {
   doneField: string | null;
   /**
    * Of a series kept in one record, which of its times this is and that time's last day, both YYYY-MM-DD: what a tick
-   * says back, as with one left undone, for the others to stay as they are (task 325). Null for any other.
+   * says back, as with one left undone, for the others to stay as they are (task 325), and the day its page opens on,
+   * which «Solo este evento» is for (D-143). Null for any other.
    */
   time: string | null;
   day: string | null;
@@ -192,7 +193,7 @@ export async function todayOf(
     const s = store.get(id);
     const def = s && s.entity.deleted === undefined ? types[s.entity.type] : undefined;
     if (!s || !def) continue;
-    const time = e.isTask ? (e.occurrenceDay ?? null) : null;
+    const time = e.occurrenceDay ?? null;
     // In a calendar that keeps no days taken out, one time of it alone cannot be ticked.
     const box =
       e.isTask && (time === null || daysApart(model, e)) ? taskDoneField(store, def.id) : null;

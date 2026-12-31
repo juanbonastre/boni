@@ -280,7 +280,8 @@ function QuickAdd({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = c.fields.find((f) => f.id === c.title);
-  const quick = !!field && TYPED.has(field.type);
+  // One with an amount asks first whether it was spent or earned, as its owner's does (D-144): in the form.
+  const quick = !!field && TYPED.has(field.type) && !c.signed;
   const typed = field ? draft?.typed[field.id] : undefined;
   const words = typeof typed === "string" ? typed : "";
   const write = (text: string) => {

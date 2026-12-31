@@ -12,6 +12,10 @@ import type { SystemCollections } from "./systemCollections.ts";
 import { SCREEN_ID } from "./v1/capture.ts";
 import { MOVEMENTS } from "./v1/storeMoney.ts";
 
+/** The field whose sign the capture form gives (D-144): the amount of the one collection that form writes in. */
+export const signedField = (store: UserStore, type: string): string | null =>
+  type === MOVEMENTS ? (rolesOf(store.schema(), type).amount ?? null) : null;
+
 export function typesShown(store: UserStore, mailType: string | null, sys?: SystemCollections) {
   // The collections Boni Calendar shows (its definitions are read once and kept: calendarDefs).
   const shown = new Set(calendarDefs(store).map((p) => p.type));
@@ -37,8 +41,7 @@ export function typesShown(store: UserStore, mailType: string | null, sys?: Syst
       ...(zone ? { zoneField: zone } : {}),
       // How its events repeat: one of them changed or deleted asks which ones it is for (D-143).
       ...(repeats ? { repeats } : {}),
-      // Its amounts have a sign, which its form gives (D-144): only of the one collection that form writes in.
-      ...(roles.amount && t.id === MOVEMENTS ? { form: SCREEN_ID } : {}),
+      ...(signedField(store, t.id) ? { form: SCREEN_ID } : {}),
       // The mail's collection: what arrived, read only, opened as a mail (decided 2026-11-02; D-22).
       ...(t.id === mailType ? { readOnly: true, view: "mail" as const } : {}),
       // What the bank gave, as it came (docs/bancos.md §5).
