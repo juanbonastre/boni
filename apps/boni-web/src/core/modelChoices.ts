@@ -71,7 +71,8 @@ export interface ModelOptions {
   /** «El de la cuenta» and the model that answers it now, by name; null: «Sin modelo». */
   account: string | null;
   tags: TagOption[];
-  models: { value: string; name: string }[];
+  /** `plan`: it is of the owner's own Claude plan, offered in the chat alone (D-126). */
+  models: { value: string; name: string; plan?: true }[];
   /** The stored value is no longer offered (a model gone, a tag deleted): it is said in the list itself. */
   gone: string | null;
 }
@@ -95,7 +96,14 @@ export function modelOptions(
           answers: t.answers ? nameOfId(t.answers) : null,
           off: t.state === "ok" ? null : t.state,
         }));
-  const models = (c?.models ?? []).map((m) => ({ value: m.id, name: modelName(m.model) }));
+  const models: ModelOptions["models"] = (c?.models ?? []).map((m) => ({
+    value: m.id,
+    name: modelName(m.model),
+  }));
+  // A step's dropdown has the tags; the chat's does not, and it alone has the plan's.
+  if (o.tags === false)
+    for (const m of c?.chat ?? [])
+      models.push({ value: m.id, name: modelName(m.model), plan: true });
   const known =
     value === "" || tags.some((t) => t.value === value) || models.some((m) => m.value === value);
   return {

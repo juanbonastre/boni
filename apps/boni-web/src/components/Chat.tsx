@@ -995,8 +995,9 @@ function ChatMode() {
 
 /**
  * The model this conversation plans with (AU-242): «El de la cuenta» and the models that answer as «Agente», no tags
- * (in the chat a model is chosen). It ends in «Añadir modelo», which opens Ajustes → Modelos, only where «Modelos» can
- * be changed: a personal device that is not the phone (AU-243).
+ * (in the chat a model is chosen), then those of the owner's own Claude plan, where it is on (D-126). It ends in
+ * «Añadir modelo», which opens Ajustes → Modelos, only where «Modelos» can be changed: a personal device that is not
+ * the phone (AU-243).
  */
 function ModelChip() {
   const t = useStore((s) => s.t);
@@ -1044,7 +1045,13 @@ function ModelChip() {
         title={t("chat.model")}
         onClick={() => setOpen(!open)}
       >
-        <span>{current ? current.name : (own ?? t("chat.model"))}</span>
+        <span>
+          {current
+            ? current.plan
+              ? t("chat.modelPlanChip", { model: current.name })
+              : current.name
+            : (own ?? t("chat.model"))}
+        </span>
         <ChevronDown size={12} strokeWidth={1.8} />
       </button>
       {open && (
@@ -1074,6 +1081,7 @@ function ModelChip() {
               }}
             >
               <span>{m.name}</span>
+              {m.plan && <span className="muted small">{t("chat.modelPlan")}</span>}
               {m === current && <Check size={13} strokeWidth={2} />}
             </button>
           ))}

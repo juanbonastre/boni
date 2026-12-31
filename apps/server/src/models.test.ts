@@ -1468,7 +1468,7 @@ describe("«Modelos» without uses (§5.16)", () => {
     // Without its key, nowhere; the chat's list is the same gate.
     t.models.setKey(1, "openrouter", null);
     expect(ids("agent")).toEqual([SERVER_AGENT]);
-    expect(t.models.plannerChoices(1).map((c) => c.id)).toEqual([SERVER_AGENT]);
+    expect(t.models.plannerChoices(1, "personal").map((c) => c.id)).toEqual([SERVER_AGENT]);
   });
 
   it("AU-236 · a step and a conversation that chose nothing use the account's row of their kind, read at each run; «Decisión» shows only with a decision model", async () => {
@@ -1505,7 +1505,7 @@ describe("«Modelos» without uses (§5.16)", () => {
       ["decision", JEV],
     ]);
     // What chose nothing reads the row each time it is asked: the chat's «El de la cuenta», a step's.
-    expect(t.models.plannerChoices(1)[0]).toMatchObject({ id: A, current: true });
+    expect(t.models.plannerChoices(1, "personal")[0]).toMatchObject({ id: A, current: true });
     expect(t.models.stepProvider(1, "agent", null)).toMatchObject({ model: "ejemplo/modelo-a" });
     expect(t.models.setAccountRow(1, "agent", null)).toBe("done");
     expect(t.models.stepProvider(1, "agent", null)).toMatchObject({ model: "claude-opus-5-5" });
@@ -1686,22 +1686,22 @@ describe("«Modelos» without uses (§5.16)", () => {
     t.load(A, B);
     t.evaluated(A, ["agent", "reading"]);
     t.evaluated(B, ["reading"]);
-    expect(t.models.plannerChoices(1).map((c) => [c.id, c.current])).toEqual([
+    expect(t.models.plannerChoices(1, "personal").map((c) => [c.id, c.current])).toEqual([
       [SERVER_AGENT, true],
       [A, false],
     ]);
-    expect(t.models.plannerProvider(1, A)).not.toBeNull();
-    expect(t.models.plannerProvider(1, B)).toBeNull();
+    expect(t.models.plannerProvider(1, A, "personal")).not.toBeNull();
+    expect(t.models.plannerProvider(1, B, "personal")).toBeNull();
     // With a tag in the row, «El de la cuenta» is the model it answers with now.
     const tag = (t.models.addTag(1, "Agente") as { id: string }).id;
     t.models.tagModel(1, A, [tag], false);
     t.models.setAccountRow(1, "agent", tag);
-    expect(t.models.plannerChoices(1)[0]).toMatchObject({ id: A, current: true });
+    expect(t.models.plannerChoices(1, "personal")[0]).toMatchObject({ id: A, current: true });
     // A model removed is no choice: the conversation that named it plans with the account's (agent.ts).
     t.models.setAccountRow(1, "agent", null);
     t.models.removeModel(1, A, true);
-    expect(t.models.plannerProvider(1, A)).toBeNull();
-    expect(t.models.plannerChoices(1).map((c) => c.id)).toEqual([SERVER_AGENT]);
+    expect(t.models.plannerProvider(1, A, "personal")).toBeNull();
+    expect(t.models.plannerChoices(1, "personal").map((c) => c.id)).toEqual([SERVER_AGENT]);
   });
 
   it("AU-239 · a tag with two models answers with the first in the list's order, an expired evaluation changes nothing and a model never evaluated is never taken", () => {
@@ -1917,7 +1917,7 @@ describe("«Modelos» without uses (§5.16)", () => {
       t.evaluated(SERVER_AGENT, ["agent"]);
       delete t.refuses.anthropic;
       t.refuses.openrouter = "bad-key";
-      const chosen = t.models.plannerProvider(1, A);
+      const chosen = t.models.plannerProvider(1, A, "personal");
       expect(await chosen?.complete({ ...req, role: "planner" })).toMatchObject({
         model: "claude-opus-5-5",
         instead: { of: "ejemplo/modelo-a", why: "bad-key" },
@@ -2008,7 +2008,7 @@ describe("«Modelos» without uses (§5.16)", () => {
     expect(t.models.resolveModel(1, "reading", null)).toMatchObject({ id: before.reader });
     expect(t.models.modelRefOf(1, "reviewer")).toBe(before.reviewer);
     expect(t.models.resolveModel(1, "agent", E)).toMatchObject({ id: E });
-    expect(t.models.plannerChoices(1).map((c) => c.id)).toContain(E);
+    expect(t.models.plannerChoices(1, "personal").map((c) => c.id)).toContain(E);
     expect(t.models.resolveModel(1, "reading", STEP)).toMatchObject({ id: STEP });
     // Offered where it was (an evaluation in date of its use) and nowhere else; the reviewer's model is offered for
     // «Lectura», since its cases are the reading's (§5.16, the table of the uses).

@@ -2053,7 +2053,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   written, up to about eight lines, with no resize grip; inside, below the text, the model the conversation plans with, by its name
   («Claude Opus 5.5»; `calledModel`, wherever a model is named; one the code does not know is said by its id)
   (a quiet chip; its menu lists «El de la cuenta» with the model that answers it and the models offered for «Agente»,
-  never a tag, and on a personal device off the phone ends in «Añadir modelo», which opens Ajustes → Modelos; §5.16
+  never a tag, then those of the owner's own Claude plan where it is on, each with a muted «de tu plan», the chip then saying
+  «Claude Opus 5.6 · tu plan» (D-126), and on a personal device off the phone ends in «Añadir modelo», which opens Ajustes → Modelos; §5.16
   AU-242; what it offers follows a change in Modelos with the chat left open, as a step's «Modelo» does) and a round
   button on the right: an arrow that sends, or a square that stops the turn («Parar»; the turn then says «Parado.» in
   muted text, never as an error). **What is sent while Boni answers waits its turn** (task 222): its bubble at 65 %
@@ -3263,7 +3264,11 @@ AU-222). Who answers it or puts it away is what the server
   per million tokens and providers; each group cheapest first; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
   enters at the end «Sin evaluar», asking for its connection's key in «Claves» when missing. On the phone and on a
   shared device the page only reads: no grip, no «Mover», «Cambiar», «Quitar», «Evaluar», «Añadir modelo» nor tag
-  field, and a muted «Solo lectura en este dispositivo» (AU-243). Then the month's spending against the budget (a
+  field, and a muted «Solo lectura en este dispositivo» (AU-243). **«Tu plan de Claude»** (task 363, D-126), only for the
+  account whose plan the server has and on a personal device: one box with a switch, «Contestar en el chat con mi plan de
+  Claude»; under it, muted, what it spends and where it is used, what Anthropic keeps, with «Verlo en Claude», and its state in
+  a line («Listo: Claude Code 2.1.358, con la sesión iniciada», «Falta iniciar sesión: …», «El contenedor de Claude Code no
+  contesta en tu servidor»). Not ready, it cannot be turned on and «Mirar otra vez» asks again. Then the month's spending against the budget (a
   tile with its bar; each model's € is on its row) and «Cambiar el presupuesto», by the line that says the budget and
   its warning («Presupuesto: 10,00 € al mes, aviso al 80 %»; with Boni's «Aviso del presupuesto» turned off, «…,
   aviso apagado»; with a budget of 0 €, «Sin presupuesto», and the tile's bar never in its warning colour: states in

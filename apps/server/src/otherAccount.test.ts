@@ -102,8 +102,8 @@ beforeAll(async () => {
   });
   host.models = models;
   host.providersFor = (a) => models.providers(a);
-  host.plannerChoices = (a) => models.plannerChoices(a);
-  host.plannerFor = (a, id) => models.plannerProvider(a, id);
+  host.plannerChoices = (a, trust) => models.plannerChoices(a, trust);
+  host.plannerFor = (a, id, trust) => models.plannerProvider(a, id, trust);
   // The piece that installs releases, with one waiting to be installed.
   mkdirSync(join(dir, "update", "out"), { recursive: true });
   mkdirSync(join(dir, "update", "in"));
