@@ -19,6 +19,7 @@ import {
   dataRowTarget,
   type FilterItem,
   filterRulesOf,
+  isDay,
   liveRules,
   MAX_VIEWS,
   type MarkdownSource,
@@ -2032,7 +2033,7 @@ function addressLaunch(h: Host): string | null {
 /** The record a «note:» screen names and, of one that is a whole series, which day of it: `note:<id>[@YYYY-MM-DD]`. */
 function noteOf(screen: string): { id: string; day?: string } {
   const [, id = "", day] = /^note:(.*?)(?:@(\d{4}-\d\d-\d\d))?$/s.exec(screen) ?? [];
-  return { id, ...(day ? { day } : {}) };
+  return { id, ...(day && isDay(day) ? { day } : {}) };
 }
 
 /**
@@ -10642,7 +10643,7 @@ export async function openNoteAt(id: string, day?: string) {
   flushPage();
   const flushed = flushRowBody();
   const loading: View =
-    before.kind === "row" && !before.type && before.id === id
+    before.kind === "row" && !before.type && before.id === id && before.day === day
       ? before
       : {
           kind: "row",
@@ -10654,7 +10655,8 @@ export async function openNoteAt(id: string, day?: string) {
   through = null;
   const back = () => {
     if (get().view !== loading) return;
-    if (before.kind === "row" && before.type) void openRow(before.type, before.id);
+    if (before.kind === "row" && before.type)
+      void openRow(before.type, before.id, undefined, false, undefined, before.day);
     else if (before.kind === "page") void openPage(before.id);
     else set({ view: before.kind === "row" ? { kind: "home" } : before });
   };

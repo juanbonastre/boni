@@ -212,9 +212,12 @@ export function SharedRowForm({
         const fields = Array.isArray(said?.fields) ? (said.fields as string[]) : [];
         // Its text is compared on its own: taken from here, a change of it would pass unseen.
         const { body, bodyMark } = had.from;
+        // An amount somebody else put meanwhile, over none typed here, has its sign: nothing to ask of it any more.
+        const { earned: _, ...rest } = had;
+        const theirs = !!c.signed && had.typed[c.signed] === undefined;
         if (now)
           setSharedDraft(key, {
-            ...had,
+            ...(theirs && (now.values[c.signed as string] ?? null) !== null ? rest : had),
             from: { ...now, ...(body === undefined ? {} : { body, bodyMark }) },
             changed: [...new Set([...had.changed, ...fields])],
           });

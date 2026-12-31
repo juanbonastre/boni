@@ -635,8 +635,19 @@ describe("the inbox's card for a proposal", () => {
     expect([on("2026-10-06"), on("2026-11-03")]).toEqual([["00:30–01:30"], []]);
     store.update(made, values({ [id("Repite")]: "FREQ=WEEKLY" }), { actor: "user" });
     expect([on("2026-10-06"), on("2027-11-01")]).toEqual([["00:30–01:30"], ["23:30–23:59"]]);
+    // One that goes past midnight here lasts until the end of its day, as one that does not repeat.
+    store.update(
+      made,
+      values({
+        [id("Zona horaria")]: null,
+        [id("Hora de inicio")]: "23:00",
+        [id("Hora de fin")]: "01:00",
+      }),
+      { actor: "user" },
+    );
+    expect(on("2026-10-12")).toEqual(["23:00–23:59"]);
     store.remove(made, { actor: "user" });
-    expect([on("2026-10-06"), on("2026-11-03")]).toEqual([[], []]);
+    expect([on("2026-10-12"), on("2026-11-02")]).toEqual([[], []]);
   });
 
   it("a split calendar's day holds each record once, its branch's too, and is kept while nothing changes (task 43)", () => {

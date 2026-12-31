@@ -558,8 +558,12 @@ function repeatingOf(
 ): Repeating | null {
   if (!spec.repeats) return null;
   const rule = parseRule(values[spec.repeats.rule]);
-  const when = rule && readWhen(spec.repeats.when, values as Values, store.zone);
+  let when = rule && readWhen(spec.repeats.when, values as Values, store.zone);
   if (!rule || !when) return null;
+  // An end before its start is of the next day, as for a record that does not repeat (`itemOf`).
+  const [from, till] = [spec.start, spec.end].map((f) => (f ? textOf(values[f]) : ""));
+  if (when.kind === "timed" && when.end === when.start && from && till && till < from)
+    when = { ...when, end: when.start + (minutesOf(till) - minutesOf(from) + 1440) * 60_000 };
   const out = spec.repeats.out ? values[spec.repeats.out] : null;
   const exdates = (Array.isArray(out) ? out : []).map(isoToDay).filter((d) => d !== null);
   return { item, series: { id: item.id, when, recurrence: rule, exdates } as unknown as CalEvent };
