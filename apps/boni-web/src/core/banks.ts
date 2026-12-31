@@ -52,6 +52,9 @@ export interface BanksView {
   money: boolean;
   /** Whether a month can be closed by talking with Boni (D-152); no, with a server before it. */
   closes: boolean;
+  /** The collections his money could go in, and the one it goes in; none, with a server before D-169. */
+  places: { id: string; name: string }[];
+  place: string | null;
   alone: boolean;
   reading: boolean;
   connections: BankView[];
@@ -108,6 +111,10 @@ export function parseBanks(b: unknown): BanksView | null {
     type: str(v.type, 80) || null,
     money: v.money === true,
     closes: v.closes === true,
+    places: list(v.places, (p) =>
+      typeof p.id === "string" ? { id: p.id, name: str(p.name, 200) } : null,
+    ),
+    place: str(v.place, 80) || null,
     alone: v.alone === true,
     reading: v.reading === true,
     connections: list(v.connections, (c) =>

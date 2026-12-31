@@ -66,6 +66,7 @@ import { rowUiOf } from "./data.ts";
 import { fileFacts } from "./fileActions.ts";
 import type { MoneyReads } from "./money/book.ts";
 import { pendingFacts } from "./origin.ts";
+import { ownViewFrom } from "./ownViews.ts";
 import { getPage } from "./pages.ts";
 import { automationReader } from "./screenAutomation.ts";
 import {
@@ -808,6 +809,7 @@ function screenReader(
     const reads: MoneyReads = {
       // The whole schema: what the money needs is asked for by name, and refused here when it is closed.
       schema: () => store.schema(),
+      setting: (key) => store.setting(key),
       get: (id) => {
         const s = view.get(id);
         const got = s && open(s.entity.type) ? seen(s) : null;
@@ -951,6 +953,25 @@ function screenReader(
         : [];
     });
     if (rules.length) out.filter = list(rules, code);
+    // One of his views (docs/vistas.md): which, and the column of each slot, those he may read.
+    const own = v.layout === "own" && v.own ? view.get(v.own.view) : null;
+    const drawn = own && own.entity.deleted === undefined ? ownViewFrom(own.entity) : null;
+    if (v.own && drawn)
+      out.own = rec(
+        {
+          view: leaf(drawn.name, own?.labels.f_name ?? by),
+          slots: rec(
+            Object.fromEntries(
+              Object.entries(v.own.slots).flatMap(([slot, id]) => {
+                const f = key(def, id);
+                return f ? [[slot, leaf(fieldName(f), code)]] : [];
+              }),
+            ),
+            code,
+          ),
+        },
+        code,
+      );
     return rec(out, code);
   };
 

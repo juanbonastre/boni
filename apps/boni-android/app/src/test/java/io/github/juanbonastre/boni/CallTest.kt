@@ -439,6 +439,15 @@ class CallTest {
         val gone = Line("sí", "#1").apply { fails = "Has elegido" }
         assertThrows(CallTalk.Cannot::class.java) { gone.talk(question("yesNo"), test = this) }
         assertEquals(listOf("s_1 {\"yes\":true} false"), gone.sent)
+        // Refused, kept to be sent later or answered elsewhere, it is said as with one that was spoken.
+        for ((how, says) in listOf(
+            CallTalk.Sent.How.REFUSED to "No he podido guardarlo.", CallTalk.Sent.How.KEPT to "Ahora no llego a tu servidor.",
+            CallTalk.Sent.How.GONE to "Esa ya no hace falta.",
+        )) {
+            val touched = Line("sí", "#1").apply { this.how = how }
+            touched.talk(question("yesNo"), test = this)
+            assertTrue("$how", touched.said.any { it.startsWith(says) } && "Guardado." !in touched.said)
+        }
         // What he said read back, a touched «No» is a no: it is asked again, and nothing is sent.
         val no = Line("#1", "El lunes", "#2", "El lunes", "#2")
         assertEquals(CallTalk.End.LEFT, no.talk(question(), test = this))

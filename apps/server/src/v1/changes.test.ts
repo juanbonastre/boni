@@ -19,7 +19,7 @@ function service(before: (o: typeof START) => void = () => {}) {
       if (o.broken) throw new Error("the store is closed");
       return o.print;
     },
-    version: () => o.version,
+    version: () => String(o.version),
   };
   const v1 = new V1Service({
     store: new V1Store(openDb(":memory:")),
