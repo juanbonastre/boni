@@ -4,6 +4,7 @@
  * from where things come in to where they end, with its frames around a group (`mapLayout`, dagre); the steps of an
  * automation unfolded on it are laid out by automations/onMap.ts. Pure: the same map gives the same picture every time.
  */
+import type { MapEdgeKind, MapKind } from "@boni/entities/shared";
 import dagre from "@dagrejs/dagre";
 
 export interface StepLayout {
@@ -18,34 +19,6 @@ export interface StepLayout {
 
 // ------------------------------------------------------------------ the map
 
-export type MapKind =
-  | "connector"
-  | "collection"
-  | "boni"
-  | "actor"
-  | "page"
-  /** A block of a page that paints a collection, or a value (a «Control») one of them reads. */
-  | "block"
-  | "device"
-  /** An automation, as its published version says (AU-47): never one never published. */
-  | "automation";
-export type MapEdgeKind =
-  | "brings"
-  | "starts"
-  | "reads"
-  | "writes"
-  | "proposes"
-  | "accepts"
-  | "decides"
-  | "learns"
-  | "improves"
-  | "shows"
-  /** A page's value into the blocks that read it (docs/sistema.md §4.6 point 7). */
-  | "controls"
-  /** An automation's «Abrir página» (docs/automatizaciones.md AU-134). */
-  | "opens"
-  /** Out to the account's devices: what an automation's «Avisar» or a turn of the conversation told them. */
-  | "tells";
 /** A node of the map as the server computes it (apps/server flowMap.ts), with what the lenses look at. */
 export interface MapNodeLike {
   id: string;

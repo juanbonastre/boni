@@ -1,6 +1,7 @@
 // Automations for the tests, built by step name, with ids generated like the app's (a prefix and a ULID) from a
 // seeded generator so a test repeats exactly, and collections whose keys and fields are ids too: invented data, never
 // anyone's names (D-14). Steps have no id kind of their own yet: `s_` is the tests' until the editor gives them one.
+
 import { type FieldType, type IdKind, newId } from "@boni/entities";
 import { rng } from "../../entities/src/random.test-util.ts";
 import { bornParams } from "./catalogue.ts";
@@ -11,10 +12,10 @@ import {
   type Automation,
   FORMAT,
   MAIN,
-  type ParamValue,
   type Step,
   type StepSettings,
 } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import type { ValidationContext } from "./validate.ts";
 
 /** A fixed instant (2026-11-02 09:30 UTC): ids made with it sort in the order they were made. */

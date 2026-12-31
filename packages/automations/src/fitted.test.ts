@@ -1,6 +1,7 @@
 // What a step writes is a value its field takes (task 249; AU-52, AU-121, AU-173): what the editor's «Fijo» gives is
 // put as the field holds it, a value it does not take fails before anything is asked of the owner, and one the model
 // gave is refused and told to it. Collections with generated ids, a scripted model and no store but the tests' own.
+
 import { describe, expect, it } from "vitest";
 import { analyst, answer, call, go, lit, obj, plan, scripted } from "./agent.test-util.ts";
 import { collection, ids, sketch } from "./automation.test-util.ts";
@@ -8,7 +9,8 @@ import { PERMISSION } from "./catalogue.ts";
 import { newConnection } from "./connections.ts";
 import type { Change, Collections } from "./effects.ts";
 import { StepFault } from "./failures.ts";
-import { ACTION, type ParamValue } from "./format.ts";
+import { ACTION } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import { type Cell, fitted } from "./rows.ts";
 import { OWN, policy, start, store } from "./run.test-util.ts";
 

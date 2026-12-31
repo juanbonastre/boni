@@ -45,8 +45,10 @@ import { AgentHost, serveAgent } from "../agent.ts";
 import { AUTO_AREA, setAutoState } from "../autoAccept.ts";
 import { MAIL_FLOW } from "../boniIds.ts";
 import { flowsCollection } from "../flowsCollection.ts";
-import { inboxCard, likeKey } from "../inboxCard.ts";
+import { inboxCard } from "../inboxCard.ts";
 import { AUTHSERV, authservSeen } from "../mail.ts";
+import { automationLabel } from "../ownerLabels.ts";
+import { likeKey } from "../proposalReading.ts";
 import { mailWhat } from "../runInfo.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { runRowOf } from "./acceptRunName.ts";
@@ -75,11 +77,13 @@ import {
 } from "./mailPieces.ts";
 import { mailAutomations, passMail } from "./mailRuns.ts";
 import { automationPolicy, consentIn } from "./policy.ts";
-import { type RunProposalView, triggerMail } from "./proposal.ts";
+import type { RunProposalView } from "./proposal.ts";
 import { publish, setEnabled } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import { cite, folder, HAND, made, NOW, OWNER, ok, ZONE } from "./run.test-util.ts";
 import { answerAsk, expireWaits, runBoni, runsOf, undoAutomationRun } from "./runs.ts";
-import { automationLabel, keepDraft, publishedOf, testAutomation, testRows } from "./service.ts";
+import { keepDraft, testAutomation, testRows } from "./service.ts";
+import { triggerMail } from "./triggerMail.ts";
 import { askCardId, askPlace } from "./waits.ts";
 
 /** A mail's text, as the trigger labels it: from outside (invented). */
@@ -1930,6 +1934,45 @@ describe("mail as an automation (§5.17)", () => {
       expect(JSON.stringify(publishedOf(s, MAIL_FLOW)?.automation)).not.toMatch(
         /"(mode|permission)":"yes"/,
       );
+    } finally {
+      s.close();
+    }
+  });
+
+  it("AU-221 · AU-245 · a new drawing of Boni's runs with the «Modelo» he chose for the «Lectora» even when it could not be chosen today: publishing by hand asks for another, a deploy does not", () => {
+    const s = mailStore();
+    try {
+      wired(s);
+      converted(s);
+      const model = "openrouter:ejemplo/modelo-viejo";
+      const mine = () => publishedOf(s, MAIL_FLOW)?.automation as Automation;
+      const his = {
+        ...mine(),
+        steps: mine().steps.map((x) =>
+          x.type === "boni.mailReader"
+            ? { ...x, params: { ...x.params, [BONI_PARAMS.model]: model } }
+            : x,
+        ),
+      };
+      const { rev } = ok(keepDraft(s, MAIL_FLOW, his, HAND));
+      expect(publish(s, MAIL_FLOW, { rev }, OWNER)).toMatchObject({
+        refused: "blocked",
+        problems: [{ code: "param.value", param: "model" }],
+      });
+      // Published while it could be chosen.
+      wireAutomationModels(null);
+      ok(publish(s, MAIL_FLOW, { rev }, OWNER));
+      wired(s);
+      const roomier = () => {
+        const a = drawReadMail(CONFIG) as Automation;
+        return { ...a, settings: { limits: { ...a.settings.limits, ms: 450_000 } } };
+      };
+      const boni = { id: MAIL_FLOW, boni: "readMail" as const, draw: roomier };
+      expect(keepBoni(s, boni, NOW + 60_000)).toBe("published");
+      expect(mine().settings.limits?.ms).toBe(450_000);
+      expect(
+        mine().steps.find((x) => x.type === "boni.mailReader")?.params[BONI_PARAMS.model],
+      ).toBe(model);
     } finally {
       s.close();
     }

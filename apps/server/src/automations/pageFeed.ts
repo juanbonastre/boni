@@ -12,20 +12,22 @@
  *   data's version, the automation's) is not computed again for a minute. One runs at a time, so a page of several never
  *   takes the server from the rest.
  */
+
 import type { Automation, Cell } from "@boni/automations";
 import { abilities, fedContent, PeopleFault, rowsAtEnd } from "@boni/automations";
 import { join } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { controlsOf, feedsOf, MAX_FEEDS, type PageFeed, shownAs } from "@boni/views";
-import { passedTo } from "../buttons.ts";
 import { madeOf } from "../data.ts";
+import { automationLabel } from "../ownerLabels.ts";
 import { getPage } from "../pages.ts";
 import { collectionNamed } from "./collections.ts";
 import { passLabel } from "./controls.ts";
+import { passedTo } from "./pageStart.ts";
 import { FED, inHisWords, shownOn, startableOf } from "./pages.ts";
 import { type FedRun, runToFeed } from "./publish.ts";
+import { publishedOf } from "./published.ts";
 import type { RunHand } from "./runs.ts";
-import { automationLabel, publishedOf } from "./service.ts";
 import { leaving } from "./words.ts";
 
 /** How long a result with nothing changed since is good for: what an automation says of «now» goes on. */

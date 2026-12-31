@@ -609,6 +609,39 @@ const twins: Record<string, Twin> = {
     },
     never: /a la vista|sin nada de eso|huerto/,
   },
+  "the titles of a whole collection he keeps from it, which another one is split by": {
+    limit: (s) => s.access.setGrant(LECTOR, PLAN, "none", "t"),
+    differ(s, second) {
+      s.update(
+        ids.kept as string,
+        writes(s, PLAN, { $title: second ? "Zeta otra" : "Zeta ocho" }),
+        BY,
+      );
+    },
+    never: /Zeta (ocho|otra)/,
+  },
+  "the same, closed to every model": {
+    limit: (s) => s.setAiAccess(PLAN, "opaque", "t"),
+    differ(s, second) {
+      s.update(
+        ids.kept as string,
+        writes(s, PLAN, { $title: second ? "Zeta otra" : "Zeta ocho" }),
+        BY,
+      );
+    },
+    never: /Zeta (ocho|otra)/,
+  },
+  "the same, closed by a rule": {
+    limit: (s) => void s.setAiRule({ type: PLAN, filter: DONE(s), level: "opaque" }, "t"),
+    differ(s, second) {
+      s.update(
+        ids.kept as string,
+        writes(s, PLAN, { $title: second ? "Zeta otra" : "Zeta ocho" }),
+        BY,
+      );
+    },
+    never: /Zeta (ocho|otra)/,
+  },
   "the records a filter matches": {
     limit: (s) =>
       s.access.setPart(
@@ -690,6 +723,29 @@ describe("what a limited assistant could work out", () => {
       ).length;
     // One for each plan there is.
     expect([await cards("otro"), await cards("lector")]).toEqual([2, 0]);
+    await at.close();
+  });
+
+  it("D-100: a split calendar with none of its parts told is there by itself, and only who may change its collection joins it", async () => {
+    const at = await copy();
+    at.store.access.setGrant(LECTOR, PLAN, "none", "t");
+    // The one step with no plan would be a part of its own.
+    const steps = at.store
+      .list(PASO)
+      .filter((x) => !x.entity.values[fieldId(at.store, PASO, "de")]);
+    expect(steps).toEqual([]);
+    const its = async () =>
+      (
+        JSON.parse(await at.tool("calendars", {})).calendars as { id: string; split?: string }[]
+      ).map((c) => [c.id, c.split]);
+    expect(await its()).toEqual([[ids.steps, "de"]]);
+    const join = () => at.tool("calendars_split", { calendar: ids.steps, field: null });
+    at.store.access.setGrant(LECTOR, PASO, "write", "t");
+    expect(await join()).toMatch(/^ERROR/);
+    expect(await its()).toEqual([[ids.steps, "de"]]);
+    at.store.access.setGrant(LECTOR, PASO, "admin", "t");
+    expect(await join()).not.toMatch(/^ERROR/);
+    expect(await its()).toEqual([[ids.steps, undefined]]);
     await at.close();
   });
 

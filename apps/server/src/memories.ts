@@ -2,6 +2,7 @@
  * «Memoria» (docs/preferencias.md §4, task 241): what Boni remembers of the owner, in its two parts, each thing with where
  * it comes from, for him to correct, move or take out. Which of it the planner has is the core's (`memoriesOf`).
  */
+
 import {
   askedFor,
   type Memory,
@@ -11,6 +12,7 @@ import {
   turnsByRun,
 } from "@boni/agent";
 import type { SourceRef } from "@boni/entities";
+import type { MemoryFrom } from "@boni/entities/shared";
 import type { LogRow, UserStore } from "@boni/store";
 import { DataError } from "./data.ts";
 import { ownerWords } from "./proposalEdits.ts";
@@ -25,12 +27,9 @@ export interface MemoryView {
   /** When it was first remembered, and when its words were last the owner's to change (null: never). */
   at: number;
   changed: number | null;
-  /**
-   * Where it comes from. `asked`: a «¿Lo recuerdo?» he said yes to; `words`: his own words, quoted from what he asked;
-   * `model`: a model's, kept before Boni asked; null: nobody kept it.
-   */
+  /** Where it comes from; `how` is null when nobody kept it. */
   from: {
-    how: "asked" | "words" | "model" | null;
+    how: MemoryFrom | null;
     /** The conversation it was said in, while it is there, and the message. */
     conversation: string | null;
     said: string | null;

@@ -23,8 +23,9 @@ import {
 } from "@boni/automations";
 import { newId } from "@boni/entities";
 import type { UserStore } from "@boni/store";
+import { sha256 } from "../sha256.ts";
 import { closeKept } from "./closed.ts";
-import { type KeptRecord, sha256 } from "./service.ts";
+import type { KeptRecord } from "./service.ts";
 
 const BASE32 = "0123456789abcdefghjkmnpqrstvwxyz";
 /** The id after `id` in the ids' order: its last character up by one, carrying as in a sum. */

@@ -87,7 +87,7 @@ import {
   unlearnAnswer,
 } from "./automations/learning.ts";
 import { newChat } from "./automations/newChat.ts";
-import { ACCEPT_RUN, type RunsService, triggerMail } from "./automations/proposal.ts";
+import { ACCEPT_RUN, type RunsService } from "./automations/proposal.ts";
 import { instructionsNotices } from "./automations/review.ts";
 import {
   type AskGiven,
@@ -98,6 +98,7 @@ import {
   type RunEvent,
   tellLearned,
 } from "./automations/runs.ts";
+import { triggerMail } from "./automations/triggerMail.ts";
 import { turnEngineFor } from "./automations/turn.ts";
 import {
   askPlace,
@@ -1342,6 +1343,7 @@ export async function serveAgent(
             ROLES.includes(role as Role)
               ? (host.models?.answerOf(who.account, role as Role) ?? null)
               : null,
+          stepAnswer: (value) => host.models?.stepAnswer(who.account, "reading", value) ?? null,
         }),
       );
     }

@@ -9,6 +9,7 @@ import {
   createConversation,
   fakePlanner,
   type ModelProvider,
+  type ModelRequest,
   ProviderError,
   ScriptedProvider,
 } from "@boni/agent";
@@ -24,6 +25,7 @@ import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
 import { keepBoni } from "./automations/convert.ts";
 import { publish, setEnabled } from "./automations/publish.ts";
+import { publishedOf } from "./automations/published.ts";
 import {
   cite,
   made as madeAutomation,
@@ -37,7 +39,6 @@ import {
   automationView,
   duplicateAutomation,
   keepDraft,
-  publishedOf,
   setDeleted,
   testAutomation,
 } from "./automations/service.ts";
@@ -1086,7 +1087,7 @@ describe("«Modelos» without uses (§5.16)", () => {
   const SERVER_READING = "anthropic:claude-haiku-4-5";
 
   /** A fresh account with the server's two models and the owner's OpenRouter key; requests answered as a personal device. */
-  function fresh(o: { key?: boolean } = {}) {
+  function fresh(o: { key?: boolean; reviewer?: boolean } = {}) {
     const dir = mkdtempSync(join(tmpdir(), "boni-list-"));
     const sys = openDb(join(dir, "system.db"));
     addUser(sys, "elena", PASSWORD);
@@ -1108,6 +1109,9 @@ describe("«Modelos» without uses (§5.16)", () => {
       defaults: {
         planner: { connection: "anthropic", model: "claude-opus-5-5" },
         reader: { connection: "anthropic", model: "claude-haiku-4-5" },
+        ...(o.reviewer
+          ? { reviewer: { connection: "anthropic" as const, model: "claude-haiku-4-5" } }
+          : {}),
       },
       serverKeys: { anthropic: SERVER_KEY },
       now: () => clock.now,
@@ -2006,7 +2010,7 @@ describe("«Modelos» without uses (§5.16)", () => {
     // The same answers as before.
     expect(t.models.resolveModel(1, "agent", null)).toMatchObject({ id: before.planner });
     expect(t.models.resolveModel(1, "reading", null)).toMatchObject({ id: before.reader });
-    expect(t.models.modelRefOf(1, "reviewer")).toBe(before.reviewer);
+    expect(t.models.answerOf(1, "reviewer")).toBe(before.reviewer);
     expect(t.models.resolveModel(1, "agent", E)).toMatchObject({ id: E });
     expect(t.models.plannerChoices(1, "personal").map((c) => c.id)).toContain(E);
     expect(t.models.resolveModel(1, "reading", STEP)).toMatchObject({ id: STEP });
@@ -2055,25 +2059,74 @@ describe("«Modelos» without uses (§5.16)", () => {
     expect(got).toContain(id(28));
   });
 
-  it("AU-245 · the model a converted step carries: none for the agent, the reader and the decider, and the reviewer's own only when it differs from the reader's", () => {
-    const t = fresh();
-    expect(
-      ["planner", "reader", "decider", "reviewer"].map((r) =>
-        t.models.modelRefOf(1, r as "planner"),
-      ),
-    ).toEqual([null, null, null, null]);
-    t.models.saveConfig(1, {
-      ...t.models.config(1),
-      roles: { reader: t.route(A), reviewer: t.route(A) },
-    });
-    expect(t.models.modelRefOf(1, "reviewer")).toBeNull();
-    t.models.saveConfig(1, {
-      ...t.models.config(1),
-      roles: { reader: t.route(A), reviewer: t.route(C) },
-    });
-    expect(t.models.modelRefOf(1, "reviewer")).toBe(C);
-    // The map names the model that would answer each use's node, not the use.
-    expect(t.models.answerOf(1, "reviewer")).toBe(C);
+  it("AU-236 · AU-245 · the «Revisora» with no «Modelo» reviews with the row «Lectura», never with the server's reviewer; only one he chose before, another than his reader, stays while its key does; and the model named is the one that reviews", async () => {
+    const t = fresh({ reviewer: true });
+    /** The model that answers a review now, and the one the step's choices and the map name. */
+    const both = async () => {
+      const p = t.models.providers(1);
+      if (!p) throw new Error("no providers");
+      t.asked.length = 0;
+      const said = await (p.reviewer ?? p.reader).complete({} as ModelRequest).then(
+        () => t.asked[0]?.replace(/^\w+:/, ""),
+        (e: ProviderError) => e.code,
+      );
+      const c = (await t.ask("GET /api/agent/models/choices", { url: "/x?kind=reading" })).json;
+      const id = t.models.answerOf(1, "reviewer");
+      expect(c.reviewer).toBe(id);
+      return [said, id];
+    };
+    const HAIKU = "claude-haiku-4-5";
+    expect(await both()).toEqual([HAIKU, `anthropic:${HAIKU}`]);
+    // The row «Lectura» changed: it reviews too.
+    t.evaluated(B, ["reading"]);
+    t.load(B);
+    expect(t.models.setAccountRow(1, "reading", B)).toBe("done");
+    expect(await both()).toEqual([t.route(B).model, B]);
+    // The one of before that was his reader's too goes with the row; another than his reader stays.
+    const roles = (reader: string, reviewer: string) =>
+      t.models.saveConfig(1, {
+        ...t.models.config(1),
+        roles: { reader: t.route(reader), reviewer: t.route(reviewer) },
+      });
+    roles(A, A);
+    expect(await both()).toEqual([t.route(B).model, B]);
+    roles(A, C);
+    expect(await both()).toEqual([t.route(C).model, C]);
+    // A step's own «Modelo» is named while it can answer.
+    expect(t.models.stepAnswer(1, "reading", B)).toBe(B);
+    // His reader's key gone, the reviewer's there: still the one he chose, though it is the server's reader too.
+    t.models.setKey(1, "openrouter", null);
+    expect(t.models.stepAnswer(1, "reading", B)).toBeNull();
+    const OPUS = "anthropic:claude-opus-5-5";
+    t.evaluated(OPUS, ["reading"]);
+    expect(t.models.setAccountRow(1, "reading", OPUS)).toBe("done");
+    roles(A, `anthropic:${HAIKU}`);
+    expect(await both()).toEqual([HAIKU, `anthropic:${HAIKU}`]);
+    expect(t.models.answerOf(1, "reader")).toBe(OPUS);
+    t.models.setKey(1, "openrouter", MY_KEY);
+    expect(t.models.setAccountRow(1, "reading", B)).toBe("done");
+    roles(A, C);
+    // Its key gone: the reading's, which is the server's once the key of the row's is gone too.
+    t.models.setKey(1, "openrouter", null);
+    expect(await both()).toEqual([HAIKU, `anthropic:${HAIKU}`]);
+
+    // A row «Sin modelo»: nobody reviews in its place, and none is named.
+    const none = fresh({ reviewer: true });
+    none.evaluated(A, ["reading"]);
+    none.load(A);
+    const tag = (none.models.addTag(1, "Barato") as { id: string }).id;
+    none.models.tagModel(1, A, [tag], false);
+    expect(none.models.setAccountRow(1, "reading", tag)).toBe("done");
+    expect(none.models.tagModel(1, A, [], true)).toEqual({ done: true });
+    const p = none.models.providers(1);
+    expect(p?.reviewer).toBeUndefined();
+    await expect(p?.reader.complete({} as ModelRequest)).rejects.toThrow();
+    expect(none.asked).toEqual([]);
+    expect(none.models.answerOf(1, "reviewer")).toBeNull();
+
+    // Only the reading's choices say it.
+    expect(t.models.choices(1, "agent")).not.toHaveProperty("reviewer");
+    // The map's node of a use names the models that would answer it, not the use.
     const m = flowMap(t.store(), {
       now: t.clock.now,
       days: 7,
@@ -2082,8 +2135,10 @@ describe("«Modelos» without uses (§5.16)", () => {
       mailAccount: null,
       answerOf: (r) => t.models.answerOf(1, r as "planner"),
     });
-    // The list was made from the uses (the reader's is A), so the chat's node names the server's planner and A.
-    expect(m.nodes.find((n) => n.id === "boni:chat")?.answers).toEqual([SERVER_AGENT, A]);
+    expect(m.nodes.find((n) => n.id === "boni:chat")?.answers).toEqual([
+      SERVER_AGENT,
+      t.models.answerOf(1, "reader"),
+    ]);
   });
 
   it("AU-244 · the desktop of before still answers: choosing a use's model moves the row of its kind, and evaluating a use writes its model's part", async () => {

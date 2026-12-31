@@ -1,5 +1,6 @@
 // The format's rules (docs/automatizaciones.md §5.1, §5.3): each test keeps its rule's id first in its name
 // (`make check` reads them).
+
 import { describe, expect, it } from "vitest";
 import { cite, collection, ids, knowing, sketch } from "./automation.test-util.ts";
 import { CATALOGUE, IN, inputsOf, outputsOf } from "./catalogue.ts";
@@ -7,8 +8,6 @@ import { citationsIn } from "./expression.ts";
 import {
   ACTION,
   FORMAT,
-  FormatError,
-  isExpr,
   MAIN,
   type Migration,
   OUT,
@@ -17,7 +16,9 @@ import {
   SETTINGS_DEFAULTS,
   type Step,
 } from "./format.ts";
+import { FormatError } from "./formatError.ts";
 import { byCodeUnit } from "./graph.ts";
+import { isExpr } from "./paramValue.ts";
 import { validate } from "./validate.ts";
 
 /** A small automation that validates: a trigger, a search and an edit. */

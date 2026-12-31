@@ -17,6 +17,7 @@
  * - **What it brings came from outside.** The texts of its pages and its collections' descriptions are labelled so and
  *   no planner reads them; the names of its collections and columns, which he saw before saying yes, are `imported`.
  */
+
 import type { Trust } from "@boni/agent";
 import {
   type Ability,
@@ -67,10 +68,12 @@ import {
   restorePage,
   updatePage,
 } from "../pages.ts";
+import { sha256 } from "../sha256.ts";
 import { actorOfAutomation } from "./calls.ts";
 import { functionsView } from "./functions.ts";
 import { libraryOf } from "./library.ts";
 import { collectionsNamed, packable } from "./packageExport.ts";
+import { keptOf, packageBy } from "./packageNames.ts";
 import {
   automationId,
   BAD,
@@ -81,10 +84,8 @@ import {
   placeSteps,
   type ServiceError,
   setDeleted,
-  sha256,
   triggerOf,
 } from "./service.ts";
-import { PACKAGE_BY } from "./words.ts";
 
 type PersonalHand = Hand & { trust: Trust };
 
@@ -148,7 +149,7 @@ export type PackageRefusal =
 export type Choose = readonly string[];
 
 /** What the store keeps of an installed package. */
-interface PackageKept {
+export interface PackageKept {
   about: string;
   /** The file's hash. */
   file: string;
@@ -613,12 +614,6 @@ export interface PackageView {
   templates: PackageTemplate[];
 }
 
-/** What is kept of one, read back; null for one the code of today does not read. */
-export function keptOf(row: Pick<AutomationPackageRow, "doc">): PackageKept | null {
-  const k = JSON.parse(row.doc) as Partial<PackageKept> | null;
-  return k?.made && Array.isArray(k.templates) ? (k as PackageKept) : null;
-}
-
 function viewOf(store: UserStore, row: AutomationPackageRow): PackageView | null {
   const k = keptOf(row);
   if (!k) return null;
@@ -657,20 +652,6 @@ export function packagesView(store: UserStore): {
     packages: store.journal.automationPackages().flatMap((r) => viewOf(store, r) ?? []),
     offer: packable(store),
   };
-}
-
-/** The name of each package installed now, by its id: what the list's «De» and the map's groups say. */
-export const packageNames = (store: UserStore): Map<string, string> =>
-  new Map(store.journal.automationPackages().map((p) => [p.id, p.name]));
-
-/** By the id of a collection or a page, the package that made it, while it is installed. */
-export function packageOf(store: UserStore): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const p of store.journal.automationPackages()) {
-    const made = keptOf(p)?.made;
-    for (const id of [...(made?.collections ?? []), ...(made?.pages ?? [])]) out.set(id, p.id);
-  }
-  return out;
 }
 
 /** What stays after «Quitar», and why: a collection with something in it, a function he changed, what others use. */
@@ -843,7 +824,3 @@ export function restorePackage(
   });
   return viewOf(store, store.journal.automationPackage(id) as AutomationPackageRow) ?? NOT_FOUND;
 }
-
-/** The package an automation came in, by its `by`. */
-export const packageBy = (by: string): string | null =>
-  by.startsWith(PACKAGE_BY) ? by.slice(PACKAGE_BY.length) : null;

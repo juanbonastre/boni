@@ -24,8 +24,9 @@ import { proposalDoc, proposeAutomation } from "./assistant.ts";
 import { boniOwn, refusalCode, stepErrorCode } from "./boni.ts";
 import { libraryOf } from "./library.ts";
 import { type Held, heldOf } from "./mailAgain.ts";
+import { publishedOf } from "./published.ts";
 import { summaryOf } from "./runs.ts";
-import { isError, publishedOf, tryOnly } from "./service.ts";
+import { isError, tryOnly } from "./service.ts";
 import { linksOf } from "./starts.ts";
 import { packaged, wordsOfPackage } from "./words.ts";
 

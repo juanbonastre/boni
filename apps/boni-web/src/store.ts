@@ -11,6 +11,7 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { newId as entityId, MAX_LONGTEXT } from "@boni/entities";
+import type { OpenKind, OpenScreen } from "@boni/entities/shared";
 import {
   automationRowTarget,
   type ControlBlock,
@@ -3933,6 +3934,8 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "cannot-mark-done") return t("inbox.noDoneBox");
   // A rehearsal's «Descartar» (§3.4): nothing of it was done.
   if (code === "not-saved") return t("agent.error.notSaved");
+  // What it was to change or read went before it got to it (D-163).
+  if (code === "tool-not-found") return t("agent.error.notFound");
   // An earlier turn the planner asked to take back (C1) that could not be, as the edited message's say it.
   if (code === "tool-cannot-undo") return t("agent.error.turnCannotUndo");
   if (code === "tool-busy") return t("agent.error.turnBusy");
@@ -4756,12 +4759,12 @@ export function inboxOrder(
 }
 
 /** The screens a server from before does not know, as one it does; `screen` says which it is to the others. */
-const SAID_AS: Readonly<Record<string, { kind: string; screen?: "today" | "memory" }>> = {
+const SAID_AS: Readonly<Record<string, { kind: OpenKind; screen?: OpenScreen }>> = {
   today: { kind: "home", screen: "today" },
   memory: { kind: "chat", screen: "memory" },
   // Another person's: Boni is told nothing of it, not even that it is open (D-139).
   shared: { kind: "home" },
-};
+} satisfies Record<Exclude<View["kind"], OpenKind>, { kind: OpenKind; screen?: OpenScreen }>;
 /** What filters the open collection now and its view does not keep (task 351): Boni's filter, the phone's, the search. */
 function filteredNow(s: State, type: string): Pick<OpenRef, "filter" | "search"> {
   const now = Object.values(s.tableNow).find((x) => x.type === type);

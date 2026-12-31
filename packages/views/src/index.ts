@@ -16,6 +16,14 @@ export { currencyCode, currencyOf, EURO } from "./currency.ts";
 export * from "./dates.ts";
 export { type EntityProfileOptions, entityMonths, entityProfile } from "./entities.ts";
 export { boxSaid, filterErrors, liveRules, matchesFilters, opsOf, ruleFits } from "./filter.ts";
+export {
+  type DatabaseFilter,
+  FILTER_OPS,
+  type FilterGroup,
+  type FilterItem,
+  filterRulesOf,
+  isFilterGroup,
+} from "./filterShape.ts";
 export * from "./grid.ts";
 export {
   appendMarkdown,
@@ -45,18 +53,12 @@ export {
   DATA_BLOCKS,
   DATABASE_LAYOUTS,
   type DataBlock,
-  type DatabaseFilter,
   type DatabaseSort,
   type DatabaseView,
   databaseViewOk,
   emptyPage,
-  FILTER_OPS,
   type FileShown,
-  type FilterGroup,
-  type FilterItem,
-  filterRulesOf,
   isCrop,
-  isFilterGroup,
   isPageTemplate,
   MAX_DATA_BLOCKS,
   MAX_SORTS,

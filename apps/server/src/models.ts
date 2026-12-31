@@ -72,8 +72,8 @@ import {
 import type { AgentHost, Providers } from "./agent.ts";
 import { type BoniRow, boniEnabled, boniOf } from "./automations/boni.ts";
 import { type BoniDrawing, keepBoni } from "./automations/convert.ts";
+import { publishedOf } from "./automations/published.ts";
 import { runBoni } from "./automations/runs.ts";
-import { publishedOf } from "./automations/service.ts";
 import { BUDGET_FLOW } from "./boniIds.ts";
 import type { Db } from "./db.ts";
 import { watched } from "./health.ts";
@@ -395,10 +395,24 @@ export class AccountModels {
   }
 
   /**
+   * The reviewer the account chose before its models became a list (AU-244), while its key is there and it is another
+   * than its reader: the «Revisora» with no «Modelo» reviews with it (AU-245). Null: she reads with «Lectura», as
+   * every piece (AU-236); never with the server's, which would send his decisions to a model he did not choose.
+   */
+  private reviewerRole(account: number): RoleView | null {
+    const own = this.roles(account).find((v) => v.role === "reviewer" && v.chosen);
+    // His reader as he chose it, its key there or not: a key taken away does not change who reviews.
+    const reader = this.config(account).roles.reader ?? this.defaults(account).reader;
+    return own && !(reader && choiceId({ ...reader, zdr: !!reader.zdr }) === choiceId(own))
+      ? own
+      : null;
+  }
+
+  /**
    * The providers of an account that chose something of its own (models, keys, rows or tags); null: the server's,
    * unchanged. The agent, the reader and the decider are «De la cuenta»'s rows as they answer now (AU-236); the
-   * reviewer is its use's. Built once per what
-   * answers, so the agent keeps the same objects until it changes.
+   * reviewer is one the account chose before, if any (`reviewerRole`). Built once per what answers, so the agent keeps the
+   * same objects until it changes.
    */
   providers(account: number): Providers | null {
     const own = this.keys(account);
@@ -417,11 +431,11 @@ export class AccountModels {
     // A row whose tag has no model left is «Sin modelo»: its calls say so. Never the server's in its place, which would
     // send his data to a model he did not choose.
     const left = KINDS.map((k, i) => !answers[i] && l.account[k] !== null);
-    const reviewer = this.roles(account).find((v) => v.role === "reviewer");
+    const reviewer = this.reviewerRole(account);
     const sig = JSON.stringify([
       answers.map((a) => [a?.id ?? null, a?.tag?.id ?? null]),
       left,
-      reviewer ?? null,
+      reviewer,
       Object.keys(own).sort(),
       Object.values(own).map((k) => k.length),
     ]);
@@ -1048,6 +1062,8 @@ export class AccountModels {
     return {
       kind,
       account: { value: l.account[kind], answers: "refused" in own ? null : own.id },
+      // The «Revisora» may have one chosen before (AU-245): her step names the one that reviews.
+      ...(kind === "reading" ? { reviewer: this.answerOf(account, "reviewer") } : {}),
       tags: l.tags.map((t) => {
         const r = this.resolveModel(account, kind, `${TAG_REF}${t.id}`);
         const answers = "refused" in r ? null : r.id;
@@ -1547,27 +1563,18 @@ export class AccountModels {
     return this.marks(account)[id] ?? null;
   }
 
-  /**
-   * The model a converted step carries (AU-245): none for «Agente», «Lector» and «Decisor» (it reads «De la cuenta»);
-   * for «Revisor», the reviewer's own id only when it is another model than the reader's, so it reviews with the one
-   * it always did.
-   */
-  modelRefOf(account: number, use: Role): string | null {
-    if (use !== "reviewer") return null;
-    const views = this.roles(account);
-    const reviewer = views.find((v) => v.role === "reviewer");
-    const reader = views.find((v) => v.role === "reader");
-    if (!reviewer) return null;
-    const id = choiceId(reviewer);
-    return reader && choiceId(reader) === id ? null : id;
-  }
-
-  /** The model that would answer a use's calls now, by its id (the map, AU-245): the reviewer's own while it has one. */
+  /** The model that answers a use's calls now, by its id (the map, AU-245): the reviewer's own while it has one. */
   answerOf(account: number, use: Role): string | null {
-    const own = this.modelRefOf(account, use);
-    if (own) return own;
+    const own = use === "reviewer" ? this.reviewerRole(account) : null;
+    if (own) return choiceId(own);
     const r = this.resolveModel(account, KIND_OF_ROLE[use], null);
     return "refused" in r ? null : r.id;
+  }
+
+  /** The model a step's own «Modelo» answers with now, by its id; null when none does. */
+  stepAnswer(account: number, kind: Kind, value: string): string | null {
+    const r = this.resolveModel(account, kind, value);
+    return "refused" in r || !this.keyFor(account, r.route.connection) ? null : r.id;
   }
 
   /**

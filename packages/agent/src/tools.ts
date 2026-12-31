@@ -24,6 +24,7 @@ import {
   type TypeDef,
   theCalled,
 } from "@boni/entities";
+import type { AskedAction, CardState, OriginBy } from "@boni/entities/shared";
 import {
   type AiLevel,
   BODY,
@@ -220,7 +221,7 @@ export interface MemoryWriter {
  */
 export type Undecided = "stale" | "gone" | "by-hand" | "changed" | "failed";
 /** What a card of the Bandeja says of its proposal now: the same is done, it is in the calendar, or its time has gone. */
-export type ProposalWord = "done" | "calendar" | "past";
+export type ProposalWord = CardState;
 /** The same, from the code `acceptProposal` stopped with. */
 export const undecidedBy = (code: string): Undecided =>
   code === "stale"
@@ -249,7 +250,7 @@ export interface FlowStarter {
 export interface RecordOrigin {
   /** Who made it: a flow's run, the conversation, the user, an assistant by the MCP, another account's person he shares
    * the collection with, an import, the mail's connector, or Boni's own code. */
-  by: "flow" | "chat" | "user" | "assistant" | "guest" | "import" | "connector" | "boni";
+  by: OriginBy;
   at: number;
   /** The user's device, or the name of the assistant or of the other person. */
   device: string | null;
@@ -295,7 +296,7 @@ export interface RunAsks {
   counts: {
     collection: string;
     name: string | null;
-    action: "create" | "update" | "trash";
+    action: AskedAction;
     n: number;
   }[];
   /** The titles of the first rows it changes. */
@@ -1972,6 +1973,8 @@ export const UNNAMED_READS: ReadonlySet<string> = new Set([
   "pages.read",
   "entities.dated",
   "entities.changes",
+  // A calendar of a split one is named by a record's title.
+  "calendars.list",
   "calendar.free",
   "money.month",
   "money.close",

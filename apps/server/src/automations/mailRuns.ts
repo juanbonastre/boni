@@ -11,8 +11,8 @@ import type { UserStore } from "@boni/store";
 import { type BoniRow, boniOf } from "./boni.ts";
 import { actorOfAutomation, mayRead } from "./calls.ts";
 import { mailCapLeft } from "./mailCap.ts";
+import { publishedOf } from "./published.ts";
 import { runBoni } from "./runs.ts";
-import { publishedOf } from "./service.ts";
 
 /** One of his automations a mail starts: its id, its name and the «Llega un correo» step it starts at. */
 export interface MailAutomation {

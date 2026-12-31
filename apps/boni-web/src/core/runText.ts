@@ -4,6 +4,7 @@
  * of it, and in one line what it does; what it read, wrote, proposed and decided, and its models with their cost. The
  * Registro, the map's run card and «Copiar» say it so. Text from a mail or a model stays text.
  */
+import { MODEL_ROLES, oneOf } from "@boni/entities/shared";
 import { changeWords, type MapNode, type RunDetail, type RunStep } from "./agent.ts";
 import { day, dayAndTime, localeOf, money, wholeNumber } from "./format.ts";
 import { standInNames } from "./modelChoices.ts";
@@ -82,7 +83,7 @@ export function evalFailText(t: T, f: { who: string; what: string } | undefined)
   const who =
     f.who === "provider"
       ? t("models.fail.provider")
-      : ["planner", "reader", "decider", "reviewer"].includes(f.who)
+      : oneOf(MODEL_ROLES, f.who)
         ? t(`models.role.${f.who}`)
         : null;
   if (!who) return null;

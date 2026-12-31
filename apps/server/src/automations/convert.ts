@@ -63,8 +63,9 @@ import { type AutomationModels, wireAutomationModels } from "./ai.ts";
 import { BONI_AUTHOR, BONI_STORED, boniOf, wireBoni } from "./boni.ts";
 import { collectionNamed } from "./collections.ts";
 import { aiProblems, contextOf, docHash } from "./publish.ts";
-import { scheduleColumn } from "./scheduler.ts";
-import { publishedOf, triggerOf } from "./service.ts";
+import { publishedOf } from "./published.ts";
+import { scheduleColumn } from "./scheduleColumn.ts";
+import { triggerOf } from "./service.ts";
 
 /** Runs of before copied per write: a write of 200 summary rows keeps the server free between them (A-15). */
 export const COPY_CHUNK = 200;
@@ -411,9 +412,15 @@ function followDrawn(store: UserStore, b: BoniDrawing, now: number): Exclude<Kep
     j.offerAutomationVersion(version, n);
     return "waits";
   }
+  // A «Modelo» of his the running version already has is no news of the drawing: it keeps its own (AU-199).
+  const had = new Set(
+    aiProblems(store, running.automation).flatMap((p) => (p.param === "model" ? [p.step] : [])),
+  );
   const blocks = [
     ...publishChecks(next, contextOf(store, b.id, running.names)).blocks.filter(stopsRun),
-    ...blocking(next, aiProblems(store, next)),
+    ...blocking(next, aiProblems(store, next)).filter(
+      (p) => p.param !== "model" || !had.has(p.step),
+    ),
   ];
   // Blocked over the collections of today: it waits too, for him to look at it (it never runs blocked).
   if (blocks.length) {

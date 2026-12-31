@@ -122,7 +122,7 @@ export type ApplyResult =
 /** The calendars of an account in Boni: each type and the definition the apps read. */
 export const CALENDAR_DEFS = "calendar/defs";
 /** The definitions taken away, one per collection: added again, its calendar is as it was (task 218). */
-const REMOVED_DEFS = "calendar/removed";
+export const REMOVED_DEFS = "calendar/removed";
 const KEEP = 500;
 /** The column added the first time an event gets reminders of its own (as the apps' writer did). */
 const EVENT_REMINDERS_COLUMN = { id: "avisos", name: "Avisos", type: "text" as const };
@@ -874,6 +874,10 @@ const dated = (schema: Schema, type: string): boolean => {
   return !!(r.date || r.start);
 };
 
+/** Whether a calendar of this collection shows: always, until the account goes by roles, and then with its day. */
+export const showsCalendar = (store: UserStore, type: string): boolean =>
+  !byRoles(store) || dated(store.schema(), type);
+
 /** A calendar column of the type a role's field has (the calendar roles take dates, times, instants and boxes). */
 const columnTypeOf = (t: FieldType): "date" | "time" | "datetime" | "checkbox" | "text" =>
   t === "date" || t === "time" || t === "datetime" || t === "checkbox" ? t : "text";
@@ -1318,38 +1322,22 @@ function restored(store: UserStore, type: string): { id: string } | null {
 }
 
 /**
- * Adds a candidate as a calendar («+ Añadir calendario»): a definition with its title and its day (its roles fill the
- * times, the end and the task box: `withRoles`), the first colour of the palette no calendar has, under the account
- * the others have. One taken away before comes back as it was. Null when the collection is no candidate.
+ * What a calendar's definition says of a collection that has none, from the roles of its fields: its title and its day
+ * (its roles fill the times, the end and the task box: `withRoles`). Null when it has no day.
  */
-export function addCalendar(store: UserStore, type: string): { id: string } | null {
-  const back = restored(store, type);
-  if (back) return back;
-  const schema = store.schema();
+export function plainDefinition(
+  schema: Schema,
+  type: string,
+): { columns: Record<string, unknown>[]; mapping: Record<string, unknown> } | null {
   const t = schema.types[type];
-  if (!t || !calendarCandidates(store).some((c) => c.type === type)) return null;
   const roles = rolesOf(schema, type);
-  const field = (id: string | undefined) => (id ? t.fields.find((f) => f.id === id) : undefined);
-  const title = field(t.titleField);
+  const field = (id: string | undefined) => (id ? t?.fields.find((f) => f.id === id) : undefined);
+  const title = field(t?.titleField);
   const day = field(roles.date ?? roles.start);
-  if (!title || !day) return null;
+  if (!t || !title || !day) return null;
   // Its events may say their zone already, as those of an account that comes back from its copy do (D-141).
   const zone = zoneFieldNamed(t.fields);
-  const defs = storedCalendarDefs(store);
-  const used = new Set(defs.map((p) => String(p.raw.id ?? "")));
-  const base = keyOf(t.name);
-  let id = base;
-  for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
-  const colours = Object.values(PALETTE);
-  const inUse = new Set(calendarDefs(store).map((p) => p.def.color));
-  const color =
-    colours.find((c) => !inUse.has(c)) ?? colours[defs.length % colours.length] ?? "#60a5fa";
-  const raw: Record<string, unknown> = {
-    id,
-    name: t.name,
-    folder: t.key,
-    account: typeof defs[0]?.raw.account === "string" ? defs[0].raw.account : "Boni",
-    color,
+  return {
     columns: [
       { id: title.name, name: title.name, type: "text" },
       ...(day.id === title.id
@@ -1364,6 +1352,43 @@ export function addCalendar(store: UserStore, type: string): { id: string } | nu
         ...(zone && zone.id !== title.id ? { timezone: EVENT_ZONE_COLUMN.id } : {}),
       },
     },
+  };
+}
+
+/**
+ * Adds a candidate as a calendar («+ Añadir calendario»): its definition (`plainDefinition`), the first colour of the
+ * palette no calendar has, under the account the others have. One taken away before comes back as it was. Null when the
+ * collection is no candidate.
+ */
+export function addCalendar(
+  store: UserStore,
+  type: string,
+  /** The store as who asks has it: a colour skipped for a calendar it is not told of would say there is one (D-100). */
+  seen: UserStore = store,
+): { id: string } | null {
+  const back = restored(store, type);
+  if (back) return back;
+  const schema = store.schema();
+  const t = schema.types[type];
+  if (!t || !calendarCandidates(store).some((c) => c.type === type)) return null;
+  const plain = plainDefinition(schema, type);
+  if (!plain) return null;
+  const defs = storedCalendarDefs(store);
+  const used = new Set(defs.map((p) => String(p.raw.id ?? "")));
+  const base = keyOf(t.name);
+  let id = base;
+  for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+  const colours = Object.values(PALETTE);
+  const inUse = new Set(calendarDefs(seen).map((p) => p.def.color));
+  const color =
+    colours.find((c) => !inUse.has(c)) ?? colours[defs.length % colours.length] ?? "#60a5fa";
+  const raw: Record<string, unknown> = {
+    id,
+    name: t.name,
+    folder: t.key,
+    account: typeof defs[0]?.raw.account === "string" ? defs[0].raw.account : "Boni",
+    color,
+    ...plain,
   };
   if (!parseCollectionDef(raw).ok) return null;
   saveCalendarDefs(store, [...defs, { type, raw }]);

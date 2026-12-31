@@ -7,6 +7,7 @@
  * A value an automation puts is saved without the run's id, so «Deshacer lo que hizo» leaves it: what a page is set to is
  * no data of his, and a control he changed since would otherwise stop the undo of the rows. He changes it back by hand.
  */
+
 import { closedNow, type ReadStore, ToolError } from "@boni/agent";
 import type { Cell, ControlsPort, FieldLabel, HeldValue } from "@boni/automations";
 import { atLeast, join, type Label, label } from "@boni/entities";
@@ -15,7 +16,7 @@ import { type ControlBlock, controlsOf, controlValueOk, heldValue } from "@boni/
 import { valueFor, withValue } from "../pageActions.ts";
 import { getPage, PageError, updatePage } from "../pages.ts";
 import { closedLabel, titleOf } from "./closed.ts";
-import { titled } from "./pages.ts";
+import { titled } from "./titled.ts";
 
 /** The label of what a page passes: the user's when he (or Boni's code) wrote the page last, else its writer's. */
 export function passLabel(store: UserStore, page: string): Label {

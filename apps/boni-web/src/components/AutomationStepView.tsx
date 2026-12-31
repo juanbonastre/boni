@@ -43,6 +43,7 @@ import {
   type Problem,
   paramsOf,
   READER_PARAMS,
+  REVIEWER_TYPE,
   ROW_FIELD,
   START_FROM,
   type Step,
@@ -804,16 +805,19 @@ function ModelChoice({
   value,
   label,
   choices,
+  reviewer,
   set,
 }: {
   t: T;
   value: ParamValue | undefined;
   label: string;
   choices: ModelChoices | undefined;
+  /** The step is the «Revisora», who may have a model of her own in the account (AU-245). */
+  reviewer: boolean;
   set: (id: string) => void;
 }) {
   const id = typeof value === "string" ? value : "";
-  const o = modelOptions(choices, id);
+  const o = modelOptions(choices, id, { reviewer });
   return (
     <select
       className="input auto-agent-model"
@@ -1780,6 +1784,7 @@ export function AutomationStepView({
                     value={p.value}
                     label={p.label}
                     choices={choices}
+                    reviewer={step.type === REVIEWER_TYPE}
                     set={(id) =>
                       edit((d) =>
                         id === ""

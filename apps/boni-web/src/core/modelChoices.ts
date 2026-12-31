@@ -1,6 +1,6 @@
 // What «Modelo» offers and what «Modelos» says of a model, as plain data (docs/automatizaciones.md §5.16, AU-232 to
 // AU-242): the step's dropdown, a row «De la cuenta», the chat's chip and the list's words. No React, no fetching.
-import type { ModelChoices, ModelKind, ModelMark, ModelUses } from "./agent.ts";
+import type { MapNode, ModelChoices, ModelKind, ModelMark, ModelUses } from "./agent.ts";
 
 /** `claude-opus-5-5`, `anthropic/claude-opus-5.5`, `claude-haiku-4-5-20251001`: the family and its version. */
 const CLAUDE = /^(?:[a-z0-9._-]+\/)*claude-([a-z]+)-(\d{1,2})(?:[.-](\d{1,2}))?(?:-\d{8})?$/;
@@ -35,7 +35,7 @@ const modelOfId = (id: string) => id.slice(id.indexOf(":") + 1).replace(/:zdr$/,
 /** The same, as `modelName` says it. */
 export const nameOfId = (id: string) => modelName(modelOfId(id));
 
-/** The row «De la cuenta» each use of before answers with; the reviewer's is still its own (AU-236, AU-244). */
+/** The row «De la cuenta» each use of before answers with (AU-236, AU-244); the reviewer's, `modelsByUse` says it. */
 const KIND_OF_USE: Record<string, ModelKind> = {
   planner: "agent",
   reader: "reading",
@@ -43,7 +43,7 @@ const KIND_OF_USE: Record<string, ModelKind> = {
 };
 /**
  * The model that answers each use now, for the map: what «De la cuenta» answers for its kind, none where it is «Sin
- * modelo»; `uses`, what each was set to before, for the reviewer and for a kind the server has not said.
+ * modelo»; `uses`, what each was set to before, for a kind (or a reviewer) the server has not said.
  */
 export function modelsByUse(
   uses: Readonly<Record<string, string>>,
@@ -56,7 +56,24 @@ export function modelsByUse(
     if (c.account.answers) out[use] = modelOfId(c.account.answers);
     else delete out[use];
   }
+  // The one that reviews is the reading's unless he chose another before: the server says which (AU-245).
+  const reviewer = choices.reading?.reviewer;
+  if (reviewer) out.reviewer = modelOfId(reviewer);
+  else if (reviewer === null) delete out.reviewer;
   return out;
+}
+
+/**
+ * The models a node of the map uses: those that answered in the period; else those that would answer its roles now, or,
+ * with no role, the one the server says («Revisar instrucciones», the model that reviews: AU-245).
+ */
+export function nodeModels(
+  n: Pick<MapNode, "models" | "roles" | "answers">,
+  byRole: Readonly<Record<string, string>>,
+): string[] {
+  if (n.models.length) return n.models;
+  if (!n.roles.length) return (n.answers ?? []).map(modelOfId);
+  return [...new Set(n.roles.flatMap((r) => byRole[r] ?? []))];
 }
 
 export interface TagOption {
@@ -80,13 +97,15 @@ export interface ModelOptions {
 /**
  * The dropdown «Modelo» of a step (AU-238): «El de la cuenta» with what answers, the tags with the model each would
  * take (apagada with its reason), the models of the step's kind. `value` is what the step keeps: "" for nothing.
- * `tags: false` is the chat's (AU-242: in the chat a model is chosen, never a tag).
+ * `tags: false` is the chat's (AU-242: in the chat a model is chosen, never a tag). `reviewer`: the «Revisora»'s, whose
+ * «El de la cuenta» may be another model than the row's (AU-245); unnamed when the server does not say which.
  */
 export function modelOptions(
   c: ModelChoices | undefined,
   value: string,
-  o: { tags?: boolean } = {},
+  o: { tags?: boolean; reviewer?: boolean } = {},
 ): ModelOptions {
+  const answers = o.reviewer ? c?.reviewer : c?.account.answers;
   const tags =
     o.tags === false
       ? []
@@ -107,7 +126,7 @@ export function modelOptions(
   const known =
     value === "" || tags.some((t) => t.value === value) || models.some((m) => m.value === value);
   return {
-    account: c?.account.answers ? nameOfId(c.account.answers) : null,
+    account: answers ? nameOfId(answers) : null,
     tags,
     models,
     // Without the choices yet (an older server, or still asking), nothing is said gone.

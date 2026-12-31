@@ -4,6 +4,7 @@
  * and its steps, each with its settings and the steps it goes on to; and a step alone. Read from what the store
  * holds: his draft where he has it open or it was never published, else the version that runs.
  */
+
 import { codeLabel, leaf, list, rec, typeName, type Val } from "@boni/agent";
 import {
   AGENT_PARAMS,
@@ -30,9 +31,9 @@ import { runReadClosed } from "./automations/closed.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { publishedOf } from "./automations/published.ts";
 import type { RunRecord } from "./automations/record.ts";
-import { automationLabel } from "./automations/service.ts";
 import { askPlace } from "./automations/waits.ts";
 import { packaged, wordsOfPackage } from "./automations/words.ts";
+import { automationLabel } from "./ownerLabels.ts";
 import { type SeenIn, seenIn } from "./screenRefs.ts";
 
 /** The most steps of an automation, and lines of a step's settings, given with it. */
