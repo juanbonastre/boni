@@ -49,6 +49,7 @@ import {
   listUsers,
   login,
   logout,
+  sessionApp,
   sessionUser,
   standing,
   tokenHash,
@@ -183,6 +184,7 @@ import {
   send,
   sendFileChunks,
   sendWritten,
+  stillIn,
   TooLarge,
   tokenOf,
   watchSession,
@@ -706,8 +708,8 @@ export function makeApp(opts: ServerOptions): App {
     // Before anything else, login included: on the public entry only the allow-list exists.
     if (!allowed(route, listener, routes)) return send(res, 404, { error: "not-found" });
     const said = tokenOf(req);
-    // What signs in brings no session, or one that is over.
-    if (said && !route.endsWith("/login")) watchSession(req, standing(db, said));
+    // What signs in brings no session, or one that is over; what signs out ends its own.
+    if (said && !/\/log(in|out)$/.test(route)) watchSession(req, standing(db, said));
     // An assistant's token (one with a scope) is good for the MCP and nothing else: what it may do, what it is not shown and
     // what waits for the owner are kept there, and these routes are his own hand's (A-10).
     if (!route.endsWith(" /api/mcp") && sessionUser(db, tokenOf(req))?.scope)
@@ -2089,15 +2091,19 @@ export function makeApp(opts: ServerOptions): App {
         const b = await bodyOf(req);
         if (Array.isArray(b.collections) && inSteps())
           return send(res, 409, { error: "mail-automation" });
-        const mail = await mails.save(id, {
-          ...(typeof b.host === "string" ? { host: b.host } : {}),
-          ...(typeof b.port === "number" ? { port: b.port } : {}),
-          ...(typeof b.user === "string" ? { user: b.user } : {}),
-          ...(typeof b.password === "string" && b.password ? { password: b.password } : {}),
-          ...(typeof b.folder === "string" ? { folder: b.folder } : {}),
-          ...(Array.isArray(b.collections) ? { collections: b.collections as string[] } : {}),
-          ...(typeof b.on === "boolean" ? { on: b.on } : {}),
-        });
+        const mail = await mails.save(
+          id,
+          {
+            ...(typeof b.host === "string" ? { host: b.host } : {}),
+            ...(typeof b.port === "number" ? { port: b.port } : {}),
+            ...(typeof b.user === "string" ? { user: b.user } : {}),
+            ...(typeof b.password === "string" && b.password ? { password: b.password } : {}),
+            ...(typeof b.folder === "string" ? { folder: b.folder } : {}),
+            ...(Array.isArray(b.collections) ? { collections: b.collections as string[] } : {}),
+            ...(typeof b.on === "boolean" ? { on: b.on } : {}),
+          },
+          () => stillIn(req),
+        );
         if (mail.on) void mails.check(id);
         return send(res, 200, { mail });
       } catch (e) {
@@ -2172,7 +2178,14 @@ export function makeApp(opts: ServerOptions): App {
         res.setHeader("retry-after", "900");
         return send(res, 429, { error: "too-many" });
       }
-      const r = login(db, name, String(b.password ?? ""), String(b.device ?? ""), listener);
+      const r = login(
+        db,
+        name,
+        String(b.password ?? ""),
+        String(b.device ?? ""),
+        listener,
+        "calendar",
+      );
       if (!r) {
         console.warn(`login failed: ${JSON.stringify(name)} from ${from}`);
         guard.failed(name, from);
@@ -2342,6 +2355,7 @@ export function makeApp(opts: ServerOptions): App {
         if (!hasStore) break;
         if (!calendar && !keepsNone()) return send(res, 503, { error: "no-store" });
         await calendar?.snapshot();
+        sessionApp(db, tokenOf(req) ?? "", "calendar");
         const stream = openStream(res, standing(db, tokenOf(req)));
         const follow = (c: CalendarSource) =>
           stream.closed(c.subscribe((changes) => stream.say("changes", changes)));

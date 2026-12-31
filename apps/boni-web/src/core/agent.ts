@@ -2889,6 +2889,8 @@ export interface SignedInDevice {
   sessions: number;
   here: boolean;
   assistant: boolean;
+  /** The apps that signed in there; none from a server of before, or while it does not know (task 395). */
+  apps: ("boni" | "calendar")[];
 }
 function parseDevices(b: unknown): SignedInDevice[] {
   if (!isObj(b) || !Array.isArray(b.devices)) throw new ApiError(502, "bad-answer", "bad-answer");
@@ -2902,6 +2904,9 @@ function parseDevices(b: unknown): SignedInDevice[] {
       sessions: typeof d.sessions === "number" ? d.sessions : 1,
       here: d.here === true,
       assistant: d.assistant === true,
+      apps: (["boni", "calendar"] as const).filter(
+        (a) => Array.isArray(d.apps) && d.apps.includes(a),
+      ),
     };
   });
 }

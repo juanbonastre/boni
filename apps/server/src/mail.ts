@@ -1047,6 +1047,8 @@ export class Mails {
   async save(
     account: number,
     input: Partial<Omit<MailSettings, "password">> & { password?: string },
+    /** Asked again once the mailbox answered, which takes long: it throws if the change no longer goes in (D-148). */
+    still: () => void = () => {},
   ): Promise<MailView> {
     const old = this.settings(account);
     // A change sent from a screen that still showed a mailbox disconnected elsewhere.
@@ -1089,6 +1091,7 @@ export class Mails {
       } finally {
         r.close();
       }
+      still();
     }
     this.set(account, "mail", JSON.stringify(s));
     if (!s.on) for (const x of [MAILBOX, READING]) this.o.host.health.drop(account, x.key);

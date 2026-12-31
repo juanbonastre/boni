@@ -715,6 +715,11 @@ export interface AgentOptions {
    */
   overBudget?: (asking: { dry: boolean }) => boolean;
   /**
+   * Whether every device that waits for this run was signed out meanwhile (D-148), asked before each of its steps: it
+   * stops as with «Parar». A run nobody waits for goes on.
+   */
+  unwanted?: (run: string) => boolean;
+  /**
    * A line for the server's log when the engine calls a model again on its own (a reader asked again, AU-59): the
    * reader's kind and the rule's code, never a text.
    */
@@ -1807,7 +1812,7 @@ export class Agent {
       if (s && s === going && !answered) return;
       answered = false;
       going = s;
-      if (!st.stopRequested) return;
+      if (!this.stopping(st)) return;
       stopped ??= "stopped-by-owner";
       throw new Stop("stopped-by-owner");
     };
@@ -2189,7 +2194,7 @@ export class Agent {
       // skipped. A card is of the step that was going on, and is his to answer, as here.
       const next = st.plan.steps[going ? st.plan.steps.indexOf(going) + 1 : 0];
       const asks = Object.values(exec.steps).some((x) => x.state === "waiting" && x.ask);
-      if (st.stopRequested && next && (exec.state === "done" || asks)) {
+      if (this.stopping(st) && next && (exec.state === "done" || asks)) {
         st.pc = st.plan.steps.indexOf(next);
         return this.endedBy(st, new Stop("stopped-by-owner"));
       }
@@ -2331,7 +2336,7 @@ export class Agent {
         st.control = null;
       }
       const item = p.part === TURN_PART.run && step.each ? Number(call.row?.json[TURN_ITEM]) : 0;
-      if ((item === 0 || goesOn) && st.stopRequested) throw new Stop("stopped-by-owner");
+      if ((item === 0 || goesOn) && this.stopping(st)) throw new Stop("stopped-by-owner");
       if (p.part === TURN_PART.when) return { value: this.lets(st, step), label: code };
       if (p.part === TURN_PART.items) {
         // Read in the rehearsal: no item runs.
@@ -2466,6 +2471,12 @@ export class Agent {
     st.plan = v.plan;
     this.o.store.journal.setPlan(run, st.plan);
     return { r: await this.advance(st), st };
+  }
+
+  /** Whether a run stops before its next step: «Parar», or nobody is left to answer (`unwanted`). */
+  private stopping(st: RunState): boolean {
+    if (!st.stopRequested && this.o.unwanted?.(st.id)) st.stopRequested = true;
+    return !!st.stopRequested;
   }
 
   /**
@@ -2808,14 +2819,14 @@ export class Agent {
       throw new Stop("P13-month-budget");
     }
     let res: Awaited<ReturnType<ModelProvider["complete"]>>;
-    if (st.stopRequested) throw new Stop("stopped-by-owner");
+    if (this.stopping(st)) throw new Stop("stopped-by-owner");
     try {
       st.abort ??= new AbortController();
       res = await provider.complete(req, { signal: st.abort.signal });
     } catch (e) {
       // A fixed code: what the provider said never goes on (into a plan or a reply).
       const code = (e as { code?: unknown }).code;
-      const stop = st.stopRequested
+      const stop = this.stopping(st)
         ? "stopped-by-owner"
         : `model-${typeof code === "string" && /^[a-z0-9-]{1,30}$/.test(code) ? code : "failed"}`;
       // What was sent counts as seen even if no answer came back.
@@ -2846,7 +2857,7 @@ export class Agent {
           step: st.stepNow ?? null,
         });
       }
-      if (st.stopRequested) throw new Stop(stop);
+      if (this.stopping(st)) throw new Stop(stop);
       this.audit(st, {
         by: `model:${req.role}:${other?.provider ?? provider.id}`,
         tool: `model.${req.role}`,
@@ -2866,7 +2877,7 @@ export class Agent {
     const by = res.by ?? provider.id;
     const instead = res.instead ?? null;
     if (instead) otherModel(st, { model: res.model, ...instead });
-    if (st.stopRequested) {
+    if (this.stopping(st)) {
       // It answered as the owner pressed «Parar»: it is paid for and kept in the journal below, and goes no further.
       this.o.store.journal.modelCall({
         run: st.id,
@@ -3242,7 +3253,7 @@ export class Agent {
   /** The plan's steps from where it is, until it ends or a step waits for the owner (BLOCKED). */
   private async runSteps(st: RunState): Promise<typeof BLOCKED | null> {
     while (st.pc < st.plan.steps.length) {
-      if (st.stopRequested) throw new Stop("stopped-by-owner");
+      if (this.stopping(st)) throw new Stop("stopped-by-owner");
       const step = st.plan.steps[st.pc] as Step;
       if (!st.controlDone) {
         if (!this.lets(st, step)) {
@@ -5374,7 +5385,7 @@ export class Agent {
       // Let go only here: from now until the answer is taken nothing waits, so who waited finds it taken.
       delete st.checking;
       this.active.delete(st.id);
-      if (st.stopRequested) return this.finish(st, "stopped", "stopped-by-owner");
+      if (this.stopping(st)) return this.finish(st, "stopped", "stopped-by-owner");
       if (failed) {
         if ("save" in a && a.save === false) return this.finish(st, "stopped", "not-saved");
         // A model that did not answer, or not as it must, may the next time: the card stays, for him to try again.

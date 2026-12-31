@@ -32,7 +32,7 @@ import type { ProposalEdits, UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { saveExternals } from "./account.ts";
 import { AgentHost, serveAgent } from "./agent.ts";
-import { addUser } from "./auth.ts";
+import { addUser, tokenHash } from "./auth.ts";
 import { AUTO_AREA, setAutoState } from "./autoAccept.ts";
 import { exampleOfRun } from "./automations/agentExamples.ts";
 import {
@@ -547,6 +547,14 @@ describe("the mailbox", () => {
     expect(Buffer.from(raw, "base64").toString("latin1")).not.toContain(APP_PASSWORD);
     expect(raw).not.toContain(APP_PASSWORD);
     expect(db.prepare("SELECT * FROM account_data WHERE key LIKE 'mail%'").all()).toEqual([]);
+    // One whose session is closed while the mailbox answers changes nothing (D-148).
+    const lost = await token("movil-ejemplo");
+    imap.once("connection", () => {
+      db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash(lost));
+    });
+    const late = await call(lost, "PUT", "/api/mail", { password: APP_PASSWORD, on: false });
+    expect([late.status, await late.json()]).toEqual([401, { error: "unauthorized" }]);
+    expect(mails.settings(1)?.on).toBe(true);
     // Changing the collections only keeps the password.
     const again = await call(t, "PUT", "/api/mail", { collections: ["t_x"] });
     expect(again.status).toBe(200);

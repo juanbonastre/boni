@@ -1,5 +1,7 @@
 export {
   type Account,
+  APPS,
+  type App,
   addAccount,
   assistantSession,
   closeDevice,
@@ -25,6 +27,7 @@ export {
   SESSION_IDLE_MS,
   type SignedIn,
   type SystemDb,
+  sessionApp,
   sessionOf,
   sessionStands,
   setKeepsServer,

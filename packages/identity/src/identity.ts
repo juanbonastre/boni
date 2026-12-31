@@ -33,6 +33,10 @@ export interface Account {
 export const SCOPES = ["read", "write", "extensions:propose"] as const;
 export type Scope = (typeof SCOPES)[number];
 
+/** The app a session is of, as «Dispositivos» names it: Boni, or Boni Calendar. */
+export const APPS = ["boni", "calendar"] as const;
+export type App = (typeof APPS)[number];
+
 export interface Device {
   id: string;
   name: string;
@@ -98,6 +102,9 @@ const MIGRATIONS = [
   // them is its owner's cannot be told from here, and taking the update from him would be worse.
   `ALTER TABLE accounts ADD COLUMN keeps_server INTEGER NOT NULL DEFAULT 0;
    UPDATE accounts SET keeps_server = 1;`,
+  // Which app a session is of (task 395, D-137): each signs in by its own route. One of before says it when that
+  // app opens again (`sessionApp`), and an assistant's key is of none.
+  `ALTER TABLE sessions ADD COLUMN app TEXT;`,
 ];
 
 export function openSystemDb(path: string): SystemDb {
@@ -314,7 +321,7 @@ export function login(
   name: string,
   password: string,
   deviceName: string,
-  opts: { kind?: DeviceKind; listener: Listener },
+  opts: { kind?: DeviceKind; listener: Listener; app?: App },
 ): { token: string; account: Account; device: Device } | null {
   const a = accountTyped(db, name);
   const ok = verifyPassword(password, a?.pass ?? DUMMY);
@@ -330,8 +337,8 @@ export function login(
   );
   const token = randomBytes(32).toString("base64url");
   db.prepare(
-    "INSERT INTO sessions (token_hash, account_id, device_id, listener, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)",
-  ).run(tokenHash(token), a.id, device.id, opts.listener, now, now);
+    "INSERT INTO sessions (token_hash, account_id, device_id, listener, created, last_seen, app) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(tokenHash(token), a.id, device.id, opts.listener, now, now, opts.app ?? null);
   return { token, account: { id: a.id, name: a.name, vault: a.vault }, device };
 }
 
@@ -451,6 +458,18 @@ export function assistantSession(db: SystemDb, token: string): boolean {
   return Number(r.changes) > 0;
 }
 
+/**
+ * The app of a session from before its app was kept, told by what it asks as it opens, which only that app does. Said once:
+ * what it signed in as stands.
+ */
+export function sessionApp(db: SystemDb, token: string, app: App): void {
+  const known = db.prepare("SELECT app FROM sessions WHERE token_hash = ?").get(tokenHash(token));
+  if (known?.app) return;
+  db.prepare(
+    "UPDATE sessions SET app = ? WHERE token_hash = ? AND app IS NULL AND scope IS NULL",
+  ).run(app, tokenHash(token));
+}
+
 export function logout(db: SystemDb, token: string): void {
   db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash(token));
 }
@@ -548,6 +567,8 @@ export interface SignedIn {
   here: boolean;
   /** An assistant's key is among them (one with a scope): closed, it needs a new one, not the password. */
   assistant: boolean;
+  /** The apps its sessions are of, in the order of `APPS`; none said by one of before that has not come back yet. */
+  apps: App[];
 }
 
 /**
@@ -563,7 +584,7 @@ export function signedInDevices(
   const rows = db
     .prepare(
       `SELECT d.id, d.name, s.token_hash = ? AS here, count(*) AS sessions, max(s.last_seen) AS last_seen,
-         max(s.scope IS NOT NULL) AS assistant
+         max(s.scope IS NOT NULL) AS assistant, group_concat(DISTINCT s.app) AS apps
        FROM sessions s JOIN devices d ON d.id = s.device_id
        WHERE s.account_id = ? AND s.last_seen >= ?
        GROUP BY d.id, here ORDER BY here DESC, last_seen DESC, d.name`,
@@ -575,6 +596,7 @@ export function signedInDevices(
     sessions: number;
     last_seen: number;
     assistant: number;
+    apps: string | null;
   }[];
   return rows.map((r) => ({
     id: r.id,
@@ -583,6 +605,7 @@ export function signedInDevices(
     sessions: r.sessions,
     here: !!r.here,
     assistant: !!r.assistant,
+    apps: APPS.filter((a) => r.apps?.split(",").includes(a)),
   }));
 }
 
