@@ -46,7 +46,7 @@ export const UNKNOWN = "otros/desconocido";
 const NOT_EXPENSE = ["ingreso/", "inversion", "transferencia/"];
 const MATCH_DAYS = 3;
 
-const fmt = (x: number) => x.toFixed(2);
+export const fmt = (x: number) => x.toFixed(2);
 /** The report, a line at a time. */
 function logger() {
   const lines: string[] = [];
@@ -168,6 +168,42 @@ const sameCurrency = (ln: BankLine, n: MoneyNote) => {
   return !/^[A-Z]{3}$/.test(noted) || noted === currencyCode(ln.currency);
 };
 
+/** An account by its name, however it is written: «Revolut» is «revolut». */
+export const accountOf = (name: unknown): string => asciiLow(name).trim();
+
+/** The minutes between a line and a note that could be it but for its currency; null when it could not. */
+function apart(ln: BankLine, n: MoneyNote): number | null {
+  const acc = accountOf(n.fm.account);
+  if (acc !== "" && acc !== accountOf(ln.account)) return null;
+  const amt = toFloat(n.fm.amount);
+  if (amt === null || Math.abs(amt - ln.amount) > 0.005) return null;
+  try {
+    const gap = minutesApart(ln.date, ln.time, String(n.fm.date ?? ""), String(n.fm.time ?? ""));
+    return gap > MATCH_DAYS * 1440 ? null : gap;
+  } catch {
+    return null;
+  }
+}
+/** Whether the line could be that movement. */
+export const joinable = (ln: BankLine, n: MoneyNote): boolean =>
+  sameCurrency(ln, n) && apart(ln, n) !== null;
+
+/** The notes that may have an amount, by it: years of movements against a bank's lines, without looking at every pair. */
+export function byAmount(notes: readonly MoneyNote[]): (amount: number) => MoneyNote[] {
+  const at = new Map<number, MoneyNote[]>();
+  const cents = (x: number) => Math.round(x * 100);
+  for (const n of notes) {
+    const amount = toFloat(n.fm.amount);
+    if (amount === null) continue;
+    const k = cents(amount);
+    const list = at.get(k);
+    if (list) list.push(n);
+    else at.set(k, [n]);
+  }
+  // `apart` lets half a hundredth pass, which may round to the one beside.
+  return (amount) => [-1, 0, 1].flatMap((d) => at.get(cents(amount) + d) ?? []);
+}
+
 /**
  * Each bank line with at most one app note (same account or none, same amount and currency, at most MATCH_DAYS apart), the
  * closest first; a tie for the best pair makes both sides unclear (never a guess, never a possible duplicate). `other`:
@@ -179,19 +215,11 @@ export function joinCandidates(
 ): { joined: Map<number, string>; unclear: Map<number, string[]>; other: Map<number, string[]> } {
   const pairs: [number, number, string][] = [];
   const other = new Map<number, string[]>();
+  const near = byAmount(notes);
   lines.forEach((ln, i) => {
-    for (const n of notes) {
-      const acc = String(n.fm.account ?? "");
-      if (acc !== "" && acc !== ln.account) continue;
-      const amt = toFloat(n.fm.amount);
-      if (amt === null || Math.abs(amt - ln.amount) > 0.005) continue;
-      let gap: number;
-      try {
-        gap = minutesApart(ln.date, ln.time, String(n.fm.date ?? ""), String(n.fm.time ?? ""));
-      } catch {
-        continue;
-      }
-      if (gap > MATCH_DAYS * 1440) continue;
+    for (const n of near(ln.amount)) {
+      const gap = apart(ln, n);
+      if (gap === null) continue;
       // 1.500 yen are not the 1.500 euros noted: joined, the bank's would count as euros (task 285).
       if (sameCurrency(ln, n)) pairs.push([gap, i, n.id]);
       else other.set(i, [...(other.get(i) ?? []), n.id]);
@@ -237,8 +265,58 @@ export function joinCandidates(
   return { joined, unclear, other };
 }
 
-function newMovement(ln: BankLine, rule: Rule | null, created: string) {
-  const merchant = rule?.[1] || prettyMerchant(ln.text) || "Movimiento";
+/** The references of the lines Boni reads from the bank by itself (`@boni/banks`); a statement's have other names. */
+export const READ_REF = "eb-";
+const readByBoni = (n: MoneyNote) => String(n.fm.bank_ref ?? "").startsWith(READ_REF);
+
+/**
+ * The lines that say a movement another source already brought (a statement's, and the bank read by Boni, or the other
+ * way round), each with its own: same account, amount and currency, at most MATCH_DAYS apart. The two sources do not
+ * always say the same day, so within each amount they are taken in order, which joins as many as can be: with the closest
+ * first, a line would take its neighbour's and leave one to be brought twice (D-123).
+ */
+export function sameElsewhere(lines: BankLine[], notes: MoneyNote[]): Map<number, string> {
+  const keyed = (account: unknown, amount: number, currency: unknown) =>
+    `${accountOf(account)}|${fmt(amount)}|${currencyCode(currency)}`;
+  const groups = new Map<string, { lines: [string, number][]; notes: [string, string][] }>();
+  lines.forEach((ln, i) => {
+    const k = keyed(ln.account, ln.amount, ln.currency);
+    const g = groups.get(k) ?? { lines: [], notes: [] };
+    groups.set(k, g);
+    g.lines.push([ln.date, i]);
+  });
+  for (const n of notes) {
+    const amount = toFloat(n.fm.amount);
+    const day = String(n.fm.date ?? "");
+    if (amount === null || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) continue;
+    groups.get(keyed(n.fm.account, amount, n.fm.currency))?.notes.push([day, n.id]);
+  }
+  const same = new Map<number, string>();
+  for (const g of groups.values()) {
+    g.lines.sort((a, b) => (a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : a[1] - b[1]));
+    g.notes.sort((a, b) => (a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : a[1] < b[1] ? -1 : 1));
+    for (let i = 0, j = 0; i < g.lines.length && j < g.notes.length; ) {
+      const [ld, line] = g.lines[i] as [string, number];
+      const [nd, note] = g.notes[j] as [string, string];
+      if (minutesApart(ld, "", nd, "") <= MATCH_DAYS * 1440) {
+        same.set(line, note);
+        i++;
+        j++;
+      } else if (nd < ld) j++;
+      else i++;
+    }
+  }
+  return same;
+}
+
+/** A line's rule: by what the bank says of it, then by who is at the other end. */
+export const ruleOf = (rules: Rule[], ln: BankLine): Rule | null =>
+  matchRule(rules, ln.text) ?? (ln.party ? matchRule(rules, ln.party) : null);
+const merchantOf = (ln: BankLine, rule: Rule | null) =>
+  rule?.[1] || prettyMerchant(ln.party || ln.text);
+
+export function newMovement(ln: BankLine, rule: Rule | null, created: string) {
+  const merchant = merchantOf(ln, rule) || "Movimiento";
   const category = rule?.[2] || UNKNOWN;
   const values: Record<string, PropValue> = {
     date: ln.date,
@@ -283,11 +361,35 @@ export interface ImportPlan {
   result: ImportResult;
 }
 
-/** New bank lines as movements, joined with the app's notes, nothing written. */
+/** What he noted that no line of the bank has been joined with yet (cash has none). */
+export const openNotes = (notes: MoneyNote[]) =>
+  notes.filter((n) => !n.fm.bank_ref && n.fm.status === "pendiente" && n.fm.account !== "efectivo");
+
+/** What a note of his gains from its line of the bank. */
+export function joinedProps(
+  note: MoneyNote,
+  ln: BankLine,
+  rule: Rule | null,
+): Record<string, PropValue> {
+  const props: Record<string, PropValue> = { bank_ref: ln.ref, bank_text: ln.text };
+  if (!note.fm.account) props.account = ln.account;
+  if (!note.fm.merchant) props.merchant = merchantOf(ln, rule);
+  if (!note.fm.time && ln.time) props.time = ln.time;
+  return props;
+}
+
+/**
+ * New bank lines as movements, joined with the app's notes, nothing written. `readBy`: for an account Boni reads by
+ * itself, the days it has read, whose lines a statement does not bring again.
+ */
 export function planImport(
   book: Book,
   files: StatementFile[],
-  o: { rules: Rule[]; today: string },
+  o: {
+    rules: Rule[];
+    today: string;
+    readBy?: (ln: Pick<BankLine, "account" | "currency">) => { from: string; upTo: string } | null;
+  },
 ): ImportPlan {
   const out = logger();
   const all = book.movements();
@@ -297,9 +399,7 @@ export function planImport(
       .filter(Boolean)
       .map(String),
   );
-  const openApp = all.filter(
-    (n) => !n.fm.bank_ref && n.fm.status === "pendiente" && n.fm.account !== "efectivo",
-  );
+  const openApp = openNotes(all);
   if (!files.length) {
     out("No hay extractos");
     return {
@@ -328,7 +428,7 @@ export function planImport(
     }
   }
   // The same line can come in two overlapping statements: one is kept.
-  const fresh: (BankLine & { file: string })[] = [];
+  let fresh: (BankLine & { file: string })[] = [];
   const seen = new Set<string>();
   let already = 0;
   for (const ln of lines) {
@@ -337,6 +437,16 @@ export function planImport(
       seen.add(ln.ref);
       fresh.push(ln);
     }
+  }
+  // What the bank brought by itself is not brought again from a statement; what only the statement says of those days is said.
+  const twice = sameElsewhere(fresh, all.filter(readByBoni));
+  const alone = fresh.filter((ln, i) => {
+    const read = twice.has(i) ? null : o.readBy?.(ln);
+    return !!read && ln.date >= read.from && ln.date <= read.upTo;
+  });
+  if (twice.size || alone.length) {
+    const left = new Set<BankLine>(alone);
+    fresh = fresh.filter((ln, i) => !twice.has(i) && !left.has(ln));
   }
   fresh.sort((a, b) =>
     a.date !== b.date
@@ -352,6 +462,24 @@ export function planImport(
           : 1,
   );
   const { joined, unclear, other } = joinCandidates(fresh, openApp);
+  // The bank's own, under another name he gave the account in Ajustes: never brought as new, he says.
+  const calledSo = new Set(
+    all.filter((n) => n.fm.bank_ref && !readByBoni(n)).map((n) => accountOf(n.fm.account)),
+  );
+  const elsewhere = byAmount(
+    all.filter((n) => readByBoni(n) && !calledSo.has(accountOf(n.fm.account))),
+  );
+  fresh.forEach((ln, i) => {
+    if (joined.has(i) || unclear.has(i) || calledSo.has(accountOf(ln.account))) return;
+    const same = elsewhere(ln.amount).filter((n) =>
+      joinable({ ...ln, account: String(n.fm.account) }, n),
+    );
+    if (same.length)
+      unclear.set(
+        i,
+        same.map((n) => n.id),
+      );
+  });
   const byId = new Map(openApp.map((n) => [n.id, n]));
   const edits = new Map<
     string,
@@ -361,15 +489,11 @@ export function planImport(
   let byRule = 0;
   let unknown = 0;
   fresh.forEach((ln, i) => {
-    const rule = matchRule(o.rules, ln.text);
+    const rule = ruleOf(o.rules, ln);
     const p = joined.get(i);
     if (p !== undefined) {
       const note = byId.get(p) as MoneyNote;
-      const props: Record<string, PropValue> = { bank_ref: ln.ref, bank_text: ln.text };
-      if (!note.fm.account) props.account = ln.account;
-      if (!note.fm.merchant) props.merchant = rule?.[1] || prettyMerchant(ln.text);
-      if (!note.fm.time && ln.time) props.time = ln.time;
-      edits.set(p, { note, props, file: ln.file });
+      edits.set(p, { note, props: joinedProps(note, ln, rule), file: ln.file });
     } else if (!unclear.has(i)) {
       const { category, movement } = newMovement(ln, rule, o.today);
       creates.push({ movement, file: ln.file });
@@ -403,6 +527,11 @@ export function planImport(
     out(
       "  (las dudosas no se importan: en la nota correcta pon bank_ref y vuelve a importar, o pon 'separadas')",
     );
+  if (twice.size) out(`Ya traidas del banco por Boni: ${twice.size}`);
+  for (const ln of alone)
+    out(
+      `  SOLO EN EL EXTRACTO  ${ln.date} ${fmt(ln.amount)} ${ln.text}  (Boni lee esa cuenta esos dias: no se importa; mira si esta en Banco)`,
+    );
   const doubtful = [...unclear.entries()].sort((a, b) => a[0] - b[0]);
   return {
     edits: [...edits.entries()].map(([id, e]) => ({ id, props: e.props, file: e.file })),
@@ -421,7 +550,12 @@ export function planImport(
 export function importStatements(
   book: Book,
   files: StatementFile[],
-  o: { rules: Rule[]; apply: boolean; today: string },
+  o: {
+    rules: Rule[];
+    apply: boolean;
+    today: string;
+    readBy?: (ln: Pick<BankLine, "account" | "currency">) => { from: string; upTo: string } | null;
+  },
 ): ImportResult {
   const plan = planImport(book, files, o);
   const report = plan.result.report;
@@ -454,6 +588,12 @@ export const byName = (category: string): CategoryKind =>
       ? "otro"
       : "gasto";
 
+/** The accounts whose movements have a line of the bank: those of the statements, and the ones Boni reads by itself. */
+const LINED: ReadonlyMap<string, string> = new Map([
+  ["revolut", ""],
+  ["ing", ""],
+]);
+
 /**
  * Why a pending movement (its id and properties) cannot be `conciliado` yet (empty: ready). People, debts and
  * what it settles are ids; `nameOf` names them in the report.
@@ -466,6 +606,7 @@ export function movementProblems(
   targets: Set<string>,
   kindOf: (category: string) => CategoryKind = byName,
   nameOf: (id: string) => string = (x) => x,
+  banked: ReadonlyMap<string, string> = LINED,
 ): string[] {
   const isSpending = (c: string) => kindOf(c) === "gasto";
   const probs: string[] = [];
@@ -474,7 +615,8 @@ export function movementProblems(
   if (!cat || cat === UNKNOWN) probs.push("sin categoria");
   else if (cats.length && !cats.includes(cat))
     probs.push(`categoria '${cat}' no esta en las categorias`);
-  if ((fm.account === "revolut" || fm.account === "ing") && !fm.bank_ref)
+  const lined = banked.get(accountOf(fm.account));
+  if (lined !== undefined && String(fm.date ?? "") >= lined && !fm.bank_ref)
     probs.push("sin linea del banco (no esta en los extractos importados)");
   const invited = new Set(ids(fm.invited));
   const owing = ids(fm.people).filter((x) => !invited.has(x));
@@ -513,7 +655,13 @@ export interface ClosePlan {
 export function planClose(
   book: Book,
   month: string | null,
-  o: { cats: string[]; rules: Rule[]; kindOf?: (category: string) => CategoryKind },
+  o: {
+    cats: string[];
+    rules: Rule[];
+    kindOf?: (category: string) => CategoryKind;
+    /** Other accounts than the statements' whose movements have a line of the bank, from which day (bankLines.ts). */
+    banked?: Iterable<[account: string, from: string]>;
+  },
 ): ClosePlan {
   const out = logger();
   const notes = book.movements();
@@ -523,6 +671,10 @@ export function planClose(
     const k = ids(d.fm.movement)[0] ?? "";
     debtsByMovement.set(k, [...(debtsByMovement.get(k) ?? []), d.fm]);
   }
+  const banked = new Map([
+    ...[...(o.banked ?? [])].map(([a, d]) => [accountOf(a), d] as const),
+    ...LINED,
+  ]);
   const targets = new Set([...notes, ...debts].map((n) => n.id));
   const nameOf = (id: string) => book.title(id) || id;
   const pending = notes.filter(
@@ -532,7 +684,16 @@ export function planClose(
   const blocked: [MoneyNote, string[]][] = [];
   const noRule = new Set<string>();
   for (const n of pending) {
-    const probs = movementProblems(n.fm, n.id, o.cats, debtsByMovement, targets, o.kindOf, nameOf);
+    const probs = movementProblems(
+      n.fm,
+      n.id,
+      o.cats,
+      debtsByMovement,
+      targets,
+      o.kindOf,
+      nameOf,
+      banked,
+    );
     if (probs.length) blocked.push([n, probs]);
     else ready.push(n);
     if (n.fm.bank_text && !probs.length && !matchRule(o.rules, n.fm.bank_text))
@@ -585,6 +746,7 @@ export function closeMonth(
     rules: Rule[];
     apply: boolean;
     kindOf?: (category: string) => CategoryKind;
+    banked?: Iterable<[account: string, from: string]>;
   },
 ): CloseResult {
   const plan = planClose(book, month, o);

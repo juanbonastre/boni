@@ -65,6 +65,9 @@ export const AT_ONCE: ReadonlySet<string> = new Set([
   "disk-full",
   "push-refused",
   "not-started",
+  "expired",
+  "setup",
+  "action-required",
 ]);
 /** What puts the blame on something of his, by what another answered once: to be answered again before it is said. */
 const BLAMES: Partial<Record<HealthKind, RegExp>> = {
@@ -74,6 +77,7 @@ const BLAMES: Partial<Record<HealthKind, RegExp>> = {
   models: /^(?:bad-key|no-credit|spend-limit)$/,
   model: /^(?:no-model|forbidden)$/,
   push: /^push-refused$/,
+  bank: /^(?:setup|action-required)$/,
 };
 /** Whether why it fails is known, and not only what one try was told. */
 const isSure = (f: Failing): boolean =>
@@ -84,9 +88,9 @@ const isSure = (f: Failing): boolean =>
 /** What a cut of the server's own network looks like from each thing that needs it. */
 const CUT: ReadonlySet<string> = new Set(["network", "timeout"]);
 /** What is reached over the internet, and what it answered when it answered badly: the network works. */
-const OUTSIDE = /^(?:mail$|calendar:|models?:)/;
+const OUTSIDE = /^(?:mail$|calendar:|models?:|bank:)/;
 const ANSWERED_BADLY =
-  /^(?:auth|protocol|not-calendar|http-.*|bad-key|no-credit|spend-limit|forbidden|no-model|overloaded|server-error|rate-limit)$/;
+  /^(?:auth|protocol|not-calendar|http-.*|bad-key|no-credit|spend-limit|forbidden|no-model|overloaded|server-error|rate-limit|expired|setup|action-required|bank-down)$/;
 
 /** One thing that may stop working. */
 export interface Thing {

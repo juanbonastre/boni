@@ -1,0 +1,29 @@
+{
+  "name": "@boni/banks",
+  "version": "0.0.1",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "description": "Banks as a source (docs/bancos.md): a read-only open banking client (Enable Banking) and its movements in a neutral shape",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:timed": "BONI_TESTS=timed vitest run"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@boni/calendar": "workspace:*"
+  },
+  "devDependencies": {
+    "@boni/pace": "workspace:*",
+    "@types/node": "24.19.2",
+    "vitest": "5.0.4"
+  }
+}

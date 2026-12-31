@@ -7,7 +7,8 @@ import { type Cell, parseDt, parseNum, type Row } from "./sheets.ts";
  * bank says of it, so the same line in two overlapping statements is the same line.
  */
 export interface BankLine {
-  account: "revolut" | "ing";
+  /** What a movement's `account` says: the statement's bank, or what he calls an account Boni reads by itself. */
+  account: string;
   date: string;
   time: string;
   amount: number;
@@ -16,6 +17,8 @@ export interface BankLine {
   ref: string;
   body: string[];
   kind: string;
+  /** Who is at the other end, when the bank says it apart (bankLines.ts): a rule and a name may go by it. */
+  party?: string;
 }
 export interface Statement {
   bank: "revolut" | "ing";

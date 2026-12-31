@@ -846,8 +846,8 @@ solo (A-10), el código de una función sigue en la caja (A-08) y nunca escribe 
 - **Conciliación** (la 3, E4): las funciones «importar» y «cerrar mes», el flujo «Subir extracto» (disparador: un
   archivo en la carpeta de extractos) y el chat «Conciliación» (disparador: chat; botones «Subir extracto» y «Cerrar
   mes»). Claude lo propone por el MCP como hoy; el dueño lo activa entero.
-- **Bancos** (la 4b): el conector Bancos, la colección Banco y el flujo «Traer del banco» (dos veces al día), en el
-  paquete de Conciliación o en el suyo.
+- **Bancos** (la 4b): los bancos que Boni lee, la colección Banco y su camino a Movimientos. Hecho en la tarea 371 como
+  el buzón del correo, en Ajustes → Bancos (`docs/bancos.md`), sin paquete ni flujo propios.
 
 **Lo que hay (tarea 89, 2026-12-24).** Dos cosas con el mismo nombre para el dueño y el mismo sitio, «Paquetes» en el
 «⋯» de «Automatizaciones»:

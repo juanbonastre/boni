@@ -48,6 +48,8 @@ import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
+import { BANK_ROUTES, bankRoutes } from "./bankRoutes.ts";
+import type { Banks } from "./banks.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
 import { createByName, sharedKind } from "./byName.ts";
 import { calendarName } from "./calendarEdit.ts";
@@ -85,14 +87,12 @@ import {
   removeRow,
   renameCollection,
   restoreColumn,
-  restoreRow,
   setProtection,
   setRowUi,
   setRule,
   trashedColumns,
   treeNotes,
   treeOf,
-  updateRow,
   viewsMoved,
 } from "./data.ts";
 import type { Db } from "./db.ts";
@@ -122,7 +122,15 @@ import { Analysis, AnalysisFailed, limitsFrom } from "./observations/analysis.ts
 import { Keeper } from "./observations/keeper.ts";
 import { ObsError, Observations, spanOf } from "./observations/service.ts";
 import { calendarDated } from "./observations/timeline.ts";
-import { columnsMoved, dropRow, makeRow, offerRow } from "./offlineWrites.ts";
+import {
+  columnsMoved,
+  dropRow,
+  makeRow,
+  offerRow,
+  putInTrash,
+  putRow,
+  takeDropBack,
+} from "./offlineWrites.ts";
 import {
   copyPage,
   createPage,
@@ -231,6 +239,7 @@ const COPY_IDLE_MS = 120_000;
  *        POST /api/mail/forget: the account's mailbox (mail.ts; a personal device; the password never comes back)
  *   GET  /api/backups -> the account's sealed copies · GET /api/backups/part?name=&from= -> bytes of one: for its desktop
  *        app, which keeps them on another computer (copiesOut.ts, D-115; a personal device, on the tailnet only)
+ *   /api/agent/banks/...: the banks he lets Boni read (bankRoutes.ts; a personal device; nothing secret comes back)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
  * conversation API (/api/agent/...) is agent.ts, on the tailnet only too.
@@ -266,6 +275,8 @@ export interface ServerOptions {
   agent?: AgentHost;
   /** The accounts' mailboxes (mail.ts); 503 when missing. */
   mails?: Mails;
+  /** The banks the accounts let Boni read (banks.ts); 503 when missing. */
+  banks?: Banks;
   /** Proxies whose X-Forwarded-For is trusted besides loopback (BONI_TRUSTED_PROXIES; limits.ts). */
   trustedProxies?: ReadonlySet<string>;
   /** The server's own update (update.ts); off when missing. */
@@ -995,6 +1006,12 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 404, { error: "not-found" });
       }
     }
+    // «Ajustes → Bancos»: bankRoutes.ts, from a personal device.
+    if (url.pathname === BANK_ROUTES || url.pathname.startsWith(`${BANK_ROUTES}/`)) {
+      const banks = opts.agent?.hasData ? opts.banks : undefined;
+      const session = sessionUser(db, tokenOf(req));
+      return bankRoutes({ banks, session }, route, params, url, req, res);
+    }
     if (url.pathname.startsWith("/api/agent/")) {
       if (
         req.method !== "GET" &&
@@ -1623,16 +1640,7 @@ export function makeApp(opts: ServerOptions): App {
           // network.
           if (columnsMoved(store, id, b, s.device)) throw new DataError("columns-changed");
           const from = store.version();
-          const row = updateRow(
-            store,
-            id,
-            b.values,
-            s.device,
-            b.body,
-            b.was,
-            b.bodyPart,
-            b.bodyWas,
-          );
+          const row = putRow(store, id, b, s.device, now());
           return send(res, 200, { row, seq: store.version(), own: madeSince(store, from) });
         }
         if (route === "DELETE /api/data/rows/:id") {
@@ -1652,14 +1660,15 @@ export function makeApp(opts: ServerOptions): App {
             return send(res, 200, { ...done, seq: store.version() });
           }
           const from = store.version();
-          removeRow(store, params.id ?? "", s.device);
+          putInTrash(store, params.id ?? "", s.device, q.get("entry"), now());
           return send(res, 200, { seq: store.version(), own: madeSince(store, from) });
         }
         if (route === "POST /api/data/rows/:id/restore") {
+          const { over } = await bodyOf(req);
           if (purged(store, params.id ?? "")) return send(res, 404, { error: "purged" });
           const id = params.id ?? "";
           const from = store.version();
-          const back = restoreRow(store, id, s.device);
+          const back = takeDropBack(store, id, over, s.device);
           // Whole, for the device's copy, that may have seen it go (DT-45).
           const now = store.get(id)?.entity;
           const row = now && {
@@ -1919,9 +1928,13 @@ export function makeApp(opts: ServerOptions): App {
           throw e;
         }
       }
+      // Once «Leer correo» is an automation, where it creates and its guide are its steps' (AU-249): what a screen from
+      // before sends would be kept where nothing reads it, so it is refused, never taken in silence (task 366).
+      const inSteps = () => mails.readingCollections(id) !== null;
       if (route === "PUT /api/mail/guide") {
         try {
           const b = await bodyOf(req);
+          if (inSteps()) return send(res, 409, { error: "mail-automation" });
           return send(res, 200, { guide: mails.saveGuide(id, b) });
         } catch (e) {
           if (e instanceof MailError) return send(res, 400, { error: e.code });
@@ -1937,6 +1950,7 @@ export function makeApp(opts: ServerOptions): App {
       }
       if (route === "POST /api/mail/suggestion") {
         const b = await bodyOf(req);
+        if (b.accept === true && inSteps()) return send(res, 409, { error: "mail-automation" });
         try {
           const guide = mails.answerSuggestion(
             id,
@@ -1975,6 +1989,8 @@ export function makeApp(opts: ServerOptions): App {
       }
       try {
         const b = await bodyOf(req);
+        if (Array.isArray(b.collections) && inSteps())
+          return send(res, 409, { error: "mail-automation" });
         const mail = await mails.save(id, {
           ...(typeof b.host === "string" ? { host: b.host } : {}),
           ...(typeof b.port === "number" ? { port: b.port } : {}),

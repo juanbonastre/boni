@@ -347,6 +347,10 @@ function fakeImap(): Promise<void> {
           );
         } else if (cmd.startsWith("EXAMINE ")) {
           all = cmd === 'EXAMINE "[Gmail]/Todos"';
+          if (cmd === 'EXAMINE "No existe"') {
+            s.write(`${tag} NO no such mailbox\r\n`);
+            continue;
+          }
           s.write(
             `* ${uids.length} EXISTS\r\n* OK [UIDVALIDITY ${box.uidValidity}] x\r\n* OK [UIDNEXT ${(uids.at(-1) ?? 0) + 1}] x\r\n${tag} OK\r\n`,
           );
@@ -805,8 +809,8 @@ describe("the mailbox", () => {
     expect(
       (await call(t, "PUT", "/api/mail", { ...settings, password: APP_PASSWORD })).status,
     ).toBe(200);
-    box.mails.set(5, mailWithFiles(16, "Notas"));
-    box.mails.set(6, mailWithFiles(17, "Notas otra vez"));
+    box.mails.set(5, mailWithFiles(316, "Notas"));
+    box.mails.set(6, mailWithFiles(317, "Notas otra vez"));
     const st = await mails.check(1);
     expect(st.lastError).toBeNull();
     const def = store.schema().types[st.type as string] as TypeDef;
@@ -827,7 +831,7 @@ describe("the mailbox", () => {
     expect(store.getFile(String(files[0]?.[FILE_FIELD]))?.mime).toBe("text/csv");
     const original = store.getFile(String(files[2]?.[FILE_FIELD]));
     expect(original?.mime).toBe("message/rfc822");
-    expect(Buffer.from(original?.data ?? []).toString("utf8")).toBe(mailWithFiles(16, "Notas"));
+    expect(Buffer.from(original?.data ?? []).toString("utf8")).toBe(mailWithFiles(316, "Notas"));
     // The sheet's rows reach the reader as text; the image does not. A second file of the same name is told apart.
     expect(notas?.entity.values.f_adjuntos_texto).toBe(
       "[notas.csv]\nalumno\tnota\nAna Ejemplo\t7\nLuis Ejemplo\t9",
@@ -2257,7 +2261,7 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
       };
       await put(1, sent(1, "w", second));
       expect(cards()[0]?.invitation?.repeats).toEqual({
-        rule: { freq: "monthly", interval: 1, byWeekday: [2], nth: 2, until: null },
+        rule: { freq: "monthly", interval: 1, byWeekday: [2], nth: 2, on: null, until: null },
         lost: false,
         kept: true,
       });
@@ -2284,6 +2288,106 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
         "Visita 2027-01-28 17:00 18:00",
       ]);
     }));
+
+  it("D-116 · the second and the fourth Tuesday are saved with each of their days, also in one record, and follow their changes", async () => {
+    const at = (day: string, rule: string, ...more: string[]) => ({
+      start: `${day}T170000`,
+      end: `${day}T180000`,
+      lines: [`RRULE:FREQ=MONTHLY;${rule}`, ...more],
+    });
+    const twice = at("20261110", "BYDAY=2TU,4TU");
+    await reads(async ({ put, store, yes, cards }) => {
+      const days = () => (says(store, "Fecha") as string[]).sort().slice(0, 4);
+      const rule = () => [...new Set(says(store, "Regla"))];
+      await put(1, sent(1, "w", twice));
+      const on = [
+        { n: 2, wd: 2 },
+        { n: 4, wd: 2 },
+      ];
+      expect(cards()[0]?.invitation?.repeats).toMatchObject({
+        rule: { on },
+        lost: false,
+        kept: true,
+      });
+      await yes();
+      expect(days()).toEqual(["2026-11-10", "2026-11-24", "2026-12-08", "2026-12-22"]);
+      expect(rule()).toEqual(["FREQ=MONTHLY;BYDAY=2TU,4TU"]);
+      // Another place changes no day of it.
+      await put(
+        2,
+        sent(2, "w", { ...at("20261110", "BYDAY=2TU,4TU", "SEQUENCE:1"), place: "Sala 4" }),
+      );
+      expect(cards()[0]?.follow).toMatchObject({ all: { move: 0, take: 0, add: 0 } });
+      await yes();
+      // Its days are now the 1st and the 15th.
+      await put(
+        3,
+        sent(3, "w", { ...at("20261115", "BYMONTHDAY=1,15", "SEQUENCE:2"), place: "Sala 4" }),
+      );
+      await yes();
+      expect(days()).toEqual(["2026-11-15", "2026-12-01", "2026-12-15", "2027-01-01"]);
+      expect(rule()).toEqual(["FREQ=MONTHLY;BYMONTHDAY=1,15;X-DAYS"]);
+    });
+    await reads(
+      async ({ put, store, yes }) => {
+        await put(1, sent(1, "w", twice));
+        await yes();
+        expect(says(store, "Repetición")).toEqual(["FREQ=MONTHLY;BYDAY=2TU,4TU"]);
+        // Only the second one from now on: the same record goes on so.
+        await put(2, sent(2, "w", at("20261110", "BYDAY=2TU", "SEQUENCE:1")));
+        await yes();
+        expect(says(store, "Repetición")).toEqual(["FREQ=MONTHLY;BYDAY=2TU"]);
+        expect(says(store, "Fecha")).toEqual(["2026-11-10"]);
+      },
+      { keeps: "one" },
+    );
+  });
+
+  it("D-116 · a day added to a series of several days of the month stays where the invitation puts it, not on the nearest of them", async () => {
+    for (const rule of ["BYDAY=2WE,4WE", "BYMONTHDAY=11,25", "BYDAY=2WE"])
+      await reads(
+        async ({ put, store, has, yes }) => {
+          const at = { start: "20261111T090000", end: "20261111T100000" };
+          const lines = [`RRULE:FREQ=MONTHLY;${rule}`];
+          const added = "RDATE;TZID=Europe/Madrid:20261115T100000";
+          await put(1, sent(1, "w", { ...at, lines }));
+          await yes();
+          await put(2, sent(2, "w", { ...at, lines: [...lines, added, "SEQUENCE:1"] }));
+          await yes();
+          expect(has()).toEqual(["Visita 2026-11-11 09:00 10:00", "Visita 2026-11-15 10:00 11:00"]);
+          expect(says(store, "Repetición").filter(Boolean)).toHaveLength(1);
+        },
+        { keeps: "one" },
+      );
+  });
+
+  it("D-116 · a series put as many days later as there are between two of its days follows its invitation whole", async () => {
+    const at = { start: "20261110T090000", end: "20261110T100000" };
+    for (const [rule, by] of [
+      ["FREQ=MONTHLY;BYDAY=2TU,2TH;COUNT=8", 2],
+      ["FREQ=MONTHLY;BYMONTHDAY=10,12;COUNT=8", 2],
+      ["FREQ=WEEKLY;BYDAY=TU,TH;COUNT=8", 2],
+    ] as const)
+      await reads(async ({ put, store, has, yes }) => {
+        await put(1, sent(1, "w", { ...at, lines: [`RRULE:${rule}`] }));
+        await yes();
+        const field = store.schema().types.t_agenda?.roles?.date as string;
+        for (const e of store.list("t_agenda")) {
+          const day = Date.parse(String(e.entity.values[field])) + by * 86_400_000;
+          const value = new Date(day).toISOString().slice(0, 10);
+          store.update(
+            e.entity.id,
+            { [field]: { value, label: e.labels[field] as never } },
+            { actor: "user" },
+          );
+        }
+        const days = has().map((x) => x.split(" ")[1]);
+        const later = { start: "20261110T150000", end: "20261110T160000" };
+        await put(2, sent(2, "w", { ...later, lines: [`RRULE:${rule}`, "SEQUENCE:1"] }));
+        await yes();
+        expect(has()).toEqual(days.map((d) => `Visita ${d} 15:00 16:00`));
+      });
+  });
 
   it("D-102 · a collection that keeps no hour says so on the card, and it is not asked again", () =>
     reads(
@@ -2839,7 +2943,14 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
         where: `Sala 2.3 · ${CALL}`,
         hourLost: null,
         repeats: {
-          rule: { freq: "weekly", interval: 1, byWeekday: [], nth: null, until: "2026-12-02" },
+          rule: {
+            freq: "weekly",
+            interval: 1,
+            byWeekday: [],
+            nth: null,
+            on: null,
+            until: "2026-12-02",
+          },
           lost: false,
           kept: true,
         },
@@ -5172,6 +5283,198 @@ describe("where the user is among a mail's recipients", () => {
     expect(userIn(me, "Ana <ana@example.com>", "Elena <elena.ejemplo@example.com>")).toBe("cc");
     expect(userIn(me, "todos@example.com", undefined)).toBe("group");
     expect(userIn("elena", "elena@example.com", null)).toBe("group"); // a login, not an address
+  });
+});
+
+describe("connecting, changing and disconnecting the mailbox (task 366)", () => {
+  const fresh = () => {
+    const d = mkdtempSync(join(tmpdir(), "boni-mail-again-"));
+    const sdb = openDb(join(d, "system.db"));
+    addUser(sdb, "elena", PASSWORD);
+    const h = new AgentHost({ dataDir: d, providers: null });
+    const m = new Mails({
+      db: sdb,
+      key,
+      host: h,
+      now: () => NOW,
+      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
+    });
+    const store = h.store(1);
+    const mailTypes = () =>
+      Object.values(store.schema().types).filter((t) =>
+        t.fields.some((f) => f.id === "f_id_mensaje"),
+      );
+    return {
+      m,
+      store,
+      mailTypes,
+      subjects: () =>
+        mailTypes()
+          .flatMap((t) => store.list(t.id))
+          .map((e) => String(e.entity.values.f_asunto))
+          .sort(),
+      done: async () => {
+        await m.close();
+        h.close();
+        sdb.close();
+        rmSync(d, { recursive: true, force: true });
+      },
+    };
+  };
+  const BOX = { host: "imap.example.com", user: "elena@example.com", password: APP_PASSWORD };
+
+  it("D-117 · disconnected and connected again, its mail goes on in the same collection and none comes in twice", async () => {
+    const a = fresh();
+    try {
+      box.uidValidity = 81;
+      box.mails = new Map([
+        [1, mail(811, "Uno", "Hola.")],
+        [2, mail(812, "Dos", "Adiós.")],
+      ]);
+      await a.m.save(1, BOX);
+      const first = await a.m.check(1);
+      expect(first).toMatchObject({ lastError: null, count: 2 });
+      expect(first.pending).toHaveLength(2);
+      // «Dos» was read already; «Uno» still waits for its reader.
+      const uno = a.store.list(first.type as string).find((e) => e.entity.values.f_asunto === "Uno")
+        ?.entity.id;
+      (a.m as unknown as { saveState(n: number, s: unknown): void }).saveState(1, {
+        ...first,
+        pending: [uno],
+      });
+      a.m.forget(1);
+      expect(a.m.view(1)).toBeNull();
+      box.mails.set(3, mail(813, "Tres", "Uno nuevo."));
+      await a.m.save(1, BOX);
+      const again = await a.m.check(1);
+      expect(again).toMatchObject({ lastError: null, count: 3 });
+      // Neither read twice nor left unread: what waited, and the new one.
+      expect(again.pending).toHaveLength(2);
+      expect(again.pending?.[0]).toBe(uno);
+      expect(a.mailTypes()).toHaveLength(1);
+      expect(a.subjects()).toEqual(["Dos", "Tres", "Uno"]);
+    } finally {
+      await a.done();
+    }
+  });
+
+  it("D-117 · connected again after days, the mail that came meanwhile comes in, and what he threw away stays away; one disconnected before the state was kept finds its collection", async () => {
+    const a = fresh();
+    try {
+      box.uidValidity = 83;
+      box.mails = new Map([[1, mail(841, "Uno", "Hola.")]]);
+      await a.m.save(1, BOX);
+      const type = (await a.m.check(1)).type as string;
+      a.m.forget(1);
+      // «Volver a leer» that waited for a check while it was disconnected: nothing to read again.
+      expect(await a.m.reread(1, 7)).toEqual({ mails: 0, withdrawn: 0 });
+      box.mails.set(2, mail(842, "De hace ocho días", "Hola."));
+      // Too old for a mailbox that starts, which looks at its last days only.
+      box.old = true;
+      await a.m.save(1, BOX);
+      expect(await a.m.check(1)).toMatchObject({ lastError: null, count: 2 });
+      expect(a.subjects()).toEqual(["De hace ocho días", "Uno"]);
+      // Numbered anew: what is in the trash is known too.
+      box.old = false;
+      const uno = a.store.list(type).find((e) => e.entity.values.f_asunto === "Uno");
+      a.store.remove(uno?.entity.id as string, { actor: "user" });
+      box.uidValidity = 84;
+      await a.m.check(1);
+      expect(a.subjects()).toEqual(["De hace ocho días"]);
+      // As the version before left it: no state at all.
+      a.m.forget(1);
+      (a.m as unknown as { set(n: number, k: string, v: null): void }).set(1, "mail-state", null);
+      await a.m.save(1, BOX);
+      await a.m.check(1);
+      expect(a.mailTypes()).toHaveLength(1);
+      expect(a.subjects()).toEqual(["De hace ocho días"]);
+    } finally {
+      box.old = false;
+      await a.done();
+    }
+  });
+
+  it("D-117 · a mailbox new, changed or connected again brings in its recent mail only, at its second check too", async () => {
+    const a = fresh();
+    try {
+      const searches = () => asked.filter((l) => l.includes("SINCE 1-Nov-2026")).length;
+      box.uidValidity = 82;
+      box.mails = new Map([[5, mail(821, "Reciente", "Hola.")]]);
+      const before = searches();
+      const twice = async () => {
+        await a.m.check(1);
+        // Older mail of the mailbox, below what the first check began at.
+        box.mails.set(2, mail(822, "De hace semanas", "Hola."));
+        await a.m.check(1);
+        expect(a.subjects()).toEqual(["Reciente"]);
+        box.mails.delete(2);
+      };
+      await a.m.save(1, BOX);
+      await twice();
+      await a.m.save(1, { folder: "Archivo" });
+      await twice();
+      a.m.forget(1);
+      await a.m.save(1, BOX);
+      await twice();
+      expect(searches()).toBe(before);
+    } finally {
+      await a.done();
+    }
+  });
+
+  it("D-117 · a check that ends after the mailbox was changed leaves its cursor for the old one: the new one loses no mail", async () => {
+    const a = fresh();
+    try {
+      box.uidValidity = 1;
+      box.mails = new Map([[900, mail(831, "Del viejo", "Hola.")]]);
+      await a.m.save(1, BOX);
+      await a.m.check(1);
+      const late = a.m.state(1);
+      // Another mailbox whose messages have the same UIDVALIDITY and lower UIDs.
+      box.mails = new Map([[4, mail(832, "Del nuevo", "Hola.")]]);
+      await a.m.save(1, { ...BOX, user: "otra@example.com" });
+      (a.m as unknown as { saveState(n: number, s: unknown): void }).saveState(1, late);
+      expect(await a.m.check(1)).toMatchObject({ lastError: null, count: 1, lastUid: 4 });
+      expect(a.subjects()).toEqual(["Del nuevo", "Del viejo"]);
+      expect(a.m.view(1)?.state).not.toHaveProperty("box");
+    } finally {
+      await a.done();
+    }
+  });
+
+  it("a folder the mailbox does not have, and a change with no mailbox, are refused as what they are", async () => {
+    const a = fresh();
+    try {
+      await expect(a.m.save(1, { ...BOX, folder: "No existe" })).rejects.toMatchObject({
+        code: "bad-folder",
+      });
+      expect(a.m.view(1)).toBeNull();
+      await expect(a.m.save(1, { collections: ["t_x"] })).rejects.toMatchObject({
+        code: "not-configured",
+      });
+    } finally {
+      await a.done();
+    }
+  });
+
+  it("once «Leer correo» is an automation, its collections and its guide are refused here, never kept where nothing reads them", async () => {
+    const t = await token();
+    expect((await call(t, "PUT", "/api/mail", { ...BOX, collections: ["t_x"] })).status).toBe(200);
+    const steps = vi.spyOn(mails, "readingCollections").mockReturnValue(["x"]);
+    try {
+      const marks = await call(t, "PUT", "/api/mail", { collections: ["t_x", "t_y"] });
+      expect([marks.status, await marks.json()]).toEqual([409, { error: "mail-automation" }]);
+      expect(mails.settings(1)?.collections).toEqual(["t_x"]);
+      const guide = await call(t, "PUT", "/api/mail/guide", { instructions: "Se perdería." });
+      expect([guide.status, await guide.json()]).toEqual([409, { error: "mail-automation" }]);
+      expect(mails.guide(1).instructions).toBe("");
+      const learnt = await call(t, "POST", "/api/mail/suggestion", { id: "g-1", accept: true });
+      expect([learnt.status, await learnt.json()]).toEqual([409, { error: "mail-automation" }]);
+      // The mailbox itself still changes here.
+      expect((await call(t, "PUT", "/api/mail", { on: true })).status).toBe(200);
+    } finally {
+      steps.mockRestore();
+    }
   });
 });
 

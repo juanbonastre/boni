@@ -201,6 +201,8 @@ export interface MailState {
   type: string | null;
   uidValidity: number;
   lastUid: number;
+  /** The mailbox that `uidValidity` and `lastUid` are of (`boxOf`); missing in a state from before task 366. */
+  box?: string;
   lastCheck: number;
   /** A fixed code ("auth", "network", "timeout", "protocol"), never the server's words. */
   lastError: string | null;
@@ -438,7 +440,7 @@ export function faultOf(error: string | null): string {
 /** What a device sees: everything but the password. */
 export type MailView = Omit<MailSettings, "password"> & {
   configured: true;
-  state: Omit<MailState, "readWith" | "refused">;
+  state: Omit<MailState, "readWith" | "refused" | "box">;
   /** «Leer correo»'s id once it runs as an automation (Ajustes → Correo opens it, AU-249); null before. */
   automation: string | null;
 };
@@ -522,6 +524,27 @@ export function filesType(store: UserStore): TypeDef | undefined {
  * in yet, by their Message-ID, are brought in once (a mailbox's state made after it is marked done).
  */
 const RESCAN = { id: "2026-11-03-attachments", since: "2026-11-01" } as const;
+
+/** Which mailbox a cursor is of: two of them may number their mail with the same UIDVALIDITY. */
+const boxOf = (s: MailSettings) => JSON.stringify([s.host, s.user, s.folder]);
+
+/**
+ * The state for a mailbox that starts, after another (D-117): its cursor and its count begin again, and what is of the
+ * mail already in stays (its collection, what waits to be read and what was read), so none comes in twice, none is read
+ * twice and none is left unread. It lost nothing in task 34: nothing to look back at.
+ */
+function startedOver(st: MailState): MailState {
+  const { overlap: _o, box: _b, fetchStopped: _f, stoppedOnce: _s, ...kept } = st;
+  return {
+    ...kept,
+    uidValidity: 0,
+    lastUid: 0,
+    lastCheck: 0,
+    lastError: null,
+    count: 0,
+    rescans: [...new Set([...(st.rescans ?? []), RESCAN.id])],
+  };
+}
 
 /**
  * The fields a mail's collection has beyond the headers: its attachments as files of the account (a relation to
@@ -1006,7 +1029,7 @@ export class Mails {
     const s = this.settings(account);
     if (!s) return null;
     const { password: _p, ...rest } = s;
-    const { readWith: _r, refused: _x, ...state } = this.state(account);
+    const { readWith: _r, refused: _x, box: _b, ...state } = this.state(account);
     let automation: string | null = null;
     try {
       if (this.o.host.hasData && boniOf(this.o.host.store(account), MAIL_FLOW))
@@ -1019,13 +1042,15 @@ export class Mails {
 
   /**
    * New settings, after a connection with them works (a wrong password is never kept). Without `password`
-   * the stored one stays. A different mailbox starts over (cursor and count), keeping the mail already in.
+   * the stored one stays. A different mailbox starts over (`startedOver`), keeping the mail already in.
    */
   async save(
     account: number,
     input: Partial<Omit<MailSettings, "password">> & { password?: string },
   ): Promise<MailView> {
     const old = this.settings(account);
+    // A change sent from a screen that still showed a mailbox disconnected elsewhere.
+    if (!old && input.host === undefined) throw new MailError("not-configured");
     const s: MailSettings = {
       host: String(input.host ?? old?.host ?? "").trim(),
       port: Number(input.port ?? old?.port ?? 993),
@@ -1057,6 +1082,10 @@ export class Mails {
       const r = await this.open(s);
       try {
         await r.examine(s.folder);
+      } catch (e) {
+        // The user and the password are right by now: what the server refuses is the folder.
+        const code = e instanceof ImapError ? e.code : "network";
+        throw new MailError(code === "protocol" || code === "refused" ? "bad-folder" : code);
       } finally {
         r.close();
       }
@@ -1065,7 +1094,8 @@ export class Mails {
     if (!s.on) for (const x of [MAILBOX, READING]) this.o.host.health.drop(account, x.key);
     if (!sameBox) {
       const st = this.state(account);
-      this.saveState(account, { ...EMPTY, type: st.type, count: 0 });
+      // Connected again to the mailbox it had: it goes on from where it was, with the mail that came meanwhile.
+      this.saveState(account, st.box === boxOf(s) ? st : startedOver(st));
     }
     return this.view(account) as MailView;
   }
@@ -1560,10 +1590,19 @@ export class Mails {
     return this.guide(account);
   }
 
-  /** Disconnects the mailbox: the settings go, the mail already brought in stays. */
+  /** Disconnects the mailbox: the settings go; the mail already brought in stays, and what was done with it (D-117). */
   forget(account: number): void {
+    const s = this.settings(account);
+    const { fetchStopped: _f, stoppedOnce: _s, ...st } = this.state(account);
     this.set(account, "mail", null);
-    this.set(account, "mail-state", null);
+    this.saveState(account, {
+      ...st,
+      lastCheck: 0,
+      lastError: null,
+      suggestion: null,
+      // A cursor from before it said whose it is.
+      ...(s && st.uidValidity && st.box === undefined ? { box: boxOf(s) } : {}),
+    });
     for (const x of [MAILBOX, READING]) this.o.host.health.drop(account, x.key);
   }
 
@@ -1583,7 +1622,12 @@ export class Mails {
 
   /** The account's "Correos" collection: the one this code made, or a new one if it is gone. */
   private collection(store: UserStore, st: MailState): TypeDef {
-    let had = st.type ? store.schema().types[st.type] : undefined;
+    // With no state (a mailbox disconnected before task 366 lost it), the one this code made, by its field's id.
+    let had = st.type
+      ? store.schema().types[st.type]
+      : Object.values(store.schema().types).find(
+          (t) => !t.archived && t.fields.some((f) => f.id === "f_id_mensaje"),
+        );
     if (had && !had.archived) {
       const files = filesType(store);
       // The attachments' relation made toward another collection than the files' (task 34): made again toward the
@@ -2022,7 +2066,9 @@ export class Mails {
       await running.catch(() => null);
     }
     const st = this.state(account);
-    if (!st.type || !this.o.host.hasData) return { mails: 0, withdrawn: 0 };
+    // Disconnected while it waited: its proposals would be withdrawn and nothing read again.
+    if (!st.type || !this.o.host.hasData || !this.settings(account))
+      return { mails: 0, withdrawn: 0 };
     const store = this.o.host.store(account);
     const since = this.now() - Math.max(1, Math.min(days, 60)) * 86_400_000;
     const mails = store
@@ -2101,7 +2147,10 @@ export class Mails {
       st.type = def.id;
       // A new UIDVALIDITY means the old UIDs name other messages now: start from recent mail again,
       // skipping what is already in by its Message-ID.
-      const restart = box.uidValidity !== st.uidValidity;
+      // Another mailbox's cursor too: a check still going when it was changed kept its own at its end.
+      const mine = boxOf(s);
+      const restart =
+        box.uidValidity !== st.uidValidity || (st.box !== undefined && st.box !== mine);
       const day = new Date(this.now() - (this.o.firstDays ?? 3) * 86_400_000)
         .toISOString()
         .slice(0, 10);
@@ -2115,15 +2164,17 @@ export class Mails {
       const overlap = restart ? (uids.at(-1) ?? 0) : (st.overlap ?? 0);
       const known =
         overlap || rescan.length
-          ? new Set(
+          ? // The ones he threw away too: they are not new, and would come back.
+            new Set(
               store
-                .list(def.id)
+                .list(def.id, { includeDeleted: true, body: false })
                 .map((e) => e.entity.values.f_id_mensaje)
                 .filter((x): x is string => typeof x === "string" && x !== ""),
             )
           : new Set<string>();
       if (restart) {
         st.uidValidity = box.uidValidity;
+        if (st.box !== undefined && st.box !== mine) st.count = 0;
         // From the first of the recent ones on, or from the last of all with none recent: the next check, or this one
         // tried again after the connection drops, never goes through the whole mailbox.
         st.lastUid = uids[0]
@@ -2132,6 +2183,7 @@ export class Mails {
         if (overlap) st.overlap = overlap;
         else delete st.overlap;
       }
+      st.box = mine;
       const reader = r;
       let rescanned = false;
       // Said in the state at once, mail by mail: a server stopped in the middle brings none twice and reads them all.

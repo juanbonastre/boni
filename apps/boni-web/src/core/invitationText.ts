@@ -24,16 +24,27 @@ export function repeatsText(t: T, day: Day, lang: string, r: RuleSaid | null): s
       : t(`inbox.repeats.${r.freq}`);
   const locale = lang === "en" ? "en-GB" : "es-ES";
   // 2023-01-01 was a Sunday, the day the rule counts from.
-  const names = [...r.byWeekday]
-    .sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))
-    .map((d) =>
-      new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(
-        new Date(`2023-01-0${d + 1}T12:00:00Z`),
-      ),
+  const name = (d: number) =>
+    new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(
+      new Date(`2023-01-0${d + 1}T12:00:00Z`),
     );
-  const nth =
-    r.nth && t(`inbox.repeats.nth.${r.nth < 0 ? "last" : r.nth}`, { day: names[0] ?? "" });
-  const on = r.freq === "weekly" ? new Intl.ListFormat(locale).format(names) : nth;
+  const list = (names: string[]) => new Intl.ListFormat(locale).format(names);
+  const names = [...r.byWeekday].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(name);
+  const nth = (n: number, day: string) =>
+    t(`inbox.repeats.nth.${n < 0 ? "last" : n}`, { day }).trim();
+  // «El segundo y el cuarto martes»; of two weekdays, each with its own.
+  const one = r.on?.every((x) => x.wd === r.on?.[0]?.wd) ? r.on[0]?.wd : undefined;
+  const several = r.on?.map(({ n, wd }) =>
+    wd !== null
+      ? nth(n, one === undefined ? name(wd) : "")
+      : n < 0
+        ? t("inbox.repeats.date.last")
+        : t("inbox.repeats.date", { n }),
+  );
+  const monthly = several
+    ? [list(several), typeof one === "number" ? name(one) : ""].filter(Boolean).join(" ")
+    : r.nth && nth(r.nth, names[0] ?? "");
+  const on = r.freq === "weekly" ? list(names) : monthly;
   return [every, on, r.until ? t("inbox.repeats.until", { day: day(r.until) }) : ""]
     .filter(Boolean)
     .join(", ");

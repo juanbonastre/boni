@@ -211,6 +211,21 @@ test("taken out elsewhere while he writes on it, what he had written stays to co
   await expect(row(page, CLOSED)).toHaveCount(0);
 });
 
+test("the box to change something long shows it whole", async ({ page }) => {
+  await openApp(page, "/?still", { memories: FEW });
+  await goMemory(page);
+  await pick(page, TUESDAYS, "Cambiarlo…");
+  const words = screen(page).getByRole("textbox", { name: "Qué recordar" });
+  await words.fill("Una cosa larga que recordar. ".repeat(12));
+  const hidden = () => words.evaluate((el) => el.scrollHeight - el.clientHeight);
+  expect(await hidden()).toBeLessThanOrEqual(1);
+  // On the phone too, where a short one keeps its height for a finger.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(hidden).toBeLessThanOrEqual(1);
+  await words.fill("Corta");
+  expect((await words.boundingBox())?.height).toBeGreaterThanOrEqual(96);
+});
+
 test("a box he opened and did not touch has the words of now, never the ones from before", async ({
   page,
 }) => {

@@ -328,6 +328,11 @@ slate `#94a3b8`.
   the last). In the dialog, «Cae» chooses among the same for a repetition by months. One of these put on another day goes
   on by the weekday and the week of that day, and one that is «the day after the second Tuesday» (another zone's clock)
   says so and is kept. In the detail the repetition is read whole, on two lines where one is not enough (the phone).
+- **Several days of the month** (task 365, D-116): under «Cae» there are two more, «varios martes» and «varios días». The
+  chosen one opens its buttons under it: «1.º» to «4.º» and «Último», or a grid of the numbers, seven to a row, and
+  «Último» (36 px under a finger). The event's own day is on and cannot be taken off; a line under them says so, and that
+  a month without a 29th, 30th or 31st skips it. It reads «Cada mes, el segundo y el cuarto martes». The event put on
+  another day takes the others with it («el segundo y el cuarto miércoles»).
 - **Tasks:** an event can be switched to Task in the detail or the context menu; tasks show a checkbox in the card,
   also a task of the whole day (its bar in the week's all-day row and in the month) and a month chip, where the box
   takes the place of the colour dot; a click on the box marks it done or not (task 44). A
@@ -2210,7 +2215,7 @@ AU-222). Who answers it or puts it away is what the server
 - **Settings** (Boni): one section at a time, chosen in a column on the left (tabs along the top on a phone or a narrow
   window, in as many lines as they take, so every one is seen; the arrows, Home and End go through them and Tab stops at
   the open one). Every tab's title is as tall and its rows at least 44 px, every field is the app's `.input`, and no tab
-  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Avisos, Tus datos,
+  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Bancos, Avisos, Tus datos,
   Apariencia, Escritorio (only those that apply).
   It opens on Cuenta, which asks for the server's address on the desktop and Android only: in a browser it is the page's
   own. **Apariencia**: the theme, the language and, in the desktop app only, «Tamaño» (−, the
@@ -2257,8 +2262,20 @@ AU-222). Who answers it or puts it away is what the server
   closed disclosures «Quién llega» and «Borrar un tramo» (two dates with their hours; what is in it is counted before
   «Borrar»), and the deleted stretches, each with the days left and «Recuperar». Keeping less deletes for good: «Guardar
   menos», then «¿Para siempre? Pulsa otra vez». What the phone does not allow is said with a button to its permissions.
+  **Bancos** (docs/bancos.md §7): with no application, the four steps as a numbered list, the return address with
+  «Copiar» in the second, the key's file in the last; a file with no id in its name asks for it. With it, the country and
+  the bank as two selects and «Conectar»; the bank's site opens outside, and a row says it waits («Dejar de esperar»)
+  until the consent is seen by itself. With a bank, in this order: whether an account is the one his movements call
+  otherwise («Sí, es esa»); what waits, «Abrir «Banco»» and «Apuntar N» (a toast with «Deshacer»), «Ver cuáles» closed,
+  «Dudosos» and «Repetidos» open, each line with its words, day, account, amount on the right and its buttons under it;
+  «Apuntar solo»; each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
+  accounts, each with its switch, its last reading (and how many movements were not understood) or why there was none, and
+  «Cómo se apunta» closed; «Leer ahora»; «Conectar otro banco» and «Aplicación y clave», closed. «Cambiar la clave», in the
+  last, opens the key's file under it with the focus there, and keeps the banks. What cannot be taken back («Desconectar», «Quitar») asks once
+  more in its own place, with the focus on the one that does it, and «Cancelar» gives it back. The bank's words are
+  always plain text.
   **Correo**: not connected, server (empty, «imap.example.com» as its example), folder, user and app password, and "Conectar", which
-  tries the connection before anything is kept (a wrong password is said under the form); on a phone one field per row,
+  tries the connection before anything is kept (a wrong password, or a folder that is not there, is said under the form); on a phone one field per row,
   the user's with the keyboard for addresses; what is typed stays, in memory only, until
   it connects or «Cancelar». Connected: who, the last
   check and how many mails, and "Comprobar ahora"; then «Autenticación» (AU-250), a row with a select: «Ninguno» (the
@@ -2267,8 +2284,10 @@ AU-222). Who answers it or puts it away is what the server
   a picked server no longer among those mails stays selected, disabled in the list, and a muted line says that until
   it appears again Boni always asks; with no server in his mail the select is disabled and a line says so; a pick
   saves at once with a toast «Autenticación guardada»; under it three closed groups, each with a summary on its right:
-  "Colecciones de destino" (the marked ones; open when none is marked, as it needs doing): one switch per collection
-  tasks from mail may go to, never "Correos" itself nor a hidden one; "Guía de lectura" (docs/nucleo.md 7.4b; summary
+  "Colecciones de destino" (the marked ones, or «Sin guardar: …»; open when none is marked, as it needs doing): one switch per
+  collection tasks from mail may go to, never "Correos" itself nor a hidden one, and one primary button that sends them
+  all at once, «Empezar a leer» the first time and «Guardar colecciones» after (D-117; what is typed in the guide and not
+  saved goes with them); what is marked or typed and not sent outlives another tab and closing Ajustes, in memory; "Guía de lectura" (docs/nucleo.md 7.4b; summary
   "Con indicaciones · Reglas: n · Ejemplos: n"): "Tus indicaciones" (a textarea over the whole row, "Guardar" enabled
   only when it changed), one row per rule (sender, what it does, "Quitar"; a long address breaks rather than overflow)
   and a row to add one (address or @domain taking the room; the action select and "Añadir" wrap under it when
@@ -2279,8 +2298,10 @@ AU-222). Who answers it or puts it away is what the server
   indicaciones", focused, for him to rewrite and save; no rule is added and it is not suggested again) and "Añadir a
   la guía"; "Más
   opciones": "Volver a leer" (a days select, 1 to 30, and "Leer": that mail is read again and its pending proposals
-  are replaced; a toast says how many mails) and the mailbox with "Cambiar" and "Desconectar". The password is never
-  shown again. Once «Leer correo» is an automation (F16 S2b, AU-249), the collections and the guide are its steps'
+  are replaced; a toast says how many mails) and the mailbox with "Cambiar" and "Desconectar", pressed twice («¿Seguro?
+  Pulsa otra vez», D-73). The password is never shown again. While the first check goes on, or the one that starts «Leer
+  correo», the pane reads the mailbox every 3 s for a minute at most, so what came of it shows by itself. A mailbox
+  disconnected from another device is said («El buzón ya no está conectado.») and the form comes back. Once «Leer correo» is an automation (F16 S2b, AU-249), the collections and the guide are its steps'
   panels: under who and the last check one row «Leer correo» with «Abrir» (it opens the automation;
   `automations.read`) takes the place of "Colecciones de destino" and "Guía de lectura", and "Más opciones"
   stays as it is.

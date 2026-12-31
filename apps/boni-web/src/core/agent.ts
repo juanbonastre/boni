@@ -32,7 +32,7 @@ import {
 import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts";
 import { type BodyPart, bodySender } from "./bodyPart.ts";
 import { formatLanguage } from "./format.ts";
-import { type DropRow, type NewRow, sentBefore } from "./made.ts";
+import { type DropRow, type NewRow, sentBefore, versionNames } from "./made.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./mapLayout.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
 import { parseRecorded, parseSeries } from "./observations.ts";
@@ -687,6 +687,8 @@ export interface RuleSaid {
   byWeekday: number[];
   /** Monthly: which of the month's `byWeekday` it is (1 to 5), -1 the last. */
   nth: number | null;
+  /** Monthly, on several days: each the `n`th of its weekday `wd`, or the day `n` itself; -1, the last. */
+  on: { n: number; wd: number | null }[] | null;
   until: string | null;
 }
 export interface FollowSaid {
@@ -711,6 +713,19 @@ const optMatch = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v
 const timesOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
 /** The longest place and link of an event that a card paints. */
 const PLACE = 2600;
+/** Several days of a month, whole or not at all: some of them would be another repetition. */
+function monthDays(v: unknown): RuleSaid["on"] {
+  if (!Array.isArray(v) || !v.length || v.length > 40) return null;
+  const whole = (n: unknown, from: number, to: number): n is number =>
+    typeof n === "number" && Number.isInteger(n) && n >= from && n <= to;
+  const days = v.flatMap((x): NonNullable<RuleSaid["on"]> => {
+    const { n, wd } = isObj(x) ? x : {};
+    const last = n === -1;
+    if (wd === null) return last || whole(n, 1, 31) ? [{ n: n as number, wd }] : [];
+    return whole(wd, 0, 6) && (last || whole(n, 1, 5)) ? [{ n: n as number, wd }] : [];
+  });
+  return days.length === v.length ? days : null;
+}
 function parseInvitation(v: unknown): InvitationSaid | null {
   if (!isObj(v)) return null;
   const [day, time] = (optStr(v.until, 16) ?? "").split(" ");
@@ -732,6 +747,7 @@ function parseInvitation(v: unknown): InvitationSaid | null {
                 (d): d is number => Number.isInteger(d) && d >= 0 && d < 7,
               ),
               nth: [1, 2, 3, 4, 5, -1].find((n) => n === rule.nth) ?? null,
+              on: monthDays(rule.on),
               until: optMatch(rule.until, DAY_RE),
             }
           : null,
@@ -5326,7 +5342,14 @@ export class AgentApi {
         `/${encodeURIComponent(type)}/rows`,
         // `copy`: a server gone back to one that knows no ids is asked for the duplicate of a row it has not, and refuses
         // it; it would make a row of its own, and another when this one is sent again.
-        { id, copy: id, values, ...(body ? { body } : {}), ...(sent.length ? { sent } : {}) },
+        {
+          id,
+          copy: id,
+          values,
+          ...(body ? { body } : {}),
+          ...(sent.length ? { sent } : {}),
+          ids: versionNames(e),
+        },
         "api/data/types",
       ),
     );
@@ -5334,15 +5357,16 @@ export class AgentApi {
   /** A change made without network: joined with what the row is now, and what clashes is not written over (DT-48). */
   offerRow = async (
     id: string,
-    w: Pick<RowWrite, "values"> & Partial<Pick<RowWrite, "body" | "was" | "seen">>,
+    w: Pick<RowWrite, "values"> & Partial<Pick<RowWrite, "body" | "was" | "seen" | "ids">>,
     entry: string,
     bodyWas?: readonly string[],
   ) => {
-    const { values, body, was, seen } = w;
+    const { values, body, was, seen, ids } = w;
     const what = {
       offer: true,
       entry,
       values,
+      ...(ids ? { ids } : {}),
       ...(was ? { was } : {}),
       ...(seen ? { seen } : {}),
       ...(body !== undefined ? { body, ...(bodyWas ? { bodyWas } : {}) } : {}),
@@ -5362,7 +5386,7 @@ export class AgentApi {
       undefined,
       "api/data/rows",
     );
-    return { asked: isObj(b) && b.asked === true };
+    return { asked: isObj(b) && b.asked === true, back: isObj(b) && b.back === true };
   };
   /** Another row like `copy`, with its values and its text, named `title`. */
   copyRow = (type: string, copy: string, title: string) => this.newRow(type, { copy, title });
@@ -5377,11 +5401,13 @@ export class AgentApi {
     was?: Record<string, DataValue[]>,
     bodyWas?: readonly string[],
     seen?: Record<string, string>,
+    ids?: Record<string, string[]>,
   ) => {
     const put = async (text: { body?: string; bodyPart?: BodyPart }) => {
       const what = {
         values,
         ...text,
+        ...(ids ? { ids } : {}),
         ...(was ? { was } : {}),
         ...(seen ? { seen } : {}),
         ...(body !== undefined && bodyWas ? { bodyWas } : {}),
@@ -5501,11 +5527,16 @@ export class AgentApi {
   /** What «Buscar» (Ctrl+K) finds among the records and pages by the words typed (task 169). */
   dataSearch = async (q: string) =>
     parseFound(await this.call("GET", `?q=${queryValue(q)}`, undefined, "api/data/search"));
-  deleteRow = async (id: string) =>
-    void (await this.call("DELETE", `/${encodeURIComponent(id)}`, undefined, "api/data/rows"));
+  /** `entry`: the name of this deletion, for the server to know it if it comes late (D-119). */
+  deleteRow = async (id: string, entry?: string) => {
+    const q = entry ? `?entry=${encodeURIComponent(entry)}` : "";
+    await this.call("DELETE", `/${encodeURIComponent(id)}${q}`, undefined, "api/data/rows");
+  };
   /** `collection`: the name of its collection, when that was deleted too and came back with it (task 244). */
-  restoreRow = async (id: string): Promise<{ collection?: string } | undefined> => {
-    const r = await this.call("POST", `/${encodeURIComponent(id)}/restore`, {}, "api/data/rows");
+  /** `over`: the name of the deletion it takes back, which may still be on its way. */
+  restoreRow = async (id: string, over?: string): Promise<{ collection?: string } | undefined> => {
+    const what = over ? { over } : {};
+    const r = await this.call("POST", `/${encodeURIComponent(id)}/restore`, what, "api/data/rows");
     return isObj(r) && typeof r.collection === "string" ? { collection: r.collection } : {};
   };
   /** A part of a collection with its own level: added (no id), changed or removed. */
@@ -5752,6 +5783,13 @@ export class AgentApi {
       withdrawn: isObj(b) && typeof b.withdrawn === "number" ? b.withdrawn : 0,
     };
   };
+  /** «Ajustes → Bancos» (core/banks.ts reads what it answers). `quiet`: asked by the screen itself while it waits. */
+  banks = (
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    body?: unknown,
+    quiet = false,
+  ) => this.call(method, path, body, "api/agent/banks", quiet);
   forgetMail = async () => void (await this.call("POST", "/forget", {}, "api/mail"));
   /** Where a mail of the collection opens in its webmail (task 68): Gmail's own address of it, or null. */
   mailWebmail = async (id: string): Promise<string | null> => {
