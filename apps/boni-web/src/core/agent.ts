@@ -916,9 +916,33 @@ export interface Visibility {
   id: string;
   name: string;
   level: AiLevel;
+  /** Its own level, null when it has none, and the one it has then: its mother's (`under`) or the one for all. */
+  own: AiLevel | null;
+  rest: AiLevel;
+  under?: string;
   count: number;
   zone?: Zone;
 }
+/** With the level of all those with none of their own; null from a server that has no such one (D-134). */
+export interface VisibilityList {
+  all: AiLevel | null;
+  types: Visibility[];
+}
+/** A level for all to be asked, with the server's word for the collections it opens. */
+export interface LevelForAll {
+  level: AiLevel;
+  opens?: string;
+}
+const oneLevel = (v: unknown): AiLevel | undefined => AI_LEVELS.find((l) => l === v);
+/** What a collection says of where its level comes from; from a server that does not, its level is its own. */
+const levelFrom = (t: Record<string, unknown>, level: AiLevel) => {
+  const under = str(t.under, 80);
+  return {
+    own: t.own === null ? null : (oneLevel(t.own) ?? level),
+    rest: oneLevel(t.rest) ?? "visible",
+    ...(under ? { under } : {}),
+  };
+};
 
 /** What somebody may do in a collection, from nothing to everything (docs/datos.md DT-20). */
 export const ACCESS_LEVELS = ["none", "know", "read", "propose", "write", "admin"] as const;
@@ -3498,6 +3522,10 @@ export interface DataType {
   seq?: number;
   /** How much the models may see of it. */
   level: AiLevel;
+  /** Where it comes from, as `Visibility` says it; none of Boni's own, nor from a server from before (D-134). */
+  own?: AiLevel | null;
+  rest?: AiLevel;
+  under?: string;
   /** The vault zone it came from, if any. */
   zone?: Zone;
   /** Parts of it with their own level: the rows that match every condition of a rule. */
@@ -3611,6 +3639,7 @@ function parseDataType(v: unknown): DataType | null {
     ...(typeof v.key === "string" && v.key ? { key: v.key.slice(0, 60) } : {}),
     ...(typeof v.count === "number" ? { count: v.count } : {}),
     level: levelOf(v.level),
+    ...(v.rest !== undefined ? levelFrom(v, levelOf(v.level)) : {}),
     ...(v.system === true ? { system: true as const } : {}),
     ...(Array.isArray(v.editable)
       ? { editable: v.editable.filter((x): x is string => typeof x === "string").slice(0, 20) }
@@ -4655,10 +4684,10 @@ export class AgentApi {
       ];
     });
   }
-  async visibility(): Promise<Visibility[]> {
+  async visibility(): Promise<VisibilityList> {
     const b = await this.call("GET", "visibility");
     const list = isObj(b) && Array.isArray(b.types) ? b.types : [];
-    return list.filter(isObj).flatMap((t) => {
+    const types = list.filter(isObj).flatMap((t) => {
       const id = str(t.id, 80);
       const name = str(t.name, 120);
       const level = AI_LEVELS.find((l) => l === t.level);
@@ -4669,11 +4698,13 @@ export class AgentApi {
           id,
           name,
           level,
+          ...levelFrom(t, level),
           count: typeof t.count === "number" ? t.count : 0,
           ...(zone ? { zone } : {}),
         },
       ];
     });
+    return { all: (isObj(b) && oneLevel(b.all)) || null, types };
   }
   // The user's pages (docs/extensiones.md 6).
   pages = async (): Promise<PageInfo[]> => {
@@ -5505,7 +5536,7 @@ export class AgentApi {
     return savedViewsOf(isObj(r) ? r.views : undefined);
   };
   /** How much the models may see of a collection; `unlock` lowers a private one (its own page only). */
-  setProtection = async (type: string, level: AiLevel, unlock = false) =>
+  setProtection = async (type: string, level: AiLevel | null, unlock = false) =>
     void (await this.call(
       "PUT",
       `/${encodeURIComponent(type)}/protection`,
@@ -5529,8 +5560,18 @@ export class AgentApi {
   /** The owner's decision on a proposed version, or going back to the one before (a personal device). */
   decideExtension = async (id: string, action: "activate" | "reject" | "revert") =>
     void (await this.call("POST", `extensions/${encodeURIComponent(id)}/${action}`, {}));
-  setVisibility = async (id: string, level: AiLevel) =>
+  setVisibility = async (id: string, level: AiLevel | null) =>
     void (await this.call("PUT", `visibility/${encodeURIComponent(id)}`, { level }));
+  /**
+   * The level of all those with none of their own; `opens`, the server's word for the ones it opens, once he has read how
+   * many. What it gives takes it back.
+   */
+  async setVisibilityForAll(level: AiLevel, opens?: string): Promise<LevelForAll | null> {
+    const r = await this.call("PUT", "visibility", { level, ...(opens ? { opens } : {}) });
+    const was = isObj(r) ? oneLevel(r.was) : undefined;
+    const back = isObj(r) ? str(r.back, 80) : undefined;
+    return was ? { level: was, ...(back ? { opens: back } : {}) } : null;
+  }
   /** Who reaches each collection, by its id. */
   async access(): Promise<ReadonlyMap<string, Reached[]>> {
     const b = await this.call("GET", "access");

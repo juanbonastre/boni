@@ -426,9 +426,13 @@ de donde esté guardada. En un servidor con varias cuentas, la app de cada una t
 ## Lo que ve la IA (2026-10-20)
 Por colección: "La ve", "Solo sabe que existe" o "No la ve" (diseño en `docs/nucleo.md`, 7.3). `GET /api/agent/visibility` lista
 las colecciones con su nivel; `PUT /api/agent/visibility/<tipo> { level }` lo cambia, solo desde un dispositivo personal (403
-si no). En la web de Boni: Ajustes → Privacidad. Quién más llega a cada una (asistentes conectados, automatizaciones,
+si no); `level: null` le quita el suyo. El de todas las que no tienen uno (D-134) es `PUT /api/agent/visibility { level }`;
+si abre alguna contesta 409 `{ error: "opens", opens: n, which }`, y se hace al repetirlo con esa palabra en `opens`, que
+solo vale para esas mismas colecciones; hecho, `was` y `back` son lo que hay que mandar para deshacerlo. La lista dice `all` y,
+de cada una, su nivel en vigor, el suyo (`own`), el que tendría sin él (`rest`) y la colección en la que está (`under`);
+`count` suma los elementos de las de dentro, como en el resto de la app. En la web de Boni: Ajustes → Privacidad. Quién más llega a cada una (asistentes conectados, automatizaciones,
 extensiones, el correo) y con qué nivel: `GET /api/agent/access`, y `PUT /api/agent/access/<tipo> { actor, level }`, también
-solo desde un dispositivo personal; `level: null` lo deja como al principio (`docs/datos.md` §6.4). Las cuatro rutas
+solo desde un dispositivo personal; `level: null` lo deja como al principio (`docs/datos.md` §6.4). Las cinco rutas
 contestan también con los modelos apagados. La importación del vault deja Diario y Salud en "No la ve" si el dueño no
 ha elegido antes; volver a importar nunca cambia lo que él eligió.
 

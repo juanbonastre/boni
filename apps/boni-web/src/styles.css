@@ -1998,6 +1998,22 @@ button.refused {
 .access > .setting {
   min-height: 40px;
 }
+/* The name and its level in one line, on a phone too: what the longest choice says does not decide the row. */
+.access[data-collection] .setting-label {
+  flex-basis: 5.5rem;
+}
+.access[data-collection] .setting-control > .input {
+  max-width: 190px;
+}
+.access-apart {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.access-add {
+  margin: 10px 0;
+}
 .access > .disclosure > .disclosure-head {
   min-height: 32px;
   padding: 0 0 6px;

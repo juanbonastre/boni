@@ -4032,7 +4032,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (!t) return [404, '{"error":"not-found"}'];
           if (t.level === "private" && want.level !== "private" && !want.unlock)
             return [409, '{"error":"locked"}'];
-          t.level = String(want.level);
+          // None of its own is as the rest: all of them visible here.
+          t.level = want.level ?? "visible";
           return [200, JSON.stringify({ id: t.id, level: t.level })];
         }
         const ruled = /^api\/data\/(?:types\/([^/]+)\/rules|rules\/([^/]+))$/.exec(p);

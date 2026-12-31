@@ -1455,7 +1455,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   properties) is the page block's; on a collection's page and «Mis datos», the collection's saved views; the rows are
   the collection's (`/api/data/*`, a personal device only).
   Every collection's head has a quiet pill with what the AI sees of it (Visible, Opaca, Restringida, Privada, each
-  with its icon); it opens the four levels with a line of help each. Privada is locked: elsewhere its menu only says
+  with its icon); it opens «Como todas (Visible)», or «Como «Diario» (Restringida)» in one inside another, and the four
+  levels with a line of help each (D-134). Privada is locked: elsewhere its menu only says
   where to unlock it; a level chosen says so, ««Libros» ahora es Opaca», with
   «Deshacer», and Privada how to go back («desbloquéala en su página») instead of it; on the collection's own page
   (its name in the tree) "Desbloquear…" opens a dialog that asks for the new level and its name typed. A collection's
@@ -2228,7 +2229,14 @@ AU-222). Who answers it or puts it away is what the server
   focus, which goes to «Abrir» when nothing is left to undo; none on a shared device) and «Abrir», which closes Settings on that cell. **Modelos**: below.
 
   An extension with a version before the active one has «Volver a la versión N» under it: one click, both ways.
-  **Privacidad**: one row per collection with a select for what the AI sees, whose tooltip says what its level means. Under it,
+  **Privacidad**: «Todas las colecciones» with one select (no «Privada»: that is one by one) and, under «Distintas», only the
+  collections with something of their own: another level, or less for one of those who reach them. «Otra colección» finds
+  any other by its name. Each select starts with «Como todas (…)» or «Como «Diario» (…)», and one inside another does not
+  offer a level more open than its mother's; what is put back to follow the rest stays in sight until that tab is left. A
+  level for all that opens some asks under it, «Se abren 50 colecciones a la IA», «Cancelar» and «Abrir»; one that only
+  closes is done at once, with «Deshacer», which asks only if it would open others than the ones it closed. A private
+  one has «Desbloquear…», which goes to its page, or to that of the one it is in that locks it. With a server from
+  before, one row per collection as then (task 380, D-134). A select's tooltip says what its level means. Under it,
   with no line between, a closed disclosure «Quién llega» (docs/datos.md §6.4, D-92) whose summary names who else reaches
   it, with «1 con menos ·» before the names when the owner lowered someone; none when nobody does. Inside, one row for each: its
   name, what it is («Asistente conectado», «Automatización», «Extensión», «Conexión») and a select from the most it does

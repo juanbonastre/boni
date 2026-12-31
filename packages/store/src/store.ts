@@ -138,6 +138,12 @@ export interface AiRule {
   kinds: Kinds | null;
 }
 export const levelRank = (l: AiLevel | undefined) => LEVEL_RANK[l ?? "visible"];
+/** Where the level for all the collections is kept, and who a row says set it when it only follows that one. */
+const AI_ALL_KEY = "ai/all";
+/** No device is called this: a name has 80 letters at most (`accounts.ts`), and an older server let one be «*». */
+const AI_ALL = "*".repeat(81);
+/** Since when some are closed, where the rows no longer say it: one that moved into another closed long before. */
+const AI_SINCE_KEY = "ai/since";
 
 /** The vault's zones, where a collection came from; each starts at the level of the same name. */
 export type Zone = "restricted" | "private";
@@ -462,8 +468,18 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
    * (epoch ms). Only the types with something closed now: what was read before that instant was read open.
    */
   aiClosedAt(): Map<TypeId, number>;
-  /** Lowering a `private` type needs `unlock` (StoreError "locked" otherwise). */
-  setAiAccess(type: TypeId, level: AiLevel, by: string, opts?: { unlock?: boolean }): void;
+  /**
+   * Lowering a `private` type needs `unlock` (StoreError "locked" otherwise). Null takes away its own level: it follows
+   * its mother's, or the one for all the collections (`aiDefault`).
+   */
+  setAiAccess(type: TypeId, level: AiLevel | null, by: string, opts?: { unlock?: boolean }): void;
+  /** The level of every collection with none of its own nor a mother's, the ones to come too (D-134); never `private`. */
+  aiDefault(): AiLevel;
+  /** The levels set for a collection itself, `visible` too; `aiAccess` says the ones in force. */
+  aiOwn(): Record<TypeId, AiLevel>;
+  /** The collections the models would see more of with this level for all. */
+  aiOpens(level: AiLevel): TypeId[];
+  setAiDefault(level: AiLevel): void;
   /** The rules that give a part of a collection its own level, oldest first. */
   aiRules(): AiRule[];
   /**
@@ -1087,16 +1103,116 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     );
   }
 
+  /** The level for all the collections. One this version cannot read closes. */
+  function aiDefault(): AiLevel {
+    const r = db.prepare("SELECT value FROM settings WHERE key = ?").get(AI_ALL_KEY) as
+      | { value: string }
+      | undefined;
+    if (!r) return "visible";
+    return AI_LEVELS.find((l) => l === r.value && l !== "private") ?? "restricted";
+  }
+
+  /** The collections it is inside of, without what is not the owner's or is gone: those have no level to follow. */
+  const motherLine = (id: TypeId): TypeId[] =>
+    ancestors(schema, id).filter((a) => schema.types[a] && !schema.types[a].system);
+
+  /** Whether a level for all more open than it is leaves it as it is: one in the trash, or of a zone more closed. */
+  const staysClosed = (t: TypeDef | undefined, zones: Record<TypeId, Zone>, all: AiLevel) =>
+    !!t && (!!t.archived || levelRank(all) < levelRank(zones[t.id]));
+
+  /**
+   * Gives the level for all to every collection at the top with none of its own, as a row marked `AI_ALL`: whoever reads
+   * the levels, a server from before too, finds it as closed as it is. One inside another has no such row, as it is at
+   * least as closed as its mother; one that comes in with its row and would be more open there keeps that level. So does
+   * what a more open level for all would open with nobody told (`staysClosed`): one in the trash, or one from a zone of the
+   * vault, closed by an older server that took this row for its own.
+   */
+  function followAiDefault(): void {
+    const all = aiDefault();
+    const rows = new Map(
+      (
+        db.prepare("SELECT type, level, by FROM ai_access").all() as {
+          type: string;
+          level: AiLevel;
+          by: string | null;
+        }[]
+      ).map((r) => [r.type, r]),
+    );
+    if (all === "visible" && ![...rows.values()].some((r) => r.by === AI_ALL)) return;
+    const put = (type: TypeId, level: AiLevel, by: string) => {
+      rows.set(type, { type, level, by });
+      db.prepare(
+        "INSERT INTO ai_access (type, level, at, by) VALUES (?, ?, ?, ?) " +
+          "ON CONFLICT (type) DO UPDATE SET level = excluded.level, at = excluded.at, by = excluded.by",
+      ).run(type, level, now(), by);
+    };
+    const zones = store.zones();
+    // Those at the top first: the ones inside are compared with them as they are left.
+    const lines = Object.values(schema.types)
+      .filter((t) => !t.system)
+      .map((t) => ({ t, line: motherLine(t.id) }))
+      .sort((a, b) => a.line.length - b.line.length);
+    for (const { t, line } of lines) {
+      const had = rows.get(t.id);
+      if (had && had.by !== AI_ALL) continue;
+      if (had && line.length) {
+        const above = Math.max(...line.map((a) => levelRank(rows.get(a)?.level)));
+        if (levelRank(had.level) > above) put(t.id, had.level, "moved");
+        else db.prepare("DELETE FROM ai_access WHERE type = ?").run(t.id);
+      } else if (had && levelRank(all) < levelRank(had.level) && staysClosed(t, zones, all)) {
+        put(t.id, had.level, "kept");
+      } else if (!line.length && all !== (had?.level ?? "visible")) {
+        if (all === "visible") db.prepare("DELETE FROM ai_access WHERE type = ?").run(t.id);
+        else put(t.id, all, AI_ALL);
+      }
+    }
+  }
+
+  const closedSince = (): Record<TypeId, number> =>
+    JSON.parse(store.setting(AI_SINCE_KEY) ?? "{}") as Record<TypeId, number>;
+  /**
+   * Called before a change; what it gives, after it. What is still as closed stays closed since when it was, and what the
+   * change closes, since now: the rows alone may say the instant of a mother closed long before, and what was read of it
+   * later would be told (A-06).
+   */
+  const closings = () => {
+    const level = store.aiAccess();
+    const at = store.aiClosedAt();
+    return () => keepSince(level, at);
+  };
+  function keepSince(level: Record<TypeId, AiLevel>, at: Map<TypeId, number>): void {
+    const after = store.aiAccess();
+    const says = store.aiClosedAt();
+    const kept = closedSince();
+    let more = false;
+    for (const [type, l] of Object.entries(after)) {
+      const by = levelRank(l) - levelRank(level[type]);
+      const since = by > 0 ? now() : by === 0 ? (at.get(type) ?? 0) : 0;
+      if (since <= (says.get(type) ?? 0)) continue;
+      kept[type] = since;
+      more = true;
+    }
+    if (more) store.setSetting(AI_SINCE_KEY, JSON.stringify(kept));
+  }
+
+  const ownAiLevels = (): Map<TypeId, AiLevel> =>
+    new Map(
+      db
+        .prepare("SELECT type, level FROM ai_access WHERE by IS NOT ?")
+        .all(AI_ALL)
+        .map((r) => [r.type as string, r.level as AiLevel]),
+    );
+
   /** What the models do not see of a collection, not seen either of one that leaves it: its level and closing rules. */
   function carryAi(from: TypeId, to: TypeId, by: string): void {
-    const level = (type: TypeId) =>
-      (
-        db.prepare("SELECT level FROM ai_access WHERE type = ?").get(type) as
-          | { level: AiLevel }
-          | undefined
-      )?.level;
-    const was = level(from);
-    if (was && levelRank(was) > levelRank(level(to)))
+    const row = (type: TypeId) =>
+      db.prepare("SELECT level, by FROM ai_access WHERE type = ?").get(type) as
+        | { level: AiLevel; by: string | null }
+        | undefined;
+    const was = row(from)?.level;
+    // From one that follows the level for all to the top, with none of its own: it follows it too.
+    const follows = row(from)?.by === AI_ALL && !row(to) && !motherLine(to).length;
+    if (was && !follows && levelRank(was) > levelRank(row(to)?.level))
       db.prepare(
         "INSERT INTO ai_access (type, level, at, by) VALUES (?, ?, ?, ?) " +
           "ON CONFLICT (type) DO UPDATE SET level = excluded.level, at = excluded.at, by = excluded.by",
@@ -1390,6 +1506,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           "INSERT INTO types (id, def) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET def = excluded.def",
         ).run(id, JSON.stringify(next));
     const prev = schema;
+    const kept = op.op === "set_parent" ? closings() : null;
     schema = r.schema;
     /** The columns whose values say something else now: the filters that ask for them no longer read. */
     const said = new Set<string>();
@@ -1429,6 +1546,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           carryAi(lost, op.type, meta.by ?? byOf(meta.actor, meta.device));
         }
     }
+    if (op.op === "set_parent" || op.op === "create_type") followAiDefault();
+    kept?.();
     // A field that changes type converts its values; what does not convert is left empty (and kept in the log). An
     // option taken out of a list goes from the values that had it (task 219).
     const lost = op.op === "set_options" ? optionsLost(prev, schema, typeId, op.field) : [];
@@ -2518,9 +2637,15 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         .all()
         .map((r) => r.run as string),
     aiAccess() {
-      const own: Record<TypeId, AiLevel> = {};
-      for (const r of db.prepare("SELECT type, level FROM ai_access").all())
-        own[r.type as string] = r.level as AiLevel;
+      let own: Record<TypeId, AiLevel>;
+      let types: Schema;
+      // The levels and where each collection is, of one same moment: another connection moves one between the two.
+      do {
+        types = fresh();
+        own = {};
+        for (const r of db.prepare("SELECT type, level FROM ai_access").all())
+          own[r.type as string] = r.level as AiLevel;
+      } while (fresh() !== types);
       // A collection is at least as closed to the AI as its mother (docs/clases.md §2.8; A-06).
       const out: Record<TypeId, AiLevel> = { ...own };
       for (const id of Object.keys(schema.types)) {
@@ -2532,6 +2657,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       return out;
     },
     aiClosedAt() {
+      fresh();
       const at = new Map(
         db
           .prepare(
@@ -2544,9 +2670,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       );
       const out = new Map<TypeId, number>();
       if (!at.size) return out;
+      const since = closedSince();
       for (const id of Object.keys(schema.types)) {
         const line = [id, ...ancestors(schema, id)].flatMap((t) => at.get(t) ?? []);
-        if (line.length) out.set(id, Math.max(...line));
+        if (line.length) out.set(id, Math.max(...line, since[id] ?? 0));
       }
       return out;
     },
@@ -2633,10 +2760,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           "INSERT INTO zones (type, zone, at, by) VALUES (?, ?, ?, ?) " +
             "ON CONFLICT (type) DO UPDATE SET zone = excluded.zone, at = excluded.at, by = excluded.by",
         ).run(type, zone, now(), by);
-      const level = db.prepare("SELECT level FROM ai_access WHERE type = ?").get(type) as
-        | { level: AiLevel }
-        | undefined;
-      if (LEVEL_RANK[level?.level ?? "visible"] < LEVEL_RANK[zone])
+      // Its own level, not the one for all: a zone stays closed whatever that one says later.
+      if (levelRank(ownAiLevels().get(type)) < levelRank(zone))
         db.prepare(
           "INSERT INTO ai_access (type, level, at, by) VALUES (?, ?, ?, ?) " +
             "ON CONFLICT (type) DO UPDATE SET level = excluded.level, at = excluded.at, by = excluded.by",
@@ -2663,18 +2788,59 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
             "ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated = excluded.updated",
         ).run(key, value, now());
     },
+    aiDefault,
+    aiOwn: () => Object.fromEntries(ownAiLevels()),
+    aiOpens(level) {
+      fresh();
+      const now = store.aiAccess();
+      const own = ownAiLevels();
+      const zones = store.zones();
+      const with_ = (id: TypeId) => {
+        const line = [id, ...motherLine(id)];
+        const top = line.at(-1) as TypeId;
+        const all = staysClosed(schema.types[top], zones, level) ? now[top] : level;
+        return Math.max(
+          ...line.map((t) => levelRank(own.get(t))),
+          own.has(top) ? 0 : Math.max(levelRank(all), levelRank(level)),
+        );
+      };
+      return Object.values(schema.types)
+        .filter((t) => !t.system && with_(t.id) < levelRank(now[t.id]))
+        .map((t) => t.id);
+    },
+    setAiDefault(level) {
+      // «Privada» is opened one by one, in the collection's own page: a level for all would open them at once.
+      if (!AI_LEVELS.includes(level) || level === "private")
+        throw new StoreError("invalid", `bad level for all ${level}`);
+      tx(() => {
+        fresh();
+        const kept = closings();
+        store.setSetting(AI_ALL_KEY, level === "visible" ? null : level);
+        followAiDefault();
+        kept();
+      });
+    },
     setAiAccess(type, level, by, opts = {}) {
-      if (!AI_LEVELS.includes(level)) throw new StoreError("invalid", `bad level ${level}`);
-      if (!fresh().types[type]) throw new StoreError("not-found", `no type ${type}`);
-      const was = db.prepare("SELECT level FROM ai_access WHERE type = ?").get(type) as
-        | { level: AiLevel }
-        | undefined;
-      if (was?.level === "private" && level !== "private" && !opts.unlock)
-        throw new StoreError("locked", `type ${type} is private: only an unlock lowers it`);
-      db.prepare(
-        "INSERT INTO ai_access (type, level, at, by) VALUES (?, ?, ?, ?) " +
-          "ON CONFLICT (type) DO UPDATE SET level = excluded.level, at = excluded.at, by = excluded.by",
-      ).run(type, level, now(), by);
+      if (level !== null && !AI_LEVELS.includes(level))
+        throw new StoreError("invalid", `bad level ${level}`);
+      tx(() => {
+        if (!schema.types[type]) throw new StoreError("not-found", `no type ${type}`);
+        const was = db.prepare("SELECT level FROM ai_access WHERE type = ?").get(type) as
+          | { level: AiLevel }
+          | undefined;
+        if (was?.level === "private" && level !== "private" && !opts.unlock)
+          throw new StoreError("locked", `type ${type} is private: only an unlock lowers it`);
+        const kept = closings();
+        if (level === null) {
+          db.prepare("DELETE FROM ai_access WHERE type = ?").run(type);
+          followAiDefault();
+        } else
+          db.prepare(
+            "INSERT INTO ai_access (type, level, at, by) VALUES (?, ?, ?, ?) " +
+              "ON CONFLICT (type) DO UPDATE SET level = excluded.level, at = excluded.at, by = excluded.by",
+          ).run(type, level, now(), by === AI_ALL ? "?" : by);
+        kept();
+      });
     },
     log(q = {}) {
       const [where, value] =
@@ -2896,6 +3062,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       if (errors.length > 1) throw new AggregateError(errors, "store close: callbacks failed");
     },
   };
+  // A server from before may have made or moved a collection meanwhile.
+  if (!readOnly) tx(followAiDefault);
   return store;
 }
 

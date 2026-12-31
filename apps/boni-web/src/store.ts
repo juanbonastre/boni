@@ -71,6 +71,7 @@ import {
   type LearnedCell,
   type LearningCard,
   type LeftTask,
+  type LevelForAll,
   type LiveEvent,
   type MailAuthserv,
   type MailGuide,
@@ -6160,12 +6161,59 @@ export async function forgetMail(): Promise<boolean> {
 }
 
 /** The owner's choice for one collection (a personal device only); true when the server took it. */
-export async function changeVisibility(id: string, level: AiLevel): Promise<boolean> {
+export async function changeVisibility(id: string, level: AiLevel | null): Promise<boolean> {
   const t = useStore.getState().t;
   try {
     await agent.setVisibility(id, level);
+    // What is open behind says its level too.
+    void loadDataTypes();
     return true;
   } catch (e) {
+    toast(e instanceof ApiError && e.status === 403 ? t("ai.personal") : t("ai.failed"));
+    return false;
+  }
+}
+
+/**
+ * The level of all the collections with none of their own (D-134). `asks`, when it opens some: how many, and the server's
+ * word for them, to be sent again once he has read it. Done, its notice takes it back, and says how many that would open
+ * if they are not the ones it closed.
+ */
+export async function changeVisibilityForAll(
+  want: LevelForAll,
+  asks: (n: number, opens: string) => void,
+  done: (level: AiLevel) => void,
+  again = false,
+): Promise<boolean> {
+  const t = useStore.getState().t;
+  try {
+    const back = await agent.setVisibilityForAll(want.level, want.opens);
+    void loadDataTypes();
+    done(want.level);
+    const said = t("ai.all.changed", { level: t(`ai.level.${want.level}`) });
+    if (!back || again) toast(said);
+    else {
+      const undo = (to: LevelForAll) =>
+        void changeVisibilityForAll(
+          to,
+          (n, opens) =>
+            toast(t("ai.opens", { n }), {
+              label: t("ai.open"),
+              run: () => undo({ level: to.level, opens }),
+            }),
+          done,
+          true,
+        );
+      toast(said, { label: t("toast.undo"), run: () => undo(back) });
+    }
+    return true;
+  } catch (e) {
+    const b =
+      e instanceof ApiError && e.code === "opens" ? (e.body as Record<string, unknown>) : null;
+    if (typeof b?.opens === "number" && typeof b.which === "string") {
+      asks(b.opens, b.which);
+      return true;
+    }
     toast(e instanceof ApiError && e.status === 403 ? t("ai.personal") : t("ai.failed"));
     return false;
   }
@@ -8677,19 +8725,27 @@ export function deleteView(type: string, views: SavedView[], id: string, open: s
  */
 export async function changeProtection(
   type: string,
-  level: AiLevel,
+  /** Null: none of its own, as the rest or the collection it is in. */
+  to: AiLevel | null,
   unlock = false,
   undoable = true,
 ) {
   const before = get().dataTypes;
-  const put = (l: AiLevel) =>
+  const one = before?.find((x) => x.id === type);
+  const was = one?.level;
+  const level = to ?? one?.rest ?? "visible";
+  const put = (l: AiLevel, own: AiLevel | null | undefined) =>
     set({
-      dataTypes: get().dataTypes?.map((x) => (x.id === type ? { ...x, level: l } : x)) ?? null,
+      dataTypes:
+        get().dataTypes?.map((x) =>
+          x.id === type ? { ...x, level: l, ...(own !== undefined ? { own } : {}) } : x,
+        ) ?? null,
     });
-  const was = before?.find((x) => x.id === type)?.level;
-  put(level);
+  put(level, to);
   try {
-    await agent.setProtection(type, level, unlock);
+    await agent.setProtection(type, to, unlock);
+    // Those inside follow it, and one inside another may stay more closed than was asked.
+    void loadDataTypes();
     if (get().rows[SYS.data.id]) void loadRows(SYS.data.id);
     // Only from its notice, never by Ctrl+Z. Private, not even there: that is undone on its own page (A-04).
     if (was && was !== level && undoable) {
@@ -8699,12 +8755,14 @@ export async function changeProtection(
       else
         toast(get().t("protect.changed", said), {
           label: get().t("toast.undo"),
-          run: () => void changeProtection(type, was, false, false),
+          // One that had none of its own goes back to follow the rest, not to a level it did not have.
+          run: () =>
+            void changeProtection(type, one?.own === undefined ? was : one.own, false, false),
         });
     }
     return true;
   } catch (e) {
-    if (was) put(was);
+    if (was) put(was, one?.own);
     toast(
       e instanceof ApiError && e.code === "locked" ? get().t("protect.locked") : whyNot(e, "own"),
     );
@@ -9109,8 +9167,11 @@ const cellStep = (
   const was = Object.fromEntries(Object.keys(now).map((f) => [f, had(f)]));
   const put = (to: Record<string, DataValue>, over: Record<string, DataValue>) =>
     editRowValue(type, id, field, to[field] ?? null, over[field] ?? null, to, over);
+  // A collection's level: undone, it is again without one of its own if it had none, not with the one it showed (D-134).
+  const at = type === MY_DATA && field === SYS.data.level ? dataRowTarget(id) : null;
+  const own = at ? get().dataTypes?.find((x) => x.id === at)?.own : undefined;
   return addStep(placeNow(), {
-    undo: () => put(was, now),
+    undo: () => (at && own !== undefined ? changeProtection(at, own, false, false) : put(was, now)),
     redo: () => put(now, was),
     value: true,
   });
