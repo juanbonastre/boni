@@ -1,4 +1,5 @@
 // Where an account's time goes (task 35; `cli.ts diagnose <name>`, run on the server by hand): how much there is of each thing, and how long the server's heavy reads take with it. Read only: it changes nothing and records no read.
+
 import { RUN_LIMITS } from "@boni/agent";
 import { dayToIso, todayIn } from "@boni/calendar";
 import type { UserStore } from "@boni/store";
@@ -10,7 +11,8 @@ import { calendarDefs, StoreCalendar } from "./calendarStore.ts";
 import { MAIL_EXTENSION } from "./extensions.ts";
 import { measureStore, TURN_MEASURE_DAYS } from "./measures.ts";
 import { proposalsByRun, runInfo } from "./runInfo.ts";
-import { SYS_ACTIVITY, SYS_CALLS, SYS_RUNS, systemCollections } from "./systemCollections.ts";
+import { systemCollections } from "./systemCollections.ts";
+import { SYS_ACTIVITY, SYS_CALLS, SYS_RUNS } from "./systemIds.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 /** «12 ms», measured once (the first call of a process is the cold one the server pays after a change). */

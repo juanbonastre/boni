@@ -41,11 +41,12 @@ import type { AutomationRunRow, DecisionRow, LogRow, UserStore } from "@boni/sto
 import { mailDecisions } from "../autoAccept.ts";
 import { CELL_AREA, DAY, learningOn, markSuggested, maySuggest } from "../learning.ts";
 import { corrected as correctedOn } from "../proposalEdits.ts";
+import { sha256 } from "../sha256.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { type CellKey, cellArea, cellOfArea } from "./cells.ts";
 import type { AutomationNotice } from "./notices.ts";
 import { ACCEPT_RUN, type AskedCell, askedCells, type RunProposalView } from "./proposal.ts";
-import { publishedOf, sha256 } from "./service.ts";
+import { publishedOf } from "./published.ts";
 
 export { CELL_AREA, type CellKey, cellArea, cellOfArea };
 

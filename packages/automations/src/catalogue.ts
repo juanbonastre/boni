@@ -70,11 +70,12 @@ import {
   UPLOAD_TYPE,
 } from "./changes.ts";
 import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
-import { ACTION, MAIN, OUT, type ParamValue, type Step } from "./format.ts";
+import { ACTION, MAIN, OUT, type Step } from "./format.ts";
 import { PAGE_ABILITIES } from "./page.ts";
 import { CONTROL_PARAMS, PAGE_READ_TYPE, PAGE_SET_TYPE } from "./pageControls.ts";
 import { OPEN_PARAMS, PAGE_OPEN_TYPE } from "./pageOpen.ts";
 import { PAGE_CATEGORY, PAGE_SHOW_TYPE, SHOW_PARAMS, START_FROM, STARTS_FROM } from "./pageShow.ts";
+import type { ParamValue } from "./paramValue.ts";
 import {
   ASK_ANSWERS,
   ASK_LIMITS,

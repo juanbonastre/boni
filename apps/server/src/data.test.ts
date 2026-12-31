@@ -19,7 +19,7 @@ import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { mcpAnswer } from "./mcp.ts";
 import { seed } from "./seed.test-util.ts";
-import { SYS_DATA, SYS_RUNS } from "./systemCollections.ts";
+import { SYS_DATA, SYS_RUNS } from "./systemIds.ts";
 
 const PASSWORD = "una contraseña larga de ejemplo";
 let dir: string;

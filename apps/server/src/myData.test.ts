@@ -10,7 +10,8 @@ import { made, ok } from "./automations/run.test-util.ts";
 import { createCollection, createRow, DataError, notesInTree } from "./data.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
 import { createPage, listPages, seedTemplates } from "./pages.ts";
-import { SYS_DATA, systemCollections } from "./systemCollections.ts";
+import { systemCollections } from "./systemCollections.ts";
+import { SYS_DATA } from "./systemIds.ts";
 
 /** «Mis datos» as a collection (docs/flujos.md §4.7, F6b; D-04): its rows, and a change to a row done to what it is. */
 const D = SYS.data;

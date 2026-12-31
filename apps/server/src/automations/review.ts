@@ -17,6 +17,7 @@
  * publishes himself. Only a personal device takes it or turns it down (decision 13). One turned down is not suggested
  * again for a week, item by item. What it keeps is one setting of his store (D-02).
  */
+
 import type { Trust } from "@boni/agent";
 import {
   AGENT_EXAMPLES,
@@ -39,7 +40,8 @@ import type { UserStore } from "@boni/store";
 import { DAY, GUIDE_AREA, learningOn } from "../learning.ts";
 import { runClosed } from "./agentExamples.ts";
 import { boniEnabled } from "./boni.ts";
-import { isError, keepDraft, open, publishedOf } from "./service.ts";
+import { publishedOf } from "./published.ts";
+import { isError, keepDraft, open } from "./service.ts";
 
 /** Its name as Boni draws it (decision 31: proposed; he can change it). */
 export const REVIEW_NAME = "Revisar instrucciones";

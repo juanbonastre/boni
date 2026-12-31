@@ -12,6 +12,7 @@
  * collection, an automation and a page by their own names. A run of the engine of before (AU-152) counts as its
  * automation's, which keeps its flow's id.
  */
+
 import {
   abilities,
   BONI_TRIGGERS,
@@ -34,18 +35,19 @@ import {
 import { branch } from "@boni/entities";
 import type { RunRow, UserStore } from "@boni/store";
 import { controlsOf, controlsOfBlock, feedOf, type PageBlock, pageUsesOf } from "@boni/views";
+import { nameOfActor } from "./actorNames.ts";
 import { AUTO_AREA } from "./autoAccept.ts";
 import { ACCEPT_RUN } from "./automations/acceptRunName.ts";
 import { boniOf } from "./automations/boni.ts";
 import { hearsOf } from "./automations/calls.ts";
 import { collectionNamed } from "./automations/collections.ts";
-import { packageBy, packageNames, packageOf } from "./automations/packages.ts";
+import { packageBy, packageNames, packageOf } from "./automations/packageNames.ts";
 import { FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "./boniIds.ts";
 import { userTypes } from "./data.ts";
 import { getPage, listPages } from "./pages.ts";
 import { timed } from "./perf.ts";
 import { whatOf } from "./runInfo.ts";
-import { nameOfActor, recentActivity, runsOf, SYSTEM_DAYS } from "./systemCollections.ts";
+import { recentActivity, runsOf, SYSTEM_DAYS } from "./systemCollections.ts";
 
 export type MapKind =
   | "connector"

@@ -63,8 +63,9 @@ import { type AutomationModels, wireAutomationModels } from "./ai.ts";
 import { BONI_AUTHOR, BONI_STORED, boniOf, wireBoni } from "./boni.ts";
 import { collectionNamed } from "./collections.ts";
 import { aiProblems, contextOf, docHash } from "./publish.ts";
-import { scheduleColumn } from "./scheduler.ts";
-import { publishedOf, triggerOf } from "./service.ts";
+import { publishedOf } from "./published.ts";
+import { scheduleColumn } from "./scheduleColumn.ts";
+import { triggerOf } from "./service.ts";
 
 /** Runs of before copied per write: a write of 200 summary rows keeps the server free between them (A-15). */
 export const COPY_CHUNK = 200;

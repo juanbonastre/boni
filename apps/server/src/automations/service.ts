@@ -19,7 +19,7 @@
  * characters. One with problems of `validate` is kept all the same: a draft may be half made.
  */
 
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { type ReadStore, readWhole, TRIGGER_NAMES, type Trust } from "@boni/agent";
 import {
   type AskAnswer,
@@ -95,7 +95,7 @@ import {
   websFrom,
   withoutFunctions,
 } from "@boni/automations";
-import { type Label, label, newId } from "@boni/entities";
+import { type Label, newId } from "@boni/entities";
 import {
   type AutomationPlace,
   type AutomationTestRow,
@@ -105,8 +105,9 @@ import {
   type UserStore,
 } from "@boni/store";
 import type { ShownContent } from "@boni/views";
-import { handLabel } from "../actions.ts";
+import { automationLabel, handLabel } from "../ownerLabels.ts";
 import { getPage } from "../pages.ts";
+import { sha256 } from "../sha256.ts";
 import { aiFor } from "./ai.ts";
 import { boniOf, boniPortFor, boniTestRow, stepErrorCode } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
@@ -127,16 +128,7 @@ import { keepTestRun, type PinView, pinnedRecords, pinsView } from "./record.ts"
 import { cancelWaits } from "./runs.ts";
 import { peoplePort } from "./waits.ts";
 import { askingPort, testedPort } from "./web.ts";
-import {
-  entering,
-  PACKAGE_BY,
-  PACKAGE_COPY_BY,
-  rowLabelled,
-  wordsOfPackage,
-  wordsSource,
-} from "./words.ts";
-
-export { publishedOf };
+import { entering, PACKAGE_BY, PACKAGE_COPY_BY, rowLabelled, wordsOfPackage } from "./words.ts";
 
 /** How many rows of a step's input or output one call gives (AU-71, AU-72). */
 export const ROWS_PAGE = 50;
@@ -289,11 +281,6 @@ export const automationId = () => `a_${newId("e").slice(2)}`;
  */
 export const automationOf = (once: string | undefined): string | null =>
   once && /^e_[0-9a-hjkmnp-tv-z]{26}$/.test(once) ? `a_${once.slice(2)}` : null;
-
-/** The label of what the owner wrote in an automation: its fixed values and the collection keys its steps name. */
-export const automationLabel = (id: string): Label => label("user", "personal", [wordsSource(id)]);
-
-export const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** A document as a draft: its JSON within the size, in the format. `id`: the id it must have (or is given). */
 function draftOf(doc: unknown, id: string, give: boolean): Automation | ServiceError {

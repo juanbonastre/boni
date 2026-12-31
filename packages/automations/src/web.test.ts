@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cite, sketch } from "./automation.test-util.ts";
-import type { Automation, ParamValue, Step } from "./format.ts";
+import type { Automation, Step } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import { clock, outOf, start } from "./run.test-util.ts";
 import { canRun, validate } from "./validate.ts";
 import {

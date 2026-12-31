@@ -4,12 +4,13 @@
  * folder by month, whether or not the message it was dropped on is sent. One added to a collection of files (its
  * «Nuevo», or dropped on its table) comes the same way and is a row of that collection, with the values it was asked with.
  */
+
 import type { IncomingMessage } from "node:http";
 import type { Entity } from "@boni/entities";
 import { MAX_UPLOAD_BYTES, StoreError, type UserStore } from "@boni/store";
 import { createRow, type DataRow, fileMade, freeFileName, ROW_ID, userTypes } from "./data.ts";
 import { type FileState, fileState } from "./fileReading.ts";
-import { filesType } from "./mail.ts";
+import { filesType } from "./filesCollection.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { stillStands } from "./reply.ts";
 

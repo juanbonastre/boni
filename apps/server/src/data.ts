@@ -68,7 +68,8 @@ import {
 import { offerClashes } from "./clashes.ts";
 import { startsByBoni } from "./flowTriggers.ts";
 import { FOLDER_FIELD, mimeOf } from "./paths.ts";
-import { isSystemCollection, type SystemCollections } from "./systemCollections.ts";
+import type { SystemCollections } from "./systemCollections.ts";
+import { isSystemCollection } from "./systemIds.ts";
 
 /**
  * The user's collections as Notion's databases (docs/nucleo.md plan PR 19): their types and fields, their

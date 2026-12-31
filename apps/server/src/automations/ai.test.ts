@@ -7,6 +7,7 @@
 // 3,000 rows where a step reads them) and the real policy. No model is ever called: «Modelos» makes a scripted
 // provider (`makeProvider`) that answers each request from the test and keeps what it was sent. The rule's id is kept
 // in each test's name (`make check` reads them, T-10).
+
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -37,13 +38,14 @@ import { clock, TIMED, under } from "@boni/pace";
 import { openUserStore, type UserStore } from "@boni/store";
 import { FILTER_OPS } from "@boni/views";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { handLabel, OWNER_ONLY, runAction, serverRegistry } from "../actions.ts";
+import { OWNER_ONLY, runAction, serverRegistry } from "../actions.ts";
 import { AgentHost, serveAgent } from "../agent.ts";
 import { addUser } from "../auth.ts";
 import { openDb } from "../db.ts";
 import { HEALTH } from "../health.ts";
 import { mcpTools } from "../mcp.ts";
 import { AccountModels } from "../models.ts";
+import { handLabel } from "../ownerLabels.ts";
 import { createPage, updatePage } from "../pages.ts";
 import { ROUTES } from "../routes.ts";
 import { seed, typeId } from "../seed.test-util.ts";

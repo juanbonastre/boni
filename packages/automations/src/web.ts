@@ -7,10 +7,12 @@
  * many times. So the address is fixed text with, at most, the day; the step hangs from the trigger alone; and every
  * request of a run ends before any other step starts (`WebPort.ask`).
  */
+
 import { SITE_FAULTS, siteFault, WEB_ADDRESS_MAX } from "@boni/entities";
 import { addDays } from "@boni/views";
 import { StepFault } from "./failures.ts";
-import type { Automation, ParamValue, Step } from "./format.ts";
+import type { Automation, Step } from "./format.ts";
+import type { ParamValue } from "./paramValue.ts";
 import type { Cell } from "./rows.ts";
 
 export const WEB_TYPE = "web";

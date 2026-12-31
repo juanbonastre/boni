@@ -34,7 +34,6 @@ import {
   AGENT_TYPE,
   type AnyAsked,
   type Asked,
-  BONI_TRIGGERS,
   type Cell,
   CHOSEN_BODY,
   isPageAsked,
@@ -48,13 +47,14 @@ import { type Label, label } from "@boni/entities";
 import { StoreError, type UserStore } from "@boni/store";
 import { nameOfRun } from "../clashes.ts";
 import { lackedBy } from "../intoRecord.ts";
+import { automationLabel } from "../ownerLabels.ts";
 import { getPage } from "../pages.ts";
 import { ACCEPT_RUN, ROWS_AS_CARDS } from "./acceptRunName.ts";
 import { storeCollections } from "./collections.ts";
 import { askedLabel, checkPageChange, savePageChange } from "./page.ts";
 import { PAGE_ACTS } from "./policy.ts";
 import { ASKED_STEP } from "./record.ts";
-import { automationLabel } from "./service.ts";
+import { triggerMail } from "./triggerMail.ts";
 
 export { ACCEPT_RUN, ROWS_AS_CARDS };
 
@@ -274,22 +274,6 @@ export function askedOf(
     asked: askedRows(store, run, offset, 50).map((a) => viewOf(store, a, agents)),
     total,
   };
-}
-
-/** The mail a run started with, when its trigger is Boni's «Llega un correo»: its card says where it came from (AU-251). */
-export function triggerMail(store: UserStore, run: string): string | null {
-  const r = store.journal.automationRun(run);
-  const kept = r?.version != null ? store.journal.automationVersion(r.automation, r.version) : null;
-  const doc = kept?.doc ?? r?.doc ?? null;
-  if (!r || !doc) return null;
-  try {
-    const trigger = parseAutomation(JSON.parse(doc)).steps.find((s) => s.id === r.trigger);
-    if (trigger?.type !== BONI_TRIGGERS.mail) return null;
-    const id = (JSON.parse(r.fields ?? "{}") as { id?: unknown }).id;
-    return typeof id === "string" && store.get(id) ? id : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Whether what a run asked is one proposal per row (AU-251): a few rows to create, and nothing else. */

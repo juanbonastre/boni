@@ -5,6 +5,7 @@
  * one that no longer names it or was deleted. Code only; the names are Boni's words and the user's own. It names every
  * automation and collection there is, so only his own devices are told (http.ts), never an assistant (D-92, D-100).
  */
+
 import {
   AGENT_TYPE,
   type Automation,
@@ -17,9 +18,10 @@ import {
 } from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { declared } from "./accessList.ts";
+import { automationIn, nameOfActor } from "./actorNames.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { installed } from "./extensions.ts";
-import { actorOf, automationIn, nameOfActor, recentActivity } from "./systemCollections.ts";
+import { actorOf, recentActivity } from "./systemCollections.ts";
 
 export interface Who {
   /**

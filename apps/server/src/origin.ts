@@ -4,6 +4,7 @@
  * it; one the user, an assistant by the MCP, an import or the mail's connector wrote says who and when. The app draws
  * the run on the map; nothing here is a model's word.
  */
+
 import {
   closedToModels,
   type PendingProposal,
@@ -14,16 +15,17 @@ import {
 } from "@boni/agent";
 import type { TypeDef } from "@boni/entities";
 import {
-  kindOf,
   languageOf,
   type ProposalRow,
   type RecentOp,
   type RunRow,
   type UserStore,
 } from "@boni/store";
+import { nameOfActor } from "./actorNames.ts";
 import { aloneByProposal, aloneRuns } from "./autoAccept.ts";
 import { changeStartOf } from "./automations/calls.ts";
-import { type RunProposalView, triggerMail } from "./automations/proposal.ts";
+import type { RunProposalView } from "./automations/proposal.ts";
+import { triggerMail } from "./automations/triggerMail.ts";
 import { packaged } from "./automations/words.ts";
 import { MAIL_FLOW } from "./boniIds.ts";
 import { takenTitle } from "./clashes.ts";
@@ -31,7 +33,6 @@ import { mapOwnerOf } from "./flowMap.ts";
 import { ASSISTANT_RUN, GUEST_RUN, proposedWhen } from "./inboxCard.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { whatOf } from "./runInfo.ts";
-import { nameOfActor } from "./systemCollections.ts";
 
 export interface Origin {
   /** Who made it: a flow's run, the conversation, the user, an assistant by the MCP, another account's person (shared.ts), an

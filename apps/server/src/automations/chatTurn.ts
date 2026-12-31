@@ -8,6 +8,7 @@
  * the run's one proposal, which only a personal device accepts (A-45, A-46). The conversation, its turns and its
  * title stay where they are (`docs/conversacion.md`); the turn names the run.
  */
+
 import {
   type AskView,
   type ChatButton,
@@ -48,13 +49,14 @@ import {
 import { join, type Label, type Labeled, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { heldValue } from "@boni/views";
-import { handLabel } from "../actions.ts";
+import { handLabel } from "../ownerLabels.ts";
 import { getPage } from "../pages.ts";
 import { fileOnScreen } from "../screen.ts";
 import { refusalCode } from "./boni.ts";
 import { type ChatSettings, chatSettings } from "./chatSettings.ts";
 import { runReadClosed } from "./closed.ts";
 import { chatCardOf } from "./proposal.ts";
+import { publishedOf } from "./published.ts";
 import {
   answerRunGoing,
   askGivenOf,
@@ -65,7 +67,6 @@ import {
   runChat,
   undoable,
 } from "./runs.ts";
-import { publishedOf } from "./service.ts";
 import { leaving } from "./words.ts";
 
 /**

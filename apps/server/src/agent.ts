@@ -87,7 +87,7 @@ import {
   unlearnAnswer,
 } from "./automations/learning.ts";
 import { newChat } from "./automations/newChat.ts";
-import { ACCEPT_RUN, type RunsService, triggerMail } from "./automations/proposal.ts";
+import { ACCEPT_RUN, type RunsService } from "./automations/proposal.ts";
 import { instructionsNotices } from "./automations/review.ts";
 import {
   type AskGiven,
@@ -98,6 +98,7 @@ import {
   type RunEvent,
   tellLearned,
 } from "./automations/runs.ts";
+import { triggerMail } from "./automations/triggerMail.ts";
 import { turnEngineFor } from "./automations/turn.ts";
 import {
   askPlace,

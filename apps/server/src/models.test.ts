@@ -24,6 +24,7 @@ import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
 import { keepBoni } from "./automations/convert.ts";
 import { publish, setEnabled } from "./automations/publish.ts";
+import { publishedOf } from "./automations/published.ts";
 import {
   cite,
   made as madeAutomation,
@@ -37,7 +38,6 @@ import {
   automationView,
   duplicateAutomation,
   keepDraft,
-  publishedOf,
   setDeleted,
   testAutomation,
 } from "./automations/service.ts";

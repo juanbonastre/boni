@@ -49,6 +49,7 @@ import { AGAIN, downUntil, notFailures, unreadMails } from "./automations/mailAg
 import { dayOf, MAIL_CAP } from "./automations/mailCap.ts";
 import { runsForMcp } from "./automations/mcpTools.ts";
 import { publish, setEnabled as setAutomationEnabled } from "./automations/publish.ts";
+import { publishedOf } from "./automations/published.ts";
 import {
   dropInstructions,
   instructionsNotices,
@@ -69,13 +70,7 @@ import {
   undoAutomationRun,
   undoable,
 } from "./automations/runs.ts";
-import {
-  duplicateAutomation,
-  keepDraft,
-  open as openAutomation,
-  publishedOf,
-  sha256,
-} from "./automations/service.ts";
+import { duplicateAutomation, keepDraft, open as openAutomation } from "./automations/service.ts";
 import { FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "./boniIds.ts";
 import { saveCalendarDefs } from "./calendarStore.ts";
 import { type Db, openDb } from "./db.ts";
@@ -96,6 +91,7 @@ import { xlsx } from "./money/xlsx.test-util.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "./paths.ts";
 import { flate, pdf } from "./pdf.test-util.ts";
 import { calendarDef, seed } from "./seed.test-util.ts";
+import { sha256 } from "./sha256.ts";
 
 // A provider that refuses is asked again at once here (A-53).
 Object.assign(HEALTH, { askAgainMs: 1 });
