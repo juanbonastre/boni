@@ -4300,6 +4300,22 @@ const es = {
   "talk.touch": "Confírmalo en la pantalla.",
   "talk.yesOrNo": "Dime solo sí o no.",
   "talk.onScreen": "Contéstalo en la pantalla.",
+  "wake.title": "«Oye Boni»",
+  "wake.isOn": "Escuchando",
+  "wake.isOff": "Apagado",
+  "wake.rests": "En pausa",
+  "wake.why":
+    "Ahora no escucha: hay una llamada, Boni usa el micrófono o está puesto el ahorro de batería. Vuelve solo.",
+  "wake.missing": "Falta un paso",
+  "wake.listen": "Escuchar «Oye Boni»",
+  "wake.help":
+    "El móvil escucha solo esa frase, también con Boni cerrado. Lo que suena antes de la frase no se guarda ni se envía. Con el móvil bloqueado, primero pide desbloquearlo, y le hablas después.",
+  "wake.needs.allowed": "El móvil no deja a Boni usar el micrófono.",
+  "wake.needs.seen": "El móvil no enseña los avisos de Boni. Sin su aviso a la vista, no escucha.",
+  "wake.needs.assistant":
+    "Falta elegir Boni como asistente del móvil. El asistente que tengas ahora dejará de responder a su frase y a su botón.",
+  "wake.choose": "Elegir asistente",
+  "wake.times": "Las últimas veces que la oyó: {times}.",
   "talk.more": "El resto está en la pantalla.",
   "chat.thinking": "Boni está pensando…",
   "chat.undo": "Deshacer lo que hizo",
@@ -9524,6 +9540,23 @@ const en: Record<Key, string> = {
   "talk.touch": "Confirm it on the screen.",
   "talk.yesOrNo": "Just say yes or no.",
   "talk.onScreen": "Answer it on the screen.",
+  "wake.title": "“Oye Boni”",
+  "wake.isOn": "Listening",
+  "wake.isOff": "Off",
+  "wake.rests": "Paused",
+  "wake.why":
+    "It is not listening now: there is a call, Boni is using the microphone or the battery saver is on. It comes back by itself.",
+  "wake.missing": "One step left",
+  "wake.listen": "Listen for “Oye Boni”",
+  "wake.help":
+    "Your phone listens for that phrase only, also with Boni closed. What sounds before the phrase is neither kept nor sent. With the phone locked, it asks you to unlock it first, and you talk after that.",
+  "wake.needs.allowed": "Your phone does not let Boni use the microphone.",
+  "wake.needs.seen":
+    "Your phone does not show Boni's notices. Without its notice in sight, it does not listen.",
+  "wake.needs.assistant":
+    "Choose Boni as the phone's assistant. The one you have now will stop answering to its phrase and its button.",
+  "wake.choose": "Choose the assistant",
+  "wake.times": "The last times it was heard: {times}.",
   "talk.more": "The rest is on the screen.",
   "chat.thinking": "Boni is thinking…",
   "chat.undo": "Undo what it did",

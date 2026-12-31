@@ -12,6 +12,7 @@ import { type Downloaded, host, type VoiceGot } from "./host.ts";
 const SILENT_MS = 30_000;
 const LONGEST_MS = 10 * 60_000;
 /** A conversation goes on for as long as they talk, but not for ever: the microphone is open all of it. */
+/** One that «Oye Boni» opened is as short as dictating: a television may have said it. */
 const LONGEST_TALK_MS = 60 * 60_000;
 
 export type VoicePhase =
@@ -86,6 +87,9 @@ export interface Talk {
   closed(): void;
 }
 
+/** What was said until it is asked for; it is given once. */
+export type Before = () => Promise<Int16Array | null | undefined>;
+
 /** The microphone's; another starts with its own, and what comes late to an earlier one finds it gone. */
 interface Session {
   place: string | null;
@@ -93,6 +97,10 @@ interface Session {
   cutter: Cutter;
   talk?: Talk;
   close?: () => void;
+  /** «Oye Boni»: what the phone went on hearing until this microphone was open, which is heard first. */
+  before?: Before;
+  /** What this one hears while that is handed over. */
+  meanwhile?: Float32Array[];
 }
 let session: Session | null = null;
 
@@ -111,6 +119,8 @@ function keep(s: Session, piece: Float32Array | null) {
 }
 
 async function open(s: Session) {
+  // After «Oye Boni» the phone listens until this one does (`handedOver`).
+  if (!s.before) await host.voice?.microphone?.(true);
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       channelCount: 1,
@@ -123,6 +133,7 @@ async function open(s: Session) {
   let audio: AudioContext | null = null;
   s.close = () => {
     for (const t of stream.getTracks()) t.stop();
+    void host.voice?.microphone?.(false);
     void audio?.close().catch(() => undefined);
   };
   // Stopped, or another conversation, while the microphone was being asked for.
@@ -131,13 +142,29 @@ async function open(s: Session) {
   await audio.audioWorklet.addModule(new URL("voice-tap.js", document.baseURI).href);
   const tap = new AudioWorkletNode(audio, "voice-tap");
   tap.port.onmessage = (e: MessageEvent<Float32Array>) => {
-    if (session === s && get().phase === "listening") hear(s, e.data);
+    if (session !== s) return;
+    if (s.meanwhile) s.meanwhile.push(e.data);
+    else if (get().phase === "listening") hear(s, e.data);
   };
   audio.createMediaStreamSource(stream).connect(tap);
   await audio.resume();
   // Unplugged, or taken away by the system: what was said until then stays.
   const track = stream.getAudioTracks()[0];
   if (track) track.onended = () => session === s && stopVoice();
+}
+
+/** The phone gives what it heard and lets its microphone go; this one goes on from there. */
+async function handedOver(s: Session, before: Before) {
+  s.meanwhile = [];
+  const said = await before().catch(() => null);
+  await host.voice?.microphone?.(true);
+  // Closed meanwhile: the phone's is its own again.
+  if (session !== s) return void host.voice?.microphone?.(false);
+  set({ phase: "listening", since: Date.now() });
+  const then = s.meanwhile;
+  delete s.meanwhile;
+  for (const x of [Float32Array.from(said ?? [], (v) => v / 32768), ...then])
+    if (x.length && session === s) hear(s, x);
 }
 
 function hear(s: Session, x: Float32Array) {
@@ -153,7 +180,10 @@ function hear(s: Session, x: Float32Array) {
     stopVoice();
     if (nothing) set({ problem: "silence" });
     // Nobody sees that it listens: put away, or behind something, since before it opened.
-  } else if (been > (s.talk ? LONGEST_TALK_MS : LONGEST_MS) || (document.hidden && been > 2000))
+  } else if (
+    been > (s.talk && !s.before ? LONGEST_TALK_MS : LONGEST_MS) ||
+    (document.hidden && been > 2000)
+  )
     stopVoice();
 }
 
@@ -187,10 +217,16 @@ let wanted: Downloaded[] = [];
  * The microphone's button: `write` gets the words of each piece ("", none), in order, for the box of `place`. With
  * `talk`, he talks with Boni, which needs its voice too.
  */
-export async function startVoice(place: string | null, write: Write, talk?: Talk) {
+export async function startVoice(place: string | null, write: Write, talk?: Talk, before?: Before) {
   const voice = host.voice;
   if (!voice || (get().phase !== "off" && get().phase !== "offer")) return;
-  const s: Session = { place, write, cutter: new Cutter(), ...(talk ? { talk } : {}) };
+  const s: Session = {
+    place,
+    write,
+    cutter: new Cutter(),
+    ...(talk ? { talk } : {}),
+    ...(before ? { before } : {}),
+  };
   session = s;
   set({ ...OFF, place, phase: "opening", talk: !!talk });
   const needs = [voice, ...(talk && host.speech ? [host.speech] : [])];
@@ -212,9 +248,13 @@ export async function startVoice(place: string | null, write: Write, talk?: Talk
   againVoice();
   try {
     await open(s);
-    if (session === s) set({ phase: "listening", since: Date.now() });
+    if (session !== s) return;
+    if (s.before) await handedOver(s, s.before);
+    else set({ phase: "listening", since: Date.now() });
   } catch (e) {
-    s.close?.();
+    // It may have failed before there was anything to close.
+    if (s.close) s.close();
+    else void host.voice?.microphone?.(false);
     if (session !== s) return;
     session = null;
     talk?.closed();

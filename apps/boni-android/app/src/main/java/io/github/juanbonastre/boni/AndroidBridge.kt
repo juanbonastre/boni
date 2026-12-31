@@ -1,9 +1,12 @@
 package io.github.juanbonastre.boni
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -12,6 +15,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -115,6 +120,10 @@ class AndroidBridge(
     @JavascriptInterface
     fun hasSpeech(): Boolean = activity != null
 
+    /** Whether it can listen for «Oye Boni» (Wake). */
+    @JavascriptInterface
+    fun hasWake(): Boolean = activity != null
+
     private fun ok(value: Any?): String =
         JSONObject().put("ok", true).put("value", value ?: JSONObject.NULL).toString()
 
@@ -166,6 +175,33 @@ class AndroidBridge(
         "voiceCancel" -> Voice.get(context).cancel().let { null }
         "voiceWarm" -> Voice.get(context).warm().let { null }
         "voiceRecognise" -> Voice.get(context).recognise(Base64.decode(a.getString(0), Base64.DEFAULT))
+        // The page opens or closes the microphone: «Oye Boni» lets it go meanwhile (WakeService).
+        "voiceMicrophone" -> {
+            WakeService.taken = a.getBoolean(0)
+            null
+        }
+        // «Oye Boni» (Wake, D-124): whether it listens, and what was said after it, which the page takes once.
+        "wake" -> wake()
+        "setWake" -> {
+            if (a.getBoolean(0)) {
+                activity?.ask(Manifest.permission.RECORD_AUDIO)
+                // Its notice has to be seen.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) activity?.ask(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            Wake.get(context).on = a.getBoolean(0)
+            WakeService.follow(context)
+            wake()
+        }
+        "wakeChoose" -> {
+            context.startActivity(BoniAssistant.choose())
+            null
+        }
+        "wakeWaits" -> activity != null && Wake.get(context).waits()
+        "wakeTake" -> if (activity == null) null else Wake.get(context).take()?.let {
+            val bytes = ByteBuffer.allocate(it.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            it.forEach(bytes::putShort)
+            Base64.encodeToString(bytes.array(), Base64.NO_WRAP)
+        }
         // Boni's voice (Speech): a sentence comes back as its sound, in base64 too.
         "speechState" -> Speech.get(context).state()
         "speechGet" -> bring(Speech.get(context), "speech", VoiceModel.SUPERTONIC)
@@ -216,6 +252,15 @@ class AndroidBridge(
         else -> throw IllegalArgumentException("Unknown call: $method")
     }
 
+    /** `WakeState` in host.ts. */
+    private fun wake(): JSONObject = JSONObject()
+        .put("on", Wake.get(context).on)
+        .put("assistant", BoniAssistant.chosen(context))
+        .put("allowed", context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+        .put("seen", WakeService.seen(context))
+        .put("hears", WakeService.hears)
+        .put("times", JSONArray(Wake.get(context).times()))
+
     /** Sends the chosen file `key` (as `name`, when the page gives it another), telling the page how much has gone a few times a second (`upload` events). */
     private fun uploadFile(key: String, place: String, name: String): JSONObject {
         val (own, size, open) = activity?.chosen?.take(key) ?: return JSONObject().put("error", "unreadable")
@@ -252,7 +297,7 @@ class AndroidBridge(
         fun lane(method: String, args: String): Lane = when (method) {
             "uploadFile" -> Lane.UPLOAD
             // They wait for the owner: the picker, the phone's question about its places.
-            "chooseFiles", "setRecorder" -> Lane.OWNER
+            "chooseFiles", "setRecorder", "setWake" -> Lane.OWNER
             // Told by how it begins: what a request carries may be long, and this runs on the page's own call.
             "request" -> if (args.startsWith(REACHES)) Lane.REACH else Lane.NETWORK
             "voiceGet", "speechGet" -> Lane.FETCH

@@ -14,10 +14,13 @@ const world = vi.hoisted(() => ({
   talk: null as never as Talk,
   sent: [] as unknown[],
   aloud: [] as string[],
+  after: null as Int16Array | null,
+  started: [] as unknown[],
 }));
 vi.mock("./host.ts", () => ({
   host: {
     voice: {},
+    wake: { waits: async () => world.after !== null, take: async () => world.after },
     speech: {
       speak: async (text: string) => {
         world.aloud.push(text);
@@ -36,6 +39,7 @@ vi.mock("./store.ts", async () => {
   return {
     useStore: world.store,
     draftOf: (s: { bar: string }) => ({ text: s.bar }),
+    newConversation: () => world.store.setState({ conversationId: null }),
     setDraftText: (bar: string) => world.store.setState({ bar }),
     uploadsOf: (s: { uploads: unknown[] }) => s.uploads,
     sendTurn: sent("message"),
@@ -50,8 +54,15 @@ vi.mock("./voice.ts", async () => {
   return {
     useVoice: world.voice,
     cutVoice: () => undefined,
-    startVoice: (_place: unknown, write: typeof world.write, talk: Talk) =>
-      Object.assign(world, { write, talk }),
+    startVoice(
+      place: unknown,
+      write: typeof world.write,
+      talk: Talk,
+      before?: () => Promise<unknown>,
+    ) {
+      world.started.push([place, before?.() ?? null]);
+      Object.assign(world, { write, talk });
+    },
   };
 });
 /** The sounds that play, each until the test ends it. */
@@ -69,7 +80,7 @@ vi.stubGlobal(
     close = async () => undefined;
   },
 );
-const { hush, sayAnswer, startTalk, useTalk } = await import("./talk.ts");
+const { hush, sayAnswer, startTalk, useTalk, woken } = await import("./talk.ts");
 
 const settle = () => new Promise((ok) => setTimeout(ok, 0));
 const bar = () => (world.store.getState() as { bar: string }).bar;
@@ -112,6 +123,7 @@ beforeEach(() => {
     uploads: [],
     chatBusy: false,
     conversationId: "k_1",
+    conversations: [],
     settings: { user: "ejemplo", language: "es" },
     t: (k: string) => k,
   });
@@ -278,4 +290,17 @@ it("an answer that comes while he is talking is not read over him", async () => 
   sayAnswer(entry as never, () => ["Hecho."]);
   await settle();
   expect(world.aloud).toEqual([]);
+});
+
+it("D-124 · woken by «Oye Boni» they talk from what he said after it; opened any other way, nothing starts", async () => {
+  useTalk.setState({ on: false });
+  world.started.length = 0;
+  await woken();
+  expect(world.started).toEqual([]);
+  world.after = Int16Array.of(1, 2);
+  await woken();
+  // In a new conversation: whoever said it, it answers no question that another waits for.
+  expect(world.started).toEqual([[null, expect.any(Promise)]]);
+  expect(await (world.started[0] as [null, unknown])[1]).toEqual(Int16Array.of(1, 2));
+  world.after = null;
 });

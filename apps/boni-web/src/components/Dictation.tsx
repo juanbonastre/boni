@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { clockOf } from "../core/voice.ts";
 import { host } from "../host.ts";
 import { type ChatEntry, sayInDraft, useStore } from "../store.ts";
-import { hush, sayAnswer, startTalk, useTalk } from "../talk.ts";
+import { hush, sayAnswer, startTalk, useTalk, woken } from "../talk.ts";
 import {
   againVoice,
   awayVoice,
@@ -25,6 +25,17 @@ const keepFocus = (e: React.PointerEvent) => e.preventDefault();
 export function useDictating() {
   const place = useStore((s) => s.conversationId);
   return useVoice((s) => dictationOf(s, place)) !== "off";
+}
+
+/** The phone opened Boni because it heard «Oye Boni», or by its own way to the assistant: they talk. */
+export function useWoken() {
+  useEffect(() => {
+    if (!host.wake) return;
+    void woken();
+    return host.onEvent((e) => {
+      if (e.type === "navigate" && e.screen === "chat") void woken();
+    });
+  }, []);
 }
 
 /** «Hablar», where the send button is while the box is empty: he talks and Boni answers aloud, until he ends it. */

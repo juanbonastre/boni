@@ -11,6 +11,7 @@ import type {
   ShellEvent,
   VoiceFiles,
   VoiceGot,
+  WakeState,
 } from "./host.ts";
 
 /**
@@ -36,6 +37,7 @@ export interface AndroidNative {
   /** Whether this app can turn speech into words (D-124); one built before it has no such method. */
   hasVoice?(): boolean;
   hasSpeech?(): boolean;
+  hasWake?(): boolean;
 }
 
 type Answer = { ok: true; value: unknown } | { ok: false; code: string; message: string };
@@ -208,6 +210,22 @@ export function androidHost(native: AndroidNative): Host {
           voice: {
             ...downloaded("voice"),
             recognise: (pcm) => call<string>("voiceRecognise", base64(pcm)),
+            // An app from before does not know it, and has nothing else that listens.
+            microphone: (open) => call("voiceMicrophone", open).catch(() => null),
+          },
+        }
+      : {}),
+    ...(native.hasWake?.()
+      ? {
+          wake: {
+            state: () => call<WakeState>("wake"),
+            set: (on) => call<WakeState>("setWake", on),
+            choose: () => void call("wakeChoose").catch(() => undefined),
+            waits: () => call<boolean>("wakeWaits").catch(() => false),
+            take: async () => {
+              const said = await call<string | null>("wakeTake").catch(() => null);
+              return said === null ? null : sound(said);
+            },
           },
         }
       : {}),

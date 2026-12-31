@@ -9,13 +9,14 @@ import {
   answerInWords,
   type ChatEntry,
   draftOf,
+  newConversation,
   sayInDraft,
   sendTurn,
   setDraftText,
   uploadsOf,
   useStore,
 } from "./store.ts";
-import { cutVoice, startVoice, type Talk, useVoice } from "./voice.ts";
+import { type Before, cutVoice, startVoice, type Talk, useVoice } from "./voice.ts";
 
 /**
  * Talking with Boni (docs/conversacion.md §3.7, D-124): the microphone stays open, what he says is sent when he rests,
@@ -151,7 +152,7 @@ function heardWords(words: string) {
 }
 
 /** «Hablar»: the microphone opens, or what they need is offered. */
-export function startTalk(place: string | null) {
+export function startTalk(place: string | null, before?: Before) {
   const { phase } = useVoice.getState();
   if (!host.voice || !host.speech || (phase !== "off" && phase !== "offer")) return;
   const { chat, settings } = useStore.getState();
@@ -173,7 +174,22 @@ export function startTalk(place: string | null) {
       else if (words) sayInDraft(to, words);
     },
     listener,
+    before,
   );
+}
+
+/**
+ * «Oye Boni» was heard just now: they talk, from what he said right after it, once the conversation is there. It is a new
+ * one: whoever said it, it answers nothing that another waits for.
+ */
+export async function woken() {
+  if (!host.wake) return;
+  const here = () => useStore.getState().conversations !== null;
+  for (let i = 0; i < 30 && !here(); i++) await new Promise((ok) => setTimeout(ok, 100));
+  const { wake } = host;
+  if (get().on || !(await wake.waits())) return;
+  newConversation();
+  startTalk(useStore.getState().conversationId, () => wake.take());
 }
 
 // What goes while they talk, by voice or by hand, is what is answered aloud.

@@ -236,3 +236,62 @@ it("a download left and asked for again waits for the first to stop; left while 
   await settle();
   expect(ends).toHaveLength(2);
 });
+
+it("D-124 · after «Oye Boni» the phone hears until this microphone does: nothing is lost between them, and it is short", async () => {
+  const told: string[] = [];
+  host.voice.microphone = async (open) => told.push(String(open));
+  const heard: number[] = [];
+  recognise = async (pcm) => {
+    heard.push(pcm.byteLength / 2);
+    return "Compra pan.";
+  };
+  let give: (said: Int16Array) => void = () => undefined;
+  const loud = (length: number) => Float32Array.from({ length }, (_, i) => 0.3 * Math.sin(i / 8));
+  void voice.startVoice("k_1", write, undefined, () => {
+    told.push("take");
+    return new Promise((ok) => {
+      give = ok;
+    });
+  });
+  await settle();
+  // The phone's is still on its way: what is said meanwhile goes after it.
+  expect(told).toEqual(["take"]);
+  hear(loud(8000));
+  give(Int16Array.from(loud(16_000), (v) => v * 32767));
+  await settle();
+  expect(told).toEqual(["take", "true"]);
+  sound(2, 0);
+  await settle();
+  expect(written).toEqual([["k_1", "Compra pan."]]);
+  expect(heard[0]).toBeGreaterThanOrEqual(24_000);
+  for (let s = 0; s < 610; s += 3) {
+    sound(2, 0.3);
+    sound(1, 0);
+  }
+  expect(voice.useVoice.getState().phase).toBe("off");
+  expect(told).toEqual(["take", "true", "false"]);
+});
+
+it("D-124 · closed while the phone hands over what it heard, the phone has its microphone again", async () => {
+  const told: boolean[] = [];
+  host.voice.microphone = async (open) => told.push(open);
+  let give: (said: null) => void = () => undefined;
+  void voice.startVoice("k_1", write, undefined, () => new Promise((ok) => (give = ok)));
+  await settle();
+  voice.stopVoice();
+  give(null);
+  await settle();
+  expect(voice.useVoice.getState().phase).toBe("off");
+  expect(told.at(-1)).toBe(false);
+});
+
+it("D-124 · refused the microphone, the phone gets it back", async () => {
+  const told: boolean[] = [];
+  host.voice.microphone = async (open) => told.push(open);
+  navigator.mediaDevices.getUserMedia = async () => {
+    throw new DOMException("no", "NotAllowedError");
+  };
+  await voice.startVoice("k_1", write);
+  expect(voice.useVoice.getState().problem).toBe("denied");
+  expect(told).toEqual([true, false]);
+});

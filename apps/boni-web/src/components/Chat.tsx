@@ -134,7 +134,14 @@ import { stopVoice } from "../voice.ts";
 import { ActionIcon } from "./ActionIcon.tsx";
 import { AskFile } from "./AskFile.tsx";
 import { RenameInput } from "./CollectionTree.tsx";
-import { Aloud, DictationLine, Microphone, TalkButton, useDictating } from "./Dictation.tsx";
+import {
+  Aloud,
+  DictationLine,
+  Microphone,
+  TalkButton,
+  useDictating,
+  useWoken,
+} from "./Dictation.tsx";
 import {
   InboxEmpty,
   learningKey,
@@ -760,6 +767,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
   const talking = useDictating();
   // Talking with Boni it goes by itself; touched, it goes now.
   const aloud = useTalk((s) => s.on);
+  useWoken();
   const send = () => {
     if (aloud) return sendNow();
     if (!text.trim() || uploading || talking || overMessage(text)) return;

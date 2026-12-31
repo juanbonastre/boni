@@ -294,7 +294,7 @@ Las reglas:
 ### 3.7 La voz
 
 La voz es otra entrada a la misma conversación, no otro sistema: lo que se dice entra como lo que se escribe, con las
-mismas herramientas, tarjetas y permisos. Va por partes; están hechas las dos primeras (tarea 81, D-124).
+mismas herramientas, tarjetas y permisos. Va por partes, y están hechas las tres (tarea 81, D-124).
 
 **1. Dictar en la barra (hecho).** El micrófono, junto a enviar, en las apps del ordenador y del teléfono. En un
 navegador no está: no tiene con qué pasar la voz a texto sin mandarla fuera.
@@ -363,10 +363,39 @@ conversación: lo que se dice entra como un mensaje y lo que Boni dice es lo que
   - **Vacío**: sin palabras no se envía nada. Una respuesta sin nada que leer deja el turno a quien habla.
   - **Móvil**: igual; con la pantalla apagada o la app escondida se termina. Una app anterior solo dicta.
 
-**3. «Oye Boni» (después).** Escucha siempre, así que tiene sus propias reglas: el detector corre solo en el teléfono;
-recuerda dos segundos de sonido, que se van borrando, y no los pasa a texto; ningún sonido sale del teléfono antes de la
-frase; se oye y se ve cuando se activa, y queda apuntado; con el teléfono bloqueado puede apuntar, pero no leer datos en
-voz alta; viene apagado y se apaga con un toque.
+**3. «Oye Boni» (hecho).** Solo en el teléfono: se dice, suena, se abre Boni y se habla con él como en la parte 2, desde
+lo que se diga justo después de la frase. Escucha siempre, así que tiene sus propias reglas.
+
+- **Quién escucha.** Un detector propio (`WakeDetector.kt`): una red pequeña que da una cifra cada 20 ms, cuánto se
+  parece a «Oye Boni» lo último que ha sonado. No distingue ninguna otra palabra, y sus números van en la app
+  (`res/raw/wake.bin`), hechos con `apps/boni-android/wake`: ningún modelo de fuera.
+- **Qué recuerda.** Nada de lo que suena antes de la frase: solo 40 cifras por momento, de los dos últimos segundos, que
+  se van escribiendo encima. `WakeService.kt` no tiene red, archivos ni reconocedor, y una prueba lo comprueba. Tras la
+  frase guarda en memoria hasta 15 segundos, que la página recoge una vez, cuando ya tiene su propio micrófono abierto;
+  si no viene nadie, se borran.
+- **Cómo se ve.** Mientras escucha hay un aviso con «Apagar», además del punto verde de Android (desde la versión 12).
+  Si se aparta, vuelve, y con los avisos de Boni bloqueados no escucha. Al oír la frase, suena, y queda apuntado cuándo
+  (las 50 últimas veces, en el teléfono).
+- **Encenderlo.** Viene apagado: Ajustes → Privacidad → «Oye Boni». Android solo deja escuchar con la app cerrada al
+  asistente del teléfono, así que hay que elegir Boni como asistente en los ajustes de Android; el que hubiera deja de
+  responder a su frase y a su botón, y ese botón pasa a hablar con Boni. Boni pide a Android que no le dé lo que hay en
+  la pantalla de otras apps.
+- **Con el teléfono bloqueado.** Pide desbloquearlo y no enseña, no lee ni hace nada antes. Lo que se dijo con él
+  bloqueado no se guarda, porque quien lo dijo puede no ser quien lo desbloquea: se le habla después.
+- **Quién más puede despertarlo.** Otra app no: que se oyó la frase no sale del proceso de Boni, y cuando es otra app la
+  que llama al asistente del teléfono, no abre. Una televisión o una persona que diga la frase con el teléfono
+  desbloqueado, sí: el detector no distingue voces. Por eso abre siempre una conversación nueva, que no contesta nada
+  que otra tenga pendiente, y se cierra a los diez minutos. Lo que cambie se deshace; borrar, mandar algo fuera y cada
+  confirmación siguen siendo un toque.
+- **Cuando falla:**
+  - **Límites**: lo dicho tras la frase, 15 segundos; la conversación que abre, diez minutos.
+  - **Errores**: sin permiso de micrófono, sin sus avisos a la vista o sin ser el asistente, Ajustes dice «Falta un
+    paso» y lleva a donde se arregla. Si faltan las voces, al abrirse se ofrece descargarlas.
+  - **Conflicto**: suelta el micrófono mientras Boni dicta o habla, en una llamada y con el ahorro de batería; lo dicen
+    el aviso y Ajustes («En pausa»), y vuelve solo.
+  - **Vacío**: la frase sola abre Boni escuchando, y se cierra tras 30 segundos sin voz.
+  - **Al salir de la cuenta** se apaga y olvida las veces. Si la sesión se cierra desde otro sitio, no escucha hasta que
+    se vuelve a entrar. Tras reiniciar el teléfono, escucha desde el primer desbloqueo.
 
 Por eso las piezas de §3.1 a §3.5 se hacen pensando en ella: eventos en vivo, turnos guardados, tarjetas con su texto, y
 poder parar.

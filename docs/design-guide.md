@@ -1937,6 +1937,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     what is typed or corrected by hand waits for them. What
     is missing is offered in one download, «Hablar · 617 MB». Only the installed apps have it. Apple HIG,
     «Playing audio» and NN/g, «Visibility of system status»: who speaks is always seen, and one touch makes it quiet.
+  - **«Oye Boni»** (task 81, D-124; `Wake.tsx`; docs/conversacion.md §3.7): a group of its own in Ajustes → Privacidad, only on
+    a phone that can. Closed, it says «Apagado», «Escuchando», «En pausa» or «Falta un paso»; inside, the switch, what the phone still
+    needs with the button that goes there, and the last times it was heard, so that one that wakes by itself is noticed.
 - **What Boni acts on, lit** (F9, task 85, fifth part; `App.tsx` `ScreenLight`, `store.ts` `screenActs`; docs/sistema.md
   §4.7; I-34): what `screen.highlight` or `screen.scroll` names (rows, blocks, an automation's steps, paragraphs), and the
   step that stopped a run opened over the map, get a 2 px `--accent` outline, 2 px away, held for half the time and

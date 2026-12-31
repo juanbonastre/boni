@@ -93,4 +93,10 @@
     <string name="stopped_title">Boni cannot stay open</string>
     <string name="stopped_text">Its screen closed several times in a row. This usually means the phone is low on memory: close other apps and open it again.</string>
     <string name="stopped_again">Open again</string>
+    <!-- «Oye Boni» (WakeService.kt): its notice, always there while it listens. -->
+    <string name="wake_channel">“Oye Boni”</string>
+    <string name="wake_title">Boni is listening for “Oye Boni”</string>
+    <string name="wake_text">What sounds before the phrase is neither kept nor sent.</string>
+    <string name="wake_rests">Boni is not listening now: it comes back by itself</string>
+    <string name="wake_off">Turn off</string>
 </resources>

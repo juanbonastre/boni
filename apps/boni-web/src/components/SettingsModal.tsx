@@ -67,6 +67,7 @@ import { CopyFolder, ServerCopies } from "./ServerCopies.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
 import { Sure } from "./Sure.tsx";
 import { beforeIsNull, offIsNull, useRead } from "./useRead.ts";
+import { WakeSection } from "./Wake.tsx";
 
 /** Settings (Boni Calendar's modal): account, appearance and, on the desktop, the tray and the widgets. */
 export function SettingsModal() {
@@ -806,6 +807,7 @@ function AiVisibility() {
           reread={() => void access.again()}
         />
       )}
+      <WakeSection />
       {access.failed && !failed && <LoadFailed failed={access.failed} again={access.again} />}
       {failed ? (
         // Both, or the list, which came to nothing with it, would not hear that the connection is back.

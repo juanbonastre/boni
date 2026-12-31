@@ -171,6 +171,8 @@ export type ShellEvent =
   | { type: "apps"; state: AppsState }
   /** How much of the dictation's recogniser has been downloaded (D-124): the host's `voice.get` takes it. */
   | { type: "voice"; have: number; bytes: number }
+  /** «Oye Boni» listens again, or no longer: Ajustes reads its state. */
+  | { type: "wake" }
   /** The same of its voice: `speech.get` takes it. */
   | { type: "speech"; have: number; bytes: number }
   /**
@@ -363,6 +365,8 @@ export interface Host {
   speech?: SpeechHost;
   /** What this device records by itself for Boni (docs/datos.md §6.5): where the phone is. Only Android has it. */
   recorder?: Recorder;
+  /** «Oye Boni»: only an Android app that can listen for it has it. */
+  wake?: WakeHost;
   /** Who brings Boni's notices to this device (D-114). Only Android chooses: the desktop's come with its live connection. */
   notices?: PhoneNotices;
 }
@@ -423,6 +427,34 @@ export interface SpeechHost extends Downloaded {
 export interface VoiceHost extends Downloaded {
   /** One channel, 16,000 samples a second. */
   recognise(pcm: Int16Array<ArrayBuffer>): Promise<string>;
+  /** The page opens its microphone, or has closed it: «Oye Boni» lets it go meanwhile. */
+  microphone?(open: boolean): Promise<unknown>;
+}
+
+/** «Oye Boni» on this phone (docs/conversacion.md §3.7, D-124). */
+export interface WakeState {
+  on: boolean;
+  /** Boni is the phone's assistant: Android lets no other app listen with its window closed. */
+  assistant: boolean;
+  /** The phone's own permission for the microphone. */
+  allowed: boolean;
+  /** Its notice can be seen: without it, it does not listen. */
+  seen: boolean;
+  /** Its microphone is open now: not during a call, nor with the battery saver. */
+  hears: boolean;
+  /** When it was heard, the newest first (epoch ms). */
+  times: number[];
+}
+export interface WakeHost {
+  state(): Promise<WakeState>;
+  /** On, it asks for the microphone if it is missing. */
+  set(on: boolean): Promise<WakeState>;
+  /** The phone's own screen where its assistant is chosen. */
+  choose(): void;
+  /** Boni was called just now, and there is something to take. */
+  waits(): Promise<boolean>;
+  /** What he said after the phrase (16,000 samples a second), given once; null when it was not said just now. */
+  take(): Promise<Int16Array | null>;
 }
 
 /** How this phone stands with recording where it is. */
