@@ -1,4 +1,4 @@
-// A step's connections and their limits (docs/automatizaciones.md §5.5; connections.ts). Real tests are pure: the
+// A step's connections and their limits (docs/automatizaciones.md §5.5; connections.ts). They are pure: the
 // format, validation and the narrowing of a read, with rows held here and filtered by the views' own `matchesFilters`.
 // What the server reads with it (S1) and a step's print (E3) are tested where they are built. Collection, field and
 // row values in them are invented and say nothing of anyone's data (D-14).
@@ -451,9 +451,6 @@ describe("the limits of reading", () => {
     ).toBe(ROWS.length);
   });
 
-  it.todo(
-    "AU-43 · a relation of a row read comes as the related row's id, never its fields: the other collection is read only through a connection of its own (S1: the server's read, apps/server/src/automations/box.ts)",
-  );
   it("AU-43 · a step's print holds its connections: changing a limit, or connecting or disconnecting a collection, makes its kept test stale (E3: the print of preview.ts)", () => {
     const draft = (connections?: Connection[]) => {
       const s = sketch(12)

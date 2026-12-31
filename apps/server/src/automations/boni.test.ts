@@ -2,9 +2,7 @@
 // ships as automations «De: Boni» with their versions, their triggers fired through the same path as any other, the
 // pieces behind the port, and the reviewer that needs a model (AU-127, AU-211, AU-220, AU-221).
 //
-// Pending: the phase's first PR brings one test per rule and its builders make each real, the rule's id kept in its
-// name (`make check` reads them, T-10). They will run the real server with a store per test, invented mail and a
-// scripted model, and a year of mail for the times (A-15: 11,000 runs, their clock from `@boni/pace`).
+// The same with real mail and a year of it is in `mail.test.ts`, here and in `apps/server/src`.
 import { type Agent, leaf } from "@boni/agent";
 import {
   type Automation,

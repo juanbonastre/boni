@@ -18,6 +18,7 @@ import {
   deepLabel,
   type Json,
   leaf,
+  type ModelProvider,
   NOT_LET,
   plain,
   READERS,
@@ -43,6 +44,7 @@ import {
 import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { BUDGET_FLOW, FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "../boniIds.ts";
+import { modelsOf } from "./ai.ts";
 import { knownSender, type MailHooks, runMailPiece } from "./mailPieces.ts";
 
 export interface BoniWiring {
@@ -207,7 +209,7 @@ export function boniPortFor(
     ...(automation ? { automation } : {}),
     run: async (call) =>
       (mail ? await runMailPiece(store, mailHooksOf(store), call, doc) : null) ??
-      runUnit(w.agentOf(store), withReviewed(store, call), whole, as),
+      runUnit(w.agentOf(store), withReviewed(store, call), whole, as, reviewerOf(store, call)),
     ...(mail
       ? {
           known: async (row, collection) => knownSender(store, mailHooksOf(store), row, collection),
@@ -315,14 +317,29 @@ export function unitPlan(call: BoniCall): { plan: unknown; bind: Record<string, 
   };
 }
 
+/**
+ * The model the «Revisora» has in its step (AU-245), as any step's «Modelo»: undefined, the account's. One that cannot be
+ * used now (no key, not in the list) fails the step with its reason; only a provider that refuses the account has
+ * another answer in its place, as in every call (A-54).
+ */
+function reviewerOf(store: UserStore, call: BoniCall): ModelProvider | undefined {
+  const model = call.type === "boni.guideReviewer" ? call.values[BONI_PARAMS.model]?.value : "";
+  if (typeof model !== "string" || !model) return undefined;
+  const m = modelsOf(store);
+  const p = m?.models.stepProvider(m.account, "reading", model) ?? { refused: "no-model" };
+  if ("refused" in p) throw new BoniFault(p.refused);
+  return p.provider;
+}
+
 async function runUnit(
   agent: Agent,
   call: BoniCall,
   whole: boolean,
   as: readonly string[],
+  reviewer?: ModelProvider,
 ): Promise<BoniAnswer> {
   const { plan, bind } = unitPlan(call);
-  const r = await agent.boniCall(plan, bind, call.test, whole, as);
+  const r = await agent.boniCall(plan, bind, call.test, whole, as, reviewer);
   if (r.error === `tool-${NOT_LET}`) throw new Denied(NOT_PERMITTED, "the owner does not let it");
   if (r.status !== "done") throw new BoniFault(r.error ?? r.status);
   // «Probar»: what it would do, by decision and tool (never its arguments, which may hold outside text).

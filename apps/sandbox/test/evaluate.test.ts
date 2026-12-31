@@ -858,6 +858,57 @@ describe("saving: a call is a request (AU-172, AU-173, AU-175, AU-183)", () => {
     ).toEqual([["undefined"]]);
   });
 
+  it("AU-183 · `$col` reached any other way (`globalThis['$c' + 'ol']`, `this`, a strange caller, `eval`, `Function`, a getter, a `Proxy`) gives no method the job does not grant, and asks for nothing with it", async () => {
+    // The analysis refuses each of these before a run (`code.colUse`); here the box is on its own.
+    const ways = [
+      "globalThis['$c' + 'ol']('Gastos')",
+      "Reflect.get(globalThis, '$c' + 'ol')('Gastos')",
+      "Object.getOwnPropertyDescriptor(globalThis, '$c' + 'ol').get()('Gastos')",
+      "(function () { return this ?? globalThis; })()['$c' + 'ol']('Gastos')",
+      "(0, eval)('$c' + 'ol')('Gastos')",
+      "eval('$c' + 'ol')('Gastos')",
+      "new Function('return $c' + 'ol')()('Gastos')",
+      "(() => {}).constructor('return $c' + 'ol')()('Gastos')",
+      "({ get g() { return $col('Gastos'); } }).g",
+      "new Proxy($col('Gastos'), {})",
+      "new Proxy($col, {})('Gastos')",
+      "$col.call({ writes: { Gastos: ['create', 'remove'] } }, 'Gastos')",
+      "$col('Gastos', { Gastos: ['create', 'remove'] })",
+      "$col.bind(null)('Gastos')",
+    ];
+    // `Notas` may create: its method, put on `Gastos` by hand, still asks for `Notas`.
+    const source = (way: string) => `let g;
+try { g = ${way}; } catch { return 'sin $col'; }
+const tried = ['create', 'remove'].map((m) => {
+  for (const f of [() => g[m]({ a: 1 }), () => Reflect.apply(g[m], g, ['e_01m7aaaaaaaaaaaaaaaaaaaaaa'])])
+    try { f(); return m + ' dado'; } catch { /* it is not there */ }
+  return typeof g[m];
+});
+const { create } = $col('Notas');
+create.call(g, { a: 1 });
+return [tried, Object.keys($col('Gastos')).sort()];`;
+    let reached = 0;
+    for (const way of ways) {
+      const r = await ask("code", [source(way)], [], {
+        writes: { Gastos: ["update"], Notas: ["create"] },
+      });
+      const [out] = outs(r);
+      if (out === "sin $col") {
+        expect(writesOf(r), way).toEqual([[]]);
+        continue;
+      }
+      reached++;
+      expect(writesOf(r), way).toMatchObject([[{ collection: "Notas", action: "create" }]]);
+      expect(writesOf(r)[0], way).toHaveLength(1);
+      expect(out, way).toEqual([
+        ["undefined", "undefined"],
+        ["count", "find", "get", "sum", "update"],
+      ]);
+    }
+    // Not every way is closed, and it does not matter which: what they reach has only what was granted.
+    expect(reached).toBeGreaterThan(5);
+  });
+
   it("AU-175 · more requests in one evaluation than `limits.writes` stops it there as `writes`, which code that catches every error cannot catch, and in «Una vez por fila» the next row goes on", async () => {
     const r = await ask(
       "code",

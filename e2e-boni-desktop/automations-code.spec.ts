@@ -20,8 +20,7 @@ import { type Server, startServer } from "./server.ts";
  * and the real box, a profile and a store of its own, with data shaped like the user's (seed.test-util.ts) and its
  * volume: a collection of 3,000 rows. The box is its own process on a socket of the test (`apps/sandbox`, as the
  * server's container runs it), and the server starts as desktop.spec.ts starts it, told that socket. Nothing here
- * calls a model, and typing goes at a person's pace. Those still pending are brought by the phase's later PRs, each
- * rule's id kept in its name.
+ * calls a model, and typing goes at a person's pace.
  */
 
 const ROOT = join(import.meta.dirname, "..");

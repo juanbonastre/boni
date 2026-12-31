@@ -10,14 +10,6 @@
       "why": "By hand only: it reads a folder of real notes (BONI_NOTES_DIR), never in CI"
     },
     {
-      "file": "apps/server/src/automations/proposal.test.ts",
-      "kind": "todo",
-      "title": "AU-204 · a scheduled run that would write a value a model wrote: what a step of IA saves is F15's (AU-167's third row points there since F15's design)",
-      "task": 128,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
       "file": "apps/server/src/automations/runs.test.ts",
       "kind": "skipIf",
       "title": "measured by hand: runs that write 1,000, 3,000 and 20,000 rows in stores of 3,000, 12,000 and 20,000 records, and their undo, with how long the server pauses meanwhile",
@@ -26,156 +18,12 @@
       "why": "By hand only: the measurements of large runs (BONI_MEASURE), never in CI"
     },
     {
-      "file": "e2e-boni-desktop/automations-publish.spec.ts",
-      "kind": "fixme",
-      "title": "AU-97 AU-17 · in the desktop app over the real server, «Ejecutar» on a published automation that modifies 3,000 rows stops at the default limit saying which; with the limit raised and published it saves them, the window answers meanwhile, and the run is undone from «Ejecuciones»",
-      "task": 128,
-      "since": "2026-11-16",
-      "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "e2e-boni-desktop/automations.spec.ts",
-      "kind": "fixme",
-      "title": "AU-75 · in the desktop app over the real server no step of the catalogue, with any of its actions, shows more than seven rows of «Parámetros» before «Añadir opción»",
-      "task": 126,
-      "since": "2026-11-16",
-      "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "e2e-boni-desktop/automations.spec.ts",
-      "kind": "fixme",
-      "title": "AU-71 AU-20 · with a test of 3,000 rows, opening a step, asking for more rows and «Probar paso» answer within their time (A-15), and typing in an expression at a person's pace asks the server for nothing",
-      "task": 126,
-      "since": "2026-11-15",
-      "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
       "file": "e2e-boni-desktop/voice.spec.ts",
       "kind": "skip",
       "title": "test.skip(!REAL || !REAL_SPEECH, \"by hand, with the recogniser and the voice\"…",
       "task": 81,
       "since": "2026-12-30",
       "why": "By hand only: it needs the recogniser's and the voice's files (617 MB of models), never downloaded in CI"
-    },
-    {
-      "file": "packages/agent/test/plan-to-automation.test.ts",
-      "kind": "todo",
-      "title": "AU-143 · a turn's plan is validated as today, translated by the same function and saved as a draft by «Guardar como automatización», every «Sí» lowered",
-      "task": 130,
-      "since": "2026-11-17",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/connections.test.ts",
-      "kind": "todo",
-      "title": "AU-43 · a relation of a row read comes as the related row's id, never its fields: the other collection is read only through a connection of its own (S1: the server's read, apps/server/src/automations/box.ts)",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/templates.test.ts",
-      "kind": "todo",
-      "title": "AU-145: a package brings automations not published, and templates of its own (AU-146)",
-      "task": 89,
-      "since": "2026-12-24",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-174 · every operation of the step carries the run, so undoing the run undoes all of them and nothing else",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-182 · «Lo que podrá hacer» in Publicar, and every proposal of an automation…",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-183 · `$col` reached any other way (`globalThis['$c' + 'ol']`, `this`, `eval`, `Function`, a getter, a `Proxy`) gives no method the grants do not have: in the box, `$col` of a collection has only the write methods granted",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-186 · a removal from a published version's «Código» whose connection says «Sí», with nothing from outside in what the evaluation received, goes to the trash without a proposal, carries the run, and undoing the run brings the row back",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-186 · the same removal with something from outside in what the evaluation received (a value from a mail, or the path, AU-164) goes to the trash too, keeping its label (decision 11 of §10); with a value a model wrote it is proposed, and with it everything the step asks to save (S3: proposal.test.ts)",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-186 · an «Agente»'s removal with «Sí» and something from outside in what it received is proposed, as any write of it (F15)",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-186 · nothing in an automation deletes for ever, whatever the cells say: every removal of a «Código», «Colección» or «Agente» step is the trash act, and the policy is told so",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-186 · a removal without the person's «Sí» for that collection, or from a draft, still confirms (P5); the assistant's own removals outside automations keep P5 and P24 as they are",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-187 · «Eliminar filas» of a «Colección» step with «Sí» in a published run sends the rows to the trash without asking, with something from outside too, and undoing the run brings them back (S1: published versions; the engine's two doors are consent.test.ts)",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-188 · an automation proposed by the assistant, by «Pedir a Boni» or «Escribir con IA», or brought by a package or a template, arrives with every «Sí» of saving lowered to «Preguntar» (`lowerYes`), for create, modify and remove alike",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-188 · a «Sí» the draft already had from the person's hand stays when a proposal is made over it; a «Sí» the proposal adds or changes is lowered, and the fix of a missing permission sets «Preguntar»",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-189 · «Lo que podrá hacer» names each removal that will not ask, apart from those that ask (F14d)",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
     }
   ]
 }

@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runAction } from "../actions.ts";
 import { type AutomationModels, wireAutomationModels } from "./ai.ts";
 import { ASK_LIMITS, type AskRequest, askBoni } from "./asking.ts";
+import { BONI_AUTHOR } from "./boni.ts";
 import { CREATE, cite, folder, made, NOW, OWNER, PEDIDO, type StepSpec } from "./run.test-util.ts";
 import { automationView, testAutomation } from "./service.ts";
 
@@ -160,6 +161,51 @@ describe("AU-141: «Pedir a Boni» on the server", () => {
     if (!("automation" in r)) throw new Error(JSON.stringify(r));
     const now = r.automation.steps.find((s) => s.id === step);
     expect(now?.params).toMatchObject({ instructions: "Ordena por día", examples });
+  });
+
+  it("AU-249 · «Ejemplos» of «Leer correo» quote a mail: from his copy of it the model is told neither them nor the option, and over Boni's own it is not asked", async () => {
+    const examples = [{ mail: "Hola, un secreto de ejemplo", want: '[{"kind":"task"}]' }];
+    const a = draft([
+      ["Inicio", "manual"],
+      ["Lectora", "boni.mailReader", { instructions: "Lee con calma", examples }],
+      NOTIFY,
+    ]);
+    const kept = a.view().automation.steps[1];
+    expect(kept?.params.examples).toEqual(examples);
+    answers = [
+      {
+        steps: [{ id: a.step("Avisar"), name: "Avisar", type: "notify", params: { text: "Ya" } }],
+      },
+    ];
+    const r = await a.ask();
+    const input = JSON.stringify(inputOf());
+    expect(input).toContain("Lee con calma");
+    expect(input).not.toMatch(/secreto|"examples"/);
+    // What comes back keeps his step as it was, its examples too.
+    if (!("automation" in r)) throw new Error(JSON.stringify(r));
+    expect(r.automation.steps[1]).toEqual(kept);
+
+    const own = "a_01m8boni0ejemplo0correo";
+    store.journal.createAutomation(
+      { id: own, by: BONI_AUTHOR, created: NOW },
+      {
+        id: own,
+        name: "Leer correo",
+        trigger: "manual",
+        doc: JSON.stringify({ ...a.view().automation, id: own, name: "Leer correo" }),
+        device: null,
+        updated: NOW,
+      },
+    );
+    sent = [];
+    expect(
+      await askBoni(store, own, { what: "change", rev: 1, text: "léelo mejor" } as AskRequest, {
+        now: NOW,
+        zone: OWNER.zone,
+        trust: "personal",
+      }),
+    ).toMatchObject({ refused: "boni-own" });
+    expect(sent).toEqual([]);
   });
 
   it("AU-141 · A-04 · the model is given his words, the draft and the shape of his data, and no value of a row nor a collection he keeps from it", async () => {
