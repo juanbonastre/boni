@@ -288,6 +288,12 @@ describe("what «Ejecuciones» says of a run", () => {
     // What a newer server may say of it, or nothing.
     expect(said("change", change("otra"))).toBe("Cambió una colección · versión 2");
     expect(said("upload")).toBe("Se subió un archivo · versión 2");
+    // One that no longer says what started it (D-127): nor why it did not run.
+    expect(said("forgotten")).toBe("Ya no se guarda qué la inició · versión 2");
+    const missed = (startedBy: string) =>
+      runSummaryOf({ id: "r", automation: "a", at: 1, state: "missed", startedBy });
+    expect(howWords(es, "es", missed("situation"), () => undefined)).toMatch(/demasiado tarde$/);
+    expect(howWords(es, "es", missed("forgotten"), () => undefined)).toBe("Omitida");
     const left = (n: number) =>
       runSummaryOf({
         id: "r",

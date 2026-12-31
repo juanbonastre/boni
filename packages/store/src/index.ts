@@ -186,6 +186,7 @@ export {
   entityLabel,
   FILE_PART_BYTES,
   type FileWriter,
+  LIVE,
   type LogRow,
   levelRank,
   MAX_FILE_BYTES,

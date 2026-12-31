@@ -2,7 +2,7 @@
  * Boni rings the owner's phone to ask him a «Preguntar» with «Llamada» (docs/llamadas.md, D-127): when it may, which
  * phone, and what becomes of what he says. Off until he turns it on, from the phone that is to ring.
  *
- * What holds here, in code and for every call: only a run of his hour or his hand rings (waits.ts tells of no other);
+ * What holds here, in code and for every call: only a run of his hour, of what he is doing or of his hand rings (waits.ts tells of no other);
  * only the phone he chose, by a sealed message that says neither what is asked nor its name; within his hours, so many a
  * day and so far apart, never during an event of his calendar nor too late; whatever does not ring leaves a notice that
  * says nothing of the question. A call that nobody takes counts, and the third in a row turns its automation off. The
@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { RING_LIMITS } from "@boni/automations";
 import { MS_DAY as DAY, fromLocal, toLocal } from "@boni/calendar";
 import { type AppLanguage, languageOf, type UserStore } from "@boni/store";
+import { momentOf, stillDue } from "./automations/moment.ts";
 import { answerRunGoing, askGivenOf, cancelWaits, runAsks } from "./automations/runs.ts";
 import type { PeopleEvent } from "./automations/waits.ts";
 
@@ -85,6 +86,8 @@ interface Call {
   until: number;
   /** He put it off: neither the day's count nor the time between two stops it. */
   again?: true;
+  /** An event that ends within so long is the one he comes from: it is not in the way. */
+  leaving?: number;
   /** The phone rang with it: an answer kept there may still come. */
   heard?: true;
   /** A notice still to be told, and from when. */
@@ -189,8 +192,8 @@ export interface CallsOptions {
   ) => Promise<boolean>;
   /** Whether that device takes Boni's notices, so it can be told to ring. */
   reaches: (account: number, device: string) => boolean;
-  /** Whether an event with an hour is going on now in his calendars. */
-  busy: (account: number) => Promise<boolean>;
+  /** Whether an event with an hour is going on now in his calendars; `leaving`: one that ends within so long is not. */
+  busy: (account: number, leaving: number) => Promise<boolean>;
   tz: string;
   now?: () => number;
   log?: (line: string) => void;
@@ -327,6 +330,10 @@ export class Calls {
     if (!questionsOf(store, e.run).length) return;
     const now = this.now();
     const k = settingOf(store);
+    const r = store.journal.automationRun(e.run);
+    /** What it was for, when something other than his hand started it, and how late a call of it may be. */
+    const due = r && momentOf(r);
+    const most = due?.late ?? LATE_MS;
     const id = change(store, (s) => {
       // Asked while he talks in it, or before it rings: the phone takes it with the others.
       if (s.calls.some((c) => c.run === e.run && c.state !== "over")) return null;
@@ -338,7 +345,8 @@ export class Calls {
         name: e.name,
         state: "due",
         at: now,
-        until: now + LATE_MS,
+        until: due?.late ? due.at + due.late : now + LATE_MS,
+        ...(due?.leaving ? { leaving: due.leaving } : {}),
       };
       s.calls.push(call);
       return call.id;
@@ -348,12 +356,8 @@ export class Calls {
     if (e.outside) return this.instead(account, store, id, "from outside");
     // Its hour was missed (the server was off, or he took hours to answer what it asked before): its moment is gone,
     // though the run went on.
-    const r = store.journal.automationRun(e.run);
     const began = r ? (r.started ?? r.at) : now;
-    if (
-      (r?.slot != null && began - r.slot > LATE_MS) ||
-      (e.after && now - (r?.slot ?? began) > LATE_MS)
-    )
+    if ((due && began - due.at > most) || (e.after && now - (due?.at ?? began) > most))
       return this.instead(account, store, id, "late");
     await this.ring(account, store, id);
   }
@@ -374,15 +378,18 @@ export class Calls {
       const today = s.rang.filter((x) => toLocal(x.at, this.o.tz).day === here.day);
       if (today.length >= k.perDay) return "day";
     }
-    return this.moment(account, k);
+    return this.moment(account, k, c);
   }
 
   /** Why now is no moment to ring, whatever has rung before, or null. */
-  private async moment(account: number, k: Setting): Promise<string | null> {
+  private async moment(account: number, k: Setting, c: Call): Promise<string | null> {
     const { minute } = toLocal(this.now(), this.o.tz);
     if (minute < minutes(k.from) || minute >= minutes(k.to)) return "hours";
+    // Put off, it is for the moment he chose.
+    if (!c.again && !stillDue(this.o.host.store(account), c.run, this.now())) return "over";
     // A calendar that cannot be read says nothing of whether he can talk: it does not ring.
-    return (await this.o.busy(account).catch(() => true)) ? "event" : null;
+    const leaving = c.again ? 0 : (c.leaving ?? 0);
+    return (await this.o.busy(account, leaving).catch(() => true)) ? "event" : null;
   }
 
   private async ring(account: number, store: UserStore, id: string): Promise<void> {
@@ -549,7 +556,7 @@ export class Calls {
       if (!c || now > c.until || !settingOf(store).on || !questionsOf(store, c.run).length)
         return gone;
       // The message may have taken its time: the moment is looked at again.
-      const why = await this.moment(account, settingOf(store));
+      const why = await this.moment(account, settingOf(store), c);
       if (why) {
         const still = (x: Call) => x.state === "sent";
         await this.lane(account, () => this.instead(account, store, id, why, { still }));

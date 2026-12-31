@@ -1,6 +1,8 @@
 import type { TransportAnswer } from "./core/api.ts";
 import type { UploadAnswer } from "./core/uploads.ts";
 import type {
+  BluetoothDevice,
+  BluetoothSigns,
   CallsPhone,
   ChosenFile,
   ClientSettings,
@@ -40,6 +42,7 @@ export interface AndroidNative {
   hasSpeech?(): boolean;
   hasWake?(): boolean;
   hasCalls?(): boolean;
+  hasSigns?(): boolean;
 }
 
 type Answer = { ok: true; value: unknown } | { ok: false; code: string; message: string };
@@ -243,6 +246,16 @@ export function androidHost(native: AndroidNative): Host {
             ready: () => call<CallsPhone>("readyCalls"),
             openScreen: () => void call("callsScreen").catch(() => undefined),
             try: (language) => call<string>("tryCall", language),
+          },
+        }
+      : {}),
+    ...(native.hasSigns?.()
+      ? {
+          signs: {
+            state: () => call<BluetoothSigns>("signs"),
+            paired: (sign) =>
+              call<BluetoothSigns & { paired: BluetoothDevice[] }>("pairedDevices", sign ?? ""),
+            choose: (sign, ids) => call<BluetoothSigns>("setSign", sign, JSON.stringify(ids)),
           },
         }
       : {}),
