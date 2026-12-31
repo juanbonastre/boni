@@ -210,7 +210,7 @@ test("D-152 · by the keyboard and with no network: what he asked stays and goes
   await expect(card).toContainText("4 nuevos");
   // Its button in words, never the number it goes by.
   await expect(card.locator(".confirm-value")).toHaveText("4 nuevos y 1 que ya tenías apuntado");
-  await expect(card.locator("dt")).toHaveText("Movimientos");
+  await expect(card.locator("dt")).toHaveText("Lo del banco");
   const yes = card.getByRole("button", { name: ES.yes });
   await yes.click();
   await expect(card).toContainText("5 nuevos");
