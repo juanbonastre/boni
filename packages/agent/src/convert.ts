@@ -467,7 +467,9 @@ export const FN_JS: Readonly<Record<keyof typeof FNS, (a: string[]) => string>> 
   or: (a) => `[${a.join(", ")}].some(${TRUTHY})`,
   not: ([a]) => `!${TRUTHY}(${a})`,
   today: () => "$today.toDay()",
-  add_days: ([a, n]) => `$date(${a}).plus({ days: ${n} }).toDay()`,
+  // The word «today» is today's day, as in the function itself (D-156).
+  add_days: ([a, n]) =>
+    `${/^(['"])today\1$/.test(a as string) ? "$today" : `$date(${a})`}.plus({ days: ${n} }).toDay()`,
 };
 
 /** The trigger's row: what its citations start with. */

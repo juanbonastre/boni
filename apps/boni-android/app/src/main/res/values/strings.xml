@@ -109,4 +109,27 @@
     <string name="wake_text">Lo que suena antes de la frase no se guarda ni se envía.</string>
     <string name="wake_rests">Boni no escucha ahora: vuelve solo</string>
     <string name="wake_off">Apagar</string>
+    <!-- Boni calls (Calls.kt, D-127): its notice and its screen, also over the lock. They never say what is asked. -->
+    <string name="call_channel">Llamadas de Boni</string>
+    <string name="call_going_channel">Llamada en curso</string>
+    <string name="call_name">Una pregunta</string>
+    <string name="call_rings">Boni te llama</string>
+    <string name="call_answer">Contestar</string>
+    <string name="call_not_now">Ahora no</string>
+    <string name="call_when">¿Te llamo más tarde?</string>
+    <string name="call_soon">En 15 minutos</string>
+    <string name="call_afternoon">Esta tarde</string>
+    <string name="call_no">Hoy no</string>
+    <string name="call_never">No me llames más para esto</string>
+    <string name="call_never_done">Boni no volverá a llamarte para esto</string>
+    <string name="call_failed">No se ha podido. Inténtalo en Boni.</string>
+    <string name="call_going">En llamada</string>
+    <string name="call_speaks">Boni habla</string>
+    <string name="call_listens">Boni te escucha</string>
+    <string name="call_speaker">Altavoz</string>
+    <string name="call_hang_up">Colgar</string>
+    <string name="call_over">Llamada terminada</string>
+    <string name="call_go_on">Seguir en Boni</string>
+    <string name="call_trial">Prueba</string>
+    <string name="call_trial_question">¿Qué tal suena esta llamada?</string>
 </resources>

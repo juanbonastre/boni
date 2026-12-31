@@ -18,7 +18,7 @@ import { addUser } from "./auth.ts";
 import { StoreCalendar } from "./calendarStore.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
-import { freeOf, setFreePrefs } from "./free.ts";
+import { busyNow, freeOf, setFreePrefs } from "./free.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { calendarDef, seed } from "./seed.test-util.ts";
 
@@ -295,4 +295,54 @@ it("DT-55 · an own event of a calendar that does not count leaves the outside o
   expect(await joined([])).toContain("Tutoría inventada");
   // `linkExternals` puts it in place of the outside one: joined and left out after, its hours would read as free.
   expect(await joined([agenda])).toEqual(["Médico inventado"]);
+});
+
+it("D-127 · he is taken during an event with an hour of any calendar that counts, his or outside, once or repeated, and while one of those has not been read", async () => {
+  const store = host.store(1);
+  const source = new StoreCalendar(store, { write: false });
+  const at = (day: string, hour: number, minute = 0) =>
+    Date.parse(`${day}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}+01:00`);
+  const other = (over: object) =>
+    ({
+      id: "e_fuera",
+      calendarId: "x1",
+      title: "Clase inventada",
+      when: {
+        kind: "timed",
+        start: at("2027-01-04", 9),
+        end: at("2027-01-04", 10),
+        tz: "Europe/Madrid",
+      },
+      ...over,
+    }) as CalEvent;
+  const busy = (
+    now: number,
+    o: { events?: CalEvent[]; missing?: { id: string; name: string }[]; without?: string[] } = {},
+  ) => {
+    setFreePrefs(store, { start: "09:00", end: "21:00", min: 60, without: o.without ?? [] });
+    const merged = (own: CalEvent[]) => ({
+      events: [...own, ...(o.events ?? [])],
+      missing: o.missing ?? [],
+    });
+    return busyNow({ store, calendar: source, merged, external: [], tz: "Europe/Madrid", now });
+  };
+  // His own, at 16:00 of the 4th: its start is within and its end is not; what lasts all day takes no hours.
+  expect(await busy(at("2027-01-04", 15, 59))).toBe(false);
+  expect(await busy(at("2027-01-04", 16))).toBe(true);
+  expect(await busy(at("2027-01-04", 17))).toBe(false);
+  expect(await busy(at("2027-01-05", 10))).toBe(false);
+  // Another's, once, and each week after.
+  const nine = at("2027-01-04", 9, 30);
+  const later = at("2027-01-18", 9, 30);
+  expect(await busy(nine, { events: [other({})] })).toBe(true);
+  expect(await busy(later, { events: [other({})] })).toBe(false);
+  expect(
+    await busy(later, { events: [other({ recurrence: { freq: "weekly", interval: 1 } })] }),
+  ).toBe(true);
+  // One that leaves him free, or of a calendar that does not count.
+  expect(await busy(nine, { events: [other({ transparent: true })] })).toBe(false);
+  expect(await busy(nine, { events: [other({})], without: ["x1"] })).toBe(false);
+  const missing = [{ id: "x3", name: "Caído" }];
+  expect(await busy(nine, { missing })).toBe(true);
+  expect(await busy(nine, { missing, without: ["x3"] })).toBe(false);
 });

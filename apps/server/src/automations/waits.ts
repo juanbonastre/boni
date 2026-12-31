@@ -33,7 +33,7 @@ import {
   StepFault,
   VIA_BORN,
 } from "@boni/automations";
-import type { Label } from "@boni/entities";
+import type { Integrity, Label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { noticeDecision } from "./policy.ts";
 import { leaving } from "./words.ts";
@@ -51,7 +51,18 @@ export type PeopleEvent =
       /** A question the phone's notice can answer with buttons (`noticeAsk`). */
       ask?: NoticeAsk;
     }
-  | { kind: "asked"; automation: string; run: string };
+  | { kind: "asked"; automation: string; run: string }
+  /** A question to be asked by a call (calls.ts, D-127), with the name he gave it. */
+  | {
+      kind: "call";
+      automation: string;
+      run: string;
+      name: string;
+      /** Something from outside, a model or whoever was by decided that it asks: that does not ring. */
+      outside: boolean;
+      /** The run had asked something before: it may be long after its hour. */
+      after: boolean;
+    };
 
 const channels = new WeakMap<UserStore, EventEmitter>();
 function channelOf(store: UserStore): EventEmitter {
@@ -185,11 +196,17 @@ export function noticeAsk(step: string, ask: AskRecord, from: string): NoticeAsk
   };
 }
 
+/** What may decide that his phone rings (D-127): his hand, his data and what code works out of them. */
+const HIS: readonly Integrity[] = ["user", "own", "imported"];
+
 /**
  * A waiting run's notification of its questions (AU-247): one per run of each «Preguntar» with «Notificación» in its
  * «Por dónde», never again for the same step however often the run waits, and it opens the run; on the phone it can be
  * answered there when its words fit (`noticeAsk`). `from`: the automation's name in the version that runs. Marks each
- * ask it looked at (`notified`) in `e`, which the caller keeps after. Gives how many it told.
+ * ask it looked at (`notified`) in `e`, which the caller keeps after. Gives how many it told. A question with
+ * «Llamada» is also told of, for his phone to ring (calls.ts), when an hour or a hand of his started the run
+ * (`startedBy`), whatever was published. `user` is also a page's button and the assistant's: publishing refuses those with
+ * a call (`callFaults`).
  */
 export function notifyAsks(
   store: UserStore,
@@ -198,11 +215,18 @@ export function notifyAsks(
   e: Execution,
   own: Label,
   from: string,
+  startedBy?: string,
 ): number {
   let n = 0;
+  const calls: { name: string; outside: boolean }[] = [];
   for (const [step, ask] of waitingAsks(e)) {
     if (ask.notified) continue;
     ask.notified = true;
+    if (ask.via?.includes("call") && (startedBy === "schedule" || startedBy === "user"))
+      calls.push({
+        name: ask.callName ?? "",
+        outside: !!ask.control && !HIS.includes(ask.control.integrity),
+      });
     const notice = askNotice(id, step, ask, own);
     // As a notice, it passes through the policy as a call with no recipient; refused, nothing is told.
     if (!notice || noticeDecision(notice, own).kind !== "allow") continue;
@@ -215,6 +239,12 @@ export function notifyAsks(
       ...(buttons ? { ask: buttons } : {}),
     });
     n++;
+  }
+  const after = Object.values(e.steps).some((r) => r.ask?.ended);
+  if (calls[0]) {
+    const outside = calls.some((c) => c.outside);
+    const { name } = calls[0];
+    tellPeople(store, { kind: "call", automation: id, run, name, outside, after });
   }
   return n;
 }

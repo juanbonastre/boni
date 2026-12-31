@@ -90,6 +90,7 @@ class Shell private constructor(context: Context) {
         OwnPush.signedOut(app)
         ListWidget.signedOut(app)
         Notices.clear(app)
+        Calls.forget(app)
         // A launcher that refuses its entries does not keep the session open.
         runCatching { Launcher.signedOut(app) }
     }
