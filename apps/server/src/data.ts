@@ -152,8 +152,17 @@ export const ROW_UI = "ui/row/";
 /** How many times some saved view of his changed since the server started, by store: they leave nothing in its log (task 336). */
 const viewChanges = new WeakMap<UserStore, number>();
 export const viewsMoved = (store: UserStore) => viewChanges.get(store) ?? 0;
+/** The same of how his collections look, views and all: another window of his asks for it on coming back (D-150). */
+const lookChanges = new WeakMap<UserStore, number>();
+const moveLooks = (store: UserStore) => lookChanges.set(store, (lookChanges.get(store) ?? 0) + 1);
+const STARTED = Date.now().toString(36);
+/** Another one after any of those changes, and after the server starts again. */
+export const looksMark = (store: UserStore) => `${STARTED}.${lookChanges.get(store) ?? 0}`;
 /** Every writer of `ROW_UI` that may change a view says it here: `setRowUi`, and the Undo of a run (runUndo.ts). */
-export const moveViews = (store: UserStore) => viewChanges.set(store, viewsMoved(store) + 1);
+export const moveViews = (store: UserStore) => {
+  viewChanges.set(store, viewsMoved(store) + 1);
+  moveLooks(store);
+};
 export function rowUiOf(store: UserStore, typeId: string): RowUi {
   try {
     const v = JSON.parse(store.setting(`${ROW_UI}${typeId}`) ?? "{}") as Partial<RowUi>;
@@ -238,6 +247,7 @@ export function setRowUi(
   }
   store.setSetting(`${ROW_UI}${typeId}`, JSON.stringify(next));
   if (body.views !== undefined) moveViews(store);
+  else moveLooks(store);
   return next;
 }
 /** A pending proposal drawn as a row (`ghostRows`): its proposal's id, never an entity. */
@@ -1339,6 +1349,7 @@ export function treeOf(store: UserStore): {
 export function setNotesInTree(store: UserStore, type: string, on: boolean): void {
   if (!userTypes(store).some((t) => t.id === type)) throw new DataError("not-found");
   store.setSetting(`${TREE_UI}${type}`, on ? "1" : "0");
+  moveLooks(store);
 }
 
 /**
@@ -1463,6 +1474,46 @@ function optionsFrom(raw: unknown, was: readonly SelectOption[], l: Label): Sele
     });
   }
   return out;
+}
+/**
+ * A list's options as he left them, `raw`, over those it has `now`: what another window or device changed in them since
+ * he read them, `was`, stays (D-150). One added there is kept, as are a name, a colour and an order he did not touch;
+ * one taken out there stays out, unless he changed it here; the same new name from both is one option.
+ */
+function joinOptions(raw: unknown, was: unknown, now: readonly SelectOption[]): unknown {
+  type Said = { id?: unknown; name?: unknown; color?: unknown };
+  // Not a list of options, or too long to be one: `optionsFrom` refuses it.
+  const list = (x: unknown): x is Said[] =>
+    Array.isArray(x) && x.length <= MAX_OPTIONS && x.every((o) => !!o && typeof o === "object");
+  if (!list(raw) || !list(was)) return raw;
+  const of = <T extends Said>(from: readonly T[], id: unknown) =>
+    id === undefined ? undefined : from.find((o) => o.id === id);
+  const taken = new Set(raw.map((o) => o.id));
+  const mine = raw.flatMap((o): Said[] => {
+    const base = of(was, o.id);
+    const there = of(now, o.id);
+    if (there && base) {
+      const color = o.color === base.color ? (there.color ?? o.color) : o.color;
+      const name = o.name === base.name ? there.name : o.name;
+      return [{ id: there.id, name, ...(color === undefined ? {} : { color }) }];
+    }
+    if (there) return [o];
+    if (base && base.name === o.name && base.color === o.color) return [];
+    const same = now.find((x) => typeof o.name === "string" && sameName(x.name, o.name));
+    if (!same || taken.has(same.id)) return [o];
+    taken.add(same.id);
+    return [same];
+  });
+  const added = now.filter((o) => !of(was, o.id) && !of(mine, o.id));
+  const had = mine.filter((o) => of(now, o.id));
+  // The order is his when he moved one, and the list's own when he did not.
+  const ids = (from: readonly Said[], among: readonly Said[]) =>
+    from.flatMap((o) => (of(among, o.id) ? [o.id] : [])).join("\n");
+  const kept =
+    ids(raw, was) === ids(was, raw)
+      ? now.flatMap((o) => of(had, o.id) ?? of(added, o.id) ?? [])
+      : [...had, ...added];
+  return [...kept, ...mine.filter((o) => !of(now, o.id))];
 }
 /** Whether the column has a role, in its collection or one of her daughters, that its new kind could not have. */
 function playsRole(store: UserStore, type: string, field: string, to: FieldType): boolean {
@@ -1636,7 +1687,8 @@ function emptiedBy(
 }
 
 /**
- * A column changed (Notion's column menu): its name, its kind or a list's options. Its values are converted to the new
+ * A column changed (Notion's column menu): its name, its kind or a list's options (`was`, those they were made from:
+ * what another window changed in them since stays). Its values are converted to the new
  * kind (task 219: a text's numbers to numbers, its words to a list's options). A change that would leave values empty,
  * not valid in the new kind or of an option taken out, is refused with how many («would-empty», `count`) unless the
  * body says that same number, `empty: n`, whoever asks (the app, the assistant, the MCP, a flow): another number by
@@ -1699,7 +1751,7 @@ export function changeColumn(
   if (b.options !== undefined && !said) {
     const kind = to ?? f.type;
     if (kind !== "select" && kind !== "multiselect") throw new DataError("bad-body");
-    const next = optionsFrom(b.options, f.options ?? [], l);
+    const next = optionsFrom(joinOptions(b.options, b.was, f.options ?? []), f.options ?? [], l);
     const gone = (f.options ?? []).filter((o) => !next.some((x) => x.id === o.id)).map((o) => o.id);
     const count = gone.length
       ? usedAll(store, type, f.id).filter((e) => {
