@@ -82,6 +82,14 @@ describe("a duration typed in a cell (problem 18)", () => {
       ["2 horas", 120],
       ["1 Hour 5 minutes", 65],
       ["0", 0],
+      // In words, as quick create reads them (D-162).
+      ["media hora", 30],
+      ["Una hora", 60],
+      ["una hora y media", 90],
+      ["1 hora y 20 minutos", 80],
+      ["tres cuartos de hora", 45],
+      ["half an hour", 30],
+      ["an hour and a half", 90],
     ];
     for (const [text, min] of read) expect(parseDuration(text), text).toBe(min);
     for (const min of [0, 5, 60, 90, 1441]) expect(parseDuration(durationText(min))).toBe(min);
@@ -99,6 +107,9 @@ describe("a duration typed in a cell (problem 18)", () => {
       "1h30x",
       "h",
       "9".repeat(20),
+      "media",
+      "una hora antes",
+      "correr media hora",
     ])
       expect(parseDuration(x), x).toBeNull();
   });

@@ -12,6 +12,8 @@ export interface MailReply {
   mail: string;
   to: { name: string; address: string };
   subject: string;
+  /** The automation that prepared it, by its name; null when he asked for it. */
+  by: string | null;
   text: string;
   /** The text as it was written: what the server leaves when it is told no other. */
   written: string;
@@ -57,6 +59,7 @@ export function parseMailReply(view: unknown, now: unknown): MailReply | null {
     mail,
     to: { name: text(r.to.name, 400), address },
     subject: text(r.subject, 1000),
+    by: isObj(r.by) ? text(r.by.name, 200) : null,
     // What he had when it could not be left, from here or from another device.
     text: text(at.text, REPLY_MAX) || text(r.text, REPLY_MAX),
     written: text(r.text, REPLY_MAX),

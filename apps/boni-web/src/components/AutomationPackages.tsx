@@ -740,6 +740,7 @@ function PlanAutomations({
               );
             })}
             {a.boni && <span className="muted small">{t("auto.pack.boniAction")}</span>}
+            {a.replies && <span className="muted small">{t("auto.pack.replies")}</span>}
           </li>
         ))}
       </ul>

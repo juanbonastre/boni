@@ -1,0 +1,258 @@
+# Situaciones: qué está haciendo el dueño, y si quiere que Boni le interrumpa
+
+Propuesta (2026-12-31, tarea 419; será la regla D-171, que entra con su prueba en la fase 1). **Nada está construido y
+el dueño aún no la ha aprobado.** Amplía `llamadas.md` §4 y §5, «Dónde has estado» (`datos.md` §6.5) y los disparadores
+(`automatizaciones.md` §5.9), y cambia dos reglas, D-127 y D-99 (§8).
+
+## 0. Índice
+
+1. En dos preguntas · 2. Lo que hay hoy · 3. De fuera · 4. Contexto: las situaciones · 5. Intención: si interrumpe ·
+6. Quién las usa · 7. Datos, modelos y batería · 8. Qué parte de Boni cambia · 9. Fases · 10. Cuando falla ·
+11. Lo que no se toma · 12. Sin comprobar
+
+## 1. En dos preguntas
+
+- **Contexto: ¿qué está haciendo?** Lo contestan las **situaciones**, que define el dueño: un nombre y las señales que
+  la dan por cierta. «En el coche» es una situación suya, y su señal, que el móvil se conecta al Bluetooth del coche.
+- **Intención: ¿quiere esto ahora?** Lo contesta una sola pieza, a la que Boni pregunta antes de interrumpirle con una
+  llamada o un aviso. Responde sí, luego, de otra forma o no, siempre con su motivo.
+
+La segunda usa la primera; la primera no sabe nada de la segunda. Las dos son piezas de Boni. Lo que pasa por estar en
+una situación (una llamada, un aviso, una fila nueva) es una automatización que monta el dueño.
+
+Boni no trae ninguna situación, ningún sitio ni ninguna colección supuesta (D-14). Sin situaciones, todo sigue como hoy.
+
+## 2. Lo que hay hoy (T-05)
+
+| Pieza | Qué sabe | Qué le falta |
+|---|---|---|
+| «Dónde has estado» (`observations/`) | Estancias y trayectos, con puntos cada cinco minutos o más | Es un registro: llega tarde y no dice «ahora». Los sitios con nombre viven dentro de él: sin haberlo encendido, no hay sitios |
+| «Cuándo estás libre» (`free.ts`, `busyNow`) | Si un evento con hora ocupa este momento | Solo lo miran las llamadas |
+| Las llamadas (`calls.ts`) | Horas, tres al día, una hora entre dos, evento en curso, silencio y «No molestar» | Todo eso vale solo para ellas |
+| Los avisos de Boni | Un tope de diez por hora (A-17); los del banco, además, solo de 9 a 22 | No miran el calendario ni qué hace. Salen por cuatro puertas (`notify`, `notifyOne`, `onPeople` y `health.ts`) y la mayoría no se guarda en ningún sitio |
+| Los recordatorios del calendario | La hora que él puso | Nada: el móvil los programa y suenan sin red |
+| Los disparadores | La hora, un cambio, un correo, su mano | Nada de lo que pasa alrededor |
+
+Hoy cada función decide por su cuenta si molesta, y solo las llamadas lo piensan.
+
+## 3. De fuera
+
+| Quién | Qué hace | Qué se toma |
+|---|---|---|
+| Tasker | Un perfil es un estado con tarea de entrada y de salida. Con el Bluetooth y la wifi, sus usuarios cuentan que a veces no salta | Una situación empieza y acaba; las dos cosas pueden iniciar algo. Hay que prever la señal que no llega |
+| Home Assistant | Sensores que se combinan; uno «bayesiano» suma probabilidades que pone el usuario | Combinar señales. Las probabilidades no: quien las pone no sabe qué número poner, y no explican un fallo |
+| Apple, «Concentración» | Se activa a una hora, en un sitio, con una app o al conectarse al coche, y decide qué avisos pasan | Que una misma situación decida qué interrumpe |
+| Android | Un modo «al conducir», por Bluetooth o por el ruido del vehículo, y el reconocimiento de actividad (andar, vehículo, quieto) | «No molestar» manda. El reconocimiento de actividad pide los servicios de Google, que la app no lleva: no se usa |
+| Estudios sobre interrupciones | Al pasar de una actividad a otra es cuando menos molesta una interrupción | «Luego» es, por defecto, cuando acaba la situación |
+
+## 4. Contexto: las situaciones
+
+**Qué es.** Un nombre que escribe el dueño, una o varias señales y si hacen falta todas o basta una. Pueden estar en
+curso varias a la vez: «En el coche» y «De vacaciones» no se estorban.
+
+**Las señales** son una lista cerrada en el código; qué aparato, sitio o calendario es cada una lo elige él.
+
+| Señal | De dónde sale | Clase | Cuándo se nota |
+|---|---|---|---|
+| La pone él («Estoy en…», hasta una hora o hasta quitarla) | Su mano | Vista | Al momento |
+| Conectado a un aparato Bluetooth | El móvil | Vista | Al momento |
+| En un sitio con nombre | El móvil | Vista | Minutos después |
+| Un evento en curso, de los calendarios que elija y con sus condiciones | El servidor | Prevista | A su hora |
+| Unos días y horas | El servidor | Prevista | A su hora |
+| Una automatización suya la empieza o la acaba | El servidor | Vista | Al momento |
+
+La última es la puerta a cualquier conector: lo que Boni aprenda a leer mañana puede empezar una situación sin tocar esta
+pieza. No vale en una ejecución que haya leído algo de fuera (un correo, una web).
+
+**Lo cierto y lo supuesto.** No hay porcentajes, sino tres palabras:
+
+- **Vista**: un aparato suyo o su mano lo dicen ahora.
+- **Prevista**: lo dice el calendario o la hora, que cuentan lo que iba a pasar. Si el evento se canceló, falla.
+- **No se sabe**: el servidor lleva doce horas sin saber nada del móvil que la nota. Cuenta el último contacto, no el
+  último cambio: un fin de semana en casa sigue siendo «En casa». No inicia ni calla nada, y suelta lo que esperaba.
+
+Para que eso se cumpla, el móvil repite el estado de sus señales cada pocas horas y al volver la red. Al reiniciarse da
+por acabadas las de Bluetooth, porque una conexión no sobrevive a un reinicio; si el coche sigue ahí, se conecta otra vez.
+
+Boni no se inventa ninguna situación. Lo que nota que se repite lo propone (§5), y no actúa hasta que él dice que sí.
+
+**Verla y corregirla.** Ajustes → Situaciones enseña cada una con su estado y su motivo: «En el coche · desde las 14:05 ·
+lo dice el Bluetooth». «No es así» la acaba, y no vuelve a empezar hasta que su señal se vaya y vuelva. Lo que hace a
+mano gana siempre a las señales. Lo que ya salió por error (una llamada) se corta donde salió.
+
+**Quién la dice.** El móvil habla de señales, nunca de situaciones ni de llamadas: «la señal tal ha empezado hace dos
+segundos». El servidor saca de ahí la situación. Solo se acepta del dispositivo personal donde se creó esa señal.
+
+## 5. Intención: si interrumpe
+
+**La pregunta.** Antes de sonar o vibrar, Boni pregunta a esta pieza: qué quiere hacer (llamar o avisar), por qué
+automatización o función y hasta cuándo tiene sentido. La respuesta es una de cuatro:
+
+| Respuesta | Qué pasa |
+|---|---|
+| Sí | Suena |
+| Luego | Espera a que acabe la situación que lo frena. Si antes se pasa su plazo, queda un aviso sin sonido |
+| De otra forma | Una llamada se queda en aviso; un aviso, en aviso sin sonido |
+| No | No suena; queda en la lista de lo que no sonó |
+
+Nada se pierde en silencio. Lo que no sonó queda en una lista, «Lo que no sonó», con su motivo («No te llamé a las 11:20:
+estabas en clase, según tu calendario»). Hace falta porque hoy la mayoría de los avisos no se guarda. Lo que espera
+aguanta un reinicio del servidor, caduca a las doce horas si quien avisa no dijo otro plazo, y al acabar la situación
+llega junto, en un solo aviso: «4 avisos mientras estabas en clase».
+
+**Quién manda**, de arriba abajo; gana la primera línea que diga algo:
+
+1. **El móvil**: con «No molestar», en silencio o en otra llamada, no suena nada. Boni no se lo salta nunca.
+2. **Lo que él ha dicho para ahora**: «No me interrumpas hasta las 18:00», o «Ahora sí».
+3. **Lo que él fijó en esa automatización**: «Llamar también durante…», con las situaciones que elija.
+4. **Lo que él fijó en la situación**: «Mientras dura», llamadas (luego, aviso o no) y avisos (sin sonido, luego o no).
+   Entre varias en curso gana la que más calla. Una situación sin regla no dice nada: nunca abre lo que otra cierra.
+5. **Lo general de las llamadas**: sus horas y «no durante un evento», como hoy. Los avisos no tienen nada de esto.
+
+Los topes de cantidad (las llamadas al día que él eligió, diez avisos por hora) valen siempre, también con «Ahora sí».
+
+**Lo que viene de fuera casi no puede callar.** Un evento que escribió otro (un calendario de fuera, una colección
+compartida) puede parar una llamada, como hoy, y dejar un aviso sin sonido, pero nunca retenerlo. Un calendario que aún no
+se ha podido leer solo cuenta para las llamadas. Y tres avisos no esperan nunca, solo pueden ir sin sonido: algo de Boni
+ha dejado de funcionar, el banco pide renovar el permiso y el gasto llega a su límite.
+
+**No decide ningún modelo.** Son reglas que él ve en una pantalla. Así la respuesta es siempre la misma, se explica en
+una frase, no cuesta y no saca de casa dónde está.
+
+**Cómo aprende.** Boni cuenta, por situación, cuántas llamadas atiende, aplaza o deja pasar: números, sin horas ni
+sitios. De los avisos no cuenta nada, porque el móvil no dice si se han leído. Con cuatro seguidas en el mismo sentido
+propone una regla en la Bandeja: «En el coche has aplazado las últimas cuatro llamadas. ¿Espero a que llegues?». «Sí»
+cambia la línea 4, a la vista; «No» calla esa propuesta. Es la clase 5 de `preferencias.md` §4, y se para con «Aprender». Tres «No es así» de la misma situación proponen revisar sus señales.
+
+**Lo que no pasa por aquí.** Un recordatorio suena a la hora que él puso, aunque no haya red. La respuesta a algo que
+acaba de pedir en la pantalla tampoco es una interrupción.
+
+## 6. Quién las usa
+
+- **Automatizaciones.** Un disparador, «Cuando empieza o acaba una situación», con sus días, sus horas y si solo la
+  primera vez del día; desde la fase 3, una condición: «Solo si está en curso…».
+- **Llamadas.** Las puede empezar una situación si todas sus señales son su mano, un aparato suyo, un sitio o unas horas.
+  Una con señal de calendario no, porque en un calendario propio también escriben otros (alguien con quien se comparte, un
+  asistente); y tampoco una que empieza una automatización. Se mira al publicar y otra vez al ir a sonar, porque la
+  situación se puede cambiar después.
+- **«Al salir de la universidad, si voy en el coche».** Es el disparador «Cuando acaba» de un sitio con la condición
+  «Solo si está en curso, o lo ha estado en los últimos 30 minutos» del coche. Llega entera en la fase 3; la 1 llama al
+  subir al coche, sea donde sea, con sus días y sus horas. Al salir de un sitio se conserva la excepción de `llamadas.md`
+  §5: el evento que acaba en los 30 minutos siguientes no cuenta.
+- **Chat.** Si él lo abre, Boni sabe qué situaciones hay en curso y contesta más corto o deja algo para luego.
+- **«Hoy».** Una línea arriba con lo que hay en curso y «No es así», solo si tiene alguna.
+- **Calendario.** Más adelante, un recordatorio «al llegar a casa» en vez de a una hora.
+
+## 7. Datos, modelos y batería
+
+| Dato | Dónde está | Cuánto dura | Quién lo ve |
+|---|---|---|---|
+| Qué aparato Bluetooth es | Solo en el móvil | Hasta quitar la señal | Nadie más; al servidor va un número de señal, sin el aparato |
+| Los sitios: nombre y coordenadas | En el servidor, con la etiqueta sensible de hoy, y en el móvil los que vigila | Hasta borrarlos | Él. Ningún modelo, tampoco con las situaciones abiertas |
+| Las situaciones y sus reglas | En su cuenta del servidor | Hasta borrarlas | Él |
+| Qué hay en curso y desde cuándo | En el servidor, fuera de la copia diaria | Lo de ahora y cuándo acabó la última vez: cada cambio pisa el anterior | Él, desde un dispositivo personal |
+| Que una automatización empezó por ella | En su ejecución | 30 días; después la ejecución queda sin el motivo | Él; a un asistente conectado se le dice «una situación», sin cuál |
+| «Lo que no sonó», con su motivo | En el servidor | 7 días | Él, desde un dispositivo personal |
+| Cuántas veces atendió o aplazó | En el servidor | Las últimas veinte, sin hora | Él, en la situación |
+
+- **Todo nace apagado y vacío.** Sin una situación creada, el móvil no escucha nada ni pide ningún permiso.
+- **No hay historial propio.** Sería un registro de sus movimientos. Quedan dos rastros con fecha, los de la tabla, y los
+  dos caducan; el nombre que él ponga a una automatización se queda en la suya. Borrar una situación, o el tramo de «Dónde has estado» de donde salió, los quita también. Si algún día
+  quiere un historial, será una serie más de `datos.md` §4.6, que se enciende aparte y se borra por tramos.
+- **Modelos y asistentes conectados: nada**, hasta que él lo abra en Privacidad. Abierto, un modelo ve el nombre de lo que
+  está en curso y desde cuándo, en un turno que él inicia; nunca la señal, el aparato ni el sitio.
+- **Nadie más.** No salen en un dispositivo compartido, en un altavoz, en la entrada pública ni para un invitado.
+- **Batería.** El Bluetooth avisa él solo: no hay nada encendido esperando. Para los sitios, con «Dónde has estado»
+  encendido se usan los puntos que ya se toman; apagado, el móvil vigila solo los sitios que usa una situación.
+
+## 8. Qué parte de Boni cambia
+
+| Parte | Cambio | Qué se gana | Qué se tira | Tamaño |
+|---|---|---|---|---|
+| Disparadores | Uno genérico, en vez de los dos que `llamadas.md` preveía (sitio y Bluetooth), y su condición | Vale para cualquier situación, no solo para llamar | Nada: no se habían construido | Pequeño |
+| Llamadas | Sus horas y «no durante un evento» pasan a la pieza de intención. Se quedan los topes, el sonido y las preguntas | Una regla sirve para llamadas y avisos | Unas cien líneas de `calls.ts` y parte de su pantalla | Medio |
+| Avisos | Sus cuatro puertas pasan a ser una, que pregunta antes, también para el ordenador; y una lista de lo que no sonó | Dejan de sonar en clase sin tocar cada automatización, y se puede ver lo que Boni quiso decir | Nada | Grande: las usa todo Boni, y el aviso sin sonido pide una versión nueva de las apps |
+| Sitios | Salen de «Dónde has estado» y son una lista de la cuenta, que la serie lee | Hay sitios sin guardar por dónde ha ido | La lista de dentro de la serie, con una migración | Medio, con migración |
+| Lo que Boni recoge (D5) | Nada más | — | — | — |
+| «Cuándo estás libre» | `busyNow` pasa a ser también una señal | Una sola respuesta a «¿está en un evento?» | Nada | Pequeño |
+| Chat | Una entrada más para el modelo (A-12), con su evaluación | Sabe si está ocupado | Nada | Pequeño |
+| «Hoy» | Una línea | Ver y corregir | Nada | Pequeño |
+| Recordatorios | Nada por ahora; al final, por situación | «Al llegar a casa» | Nada | Grande: los programa el móvil |
+
+**Las reglas que cambian**, cada una en el PR de su fase y con su prueba:
+
+- **D-127** (fase 1): a una llamada la puede empezar también una situación, con los límites del §6. (Fase 2): «dentro de
+  sus horas» y «nunca durante un evento» se los puede saltar él con «Ahora sí» o «Llamar también durante…»; nadie más.
+- **D-99** (fase 3): hoy el nombre de un sitio se olvida cuando se borra su última estancia, porque seguiría diciendo que
+  estuvo allí. Con los sitios fuera de la serie, al borrar el tramo Boni pregunta si olvida también esos sitios.
+
+**La elección de fondo** es quién sabe y quién decide:
+
+- **Dos piezas de Boni y automatizaciones encima** (recomendada). Cada función pregunta en el mismo sitio, y se ve y se
+  corrige en uno.
+- **Todo con automatizaciones.** Menos código, pero cada una tendría que mirar si molesta, y «No es así» no tendría dónde
+  estar.
+- **Un modelo que lo deduzca.** Pide menos configuración, pero cuesta en cada cambio, manda fuera lo más privado y no se
+  puede explicar por qué falló.
+
+## 9. Fases
+
+Cada una sirve sola, y ninguna cambia lo que ya está publicado o encendido.
+
+| Fase | Qué trae | Hecha cuando |
+|---|---|---|
+| 1 | Ajustes → Situaciones, con el Bluetooth y a mano; el disparador; la llamada del coche (fase 2 de `llamadas.md`) | Sube al coche, Boni le llama una vez, y «No es así» la acaba |
+| 2 | La pieza de intención: las reglas de las llamadas y los avisos pasan a ella, con «Mientras dura», «No me interrumpas hasta…» y el motivo | Un aviso que llega durante una situación callada no suena, se ve después y dice por qué. Sin situaciones, todo suena como antes |
+| 3 | Los sitios fuera de la serie; las señales de sitio, calendario y horas; «todas» o «basta una»; la condición en las automatizaciones | Al salir de un sitio en coche le llama, y en autobús no |
+| 4 | «Hoy» y, si lo abre, el chat | Se corrige desde «Hoy» |
+| 5 | Lo que propone, el paso «Empezar una situación» y los recordatorios por situación | Una propuesta aceptada se ve como una regla |
+
+La fase 2 va antes que los sitios porque es lo que se nota cada día. La 3 lleva la migración, y por eso va sola. La 4
+pide una evaluación con un modelo real, y la 5 necesita un mes de uso.
+
+## 10. Cuando falla
+
+Vale para todas las fases; cada una añade lo suyo antes de su primer PR.
+
+- **Límites**: 30 situaciones, cinco señales en cada una y 60 caracteres de nombre; al llegar al tope, el botón lo dice.
+  Una que empieza y acaba más de seis veces en una hora deja de iniciar nada hasta la hora siguiente, y se dice en ella.
+- **Errores**: sin red, el móvil guarda la señal un día y la manda con el tiempo que hace; lo que llega más tarde del
+  plazo de una automatización no la inicia, y queda dicho en «Ejecuciones». Si el móvil calla, a las doce horas es
+  «No se sabe», que no cuenta como un final: no inicia nada. Sin permiso de Bluetooth o de ubicación, la señal dice qué
+  falta y la situación no empieza. Si la pieza de intención falla, una llamada se queda en aviso y un aviso sale como
+  siempre: nunca se pierde.
+- **Conflicto**: dos señales desordenadas se ordenan por su momento, y la misma dos veces cuenta una. Lo corregido a mano
+  en un dispositivo vale en todos. Justo antes de sonar se vuelve a preguntar si interrumpe; y si la llamada empezó
+  porque una situación empezaba y ya ha acabado, queda el aviso. Una app anterior no conoce el aviso sin sonido: a ella,
+  lo que iría sin sonido no se le manda y queda en la lista. Borrar una situación que usa una automatización lo avisa antes, y esa automatización se para y lo dice.
+- **Vacío**: sin situaciones, la pantalla explica qué son y ofrece «Nueva situación»; no hay ejemplos ya creados. Sin
+  ninguna, no sale nada en «Hoy» ni cambia ningún aviso.
+- **Móvil**: el Bluetooth y los sitios solo se eligen en el móvil que los nota; en el ordenador se ve cuál es y se puede
+  quitar. Al cambiar de móvil, la situación queda «No se sabe» y pide elegir otra vez. Al cerrar la sesión, el móvil deja
+  de escuchar y borra lo que esperaba (A-61).
+
+## 11. Lo que no se toma
+
+- **Micrófono, mensajes, otras aplicaciones y sensores de movimiento**, como ya dice `llamadas.md` §4.
+- **Adivinar qué va a querer hacer.** «Intención» es solo si quiere esto ahora. Lo que se repite («los martes, al salir,
+  apuntas tareas») se propone como una automatización, una vez.
+- **Situaciones de serie** («Trabajo», «Dormir»): supondrían una vida que Boni no conoce.
+- **Encender los modos de Android desde Boni.** Son suyos; Boni los respeta.
+
+## 12. Sin comprobar
+
+- **En un teléfono**: que el aviso de Bluetooth llegue con Boni cerrada y el móvil dormido, cuánto tarda en notar un sitio
+  sin los servicios de Google y qué gasta vigilarlo. La documentación de Android dice que el aviso de Bluetooth se entrega
+  con la app cerrada, y cuenta de dos a seis minutos para los sitios, pero con sus servicios.
+- **Los números** (doce horas, seis veces, cuatro seguidas) son una primera elección, sin datos detrás.
+- **De fuera**: las páginas de Android se leyeron enteras. Lo de Apple, Tasker, Home Assistant y los estudios sale de
+  resúmenes de búsqueda, algunos de terceros.
+
+Fuentes: [excepciones de los avisos del sistema](https://developer.android.com/develop/background-work/background-tasks/broadcasts/broadcast-exceptions),
+[zonas geográficas](https://developer.android.com/develop/sensors-and-location/location/geofencing),
+[reconocimiento de actividad](https://developer.android.com/develop/sensors-and-location/location/transitions) y
+[modos](https://developer.android.com/reference/android/app/AutomaticZenRule) de Android;
+[Home Assistant, sensor bayesiano](https://www.home-assistant.io/integrations/bayesian/);
+[Concentración de Apple](https://www.macrumors.com/guide/apple-focus-mode-tips);
+[Tasker, conexión y desconexión](https://groups.google.com/g/tasker/c/PjGvXt9qjes);
+[estudio de sistemas que gestionan la atención](https://ar5iv.labs.arxiv.org/html/1806.06771).

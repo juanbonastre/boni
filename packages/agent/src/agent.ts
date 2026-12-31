@@ -134,6 +134,7 @@ import {
 } from "./reading.ts";
 import {
   newWebs,
+  type PrepareReply,
   REPLY_LIMITS,
   REPLY_PROMPT,
   REPLY_SCHEMA,
@@ -1057,11 +1058,20 @@ interface RunState {
   pressed?: boolean;
   /** The run is one step of an automation (`boniCall`), tried or not: it starts no automation. */
   flowRun?: boolean;
+  /** «Preparar respuesta» of an automation (P36): what it was given, and the answer it wrote. */
+  prepares?: PrepareReply;
+  prepared?: { card: ReplyCard; label: Label };
   /** The model that reviews in this run, when its step chose one («Modelo» of «Revisora»); without it, the account's. */
   reviewer?: ModelProvider | undefined;
   abort?: AbortController | undefined;
   expiresAt: number;
 }
+
+/** What a written answer says, with the label of its text: from outside, as what it read. */
+const preparedOf = (r: { card: ReplyCard; args: { text: Val } }) => ({
+  card: r.card,
+  label: deepLabel(r.args.text),
+});
 
 /** Whether a model wrote the plan of a run: a turn's, not a step of an automation nor a button's. */
 const planned = (st: RunState): boolean => st.origin.kind === "turn" && !st.flowRun && !st.pressed;
@@ -2896,6 +2906,13 @@ export class Agent {
     return this.o.store.audit.record({ ...a, at: this.now(), run: st.id });
   }
 
+  /** Stops what runs on its own once the month's budget is spent (P13). */
+  private inBudget(st: RunState): void {
+    if (!this.o.overBudget?.({ dry: !!st.dry })) return;
+    if (!st.notices.some((n) => n.code === "budget")) st.notices.push({ code: "budget" });
+    throw new Stop("P13-month-budget");
+  }
+
   private async model(
     st: RunState,
     provider: ModelProvider,
@@ -2905,10 +2922,7 @@ export class Agent {
   ) {
     st.counters.modelCalls++;
     if (st.counters.modelCalls > this.limits.maxModelCalls) throw new Stop("P12-model-calls");
-    if (st.origin.kind === "background" && this.o.overBudget?.({ dry: !!st.dry })) {
-      if (!st.notices.some((n) => n.code === "budget")) st.notices.push({ code: "budget" });
-      throw new Stop("P13-month-budget");
-    }
+    if (st.origin.kind === "background" || st.prepares) this.inBudget(st);
     let res: Awaited<ReturnType<ModelProvider["complete"]>>;
     if (this.stopping(st)) throw new Stop("stopped-by-owner");
     try {
@@ -3629,6 +3643,7 @@ export class Agent {
         : {}),
       flow: !!st.flowRun,
       dry: !!st.dry,
+      ...(st.prepares ? { control: st.prepares.control, prepares: true } : {}),
       ...(rows !== undefined ? { rows } : {}),
       // Accepting an automation's run proposal (AU-193): its removals were confirmed on the card.
       ...(tool?.acceptsRun ? { ofRun: true } : {}),
@@ -3690,6 +3705,12 @@ export class Agent {
     // Boni's pieces run when the step is tried too: the steps after them need what they give, and the ones that
     // change the inbox find nothing to change (a dry run proposes nothing: they get no proposals).
     const reads = tool.effect === "read" || tool.effect === "piece";
+    // «Probar» of «Preparar respuesta»: the answer is written, for him to see how it comes out, and no card is left.
+    if (st.dry && st.prepares && d.kind === "propose") {
+      st.prepared = preparedOf(await this.writeReply(st, args));
+      this.log(st, step, "call", d.kind, d.rule, { ...info, dry: true });
+      return leaf(null, codeLabel("dry"), true);
+    }
     if (st.dry && d.kind !== "deny" && !reads) {
       // «Probar»: what it would do, painted from the real arguments; nothing written, proposed or confirmed.
       const list = st.would?.get(step.id) ?? [];
@@ -3734,6 +3755,7 @@ export class Agent {
         // The answer to a mail is written before its card, from that mail and his words alone.
         const reply = tool.effect === "draft" ? await this.writeReply(st, args) : null;
         if (reply) args = { ...args, ...reply.args };
+        if (reply && st.prepares) st.prepared = preparedOf(reply);
         const before = tool.effect === "memory" ? this.askedToRemember(args, !!st.closed) : null;
         if (before?.status === "rejected") {
           // He said no to these very words: they are not asked again (docs/preferencias.md §5), and the turn says so.
@@ -3977,17 +3999,30 @@ export class Agent {
     const about = r.of(readStore(this.o.store.access.as(st.as ?? [], this.o.store)), mail);
     if (!modelMaySee(deepLabel(about.read)) || closedSinceRead(this.o.store, st.id, [about.read]))
       throw new Stop("R3-kept-from-models");
-    if ((st.counters.replies ?? 0) >= REPLY_LIMITS.perTurn) throw new ToolError("reply-turn");
-    if (r.left() <= 0) throw new ToolError("reply-day");
-    st.counters.replies = (st.counters.replies ?? 0) + 1;
-    r.wrote();
-    const read = plain(about.read);
     // One that waits for this same mail: «hazla más corta» is said of it. Not when a mail it was written from has been
     // closed to the models since.
-    const waits = this.o.store.journal
-      .proposals("pending")
-      .findLast((p) => (p.view as ConfirmView | null)?.reply?.mail === mail);
-    const open = waits && !closedToModels(waits, this.o.store) ? waits : null;
+    const waiting = () =>
+      this.o.store.journal
+        .proposals("pending")
+        .findLast((p) => (p.view as ConfirmView | null)?.reply?.mail === mail);
+    const waits = waiting();
+    const auto = st.prepares;
+    if (auto) {
+      // An automation never writes over what waits for him, nor beside it. A test leaves no card, so none is in its way.
+      if (waits && !st.dry) throw new ToolError("reply-waits");
+      if (r.preparedLeft() <= 0) throw new ToolError("reply-day");
+      // Looked at before the caps, so that what the month's budget refuses is not counted (AU-253).
+      this.inBudget(st);
+      if (!auto.may()) throw new Stop("daily-cap");
+      r.prepared();
+    } else {
+      if ((st.counters.replies ?? 0) >= REPLY_LIMITS.perTurn) throw new ToolError("reply-turn");
+      if (r.left() <= 0) throw new ToolError("reply-day");
+      st.counters.replies = (st.counters.replies ?? 0) + 1;
+      r.wrote();
+    }
+    const read = plain(about.read);
+    const open = !auto && waits && !closedToModels(waits, this.o.store) ? waits : null;
     const draft = (open?.view as ConfirmView | undefined)?.reply?.text;
     const wrote = (open?.args as { values?: { text?: unknown } } | undefined)?.values?.text;
     const content = JSON.stringify({ ...(isObj(read) ? read : {}), ...(draft ? { draft } : {}) });
@@ -4018,6 +4053,8 @@ export class Agent {
     );
     const text = replyText(isObj(out) ? out.text : null);
     if (!text) throw new Stop("model-bad-answer");
+    // One he asked for himself was left while this one was written: that one waits, and this one is not shown.
+    if (auto && !st.dry && waiting()) throw new ToolError("reply-waits");
     const { to, subject, warn, box, from } = about;
     const card: ReplyCard = {
       mail,
@@ -4025,6 +4062,7 @@ export class Agent {
       subject,
       box,
       say,
+      ...(auto ? { by: auto.by } : {}),
       text,
       warn,
       // What somebody else wrote in the mail vouches for no address.
@@ -6384,6 +6422,38 @@ export class Agent {
     const his = label("user", "personal", [{ kind: "user-edit", id: run }]);
     st.preset.set("reply", { mail: leaf(mail, his), say: leaf(say, his) });
     return this.advance(st);
+  }
+
+  /**
+   * «Preparar respuesta» of an automation (IN-25, P36): the same action, with the words fixed in its step and the mail that
+   * started its run, both given by the server. It leaves a card, or in a test only says what it would have: `card`, or the
+   * fixed code of why there is none.
+   */
+  async prepareFromRun(
+    o: PrepareReply,
+  ): Promise<{ card: ReplyCard; label: Label } | { error: string }> {
+    const run = randomUUID();
+    this.o.store.journal.startRun({
+      id: run,
+      turn: null,
+      origin: o.test ? "test" : "automation",
+      device: null,
+      started: this.now(),
+    });
+    const st = this.newState(
+      run,
+      { id: run, text: "" },
+      { kind: "automation", trust: "personal" },
+      { version: 1, steps: [{ id: "reply", op: "call", tool: REPLY_TOOL.name, args: {} }] },
+      null,
+    );
+    st.flowRun = true;
+    st.prepares = o;
+    st.as = o.as;
+    if (o.test) st.dry = true;
+    st.preset.set("reply", { mail: o.mail, say: o.say });
+    const r = await this.advance(st);
+    return r.status === "done" && st.prepared ? st.prepared : { error: r.error ?? r.status };
   }
 
   rejectProposal(id: string): void {

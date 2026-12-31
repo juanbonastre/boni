@@ -1358,6 +1358,9 @@ export function errorText(t: T, e: unknown): string {
     if (e.status === 401) return t("error.session");
     // A route the server does not have (its own errors carry a code): it is older than this app.
     if (e.status === 404 && e.code === "http_404") return t("error.serverOld");
+    // Only a code came, no words for a person: it is never shown (D-159). 0: an answer that was not Boni's.
+    if (e.message === e.code)
+      return t(e.status >= 400 && e.status < 500 ? "error.refused" : "error.server");
     return e.message;
   }
   return (e as Error)?.message || t("error.generic");
@@ -3380,6 +3383,27 @@ export async function loadCharts() {
   return chartSpecs;
 }
 
+/**
+ * The list read again after a change that is kept already and put in it: when it cannot be, the change is not «not
+ * done», or pressing again would do it twice (D-159). The list stays as it is here, on the device too.
+ */
+const chartsAgain = () =>
+  loadCharts().catch(async () => {
+    await keep(FILES.charts, { charts: get().chartSpecs });
+    publishTargets();
+  });
+const shortcutsAgain = () =>
+  loadShortcuts().catch(async () => {
+    await keep(FILES.shortcuts, { shortcuts: get().shortcuts });
+    publishTargets();
+  });
+const widgetsAgain = () =>
+  loadWidgets().catch(async () => {
+    const { widgets } = get();
+    await keep(FILES.widgets, { widgets });
+    hostRef.desktop?.setWidgets(widgets);
+  });
+
 export async function loadCatalog(force = false): Promise<ChartCatalog> {
   const known = get().catalog;
   if (known && !force) return known;
@@ -3429,10 +3453,15 @@ export async function changeChart(next: ChartSpec, label?: string) {
   }
 }
 
+/** The list with this one in the place of the one it was, or at the end. */
+const putIn = <V extends { id: string }>(all: V[], one: V): V[] =>
+  all.some((x) => x.id === one.id) ? all.map((x) => (x.id === one.id ? one : x)) : [...all, one];
+
 /** Saves the editor's chart (new or edited). */
 export async function saveChart(spec: ChartSpec) {
   const saved = spec.id ? await api.updateChart(spec) : await api.createChart(spec);
-  await loadCharts();
+  set((s) => ({ chartSpecs: putIn(s.chartSpecs, saved) }));
+  await chartsAgain();
   afterChartChange();
   const page = editing();
   const slot = get().chartForPage;
@@ -3456,7 +3485,8 @@ export async function duplicateChart(spec: ChartSpec) {
       id: "",
       title: `${spec.title} (${t("charts.copy")})`,
     });
-    await loadCharts();
+    set((s) => ({ chartSpecs: putIn(s.chartSpecs, saved) }));
+    await chartsAgain();
     afterChartChange();
     toast(t("charts.duplicated"));
     return saved;
@@ -3477,9 +3507,11 @@ export function deleteChart(id: string) {
   const v = get().view;
   if (v.kind === "chart" && v.id === id) showStart();
   const blocksBack = takeChartBlocks(id);
+  const chart = get().chartSpecs.find((c) => c.id === id);
+  const widgets = get().widgets.filter((w) => w.chart_id === id); // they go and come with it
   const shownAgain = async () => {
-    await loadCharts();
-    await loadWidgets(); // its widgets go and come with it
+    await chartsAgain();
+    await widgetsAgain();
     afterChartChange();
     set((s) => ({ deleting: s.deleting.filter((d) => d !== id) }));
   };
@@ -3489,28 +3521,37 @@ export function deleteChart(id: string) {
       const what = await gone;
       if (!what) return;
       await api.restoreChart(what);
+      set((s) => ({
+        chartSpecs: chart ? putIn(s.chartSpecs, chart) : s.chartSpecs,
+        widgets: widgets.reduce(putIn, s.widgets),
+      }));
       await shownAgain();
       blocksBack();
     } catch (e) {
       toast(errorText(t, e));
     }
   });
-  gone
-    .then((what) => {
+  void gone.then(
+    (what) => {
       // A server of before says nothing of what went, and cannot bring it back: it is not offered.
       if (!what) {
         forget();
         toast(t("charts.deleted"));
       }
+      set((s) => ({
+        chartSpecs: s.chartSpecs.filter((c) => c.id !== id),
+        widgets: s.widgets.filter((w) => w.chart_id !== id),
+      }));
       return shownAgain();
-    })
-    .catch((e) => {
+    },
+    (e) => {
       // Not deleted: all of it stays as it was.
       forget();
       set((s) => ({ deleting: s.deleting.filter((d) => d !== id) }));
       blocksBack();
       toast(errorText(t, e));
-    });
+    },
+  );
 }
 
 /** Takes chart `id`'s blocks off the page being edited; what is given back puts them there again. */
@@ -3619,7 +3660,8 @@ export const openShortcutEditor = (shortcut: Shortcut, isNew = false) =>
 /** Saves the shortcut editor's shortcut (new or edited). */
 export async function saveShortcut(sc: Shortcut): Promise<Shortcut> {
   const saved = sc.id ? await api.updateShortcut(sc) : await api.createShortcut(sc);
-  await loadShortcuts();
+  set((s) => ({ shortcuts: putIn(s.shortcuts, saved) }));
+  await shortcutsAgain();
   return saved;
 }
 
@@ -3631,7 +3673,8 @@ export function deleteShortcut(id: string) {
     if (!get().deletingShortcuts.includes(id)) return; // undone
     try {
       await api.deleteShortcut(id);
-      await loadShortcuts();
+      set((s) => ({ shortcuts: s.shortcuts.filter((x) => x.id !== id) }));
+      await shortcutsAgain();
     } catch (e) {
       toast(errorText(t, e));
     } finally {
@@ -3754,8 +3797,9 @@ export const TODAY_WIDGET = "@today";
 export async function addWidget(chartId: string) {
   const t = get().t;
   try {
-    await api.addWidget(chartId, "medium");
-    await loadWidgets();
+    const added = await api.addWidget(chartId, "medium");
+    set((s) => ({ widgets: putIn(s.widgets, added) }));
+    await widgetsAgain();
     toast(t("widgets.added"));
   } catch (e) {
     toast(errorText(t, e));
@@ -3767,7 +3811,8 @@ export async function removeWidget(id: string) {
   const w = get().widgets.find((x) => x.id === id);
   try {
     await api.deleteWidget(id);
-    await loadWidgets();
+    set((s) => ({ widgets: s.widgets.filter((x) => x.id !== id) }));
+    await widgetsAgain();
     const of = w && viewOf(w.chart_id);
     if (of) void store.remove(viewFile(of)).catch(() => undefined);
     // One whose view is gone cannot be put back: no «Deshacer» that the server would refuse.

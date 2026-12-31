@@ -139,6 +139,13 @@ export const cell = (line: Locator, column: string) =>
   line.getByRole("button", { name: new RegExp(`^${column}: `) });
 /** He goes to that window: it has the focus, and asks what changed meanwhile without waiting its few seconds. */
 export const lookAt = (w: Page) => w.evaluate(() => window.dispatchEvent(new Event("focus")));
+/**
+ * The window reloaded. What has just closed takes its entry back from the browser's history (browserBack.ts), and
+ * Chrome drops a reload that starts while that Back is on its way: the page stays as it was, and a plain `reload()`
+ * waits for a load that never comes. Asked again, as a person would.
+ */
+export const reload = (w: Page) =>
+  expect(() => w.reload({ timeout: 10_000 })).toPass({ timeout: 40_000 });
 /** At the end of the page's or the note's line that says `text`, as a person goes on writing. */
 export async function writeAfter(w: Page, text: string, more: string) {
   await lines(w).filter({ hasText: text }).first().click();

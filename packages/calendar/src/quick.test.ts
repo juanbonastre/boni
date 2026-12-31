@@ -85,6 +85,7 @@ describe("parseQuickEvent: written dates", () => {
     expect(parseQuickEvent(`cita ${date} 18:00`, spanish)).toEqual({
       title: `cita ${date}`,
       day: spanish.today,
+      endDay: spanish.today,
       allDay: false,
       start: 1080,
       end: 1140,
@@ -495,10 +496,8 @@ describe("parseQuickEvent: what the invented lines found (D-151)", () => {
     ["Informe para el próximo viernes", ["Informe", 4, null, null]],
     ["Entregar antes del viernes", ["Entregar antes del", 4, null, null]],
     ["Cena (viernes a las 9)", ["Cena (viernes a las 9)", 0, null, null]],
-    // Several days are not one of them, nor hours.
-    ["Viaje del 3 al 5 de marzo", ["Viaje del 3 al 5 de marzo", 0, null, null]],
+    // Two days apart are not one of them.
     ["Partido el 9 y el 10 de enero", ["Partido el 9 y el 10 de enero", 0, null, null]],
-    ["Viaje 3-5 de marzo", ["Viaje 3-5 de marzo", 0, null, null]],
     ["Cena mañana, llevar vino", ["Cena, llevar vino", 1, null, null]],
     ["Finish this tomorrow", ["Finish this", 1, null, null]],
     ["Finish it this friday", ["Finish it", 4, null, null]],
@@ -517,5 +516,210 @@ describe("parseQuickEvent: what the invented lines found (D-151)", () => {
       calendarId: "teaching",
       day: monday.today + 1,
     });
+  });
+});
+
+describe("parseQuickEvent: how long, in words (D-162)", () => {
+  it.each([
+    ["Correr a las 9 media hora", ["Correr", 0, 540, 570]],
+    ["Correr media hora a las 9", ["Correr", 0, 540, 570]],
+    ["Reunión a las 9 una hora", ["Reunión", 0, 540, 600]],
+    ["Reunión a las 9 durante una hora y media", ["Reunión", 0, 540, 630]],
+    ["Reunión mañana a las 9, dos horas y cuarto", ["Reunión", 1, 540, 675]],
+    ["Reunión a las 9 tres cuartos de hora", ["Reunión", 0, 540, 585]],
+    ["Reunión a las 9 un cuarto de hora", ["Reunión", 0, 540, 555]],
+    ["Reunión a las 9 veinte minutos", ["Reunión", 0, 540, 560]],
+    ["Reunión a las 9 cuarenta y cinco minutos", ["Reunión", 0, 540, 585]],
+    ["Reunión a las 9 1 hora y 20 minutos", ["Reunión", 0, 540, 620]],
+    ["Reunión de unas dos horas a las 9", ["Reunión", 0, 540, 660]],
+    ["Reunión a la una una hora", ["Reunión", 0, 60, 120]],
+    ["Reunión a las 9 1 hora 30 minutos", ["Reunión", 0, 540, 630]],
+    ["Reunión a las 9 una hora 30 minutos", ["Reunión", 0, 540, 630]],
+    ["Reunión a las 9 hora y media", ["Reunión", 0, 540, 630]],
+    ["Reunión 9:30 hora y media", ["Reunión", 0, 570, 660]],
+    ["Reunión casi 2h a las 9", ["Reunión", 0, 540, 660]],
+    ["Call at 9 for 1 hour 15 minutes", ["Call", 0, 540, 615]],
+    ["Call at 9 for 1 hour and a half", ["Call", 0, 540, 630]],
+    ["A 30 minute call at 9", ["A call", 0, 540, 570]],
+    ["The 2 hour exam at 9", ["The exam", 0, 540, 660]],
+    // A fraction of an hour is no day.
+    ["Reunión 1/2 hora a las 9", ["Reunión", 0, 540, 570]],
+    ["Reunión 3/4 de hora a las 9", ["Reunión", 0, 540, 585]],
+    // What the length was of keeps its name alone.
+    ["Media hora de inglés a las 9", ["inglés", 0, 540, 570]],
+    ["30 min de yoga a las 9", ["yoga", 0, 540, 570]],
+    ["Examen de una hora de inglés a las 9", ["Examen de inglés", 0, 540, 600]],
+    ["Call at 9 half an hour", ["Call", 0, 540, 570]],
+    ["Call at 9 for an hour and a half", ["Call", 0, 540, 630]],
+    ["Call at 9 two hours", ["Call", 0, 540, 660]],
+    ["Call at 9 two and a half hours", ["Call", 0, 540, 690]],
+    // An amount of time that is not how long it lasts, or may not be: it stays.
+    ["Beber agua cada media hora a las 9", ["Beber agua cada media hora", 0, 540, 600]],
+    ["Beber agua cada 2h a las 9", ["Beber agua cada 2h", 0, 540, 600]],
+    ["Llegar media hora antes a las 9", ["Llegar media hora antes", 0, 540, 600]],
+    ["Llegar hora y media antes a las 9:15", ["Llegar hora y media antes", 0, 555, 615]],
+    ["Estudiar una hora al día a las 9", ["Estudiar una hora al día", 0, 540, 600]],
+    ["Examen en 2 horas a las 9", ["Examen en 2 horas", 0, 540, 600]],
+    ["Más de una hora de cola a las 9", ["Más de una hora de cola", 0, 540, 600]],
+    ["A las 9 y diez minutos dentista", ["y diez minutos dentista", 0, 540, 600]],
+    ["Una o dos horas a las 9", ["Una o dos horas", 0, 540, 600]],
+    [
+      "Llegar con media hora de antelación a las 9",
+      ["Llegar con media hora de antelación", 0, 540, 600],
+    ],
+    ["Pedir una hora al médico a las 9", ["Pedir una hora al médico", 0, 540, 600]],
+    ["Hotel a 2h de Madrid a las 9", ["Hotel a 2h de Madrid", 0, 540, 600]],
+    ["Call half an hour before lunch at 9", ["Call half an hour before lunch", 0, 540, 600]],
+    // With no hour to start from, all of it is the title, and a number before it is of something else.
+    ["Correr media hora", ["Correr media hora", 0, null, null]],
+    ["Llamar en una hora", ["Llamar en una hora", 0, null, null]],
+    ["Leer 10 media hora", ["Leer 10 media hora", 0, null, null]],
+  ])("«%s»", (text, is) => expect(read(text)).toEqual(is));
+});
+
+describe("parseQuickEvent: several days (D-162)", () => {
+  const on = (y: number, m: number, d: number) => daysFromCivil(y, m, d);
+  /** Said on Tuesday 22 December 2026, unless it says when: the title, its first day and its last. */
+  const days = (text: string, now = on(2026, 12, 22), locale: "es" | "en" = "es") => {
+    const q = parseQuickEvent(text, { ...ctx, today: now, locale });
+    return [q.title, q.day, q.endDay];
+  };
+  const trip = [on(2026, 12, 28), on(2027, 1, 3)];
+
+  it.each([
+    "Viaje del 28/12 al 3/1",
+    "Viaje 28/12 al 3/1",
+    "Viaje 28/12 - 3/1",
+    "Viaje 28/12-3/1",
+    "Viaje 28/12/26-3/1/27",
+    "Del 28/12 al 3/1 Viaje",
+    "Viaje, del 28/12 al 3/1.",
+    "Viaje desde el 28/12 hasta el 3/1",
+    "Viaje del 28 de diciembre al 3 de enero",
+    "Viaje del 28 dic al 3 ene",
+    "Viaje del 28 al 3 de enero",
+    "Viaje del 28 al 3 de enero de 2027",
+    "Viaje del día 28 de diciembre al día 3 de enero",
+    "Viaje del lunes 28 al domingo 3",
+    "Viaje del lunes 28/12 al domingo 3/1",
+    "Viaje del lunes al 3/1",
+    "Viaje del 2026-12-28 al 2027-01-03",
+    "Viaje del 28/12/2026 al 3/1",
+    "Viaje del 28/12 al 3/1/2027",
+    "Viaje del lunes 28 al 3",
+  ])("«%s» goes over the end of the year", (text) => {
+    expect(days(text)).toEqual(["Viaje", ...trip]);
+  });
+
+  it.each([
+    "Trip from 12/28 to 1/3",
+    "Trip 12/28 - 1/3",
+    "Trip dec 28 to jan 3",
+    "Trip from Dec 28, 2026 to Jan 3, 2027",
+    "Trip 28 december to 3 january",
+  ])("«%s», in English", (text) => {
+    expect(days(text, undefined, "en")).toEqual(["Trip", ...trip]);
+  });
+
+  it("the ones that have begun are these, and the ones that are over, next year's", () => {
+    const text = "Viaje del 28/12 al 3/1";
+    expect(days(text, on(2026, 12, 30))).toEqual(["Viaje", ...trip]);
+    expect(days(text, on(2027, 1, 3))).toEqual(["Viaje", ...trip]);
+    expect(days(text, on(2027, 1, 4))).toEqual(["Viaje", on(2027, 12, 28), on(2028, 1, 3)]);
+    // The next course, not the one that ends in two weeks.
+    expect(days("Curso del 1/9 al 30/6", on(2026, 6, 15))).toEqual([
+      "Curso",
+      on(2026, 9, 1),
+      on(2027, 6, 30),
+    ]);
+    expect(days("Viaje del lunes 21 al viernes 25", on(2026, 12, 23))).toEqual([
+      "Viaje",
+      on(2026, 12, 21),
+      on(2026, 12, 25),
+    ]);
+  });
+
+  it("other ways to say some days", () => {
+    const march = [on(2027, 3, 3), on(2027, 3, 5)];
+    expect(days("Congreso del 3 al 5 de marzo")).toEqual(["Congreso", ...march]);
+    expect(days("Congreso 3-5 marzo")).toEqual(["Congreso", ...march]);
+    expect(days("Congreso del 3 al 5 mar")).toEqual(["Congreso", ...march]);
+    expect(days("Viaje del lunes al viernes")).toEqual(["Viaje", on(2026, 12, 28), on(2027, 1, 1)]);
+    // A number after the last day of the week is of what follows.
+    expect(days("Hotel del viernes al domingo 2 personas")).toEqual([
+      "Hotel 2 personas",
+      on(2026, 12, 25),
+      on(2026, 12, 27),
+    ]);
+    expect(days("Obras del 1/1 al 31/12")).toEqual(["Obras", on(2027, 1, 1), on(2027, 12, 31)]);
+    expect(days("Trip dec 23 to 27", undefined, "en")).toEqual([
+      "Trip",
+      on(2026, 12, 23),
+      on(2026, 12, 27),
+    ]);
+    expect(days("Viaje desde hoy hasta el viernes")).toEqual([
+      "Viaje",
+      on(2026, 12, 22),
+      on(2026, 12, 25),
+    ]);
+  });
+
+  it("what can be read in two ways, or does not exist, stays whole and gives no day", () => {
+    for (const text of [
+      "Clase de lunes a viernes",
+      "Clase viernes - domingo",
+      "Congreso de 3 a 5 de marzo",
+      "Congreso de 10 a 12 marzo",
+      "Viaje del 5/3 al 3/3",
+      "Viaje del 5/3/2027 al 3/3/2027",
+      "Viaje del 28/2 al 31/2",
+      "Viaje del 28/12 al 28/12",
+      "Viaje del lunes al viernes 8",
+      // That Thursday is in September, and the 3rd is before the 5th.
+      "Viaje del lunes 28 al jueves 30",
+      "Viaje del 5 al 3 de marzo",
+      // On which of the two days?
+      "Mover la cita de hoy a mañana",
+      "Pasar la clase del martes al jueves",
+      "Todos los días del 3 al 5 de marzo",
+      "Todos los lunes del 28/12 al 3/1",
+    ]) {
+      const q = parseQuickEvent(text, { ...ctx, today: on(2026, 12, 22) });
+      expect([q.title, q.hasDate, q.start], text).toEqual([text, false, null]);
+    }
+    const q = parseQuickEvent("Hablar mañana del horario de lunes a viernes de 9 a 10", monday);
+    expect(q).toMatchObject({
+      title: "Hablar del horario de lunes a viernes",
+      day: monday.today + 1,
+      endDay: monday.today + 1,
+      start: 540,
+    });
+  });
+
+  it("several days have no hour of their own: what is said of it stays in the title", () => {
+    const q = parseQuickEvent("Curso del 28/12 al 3/1 de 9 a 14 #docencia", {
+      ...ctx,
+      today: on(2026, 12, 22),
+    });
+    expect(q).toMatchObject({ title: "Curso de 9 a 14", start: null, calendarId: "teaching" });
+    expect([q.day, q.endDay]).toEqual(trip);
+  });
+
+  it("hours stay hours: «10-12 mar», «viernes 10 a 12» and the ones beside a date", () => {
+    expect(read("Reunión 10-12 mar")).toEqual(["Reunión", 1, 600, 720]);
+    expect(read("Reunión viernes 10 - 12")).toEqual(["Reunión", 4, 600, 720]);
+    expect(read("Clase de lunes a viernes 9 a 14")).toEqual([
+      "Clase de lunes a viernes",
+      0,
+      540,
+      840,
+    ]);
+    // The number before the dash may be the title's: only the date is read, as ever.
+    expect(read("Tema 8 - 12/1").slice(0, 1)).toEqual(["Tema 8 -"]);
+    expect(days("Examen tema 3 - 12 de enero")).toEqual([
+      "Examen tema 3 -",
+      on(2027, 1, 12),
+      on(2027, 1, 12),
+    ]);
   });
 });
