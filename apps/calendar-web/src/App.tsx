@@ -2,7 +2,7 @@
  * The calendar app's shell: the top bar, the sidebar and the grid or the month, the dialogs and menus, the phone
  * layout, and the work done at start (reading the data, external calendars, reminders).
  */
-import { timedSpan, toLocal, whenStartDay } from "@boni/calendar";
+import { whenStartDay } from "@boni/calendar";
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { nowMs } from "./clock.ts";
@@ -33,6 +33,7 @@ import {
   releaseFocus,
 } from "./host.ts";
 import { t } from "./i18n.ts";
+import { newEventNow } from "./newEvent.ts";
 import { noticesFor } from "./notifications.ts";
 import { daysShown, remoteNow, SERVER_TOKEN_KEY, useApp, useVisible, weekIsList } from "./store.ts";
 import { useWhere, WHERE_EVERY_MS } from "./where.ts";
@@ -184,7 +185,7 @@ function useShortcuts() {
       }
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        s.set({ paletteOpen: true });
+        s.set({ paletteOpen: true, paletteNew: false });
         findInApp(".palette-input")?.focus();
         return;
       }
@@ -241,10 +242,10 @@ function useShortcuts() {
       else if (k === "ArrowRight" || k === "k" || k === "K") s.step(1);
       else if (k === "n" || k === "N") {
         e.preventDefault();
-        s.set({ paletteOpen: true });
+        s.set({ paletteOpen: true, paletteNew: true });
       } else if (k === "/") {
         e.preventDefault();
-        s.set({ paletteOpen: true });
+        s.set({ paletteOpen: true, paletteNew: false });
       } else if (k === "?") s.set({ helpOpen: true });
       else if (k === "[") s.toggleSidebar();
       else if ((k === "Delete" || k === "Backspace") && s.selectedIds.length > 0) {
@@ -391,19 +392,6 @@ function useCompact() {
     const s = useApp.getState();
     if (s.compact && s.sidebarOpen) s.set({ sidebarOpen: false });
   }, [seq]);
-}
-
-/** New event at the next whole hour today (phone: the floating button). */
-function newEventNow() {
-  const s = useApp.getState();
-  const tz = s.settings.tz;
-  const now = toLocal(nowMs(), tz);
-  const start = Math.min(23 * 60, Math.ceil(now.minute / 60) * 60);
-  const end = Math.min(1440, start + s.settings.defaultDuration);
-  const id = s.addEvent({
-    when: timedSpan({ day: now.day, minute: start }, { day: now.day, minute: end }, tz),
-  });
-  s.showEvent(id, now.day);
 }
 
 /**

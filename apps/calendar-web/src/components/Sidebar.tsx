@@ -1,6 +1,7 @@
 /** The calendar's sidebar: search, new event, the small month and the list of calendars. */
 import { PanelLeft, Search, Settings, SquarePen } from "lucide-react";
 import { t } from "../i18n.ts";
+import { newEventNow } from "../newEvent.ts";
 import { useApp } from "../store.ts";
 import { CalendarList } from "./CalendarList.tsx";
 import { MiniMonth } from "./MiniMonth.tsx";
@@ -20,7 +21,7 @@ export function Sidebar() {
           type="button"
           className="icon-btn"
           title={t("sidebar.search")}
-          onClick={() => useApp.getState().set({ paletteOpen: true })}
+          onClick={() => useApp.getState().set({ paletteOpen: true, paletteNew: false })}
         >
           <Search size={16} strokeWidth={1.8} />
         </button>
@@ -28,7 +29,7 @@ export function Sidebar() {
           type="button"
           className="icon-btn"
           title={t("sidebar.newEvent")}
-          onClick={() => useApp.getState().set({ paletteOpen: true })}
+          onClick={newEventNow}
         >
           <SquarePen size={16} strokeWidth={1.8} />
         </button>

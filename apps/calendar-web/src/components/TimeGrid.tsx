@@ -9,6 +9,7 @@ import {
   type Crowd,
   civilFromDays,
   type DaySegment,
+  fitSpans,
   formatMinute,
   fromLocal,
   gmtLabel,
@@ -34,7 +35,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { DayIndex } from "../engine/dayIndex.ts";
+import { type DayIndex, isDoneDay } from "../engine/dayIndex.ts";
 import { eventHours, eventName } from "../eventName.ts";
 import { useCalendarMap, useDayIndex, useNow } from "../hooks.ts";
 import { t } from "../i18n.ts";
@@ -61,6 +62,8 @@ const WHERE_NAMED_COMPACT = 84;
 const MIN_DAY_W = 70;
 /** The narrowest an event can be and still say something: with more at once than fit so, the last ones go in a «+N». */
 const MIN_EVENT_W = 26;
+/** The lines of the whole-day row at most. */
+const ALL_DAY = 5;
 /** How near the current time's label an hour's is left out: the height of a label (px). */
 const LABEL_H = 15;
 
@@ -332,24 +335,27 @@ export function TimeGrid() {
   const laneW = !where ? 0 : n > 1 ? WHERE : compact ? WHERE_NAMED_COMPACT : WHERE_NAMED;
 
   const allDay = useMemo(() => {
-    const items = index.allDay.map((e) => {
-      const w = e.when;
-      return w.kind === "allday" ? { id: e.id, startDay: w.startDay, endDay: w.endDay } : null;
-    });
-    const spans = layoutSpans(
-      items.filter((x): x is NonNullable<typeof x> => x !== null),
-      renderStart,
-      renderStart + renderCount - 1,
-    );
-    return spans;
-  }, [index.allDay, renderStart, renderCount]);
-  const lanes = Math.min(
-    5,
-    Math.max(
-      1,
-      allDay.reduce((m, s) => Math.max(m, s.lane + 1), 0),
-    ),
-  );
+    /** What lasts several days goes first, for one full day not to hide it on the others; what is done, last. */
+    const place = (first?: ReadonlySet<string>) => {
+      const items = index.allDay.flatMap((e) => {
+        const w = e.when;
+        if (w.kind !== "allday") return [];
+        const rank = first?.has(e.id) ? -2 : w.endDay > w.startDay ? -1 : isDoneDay(e) ? 1 : 0;
+        return [{ id: e.id, startDay: w.startDay, endDay: w.endDay, rank }];
+      });
+      const spans = layoutSpans(items, renderStart, renderStart + renderCount - 1);
+      return {
+        lanes: spans.reduce((m, s) => Math.max(m, s.lane + 1), 0),
+        ...fitSpans(spans, ALL_DAY),
+      };
+    };
+    const placed = place();
+    // What is in hand is never one of a «+N más»; what is seen already stays where it is.
+    const out = new Set([...placed.more.values()].flat());
+    const inHand = [dragId, newId, ...selectedIds].filter((id) => id !== null && out.has(id));
+    return inHand.length > 0 ? place(new Set(inHand as string[])) : placed;
+  }, [index.allDay, renderStart, renderCount, newId, dragId, selectedIds]);
+  const lanes = Math.min(ALL_DAY, Math.max(1, allDay.lanes));
 
   // The zones' offsets are those of the days in view, not today's: the hour changes on other dates in other zones.
   const shownDay = useVisible((s) => s.start);
@@ -427,8 +433,16 @@ export function TimeGrid() {
                 style={{ left: `calc(${d - renderStart} * var(--colw))` }}
               />
             ))}
-            {allDay.map((s) => {
-              if (s.lane >= 5) return null;
+            {[...allDay.more].map(([d, ids]) => (
+              <AllDayMore
+                key={d}
+                day={d}
+                ids={ids}
+                inView={inView(d)}
+                left={`calc(${d - renderStart} * var(--colw) + 2px)`}
+              />
+            ))}
+            {allDay.shown.map((s) => {
               const ev = index.byId.get(s.id);
               if (!ev) return null;
               const cal = calMap.get(ev.calendarId);
@@ -718,6 +732,35 @@ const DayColumn = memo(function DayColumn(p: DayColumnProps) {
     </div>
   );
 });
+
+/** The whole-day events of a day that its row has no line for: how many, and all of them in a menu (task 375). */
+function AllDayMore(p: { day: CivilDay; ids: string[]; inView: boolean; left: string }) {
+  const text = t("month.more", { n: p.ids.length });
+  return (
+    <button
+      type="button"
+      className="ev-crowd allday-more"
+      data-crowd={p.ids.join(" ")}
+      tabIndex={p.inView ? 0 : -1}
+      aria-haspopup="menu"
+      title={text}
+      style={{ left: p.left, top: `${4 + (ALL_DAY - 1) * 22}px` }}
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        useApp.getState().set({
+          popoverId: null,
+          ctxMenu: {
+            x: r.left,
+            y: r.bottom + 4,
+            target: { kind: "crowd", ids: p.ids, day: p.day },
+          },
+        });
+      }}
+    >
+      <span>{text}</span>
+    </button>
+  );
+}
 
 /** The events at once that have no room side by side: how many, and all of them in a menu. */
 function CrowdBox({ crowd, day, inView }: { crowd: Crowd; day: CivilDay; inView: boolean }) {
