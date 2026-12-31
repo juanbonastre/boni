@@ -1859,6 +1859,43 @@ describe("collections as classes (docs/clases.md; D-11, D-12, A-06)", () => {
     expect(store.touchedSince(store.version())).toEqual({});
   });
 
+  it("a rehearsal gives what it saw and leaves nothing written, by itself or in the middle of a batch", () => {
+    const { store } = fresh();
+    const { tarea } = make(store);
+    const id = tarea.entity.id;
+    const title = () => store.get(id)?.entity.values.f_titulo;
+    const was = title();
+    const from = store.version();
+    const field = {
+      id: "f_lugar",
+      key: "lugar",
+      name: "Lugar",
+      type: "text",
+      label: OWNER,
+    } as const;
+    const has = () => store.schema().types.t_tarea?.fields.some((f) => f.id === field.id);
+    const rehearsed = () =>
+      store.rehearse(() => {
+        store.applySchema({ op: "add_field", type: "t_tarea", field }, me);
+        store.update(id, { f_titulo: { value: "Ensayo", label: OWNER } }, me);
+        return [title(), has()];
+      });
+    expect(rehearsed()).toEqual(["Ensayo", true]);
+    expect([title(), has(), store.version()]).toEqual([was, false, from]);
+    store.batch(() => {
+      store.update(id, { f_titulo: { value: "Actas", label: OWNER } }, me);
+      expect(rehearsed()).toEqual(["Ensayo", true]);
+      expect(() =>
+        store.rehearse(() => {
+          store.update(id, { f_titulo: { value: "No", label: OWNER } }, me);
+          throw new Error("no");
+        }),
+      ).toThrow("no");
+      expect([title(), has()]).toEqual(["Actas", false]);
+    });
+    expect([title(), has(), store.version()]).toEqual(["Actas", false, from + 1]);
+  });
+
   it("a batch is one transaction: another connection sees all of it at once, and an error takes all of it back", () => {
     const { store, dir } = fresh();
     const { tarea } = make(store);

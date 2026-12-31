@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { appOf, bankError, daysLeft, parseBanks, parseOffered, returnAddress } from "./banks.ts";
+import {
+  appOf,
+  bankError,
+  daysLeft,
+  monthBefore,
+  parseBanks,
+  parseOffered,
+  returnAddress,
+} from "./banks.ts";
 
 describe("«Ajustes → Bancos» read from the server", () => {
   it("takes only what it knows, and an answer of another shape as none", () => {
@@ -30,6 +38,14 @@ describe("«Ajustes → Bancos» read from the server", () => {
     expect(appOf("clave.pem")).toBeNull();
     expect(daysLeft(86_400_000 * 1.5, 0)).toBe(2);
     expect(daysLeft(0, 5)).toBe(0);
+  });
+
+  it("the month there is to close is the last whole one, in January the year before's", () => {
+    expect(monthBefore("2026-12-31")).toBe("2026-11");
+    expect(monthBefore("2027-01-01")).toBe("2026-12");
+    expect(parseBanks({ banks: { closes: true } })?.closes).toBe(true);
+    // A server from before.
+    expect(parseBanks({ banks: { money: true } })?.closes).toBe(false);
   });
 
   it("an error it has no words for is said as one", () => {

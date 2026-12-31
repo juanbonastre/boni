@@ -585,6 +585,8 @@ siempre lo mismo.
   ventana propia aparte de la Bandeja y un chat ya preparado en la página. La estructura está en
   `docs/conversacion.md`, y la conciliación es allí la fase C6, después de las conversaciones guardadas, el turno en
   vivo, las tarjetas, las superficies y los modos de conversación de las extensiones (C1-C5).
+- **Hecha en el chat general (tarea 89, 2026-12-31, D-152).** Cerrar un mes son cinco acciones de Boni y no una extensión:
+  `docs/bancos.md` §5 dice por qué.
 
 **E5. Lo privado por extensión.**
 - Permisos guardados en el almacén (como `aiRules`): colección → extensión → función, o papel + modelo + proveedor.

@@ -64,6 +64,7 @@ import {
 } from "./money/bankState.ts";
 import { titleOf } from "./money/book.ts";
 import { ruleRows } from "./money/collections.ts";
+import { closesMonths } from "./money/month.ts";
 import type { SecretKey } from "./secret.ts";
 
 export const BANKS = {
@@ -143,6 +144,8 @@ export interface BanksView {
   type: string | null;
   /** Whether there is a Movimientos to enter the lines in. */
   money: boolean;
+  /** Whether a month can be closed by talking with Boni (D-152): not with his money kept from the models. */
+  closes: boolean;
   alone: boolean;
   reading: boolean;
   connections: (Omit<ConnectionState, "told"> & {
@@ -324,6 +327,7 @@ export class Banks {
       redirect: secrets?.redirect ?? null,
       type: type?.id ?? null,
       money: hasMoney(store),
+      closes: closesMonths(store),
       alone: s.alone,
       reading: this.busy.has(account),
       connections: s.connections.map(({ told: _t, ...c }) => ({

@@ -52,6 +52,17 @@ export function categoryCalled(store: MoneyReads, name: string): string | null {
   return (rows.find((e) => titleOf(store, e.id) === name) ?? rows[0])?.id ?? null;
 }
 
+/** The id of each category by its name, as `categoryCalled` finds one. */
+export function categoryIds(store: MoneyReads): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!moneyCollectionsOn(store)) return out;
+  for (const e of categoryTypes(store).flatMap((id) => store.entities(id))) {
+    const { name } = categoryOf(e);
+    if (name && (!out.has(name) || titleOf(store, e.id) === name)) out.set(name, e.id);
+  }
+  return out;
+}
+
 /** What kind each category is, by name: one in the trash too, while no other is called so (its movements name it). */
 export function categoryKinds(store: MoneyReads): Map<string, CategoryKind> {
   const live = categoryRows(store);

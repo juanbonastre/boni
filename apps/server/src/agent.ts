@@ -149,6 +149,8 @@ import type { Mails } from "./mail.ts";
 import { leavingNow, reopenCutReplies, replyNow } from "./mailReplies.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { type AccountModels, type PlannerChoice, serveModels } from "./models.ts";
+import { closesMonths } from "./money/month.ts";
+import { MONEY_ACTIONS, type MoneyService } from "./money/monthActions.ts";
 import type { Dated } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
 import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.ts";
@@ -705,6 +707,8 @@ export class AgentHost {
         // its switch off or no key to ask it with (D-121).
         idle: () => [
           ...(this.health.past.any(account) ? [] : [FAILURES]),
+          // Nor a month to close with no movements in Boni, or with the money kept from the models (D-152).
+          ...(closesMonths(this.store(account)) ? [] : MONEY_ACTIONS),
           ...(searchOn(this.store(account)) && this.searcher(account) ? [] : [SEARCH_TOOL.name]),
           // Nor answering a mail with no mailbox to leave it in (D-146).
           ...(this.mails?.replies(account) ? [] : [REPLY_TOOL.name]),
@@ -819,6 +823,21 @@ export class AgentHost {
         : null;
     }
     if (name === "files") return filesService(store);
+    // A month is closed by talking: an automation has nobody to answer its questions (D-152).
+    if (name === "money")
+      return run.inFlow
+        ? null
+        : ({
+            store,
+            tz: this.tz,
+            now: () => this.now(),
+            meta: {
+              actor: "agent",
+              run: run.run,
+              ...(run.device ? { device: run.device } : {}),
+              ...(run.action !== undefined ? { action: run.action } : {}),
+            },
+          } satisfies MoneyService);
     // What failed is asked in his turn: a flow has no use for it (task 355).
     if (name === "failures")
       return run.inFlow

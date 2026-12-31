@@ -320,6 +320,8 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
    * Many changes as one transaction: other connections see all of them or none, and an error takes all of them back.
    */
   batch<T>(fn: () => T): T;
+  /** What `fn` gives, with nothing of what it wrote: a rehearsal, inside a `batch` too. */
+  rehearse<T>(fn: () => T): T;
   /**
    * What a change held before it (`values`, of operation `seq`, its record in the collection `was` then) as the
    * columns of `type`, where the record is now, would keep it.
@@ -2380,6 +2382,21 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       }
     },
     batch: (fn) => tx(fn),
+    rehearse: (fn) =>
+      tx(() => {
+        db.exec("SAVEPOINT rehearsed");
+        try {
+          return fn();
+        } finally {
+          // On a full disk SQLite has already gone back by itself.
+          if (db.isTransaction) {
+            db.exec("ROLLBACK TO rehearsed");
+            db.exec("RELEASE rehearsed");
+          }
+          schema = loadSchema();
+          access.forget();
+        }
+      }),
     retype: (id, type, meta, writes) =>
       tx(() => {
         const cur = readEntity(id);
