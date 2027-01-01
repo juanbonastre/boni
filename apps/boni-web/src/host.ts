@@ -440,8 +440,13 @@ export interface SpeechHost extends Downloaded {
  * what it hears into pieces (src/voice.ts), and the host says what each one says; no sound goes to any server.
  */
 export interface VoiceHost extends Downloaded {
+  /**
+   * `lang`, here and in `recognise`: the person's. The recogniser cannot be told it, and takes a lone «sí» for an English
+   * «see»: with Boni's voice here too, the app has it hear a Spanish phrase first. An older app ignores it.
+   */
+  warm(lang?: "es" | "en"): void;
   /** One channel, 16,000 samples a second. */
-  recognise(pcm: Int16Array<ArrayBuffer>): Promise<string>;
+  recognise(pcm: Int16Array<ArrayBuffer>, lang?: "es" | "en"): Promise<string>;
   /** The page opens its microphone, or has closed it: «Oye Boni» lets it go meanwhile. */
   microphone?(open: boolean): Promise<unknown>;
 }
@@ -627,8 +632,8 @@ declare global {
       voiceState?(): Promise<VoiceFiles>;
       voiceGet?(): Promise<VoiceGot>;
       voiceCancel?(): void;
-      voiceWarm?(): void;
-      voiceRecognise?(pcm: ArrayBuffer): Promise<string>;
+      voiceWarm?(lang?: string): void;
+      voiceRecognise?(pcm: ArrayBuffer, lang?: string): Promise<string>;
       speechState?(): Promise<VoiceFiles>;
       speechGet?(): Promise<VoiceGot>;
       speechCancel?(): void;
@@ -656,8 +661,8 @@ function desktopVoice(b: NonNullable<Window["boniDesktop"]>): VoiceHost | undefi
     state: () => voiceState(),
     get: desktopGet(b, "voice", voiceGet),
     cancel: () => b.voiceCancel?.(),
-    warm: () => b.voiceWarm?.(),
-    recognise: (pcm) => voiceRecognise(pcm.buffer),
+    warm: (lang) => b.voiceWarm?.(lang),
+    recognise: (pcm, lang) => voiceRecognise(pcm.buffer, lang),
   };
 }
 function desktopSpeech(b: NonNullable<Window["boniDesktop"]>): SpeechHost | undefined {

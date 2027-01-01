@@ -426,12 +426,8 @@ class CallVoice(
     private fun words(piece: ShortArray): Future<String> = hearing.submit<String> {
         val bytes = ByteBuffer.allocate(piece.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         piece.forEach(bytes::putShort)
-        // What is long tells its language by itself.
-        val lead = if (piece.size < Cutter.RATE * LEADS_S) speech.lead() else null
         piece.fill(0)
-        val said = recognise(bytes.array(), lead)
-        // Lost after the phrase, a short word is now and then heard alone.
-        if (said.isBlank() && lead != null) recognise(bytes.array(), null) else said
+        recognise(bytes.array(), speech.lead())
     }
 
     /** Its screen is open and shows the answers: a locked phone does not show his. */
@@ -566,11 +562,8 @@ class CallVoice(
         /** When his words are already an answer, a short rest is the end of them. */
         const val ANSWERED_MS = 500
 
-        /** What is shorter than this, in seconds, is read after a phrase in his language. */
         /** What a word of Boni's takes, at the least. */
         const val SPOKEN_MS = 120
-
-        const val LEADS_S = 4
 
         /** What a room holds of a voice that has ended, and no word of his. */
         const val ROOM_MS = 150

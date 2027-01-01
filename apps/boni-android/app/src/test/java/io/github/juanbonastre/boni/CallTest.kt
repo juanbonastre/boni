@@ -330,6 +330,29 @@ class CallTest {
         assertEquals(pcm.size, CallSpeech.trimmed(Speech.Said(ByteArray(pcm.size), Voice.RATE)).pcm.size)
     }
 
+    @Test
+    fun `D-124 a short piece is heard after the phrase, and alone when that gives no words`() {
+        val lead = FloatArray(100)
+        val asked = ArrayList<Boolean>()
+        fun read(seconds: Int, with: FloatArray?, after: () -> String) =
+            VoiceLead.read(ByteArray(Voice.RATE * 2 * seconds), with) {
+                asked.add(it != null)
+                if (it != null) after() else "Alone."
+            }
+        assertEquals("Sí.", read(1, lead) { "Sí." })
+        assertEquals("Alone.", read(1, lead) { "" })
+        assertEquals("Alone.", read(1, lead) { error("ended") })
+        assertEquals(listOf(true, true, false, true, false), asked)
+        // What is long tells its language by itself; and without Boni's voice there is no phrase.
+        assertEquals("Alone.", read(4, lead) { "no" })
+        assertEquals("Alone.", read(1, null) { "no" })
+        // His own signs stay, and what could not be written goes.
+        val from = floatArrayOf(1f, 2f, 3f)
+        assertEquals("-3 grados", VoiceLead.after(arrayOf("?", "▁-3", "▁grados"), from, .5f))
+        assertEquals("Pan", VoiceLead.after(arrayOf("?", "▁<unk>", "▁Pan"), from, .5f))
+        assertEquals("", VoiceLead.after(arrayOf("?", "<unk>", "."), from, .5f))
+    }
+
     // ---------- the talk ----------
     private class Line(vararg says: String, val locked: Boolean = false) : CallTalk.Ports {
         val his = ArrayDeque(says.toList())

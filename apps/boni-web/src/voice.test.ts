@@ -9,7 +9,7 @@ const settle = () => vi.advanceTimersByTimeAsync(1);
 let stopped: number;
 let hear: (x: Float32Array) => void;
 let module: () => Promise<void>;
-let recognise: (pcm: ArrayBufferView) => Promise<string>;
+let recognise: (pcm: ArrayBufferView, lang?: string) => Promise<string>;
 let voice: typeof import("./voice.ts");
 const written: [string | null, string][] = [];
 const write = (place: string | null, said: string) => void written.push([place, said]);
@@ -34,7 +34,7 @@ beforeEach(async () => {
     get: async () => "ready",
     cancel: () => undefined,
     warm: () => undefined,
-    recognise: (pcm: ArrayBufferView) => recognise(pcm),
+    recognise: (pcm: ArrayBufferView, lang?: string) => recognise(pcm, lang),
   } as unknown as VoiceHost;
   const track = { stop: () => stopped++, onended: null };
   vi.stubGlobal("navigator", {
@@ -42,7 +42,12 @@ beforeEach(async () => {
       getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }),
     },
   });
-  vi.stubGlobal("document", { baseURI: "file:///", hidden: false, addEventListener: () => {} });
+  vi.stubGlobal("document", {
+    baseURI: "file:///",
+    hidden: false,
+    addEventListener: () => {},
+    documentElement: { lang: "en" },
+  });
   vi.stubGlobal(
     "AudioContext",
     class {
@@ -140,6 +145,20 @@ it("the last words of one conversation don't keep another from dictating; each h
     ["k_1", "Uno"],
     ["k_2", "Dos"],
   ]);
+});
+
+it("D-124 · the app is told the person's language as the microphone opens, and with each piece", async () => {
+  const told: unknown[] = [];
+  if (host.voice) host.voice.warm = (lang) => void told.push(lang);
+  recognise = async (_pcm, lang) => {
+    told.push(lang);
+    return "Yes.";
+  };
+  await listen("k_1");
+  sound(1, 0.3);
+  voice.stopVoice();
+  await settle();
+  expect(told).toEqual(["en", "en"]);
 });
 
 it("D-124 · once the account leaves, nothing it said is kept or written", async () => {

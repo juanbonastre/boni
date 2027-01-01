@@ -769,7 +769,11 @@ test("a desktop widget: interactive, its controls on hover, dragged and resized,
   expect((await recorded(page)).calls).toContain("openMain edit:monthly-spending");
 });
 
+/** The invented charts are of 12 October 2026: from another year, a date is written with its own. */
+const SAME_YEAR = new Date("2026-12-22T10:00:00+01:00");
+
 test("a widget without network shows the last saved data", async ({ page }) => {
+  await page.clock.setFixedTime(SAME_YEAR);
   await page.setViewportSize({ width: 380, height: 260 });
   await openApp(page, "/?widget=w-eating-out&chart=eating-out&still", {
     offline: true,
@@ -798,6 +802,7 @@ test("the money changing again and again does not reload the whole window each t
 test("in English, on a phone-sized window, an old chart and a deleted one say so (task 317)", async ({
   page,
 }) => {
+  await page.clock.setFixedTime(SAME_YEAR);
   await page.setViewportSize({ width: 360, height: 220 });
   await openApp(page, "/?widget=w-eating-out&chart=eating-out&still", { language: "en" });
   await expect(page.locator(".widget .card-total")).toBeVisible();
@@ -815,6 +820,7 @@ test("in English, on a phone-sized window, an old chart and a deleted one say so
 test("a widget whose server fails says so and since when its numbers are; of a deleted chart it shows none (task 317)", async ({
   page,
 }) => {
+  await page.clock.setFixedTime(SAME_YEAR);
   await page.setViewportSize({ width: 220, height: 150 });
   await openApp(page, "/?widget=w-monthly-spending&chart=monthly-spending&still");
   const total = page.locator(".widget .card-total");

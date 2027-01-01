@@ -87,6 +87,9 @@ export interface Talk {
   closed(): void;
 }
 
+/** The app's language, which is his (src/theme.ts). */
+const langOf = () => (document.documentElement.lang === "en" ? "en" : "es");
+
 /** What was said until it is asked for; it is given once. */
 export type Before = () => Promise<Int16Array | null | undefined>;
 
@@ -193,7 +196,7 @@ async function work() {
   working = true;
   try {
     for (let first = said[0]; first; first = said[0]) {
-      const words = await host.voice?.recognise(first.pcm);
+      const words = await host.voice?.recognise(first.pcm, langOf());
       // Given up meanwhile.
       if (said[0] !== first) continue;
       said.shift();
@@ -243,7 +246,8 @@ export async function startVoice(place: string | null, write: Write, talk?: Talk
     return set({ phase: "offer", bytes, percent: percentOf(have, bytes) });
   }
   // Its words come sooner if it is ready when the first ones are said.
-  for (const n of needs) n.warm();
+  voice.warm(langOf());
+  if (talk) host.speech?.warm();
   // What failed before goes first.
   againVoice();
   try {

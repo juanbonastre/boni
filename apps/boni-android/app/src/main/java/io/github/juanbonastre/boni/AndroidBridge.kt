@@ -185,8 +185,13 @@ class AndroidBridge(
         "voiceState" -> Voice.get(context).state()
         "voiceGet" -> bring(Voice.get(context), "voice", VoiceModel.PARAKEET)
         "voiceCancel" -> Voice.get(context).cancel().let { null }
-        "voiceWarm" -> Voice.get(context).warm().let { null }
-        "voiceRecognise" -> Voice.get(context).recognise(Base64.decode(a.getString(0), Base64.DEFAULT))
+        "voiceWarm" -> {
+            // The phrase after it: the first time, the voice that says it has to be loaded too.
+            Voice.get(context).warm { Speech.get(context).lead(a.optString(0)) }
+            null
+        }
+        "voiceRecognise" -> Voice.get(context)
+            .recognise(Base64.decode(a.getString(0), Base64.DEFAULT), Speech.get(context).lead(a.optString(1)))
         // The page opens or closes the microphone: «Oye Boni» lets it go meanwhile (WakeService).
         "voiceMicrophone" -> {
             WakeService.taken = a.getBoolean(0)

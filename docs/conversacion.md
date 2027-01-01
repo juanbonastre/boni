@@ -313,6 +313,13 @@ navegador no está: no tiene con qué pasar la voz a texto sin mandarla fuera.
   reconocedor y dice las palabras de cada trozo (`VoiceHost` en `host.ts`): en el ordenador, un proceso aparte
   (`voice.cjs`, `voice-worker.cjs`), que ocupa cerca de 1 GB y se cierra a los tres minutos sin uso; en el teléfono,
   `Voice.kt`, que lo suelta al minuto y medio.
+- **Lo corto, en su idioma.** Al reconocedor no se le puede decir el idioma, y toma un «sí» suelto por un «see» inglés. Un
+  trozo de menos de cuatro segundos lo lee detrás de «Hola, buenos días. ¿Qué tal?», dicho por la voz de Boni si
+  la app está en español, y las palabras de esa frase se quitan (`voice-lead.cjs`; en el teléfono, `VoiceLead`, que guarda junto
+  a la voz el sonido de esa frase, nunca el de la persona). Con la voz de Boni sin descargar, lee como antes. Medido a mano
+  el 2027-01-01 con cuatro voces inventadas y veinte palabras o frases cortas, entendió enteras 55 de 80, antes 38; con
+  ruido, 46, antes 31. Lo corto dicho en inglés con la app en español apenas cambia (15 de 18, antes 17). En inglés no
+  mejoraba nada, y no se usa.
 - **La descarga.** 488 MB una sola vez en cada aparato, cuando el dueño pulsa «Descargar». Viene de la publicación oficial
   de sherpa-onnx, con su SHA-256 escrito en el código; sigue por donde iba si se corta, y ocupa 670 MB.
 - **El sonido no se guarda ni sale del aparato.** El micrófono solo está abierto mientras se dicta: se cierra al
