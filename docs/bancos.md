@@ -168,9 +168,17 @@ bancos de su país. Con un banco:
 Todo esto lo hace el dueño, una vez, desde un dispositivo que llegue a su Boni:
 
 1. Crear una cuenta en enablebanking.com con su correo y abrir «Applications».
-2. Registrar una aplicación de tipo «Production», dejar que genere la clave y dar como dirección de vuelta («redirect URL»)
-   la que enseña Ajustes → Bancos. Al terminar, el navegador descarga un archivo «.pem»: es la clave.
-3. Activarla con «Activate by linking accounts»: entrar en su banco y elegir las cuentas. Así es gratis: solo lee las suyas.
+2. Registrar una aplicación. Su formulario, visto el 2027-01-01, pide:
+   - «Production», no «Sandbox»;
+   - «Generate in the browser»: viene marcada la otra, «Generate outside the browser», que pide un certificado propio;
+   - «Allowed redirect URLs»: la dirección de vuelta que enseña Ajustes → Bancos;
+   - un nombre, una descripción y «Email for data protection matters», el correo del dueño;
+   - «Privacy URL» y «Terms URL»: vale la página de este repositorio en las dos.
+
+   Con «Register», el navegador descarga un archivo «.pem»: es la clave.
+3. La aplicación sale como «Inactive». Activarla con «Activate by linking accounts», no con «Request activation»: entrar
+   en cada banco y elegir las cuentas. Así es gratis: solo lee las suyas. Un banco con varias monedas puede dar una cuenta
+   por moneda: no están repetidas.
 4. En Ajustes → Bancos, elegir el «.pem» y guardar. Luego, borrarlo de Descargas: queda sellado en Boni.
 5. Elegir el banco y «Conectar». El banco pide entrar otra vez.
 6. Renovar cuando Boni avise, con «Renovar»: los nombres y los días se quedan.
@@ -212,13 +220,17 @@ La dirección de vuelta tiene que ser https.
 **Sin comprobar** hasta conectar un banco de verdad:
 
 - que el banco del dueño dé una referencia estable en cada movimiento, y cuántos meses atrás dé la primera vez;
-- que Enable Banking acepte una dirección de vuelta de una red privada (el navegador llega; ellos no la visitan);
 - que la lista de bancos salga antes de activar la aplicación;
 - que el texto del banco case con las reglas que ya hay. Para verlo, un ensayo de importar el extracto del mismo mes: las
   líneas «SOLO EN EL EXTRACTO» son las que difieren.
 
+**Comprobado el 2027-01-01:** Enable Banking registra una dirección de vuelta https de una red privada.
+
 **Límites que se conocen:**
 
+- lo que está en otra moneda no se convierte: entra en la suya, y los totales en euros lo dejan fuera y dicen cuántos son;
+- un cambio de moneda, o un paso entre dos cuentas del dueño, son dos movimientos: el que sale cuenta como gasto hasta que
+  tiene una categoría que no lo sea, o una regla que se la ponga;
 - la vuelta del banco vale para quien la empezó, pero no se comprueba que sea el mismo navegador: la clave de un solo uso y
   los quince minutos son lo que la protege;
 - el mismo movimiento con más de tres días de diferencia entre el banco y el extracto se toma por dos;

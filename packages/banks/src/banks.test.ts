@@ -242,6 +242,32 @@ describe("Enable Banking (D-123)", () => {
     expect(JSON.stringify(consent)).not.toMatch(/hash-1|0000 1234|00001234/);
   });
 
+  it("two accounts of one consent with the same identifier are two, and the same two the next time", async () => {
+    const euros = {
+      uid: "u-1",
+      identification_hash: "hash-1",
+      account_id: { iban: "ES00 0000 0000 0000 0000 1234" },
+      product: "Cuenta",
+      currency: "EUR",
+    };
+    const dollars = { ...euros, uid: "u-2", currency: "USD" };
+    const keys = async (...accounts: unknown[]) => {
+      const { provider } = bank(
+        ok({ session_id: "s", access: { valid_until: "2027-07-01T00:00:00Z" }, accounts }),
+      );
+      return Object.fromEntries(
+        (await provider.finishLink("c")).accounts.map((a) => [a.currency, a.key]),
+      );
+    };
+    const both = await keys(euros, dollars);
+    expect(new Set(Object.values(both)).size).toBe(2);
+    expect(await keys(dollars, euros)).toEqual(both);
+    // Alone, it is called as it was before there was another.
+    expect(await keys(euros)).toEqual({ EUR: both.EUR });
+    // One the provider says twice is one.
+    expect(Object.keys(await keys(euros, { ...euros, uid: "u-3" }))).toEqual(["EUR"]);
+  });
+
   it("reads page after page, also past an empty one, always with the same question", async () => {
     const { provider, asked } = bank(
       ok({ transactions: [entry()], continuation_key: "k1" }),

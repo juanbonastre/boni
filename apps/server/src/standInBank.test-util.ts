@@ -21,6 +21,8 @@ export interface StandInAccount {
   hash: string;
   iban: string | null;
   name: string;
+  /** Its currency; euros when it says none. */
+  currency?: string;
   moved: Moved[];
 }
 type Fails = { status: number; error?: string } | "no answer";
@@ -42,7 +44,7 @@ export class StandInBank {
   auth: { state: string; until: string } | null = null;
   pageSize = 2;
   private n = 0;
-  private uids = new Map<string, string>();
+  private uids = new Map<string, StandInAccount>();
   private codes = new Set<string>();
 
   /** He says yes at his bank: the code it comes back with. */
@@ -81,13 +83,13 @@ export class StandInBank {
         accounts: this.accounts.map((a) => {
           // Another one with each consent, as the provider gives them.
           const uid = `uid-${++this.n}`;
-          this.uids.set(uid, a.hash);
+          this.uids.set(uid, a);
           return {
             uid,
             identification_hash: a.hash,
             account_id: a.iban ? { iban: a.iban } : {},
             product: a.name,
-            currency: "EUR",
+            currency: a.currency ?? "EUR",
           };
         }),
       });
@@ -96,8 +98,10 @@ export class StandInBank {
       this.revoked.push(u.pathname.split("/").at(-1) as string);
       return ok({});
     }
-    const hash = this.uids.get(u.pathname.split("/")[2] ?? "");
-    const a = this.accounts.find((x) => x.hash === hash);
+    const asked = this.uids.get(u.pathname.split("/")[2] ?? "");
+    const a =
+      asked &&
+      (this.accounts.find((x) => x === asked) ?? this.accounts.find((x) => x.hash === asked.hash));
     if (!a) return StandInBank.no({ status: 404 });
     const f = this.fails.get(a.hash);
     if (f === "no answer") throw new Error("ECONNRESET");
@@ -111,7 +115,7 @@ export class StandInBank {
       transactions: mine.slice(at, next).map((m) => ({
         entry_reference: m.id,
         transaction_id: `t-${++this.n}`,
-        transaction_amount: { amount: m.amount.replace("-", ""), currency: "EUR" },
+        transaction_amount: { amount: m.amount.replace("-", ""), currency: a.currency ?? "EUR" },
         credit_debit_indicator: m.amount.startsWith("-") ? "DBIT" : "CRDT",
         status: "BOOK",
         booking_date: m.date,

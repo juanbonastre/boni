@@ -3,8 +3,11 @@
  * when the amount is a plain number that plays the amount's part. Euros when nothing says another.
  */
 export const EURO = "EUR";
-/** The key of the column that says a record's currency; it keeps it when the owner calls the column another way. */
-const COLUMN = "currency";
+/**
+ * The keys of the column that says a record's currency, his own first and then the one the bank's movements make
+ * (`places.ts` of the server); it keeps its key when the owner calls the column another way.
+ */
+const COLUMNS = ["currency", "money-currency"];
 const EUROS = new Set(["", "eur", "euro", "euros", "€"]);
 
 export interface CurrencyField {
@@ -27,7 +30,7 @@ export function currencyOf(
   v: unknown,
 ): string {
   if (v && typeof v === "object") return currencyCode((v as { currency?: unknown }).currency);
-  const column = fields.find((f) => f.key === COLUMN);
+  const column = COLUMNS.map((k) => fields.find((f) => f.key === k)).find((f) => f);
   const said = column && values[column.id];
   return currencyCode(column?.options?.find((o) => o.id === said)?.name ?? said);
 }

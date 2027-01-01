@@ -29,6 +29,8 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { beforeIsNull, useRead } from "./useRead.ts";
 
 const SITE = "https://enablebanking.com/cp/applications";
+/** Boni's own page, for the two addresses its form asks for. */
+const PAGE = "https://github.com/juanbonastre/boni";
 /** Where Enable Banking has banks, in Europe: the names are the browser's. */
 const COUNTRIES =
   "AT BE BG CY CZ DE DK EE ES FI FR GB GR HR HU IE IS IT LI LT LU LV MT NL NO PL PT RO SE SI SK".split(
@@ -327,6 +329,8 @@ function Register({ view, act, busy }: { view: BanksView; act: Act; busy: boolea
         <li>
           {t("banks.step.register")}
           <Address address={address} />
+          <p>{t("banks.step.fields", { page: PAGE })}</p>
+          <p>{t("banks.step.pem")}</p>
         </li>
         <li>{t("banks.step.activate")}</li>
         <li>
@@ -553,8 +557,10 @@ function Bank({
   );
 }
 
+/** An account as it is told from the rest: one bank may give several of one IBAN, each in its currency. */
 const accountText = (a: BankAccountView) =>
-  [a.name, a.iban4 && `···· ${a.iban4}`].filter(Boolean).join(" ") || a.label;
+  ([a.name, a.iban4 && `···· ${a.iban4}`].filter(Boolean).join(" ") || a.label) +
+  (a.currency && a.currency !== "EUR" ? ` · ${a.currency}` : "");
 
 /** First of all: his movements seem to call an account otherwise, and by that name what waits is mostly settled. */
 function Called({

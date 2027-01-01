@@ -5391,9 +5391,13 @@ const es = {
     "La dirección de tu servidor empieza por http, y Enable Banking solo admite https. Abre Boni con su dirección https.",
   "banks.step.account": "Crea tu cuenta en Enable Banking y entra en «Applications»:",
   "banks.step.register":
-    "Registra una aplicación de tipo «Production», deja que genere ella la clave y pon esto como dirección de vuelta. Al acabar, el navegador descarga un archivo «.pem»: es la clave; no se la des a nadie.",
+    "Registra una aplicación. Marca «Production» y «Generate in the browser», que no viene marcado, y pon esto en «Allowed redirect URLs»:",
+  "banks.step.fields":
+    "El nombre y la descripción, los que quieras; en «Email for data protection matters», tu correo. «Privacy URL» y «Terms URL» piden una página: vale la de Boni, {page}",
+  "banks.step.pem":
+    "Al pulsar «Register», el navegador descarga un archivo «.pem»: es la clave; no se la des a nadie.",
   "banks.step.activate":
-    "Actívala con «Activate by linking accounts»: entra en tu banco y elige las cuentas que quieras.",
+    "Actívala con «Activate by linking accounts»: entra en cada banco y elige las cuentas que quieras. Si tienes dinero en varias monedas, puede salir una cuenta por moneda: no está repetida.",
   "banks.step.key": "Elige aquí el archivo «.pem»:",
   "banks.appId": "Id de la aplicación",
   "banks.save": "Guardar",
@@ -11830,9 +11834,13 @@ const en: Record<Key, string> = {
     "Your server's address starts with http, and Enable Banking takes only https. Open Boni at its https address.",
   "banks.step.account": "Create your account at Enable Banking and open “Applications”:",
   "banks.step.register":
-    "Register an application of type “Production”, let it generate the key, and give this as the redirect address. At the end the browser downloads a “.pem” file: it is the key; give it to nobody.",
+    "Register an application. Choose “Production” and “Generate in the browser”, which is not chosen at first, and put this in “Allowed redirect URLs”:",
+  "banks.step.fields":
+    "The name and the description, whatever you like; in “Email for data protection matters”, your email. “Privacy URL” and “Terms URL” ask for a page: Boni's will do, {page}",
+  "banks.step.pem":
+    "When you press “Register”, the browser downloads a “.pem” file: it is the key; give it to nobody.",
   "banks.step.activate":
-    "Activate it with “Activate by linking accounts”: sign in to your bank and choose the accounts you want.",
+    "Activate it with “Activate by linking accounts”: sign in to each bank and choose the accounts you want. If you keep money in several currencies, there may be one account for each: it is not repeated.",
   "banks.step.key": "Choose the “.pem” file here:",
   "banks.appId": "Application id",
   "banks.save": "Save",
