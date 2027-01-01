@@ -92,8 +92,7 @@ async function published(w: Page, name: string, step: { id: string }) {
 }
 /** «Ejecutar» of the automation open, and its run done or waiting, open. */
 async function execute(w: Page) {
-  await head(w).getByRole("button", { name: "Más" }).click();
-  await w.getByRole("menuitem", { name: "Ejecutar", exact: true }).click();
+  await head(w).getByRole("button", { name: "Ejecutar", exact: true }).click();
   await expect(runItems(w)).toHaveCount(1, { timeout: 30_000 });
 }
 

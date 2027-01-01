@@ -180,16 +180,19 @@ test("D-124 · a short piece is heard after a phrase of Boni's, none of whose wo
   assert.ok(Math.abs(lead.length - RATE * 1.26) < 3, `${lead.length}`);
   assert.ok(Math.abs(lead[RATE / 2] - 8_000 / 32_768) < 1e-6);
 
-  const his = new Float32Array(RATE).fill(0.5);
+  // Half a second of voice in one of sound; and a second and a half of voice.
+  const his = new Float32Array(RATE).fill(0.5, RATE / 4, (RATE * 3) / 4);
+  const long = new Float32Array(RATE * 2).fill(0.5, RATE / 4, (RATE * 7) / 4);
   const lengths = [];
   let dated = 1.3;
+  let alone = "Yeah.";
   /** What the recogniser says after the phrase, which ends at 1.26 s: `tokens`, from there on. */
   const hears = (...tokens) => {
     lengths.length = 0;
     return read(
       (x) => {
         lengths.push(x.length);
-        if (x.length === his.length) return { text: "Alone." };
+        if (x.length === his.length) return { text: alone };
         if (tokens[0] === null) throw new Error("ended");
         const all = ["▁Hola", ".", ...tokens];
         const at = [0.1, dated, ...tokens.map((_, i) => dated + 0.15 + i / 10)];
@@ -207,15 +210,22 @@ test("D-124 · a short piece is heard after a phrase of Boni's, none of whose wo
   // With no words after the phrase it has none: alone, a breath comes out as «Yeah», which would be a yes.
   for (const lost of [[], ["?"], ["<unk>"]]) {
     assert.equal(hears(...lost), "");
-    assert.equal(lengths.length, 1);
+    assert.equal(lengths.length, 2);
   }
-  // Only when that fails is it heard alone.
+  // But a sentence of his that was lost after it is not.
+  alone = "Con predominancia.";
+  assert.equal(hears(), "Con predominancia.");
+  alone = "No sé.";
+  assert.equal(hears(), "No sé.");
+  alone = "Alone.";
+  // When that fails it is heard alone, whatever it gives.
   assert.equal(hears(null), "Alone.");
   assert.equal(lengths.length, 2);
+  alone = "Yeah.";
   // The phrase's own stop may be dated after its end.
   dated = 1.6;
   assert.equal(hears(), "");
-  const late = { tokens: ["▁Hola", ","], timestamps: [1.3, 1.5] };
+  const late = { text: "Yeah.", tokens: ["▁Hola", ","], timestamps: [1.3, 1.5] };
   assert.equal(
     read(() => late, his, lead),
     "",
@@ -223,10 +233,52 @@ test("D-124 · a short piece is heard after a phrase of Boni's, none of whose wo
   assert.equal(hears("▁S", "í", "."), "Sí.");
   // What is long tells its language by itself, and so is heard as it is; and all of it, with no phrase.
   const plain = (x, l, text) => read(() => ({ text, tokens: [], timestamps: [] }), x, l);
-  assert.equal(plain(new Float32Array(RATE * 4), lead, "It is long."), "It is long.");
+  assert.equal(plain(long, lead, "Suena muy bien."), "Suena muy bien.");
   assert.equal(plain(his, null, "Yes."), "Yes.");
   // So long and with a word at most, it is a noise that came out as one.
-  assert.equal(plain(new Float32Array(RATE * 4), lead, "Yeah."), "");
+  for (const noise of ["Yeah.", "Mm-hmm.", "All right.", "Thank you very much."])
+    assert.equal(plain(long, lead, noise), "");
+  // Few words that may not be Spanish are not his, while something comes out after the phrase.
+  const both = (after) =>
+    read(
+      (x) =>
+        x.length === long.length
+          ? { text: "Say it mean every year." }
+          : { tokens: ["▁Hola", ".", ...after], timestamps: [0.1, 1.3, 1.5] },
+      long,
+      lead,
+    );
+  assert.equal(both(["▁Sí."]), "Sí.");
+  assert.equal(both([]), "Say it mean every year.");
+  // A whole sentence of another language is that one's.
+  const english = "Please remind me tomorrow morning about those keys.";
+  assert.equal(plain(long, lead, english), english);
+  // Alone, its silence is no nothing: it has a faint noise, and its voice is as loud as the others'.
+  read(
+    (x) => {
+      assert.ok(x.subarray(0, 100).some(Boolean));
+      assert.ok(x.subarray(0, 100).every((v) => Math.abs(v) < 0.02));
+      assert.ok(Math.abs(Math.max(...x) - 0.5) < 0.02);
+      return { text: "Suena muy bien." };
+    },
+    long,
+    lead,
+  );
+  // With no phrase it is heard as it came, and so only when that gives nothing.
+  const loud = [];
+  const none = (x) => {
+    loud.push(Math.max(...x));
+    return { text: loud.length === 1 ? "" : "Con predominancia." };
+  };
+  assert.equal(
+    read(
+      none,
+      his.map((v) => v / 5),
+      null,
+    ),
+    "Con predominancia.",
+  );
+  assert.ok(Math.abs(loud[0] - 0.1) < 0.001 && loud[1] > 0.45, `${loud}`);
 });
 
 test("a voice that cannot say the phrase is asked for it once", async () => {

@@ -647,7 +647,7 @@ describe("after a test", () => {
     expect(stepWas(gone, "s_otro")).toBeUndefined();
   });
 
-  it("problem 498 · «Registro» says one state in either language", () => {
+  it("problem 498 · D-188 · «Registro» says one state in either language, and that a test neither notifies nor saves", () => {
     const say = (lang: "es" | "en") => {
       const t = translator(lang);
       const all = { at: 0, steps: 3, ms: 10 };
@@ -660,17 +660,17 @@ describe("after a test", () => {
       ];
     };
     expect(say("es")).toEqual([
-      "Sin probar",
+      "Sin probar · no avisa ni guarda",
       "2 problemas",
       "Esperando respuesta",
-      "Completada",
+      "Prueba completada · no avisó ni guardó",
       "Falló en «Si»",
     ]);
     expect(say("en")).toEqual([
-      "Not tested",
+      "Not tested · won’t notify or save",
       "2 problems",
       "Awaiting answer",
-      "Completed",
+      "Test completed · nothing notified or saved",
       "Failed at “Si”",
     ]);
   });

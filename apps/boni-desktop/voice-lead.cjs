@@ -1,15 +1,23 @@
 // The phrase that the recogniser hears before a short piece (docs/conversacion.md §3.7, D-124): it cannot be told the
 // language, and takes a lone «sí» for an English «see». Boni's own voice says it once, and its words are left out of the
-// answer. The same as `VoiceLead` in boni-android's Voice.kt.
+// answer. What lasts longer is heard alone, as it tells its language by itself. The same as `VoiceLead` in boni-android's
+// Voice.kt.
 
 /** What the recogniser takes, a second. */
 const RATE = 16_000;
-/**
- * Between the phrase and what he says: the recogniser says that a word begins up to 0.4 s before it does. And how long a
- * piece needs no phrase, as it tells its language by itself.
- */
+/** Between the phrase and what he says: the recogniser says that a word begins up to 0.4 s before it does. */
 const REST = RATE * 0.6;
-const UNTIL = RATE * 4;
+/** With a voice in it for this long, a piece is heard alone: after the phrase, whole sentences were lost. */
+const LONG = RATE;
+/** A moment of sound; and what part of the loudest one is a voice. */
+const MOMENT = RATE / 50;
+const VOICE = 0.1;
+/**
+ * How loud a piece is made, and the faint noise under it. Where a microphone takes the noise away, the silence around a
+ * voice is a nothing that the recogniser never heard as it learnt, and it gives no words for what is clearly said.
+ */
+const PEAK = 0.5;
+const FAINT = 0.02;
 /** In English there is none: it is what a short word is taken for with nothing before it, and a phrase made it no better. */
 const TEXT = { es: "Hola." };
 
@@ -61,22 +69,83 @@ function after({ tokens, timestamps }, lead) {
     .trim();
 }
 
+/** As loud as the others, with a faint noise under it: always the same, so that a piece is always read the same. */
+function even(samples) {
+  const most = samples.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const k = most > 0 ? PEAK / most : 0;
+  let seed = 1;
+  return samples.map((v) => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return v * k + (seed / 2_147_483_647 - 0.5) * FAINT;
+  });
+}
+
+/** From the first moment of a voice in it to the last. */
+function voiced(samples) {
+  const loud = Array.from({ length: Math.floor(samples.length / MOMENT) }, (_, i) =>
+    Math.sqrt(samples.subarray(i * MOMENT, (i + 1) * MOMENT).reduce((s, v) => s + v * v, 0)),
+  );
+  const over = loud.reduce((m, v) => Math.max(m, v), 0) * VOICE;
+  const first = loud.findIndex((v) => v > over);
+  return first < 0 ? 0 : (loud.findLastIndex((v) => v > over) - first + 1) * MOMENT;
+}
+
+/** What a breath, a knock or a hum comes out as when it is heard alone. */
+const NOISES = new Set(
+  "yeah yes yep okay ok right all mm mmm mhm hmm hm uh um oh ah huh thank thanks you very much th no one".split(
+    " ",
+  ),
+);
+
+/** The commonest words of Spanish, without those that English has more than it. */
+const SPANISH = new Set(
+  "de la que el en y los se del las un por una su para es al lo como más pero le ha si sí sé sin sobre este esta esto está ya entre cuando todo ser dos también fue era muy hasta desde mi porque estoy nos te hay eso bien vale gracias hoy mañana ahora luego tengo".split(
+    " ",
+  ),
+);
+
+const wordsOf = (text) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+const spanish = (words) => [...words].some((w) => SPANISH.has(w));
+
+/** Whether words heard alone are somebody's, and no noise: three, or two of Spanish, or one that is long. */
+function said(text) {
+  const words = wordsOf(text);
+  if (words.size > 1 && spanish(words)) return true;
+  const own = [...words].filter((w) => !NOISES.has(w));
+  return (words.size > 2 && own.length > 1) || own.some((w) => w.length > 4);
+}
+
 /**
- * The words of a piece: a short one's, after the phrase, and alone only if that fails. One that has no words after it has
- * none: heard alone, a breath or a knock comes out as «Yeah» or «Okay». `hear` gives the recogniser's answer.
+ * Whether words heard alone can be taken as they are: they are surely Spanish, or so many that they are surely not.
+ * «Sí, me viene bien», said low, came out as «Say it mean every year».
+ */
+function sure(text) {
+  const words = wordsOf(text);
+  return words.size > 6 || spanish(words);
+}
+
+/**
+ * The words of a piece. One of a second or more is heard alone; a short one, after the phrase, as alone it may be taken
+ * for English; and each the other way when that gives none, or a few words that may not be Spanish. Alone, a breath or
+ * a knock comes out as «Yeah» or «Okay», so what is heard so counts only when it is surely somebody's (`said`). `hear`
+ * gives the recogniser's answer.
  */
 function read(hear, samples, lead) {
-  if (!lead) return hear(samples).text;
-  if (samples.length >= UNTIL) {
-    const { text } = hear(samples);
-    // So much sound with hardly a word in it is a noise: it is read as what is short.
-    if (text.trim().split(/\s+/).length > 2) return text;
-  }
+  const alone = () => hear(even(samples)).text;
+  const kept = (text) => (said(text) ? text : "");
+  // As it came, or a breath would be made into a word more often; and evened only if that gives nothing.
+  const bare = () => hear(samples).text.trim() || kept(alone());
+  if (!lead) return bare();
+  const long = voiced(samples) >= LONG ? alone() : null;
+  if (long !== null && said(long) && sure(long)) return long;
+  let short;
   try {
-    return after(hear(withLead(samples, lead)), lead);
+    short = after(hear(withLead(samples, lead)), lead);
   } catch {
-    return hear(samples).text;
+    return kept(long ?? "") || bare();
   }
+  if (short) return short;
+  return kept(long ?? alone());
 }
 
 /**

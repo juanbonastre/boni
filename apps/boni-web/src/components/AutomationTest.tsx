@@ -19,7 +19,7 @@ import {
   stepChanges,
   watchOf,
 } from "@boni/automations";
-import { ListTree, Pin, Play } from "lucide-react";
+import { FlaskConical, ListTree, Pin } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { dragFrom } from "../automations/cite.ts";
 import type { ExprPreview, Sample, TestGiven } from "../automations/client.ts";
@@ -249,7 +249,8 @@ export function TrialFields({
 /**
  * Bottom centre of the canvas (AU-64): «Probar» and, folded beside it, the «Registro». With one trigger and no
  * fields it tests at once; with fields, they are asked in a small box with those of the last test (on the phone a sheet,
- * which stays above the keyboard); with several triggers, a menu chooses which first. While it tests it says «Probando…» and cannot be pressed.
+ * which stays above the keyboard). A plain button with a flask: the primary one, with the arrow of «run», is «Ejecutar»
+ * in the header, and the «Registro» says that a test neither notifies nor saves (D-188). With several triggers, a menu chooses which first. While it tests it says «Probando…» and cannot be pressed.
  */
 export function TestBar({
   state,
@@ -282,7 +283,7 @@ export function TestBar({
   const doTest = triggers.some((s) => reallyAsks(state, null, s.id)) ? DO.testWeb : DO.test;
   const label = (
     <>
-      <Play size={14} strokeWidth={1.9} aria-hidden />
+      <FlaskConical size={14} strokeWidth={1.9} aria-hidden />
       <span>{t(testing && state.testing?.step === null ? "auto.view.testing" : doTest)}</span>
     </>
   );
@@ -334,7 +335,7 @@ export function TestBar({
       {only && !triggerFields(state.draft, only.id).length ? (
         <button
           type="button"
-          className="btn primary auto-test-go"
+          className="btn auto-test-go"
           data-boni-action="automations.test"
           disabled={testing}
           onClick={() => go(only.id)}
@@ -345,7 +346,7 @@ export function TestBar({
         <PopButton
           label={label}
           title={t(doTest)}
-          className="btn primary auto-test-go"
+          className="btn auto-test-go"
           align="start"
           sheet="fit"
           disabled={testing || !triggers.length}
