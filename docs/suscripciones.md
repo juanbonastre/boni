@@ -2,18 +2,18 @@
 
 Tarea 363. Boni puede contestar en el chat con el plan de Claude que el dueño ya paga (Pro, Max), a través de
 Claude Code, el programa oficial de Anthropic, en su propio servidor y con su sesión (2026-12-30, regla D-126 de
-`docs/principios.md`), y con su plan de ChatGPT, por «Sign in with ChatGPT» (2027-01-01, regla D-185). Las primeras secciones
+`docs/principios.md`), mirando antes sus datos si él lo enciende (regla D-191), y con su plan de ChatGPT, por «Sign in with ChatGPT» (2027-01-01, regla D-185). Las primeras secciones
 son del de Claude; el de ChatGPT tiene [la suya](#el-plan-de-chatgpt).
 
 Índice: [qué es](#qué-es) · [qué permiten las condiciones](#qué-permiten-las-condiciones) · [las piezas](#las-piezas) ·
 [qué no puede hacer](#qué-no-puede-hacer) · [quién gasta el plan](#quién-gasta-el-plan) ·
-[instalarlo](#instalarlo) · [cuando falla](#cuando-falla) · [el plan de ChatGPT](#el-plan-de-chatgpt) · [lo que queda](#lo-que-queda)
+[mirar antes de contestar](#mirar-antes-de-contestar) · [instalarlo](#instalarlo) · [cuando falla](#cuando-falla) · [el plan de ChatGPT](#el-plan-de-chatgpt) · [lo que queda](#lo-que-queda)
 
 ## Qué es
 
 En el chat, el modelo se elige en la barra (AU-242). Con el plan encendido, su menú ofrece también Claude Opus 5.6, Sonnet
-5.6 y Haiku 5.5 «de tu plan». Boni sigue siendo Boni: el modelo solo escribe el plan de cada turno, y el código decide qué
-se hace (A-01). Claude Code pone la conexión con el plan y nada más.
+5.6 y Haiku 5.5 «de tu plan». Boni sigue siendo Boni: el modelo solo escribe el plan de cada turno, o lo que pide para él, y el código
+decide qué se hace (A-01). Claude Code pone la conexión con el plan y nada más.
 
 La idea es la de T3 Code, que usa el Claude Code ya instalado y con la sesión de cada uno. La diferencia: T3 Code
 es una herramienta para programar y le deja actuar sobre los archivos; aquí no actúa sobre nada.
@@ -75,7 +75,7 @@ intentará que Claude Code haga algo:
 - **Quedarse.** Una conexión que se cierra («Parar»), una petición que pasa de su tiempo o la caja al pararse matan el
   proceso y lo que haya arrancado.
 
-Lo que escribe es un plan como el de cualquier modelo: `validatePlan` lo comprueba, cada paso pasa por las reglas y lo que
+Lo que escribe es un plan, o una petición, como los de cualquier modelo: `validatePlan` lo comprueba, cada paso pasa por las reglas y lo que
 hay que preguntar se pregunta.
 
 ## Quién gasta el plan
@@ -96,6 +96,30 @@ un caso en que sí cuesta y Boni no lo sabe: si el dueño tiene encendidos los c
 pasado el límite Anthropic los gasta; el texto del interruptor lo dice, y se apagan en `claude.ai/settings/usage`. No pasa por la puerta de la evaluación
 (AU-235): una evaluación son decenas de llamadas que hace Boni solo, justo lo que el plan no paga; lo prueba el dueño
 al hablarle.
+
+## Mirar antes de contestar
+
+Tarea 435, regla D-191. El chat puede mirar los datos antes de contestar (`conversacion.md` §3.10), pero eso pide
+un modelo con herramientas, y la caja no las da ni las va a dar. Lo que se hace es escribírselas: las herramientas de Boni van
+como texto en las instrucciones, la conversación como JSON, y el modelo pide una escribiéndola en su respuesta
+(`packages/agent/src/chatInText.ts`). A la caja le sigue llegando un texto y de ella sale otro, con las mismas seis claves: lo de
+«Qué no puede hacer» no cambia. Quien hace lo que pide es el agente, con la misma comprobación, las mismas reglas y las mismas
+tarjetas que con cualquier modelo.
+
+Su respuesta se lee entera o no se lee: un solo objeto, `{"calls": […], "text": "…"}`, sin más campos que los suyos (solo se le
+perdona ir en un bloque de código o en una etiqueta de llamada), o solo palabras. Una llamada en medio
+de una frase puede ser algo que el modelo cita de una nota, así que ni se hace ni se enseña: se le pide otra vez, y a la
+segunda el turno acaba y lo dice. Las llamadas van antes que las palabras a propósito: al revés, decía haber hecho lo que no había pedido.
+
+**Apagado hasta que el dueño lo encienda**, con un interruptor suyo en «Tu plan de Claude», que solo se ve con el plan encendido.
+Además tiene que estar encendido el del chat. Medido el 2027-01-01 con 38 mensajes inventados (`apps/server/eval/chat.ts --looks
+--by-text`, por la API y no con un plan): Haiku 5.5 acertó 32 y 33, y 29 escribiendo un plan, como hasta ahora; Sonnet 5.6, 11 de 15, y Opus no se
+ha probado. Lo que fallaba era sacar una tarea de un correo, y Haiku a veces escribía miles de tokens de más y tardaba casi un minuto.
+Esas cifras son de antes de arreglar un fallo del bucle que le quitaba a quien lee solo texto lo que él mismo había pedido, así que
+deberían mejorar; no se ha vuelto a medir.
+
+Lo que cuesta: cada mensaje son varias peticiones al plan en vez de una, y la respuesta sale entera al final, porque la caja
+no la da según se escribe.
 
 ## Instalarlo
 
@@ -129,10 +153,13 @@ Se deja de usar con el interruptor; `docker exec <contenedor> claude auth logout
   de ellos fue; lo demás (se quedó sin tiempo o sin sitio) se dice como con cualquier modelo. Ningún otro
   modelo contesta en su lugar sin que se elija: costaría dinero, o mandaría los datos a otro sitio. Si el servidor se
   reinicia a mitad, el turno queda como cualquier otro cortado. «Parar» corta la llamada; lo ya pensado gasta plan.
+  Mirando antes, una respuesta que no se entiende se pide una vez más; si tampoco, el turno para, y lo ya hecho queda con su Deshacer.
 - **Conflicto**: el interruptor es de la cuenta: apagado en un dispositivo, el turno que esté en marcha en otro no vuelve a
   usarlo, y las conversaciones que lo tenían siguen con el modelo de la cuenta (que puede costar), como si se quita
   cualquier modelo elegido en el chat; lo mismo desde un dispositivo compartido. Un turno que esperaba una respuesta
   cuando el servidor se reinició sigue también con el de la cuenta, como con cualquier modelo elegido en el chat.
+  El de mirar antes vale desde el mensaje siguiente. Un turno que miraba y esperaba una tarjeta cuando el servidor se
+  reinició no pasa a otro modelo: sigue con el plan o, si para entonces está apagado, para.
 - **Vacío**: sin `BONI_SUBSCRIPTION`, nada de esto se ve. Sin la sesión iniciada, el interruptor no se puede encender y se dice
   qué falta.
 - **Móvil**: se elige en el chat como los demás modelos; el interruptor se ve pero se cambia en el ordenador, como todo
@@ -193,6 +220,7 @@ devuelve.
 
 ## Lo que queda
 
+- **Encender de fábrica el mirar antes con el plan de Claude**: cuando se vuelva a medir y sacar una tarea de un correo no falle.
 - **Probar el de ChatGPT con una cuenta de verdad**: se construyó contra una imitación de OpenAI hecha con lo que dicen sus
   páginas y su ejemplo oficial. Hasta la primera sesión no se sabe si acepta cada campo que se le manda.
 - Leer enteras las páginas de OpenAI que aquí solo se vieron en extractos.

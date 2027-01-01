@@ -1871,6 +1871,10 @@ export async function serveModels(
       const plan = models.planOf(who.account, who.trust);
       if (!plan) return send(res, 404, { error: "not-found" });
       const b = await bodyOf(req);
+      if (typeof b.looks === "boolean" && b.on === undefined) {
+        plan.setLooks(who.account, b.looks);
+        return send(res, 200, await plan.state(who.account));
+      }
       if (typeof b.on !== "boolean") return bad(res);
       const why = await plan.turn(who.account, b.on);
       return why ? send(res, 409, { error: why }) : send(res, 200, await plan.state(who.account));

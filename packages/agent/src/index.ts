@@ -61,6 +61,7 @@ export {
   chatChange,
 } from "./chatChange.ts";
 export { CHATGPT, ChatGptProvider, chatGptCode, chatGptNamed, tokenRefused } from "./chatgpt.ts";
+export { chatByText, type TextCall } from "./chatInText.ts";
 export { historyNow } from "./closedSince.ts";
 export {
   type ConfirmRow,

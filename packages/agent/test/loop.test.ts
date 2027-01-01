@@ -83,6 +83,9 @@ describe("a turn as a loop (D-176)", () => {
     const r = await turn(agent, "apunta llamar al dentista y comprar fruta");
     expect([r.status, r.error, r.proposals]).toEqual(["done", null, []]);
     expect(env.store.list("t_tarea")).toHaveLength(3);
+    // What it asked for is still there beside what it gave: a provider that did not write it has only this to go by.
+    const asked = told(m.requests[1]).find((x) => x.role === "assistant");
+    expect(asked?.role === "assistant" && asked.calls.map((c) => c.id)).toEqual(["t0", "t1"]);
     agent.undoRun(r.run);
     expect(env.store.list("t_tarea")).toHaveLength(1);
   });

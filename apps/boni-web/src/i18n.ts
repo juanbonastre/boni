@@ -873,6 +873,9 @@ const es = {
   "models.plan.data":
     "Lo que el chat le enseña va con tu cuenta de Claude: Anthropic lo guarda 30 días, o 5 años si le dejas entrenar con tus datos.",
   "models.plan.dataLink": "Verlo en Claude",
+  "models.plan.looks": "Mirar tus datos antes de contestar, también con mi plan",
+  "models.plan.looks.help":
+    "Hace falta tener encendido también «Mirar tus datos antes de contestar», en «Chat». Cada mensaje hace varias preguntas a Claude en vez de una, y la respuesta sale de una vez, no según la escribe. Apagado, contesta como hasta ahora.",
   "models.plan.asking": "Preguntando a tu servidor…",
   "models.plan.ready": "Listo: Claude Code {version}, con la sesión iniciada",
   "models.plan.signed-out":
@@ -7323,6 +7326,9 @@ const en: Record<Key, string> = {
   "models.plan.data":
     "What the chat shows it goes with your Claude account: Anthropic keeps it for 30 days, or 5 years if you let it train on your data.",
   "models.plan.dataLink": "See it in Claude",
+  "models.plan.looks": "Look at your data before answering, with my plan too",
+  "models.plan.looks.help":
+    "It needs «Look at your data before answering», in «Chat», on too. Each message asks Claude several times instead of once, and the answer comes all at once, not as it is written. Off, it answers as it has until now.",
   "models.plan.asking": "Asking your server…",
   "models.plan.ready": "Ready: Claude Code {version}, signed in",
   "models.plan.signed-out":

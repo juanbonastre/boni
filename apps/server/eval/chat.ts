@@ -12,6 +12,8 @@
  * `--doing=<name>` has him in that situation in every conversation, with the chat let know (D-180); its median of words says
  * whether the answers are shorter for it.
  * `--looks` asks with the chat that looks before it answers (D-176, as the server does unless he turns it off).
+ * `--by-text`, with `--looks`: the model is given no tools, only a text that says them, and answers with one, as the
+ * owner's Claude plan does (D-191, packages/agent/src/chatInText.ts).
  * `--json=<file>` keeps everything it saw. Start the code's box first (`node apps/sandbox/src/main.ts`, with
  * BONI_SANDBOX_SOCKET set for both), as the server has it.
  */
@@ -21,6 +23,7 @@ import { join } from "node:path";
 import {
   type AskAnswer,
   type AskView,
+  chatByText,
   createConversation,
   type LiveEvent,
   type ModelProvider,
@@ -48,6 +51,7 @@ const only = flag("only")?.split(",");
 const times = Number(flag("times")) || 1;
 const effort = flag("effort");
 const looks = process.argv.includes("--looks");
+const byText = process.argv.includes("--by-text");
 const doing = flag("doing");
 const maxCost = maxCostFlag(process.argv, 0.3);
 const spend = newSpend();
@@ -100,7 +104,7 @@ function provider(
     if (!body.stream) await read;
     return new Response(on, { status: res.status, headers: res.headers });
   };
-  return capped(
+  const asked = capped(
     new OpenAIProvider({
       apiKey: key,
       model,
@@ -111,6 +115,23 @@ function provider(
     maxCost,
     spend,
   );
+  if (role !== "planner" || !byText) return asked;
+  // Only its words are asked for, with the request as the plan's box writes it.
+  return {
+    ...asked,
+    complete: (req, call) =>
+      req.chat
+        ? chatByText(req, async (system, input) => {
+            const text = JSON.stringify(input).replaceAll("@", "\\u0040");
+            const r = await asked.complete(
+              { ...req, system, input: [{ role: "user", text }], chat: { tools: [] } },
+              { ...call, onText: () => {} },
+            );
+            const said = r.json as { text: string };
+            return { text: said.text, usage: r.usage, model: r.model };
+          })
+        : asked.complete(req, call),
+  };
 }
 
 type Painted = Reply["data"][string];

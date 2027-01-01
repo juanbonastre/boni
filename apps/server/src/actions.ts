@@ -604,7 +604,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/agent/models/roles/:role": "qué modelos usa la IA",
   "PUT /api/agent/models/budget": "lo que la IA puede gastar (P13)",
   "PUT /api/agent/models/chat": "si el modelo del chat ve sus datos antes de contestar (D-176)",
-  "PUT /api/agent/models/plan": "si el chat gasta los límites de su propio plan (D-126)",
+  "PUT /api/agent/models/plan":
+    "si el chat gasta los límites de su propio plan, y si mira antes de contestar (D-126, D-191)",
   "PUT /api/agent/models/chatgpt": "si el chat gasta los límites de su propio plan (D-185)",
   "POST /api/agent/models/chatgpt/begin": "su sesión en ChatGPT (D-185)",
   "POST /api/agent/models/chatgpt/finish": "su sesión en ChatGPT (D-185)",

@@ -8,10 +8,22 @@
  * `parseChoice` reads), so an automation's step, a tag, a row «De la cuenta», an evaluation and the reading of a mail
  * refuse them as they refuse any id that is not a loaded model; and this provider answers no role but the planner's.
  * No other model stands in for it: what fails is said, and the owner picks another.
+ *
+ * It can answer in the chat that looks before it answers too (D-176, D-191), once its owner says so: off, it plans. The
+ * box still gives it no tools: what it may ask for goes to it as text and comes back as text (chatInText.ts), and the
+ * agent runs it, or not, as for any model.
  */
 import { randomUUID } from "node:crypto";
 import { createConnection } from "node:net";
-import { charged, jsonIn, type ModelProvider, type ModelRequest, ProviderError } from "@boni/agent";
+import {
+  charged,
+  chatByText,
+  jsonIn,
+  type ModelProvider,
+  type ModelRequest,
+  ProviderError,
+  type TextCall,
+} from "@boni/agent";
 import type { UserStore } from "@boni/store";
 import {
   DEFAULT_SOCKET,
@@ -29,6 +41,7 @@ import {
 /** What the journal and the ids say made the call; not one of «Modelos»' connections. */
 export const PLAN = "claude-code";
 const SWITCH = "models/plan";
+const LOOKS = "models/plan-looks";
 const idOf = (m: PlanModel) => `${PLAN}:${m}`;
 
 /** Why the box gave nothing: its own code, or that it is not there. */
@@ -125,6 +138,14 @@ export class OwnerPlan {
     return this.has(account) && this.o.store(account).setting(SWITCH) === "on";
   }
 
+  /** It looks before it answers, where the account's chat does. Off until he says so: by plan is how it was proved. */
+  looks(account: number): boolean {
+    return this.o.store(account).setting(LOOKS) === "on";
+  }
+  setLooks(account: number, on: boolean): void {
+    this.o.store(account).setSetting(LOOKS, on ? "on" : null);
+  }
+
   /** What a conversation may be answered with, from this device. */
   choices(account: number, trust: string): PlanChoice[] {
     return trust === "personal" && this.on(account)
@@ -139,17 +160,15 @@ export class OwnerPlan {
   }
 
   private planner(account: number, model: PlanModel): ModelProvider {
-    return {
-      id: PLAN,
-      model,
-      privacy: "external-api",
-      complete: async (req: ModelRequest, call) => {
-        // Turned off while the turn went on: it is not used again. And it plans turns, whoever holds it.
+    /** One text in and one out. */
+    const ask =
+      (signal?: AbortSignal): TextCall =>
+      async (system, input) => {
+        // Turned off while the turn went on: it is not used again.
         if (!this.on(account)) throw new ProviderError("plan-off");
-        if (req.role !== "planner" || req.images?.length) throw new ProviderError("plan-chat-only");
         const r = await this.o.call(
-          { id: randomUUID(), op: "ask", model, system: req.system, input: req.input, ms: MAX_MS },
-          call?.signal,
+          { id: randomUUID(), op: "ask", model, system, input, ms: MAX_MS },
+          signal,
         );
         // The plan pays: nothing of it is money of the month's budget, and nothing is of an unknown price.
         const free = (input: number, output: number): Usage => ({
@@ -159,13 +178,25 @@ export class OwnerPlan {
         });
         if (!r.ok) {
           const e = new ProviderError(CODES[r.error] ?? r.error);
-          const sent = Math.ceil((req.system.length + JSON.stringify(req.input).length) / 4);
+          const sent = Math.ceil((system.length + JSON.stringify(input).length) / 4);
           throw SPENT.has(r.error) ? charged(e, free(sent, 0)) : e;
         }
         if (!("text" in r)) throw new ProviderError("bad-body");
-        const usage = free(r.input, r.output);
+        return { text: r.text, usage: free(r.input, r.output), model: r.model };
+      };
+    return {
+      id: PLAN,
+      model,
+      privacy: "external-api",
+      chats: this.looks(account),
+      complete: async (req: ModelRequest, call) => {
+        // It plans turns, whoever holds it.
+        if (req.role !== "planner" || req.images?.length) throw new ProviderError("plan-chat-only");
+        const one = ask(call?.signal);
+        if (req.chat) return chatByText(req, one);
+        const { text, usage, model } = await one(req.system, req.input);
         try {
-          return { json: jsonIn(r.text), usage, model: r.model };
+          return { json: jsonIn(text), usage, model };
         } catch (e) {
           throw e instanceof ProviderError ? charged(e, usage) : e;
         }
@@ -174,11 +205,14 @@ export class OwnerPlan {
   }
 
   /** Whether the box answers and is signed in, asked now. */
-  async state(account: number): Promise<{ on: boolean; state: "ready" | string; version: string }> {
+  async state(
+    account: number,
+  ): Promise<{ on: boolean; looks: boolean; state: "ready" | string; version: string }> {
     const r = await this.o.call({ id: randomUUID(), op: "status" });
     const ready = r.ok && "ready" in r;
     return {
       on: this.on(account),
+      looks: this.looks(account),
       state: ready ? "ready" : r.ok ? "failed" : r.error,
       version: ready ? r.version : "",
     };

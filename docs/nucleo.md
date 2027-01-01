@@ -838,7 +838,7 @@ interface ModelProvider {
 - **Hablar con herramientas** (`chats`, D-176): un proveedor que lo admite recibe en la petición `chat` (las herramientas) y,
   en `input`, los mensajes del turno, y contesta `{ text, calls }`, dando el texto según llega (`onText`). Lo que razonó
   vuelve entero (`raw`) solo al mismo proveedor y modelo que lo escribió. Lo tienen el de Anthropic y el de las API como la de
-  OpenAI; el que no, y el plan de Claude del dueño, siguen con el plan.
+  OpenAI, y el plan de Claude del dueño si él lo enciende, por escrito (D-191, `suscripciones.md`); el que no, sigue con el plan.
 - **Un modelo por papel**, elegido en la configuración del servidor (el dueño no tiene que tocar nada). La seguridad no
   depende de cuál sea. Decidido el 2026-11-18 (tarea 154, `docs/automatizaciones.md` §5.16): los papeles dejan de ser
   la manera de elegir modelo (una lista de modelos, etiquetas y un modelo de la cuenta por clase de llamada); la clase

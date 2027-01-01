@@ -1831,6 +1831,8 @@ export interface DirectModel {
 /** The owner's Claude plan as the server finds it now (D-126): `state`, «ready» or why it cannot answer. */
 export interface ClaudePlan {
   on: boolean;
+  /** It looks at his data before it answers (D-191); null: an older server, which has no such switch. */
+  looks: boolean | null;
   state: string;
   version: string;
 }
@@ -2495,7 +2497,12 @@ export function parseModelChoices(b: unknown): ModelChoices | null {
 }
 export const parseClaudePlan = (b: unknown): ClaudePlan | null =>
   isObj(b) && typeof b.state === "string"
-    ? { on: b.on === true, state: s200(b.state, 30), version: s200(b.version, 20) }
+    ? {
+        on: b.on === true,
+        looks: typeof b.looks === "boolean" ? b.looks : null,
+        state: s200(b.state, 30),
+        version: s200(b.version, 20),
+      }
     : null;
 export const parseChatGptPlan = (b: unknown): ChatGptPlan | null =>
   isObj(b) && typeof b.state === "string"
@@ -5291,6 +5298,8 @@ export class AgentApi {
   claudePlan = async () => parseClaudePlan(await this.call("GET", "models/plan"));
   setClaudePlan = async (on: boolean) =>
     parseClaudePlan(await this.call("PUT", "models/plan", { on }));
+  setClaudePlanLooks = async (looks: boolean) =>
+    parseClaudePlan(await this.call("PUT", "models/plan", { looks }));
   /** His ChatGPT plan (D-185): asked of the server, which asks OpenAI. */
   chatGpt = async () => parseChatGptPlan(await this.call("GET", "models/chatgpt"));
   setChatGpt = async (on: boolean) =>

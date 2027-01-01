@@ -3344,7 +3344,8 @@ export class Agent {
       if (a.calls.length && !end) {
         // What it says on the way to a tool is not its answer.
         if (a.text) this.emit(st, { type: "text", text: "" });
-        l.todo = a.calls;
+        // A list of its own, as it is emptied one by one: what the model asked for stays whole in its message.
+        l.todo = [...a.calls];
         continue;
       }
       if (await this.answers(st, l, a.text)) {
