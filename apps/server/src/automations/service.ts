@@ -968,6 +968,18 @@ export function runDeps(
     locale: "es",
     box,
     collectionNamed: named,
+    breathe: breather(),
+  };
+}
+
+/** How long a run works before it lets the rest of the server go on (A-15). */
+const TURN_MS = 20;
+function breather(): () => Promise<void> {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since < TURN_MS) return;
+    await new Promise<void>((r) => void setImmediate(r));
+    since = performance.now();
   };
 }
 

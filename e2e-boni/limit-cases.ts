@@ -14,7 +14,9 @@ import { DRAFT_MAX } from "../packages/automations/src/format.ts";
 import { PACKAGE_LIMITS } from "../packages/automations/src/packages.ts";
 import { FUNCTION_LIMITS } from "../packages/automations/src/savedFunctions.ts";
 import { MAX_NAME, MAX_OPTIONS } from "../packages/entities/src/names.ts";
+import { MAX_NEW_COLUMNS } from "../packages/entities/src/newCollection.ts";
 import { MAX_LONGTEXT, MAX_TEXT } from "../packages/entities/src/values.ts";
+import { WEB_KEYS } from "../packages/entities/src/webKey.ts";
 import { MAX_DATA_BLOCKS, MAX_VIEWS, PAGE_LIMITS } from "../packages/views/src/page.ts";
 
 export interface LimitCase {
@@ -68,6 +70,9 @@ const numbers = (n: number) =>
     collection: "t_libro",
     measure: "count",
   }));
+
+/** A key of a web, whose id the app makes. */
+const WEB_KEY = "k_01jcontador000000000001";
 
 /** The model the cases of «Modelos» add. */
 export const MODEL_ADDED = "openrouter:ejemplo/uno";
@@ -430,7 +435,39 @@ export function limitCases(automation: string): LimitCase[] {
     "a sample table called as one he has",
     { sample: "books" },
     no("taken", 409),
-  )("a sample table", { sample: "expenses" });
+  )("a sample table", { sample: "expenses" })("a collection with its columns", {
+    name: "Lecturas",
+    title: "Tarifa",
+    columns: [{ name: "kWh", type: "number" }],
+  })(
+    "a collection with more columns than one may bring",
+    {
+      name: "Muchas",
+      columns: Array.from({ length: MAX_NEW_COLUMNS + 1 }, (_, i) => ({
+        name: `Columna ${i}`,
+        type: "text",
+      })),
+    },
+    no("bad-body"),
+  )(
+    "a collection with two columns of one name",
+    {
+      name: "Dos",
+      columns: [
+        { name: "Día", type: "date" },
+        { name: "día", type: "text" },
+      ],
+    },
+    no("column-taken", 400, { name: "día" }),
+  )(
+    "a collection with a column called as its title",
+    { name: "Dos", title: "Tarifa", columns: [{ name: "Tarifa", type: "text" }] },
+    no("column-taken"),
+  )(
+    "a collection with a column of a kind it may not bring",
+    { name: "Dos", columns: [{ name: "Casa", type: "relation" }] },
+    no("column-type", 400, { name: "Casa" }),
+  );
   add("PUT", "data/types/t_libro/name")(
     "a collection renamed to one there is",
     { name: "documentos" },
@@ -991,6 +1028,37 @@ export function limitCases(automation: string): LimitCase[] {
     no("bad-request"),
   );
   add("PUT", "agent/webs")("asking webs, neither on nor off", { on: "no" }, no("bad-request"));
+  const key = { name: "Contador", site: "api.example.org", bearer: true, key: x(WEB_KEYS.min) };
+  const header = { ...key, header: "Cookie" };
+  add("PUT", `agent/webs/keys/${WEB_KEY}`)(
+    "a key changed that is not there",
+    { ...key, key: undefined },
+    no("not-found", 404),
+  )("a key with no name", { ...key, name: " " }, no("web-key-name"))(
+    "a key's name over its limit",
+    { ...key, name: x(WEB_KEYS.name + 1) },
+    no("web-key-name"),
+  )("a key of no site", { ...key, site: "api.example.org/v1" }, no("web-key-site"))(
+    "a key in a header that says something else",
+    header,
+    no("web-key-header"),
+  )("a key not said how it is sent", { ...key, bearer: undefined }, no("bad-request"))(
+    "a key too short",
+    { ...key, key: x(WEB_KEYS.min - 1) },
+    no("web-key-shape"),
+  )(
+    "a key over its limit",
+    { ...key, key: x(WEB_KEYS.chars + 1) },
+    no("web-key-shape"),
+  )("a key as long as it may be", { ...key, key: x(WEB_KEYS.chars) })(
+    "a key renamed, and it stays",
+    { ...key, name: "Otro nombre", key: undefined },
+  )("a key moved to another site", { ...key, site: "otra.example.org" }, no("web-key-site"));
+  add("PUT", "agent/webs/keys/mala")("a key of another id", key, no("bad-request"));
+  add("DELETE", `agent/webs/keys/${WEB_KEY}`)("a key deleted", undefined)(
+    "a key deleted again",
+    undefined,
+  );
 
   add("POST", "agent/press")("a button of no page", { block: "b" }, no("bad-request"))(
     "a control changed that says no control",

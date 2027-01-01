@@ -7,6 +7,7 @@
 import {
   addressFault,
   composeAddress,
+  keyOf,
   type ParamValue,
   requiredOf,
   type Step,
@@ -18,8 +19,10 @@ import {
   type WebDayForm,
   webAllowed,
   webDay,
+  webHost,
   webParts,
 } from "@boni/automations";
+import type { WebKeyInfo } from "@boni/entities";
 import { X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { StepTest } from "../automations/client.ts";
@@ -38,7 +41,7 @@ import {
 import { amountOf, said } from "../automations/words.ts";
 import { today } from "../core/clock.ts";
 import type { T } from "../i18n.ts";
-import { useStore } from "../store.ts";
+import { agentApi, useStore } from "../store.ts";
 
 /** Each time a text of the address is entered: a run of typing in it is one step of Deshacer (AU-68). */
 let entered = 0;
@@ -218,6 +221,62 @@ export function WebPermission({ t, step, set }: { t: T; step: Step; set: (on: bo
       {!on && able && (
         <p className="auto-param-cost">
           {t(own ? "auto.web.noKeys" : "mail.error.personal-device-only")}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** «Clave» (IN-30, IN-35): one he has of the address's site, by its name; the step keeps which, never the key. */
+export function WebKeyChoice({
+  t,
+  step,
+  set,
+  label,
+}: {
+  t: T;
+  step: Step;
+  set: (key: string | null) => void;
+  label: string;
+}) {
+  const [keys, setKeys] = useState<readonly WebKeyInfo[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    agentApi.webs().then(
+      (w) => live && setKeys(w.kept?.keys ?? []),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  const now = keyOf(step) ?? "";
+  const site = webHost(webParts(step.params[WEB_PARAMS.address] ?? []));
+  const own = (keys ?? []).filter((k) => k.site === site);
+  const lost = keys?.find((k) => k.id === now);
+  return (
+    <>
+      <select
+        className="input"
+        aria-label={label}
+        value={now}
+        disabled={!now && !own.length}
+        onChange={(e) => set(e.target.value || null)}
+      >
+        <option value="">{t("auto.web.key.none")}</option>
+        {now && !own.some((k) => k.id === now) && (
+          <option value={now}>{keys ? (lost?.name ?? t("auto.web.key.gone")) : "…"}</option>
+        )}
+        {own.map((k) => (
+          <option key={k.id} value={k.id}>
+            {k.name}
+          </option>
+        ))}
+      </select>
+      {keys && !own.length && !now && <p className="auto-param-cost">{t("auto.web.key.add")}</p>}
+      {lost && site && lost.site !== site && (
+        <p className="auto-param-lost" role="status">
+          {t("auto.problem.web.key.site", { host: lost.site })}
         </p>
       )}
     </>

@@ -230,8 +230,12 @@ const OF_ANOTHER: ReadonlySet<string> = new Set([
   "batch.waits",
 ]);
 
-/** An address missing, or not allowed (IN-07): that step says so when the run reaches it, and nothing is asked. */
-export const OF_THE_WEB: ReadonlySet<string> = new Set(["web.address", "web.permission"]);
+/** An address missing or not allowed (IN-07), or a key that is not there (IN-35): that step says so when the run reaches it, and nothing is asked. */
+export const OF_THE_WEB: ReadonlySet<string> = new Set([
+  "web.address",
+  "web.permission",
+  "web.key",
+]);
 
 /**
  * Whether what stops a publish stops a run too. All of it but what another automation became (`OF_ANOTHER`), a web with no permission (`OF_THE_WEB`), one deleted of the situations a call rings in too (D-171) and two: a field the rows that arrive do not bring, and an

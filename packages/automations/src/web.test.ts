@@ -1,3 +1,4 @@
+import { masker } from "@boni/entities";
 import { describe, expect, it } from "vitest";
 import { type AiPort, PAGE_TEXT_CHARS, READER_TEXT_CHARS, type ReaderCall } from "./ai.ts";
 import { cite, sketch } from "./automation.test-util.ts";
@@ -6,6 +7,7 @@ import type { ParamValue } from "./paramValue.ts";
 import type { Cell } from "./rows.ts";
 import { clock, outOf, start } from "./run.test-util.ts";
 import { canRun, validate } from "./validate.ts";
+import { stopsRun } from "./versions.ts";
 import {
   aboveWeb,
   addressFault,
@@ -25,6 +27,7 @@ import {
   webRows,
   webSites,
   websFrom,
+  withoutKey,
 } from "./web.ts";
 import { lowerWebs, lowerYes } from "./writes.ts";
 
@@ -154,6 +157,83 @@ describe("IN-07 · D-120 · the permission is of one address", () => {
       to: { step: "s_copia", input: "main" },
     });
     expect(lowerYes(copied, mine).steps[2]?.params).toEqual({});
+  });
+});
+
+describe("IN-35 · D-183 · the permission is of the address and of its key", () => {
+  const KEY = "k_01jcontador00000000000";
+  const keyed = (key: string | null = KEY): Record<string, ParamValue> => ({
+    address: URL_ as ParamValue,
+    ...(key === null ? {} : { key }),
+    allowed: webPrint(URL_, key),
+  });
+
+  it("with another key, without it or with one put after, there is none; and one given before keys still counts", () => {
+    expect(webAllowed({ params: keyed() })).toBe(true);
+    expect(webAllowed({ params: { ...keyed(), key: "k_01jotra0000000000000000" } })).toBe(false);
+    const { key: _, ...without } = keyed();
+    expect(webAllowed({ params: without })).toBe(false);
+    expect(webAllowed({ params: { ...allowed(), key: KEY } })).toBe(false);
+    expect(allowed().allowed).toBe('["https://api.example.org/precios?dia=",["today","iso"]]');
+    // No text of an address writes what a key does.
+    expect(webPrint([...URL_, `{"key":"${KEY}"}`])).not.toBe(webPrint(URL_, KEY));
+  });
+
+  it("whoever else writes the step takes its key with its permission; his own stays while nothing of it changed", () => {
+    const doc = (params: Record<string, ParamValue>) =>
+      sketch(4)
+        .step("Hora", "schedule", RULES)
+        .step("Web", "web", params)
+        .arrow("Hora", "Web")
+        .build();
+    const web = (a: Automation) => a.steps.find((s) => s.name === "Web")?.params;
+    expect(web(lowerYes(doc(keyed())))).toEqual({});
+    expect(web(lowerYes(doc(keyed()), undefined, { shown: true }))).toEqual({ address: URL_ });
+    expect(web(lowerWebs(doc(keyed())))).toEqual({ address: URL_ });
+    expect(web(lowerYes(doc(keyed()), doc(keyed())))).toEqual(keyed());
+    // His step without a key, and a model that puts one of his in it: neither the key nor the address stays.
+    expect(web(lowerYes(doc({ ...allowed(), key: KEY }), doc(allowed())))).toEqual({});
+  });
+
+  it("a key that is not there, or is of another site, is not published and does not stop a run", () => {
+    const a = sketch()
+      .step("Hora", "schedule", RULES)
+      .step("Web", "web", keyed())
+      .arrow("Hora", "Web")
+      .build();
+    const with_ = (site: string | null | undefined) =>
+      validate(a, { ...KNOWS, webKey: () => site }).map((p) => [p.code, p.detail, stopsRun(p)]);
+    expect(with_("api.example.org")).toEqual([]);
+    expect(with_(null)).toEqual([]);
+    expect(with_(undefined)).toEqual([["web.key", { why: "gone" }, false]]);
+    expect(with_("www.api.example.org")).toEqual([
+      ["web.key", { why: "site", host: "www.api.example.org" }, false],
+    ]);
+  });
+
+  it("IN-37 · what comes back is read without the key, in a text, a name, a number or an escape", () => {
+    const secret = "20261230777";
+    const mask = masker(secret);
+    const clean = (type: string, body: string) => withoutKey(readAnswer(type, bytes(body)), mask);
+    expect(
+      clean(
+        "application/json",
+        `{"${secret}":[${secret},"a=2026123\\u00307\\u00377",7,true,null]}`,
+      ),
+    ).toEqual({ kind: "json", value: { "***": ["***", "a=***", 7, true, null] } });
+    expect(clean("text/csv", `dia,${secret}\n1,${secret}x`)).toEqual({
+      kind: "csv",
+      rows: [{ dia: "1", "***": "***x" }],
+    });
+    expect(clean("text/plain", `es ${secret}`)).toEqual({ kind: "text", text: "es ***" });
+    // Before it is read, where reading it would leave it in pieces: a long figure loses its end, a CSV is cut at commas.
+    const long = masker("12345678901234567890");
+    expect(
+      readAnswer("application/json", bytes('{"k":12345678901234567890,"n":1.5,"t":"7"}'), long),
+    ).toEqual({ kind: "json", value: { k: "***", n: 1.5, t: "7" } });
+    expect(
+      readAnswer("text/csv", bytes("a,b\n1,usuario1,clave2"), masker("usuario1,clave2")),
+    ).toEqual({ kind: "csv", rows: [{ a: "1", b: "***" }] });
   });
 });
 

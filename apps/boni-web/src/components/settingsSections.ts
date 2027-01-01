@@ -9,6 +9,7 @@ export type Section =
   | "decisions"
   | "mail"
   | "banks"
+  | "connections"
   | "notices"
   | "situations"
   | "data"
@@ -26,7 +27,9 @@ export function settingsSections(
   return [
     "account",
     // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
-    ...(linked ? (["models", "ai", "decisions", "mail", "banks", "notices"] as const) : []),
+    ...(linked ? (["models", "ai", "decisions", "mail", "banks"] as const) : []),
+    ...(linked && knows.includes("web-keys") ? (["connections"] as const) : []),
+    ...(linked ? (["notices"] as const) : []),
     ...(linked && knows.includes("situations") ? (["situations"] as const) : []),
     ...(linked && (host.saveExport || settings.backup || offline) ? (["data"] as const) : []),
     ...(linked ? (["server"] as const) : []),

@@ -338,6 +338,8 @@ export function summaryWords(
       default:
         // A web by its site, and the list it takes its rows from by where it is.
         if (p.control === "value" && p.of === "address") return webHost(webParts(v)) ?? "";
+        // Which key it is, its own view says: here, that it asks with one.
+        if (step.type === WEB_TYPE && p.key === WEB_PARAMS.key) return t("auto.web.key.has");
         if (step.type === WEB_TYPE && p.key === WEB_PARAMS.list && typeof v === "string")
           return listName(t, v);
         return typeof v === "number"
@@ -639,6 +641,7 @@ export const REASONS: Readonly<
     "code.colUse": { by: "why", of: ["kept", "computed", "unknown"] },
     "limit.over": { by: "limit", of: RUN_LIMIT_KEYS },
     "web.address": { by: "why", of: ADDRESS_FAULTS },
+    "web.key": { by: "why", of: ["gone", "site"] },
   },
   failure: {
     "run.limit": { by: "limit", of: RUN_LIMIT_KEYS },

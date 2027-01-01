@@ -193,6 +193,7 @@ import { openStream } from "./streams.ts";
 import type { LeftItem } from "./today.ts";
 import { purged } from "./trash.ts";
 import type { TurnsService } from "./turnActions.ts";
+import { forgetWebKey, keepWebKey, sealWebKeysWith } from "./webKeys.ts";
 import { type AskPage, accountPages, pagesToday } from "./webPage.ts";
 import { countSearch, searchesLeft, searchOn, searchView, setSearchOn } from "./webSearch.ts";
 
@@ -261,7 +262,10 @@ import { countSearch, searchesLeft, searchOn, searchView, setSearchOn } from "./
  *   GET  /api/agent/access                   -> { types: [{ id, actors }] } who reaches each collection (accessList.ts)
  *   PUT  /api/agent/access/:type             { actor, level | null } -> { id, actors } (a personal device only)
  *   GET  /api/agent/webs                     -> { on, askers: [{ id, name, hosts }] } the automations that ask a web (IN-13)
+ *                                               on a personal device, also { connections, keys } (IN-38, IN-30: never a key)
  *   PUT  /api/agent/webs                     { on } -> the same (a personal device only)
+ *   PUT  /api/agent/webs/keys/:key           { name, site, header?, bearer, key? } -> the same (IN-30; a personal device only)
+ *   DELETE /api/agent/webs/keys/:key         -> the same
  *   GET  /api/agent/search                   -> { on, key, today, max, eur, pages: { today, max } } whether the
  *                                               conversation goes out to the internet, today's questions with their cost
  *                                               (D-121) and the pages read (D-154)
@@ -357,6 +361,8 @@ export class AgentHost {
   sharedDevice: ((account: number, device: string) => boolean) | null = null;
   /** The devices of the account that can still ask in its name, by name (accessList.ts); set by the server. */
   devicesOf: ((account: number) => ReadonlySet<string>) | null = null;
+  /** The key an account's secrets are sealed with (A-05), for the ones of webs (webKeys.ts); set by the server. */
+  dataKeyOf: ((account: number) => Buffer) | null = null;
   /** The accounts' mailboxes (mail.ts), for the actions of «Conectores» (connectorActions.ts); set by the server. */
   mails: Mails | null = null;
   /** A saved chart of the account's first pages (the v1 API's), for one pointed at on the screen (F9; http.ts). */
@@ -559,6 +565,7 @@ export class AgentHost {
       });
       ensureSystemTypes(s);
       ensurePresets(s);
+      sealWebKeysWith(s, () => this.dataKeyOf?.(account) ?? null);
       // A run that started alone and failed tells once per streak, to the app and the phone; what one saved goes to
       // the app only, with its last event (AU-102, AU-167, decision 12; automations/notices.ts).
       // One on a schedule that failed is told to work again too, once it does (task 208, health.ts); and a failure
@@ -1457,6 +1464,8 @@ const OFF_ROUTES = new Set([
   "PUT /api/agent/access/:type",
   "GET /api/agent/webs",
   "PUT /api/agent/webs",
+  "PUT /api/agent/webs/keys/:key",
+  "DELETE /api/agent/webs/keys/:key",
   "GET /api/agent/search",
   "PUT /api/agent/search",
 ]);
@@ -2382,14 +2391,31 @@ async function answerAgent(
       return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
     }
     case "GET /api/agent/webs":
-      return send(res, 200, websView(host.store(who.account)));
+      return send(res, 200, websView(host.store(who.account), who.trust === "personal"));
+    // The keys his automations ask with (webKeys.ts, IN-30): written here and never said back.
+    case "PUT /api/agent/webs/keys/:key":
+    case "DELETE /api/agent/webs/keys/:key": {
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const store = host.store(who.account);
+      const id = params.key ?? "";
+      // Deleting one that is not there is done already: a request whose answer was lost is sent again.
+      if (route.startsWith("DELETE ")) forgetWebKey(store, id);
+      else {
+        const why = keepWebKey(store, id, ((await bodyOf(req)) ?? {}) as Record<string, unknown>);
+        if (why)
+          return send(res, why === "no-store" ? 503 : why === "not-found" ? 404 : 400, {
+            error: why,
+          });
+      }
+      return send(res, 200, websView(store, true));
+    }
     case "PUT /api/agent/webs": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       const on = ((await bodyOf(req)) as { on?: unknown } | null)?.on;
       if (typeof on !== "boolean") return send(res, 400, { error: "bad-request" });
       const store = host.store(who.account);
       setWebsOn(store, on);
-      return send(res, 200, websView(store));
+      return send(res, 200, websView(store, true));
     }
     case "GET /api/agent/search":
       return send(res, 200, host.searchState(who.account));

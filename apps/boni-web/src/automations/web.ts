@@ -8,6 +8,7 @@ import {
   type Automation,
   addressFault,
   addressOf,
+  keyOf,
   loweredWeb,
   type ParamValue,
   type Step,
@@ -122,7 +123,7 @@ export const addressWords = (t: T, value: ParamValue): string =>
     )
     .join("");
 
-/** His permission for the address it has now (IN-07), or without it. */
+/** His permission for the address and the key it has now (IN-07, IN-35), or without it. */
 export function allowed(draft: Automation, step: string, on: boolean): Automation {
   return {
     ...draft,
@@ -131,15 +132,15 @@ export function allowed(draft: Automation, step: string, on: boolean): Automatio
       const parts = addressOf(s);
       const { [WEB_PARAMS.allowed]: _had, ...params } = s.params;
       return on && parts && !addressFault(parts)
-        ? { ...s, params: { ...params, [WEB_PARAMS.allowed]: webPrint(parts) } }
+        ? { ...s, params: { ...params, [WEB_PARAMS.allowed]: webPrint(parts, keyOf(s)) } }
         : { ...s, params };
     }),
   };
 }
 
-/** Another address has no permission: it goes with the one it was given for. */
+/** Another address, or another key, has no permission: it goes with the one it was given for. */
 export const withoutPermission = (params: Step["params"], type: string, key: string) => {
-  if (type !== WEB_TYPE || key !== WEB_PARAMS.address) return params;
+  if (type !== WEB_TYPE || (key !== WEB_PARAMS.address && key !== WEB_PARAMS.key)) return params;
   const { [WEB_PARAMS.allowed]: _had, ...rest } = params;
   return rest;
 };

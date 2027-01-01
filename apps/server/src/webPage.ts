@@ -6,7 +6,7 @@
  */
 import { PAGE_LIMITS, type PageRead, type Pages, ToolError } from "@boni/agent";
 import { pageText } from "@boni/mail";
-import { askWeb, type WebAnswer, WebError } from "@boni/net";
+import { askWeb, type WebAnswer, WebError, type WebKeyHeader } from "@boni/net";
 import type { UserStore } from "@boni/store";
 import { dayOf } from "./automations/mailCap.ts";
 import { searchOn } from "./webSearch.ts";
@@ -18,13 +18,17 @@ export const pagesToday = (store: UserStore, now: number, zone: string): number 
 
 /** How a page is asked: a test puts its own. */
 export type AskPage = (address: string) => Promise<WebAnswer>;
-/** The narrow request for a page, of the chat and of an automation's «Consultar una web» that reads one (D-165). */
-export const askPage: AskPage = (address) =>
+/**
+ * The narrow request for a page, of the chat and of an automation's «Consultar una web» that reads one (D-165): only the
+ * second may bring a key of the owner's (IN-30).
+ */
+export const askPage = (address: string, key?: WebKeyHeader): Promise<WebAnswer> =>
   askWeb(address, {
     maxBytes: PAGE_LIMITS.bytes,
     timeoutMs: PAGE_LIMITS.timeoutMs,
     redirects: PAGE_LIMITS.redirects,
     page: true,
+    ...(key ? { key } : {}),
   });
 
 const WHY: Readonly<Record<WebError["code"], string>> = {
@@ -32,6 +36,7 @@ const WHY: Readonly<Record<WebError["code"], string>> = {
   shape: "page-loop",
   redirects: "page-loop",
   "other-site": "page-moved",
+  keyed: "page-moved",
   "not-public": "page-private",
   certificate: "page-certificate",
   "no-answer": "page-silent",
@@ -77,8 +82,11 @@ function start(text: string, max: number): string {
   return at > max * 0.9 ? head.slice(0, at) : head.replace(/[\ud800-\udbff]$/, "");
 }
 
-/** What an answer says, as a page read by someone; throws why it says nothing. */
-export function readPage(answer: WebAnswer): PageRead {
+/**
+ * What an answer says, as a page read by someone; throws why it says nothing. `mask`: what takes out of it the key it was
+ * asked with (IN-37), before anything is cut, as half a key is not found after.
+ */
+export function readPage(answer: WebAnswer, mask: (text: string) => string = (x) => x): PageRead {
   if (answer.status < 200 || answer.status >= 300)
     throw new ToolError(`page-status-${answer.status}`);
   const mime = (answer.type.split(";")[0] as string).trim().toLowerCase();
@@ -89,12 +97,13 @@ export function readPage(answer: WebAnswer): PageRead {
   )
     throw new ToolError("page-pdf");
   if (!html && mime !== "" && !mime.startsWith("text/")) throw new ToolError("page-type");
-  const raw = decoded(answer.type, answer.body);
+  const raw = mask(decoded(answer.type, answer.body));
   if (raw.includes("\u0000")) throw new ToolError("page-type");
-  const page =
+  const read =
     html || /^\s*<(?:!doctype|html)/i.test(raw)
       ? pageText(raw)
       : { title: "", text: raw.trim(), cut: false };
+  const page = { title: mask(read.title), text: mask(read.text), cut: read.cut };
   // Nothing to read without running its scripts, which nobody does here.
   if (!/[\p{L}\p{N}]/u.test(page.text)) throw new ToolError("page-empty");
   const text = start(page.text, PAGE_LIMITS.text);

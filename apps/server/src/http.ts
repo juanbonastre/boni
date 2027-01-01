@@ -23,8 +23,9 @@ import {
   keepsServer,
   sessionOf,
   signedInDevices,
+  wrappedKeysIn,
 } from "@boni/identity";
-import { languageOf, setLanguage, type UserStore } from "@boni/store";
+import { languageOf, setLanguage, type UserStore, wrappedKeyProvider } from "@boni/store";
 import { automationRowTarget, dataRowTarget, readShow } from "@boni/views";
 import {
   accountForDevices,
@@ -106,6 +107,7 @@ import {
   changeColumn,
   changedRows,
   collectionGone,
+  columnsAsked,
   copyRow,
   createCollection,
   createRow,
@@ -497,6 +499,10 @@ export function observationsOf(
 
 export function makeApp(opts: ServerOptions): App {
   const { db, key, feeds, push } = opts;
+  if (opts.agent && !opts.agent.dataKeyOf) {
+    const keys = wrappedKeyProvider(key, wrappedKeysIn(db));
+    opts.agent.dataKeyOf = (account) => keys.dataKey(String(account));
+  }
   const writable = opts.write === true;
   const routes = opts.routes ?? ROUTES;
   // Apart for each entry: whoever fails on purpose at the one open to the internet does not keep the owner from signing in
@@ -1228,8 +1234,11 @@ export function makeApp(opts: ServerOptions): App {
         req.method !== "GET" &&
         req.method !== "POST" &&
         req.method !== "PUT" &&
-        // Only a conversation is deleted here (to the trash).
-        !(req.method === "DELETE" && route === "DELETE /api/agent/conversations/:id")
+        // Only a conversation is deleted here (to the trash), and a key of a web.
+        !(
+          route === "DELETE /api/agent/conversations/:id" ||
+          route === "DELETE /api/agent/webs/keys/:key"
+        )
       )
         return send(res, 404, { error: "not-found" });
       const s = sessionUser(db, tokenOf(req));
@@ -1691,7 +1700,7 @@ export function makeApp(opts: ServerOptions): App {
           const b = await bodyOf(req);
           const made =
             b.sample === undefined
-              ? createCollection(store, b, s.device)
+              ? createCollection(store, b, s.device, columnsAsked(b))
               : addSample(store, b.sample, s.device);
           return send(res, 200, made);
         }

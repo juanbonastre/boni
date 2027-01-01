@@ -585,6 +585,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/observations/cuts/:cut/restore": "recupera un tramo que borró (DT-26)",
   "DELETE /api/observations/cuts/:cut": "borra un tramo para siempre, sin Deshacer (DT-26)",
   "PUT /api/agent/search": "si la conversación busca en internet (D-121)",
+  "PUT /api/agent/webs/keys/:key": "las claves de las webs que consulta (A-05, IN-30)",
+  "DELETE /api/agent/webs/keys/:key": "las claves de las webs que consulta (A-05, IN-30)",
   "PUT /api/agent/webs": "si sus automatizaciones salen a internet (IN-13)",
   "PUT /api/agent/access/:type": "quién llega a una colección y con qué nivel (DT-20)",
   "PUT /api/shares/:type/:account": "con quién comparte una colección y qué ve de ella (D-139)",

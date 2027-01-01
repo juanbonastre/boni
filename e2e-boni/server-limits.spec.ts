@@ -32,6 +32,7 @@ test("T-28 · the stand-in server takes and refuses what the real one does", asy
       { id: FUTURE, title: "De mañana", spec: FUTURE_SPEC },
     ] as never,
     automations: [{ id: AUTOMATION, name: AUTOMATION_NAME }],
+    webs: {},
     recorded: { series: [], known: ["location"] },
     shares: { people: [{ id: 2, name: "berta" }] },
     shared: [

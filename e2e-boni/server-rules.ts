@@ -31,6 +31,11 @@ import {
 import { APP_ID } from "../packages/banks/src/model.ts";
 import { isoToDay } from "../packages/calendar/src/codec.ts";
 import { MAX_NAME, MAX_OPTIONS, nameKey, sameName } from "../packages/entities/src/names.ts";
+import {
+  newColumn as checkedColumn,
+  MAX_NEW_COLUMNS,
+  NewCollectionError,
+} from "../packages/entities/src/newCollection.ts";
 import { joinClashes } from "../packages/entities/src/ops.ts";
 import { placeOf } from "../packages/entities/src/places.ts";
 import {
@@ -48,6 +53,7 @@ import {
   MAX_TEXT,
   nameWith,
 } from "../packages/entities/src/values.ts";
+import { type WebKeyInfo, webKeyWrong } from "../packages/entities/src/webKey.ts";
 import { LEVELS as LEVELS_OF_ACCESS, PART_LEVELS } from "../packages/store/src/levels.ts";
 import { type ButtonBlock, buttonDoes, pressedAs } from "../packages/views/src/buttons.ts";
 import { catalogueErrors } from "../packages/views/src/catalogue.ts";
@@ -114,6 +120,8 @@ export interface Held {
   memory(id: string, version: unknown): boolean;
   /** «Modelos» as last answered: his own models in their order (not the server's), and the labels there are. */
   models: { own: string[]; tags: { id: string; name: string }[] };
+  /** The keys of webs, as everybody knows them (IN-30). */
+  webKeys: readonly WebKeyInfo[];
 }
 
 const no = (status: number, error: string, more: Rec = {}): Answer => [
@@ -306,12 +314,34 @@ function badOptions(raw: unknown, was: readonly { id: string; name: string }[]):
 /** The sample tables the server offers (D-181), in Spanish. */
 export const samplesOffered = () => offers("es");
 
+/** The columns a new one comes with, each by itself (`columnsAsked`, data.ts); two of one name are said at the end. */
+function badColumns(b: Rec): Answer | null {
+  if (b.title !== undefined && typeof b.title !== "string") return bad("bad-body");
+  if (b.columns === undefined) return null;
+  if (!Array.isArray(b.columns) || b.columns.length > MAX_NEW_COLUMNS) return bad("bad-body");
+  for (const c of b.columns.map(rec)) {
+    if (typeof c.name !== "string" || typeof c.type !== "string") return bad("bad-body");
+    try {
+      const options = Array.isArray(c.options)
+        ? c.options.filter((x) => typeof x === "string")
+        : null;
+      checkedColumn({ name: c.name, type: c.type, options });
+    } catch (e) {
+      if (e instanceof NewCollectionError) return bad(e.code, e.detail);
+      throw e;
+    }
+  }
+  return null;
+}
+
 function newCollection(b: Rec, held: Held): Answer | null {
   if (b.sample !== undefined) {
     const sample = typeof b.sample === "string" ? offered(b.sample, "es") : undefined;
     if (!sample) return no(400, "bad-body");
     return held.collections.some((c) => sameName(c.name, sample.name)) ? no(409, "taken") : null;
   }
+  const columns = badColumns(b);
+  if (columns) return columns;
   const wrong = badName(b.name);
   if (wrong) return wrong;
   if (
@@ -321,7 +351,14 @@ function newCollection(b: Rec, held: Held): Answer | null {
   )
     return no(404, "not-found");
   const name = trimmed(b.name);
-  return held.collections.some((c) => sameName(c.name, name)) ? no(409, "taken") : null;
+  if (held.collections.some((c) => sameName(c.name, name))) return no(409, "taken");
+  const names = [trimmed(b.title) || "Título"];
+  for (const c of (b.columns ?? []) as { name: string }[]) {
+    if (names.some((x) => sameName(x, c.name.trim())))
+      return bad("column-taken", { name: c.name.trim() });
+    names.push(c.name.trim());
+  }
+  return null;
 }
 
 function renamedCollection(type: Collection, b: Rec, held: Held): Answer | null {
@@ -1249,6 +1286,11 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
   if (method === "PUT" && rest === "visibility")
     return b.level !== "private" && LEVELS.includes(b.level) ? null : bad("bad-level");
   if (method === "PUT" && /^access\/[^/]+$/.test(rest)) return newLevel(b);
+  const webKey = /^webs\/keys\/([^/]+)$/.exec(rest);
+  if (webKey && method === "PUT") {
+    const why = webKeyWrong(webKey[1] as string, b, held.webKeys);
+    return why && no(why === "not-found" ? 404 : 400, why);
+  }
   const answered = /^requests\/([^/]+)\/answer$/.exec(rest);
   if (answered && method === "POST") {
     const whose = held.asks(answered[1] as string);

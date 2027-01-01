@@ -2562,6 +2562,20 @@ AU-222). Who answers it or puts it away is what the server
   last, opens the key's file under it with the focus there, and keeps the banks. What cannot be taken back («Desconectar», «Quitar») asks once
   more in its own place, with the focus on the one that does it, and «Cancelar» gives it back. The bank's words are
   always plain text.
+  **Conexiones** (docs/internet.md §12, D-183; `ConnectionSettings.tsx`, `ConnectionForm.tsx`), after «Bancos», only on a
+  personal device: one muted line on what a connection is; a row per automation that asks a web, with its name, its site
+  and how its last time went («Última consulta: hoy, 07:00», «Falló hoy, 07:00: …» in `--bad`, «Sin terminar»), «Abrir» (its
+  editor) or «Seguir» (the form), «Eliminar», which asks once in its place and has «Deshacer», and its switch; when the
+  web does not take its key, «Cambiar la clave». Then «Conexión nueva» and, if there is any, «Claves»: name, site and who
+  uses it, «Cambiar» (the fields open in its row; the key empty keeps the one there is) and «Eliminar». «Conexión nueva» opens
+  in place of the list, under «‹ Conexión nueva»: one column of fields, filled downwards. Name, address and key first; what
+  depends on the answer (the list, the table, the data, what tells a row from another, how often) is not there until
+  «Consultar» brings one. Each datum is a row: its name in the answer with its first three values beside, muted, and under it
+  its column and kind; in a table of his, one select with «No guardar» first. Over the buttons, in a box, the sentence of
+  what it will do; beside «Crear», while it cannot be pressed, what is missing. «Consultar» is the primary button until there
+  is an answer, and then «Crear» is. While it asks, the fields are disabled and the focus comes back to the button. Esc goes
+  back to the list and keeps what was written, in memory only, as does another section; a key that was typed is never
+  shown again, and one that the web refused leaves its field empty and ready for another.
   **Correo**: not connected, server (empty, «imap.example.com» as its example), folder, user and app password, and "Conectar", which
   tries the connection before anything is kept (a wrong password, or a folder that is not there, is said under the form); on a phone one field per row,
   the user's with the keyboard for addresses; what is typed stays, in memory only, until

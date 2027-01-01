@@ -126,4 +126,16 @@ export {
   nameWith,
   type ValueResult,
 } from "./values.ts";
+export {
+  AUTHORIZATION,
+  headerFault,
+  keyFault,
+  keyHeader,
+  MASK,
+  masker,
+  WEB_KEYS,
+  type WebKeyInfo,
+  type WebKeyWrong,
+  webKeyWrong,
+} from "./webKey.ts";
 export { compareWords } from "./wordOrder.ts";

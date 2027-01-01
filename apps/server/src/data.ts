@@ -16,6 +16,7 @@ import {
   label,
   MAX_LONGTEXT,
   MAX_NAME,
+  MAX_NEW_COLUMNS,
   MAX_OPTIONS,
   MAX_TEXT,
   NewCollectionError,
@@ -23,6 +24,7 @@ import {
   nameTaken,
   nameWith,
   newCollection,
+  newColumn,
   optionAs,
   placeOf,
   ROLE_TYPES,
@@ -1414,6 +1416,36 @@ export function createCollection(
   }
   refusedAs("bad-body", () => store.applySchema({ op: "create_type", type: def }, meta(who)));
   return { id: def.id };
+}
+
+/** The columns and the title's name a new collection is asked with by his hand («Conexión nueva», IN-38), checked. */
+export function columnsAsked(body: unknown): { title?: string; columns?: readonly NewColumn[] } {
+  const b = (body && typeof body === "object" ? body : {}) as {
+    title?: unknown;
+    columns?: unknown;
+  };
+  if (b.title !== undefined && typeof b.title !== "string") throw new DataError("bad-body");
+  const title = b.title === undefined ? {} : { title: b.title };
+  if (b.columns === undefined) return title;
+  if (!Array.isArray(b.columns) || b.columns.length > MAX_NEW_COLUMNS)
+    throw new DataError("bad-body");
+  try {
+    return {
+      ...title,
+      columns: b.columns.map((c: unknown) => {
+        const o = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
+        if (typeof o.name !== "string" || typeof o.type !== "string")
+          throw new DataError("bad-body");
+        const options = Array.isArray(o.options)
+          ? o.options.filter((x): x is string => typeof x === "string")
+          : null;
+        return newColumn({ name: o.name, type: o.type, options });
+      }),
+    };
+  } catch (e) {
+    if (e instanceof NewCollectionError) throw new DataError(e.code, e.detail);
+    throw e;
+  }
 }
 
 // ------------------------------------------------------------------ columns (task 40: as Notion's properties)
