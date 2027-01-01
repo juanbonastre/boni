@@ -125,7 +125,7 @@ class CallSpeech(private val language: String, private val speak: (text: String,
 }
 
 /** The phone's microphone, open for as long as the call lasts: opened at each turn, his first word would be lost. */
-private class CallMic {
+private class CallMic(private val trace: CallTrace?) {
     private val heard = LinkedBlockingDeque<ShortArray>(KEPT)
 
     @Volatile private var closed = false
@@ -178,6 +178,7 @@ private class CallMic {
                 val x = ShortArray(Cutter.RATE * CHUNK_MS / 1000)
                 val n = microphone.read(x, 0, x.size)
                 check(n > 0) { "it gave $n" }
+                trace?.heard(x, n)
                 while (!heard.offer(if (n == x.size) x else x.copyOf(n))) heard.poll()?.fill(0)
             }
         } finally {
@@ -248,7 +249,7 @@ class CallVoice(
     override fun soon(texts: List<String>) = speech.soon(texts)
 
     /** Open from the first word of Boni's: one that failed is tried again. */
-    private fun ears(): CallMic = mic?.takeIf { it.failed == null } ?: CallMic().also { mic = it }
+    private fun ears(): CallMic = mic?.takeIf { it.failed == null } ?: CallMic(call.trace).also { mic = it }
 
     override fun say(text: String, his: Boolean) {
         check()
@@ -261,6 +262,7 @@ class CallVoice(
         if (call.does != LiveCall.Does.WAITS) call.does = LiveCall.Does.SPEAKS
         call.words = LiveCall.Words(text, his)
         call.heard = ""
+        call.trace?.add("says", "text" to text)
         Calls.redraw()
     }
 
@@ -297,6 +299,22 @@ class CallVoice(
         var over = false
             private set
 
+        /** How loud what comes is and from what level it may be a voice, now and then: for a try's log. */
+        private val levels = StringBuilder()
+        private var chunks = 0
+
+        private fun level(loud: Double, over: Double) {
+            if (call.trace == null || chunks++ % LEVEL_CHUNKS != 0 || levels.length > MOST_LEVELS) return
+            levels.append((loud * 10_000).toInt()).append('/').append((over * 10_000).toInt()).append(' ')
+        }
+
+        /** How it ended, in a try's log. */
+        fun log(text: String) = call.trace?.add(
+            "heard", "text" to text, "voice" to listening.voiceMs, "silent" to listening.silentMs, "noisy" to listening.noisy,
+            "unclear" to listening.unclear, "flat" to listening.flat, "over" to over, "touched" to (asking.picked >= 0),
+            "listened" to listening.ms, "levels" to levels.toString().trim(),
+        )
+
         /** All that the microphone has given; true when there is no more to listen to. `boni`: how loud Boni is now. */
         fun hear(boni: Double, waitMs: Long = 0): Boolean {
             val mic = mic ?: return false
@@ -304,7 +322,9 @@ class CallVoice(
             var done = false
             while (x != null && !done) {
                 val loud = Loudness.raw(x.size) { i -> x!![i].toInt() }
-                done = listening.push(x, x.size, around.over(boni, loud, his = listening.voiceMs > 0 && listening.silentMs < 1_000))
+                val least = around.over(boni, loud, his = listening.voiceMs > 0 && listening.silentMs < 1_000)
+                level(loud, least)
+                done = listening.push(x, x.size, least)
                 if (boni == 0.0) call.loud = Loudness.seen(loud)
                 x.fill(0)
                 x = if (done) null else mic.next(0)
@@ -394,6 +414,7 @@ class CallVoice(
             val played = CallPlayed(now())
             var at = 0
             var low = false
+            var sounds = false
             while (track.playbackHeadPosition < frames) {
                 check()
                 val n = if (at == all.size) 0 else {
@@ -402,6 +423,10 @@ class CallVoice(
                 val head = track.playbackHeadPosition
                 if (n < 0 || played.stuck(now(), head)) throw CallTalk.Cannot(CallWhy.NO_SOUND)
                 at += n
+                if (head > 0 && !sounds) {
+                    sounds = true
+                    call.trace?.add("sounds", "ms" to frames * 1000L / said.rate)
+                }
                 if (head > 0 && ear != null && ear.since == Long.MAX_VALUE) ear.since = now()
                 if (head > 0 && ended > 0) {
                     call.replies.add(LiveCall.Reply(restMs, readMs, now() - ended - restMs - readMs))
@@ -411,7 +436,10 @@ class CallVoice(
                 call.loud = Loudness.seen(loud)
                 if (ear == null) overheard(loud) else {
                     ear.hear(loud)
-                    if (ear.enough) return true
+                    if (ear.enough) {
+                        call.trace?.add("stops", "ms" to head * 1000L / said.rate)
+                        return true
+                    }
                     if (ear.talks != low) {
                         low = ear.talks
                         track.setVolume(if (low) LOW else 1f)
@@ -464,7 +492,11 @@ class CallVoice(
         val bytes = ByteBuffer.allocate(piece.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         piece.forEach(bytes::putShort)
         piece.fill(0)
-        recognise(bytes.array(), speech.lead())
+        val lead = speech.lead()
+        val since = System.nanoTime()
+        recognise(bytes.array(), lead).also {
+            call.trace?.read(bytes.array(), lead != null, it, (System.nanoTime() - since) / 1_000_000)
+        }
     }
 
     /** Its screen is open and shows the answers: a locked phone does not show his. */
@@ -516,6 +548,7 @@ class CallVoice(
         val quiet = now() - listening.silentMs
         val text = if (asking.picked < 0) ear.clean(listening.text { read(it, asking) }) else ""
         check()
+        ear.log(text)
         slowMs = listening.tookMs
         if (text.isNotBlank()) {
             // What he would have been waited for anyway is no time of the reading's, which goes on meanwhile.
@@ -604,6 +637,10 @@ class CallVoice(
     }
 
     internal companion object {
+        /** A level is written down of one chunk in ten, five a second; and how many letters of them at most. */
+        const val LEVEL_CHUNKS = 10
+        const val MOST_LEVELS = 4_000
+
         /** When his words are already an answer, a short rest is the end of them. */
         const val ANSWERED_MS = 500
 

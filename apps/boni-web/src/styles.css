@@ -2463,6 +2463,32 @@ section:has(> .while) > .setting {
   min-height: 0;
   border-block: 0;
 }
+/* The calls he tried (D-186): each with what Boni understood, and what can be done with it under it. */
+.call-trial {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.call-trial-when {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.call-trial-heard {
+  overflow-wrap: anywhere;
+}
+.call-trial-does {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.call-trials > .btn {
+  margin-top: 10px;
+}
 /* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
 .bank-steps {
   display: flex;
@@ -16112,6 +16138,9 @@ fieldset.auto-list {
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+  .auto-log > .auto-log-line {
+    -webkit-line-clamp: 3;
   }
 }
 .auto-test-go {

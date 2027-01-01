@@ -1064,6 +1064,11 @@ test.describe("the step's view", () => {
       await expect(box.getByRole("spinbutton", { name: "Mínimo" })).toHaveValue("300");
       await box.getByRole("button", { name: "Probar" }).tap();
       await expect(logLine(page)).toHaveText("Prueba completada · no avisó ni guardó");
+      // Whole beside «Ver cada paso» too (D-188).
+      await expect(testBar(page).getByRole("button", { name: "Ver cada paso" })).toBeVisible();
+      expect(
+        await logLine(page).evaluate((el) => el.scrollHeight - el.clientHeight),
+      ).toBeLessThanOrEqual(0);
       await expect(logLine(page)).toHaveAttribute(
         "title",
         "Última prueba hace un momento · completada · 7 pasos · 0,4 s · no escribió nada · habría escrito 129 filas",

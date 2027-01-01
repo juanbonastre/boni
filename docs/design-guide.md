@@ -1975,7 +1975,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   rest of the series is not touched. One at the time of an outside event has no «Pasar a hoy». Five are shown and the
   rest wait behind «Ver 7 más» (the server gives 30 and how many there are); with none, nothing is said.
 - **«Recibir los avisos sin otra aplicación»** (task 358, `PhoneNotices.tsx`, D-114): only on the phone, first in Ajustes ›
-  **Avisos**, and only when the server gives what it needs. A switch with what it costs in its help (a fixed, silent
+  **Avisos**, and only when the server gives what it needs, which the phone asks as «Avisos» opens and as Boni is seen
+  again: never only as the app starts. A switch with what it costs in its help (a fixed, silent
   notification) and under it how it is, in `--muted`: «Conectado», «Conectando…», «Sin conexión desde: Hoy, 20:30», or
   that the notices server does not take the key. Off, who brings them now, or that nobody does. While Android's battery
   saving can stop it, a row under it says so with «Permitir», which opens the system's own question; allowed, the row goes.
@@ -2003,8 +2004,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   it is turned on, and only from the phone that rings: elsewhere it is disabled and says where it is done, and once on it
   says «Llama a pixel» and can be changed or turned off. On that phone, first what it still needs, one thing at a time with
   the button that gives it (the microphone, the notices, the download of the voices with its «%», the screen over the lock),
-  then «Probar una llamada», which rings in a few seconds and keeps nothing. Then the hours, how many a day and the time
+  then «Probar una llamada», which rings in a few seconds. Then the hours, how many a day and the time
   between two. A server or an app from before shows none of it.
+- **«Llamadas de prueba»** (task 430, D-186; `CallTrialList.tsx`), last of Avisos, on the phone that made them and only while there is
+  any: a line says that they delete themselves after 7 days and where the sound is. Each: when it was, with the bin at its right, pressed twice; how long it lasted and its
+  average wait; «Entendió: «…»», or «No entendió nada.»; and under that, in one row that wraps, «Bien · Regular · Mal» (a segmented
+  control; the one pressed again is taken back), ▶ that turns into ■ while it is heard (one at a time), «Enviar», which gives way to
+  «Enviada». «Borrar todas» at the end, also twice. After deleting, the focus goes to the list's name.
+  The call's own screen asks «¿Cómo ha ido?» as a try ends, with the same three, and waits 30 seconds for it.
 - **«Situaciones»** (task 373, D-127; `SituationSettings.tsx`, docs/llamadas.md §12; shown only where the server has them
   turned on, `SITUATIONS`): a section of its own in Ajustes, after
   Avisos. A line says what they are for; then each one with its name, what begins it («Al conectarse este móvil a: …», or
@@ -3081,7 +3088,7 @@ AU-222). Who answers it or puts it away is what the server
   flask (the primary one, with the run arrow, is «Ejecutar» in the header: D-188), and, beside it, the
   «Registro» folded in 12 px `--muted`, in one line, or in two where it does not fit: «Sin probar · no avisa ni guarda», then one
   state, «Prueba completada · no avisó ni guardó» (never cut: in a canvas under 760 px the bar takes its whole width with the
-  zoom over it, and under 560 px the word «Registro» is only heard), or «Falló en «Si»» and «2 problemas»
+  zoom over it, and under 560 px the word «Registro» is only heard and the line may take three), or «Falló en «Si»» and «2 problemas»
   in `--bad`, underlined: a click selects that step (or the first with a problem; a step deleted since keeps its name,
   with no link). When it was, its steps, how long and what it would have written are its tooltip and the first line of
   what it unfolds. With several triggers «Probar»

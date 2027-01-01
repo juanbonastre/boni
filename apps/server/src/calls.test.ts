@@ -3,12 +3,13 @@
 // and a calendar made up by the test and its own clock; at the end, once through the server's routes and a real sealed
 // message, as his phone would.
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fromLocal, todayIn } from "@boni/calendar";
+import { issueSession } from "@boni/identity";
 import { timeouts } from "@boni/pace";
 import { restoreBackup, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1816,6 +1817,50 @@ it("D-127 · by the server's routes: his phone turns it on, hears it sealed for 
       taken: true,
     });
     expect((await call(phone, "POST", path, { what: "over" })).body).toEqual({ ok: true });
+    // The logs of the calls he tried, and the sound of the one he sends (D-186): what an assistant of his reads.
+    const trials = "/api/data/calls/trials";
+    const began = Date.now();
+    const tried = (body: unknown) => call(phone, "PUT", trials, body);
+    expect((await tried({ trials: [{ id: "t-1", began: "ayer" }] })).status).toBe(400);
+    expect((await tried({ trials: [{ id: "t-1", began, mark: "bad" }] })).status).toBe(200);
+    const sound = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(40 + 3200, 1)]);
+    const given = { sound: sound.toString("base64") };
+    expect((await call(laptop, "PUT", `${trials}/t-1/sound`, given)).status).toBe(404);
+    expect((await call(phone, "PUT", `${trials}/t-1/sound`, {})).status).toBe(400);
+    expect((await call(phone, "PUT", `${trials}/t-1/sound`, given)).status).toBe(200);
+    const assistant = issueSession(db, "elena", "Asistente", {
+      listener: "tailnet",
+      scope: ["read"],
+    })?.token;
+    const asked = async (name: string, args: object = {}) =>
+      JSON.parse(
+        (
+          await call(assistant ?? "", "POST", "/api/mcp", {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: args },
+          })
+        ).body.result.content[0].text,
+      );
+    expect(await asked("call_trials")).toEqual({ trials: [{ id: "t-1", began, mark: "bad" }] });
+    expect(await asked("call_trial_sound", { id: "t-1", from: 90 })).toEqual({
+      ms: 100,
+      from: 90,
+      rate: 16_000,
+      pcm_base64: Buffer.alloc(320, 1).toString("base64"),
+    });
+    // Another phone's go once it has no session: it may have left before it said what was deleted on it.
+    const other = await login("Otro móvil");
+    const its = { trials: [{ id: "t-2", began }] };
+    expect((await call(other, "PUT", trials, its)).status).toBe(200);
+    expect((await call(other, "PUT", `${trials}/t-2/sound`, given)).status).toBe(200);
+    await agent.calls?.tick([1]);
+    expect((await asked("call_trials")).trials).toHaveLength(2);
+    await call(other, "POST", "/api/logout");
+    await agent.calls?.tick([1]);
+    expect((await asked("call_trials")).trials).toEqual([{ id: "t-1", began, mark: "bad" }]);
+    expect(readdirSync(agent.trialSounds(1) as string)).toHaveLength(1);
     // A situation, by its own routes: the laptop's word counts for nothing. Turned off, there are no such routes.
     const at = "/api/data/situations";
     expect((await call(phone, "POST", at, { name: "En el coche" })).status).toBe(404);

@@ -98,6 +98,7 @@ import {
   windowsOf,
 } from "./calendarStore.ts";
 import { Calls } from "./calls.ts";
+import { setTrialSound, setTrials } from "./callTrials.ts";
 import type { MailService } from "./connectorActions.ts";
 import type { CopiesOut } from "./copiesOut.ts";
 import { COPY_CAN, copyAsked } from "./copy.ts";
@@ -693,6 +694,11 @@ export function makeApp(opts: ServerOptions): App {
         push: (account, device, message, o) =>
           push.tell(account, device, message, o).catch(() => false),
         reaches: (account, device) => push.tells(account, device),
+        trials: {
+          sounds: (account) => agentHost.trialSounds(account),
+          signedIn: (account, device) =>
+            signedInDevices(db, account, "").some((d) => d.id === device),
+        },
         busy: async (account, leaving) => {
           const source = freeSource(account, agentHost.tz);
           return source ? busyNow(source, leaving) : false;
@@ -1396,6 +1402,7 @@ export function makeApp(opts: ServerOptions): App {
           recorded: async (from, to) =>
             (await observations?.segments(s.user.id, { from, to }, `mcp:${s.device}`)) ?? [],
           failures: (day, time) => (opts.agent as AgentHost).failures(s.user.id, day, time),
+          sounds: opts.agent.trialSounds(s.user.id),
         },
       );
       if (out === null) {
@@ -1666,6 +1673,24 @@ export function makeApp(opts: ServerOptions): App {
           const device = sessionOf(db, tokenOf(req))?.device;
           if (!calls || !device) return send(res, 404, { error: "not-found" });
           const bad = () => send(res, 400, { error: "bad-request" });
+          if (url.pathname.startsWith("/api/data/calls/trials")) {
+            if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+            const sounds = opts.agent.trialSounds(s.user.id);
+            if (route === "PUT /api/data/calls/trials/:id/sound") {
+              const r = setTrialSound(
+                store,
+                sounds,
+                device.id,
+                params.id ?? "",
+                await bodyOf(req),
+                now(),
+              );
+              if (r === "gone") return send(res, 404, { error: "not-found" });
+              return r === "bad" ? bad() : send(res, 200, { ok: true });
+            }
+            const set = setTrials(store, sounds, device.id, await bodyOf(req), now());
+            return set === "bad" ? bad() : send(res, 200, { ok: true });
+          }
           if (route === "PUT /api/data/calls") {
             const set = await calls.set(s.user.id, device, await bodyOf(req));
             if (set === "bad") return bad();

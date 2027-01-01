@@ -149,6 +149,10 @@
     <string name="call_why_too_long">La llamada ha llegado a los diez minutos.</string>
     <string name="call_why_cut">Algo ha fallado en el móvil y la llamada se ha cortado.</string>
     <string name="call_go_on">Seguir en Boni</string>
+    <string name="call_trial_how">¿Cómo ha ido?</string>
+    <string name="call_trial_good">Bien</string>
+    <string name="call_trial_fair">Regular</string>
+    <string name="call_trial_bad">Mal</string>
     <string name="call_trial">Prueba</string>
     <string name="call_trial_question">¿Qué tal suena esta llamada?</string>
 </resources>

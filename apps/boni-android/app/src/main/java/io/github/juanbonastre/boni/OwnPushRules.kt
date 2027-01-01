@@ -64,6 +64,15 @@ object OwnPushRules {
     fun own(offered: Boolean, choice: String?, otherApp: Boolean): Boolean =
         offered && (choice == OWN || (choice != APP && !otherApp))
 
+    private const val ASK_MS = 60 * 60_000L
+    private const val ASK_NONE_MS = 60_000L
+
+    /**
+     * Whether the server is asked again what it gives, as Boni is seen again: it may have got its key, or another one, with
+     * the app open behind others for days. `ago`, since it last said (ms); null, it has not. Soon while it gives nothing.
+     */
+    fun askAgain(offered: Boolean, ago: Long?): Boolean = ago == null || ago >= if (offered) ASK_MS else ASK_NONE_MS
+
     // ---------- the apps it brings messages to ----------
     const val CALENDAR = "io.github.juanbonastre.bonicalendar"
 
