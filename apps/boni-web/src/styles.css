@@ -2526,6 +2526,10 @@ section:has(> .while) > .setting {
 .bank-steps .setting {
   border-bottom: 0;
 }
+.bank-steps p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
 .bank-address {
   overflow-wrap: anywhere;
 }

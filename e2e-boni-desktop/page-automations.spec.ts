@@ -227,7 +227,11 @@ test("AU-131 · AU-132 · AU-134 · AU-136 · F17's criterion: «Calcular» take
   ]);
   await ask(w, "PUT", `api/pages/${page}`, { spec: spec(calc, tell) });
   await w.reload();
-  await w.locator(".sidebar").getByRole("button", { name: "Mis gastos", exact: true }).click();
+  // Of «Páginas»: made while the app was still signing in, it is the page the app opens, in «Recientes» too.
+  await w
+    .getByRole("list", { name: "Páginas" })
+    .getByRole("button", { name: "Mis gastos", exact: true })
+    .click();
 
   await w.getByRole("button", { name: "Calcular", exact: true }).click();
   const drawn = w.locator('.blk[data-block="b_grafica"] .blk-shown');

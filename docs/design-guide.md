@@ -2565,14 +2565,14 @@ AU-222). Who answers it or puts it away is what the server
   «Borrar»), and the deleted stretches, each with the days left and «Recuperar». Keeping less deletes for good: «Guardar
   menos», then «¿Para siempre? Pulsa otra vez». What the phone does not allow is said with a button to its permissions.
   **Bancos** (docs/bancos.md §7): with no application, the four steps as a numbered list, the return address with
-  «Copiar» in the second, the key's file in the last; a file with no id in its name asks for it. With it, the country and
+  «Copiar» in the second and under it the rest of the provider's form by the names it has there, the key's file in the last; a file with no id in its name asks for it. With it, the country and
   the bank as two selects and «Conectar»; the bank's site opens outside, and a row says it waits («Dejar de esperar»)
   until the consent is seen by itself. With a bank, in this order: whether an account is the one his movements call
   otherwise («Sí, es esa»); what waits, «Abrir «Banco»» and «Apuntar N» (a toast with «Deshacer»), «Ver cuáles» closed,
   «Dudosos» and «Repetidos» open, each line with its words, day, account, amount on the right and its buttons under it;
   «Apuntar solo»; with several collections of money, «Dónde va tu dinero», a select of them (D-169; also with no bank); «Cerrar un mes» with «Cerrar noviembre» (the last whole month; also with no bank, for whoever keeps
   statements), which closes Ajustes and asks for it in a new conversation (D-152); each bank with the days its consent has left (in `--bad` from seven), «Renovar» and «Desconectar»; its
-  accounts, each with its switch, its last reading (and how many movements were not understood) or why there was none, and
+  accounts, each with its name, the last four of its IBAN and its currency when it is not the euro, its switch, its last reading (and how many movements were not understood) or why there was none, and
   «Cómo se apunta» closed; «Leer ahora»; «Conectar otro banco» and «Aplicación y clave», closed. «Cambiar la clave», in the
   last, opens the key's file under it with the focus there, and keeps the banks. What cannot be taken back («Desconectar», «Quitar») asks once
   more in its own place, with the focus on the one that does it, and «Cancelar» gives it back. The bank's words are

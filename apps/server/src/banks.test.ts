@@ -18,6 +18,7 @@ import { HEALTH } from "./health.ts";
 import { makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { moneyStore, movementsIn } from "./money/bank.test-util.ts";
+import { storeNotes } from "./money/book.ts";
 import { APP, PEM, StandInBank } from "./standInBank.test-util.ts";
 
 /** A bank connected, read and renewed through the server, against a stand-in. All invented. */
@@ -256,6 +257,49 @@ describe("reading it", () => {
     expect((await ask("POST", "/undo", { run })).json.error).toBe("settled");
     expect((await ask("POST", "/undo", { run: "mcp-otro" })).json.error).toBe("not-found");
     expect((await view()).waiting.count).toMatchObject({ join: 1, create: 1 });
+  });
+
+  it("D-123: an account in euros and one in dollars of the same IBAN are two, and each movement keeps its currency", async () => {
+    const euros = { hash: "una", iban: "ES0000000000000000001234", name: "Principal" };
+    bank.accounts = [
+      {
+        ...euros,
+        moved: [
+          { id: "a", date: "2026-10-05", amount: "-20.00", text: "Cambio a USD" },
+          { id: "b", date: "2026-10-06", amount: "-60.00", text: "La Tasca Ejemplo" },
+        ],
+      },
+      {
+        ...euros,
+        currency: "USD",
+        moved: [
+          { id: "a", date: "2026-10-05", amount: "22.00", text: "Cambio desde EUR" },
+          { id: "b", date: "2026-10-06", amount: "-60.00", text: "Hotel Ejemplo" },
+        ],
+      },
+    ];
+    await connect();
+    const v = await view();
+    expect(v.connections[0]?.accounts).toEqual([
+      expect.objectContaining({ iban4: "1234", currency: "EUR", on: true, upTo: "2026-10-12" }),
+      expect.objectContaining({ iban4: "1234", currency: "USD", on: true, upTo: "2026-10-12" }),
+    ]);
+    // The dinner of 60 € he noted is the euros' line, never the 60 dollars' of the same day.
+    expect(v.waiting.join.map((l) => [l.text, l.currency])).toEqual([["La Tasca Ejemplo", "EUR"]]);
+    expect(v.waiting.count).toEqual({ join: 1, create: 3, doubtful: 0, repeated: 0 });
+    await ask("POST", "/enter");
+    const entered = storeNotes(store())("t_movimiento").filter((n) => n.fm.bank_ref);
+    expect(entered.map((n) => [n.fm.amount, n.fm.currency]).sort()).toEqual([
+      [-20, "EUR"],
+      [-60, "EUR"],
+      [-60, "USD"],
+      [22, "USD"],
+    ]);
+    // Renewed, they are the same two, and nothing comes twice.
+    bank.accounts.reverse();
+    await connect();
+    expect((await view()).connections[0]?.accounts).toHaveLength(2);
+    expect((await view()).waiting.count).toEqual({ join: 0, create: 0, doubtful: 0, repeated: 0 });
   });
 
   it("twice a day, from ten days before, and nothing twice", async () => {

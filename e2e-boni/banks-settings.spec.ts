@@ -128,6 +128,9 @@ test("D-123 · the steps, the key's file and the way back: what is wrong is said
     "PUT api/agent/banks/app": [{ __status: 400, error: "setup" }, banks()],
   });
   await expect(m.getByRole("listitem")).toHaveCount(4);
+  // The names of its form, as it has them.
+  for (const name of ["Generate in the browser", "Allowed redirect URLs", "Terms URL", "Register"])
+    await expect(m.getByRole("listitem").nth(1)).toContainText(name);
   const save = m.getByRole("button", { name: "Guardar" });
   await expect(save).toBeDisabled();
   // A key whose file has another name: its id is asked.
@@ -300,6 +303,18 @@ test("D-123 · an account's name stops at the longest the server takes, and one 
   await m.getByRole("button", { name: "Guardar" }).click();
   await expect(page.locator(".toast").last()).toContainText("Guardado");
   await expect(m.getByText(/^nómina, desde/)).toBeVisible();
+});
+
+test("D-123 · two accounts of one IBAN are told apart by their currency", async ({ page }) => {
+  const two = [
+    account({ currency: "EUR" }),
+    account({ key: "cuenta2", currency: "USD", called: "azul viaje" }),
+  ];
+  const m = await open(page, { [G]: [banks({ connections: [bank(90, two)] })] });
+  const named = (name: string) => m.getByRole("checkbox", { name, exact: false });
+  await expect(named("Cuenta corriente ···· 4321 · USD")).toHaveCount(1);
+  await expect(named("Cuenta corriente ···· 4321")).toHaveCount(2);
+  await expect(m.getByText("«Cuenta corriente ···· 4321 · USD»")).toBeVisible();
 });
 
 test("D-123 · the name his movements give the account is offered, and saying yes to it gives it", async ({

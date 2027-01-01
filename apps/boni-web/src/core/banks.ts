@@ -25,6 +25,8 @@ export interface BankAccountView {
   key: string;
   name: string;
   iban4: string | null;
+  /** Null when the bank does not say it, or with a server from before. */
+  currency: string | null;
   label: string;
   on: boolean;
   from: string;
@@ -86,6 +88,7 @@ const account = (x: Record<string, unknown>): BankAccountView | null =>
         key: x.key,
         name: str(x.name, 60),
         iban4: str(x.iban4, 4) || null,
+        currency: str(x.currency, 3) || null,
         label: str(x.label, 60),
         on: x.on === true,
         from: str(x.from, 10),

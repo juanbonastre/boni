@@ -100,6 +100,23 @@ export function codeOf(status: number, json: unknown): BankCode {
   return status === 401 || status === 403 ? "setup" : "failed";
 }
 
+/**
+ * The accounts of a consent, each with a key of its own. The provider's identifier may be the same for two of them (two
+ * currencies, or an account and its card, of one IBAN): the first keeps it, and the rest add what tells them apart, in
+ * an order that the next consent repeats. What nothing tells apart is one account said twice.
+ */
+function apartOf(found: readonly { id: string; account: Omit<BankAccount, "key"> }[]) {
+  const mark = ({ account: a }: (typeof found)[number]) =>
+    JSON.stringify([a.currency === "EUR" ? 0 : 1, a.iban4 ? 0 : 1, a.currency, a.iban4, a.name]);
+  return found.flatMap((x): BankAccount[] => {
+    const marks = found.filter((y) => y.id === x.id).map(mark);
+    const mine = mark(x);
+    if (found.find((y) => y.id === x.id && mark(y) === mine) !== x) return [];
+    const first = [...marks].sort()[0] === mine;
+    return [{ key: accountKey(first ? x.id : `${x.id}|${mine}`), ...x.account }];
+  });
+}
+
 export class EnableBanking implements BankProvider {
   private readonly o: {
     app: string;
@@ -208,7 +225,7 @@ export class EnableBanking implements BankProvider {
     const access = isObj(r) && isObj(r.access) ? r.access : {};
     const until = Date.parse(text(access.valid_until, 40));
     if (!isObj(r) || !session || Number.isNaN(until)) throw new BankError("failed");
-    const accounts = list(r.accounts).flatMap((x): BankAccount[] => {
+    const found = list(r.accounts).flatMap((x) => {
       if (!isObj(x)) return [];
       const uid = text(x.uid, 100);
       const id = text(x.identification_hash, 500);
@@ -216,14 +233,17 @@ export class EnableBanking implements BankProvider {
       const iban = isObj(x.account_id) ? text(x.account_id.iban, 40).replace(/\s/g, "") : "";
       return [
         {
-          key: accountKey(id),
-          uid,
-          iban4: iban.length > 8 ? iban.slice(-4) : null,
-          name: text(x.product, 60) || text(x.details, 60),
-          currency: /^[A-Z]{3}$/.test(text(x.currency, 10)) ? text(x.currency, 10) : null,
+          id,
+          account: {
+            uid,
+            iban4: iban.length > 8 ? iban.slice(-4) : null,
+            name: text(x.product, 60) || text(x.details, 60),
+            currency: /^[A-Z]{3}$/.test(text(x.currency, 10)) ? text(x.currency, 10) : null,
+          },
         },
       ];
     });
+    const accounts = apartOf(found);
     if (!accounts.length) throw new BankError("no-accounts");
     return { session, validUntil: until, accounts };
   }

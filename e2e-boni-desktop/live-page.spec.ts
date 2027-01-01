@@ -132,7 +132,11 @@ test("A-63 · with the page open, an expense written on the phone moves its figu
     },
   });
   await w.reload();
-  await w.locator(".sidebar").getByRole("button", { name: "Mis gastos", exact: true }).click();
+  // Of «Páginas»: made while the app was still signing in, it is the page the app opens, in «Recientes» too.
+  await w
+    .getByRole("list", { name: "Páginas" })
+    .getByRole("button", { name: "Mis gastos", exact: true })
+    .click();
   const at = (id: string) => w.locator(`.blk[data-block="${id}"]`);
   await expect(at("b_n").locator(".kpi-value")).toHaveText("1");
   await expect(at("b_b")).toContainText("comida/restaurante");

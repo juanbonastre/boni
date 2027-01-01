@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type FieldDef, label } from "@boni/entities";
 import { openUserStore, type UserStore } from "@boni/store";
+import { currencyOf } from "@boni/views";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createByName } from "../byName.ts";
 import { openDb } from "../db.ts";
@@ -387,6 +388,9 @@ describe("the bank in a table of his (D-169)", () => {
     store.undoRun(run, { actor: "user" });
     expect(rows(id)).toHaveLength(1);
     expect(rows(id)[0]).toMatchObject({ f_money_currency: "JPY", f_money_account: "revolut" });
+    // Read from that column by every total and chart: a yen is not a euro.
+    const fields = store.schema().types[id]?.fields ?? [];
+    expect(currencyOf(fields, rows(id)[0] ?? {}, -90000)).toBe("JPY");
   });
 
   it("D-169: what a statement brought to one table does not come in again to another", () => {
