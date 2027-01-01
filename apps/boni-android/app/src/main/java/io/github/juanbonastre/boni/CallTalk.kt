@@ -220,16 +220,8 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
         return End.LEFT
     }
 
-    /** How a question is asked, with its options; and what is said of its answer. */
-    private fun asks(q: CallQuestion) = if (q.answer == "one") "${words.plain(q.text)} ${words.oneOf(q.options)}" else words.plain(q.text)
-    private fun after(q: CallQuestion): List<String> {
-        val told = when (q.answer) {
-            "yesNo" -> listOf(words.understood(words.yes), words.understood(words.no))
-            "one" -> q.options.map(words::understood)
-            else -> listOf(words.isIt(""), words.right)
-        }
-        return told + if (asked.trial) words.trial else words.saved
-    }
+    private fun asks(q: CallQuestion) = words.asks(q)
+    private fun after(q: CallQuestion) = words.after(q, asked.trial)
 
     /** One question, answered and sent; null when nothing was made of what he said. */
     private fun answer(q: CallQuestion): Sent? = when (q.answer) {
@@ -412,6 +404,20 @@ class CallWords private constructor(private val en: Boolean) {
 
     /** What is said before he has said anything. */
     fun first(asked: CallAsked) = listOf(hello(asked.questions.size, asked.trial), good)
+
+    /** How a question is asked, with its options; and what is said of its answer. */
+    fun asks(q: CallQuestion) = if (q.answer == "one") "${plain(q.text)} ${oneOf(q.options)}" else plain(q.text)
+    fun after(q: CallQuestion, trial: Boolean): List<String> {
+        val told = when (q.answer) {
+            "yesNo" -> listOf(understood(yes), understood(no))
+            "one" -> q.options.map(::understood)
+            else -> listOf(isIt(""), right)
+        }
+        return told + if (trial) this.trial else saved
+    }
+
+    /** All that a call is likely to say, in its order, to be made before it is taken. */
+    fun all(asked: CallAsked) = first(asked) + asked.questions.flatMap { listOf(asks(it)) + after(it, asked.trial) } + bye
     val good = t("¿Te viene bien ahora?", "Is now a good time?")
     val moment = t("¿Te viene bien ahora? Di sí o no.", "Is now a good time? Say yes or no.")
     val yesOrNo = t("Dime sí o no.", "Say yes or no.")
@@ -458,6 +464,17 @@ class CallWords private constructor(private val en: Boolean) {
     }
     fun until(at: String) = if (at == "no") t("De acuerdo. Hasta luego.", "All right. Goodbye.")
     else t("De acuerdo, te llamo ${later(at)}. Hasta luego.", "All right, I will call you ${later(at)}. Goodbye.")
+
+    /** What is said in most calls; and all that has nothing of his nor of a question's, each as its voice is made. */
+    val usual: List<String> by lazy {
+        (listOf(VoiceLead.text(if (en) "en" else "es"), hello(1, false), hello(2, false), good, isIt(""), right, saved, bye) +
+            listOf(yes, no).flatMap { listOf(understood(it), isIt(it)) } + listOf(moment, yesOrNo, sayAgain)).flatMap(::pieces).distinct()
+    }
+    val always: Set<String> by lazy {
+        val rest = listOf(hello(1, true), trial, noise, closerOrTouch, silent, touch, kept, gone, refused, left, tooLong, deaf, whenCall) +
+            CallRules.LATER.map(::until) + until("no") + whenToCall(CallRules.LATER.map(::later))
+        (usual + rest.flatMap(::pieces)).toSet()
+    }
 
     /** Without the marks that are not said, nor two stops at its end. */
     fun plain(text: String) = text.replace(MARKS, "").replace(Regex("\\s+"), " ").trim().trimEnd('.', ' ')

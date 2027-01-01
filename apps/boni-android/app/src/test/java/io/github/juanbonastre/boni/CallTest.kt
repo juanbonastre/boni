@@ -1,5 +1,13 @@
 package io.github.juanbonastre.boni
 
+import java.io.File
+import java.util.Collections
+import java.util.Random
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -8,11 +16,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Random
-import java.util.concurrent.CompletableFuture
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.sin
 
 /** Boni's calls (D-127), without a phone: what counts as one, what is heard, and the whole talk with its answers. */
 class CallTest {
@@ -223,7 +226,7 @@ class CallTest {
             assertEquals(s, true, Heard.goodMoment(s))
         for (s in listOf("No, ahora no", "Mejor luego", "Ahora mismo no puedo", "Estoy conduciendo", "Sí, pero luego")) assertEquals(s, false, Heard.goodMoment(s))
         for (s in listOf("¿Quién es?", "Depende", "")) assertNull(s, Heard.goodMoment(s))
-        for (s in listOf("Sí, ya la he sacado", "See.", "Bueno, creo que sí")) assertEquals(s, true, Heard.meant(s))
+        for (s in listOf("Sí, ya la he sacado", "See.", "Sid.", "Bueno, creo que sí")) assertEquals(s, true, Heard.meant(s))
         for (s in listOf("No, todavía no", "Pues aún no", "Qué va")) assertEquals(s, false, Heard.meant(s))
         for (s in listOf("Sí, pero mañana", "No hay problema", "No sé", "Puede", "No, digo sí", "La basura")) assertNull(s, Heard.meant(s))
     }
@@ -319,9 +322,14 @@ class CallTest {
 
     @Test
     fun `D-127 the phrase that tells the recogniser the language is left out, and so is the silence around a sentence`() {
-        val tokens = arrayOf(" Hola", ",", " ¿Qué", " tal", "?", " S", "í", ".")
-        assertEquals("Sí.", VoiceLead.after(tokens, floatArrayOf(0f, .2f, .6f, .9f, 1.35f, 1.6f, 1.7f, 1.8f), 1.3f))
-        assertEquals("", VoiceLead.after(tokens.copyOf(4).requireNoNulls(), floatArrayOf(0f, .2f, .6f, .9f), 1.3f))
+        val tokens = arrayOf(" Hola", ".", " S", "í", ".")
+        assertEquals("Sí.", VoiceLead.after(tokens, floatArrayOf(.1f, .5f, .8f, .9f, 1.3f), .6f))
+        assertEquals("", VoiceLead.after(tokens.copyOf(1).requireNoNulls(), floatArrayOf(.1f), .6f))
+        // Its own word, dated after its end, is no word of his.
+        assertEquals("", VoiceLead.after(tokens.copyOf(2).requireNoNulls(), floatArrayOf(.65f, .9f), .6f))
+        assertEquals("Sí.", VoiceLead.after(tokens, floatArrayOf(.65f, .9f, 1f, 1.1f, 1.4f), .6f))
+        // His own stop is not taken for the phrase's.
+        assertEquals("Sí.", VoiceLead.after(tokens, floatArrayOf(.1f, .5f, .8f, .9f, 1f), .6f))
         assertEquals(Voice.RATE, VoiceLead.of(Speech.Said(ByteArray(44_100 * 2), 44_100)).size)
         val pcm = ByteArray(Voice.RATE * 4)
         for (i in Voice.RATE until Voice.RATE + 1_600) pcm[i * 2 + 1] = 40
@@ -331,7 +339,74 @@ class CallTest {
     }
 
     @Test
-    fun `D-124 a short piece is heard after the phrase, and alone when that gives no words`() {
+    fun `D-127 where a reading takes long, he is read less often as he speaks`() {
+        /** Each reading takes `ms` of what is listened to. */
+        fun reads(ms: Long, slow: Long): Pair<Int, Long> {
+            var reads = 0
+            var now = 0L
+            val l = Listening(CallTalk.WAIT_MS, CallTalk.SHORT_MS, Heard::rest, {
+                reads++
+                val at = now + ms
+                object : CompletableFuture<String>() {
+                    override fun isDone() = now >= at
+                    override fun get() = "Me viene muy bien"
+                }
+            }).apply { tookMs = slow }
+            val sound = tone(3_000, 0.2) + tone(9_000, 0.001)
+            for (i in sound.indices step 320) {
+                now = i / 16L
+                if (l.push(sound.copyOfRange(i, minOf(i + 320, sound.size)), minOf(320, sound.size - i))) break
+            }
+            return reads to l.tookMs
+        }
+        val (fast, took) = reads(100, 0)
+        assertTrue("$fast", fast >= 4)
+        assertTrue("$took", took in 80..140)
+        assertTrue("${reads(900, 900)}", reads(900, 900).first <= 2)
+    }
+
+    @Test
+    fun `D-127 while he is understood only what is asked for now is made, and the rest goes on after`() {
+        val made = Collections.synchronizedList(ArrayList<String>())
+        val speech = CallSpeech("es") { s, _ -> made.add(s); Speech.Said(ByteArray(2), Voice.RATE) }
+        speech.of("Uno.").get(5, TimeUnit.SECONDS)
+        speech.hold(true)
+        speech.soon(listOf("Dos. Tres."))
+        speech.of("Cuatro.").get(5, TimeUnit.SECONDS)
+        // What Boni would say to him does not wait, also when it waited before.
+        speech.guess("Tres.")
+        speech.of("Tres.").get(5, TimeUnit.SECONDS)
+        assertFalse("Dos." in made)
+        speech.hold(false)
+        speech.of("Dos.", later = true).get(5, TimeUnit.SECONDS)
+        assertEquals(made.size, made.toSet().size)
+        speech.close()
+    }
+
+    @Test
+    fun `D-127 what Boni says in every call is made once and kept, and nothing of his is`() {
+        val at = File.createTempFile("call", ".pcm").also(File::delete)
+        var makes = 0
+        fun said(to: File?) = Speech.kept(to) { makes++; Speech.Said(byteArrayOf(1, 2, 3, 4), 44_100) }
+        repeat(2) { said(at).let { assertEquals(44_100, it.rate); assertEquals(listOf<Byte>(1, 2, 3, 4), it.pcm.toList()) } }
+        assertEquals(1, makes)
+        // Cut short, it is made again.
+        at.writeBytes(at.readBytes().copyOf(10))
+        said(at)
+        said(null)
+        assertEquals(3, makes)
+        at.delete()
+        for (en in listOf("es", "en")) {
+            val w = CallWords.of(en)
+            assertTrue(w.always.containsAll(w.usual))
+            for (his in listOf(w.isIt("El martes"), w.understood("El rojo"))) assertFalse(w.always.containsAll(CallWords.pieces(his)))
+            val asked = CallAsked("c", "", 0, en, CallRules.LATER, "a", listOf(CallQuestion("s", 0, "yesNo", "¿Riego?", emptyList())))
+            assertEquals(setOf("¿Riego?"), w.all(asked).flatMap(CallWords::pieces).toSet() - w.always)
+        }
+    }
+
+    @Test
+    fun `D-124 a short piece is heard after the phrase, and a noise with no words after it has none`() {
         val lead = FloatArray(100)
         val asked = ArrayList<Boolean>()
         fun read(seconds: Int, with: FloatArray?, after: () -> String) =
@@ -340,14 +415,18 @@ class CallTest {
                 if (it != null) after() else "Alone."
             }
         assertEquals("Sí.", read(1, lead) { "Sí." })
-        assertEquals("Alone.", read(1, lead) { "" })
+        // Alone, a breath comes out as «Yeah», which would be a yes.
+        assertEquals("", read(1, lead) { "" })
         assertEquals("Alone.", read(1, lead) { error("ended") })
-        assertEquals(listOf(true, true, false, true, false), asked)
+        assertEquals(listOf(true, true, true, false), asked)
         // What is long tells its language by itself; and without Boni's voice there is no phrase.
-        assertEquals("Alone.", read(4, lead) { "no" })
+        assertEquals("Alone it is long.", VoiceLead.read(ByteArray(Voice.RATE * 8), lead) { if (it == null) "Alone it is long." else "no" })
+        // So long and with a word at most, it is a noise that came out as one.
+        assertEquals("", VoiceLead.read(ByteArray(Voice.RATE * 8), lead) { if (it == null) "Yeah." else "" })
         assertEquals("Alone.", read(1, null) { "no" })
         // His own signs stay, and what could not be written goes.
         val from = floatArrayOf(1f, 2f, 3f)
+        assertEquals("", VoiceLead.after(arrayOf("▁Hola", ","), floatArrayOf(.6f, .9f), .5f))
         assertEquals("-3 grados", VoiceLead.after(arrayOf("?", "▁-3", "▁grados"), from, .5f))
         assertEquals("Pan", VoiceLead.after(arrayOf("?", "▁<unk>", "▁Pan"), from, .5f))
         assertEquals("", VoiceLead.after(arrayOf("?", "<unk>", "."), from, .5f))

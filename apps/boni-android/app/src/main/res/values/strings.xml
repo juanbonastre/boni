@@ -139,7 +139,7 @@
     <string name="call_speaker">Altavoz</string>
     <string name="call_hang_up">Colgar</string>
     <string name="call_over">Llamada terminada</string>
-    <string name="call_took">Boni te ha contestado en %.1f s de media.</string>
+    <string name="call_took">Boni te ha contestado en %1$.1f s de media: %2$.1f en esperar a que acabaras, %3$.1f en entenderte y %4$.1f en preparar la voz.</string>
     <string name="call_why_no_voice">Boni no ha podido preparar su voz.</string>
     <string name="call_why_no_sound">El móvil no deja que se oiga a Boni.</string>
     <string name="call_why_no_microphone">Boni no recibe sonido del micrófono.</string>
