@@ -404,10 +404,12 @@ export function foundFor(id: string, v: Val): Json {
 
 /**
  * How much of a result the model may read: what counts towards its limit, for it sees that it has reached it. What is
- * closed or from outside counts nothing, or reaching it would tell its size, or that there is any (D-192).
+ * closed or from outside counts nothing, or reaching it would tell its size, or that there is any (D-192); in a search,
+ * whatever it found from outside, as in `foundFor`.
  */
-export function readable(gave: Val): number {
-  const v = withoutClosed(gave);
+export function readable(gave: Val, searched: boolean): number {
+  const open = searched && gave.t === "list" && !gave.label.noModel;
+  const v = withoutClosed(open ? { ...gave, label: codeLabel("search") } : gave);
   const of = (x: Val) => (isMine(x) ? sizeOf(x) : 0);
   return v.t === "list" && plannerMaySee(v.label) ? v.items.reduce((n, x) => n + of(x), 0) : of(v);
 }

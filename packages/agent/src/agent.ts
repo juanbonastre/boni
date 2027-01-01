@@ -5061,7 +5061,9 @@ export class Agent {
       const { text: _text, ...page } = result.fields;
       this.reply(st, "page", page);
     }
-    st.counters.bytes += st.loop ? readable(result) : sizeOf(result);
+    st.counters.bytes += st.loop
+      ? readable(result, tool.name === "entities.search")
+      : sizeOf(result);
     // A turn as a loop does not stop: its next answer is the last (D-192).
     if (st.loop) {
       if (st.counters.bytes > LOOP_LIMITS.kept) st.loop.full = true;

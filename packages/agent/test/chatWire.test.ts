@@ -184,6 +184,35 @@ describe("a chat by OpenRouter", () => {
     expect(((await two.ask()).json as ChatAnswer).calls[0]?.args).toEqual({ whereobject: {} });
     await two.ask();
     expect(ignored(two.bodies).slice(0, 3)).toEqual([undefined, ["Uno"], ["Uno", "Dos"]]);
+    // A field of his out of its place is the model's own slip as well.
+    const slip = made(from("Uno", '{"type":"tarea","Título":"pan","fecha de fin":""}'));
+    await slip.ask();
+    await slip.ask();
+    expect(ignored(slip.bodies)).toEqual([undefined, undefined]);
+    // The other fails: the first answer is given, with what both cost.
+    for (const status of [400, 429, 500]) {
+      const lost = made(from("Uno", '{"whereobject":{}}'), () => new Response("{}", { status }));
+      const r = await lost.ask();
+      expect((r.json as ChatAnswer).calls[0]?.args).toEqual({ whereobject: {} });
+      expect(r.usage).toMatchObject({ cost: 0.01 });
+    }
+    // One cut for its length says so, and nobody is blamed.
+    const cut = made(() =>
+      sse(
+        chunks(
+          {
+            ...delta({
+              tool_calls: [{ index: 0, id: "t1", function: { name: "mirar", arguments: '{"ty' } }],
+            }),
+            provider: "Uno",
+          },
+          delta({}, "length"),
+        ),
+      ),
+    );
+    await expect(cut.ask()).rejects.toMatchObject({ code: "max-tokens" });
+    await expect(cut.ask()).rejects.toMatchObject({ code: "max-tokens" });
+    expect(ignored(cut.bodies)).toEqual([undefined, undefined]);
     // Nobody else serves it: the same one is asked again.
     const alone = made(
       from("Uno", '{"whereobject":{}}'),

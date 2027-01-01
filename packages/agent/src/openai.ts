@@ -297,7 +297,7 @@ export class OpenAIProvider implements ModelProvider {
         return this.chat(req, chat, call, before);
       }
       // Nobody else serves it: better one that garbles than none.
-      if (this.garblers.length && res.status === 404) {
+      if (this.garblers.length && [404, 503].includes(res.status)) {
         this.garblers = [];
         return this.chat(req, chat, call, before ?? {});
       }
@@ -313,24 +313,6 @@ export class OpenAIProvider implements ModelProvider {
     const used = added(usageOf(usage), before?.usage);
     const paid = (e: ProviderError) => (usage || before?.usage ? charged(e, used) : e);
     if (error) throw paid(new ProviderError("failed", error.slice(0, 500)));
-    // Garbled by whoever served it: asked once more, of anybody else, and nothing of it stays in the conversation, where
-    // the model would copy it.
-    const asked = calls.map(argsRead);
-    const names = new Map(
-      tools.map((t) => [
-        t.name,
-        Object.keys((t.parameters as { properties?: object }).properties ?? {}),
-      ]),
-    );
-    if (
-      router &&
-      value.provider &&
-      !this.garblers.includes(value.provider) &&
-      asked.some((c) => garbled(c.args, names.get(c.name) ?? []))
-    ) {
-      this.garblers = [...this.garblers, value.provider].slice(-GARBLERS);
-      if (!before) return this.chat(req, chat, call, { usage: used });
-    }
     if (finish === "length") throw paid(new ProviderError("max-tokens"));
     if (finish === "content_filter") throw paid(new ProviderError("refusal"));
     if (finish === null) throw paid(new ProviderError("bad-body"));
@@ -340,11 +322,37 @@ export class OpenAIProvider implements ModelProvider {
       ...(calls.length ? { tool_calls: calls.map(callWire) } : {}),
       ...(reasoning.length ? { reasoning_details: reasoning } : {}),
     };
-    return {
+    const asked = calls.map(argsRead);
+    const answer: ModelResponse = {
       json: { text, calls: asked, raw: { by, content } },
       usage: used,
       model: value.model ?? this.o.model,
     };
+    // Garbled by whoever served it: asked once more, of anybody else, and nothing of it stays in the conversation, where
+    // the model would copy it. An answer that has to end the turn needs no call: its words do.
+    const takes = (name: string) => {
+      const t = tools.find((x) => x.name === name)?.parameters as
+        | { properties?: object }
+        | undefined;
+      return Object.keys(t?.properties ?? {});
+    };
+    const server = router ? value.provider : undefined;
+    if (
+      !server ||
+      this.garblers.includes(server) ||
+      !asked.some((c) => garbled(c.args, takes(c.name)))
+    )
+      return answer;
+    this.garblers = [...this.garblers, server].slice(-GARBLERS);
+    if (before || (end && text)) return answer;
+    try {
+      return await this.chat(req, chat, call, { usage: used });
+    } catch (e) {
+      // None other answers: this one may still be understood (`argNamed`), and it is paid for.
+      const spent = (e instanceof ProviderError && e.usage) || used;
+      if (call.signal?.aborted) throw e instanceof ProviderError ? charged(e, spent) : e;
+      return { ...answer, usage: spent };
+    }
   }
 
   async complete(req: ModelRequest, call: CallOptions = {}): Promise<ModelResponse> {

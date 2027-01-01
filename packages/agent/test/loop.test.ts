@@ -452,6 +452,27 @@ describe("a turn as a loop (D-176)", () => {
       told.push(m.requests.map((q) => JSON.stringify([q.input, q.chat?.end])));
     }
     expect(told[0]).toEqual(told[1]);
+    // Nor does a text from outside that has the word that is looked for.
+    const searched: string[][] = [];
+    for (const cuerpo of ["Zanahoria inventada", "Otra cosa"]) {
+      const env = open([{ ...MAIL, cuerpo }]);
+      env.store.update(
+        "e_tarea1",
+        {
+          f_titulo: { value: "Zanahoria", label: OWN },
+          [BODY]: { value: "a".repeat(160_000), label: OWN },
+        },
+        { actor: "user" },
+      );
+      const m = model([
+        calls(...Array(30).fill(["entities_search", { text: "zanahoria" }])),
+        says("Ya está."),
+      ]);
+      await turn(env.agent(m), "busca zanahoria");
+      searched.push(m.requests.map((q) => JSON.stringify([q.input, q.chat?.end])));
+      expect(m.requests[1]?.chat?.end).toBe(true);
+    }
+    expect(searched[0]).toEqual(searched[1]);
     // What it may read does bring it.
     const env = open();
     env.store.update(
