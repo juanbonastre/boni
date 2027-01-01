@@ -57,11 +57,11 @@ const DEFAULTS = {
   zoom: 1,
   // What hears him on this computer ("": none chosen) and which of Boni's voices speaks (D-187; voice.cjs).
   ears: "",
-  speaker: 0,
+  speaker: 1,
 };
-/** How many voices Boni's has. */
+/** How many voices Boni's has, from 0, and the one it speaks with until he chooses: «Voz 2» (D-187), as in Voice.kt. */
 const SPEAKERS = 10;
-const cleanSpeaker = (n) => (Number.isInteger(n) && n >= 0 && n < SPEAKERS ? n : 0);
+const cleanSpeaker = (n) => (Number.isInteger(n) && n >= 0 && n < SPEAKERS ? n : DEFAULTS.speaker);
 const ZOOM_MIN = 0.7;
 const ZOOM_MAX = 2;
 

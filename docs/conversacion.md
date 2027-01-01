@@ -416,8 +416,8 @@ lo que se diga justo después de la frase. Escucha siempre, así que tiene sus p
 - **Para entenderte.** Tres modelos, todos gratuitos y dentro del aparato. Cada uno se descarga cuando él lo pide, y al llegar
   es el que se usa; los demás se quedan para volver a ellos, o se borran. Quien ya tenía el primero, Parakeet v3,
   sigue con él hasta que elija otro.
-- **Para hablarte.** Las diez voces de Supertonic 3, que vienen juntas en su descarga. Cada una se oye antes de elegirla. La frase que se
-  antepone a lo corto sigue siendo de la primera.
+- **Para hablarte.** Las diez voces de Supertonic 3, que vienen juntas en su descarga. Cada una se oye antes de elegirla. Mientras
+  no se elija otra, habla con la «Voz 2». La frase que se antepone a lo corto es siempre de la «Voz 1», con la que se midió.
 - **Lo medido** el 2027-01-01, con grabaciones públicas de personas que hablan en español (80 frases de FLEURS, 260 palabras sueltas de
   MSWC), en un ordenador de cuatro núcleos. «En la app» es como lee Boni, con la frase delante donde toca; «ruido» es el de un coche, a 10 dB.
 

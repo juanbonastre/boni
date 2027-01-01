@@ -358,9 +358,9 @@ class Speech private constructor(context: Context) :
 
     private val prefs = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
 
-    /** Which of its voices he chose, from 0 (D-187). */
+    /** Which of its voices he chose, from 0 (D-187); until he does, `FIRST`. */
     var speaker: Int
-        get() = prefs.getInt("speaker", 0).coerceIn(0, VOICES - 1)
+        get() = prefs.getInt("speaker", FIRST).coerceIn(0, VOICES - 1)
         set(of) = prefs.edit().putInt("speaker", of.coerceIn(0, VOICES - 1)).apply()
 
     override fun make(model: VoiceModel, path: (String) -> String) = OfflineTts(
@@ -430,7 +430,7 @@ class Speech private constructor(context: Context) :
         return kept(at) { CallSpeech.trimmed(speak(text, language, if (at == null) SOON_STEPS else STEPS, by)) }
     }
 
-    /** The first voice's are named as before there were others: what a phone has kept goes on being good. */
+    /** Voice 0's are named as when it was the only one: what a phone has kept goes on being good. */
     private fun named(text: String, language: String, what: String, by: Int = 0) =
         "$what-$language-${if (by == 0) "" else "$by-"}${UUID.nameUUIDFromBytes(text.toByteArray())}.pcm"
 
@@ -450,6 +450,9 @@ class Speech private constructor(context: Context) :
     companion object {
         /** How many voices it has. */
         const val VOICES = 10
+
+        /** The one it speaks with until he chooses: «Voz 2», as in boni-desktop's settings.cjs. */
+        const val FIRST = 1
         private const val STEPS = 8
         private const val SOON_STEPS = 5
         private const val KEPT_HEAD = 8

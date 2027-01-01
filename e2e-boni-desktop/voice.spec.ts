@@ -151,6 +151,7 @@ test("D-187 · which one hears him, and the voice Boni speaks with, are kept by 
   await expect(radio(/^Parakeet Ultra/)).toBeDisabled();
   await radio(/^TinyASR/).click();
   await expect(radio(/^TinyASR/)).toBeChecked();
+  await expect(w.getByRole("radio", { name: "Voz 2", exact: true })).toBeChecked();
   await w.getByRole("radio", { name: "Voz 7", exact: true }).click();
   await expect(w.getByRole("radio", { name: "Voz 7", exact: true })).toBeChecked();
   await w.reload();

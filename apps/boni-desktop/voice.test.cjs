@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createVoice, EARS, SPEECH } = require("./voice.cjs");
 const { createLead, RATE, read, TEXT } = require("./voice-lead.cjs");
+const { cleanSpeaker } = require("./settings.cjs");
 
 const PACK = Buffer.from("an invented recogniser, packed");
 const MODEL_FILES = { "encoder.int8.onnx": 4, "tokens.txt": 3 };
@@ -457,4 +458,6 @@ test("the phone's app downloads the same recognisers and the same voice, and has
     for (const v of [m.url, m.sha256, m.bytes, ...Object.entries(m.files).flat()])
       assert.ok(text.includes(plain(v)), `Voice.kt has not ${v}`);
   for (const v of Object.values(TEXT)) assert.ok(text.includes(v), `Voice.kt has not ${v}`);
+  // D-187: Boni speaks with the same one on both until he chooses.
+  assert.ok(text.includes(`const val FIRST = ${cleanSpeaker(undefined)}\n`));
 });
