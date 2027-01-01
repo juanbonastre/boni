@@ -217,14 +217,20 @@ La dirección de vuelta tiene que ser https.
 
 ## 10. Sin comprobar y fuera
 
-**Sin comprobar** hasta conectar un banco de verdad:
+**Sin comprobar** con un banco de verdad:
 
-- que el banco del dueño dé una referencia estable en cada movimiento, y cuántos meses atrás dé la primera vez;
+- que la referencia de un movimiento siga siendo la misma de una lectura a otra (cada uno trae la suya, sin repetirse);
 - que la lista de bancos salga antes de activar la aplicación;
 - que el texto del banco case con las reglas que ya hay. Para verlo, un ensayo de importar el extracto del mismo mes: las
   líneas «SOLO EN EL EXTRACTO» son las que difieren.
 
-**Comprobado el 2027-01-01:** Enable Banking registra una dirección de vuelta https de una red privada.
+**Comprobado el 2027-01-01**, con los dos primeros bancos de verdad:
+
+- Enable Banking registra una dirección de vuelta https de una red privada;
+- la primera lectura puede traer unos dos años; se apunta solo desde donde acaba lo que ya había, y cada línea va a un
+  movimiento;
+- un movimiento escrito a mano en una cuenta con otro nombre no se empareja con el del banco, y queda dos veces: es lo único
+  que pareció repetido.
 
 **Límites que se conocen:**
 
