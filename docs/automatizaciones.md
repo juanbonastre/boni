@@ -1808,7 +1808,7 @@ que un paso espere al dueño.
   prueba dice «Probando…» al lado y no se puede pulsar (AU-91).
 - **AU-74** (F14b, hecho) · En una ventana estrecha, Entrada y Salida pasan a ser pestañas. En el teléfono las
   automatizaciones se ven y, desde que se pueden publicar (F14d), se ejecutan y se encienden o apagan (decisión 15);
-  no se editan ni se publican (como hoy).
+  no se editan. Desde la tarea 434 también se publican (D-190).
   En la F14b: con menos de 1100 px de ancho la vista del paso tiene dos columnas, «Entrada | Salida» en pestañas a la
   izquierda y «Parámetros | Ajustes» a la derecha. En el teléfono (menos de 640 px, la disposición de teléfono de la
   app) la lista es la página de la colección de siempre, y una automatización abre su lienzo solo para ver: se mueve y
@@ -1826,8 +1826,12 @@ que un paso espere al dueño.
   capturas de referencia: «automatizaciones-estrecho», «automatizaciones-telefono» y
   «automatizaciones-telefono-paso».
   Hecho en P2 de la F14d: en el teléfono, una automatización publicada lleva en su cabecera el interruptor
-  («Encendida» / «Apagada», la acción `automations.enable`) y «Ejecutar», bajo el nombre; sigue sin «Publicar» ni
+  («Encendida» / «Apagada», la acción `automations.enable`) y «Ejecutar», bajo el nombre; sin «Publicar» ni
   «⋯». Probado a 360 px con los dedos: se apaga y se enciende, y nada se sale de la cabecera.
+  Hecho en la tarea 434 (D-190): mientras el borrador no es lo que corre, una línea bajo la cabecera del teléfono lo
+  dice («Sin publicar: aún no está en marcha», «Sin publicar: sigue en marcha la versión 2» o, apagada, «Cambios sin
+  publicar») con «Publicar» al lado, que abre la pantalla 10 a toda la pantalla. Un borrador propuesto en la Bandeja
+  se abre también desde el teléfono, y sin esa línea parecía aceptado del todo. Sigue sin «⋯» y sin nada que edite.
 
 **Contra el mar de opciones** (C2 y C8: cada regla con su prueba)
 
@@ -1999,8 +2003,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   cambios» cuando no (AU-62), comparando huellas. Las tablas están en el almacén del usuario (D-02) y ninguna pasa
   por el registro de operaciones: una versión no se deshace, se publica otra.
   Un cambio sin publicar no se pierde de vista (tarea 392): al salir del editor con cambios sobre una versión que corre,
-  un aviso lo dice, con «Publicar», una vez por cada borrador; y la lista dice «Con cambios» (AU-61). En el teléfono, que
-  no publica, solo lo dice la lista.
+  un aviso lo dice, con «Publicar», una vez por cada borrador; y la lista dice «Con cambios» (AU-61). En el teléfono
+  también, desde que publica (tarea 434, D-190).
   Lo sostiene `publish.test.ts`: con un borrador que escribiría una cosa y una versión publicada que escribe otra,
   cada ruta de `automations/routes.ts` que ejecuta escribe solo lo de la publicada; sin publicar, ninguna ejecuta; el
   borrador que cambió no se publica.
@@ -2311,7 +2315,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   `setEnabled` (solo desde un dispositivo personal y solo con una publicada) no corre nada, y `runPublished` apagada
   contesta `off`.
   Hecho en P1: la ruta del interruptor (`PUT …/:id/enabled`, acción `automations.enable`, tailnet) con su control en
-  la cabecera, «Encendida» o «Apagada», que solo sale publicada y no en el teléfono, y la columna «Estado» de la
+  la cabecera, «Encendida» o «Apagada», que solo sale publicada (en el teléfono, desde P2: AU-74), y la columna «Estado» de la
   lista con las tres palabras (`automationsCollection.ts`).
   Apagada con una ejecución a medias (tarea 281): lo que le quede por guardar pregunta, y lo mismo si su mano pasó esa
   celda de «Sí» a otra cosa, o marcó «Solo conocidos», mientras corría. El «Sí» se lee otra vez antes de cada escritura (`stillYes`, `policy.ts`)
@@ -3714,7 +3718,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   `keepOwnModels`; uno que nombra una colección cerrada a los modelos, una de Boni o un documento roto no se propone
   (el turno para con «automation-invalid»). `flows.save` ya no se ofrece a un turno; sus tarjetas pendientes siguen
   valiendo. La tarjeta (`AutomationProposalCard`) dice el nombre, los pasos, «Lo que podrá hacer» y «Caducada», y
-  «Abrir borrador» la acepta solo desde un dispositivo personal: el borrador nace sin publicar y apagado. Publicar,
+  «Abrir borrador» la acepta solo desde un dispositivo personal: el borrador nace sin publicar y apagado, y el aviso lo
+  dice («Borrador abierto, sin publicar») con «Publicar», que en el teléfono está en la línea de AU-74 (D-190). Publicar,
   encender o ejecutar desde un turno es una confirmación suya. «Probada en seco»: antes de guardarse la propuesta,
   su documento corre como «Probar» sin estar guardado en ningún sitio (`tryOnly` con el documento, `tryProposal`):
   sin fila de prueba, sin escribir nada, con los campos del disparador vacíos en un turno; una que falla en un paso
@@ -4607,7 +4612,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   `apps/boni-web` sale con su versión de escritorio (I-05). Para el MCP, AU-144. La prueba:
   `e2e-boni/automations-before.spec.ts`.
   Hecho en P1 de la F16: en el teléfono, el aviso de la conversión lleva a la lista con la franja; una convertida se
-  mira, se ejecuta y se enciende o apaga, sin «Publicar» ni «⋯»; una en el flujo de antes dice «Formato anterior» y no tiene interruptor; ir y volver entre el flujo y la automatización no se ofrece. Las rutas nuevas están
+  mira, se ejecuta y se enciende o apaga, sin «⋯» (y se publica desde la tarea 434, D-190); una en el flujo de antes dice «Formato anterior» y no tiene interruptor; ir y volver entre el flujo y la automatización no se ofrece. Las rutas nuevas están
   bajo `api/agent`, así que `Net.kt` y `paths.cjs` no cambian («AU-229 · …»). Falta: `GET /api/agent/flows` con la
   lista vacía cuando se quite el motor de antes (AU-152), y el MCP (AU-144).
   Hecho (tareas 130 y 287, 2026-12-31): `GET /api/agent/flows` contestó una lista vacía en las versiones 75 a 78, y ya no
@@ -7082,7 +7087,7 @@ Cada una con lo que se vería al final. Las cinco primeras deshacen o cambian al
 
 Menores; nadie las objetó, así que van así: los nombres del código son los de n8n (`$json`, `$input`, `$now`) y
 los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar»; lo que pasa por una flecha se llama
-«fila»; en el teléfono las automatizaciones se ven y se ejecutan, no se editan, como hoy (AU-74).
+«fila»; en el teléfono las automatizaciones se ven, se ejecutan y se publican, no se editan (AU-74).
 
 **Decidida el 2026-11-16.**
 
@@ -7199,10 +7204,10 @@ los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar�
       desktop app over the real server…»), que pulsa «Ejecutar» y está en «Ejecuciones».
     - **El teléfono enciende y apaga una automatización publicada** (AU-74, AU-194; cambia lo que se construyó en
       P1). En el móvil, «Avisar de un pedido» dice «Encendida» en su cabecera y la apaga desde ahí, por
-      `automations.enable`, como en el ordenador; el teléfono es un dispositivo personal. Sigue sin editar ni
-      publicar. La otra: sin interruptor en el teléfono, y para apagarla tendría que ir al ordenador. Prueba:
-      `automations-publish.spec.ts` («AU-95 AU-74 AU-97 AU-194 · on the phone the header has no «Publicar» and has
-      the switch…»).
+      `automations.enable`, como en el ordenador; el teléfono es un dispositivo personal. Sigue sin editar; publicar,
+      que entonces quedó fuera, entró con la tarea 434 (D-190). La otra: sin interruptor en el teléfono, y para apagarla tendría que ir al ordenador. Prueba:
+      `automations-publish.spec.ts` («AU-95 AU-74 AU-97 AU-194 · on the phone, the draft being what runs, the
+      header has no «Publicar» and has the switch…»).
 16. **Un «Agente» con «Sí» guarda también con algo de fuera; el revisor con un modelo llega con la F16; un «Sí»
     que falla vuelve a preguntar.** El diseño de la F15 (tarea 129) dejó tres dudas. **Decidido el 2026-11-17: las
     seis**, lo que se recomendaba en cada una. Cada una, con la otra respuesta que había y su prueba:

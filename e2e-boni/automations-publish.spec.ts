@@ -828,7 +828,7 @@ test.describe("the header on a phone", () => {
     await expect(mark).toHaveText("Changed");
     await expect(mark).toBeInViewport({ ratio: 1 });
   });
-  test("AU-95 AU-74 AU-97 AU-194 · on the phone the header has no «Publicar» and has the switch (decision 15): it is looked at, tested, turned off or on and, published, run there", async ({
+  test("AU-95 AU-74 AU-97 AU-194 · on the phone, the draft being what runs, the header has no «Publicar» and has the switch (decision 15): it is looked at, tested, turned off or on and, published, run there", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 360, height: 740 });
@@ -885,6 +885,82 @@ test.describe("the header on a phone", () => {
     );
     await expect(runBar(page).getByRole("button", { name: "Todas las ejecuciones" })).toBeVisible();
     expect(await sent(page, `POST api/agent/automations/${PUBLISHED.id}/run `)).toHaveLength(1);
+  });
+  /** The list on the phone, and `name` opened from it. */
+  const openOnPhone = async (page: Page, name: string) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Páginas/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Automatizaciones" }).tap();
+    await page.getByText(name, { exact: true }).first().tap();
+    await expect(head(page).locator(".auto-name")).toHaveText(name);
+  };
+  const line = (page: Page) => head(page).locator(".auto-not-running");
+  test("D-190 · on the phone one never published says that it is not running yet, and is published there, not edited", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openApp(page, "/?still", { automations: [NEVER], agent: BEFORE() });
+    await openOnPhone(page, NEVER.name);
+    await expect(line(page).locator("span")).toHaveText("Sin publicar: aún no está en marcha");
+    await expect(page.locator(".auto-page .btn.primary")).toHaveText(["Publicar"]);
+    await expect(nameBox(page)).toHaveCount(0);
+    await publishButton(page).tap();
+    await expect(screen(page)).toContainText("Será la versión 1 y quedará encendida.");
+    await page.keyboard.press("Escape");
+    await expect(screen(page)).toHaveCount(0);
+    await expect(publishButton(page)).toBeFocused();
+    await publishButton(page).tap();
+    await screen(page).getByRole("button", { name: "Publicar versión 1" }).tap();
+    await expect(line(page)).toHaveCount(0);
+    await expect(head(page).locator(".auto-switch")).toContainText("Encendida");
+    await expect(page.locator(".auto-page .btn.primary")).toHaveText(["Ejecutar"]);
+  });
+  test("D-190 · on the phone, turned off it does not say that the version of before runs; left unpublished, it is said once with «Publicar»", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openApp(page, "/?still", { automations: [BEHIND], agent: BEFORE() });
+    await openOnPhone(page, BEHIND.name);
+    await expect(line(page).locator("span")).toHaveText(
+      "Sin publicar: sigue en marcha la versión 1",
+    );
+    // D-188 holds: «Ejecutar» is the one primary button.
+    await expect(page.locator(".auto-page .btn.primary")).toHaveText(["Ejecutar"]);
+    await toggle(page).tap();
+    await expect(line(page).locator("span")).toHaveText("Cambios sin publicar");
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Inicio/ })
+      .tap();
+    await expect(toast(page)).toContainText(`«${BEHIND.name}»: cambios sin publicar`);
+    await toast(page).getByRole("button", { name: "Publicar" }).tap();
+    await expect(screen(page)).toContainText("Será la versión 2.");
+    // Left again with the same draft, nothing is said.
+    await screen(page).locator(".modal-actions").getByRole("button", { name: "Cancelar" }).tap();
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Inicio/ })
+      .tap();
+    await expect(head(page)).toHaveCount(0);
+    await expect(toast(page)).toHaveCount(0);
+  });
+  test("D-190 · AU-188 · from a shared phone «Publicar» says to do it from his own, and what runs stays", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openApp(page, "/?still", {
+      automations: [BEHIND],
+      agent: BEFORE(),
+      sharedDevice: true,
+    });
+    await openOnPhone(page, BEHIND.name);
+    await publishButton(page).tap();
+    await screen(page).getByRole("button", { name: "Publicar versión 2" }).tap();
+    await expect(toast(page)).toContainText("Solo desde un dispositivo personal.");
+    await expect(line(page)).toContainText("sigue en marcha la versión 1");
   });
 });
 

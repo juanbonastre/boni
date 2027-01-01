@@ -87,6 +87,8 @@ import {
   showAutomation,
   showAutomations,
   showMap,
+  showToPublish,
+  takeToPublish,
   toast,
   useStore,
 } from "../store.ts";
@@ -119,8 +121,6 @@ const pending = new Map<string, Promise<void>>();
 const clashes = new Map<string, EditorState>();
 /** The draft each automation was last left with unpublished, as the notice said it: the same one is said once. */
 const saidLeft = new Map<string, Automation>();
-/** «Publicar» of that notice: the automation whose editor opens on that screen as soon as it is here. */
-let toPublish: string | null = null;
 
 /**
  * What runs (AU-95): the switch and the version's number and, to compare the draft with, its document. Unknown when
@@ -251,7 +251,7 @@ export function AutomationPage({
   libraryRef.current = library;
   /**
    * Left with the clash unanswered: kept for when it is opened again, and said, since its editor no longer shows it.
-   * Left with changes over the version that runs (AU-95): said once, with «Publicar» there, which the phone has not.
+   * Left with changes over the version that runs (AU-95): said once, with «Publicar» there.
    */
   const leave = useCallback(() => {
     const s = latest.current;
@@ -259,7 +259,7 @@ export function AutomationPage({
     if (!s?.id) return;
     const at = s.id;
     if (s.save !== "clash") {
-      if (phoneLayout() || s.save === "gone") return;
+      if (s.save === "gone") return;
       const word = publishWord(s.draft, publishedRef.current, libraryRef.current);
       // Put back as it runs: the same changes made again are told again.
       if (word === "running") saidLeft.delete(at);
@@ -270,10 +270,7 @@ export function AutomationPage({
       return toast(t("auto.pub.left", { name: s.draft.name }), {
         label: t(DO.publish),
         boniAction: "automations.publish",
-        run: () => {
-          toPublish = at;
-          showAutomation(at);
-        },
+        run: () => showToPublish(at),
       });
     }
     clashes.set(at, s);
@@ -458,7 +455,7 @@ export function AutomationPage({
         (e) => {
           const lost = e instanceof ApiError && e.status === 404;
           // Not opened now, «Publicar» is not asked by itself when it is another time.
-          if (toPublish === id) toPublish = null;
+          takeToPublish(id);
           // Deleted elsewhere since: what was left of it has nowhere to go.
           if (lost && stillIn()) keepLeft(owner, id, "", null);
           if (!gone) setError(lost ? t("flows.gone") : (outOfReach(e) ?? errorText(t, e)));
@@ -571,14 +568,21 @@ export function AutomationPage({
       return false;
     }
   };
+  /** The same look, asked from elsewhere; false when it could not start now. */
+  const lookAgain = useRef((): boolean => false);
   // Looked at again with nothing unsaved: the current version, since another tab or device may have changed it. A
   // change made while it is asked stays, and its save finds out.
   useEffect(() => {
     let asking = false;
-    const look = async () => {
+    const ready = () => {
       const s = latest.current;
-      if (document.visibilityState === "hidden" || asking || !s?.id || s.testing || unsaved(s))
-        return;
+      return document.visibilityState === "hidden" || asking || !s?.id || s.testing || unsaved(s)
+        ? null
+        : s;
+    };
+    const look = async () => {
+      const s = ready();
+      if (!s?.id) return;
       asking = true;
       try {
         const now = await client.open(s.id);
@@ -598,6 +602,11 @@ export function AutomationPage({
         asking = false;
       }
     };
+    lookAgain.current = () => {
+      if (!ready()) return false;
+      void look();
+      return true;
+    };
     const seen = () => {
       if (document.visibilityState !== "hidden") void loadFunctions();
       void look();
@@ -609,6 +618,17 @@ export function AutomationPage({
       window.removeEventListener("focus", seen);
     };
   }, [arrived]);
+  // Opened again while it is here, as by a proposal accepted in the Bandeja over it: its draft is another since. With
+  // a test under way or something to save, once that is over.
+  const view = useStore((s) => s.view);
+  const opened = useRef(view);
+  useEffect(() => {
+    const was = opened.current;
+    if (was === view) return;
+    const again =
+      view.kind === "flows" && !view.runs && was.kind === "flows" && was.automation === id;
+    if (!again || state?.id !== id || lookAgain.current()) opened.current = view;
+  }, [view, id, state]);
   /** Why what he asks cannot go on: his draft is not on the server. */
   const notSavedWords = useCallback(() => {
     const s = latest.current;
@@ -792,7 +812,8 @@ export function AutomationPage({
    * «Publicar» (AU-96): what is owed goes first, since the server publishes the draft it has; then the screen with
    * what the server says of it, and every required parameter left empty is marked (AU-83).
    */
-  const openPublish = async () => {
+  /** `asked`: by a notice, which may come before the draft it speaks of: that one is loaded and shown. */
+  const openPublish = async (asked = false): Promise<void> => {
     const s = latest.current;
     if (!s?.id) return;
     await keep();
@@ -802,8 +823,8 @@ export function AutomationPage({
       const view = await client.publishView(cur.id);
       // The server's draft is one this screen has not shown (another tab or device): it is loaded, not published.
       if (view.rev !== cur.rev) {
-        if (await reload(false)) toast(refusedWords(t, "stale"));
-        return;
+        if (!(await reload(false))) return;
+        return asked ? openPublish() : toast(refusedWords(t, "stale"));
       }
       apply((x) => publishAsked(x, view.blocks));
       setPublishing({ view, draft: cur.draft });
@@ -811,11 +832,9 @@ export function AutomationPage({
       toast(touchError(t, e));
     }
   };
-  // «Publicar» of the notice on leaving: that screen, once the draft and the version that runs are here.
+  // «Publicar» of a notice (on leaving, or on opening a proposal): that screen, once the draft is here.
   useEffect(() => {
-    if (toPublish === null || state?.id !== toPublish) return;
-    toPublish = null;
-    void openPublish();
+    if (state?.id && takeToPublish(state.id)) void openPublish(true);
   });
   /** The asking an answer is of: closed, asked again or another automation, what arrives of another is left. */
   const askRound = useRef(0);
@@ -1289,8 +1308,9 @@ const SAVE_WORDS = {
 /**
  * Back, the name, one state (AU-62, AU-95: what is not saved or, saved, the version that runs), the switch once published (AU-194), «Publicar» and «⋯»
  * with «Ajustes», Duplicar and Eliminar. Once published, «Ejecutar» is in sight and is the one primary button (D-188);
- * until then «Publicar» is. On the phone, the name, the switch and «Ejecutar»:
- * there it is looked at, tested, run and turned off or on, never edited nor published (AU-74, decision 15).
+ * until then «Publicar» is. On the phone, the name, the switch and «Ejecutar» and, while the draft is not what runs,
+ * a line that says so with «Publicar» (D-190): there it is looked at, tested, run, turned off or on and published,
+ * never edited (AU-74).
  */
 function Header({
   state,
@@ -1362,6 +1382,18 @@ function Header({
   const nothing = pub === "running";
   // One only Boni's code starts has no «Ejecutar»; until its document arrives it is offered, and says why not.
   const byHand = isPublished && (!published.doc || handTriggers(published.doc).length > 0);
+  const publish = exists && (
+    <button
+      type="button"
+      className={`btn small auto-publish${byHand ? "" : " primary"}`}
+      data-boni-action="automations.publish"
+      aria-disabled={nothing || undefined}
+      title={nothing ? t("auto.pub.same") : undefined}
+      onClick={() => !nothing && onPublish()}
+    >
+      {t(DO.publish)}
+    </button>
+  );
   return (
     <header className={phone ? "auto-head phone" : "auto-head"}>
       {/* On the phone its own bar goes back. */}
@@ -1485,19 +1517,8 @@ function Header({
             <span>{published.enabled ? t("flows.enabled") : t("flows.disabled")}</span>
           </label>
         )}
-        {exists && !phone && (
-          <button
-            type="button"
-            className={`btn small auto-publish${byHand ? "" : " primary"}`}
-            data-boni-action="automations.publish"
-            aria-disabled={nothing || undefined}
-            title={nothing ? t("auto.pub.same") : undefined}
-            onClick={() => !nothing && onPublish()}
-          >
-            {t(DO.publish)}
-          </button>
-        )}
-        {/* AU-74: on the phone too, which looks, tests, runs and turns it off or on; it neither edits nor publishes. */}
+        {!phone && publish}
+        {/* AU-74: on the phone too, which looks, tests, runs, turns it off or on and publishes; it does not edit. */}
         {exists && byHand && (
           <button
             type="button"
@@ -1586,6 +1607,19 @@ function Header({
           </PopButton>
         )}
       </div>
+      {/* D-190: what is on the screen is not what runs; on the computer the state beside the name says it. */}
+      {phone && plain && !nothing && (
+        <div className="auto-not-running">
+          <span>
+            {pub === "never"
+              ? t("auto.pub.notYet")
+              : published?.enabled
+                ? t("auto.pub.stillRuns", { n: published.running ?? 0 })
+                : t("auto.pub.stillOff")}
+          </span>
+          {publish}
+        </div>
+      )}
     </header>
   );
 }

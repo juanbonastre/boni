@@ -2696,8 +2696,11 @@ AU-222). Who answers it or puts it away is what the server
   «Publicar» a plain one from then on (D-188): what runs for real is in sight, and never looks like «Probar». «⋯» gains
   «Ajustes» above a separator, then Duplicar and Eliminar; under «Versiones», published only as it, «Ver en el mapa» (I-25, task 292). The phone shows none of them but the switch and «Ejecutar», primary there too, once published: the name has its
   own line and they go under it, the tabs on the left and the switch and «Ejecutar» on the right (AU-74, decision 15:
-  there it is looked at, tested, run and turned off or on, never edited or published; one tap on the switch is all it
-  takes, so its notice says «Encendida» or «Apagada» with «Deshacer», task 222). **«Publicar»** saves what is
+  there it is looked at, tested, run, turned off or on and published, never edited; one tap on the switch is all it
+  takes, so its notice says «Encendida» or «Apagada» with «Deshacer», task 222). While the draft is not what runs, a line of
+  the phone's header under all that, on `--accent-soft`, says so with a small «Publicar» at its right (D-190): «Sin
+  publicar: aún no está en marcha», «Sin publicar: sigue en marcha la versión 2» or, turned off, «Cambios sin publicar»;
+  published, the line goes. There the modal below is the whole screen, its buttons at its foot. **«Publicar»** saves what is
   owed, then opens a 600 px modal titled «Publicar «nombre»»: «Será la versión 5.» («Será la versión 1 y quedará
   encendida.» the first time); «Qué cambia respecto a la versión 4», one line per change (a step added or changed is
   a link that closes the modal and opens it, in the editor's tab when «Ejecuciones» was open); «Antes de publicar», what stops it first in `--bad`, then what is worth
@@ -2999,7 +3002,8 @@ AU-222). Who answers it or puts it away is what the server
   pendientes»»; its steps in order, each its type's words with its name after it, muted; «Lo que podrá hacer» as
   «Publicar» says it («Lee Libros», «Elimina filas en Libros · pregunta»). No line explains what accepting does: the
   button names it. Its buttons: «Abrir borrador» (primary), which opens the draft in the canvas with a toast
-  «Borrador abierto», and «Rechazar». Stale, the «Caducada» tag shows and «Abrir borrador» is disabled; if the draft
+  «Borrador abierto, sin publicar» and, on the computer, «Publicar» (on the phone the editor's own line has it, D-190),
+  and «Rechazar». Stale, the «Caducada» tag shows and «Abrir borrador» is disabled; if the draft
   changed after the card was painted, the refusal under it says «Caducada». From a shared device «Abrir borrador»
   says «Solo desde un dispositivo personal.» under it and the proposal keeps waiting. Under a finished turn of the
   conversation, beside «Deshacer», a link-styled «Guardar como automatización» (the workflow icon) saves what the

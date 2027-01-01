@@ -601,6 +601,19 @@ export const showAutomation = (
     view: automationView(id, runs, cell),
     panel: null,
   });
+/** The automation whose editor opens «Publicar» as soon as its draft is here, once, and the view it was asked in. */
+let toPublish: { id: string; view: View } | null = null;
+/** «Publicar» of a notice (AU-95, D-190): the automation in its editor, on the screen that says what it will do. */
+export function showToPublish(id: string) {
+  showAutomation(id);
+  toPublish = { id, view: get().view };
+}
+/** Whether «Publicar» was asked of `id` and not opened yet, nor left for another view since; asking it takes it. */
+export function takeToPublish(id: string): boolean {
+  if (toPublish?.id !== id || toPublish.view !== get().view) return false;
+  toPublish = null;
+  return true;
+}
 let mapAsks = 0;
 /**
  * «Ver en el mapa» of a row: an automation's that one, a row of «Mis datos» what it is (Boni's own

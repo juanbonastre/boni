@@ -18485,12 +18485,14 @@ button.auto-log-line {
   padding-bottom: 24px;
 }
 /* The buttons of a sheet that asks stay at its foot, above the keyboard. */
-.m-app .modal-body.auto-run {
+.m-app .modal-body.auto-run,
+.m-app .auto-pub > .modal-body {
   display: flex;
   flex-direction: column;
   padding-bottom: 0;
 }
-.m-app .auto-run > .modal-actions {
+.m-app .auto-run > .modal-actions,
+.m-app .modal.auto-pub .modal-actions {
   position: sticky;
   bottom: 0;
   margin-top: auto;
@@ -18532,6 +18534,24 @@ button.auto-log-line {
 }
 .auto-head.phone > .auto-head-actions > .auto-run-phone {
   order: 1;
+}
+/* What is on the screen is not what runs (D-190): under the rest, with «Publicar» beside what it says. */
+.auto-not-running {
+  order: 3;
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 4px 4px 4px 14px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.auto-not-running > span {
+  flex: 1;
+  min-width: 0;
+}
+.m-app .modal.auto-pub {
+  width: 100%;
 }
 /* The room its options, larger here, and their «Enviar» need. */
 .m-app .auto-ask.auto-run-asks {
