@@ -5,6 +5,7 @@ import { localeOf, money } from "../core/format.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { phoneLayout } from "../host.ts";
 import { agentApi, errorText, reloadModelChoices, toast, useStore } from "../store.ts";
+import { ChatGptSettings } from "./ChatGptSettings.tsx";
 import { Kpi } from "./Dash.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { AccountRows, AddPanel, Budget, Connections, ModelPanel, ModelRows } from "./Models.tsx";
@@ -213,6 +214,7 @@ export function ModelsSettings() {
         />
       </section>
       {view.plan && <PlanSettings readOnly={readOnly} />}
+      {view.chatgpt && <ChatGptSettings readOnly={readOnly} />}
       <Kpi
         label={t("models.kpi.spend")}
         value={eur(spending.eur)}

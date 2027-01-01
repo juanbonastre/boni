@@ -1801,6 +1801,8 @@ export interface ModelsView {
   direct: DirectModel[];
   /** This account has its own Claude plan on the server, and this device may use it (D-126). */
   plan: boolean;
+  /** It may sign in with its ChatGPT plan, from this device (D-185). */
+  chatgpt: boolean;
   /** The chat looks at his data before it answers (D-176); null from a server that cannot. */
   looks: boolean | null;
   budget: { monthlyEur: number; warnAt: number };
@@ -1830,6 +1832,23 @@ export interface ClaudePlan {
   state: string;
   version: string;
 }
+/** The owner's ChatGPT plan as the server finds it now (D-185): «ready», or why it cannot answer, and whose it is. */
+export interface ChatGptPlan {
+  on: boolean;
+  state: (typeof GPT_STATES)[number];
+  who: string;
+  /** Just signed out: OpenAI was told too. */
+  closed: boolean;
+}
+const GPT_STATES = [
+  "ready",
+  "signed-out",
+  "expired",
+  "network",
+  "refused",
+  "empty",
+  "failed",
+] as const;
 export interface CatalogueModel {
   id: string;
   name: string;
@@ -1927,8 +1946,8 @@ export interface ModelChoices {
     state: TagState;
   }[];
   models: (ModelChoice & { id: string; privacy: ModelPrivacy; server: boolean })[];
-  /** What only the chat may be answered with: the models of the owner's own Claude plan (D-126). */
-  chat: { id: string; model: string }[];
+  /** What only the chat may be answered with: the models of the owner's own plans (D-126, D-185). */
+  chat: { id: string; model: string; name?: string }[];
   personal: boolean;
 }
 /** What a change would leave without: the server's `409` before it is done (AU-233, AU-241). */
@@ -2256,6 +2275,7 @@ export function parseModels(b: unknown): ModelsView | null {
       }))
       .filter((m) => m.model),
     plan: b.plan === true,
+    chatgpt: b.chatgpt === true,
     looks: typeof b.looks === "boolean" ? b.looks : null,
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
@@ -2461,8 +2481,12 @@ export function parseModelChoices(b: unknown): ModelChoices | null {
       }),
     chat: (Array.isArray(b.chat) ? b.chat : [])
       .filter(isObj)
-      .slice(0, 10)
-      .map((m) => ({ id: s200(m.id, 120), model: s200(m.model, 120) }))
+      .slice(0, 30)
+      .map((m) => ({
+        id: s200(m.id, 120),
+        model: s200(m.model, 120),
+        ...(typeof m.name === "string" && m.name ? { name: s200(m.name, 80) } : {}),
+      }))
       .filter((m) => m.id && m.model),
     personal: b.personal !== false,
   };
@@ -2470,6 +2494,15 @@ export function parseModelChoices(b: unknown): ModelChoices | null {
 export const parseClaudePlan = (b: unknown): ClaudePlan | null =>
   isObj(b) && typeof b.state === "string"
     ? { on: b.on === true, state: s200(b.state, 30), version: s200(b.version, 20) }
+    : null;
+export const parseChatGptPlan = (b: unknown): ChatGptPlan | null =>
+  isObj(b) && typeof b.state === "string"
+    ? {
+        on: b.on === true,
+        state: GPT_STATES.find((s) => s === b.state) ?? "failed",
+        who: s200(b.who),
+        closed: b.closed === true,
+      }
     : null;
 export const parseModelWhere = (v: unknown): ModelWhere => ({
   ...usesOf(v),
@@ -5254,6 +5287,21 @@ export class AgentApi {
   claudePlan = async () => parseClaudePlan(await this.call("GET", "models/plan"));
   setClaudePlan = async (on: boolean) =>
     parseClaudePlan(await this.call("PUT", "models/plan", { on }));
+  /** His ChatGPT plan (D-185): asked of the server, which asks OpenAI. */
+  chatGpt = async () => parseChatGptPlan(await this.call("GET", "models/chatgpt"));
+  setChatGpt = async (on: boolean) =>
+    parseChatGptPlan(await this.call("PUT", "models/chatgpt", { on }));
+  /** Begins signing in: the page of OpenAI to open, and no other's. */
+  beginChatGpt = async (): Promise<string> => {
+    const b = await this.call("POST", "models/chatgpt/begin", {});
+    const url = isObj(b) && typeof b.url === "string" ? b.url : "";
+    if (!url.startsWith("https://auth.openai.com/"))
+      throw new ApiError(502, "bad-answer", "bad-answer");
+    return url;
+  };
+  finishChatGpt = async (address: string) =>
+    parseChatGptPlan(await this.call("POST", "models/chatgpt/finish", { address }));
+  leaveChatGpt = async () => parseChatGptPlan(await this.call("POST", "models/chatgpt/leave", {}));
   dismissRequest = async (id: string) =>
     void (await this.call("POST", `requests/${encodeURIComponent(id)}/dismiss`));
   /** Boni's decisions counted per area (an older server: none). */

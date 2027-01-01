@@ -30,6 +30,7 @@ export {
   type Would,
   withDays,
 } from "./agent.ts";
+export { boundedFetch } from "./answerBody.ts";
 export { AnthropicProvider, apiSchema, charged, jsonIn, ProviderError } from "./anthropic.ts";
 export {
   ASK_CHANGE_HASH,
@@ -59,6 +60,7 @@ export {
   type ChatLevel,
   chatChange,
 } from "./chatChange.ts";
+export { CHATGPT, ChatGptProvider, chatGptCode, tokenRefused } from "./chatgpt.ts";
 export { historyNow } from "./closedSince.ts";
 export {
   type ConfirmRow,

@@ -10165,6 +10165,18 @@ button.ghost-open:hover {
 .models-key input {
   flex: 1 1 12rem;
 }
+/* «Continuar con ChatGPT» (D-185): what to do there, in order, and the address pasted under it. */
+.gpt-steps {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+.gpt-steps ol {
+  margin: 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: 4px;
+}
 .models-cases li {
   min-width: 0;
   overflow-wrap: anywhere;

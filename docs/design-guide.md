@@ -3569,7 +3569,12 @@ AU-222). Who answers it or puts it away is what the server
   account whose plan the server has and on a personal device: one box with a switch, «Contestar en el chat con mi plan de
   Claude»; under it, muted, what it spends and where it is used, what Anthropic keeps, with «Verlo en Claude», and its state in
   a line («Listo: Claude Code 2.1.358, con la sesión iniciada», «Falta iniciar sesión: …», «El contenedor de Claude Code no
-  contesta en tu servidor»). Not ready, it cannot be turned on and «Mirar otra vez» asks again. Then the month's spending against the budget (a
+  contesta en tu servidor»). Not ready, it cannot be turned on and «Mirar otra vez» asks again. **«Tu plan de ChatGPT»** (task 363, D-185), for an
+  account that keeps the server and on a personal device: the same box, with «Continuar con ChatGPT» in place of the switch until he
+  signs in. Pressed, three numbered steps open under it, the first with the link «Abrir ChatGPT», and a field for the
+  address the browser was left at, with «Cancelar» and «Terminar»; what was pasted stays while it can still be sent, its error
+  under the field, and a sign-in that is over closes the steps and says to begin again. Signed in, it says with which account, and
+  has the switch and «Cerrar sesión». In the chat's menu its models say «de tu plan de ChatGPT», and the chip «· tu plan». Then the month's spending against the budget (a
   tile with its bar; each model's € is on its row) and «Cambiar el presupuesto», by the line that says the budget and
   its warning («Presupuesto: 10,00 € al mes, aviso al 80 %»; with Boni's «Aviso del presupuesto» turned off, «…,
   aviso apagado»; with a budget of 0 €, «Sin presupuesto», and the tile's bar never in its warning colour: states in

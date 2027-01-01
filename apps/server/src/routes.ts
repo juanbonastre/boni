@@ -172,6 +172,12 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   // The owner's own Claude plan for the chat (subscription.ts, D-126).
   "GET /api/agent/models/plan": "tailnet",
   "PUT /api/agent/models/plan": "tailnet",
+  // His ChatGPT plan, the same, and its sign-in (chatgpt.ts, D-185).
+  "GET /api/agent/models/chatgpt": "tailnet",
+  "PUT /api/agent/models/chatgpt": "tailnet",
+  "POST /api/agent/models/chatgpt/begin": "tailnet",
+  "POST /api/agent/models/chatgpt/finish": "tailnet",
+  "POST /api/agent/models/chatgpt/leave": "tailnet",
   "POST /api/agent/models/evaluate": "tailnet",
   "GET /api/agent/models/list": "tailnet",
   "GET /api/agent/models/choices": "tailnet",
