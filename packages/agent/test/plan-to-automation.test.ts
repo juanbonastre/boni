@@ -814,7 +814,8 @@ describe("a plan translated to an automation (F16)", () => {
         ai: {
           read: async (call: { texts: readonly string[] }) => {
             seen.push(...call.texts);
-            return { answer: { items: [{ line: "Tres pendientes" }] }, model: "modelo-de-ejemplo" };
+            const lines = [1, 2, 3].map((n) => ({ n, text: `Pendiente ${n}` }));
+            return { answer: { lines }, model: "modelo-de-ejemplo" };
           },
         } as never,
       },
@@ -822,7 +823,7 @@ describe("a plan translated to an automation (F16)", () => {
     expect(e.state, JSON.stringify(e.error ?? null)).toBe("done");
     expect(seen).toHaveLength(1);
     for (const i of [1, 2, 3]) expect(seen[0]).toContain(`Tarea de ejemplo ${i}`);
-    expect(told).toEqual(["Tres pendientes"]);
+    expect(told).toEqual(["Pendiente 1; Pendiente 2; Pendiente 3."]);
   });
 
   it("AU-137 · a page's chat: its «Agente» with its instructions, reading only the page's collections and writing none, then «Responder» with its text; the page's own actions are «Esta página» with those abilities only, a value of the page now proposed («pageValueAsks»), and without the page's collections the «Agente» is not translated", () => {

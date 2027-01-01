@@ -57,19 +57,22 @@ import {
   roundArgNames,
   runRounds,
   type StoodIn,
+  SUMMARIZE_LIST_PROMPT,
+  SUMMARIZE_LIST_SCHEMA,
   shortenText,
   stoodIn,
   summarizeEachSchema,
   weekdayOf,
   withDays,
 } from "@boni/agent";
-import type {
-  AgentCall,
-  AgentReply,
-  AiPort,
-  PieceCall,
-  ReaderCall,
-  ReaderReply,
+import {
+  type AgentCall,
+  type AgentReply,
+  type AiPort,
+  LIST_SUMMARY_CHARS,
+  type PieceCall,
+  type ReaderCall,
+  type ReaderReply,
 } from "@boni/automations";
 import type { ModelKind } from "@boni/entities/shared";
 import type { UserStore } from "@boni/store";
@@ -158,29 +161,36 @@ export function readerRequest(call: ReaderCall): ModelRequest {
           ? labelEachSchema(options, true)
           : kind === "summarize_each"
             ? summarizeEachSchema(options)
-            : READER_SCHEMAS[kind];
+            : kind === "summarize_list"
+              ? SUMMARIZE_LIST_SCHEMA
+              : READER_SCHEMAS[kind];
   const list = kind === "label_each" || kind === "summarize_each";
   // The second call of AU-59 reads the same input shortened, between new markers: each text, never fewer of them (A-32),
   // as the step expects an answer for every one it sent (task 129: a list cut in half could never answer well).
   // A list was already shortened by the engine, by whole items.
-  const prose = PROSE_READERS.has(kind);
+  const whole = kind === "summarize_list";
+  const prose = whole || PROSE_READERS.has(kind);
   const dated = prose
     ? call.texts.map((t, i) => withToday(t, !!call.json?.includes(i), call))
     : call.texts;
   const texts = call.again
     ? dated.map((t, i) => (call.again?.short?.includes(i) ? t : shortenText(t)))
     : dated;
-  const flat = list ? texts.map((t, i) => `[${i + 1}]\n${t}`).join("\n\n") : (texts[0] ?? "");
+  // The items of a list that is summed up whole go each under its number, which the answer names them by.
+  const items = whole ? itemsOf(texts[0] ?? "") : texts;
+  const flat =
+    list || whole ? items.map((t, i) => `[${i + 1}]\n${t}`).join("\n\n") : (texts[0] ?? "");
   const { marker, text } = delimit(flat);
   return {
     role: "reader",
     kind,
-    system: READER_PROMPTS[kind],
+    system: kind === "summarize_list" ? SUMMARIZE_LIST_PROMPT : READER_PROMPTS[kind],
     input: {
       marker,
       ...(prose ? { today: dayIn(call.now, call.zone) } : {}),
       content: text,
-      ...(list ? { count: texts.length } : {}),
+      ...(list || whole ? { count: items.length } : {}),
+      ...(whole ? { chars: lineChars(items.length) } : {}),
       ...(options.length ? { options } : {}),
       ...(call.fields ? { fields: call.fields } : {}),
       ...(call.instructions ? { instruction: call.instructions } : {}),
@@ -191,6 +201,21 @@ export function readerRequest(call: ReaderCall): ModelRequest {
     schema,
     maxTokens: 4000,
   };
+}
+
+/** How long the line of each of `n` items may be for them all to fit, within what reads well: a few say more of each. */
+const lineChars = (n: number): number =>
+  Math.min(120, Math.max(40, Math.floor(LIST_SUMMARY_CHARS / n) - 5));
+
+/** The items of a list written as JSON, each as JSON; one item cut in the middle, as it came. */
+function itemsOf(text: string): string[] {
+  try {
+    const v = JSON.parse(text) as unknown;
+    if (Array.isArray(v)) return v.map((x) => JSON.stringify(x));
+  } catch {
+    // Cut: one item, and no more.
+  }
+  return [text];
 }
 
 /** The civil day of an instant in a zone, as YYYY-MM-DD. */
