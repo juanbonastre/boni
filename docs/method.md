@@ -1,7 +1,7 @@
 # The method this project follows
 
 Method: metodo at 90c63e5 (set up 2026-12-04)
-Last audit: 2026-12-31 · method 90c63e5 · release 2026-12-31 (seventy-ninth) · 38 done, 7 partly, 0 missing, 0 does not apply
+Last audit: 2027-01-01 · method 90c63e5 · release 2027-01-01 (eightieth) · 38 done, 7 partly, 0 missing, 0 does not apply
 
 The method is the owner's way of working written as text: numbered practices (M-01 to M-45), each with its rule, its
 why, the layer that imposes it and the fact that checks it, plus the audit and the procedures to start a project and
@@ -101,11 +101,11 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 
 ## Last audit
 
-The audit of the seventy-ninth release, on this repository's commit `befb7857`, against the method's `90c63e5`, which has
-not moved. The seventy-fifth was audited whole the same day on `9669909`, by an agent that had built none of it, and of the
+The audit of the eightieth release, on this repository's commit `480ebeee`, against the method's `90c63e5`, which has not
+moved. The seventy-fifth was audited whole the day before on `9669909`, by an agent that had built none of it, and of the
 way-of-working files only `docs/agents/calendar.md` has changed since, with its line above: so the script's facts were
-compared with the seventy-eighth's and only the three rows that moved were read again (M-03, M-24 and M-36), by the
-session that prepared the release. The facts of the others are still those of `9669909`, or of the release their row names.
+compared with the seventy-ninth's and only the one row that moved was read again (M-36), by the session that prepared the
+release. The facts of the others are still those of `9669909`, or of the release their row names.
 
 Against the last audit (38 done, 7 partly), no row changed state. Lines sent to the method in this release: none (one of
 2026-12-31, on the usability review, waits for the next change of the method). What it lacks here is in the rows that are not
@@ -148,7 +148,7 @@ done, all of them task 226 of the queue.
 | M-33 | done | the 6 documents over 100,000 characters open with an index, `docs/datos.md` too since pull request 262; `explorer` on Sonnet 5.6 low, as the practice now asks | |
 | M-34 | done | `AGENTS.md`, «How a session works»: the report's first line; the brief's points in `brief-session` | |
 | M-35 | done | `scripts/changelog.mjs` from `lint`, green on `9669909`; T-20 tests, green on `9669909`; the release collects the 45 that waited, and no pull request since the last one wrote `CHANGELOG.md` | |
-| M-36 | partly | version step in `ci.yml`, for both web apps, green on `befb7857`; Boni desktop 0.4.122 (0.4.121 released), Boni Calendar's not changed, raised once in the batch, as the practice and step 7 of `change-cycle` ask | one raise per batch: the first pull request raises the version and the rest leave it, which nothing checks |
+| M-36 | partly | version step in `ci.yml`, for both web apps, green on `480ebeee`; Boni desktop 0.4.123 (0.4.122 released), Boni Calendar's not changed, raised once in the batch, as the practice and step 7 of `change-cycle` ask | one raise per batch: the first pull request raises the version and the rest leave it, which nothing checks |
 | M-37 | done | `docs/method.md` with its 2 lines and 4 headings | |
 | M-38 | done | `scripts/method.mjs` from `lint`, green on `9669909`; the way-of-working files changed since the last release are in its 10 new lines; 54 «Changes» lines (44 before); M-38 tests, green on `9669909` | |
 | M-39 | done | «Last audit:» names the newest release of `CHANGELOG.md`, the seventy-fourth; M-39 tests, green on `9669909` | |

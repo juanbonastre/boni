@@ -7,6 +7,38 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2027-01-01 (eightieth) — Boni desktop 0.4.123 · Boni Android
+
+What it brings is a Boni that hears better: a call hears the person from their first word and answers sooner, with a new
+screen, and a short word said in Spanish («Sí», «Dime») is no longer written as one of another language, neither in a call
+nor in «Dictar» or «Hablar».
+
+Needs:
+- **The server does not change**: it stays on 0.8.155 (release 79), and offers nothing new. One that is still on an older
+  version goes to 0.8.155 first, as release 79 says.
+- **Boni Android, 0.2.848**, from main, through Obtainium. It is the one with the calls. Then one call of «Probar una
+  llamada», in «Ajustes → Avisos»: its last screen says how long Boni took to answer, on average.
+- **Boni desktop, 0.4.123**, for «Dictar» and «Hablar» on the computer. Before pressing «Actualizar» in «Ajustes →
+  Escritorio», close Boni with «Salir» in the tray's icon and open it, as an app that an update opened from 0.4.121 or
+  before cannot ask for the password. If it came from 0.4.121 or before, do the same once more after installing.
+- The short words need Boni's voice on the device, which «Hablar» downloads. Without it they are heard as before.
+- Either app can go first, and both can come straight from release 78. Boni Calendar's apps do not change.
+
+Not verified: a real phone, which is what the calls are for (how long it takes to hear and to speak, its echo, Bluetooth);
+a bar with people talking loudly nearby still fails, and there the answer is touched.
+
+What it brings:
+- In a call, Boni hears you from your first word: the microphone was opened only after it had finished speaking, and a
+  quick «Sí» was lost. You can also answer over its question, and it is quiet at once.
+- It knows that you speak to it in Spanish: a «Sí» or a «Vale» on its own was often taken for another language. And it
+  understands a yes, a no and «dime» as people say them («sí, me viene bien», «pues todavía no»).
+- It answers sooner: about 0.7 seconds after a «Sí» in our tests on a computer, where it took 2.5. At the end of a test
+  call, the phone says how long it took.
+- The call's screen is new: the talk is written as it goes, with what Boni is hearing you say, over a wave that moves with
+  your voice.
+- Dictating and talking to Boni understand short words better: a lone «Sí», «Dime» or «Leche» was often written as a word of
+  another language. It needs Boni's voice on the device, which «Hablar» downloads.
+
 ## 2026-12-31 (seventy-ninth) — server 0.8.155 · Boni desktop 0.4.122 · Boni Android
 
 What it brings is, above all, the situations: what the person is doing («En el coche», «En clase»), told by the signs they
