@@ -152,3 +152,27 @@ describe("D-124 · dictation on the phone", () => {
     expect(calls.at(-1)).toEqual(["voiceRecognise", [btoa("\x01\x00"), "en"]]);
   });
 });
+
+describe("D-186 · the calls he tried, as the phone keeps them", () => {
+  it("an app from before keeps none, and this one gives the samples of a sound without its WAV's head", async () => {
+    const before = { call: () => undefined, take: () => "", hasCalls: () => true };
+    expect(androidHost(before).calls?.trials).toBeUndefined();
+    const answers = new Map<string, string>();
+    const w = window as unknown as { __boniReply: (id: string) => void };
+    let sound: string | null = btoa(`${"\x07".repeat(44)}\x01\x00\xfe\xff`);
+    const trials = androidHost({
+      call(id, method) {
+        const value = method === "callTrials" ? { trials: [{ id: "t-1" }] } : sound;
+        answers.set(id, JSON.stringify({ ok: true, value }));
+        queueMicrotask(() => w.__boniReply(id));
+      },
+      take: (id) => answers.get(id) ?? "",
+      hasCalls: () => true,
+      hasCallTrials: () => true,
+    }).calls?.trials;
+    expect(await trials?.all()).toEqual([{ id: "t-1" }]);
+    expect(await trials?.sound("t-1")).toEqual(Int16Array.of(1, -2));
+    sound = null;
+    expect(await trials?.sound("t-1")).toBeNull();
+  });
+});

@@ -14,12 +14,14 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /**
  * Talks and hears in a call of Boni's (CallTalk, D-127), outside the page and with the phone locked. What is heard goes
  * from the microphone to the recogniser on this phone (Voice.kt), in memory, and is let go; only its words go to the
- * server, as the answer. The microphone is open all along (CallVoice.kt), so that his first word is never lost.
+ * server, as the answer. Of a try, and of no other, the sound stays on the phone for a week (CallTrials.kt). The microphone is open all along (CallVoice.kt), so that his first word is never lost.
  */
 class CallService : Service() {
     private val main = Handler(Looper.getMainLooper())
@@ -70,6 +72,7 @@ class CallService : Service() {
 
     private fun talk(call: LiveCall) {
         val app = applicationContext
+        if (call.asked.trial) call.trace = CallTrials.get(app).begin(call.asked.id)
         val voice = CallVoice(app, call)
         val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "boni:call")
         awake.acquire(CallRules.LASTS_MS + 60_000)
@@ -93,6 +96,10 @@ class CallService : Service() {
         } finally {
             ear?.close()
             voice.close()
+            call.trace?.let {
+                CallTrials.get(app).keep(call.asked.id, it, about(app, call))
+                CallTrials.tell(app)
+            }
             awake.release()
             Calls.finished(app, call, told)
             main.post {
@@ -105,6 +112,16 @@ class CallService : Service() {
             }
         }
     }
+
+    /** What is kept of a try beside what went on in it: with what it was heard and said, and how it ended. */
+    private fun about(app: Context, call: LiveCall) = JSONObject()
+        .put("language", call.asked.language)
+        .put("ears", VoiceModel.PARAKEET.name)
+        .put("voice", VoiceModel.SUPERTONIC.name)
+        .put("app", app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
+        .put("cores", Runtime.getRuntime().availableProcessors())
+        .put("why", call.why?.name?.lowercase().orEmpty())
+        .put("replies", JSONArray(call.replies.map { JSONObject().put("rest", it.rest).put("read", it.read).put("voice", it.voice) }))
 
     companion object {
         /** The one it is talking in. On the main thread. */

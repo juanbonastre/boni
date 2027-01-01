@@ -285,6 +285,26 @@ class CallScreenTest {
     }
 
     @Test
+    fun atTheEndOfAKeptTryHeSaysHowItWent() {
+        fun over(kept: Boolean) = LiveCall(asked.copy(trial = true), "cuenta").apply {
+            at = LiveCall.At.OVER
+            talked = true
+            if (kept) trace = CallTrace(app.cacheDir, 0)
+        }
+        assertFalse("¿Cómo ha ido?" in seen(over(kept = false)))
+        val call = over(kept = true)
+        open(call) { v ->
+            assertTrue(views(v).map { it.text.toString() }.containsAll(listOf("¿Cómo ha ido?", "Bien", "Regular", "Mal")))
+            SystemClock.sleep(1_000)
+            press(v, "Regular")
+            assertEquals(listOf("Regular"), views(v).filter { it.isSelected }.map { it.text.toString() })
+        }
+        assertEquals("fair", CallTrials.MARKS[call.mark])
+        // Its screen made again, it is still said.
+        open(call) { v -> assertEquals(listOf("Regular"), views(v).filter { it.isSelected }.map { it.text.toString() }) }
+    }
+
+    @Test
     @Config(qualifiers = "en-w320dp-h480dp")
     fun inEnglishItIsSaidInEnglish() {
         val call = talking("", his = false).apply {

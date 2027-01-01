@@ -442,7 +442,7 @@ class CallWords private constructor(private val en: Boolean) {
     val sayAgain = t("Dímelo otra vez.", "Tell me again.")
     val saved = t("Guardado.", "Saved.")
     val kept = t("Ahora no llego a tu servidor. Lo guardo aquí y lo mando en cuanto pueda.", "I cannot reach your server now. I will keep it here and send it as soon as I can.")
-    val trial = t("Así suena. Como es una prueba, no guardo nada.", "This is how it sounds. As it is a test, I save nothing.")
+    val trial = t("Así suena. Guardo esta prueba una semana, para ver cómo ha ido.", "This is how it sounds. I keep this test for a week, to see how it went.")
     val gone = t("Esa ya no hace falta.", "That one is no longer needed.")
     val refused = t("No he podido guardarlo. La pregunta te espera en Boni. Hasta luego.", "I could not save it. The question is waiting for you in Boni. Goodbye.")
     val left = t("No te he entendido. La pregunta te espera en Boni. Hasta luego.", "I did not get that. The question is waiting for you in Boni. Goodbye.")

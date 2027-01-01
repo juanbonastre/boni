@@ -323,7 +323,7 @@ navegador no está: no tiene con qué pasar la voz a texto sin mandarla fuera.
   mejoraba nada, y no se usa.
 - **La descarga.** 488 MB una sola vez en cada aparato, cuando el dueño pulsa «Descargar». Viene de la publicación oficial
   de sherpa-onnx, con su SHA-256 escrito en el código; sigue por donde iba si se corta, y ocupa 670 MB.
-- **El sonido no se guarda ni sale del aparato.** El micrófono solo está abierto mientras se dicta: se cierra al
+- **El sonido no se guarda ni sale del aparato** (salvo el de una llamada de prueba: `llamadas.md` §13). El micrófono solo está abierto mientras se dicta: se cierra al
   terminar, al cambiar de conversación, al esconder la app, tras 30 segundos sin voz y a los 10 minutos.
 - **Cuando falla:**
   - **Límites**: quien habla sin pausas se corta a los 25 segundos por el momento más callado. Un nombre propio poco común

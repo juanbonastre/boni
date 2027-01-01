@@ -128,6 +128,10 @@ class AndroidBridge(
     @JavascriptInterface
     fun hasCalls(): Boolean = activity != null
 
+    /** Whether it keeps the calls he tries (CallTrials, D-186). */
+    @JavascriptInterface
+    fun hasCallTrials(): Boolean = activity != null
+
     /** Whether it can notice what begins his situations (Signs, D-127). */
     @JavascriptInterface
     fun hasSigns(): Boolean = activity != null && context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH)
@@ -232,6 +236,18 @@ class AndroidBridge(
             null
         }
         "tryCall" -> Calls.tryOne(context, a.getString(0))
+        // Those he tried, kept for a week (CallTrials, D-186): their logs, his mark, and the sound of one, as a WAV in base64.
+        "callTrials" -> CallTrials.said(CallTrials.get(context).all())
+        "markCallTrial" -> CallTrials.get(context).mark(a.getString(0), if (a.isNull(1)) null else a.getString(1))
+            .also { if (it) CallTrials.tell(context) }
+        "removeCallTrial" -> {
+            CallTrials.get(context).remove(if (a.isNull(0)) null else a.getString(0))
+            CallTrials.tell(context)
+            null
+        }
+        "sendCallTrial" -> CallTrials.get(context).send(a.getString(0)) { path, body -> shell.request("PUT", path, body) }
+            .also { CallTrials.tell(context) }
+        "callTrialSound" -> CallTrials.get(context).sound(a.getString(0))?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
         // Which paired devices begin his situations (Signs, D-127): the page has their names, never an address.
         "signs" -> Signs.state(context)
         "pairedDevices" -> {

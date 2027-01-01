@@ -694,6 +694,21 @@ export function limitCases(automation: string): LimitCase[] {
     { gapMin: 5 },
     no("bad-request"),
   );
+  const trial = (more: object) => ({ trials: [{ id: "t-1", began: 0, ...more }] });
+  add("PUT", "data/calls/trials")("no list", {}, no("bad-request"))(
+    "more than a phone keeps",
+    { trials: Array.from({ length: 21 }, (_, i) => ({ id: `t-${i}`, began: 0 })) },
+    no("bad-request"),
+  )("one with no moment", trial({ began: "ayer" }), no("bad-request"))(
+    "a log too long",
+    trial({ events: "a".repeat(40_001) }),
+    no("bad-request"),
+  );
+  add("PUT", "data/calls/trials/t-1/sound")("no sound", {}, no("bad-request"))(
+    "what is no sound",
+    { sound: "aG9sYQ==" },
+    no("bad-request"),
+  );
   add("POST", "data/situations")("a situation with no name", { name: " " }, no("bad-request"))(
     "a name too long",
     { name: "a".repeat(61) },

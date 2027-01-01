@@ -9,6 +9,7 @@ import { ApiError } from "../core/api.ts";
 import { deviceZone } from "../core/clock.ts";
 import { type CallsPhone, host } from "../host.ts";
 import { agentApi, toast, useStore } from "../store.ts";
+import { CallTrialList } from "./CallTrialList.tsx";
 import { Loading } from "./Disclosure.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { Switch } from "./Switch.tsx";
@@ -74,6 +75,7 @@ export function CallSettings() {
         </div>
       )}
       {rings && <PhoneNeeds />}
+      {host.calls?.trials && <CallTrialList of={host.calls.trials} />}
       {value.on && (
         <>
           <div className="setting">

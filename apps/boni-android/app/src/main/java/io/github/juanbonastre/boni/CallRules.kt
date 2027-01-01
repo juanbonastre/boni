@@ -20,7 +20,7 @@ data class CallAsked(
     val later: List<String>,
     val automation: String,
     val questions: List<CallQuestion>,
-    /** One he asked for in Ajustes to see how it goes: nothing of it leaves the phone. */
+    /** One he asked for in Ajustes to see how it goes: it asks nothing of his, and is kept for a week (CallTrials.kt). */
     val trial: Boolean = false,
 )
 

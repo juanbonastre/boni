@@ -98,6 +98,7 @@ import {
   windowsOf,
 } from "./calendarStore.ts";
 import { Calls } from "./calls.ts";
+import { setTrialSound, setTrials } from "./callTrials.ts";
 import type { MailService } from "./connectorActions.ts";
 import type { CopiesOut } from "./copiesOut.ts";
 import { COPY_CAN, copyAsked } from "./copy.ts";
@@ -1666,6 +1667,16 @@ export function makeApp(opts: ServerOptions): App {
           const device = sessionOf(db, tokenOf(req))?.device;
           if (!calls || !device) return send(res, 404, { error: "not-found" });
           const bad = () => send(res, 400, { error: "bad-request" });
+          if (url.pathname.startsWith("/api/data/calls/trials")) {
+            if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+            if (route === "PUT /api/data/calls/trials/:id/sound") {
+              const r = setTrialSound(store, device.id, params.id ?? "", await bodyOf(req), now());
+              if (r === "gone") return send(res, 404, { error: "not-found" });
+              return r === "bad" ? bad() : send(res, 200, { ok: true });
+            }
+            const set = setTrials(store, device.id, await bodyOf(req), now());
+            return set === "bad" ? bad() : send(res, 200, { ok: true });
+          }
           if (route === "PUT /api/data/calls") {
             const set = await calls.set(s.user.id, device, await bodyOf(req));
             if (set === "bad") return bad();

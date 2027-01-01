@@ -549,6 +549,8 @@ function calls(): [string, Record<string, unknown>][] {
     ["create", { collection: "Pasos", title: "Con", properties: { de: "Alfa oculto" } }],
     ["finanzas_close", { month: "2026-12" }],
     ["undo", { run: ids.run }],
+    ["call_trials", {}],
+    ["call_trial_sound", { id: "t-1" }],
     ["server_measures", {}],
     ["recent_changes", {}],
     ["collections", {}],

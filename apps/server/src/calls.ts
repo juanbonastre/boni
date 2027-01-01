@@ -18,6 +18,7 @@ import { momentOf, stillDue } from "./automations/moment.ts";
 import { answerRunGoing, askGivenOf, cancelWaits, runAsks } from "./automations/runs.ts";
 import { runMayRing, situationOfRun } from "./automations/situation.ts";
 import type { PeopleEvent } from "./automations/waits.ts";
+import { sweepTrials } from "./callTrials.ts";
 import {
   type CallAnswer,
   type CallRule,
@@ -857,6 +858,7 @@ export class Calls {
     for (const account of accounts) {
       if (!host.hasStore(account)) continue;
       const store = host.store(account);
+      sweepTrials(store, this.now());
       if (!stateOf(store).calls.length) continue;
       all.push(this.lane(account, () => this.look(account, store)));
     }

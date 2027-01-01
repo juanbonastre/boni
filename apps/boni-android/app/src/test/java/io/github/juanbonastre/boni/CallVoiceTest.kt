@@ -128,4 +128,39 @@ class CallVoiceTest {
         mic.forEach { it.join(10_000) }
         assertTrue(mic.none { it.isAlive })
     }
+
+    @Test
+    fun `D-186 of a try, and of no other, what is heard and said and what it took is written down`() {
+        voice.say("Hola.")
+        assertEquals(null, call.trace)
+        val dir = java.nio.file.Files.createTempDirectory("try").toFile()
+        val trials = CallTrials(dir)
+        val tried = LiveCall(asked.copy(trial = true), "cuenta").apply {
+            at = LiveCall.At.TALKING
+            sound.wants(CallSound.LOUD, CallSound.LOUD, near = false, waited = true)
+            speech = CallSpeech("es") { s, _ -> said(s) }
+            trace = trials.begin("t-1")
+        }
+        val own = CallVoice(app, tried) { _, _ -> "Sí." }
+        talks = ms() + 1_200..ms() + 1_600
+        assertEquals("Sí.", own.listen(CallTalk.WAIT_MS, CallTalk.SHORT_MS, asking, "¿Riego?").text)
+        own.close()
+        trials.keep("t-1", tried.trace!!, org.json.JSONObject())
+        val log = trials.all().single()
+        val events = log.getJSONArray("events").let { a -> List(a.length()) { a.getJSONObject(it) } }
+        assertEquals("¿Riego?", events.first { it.getString("what") == "says" }.getString("text"))
+        assertTrue(events.any { it.getString("what") == "sounds" && it.getLong("ms") == 350L })
+        assertTrue(events.any { it.getString("what") == "read" && it.getString("text") == "Sí." && it.getLong("ms") > 300 })
+        val heard = events.last { it.getString("what") == "heard" }
+        assertEquals("Sí.", heard.getString("text"))
+        assertTrue(heard.getString("levels").matches(Regex("(\\d+/\\d+ ?)+")))
+        // What was read is in the sound, as it was given: it can be read again later.
+        val read = events.first { it.getString("what") == "read" }
+        val wav = trials.sound("t-1")!!
+        val size = (read.getLong("ms") * Cutter.RATE / 1000 * 2).toInt()
+        assertTrue((44..wav.size - size step 640).any { from ->
+            java.util.zip.CRC32().apply { update(wav, from, size) }.value == read.getLong("crc")
+        })
+        dir.deleteRecursively()
+    }
 }

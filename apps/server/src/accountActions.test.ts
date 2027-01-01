@@ -204,6 +204,8 @@ describe("the general chat reaches what an assistant does (D-113)", () => {
     /** What an assistant reads (`guide` is the memories and the collections, which each turn has) and Boni's own chat does not, each with its reason. */
     const NOT_THE_CHATS: Readonly<Record<string, string>> = {
       server_status: "the server's version and its updates: «Ajustes» says them, on a screen",
+      call_trials: "how the calls he tried went, for whoever looks after it",
+      call_trial_sound: "the sound of one he sent, for whoever looks after it",
       server_measures: "the server's own numbers, for whoever looks after it",
       extensions_describe: "the catalogue of packages, for writing one",
     };

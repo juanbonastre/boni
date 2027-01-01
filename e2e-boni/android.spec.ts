@@ -387,6 +387,27 @@ async function openAndroid(
           }
           case "tryCall":
             return w.__noCall ?? "";
+          // The calls he tried, which the phone keeps for a week (D-186). `__trialsFail`: what it cannot do.
+          case "callTrials":
+          case "markCallTrial":
+          case "removeCallTrial":
+          case "callTrialSound":
+          case "sendCallTrial": {
+            if (w.__trialsFail === method) throw new Error("lost");
+            const kept = (w.__trials ?? []) as Record<string, unknown>[];
+            const one = kept.find((x) => x.id === a[0]);
+            if (method === "callTrials") return { trials: kept };
+            if (method === "markCallTrial") return !!one && !!Object.assign(one, { mark: a[1] });
+            if (method === "sendCallTrial") {
+              const why = (w.__trialNotSent as string) ?? (one ? "" : "gone");
+              if (one && !why) one.sent = true;
+              return why;
+            }
+            // Half a second of a silence: a WAV's 44 bytes, and its samples.
+            if (method === "callTrialSound") return one ? btoa("\0".repeat(44 + 16_000)) : null;
+            w.__trials = a[0] === null ? [] : kept.filter((x) => x !== one);
+            return null;
+          }
           case "callsScreen":
           case "wakeChoose":
           case "voiceMicrophone":
@@ -426,6 +447,7 @@ async function openAndroid(
         hasSpeech: () => true,
         hasWake: () => true,
         hasCalls: () => true,
+        hasCallTrials: () => true,
         hasSigns: () => true,
         hasPlaces: () => true,
         call(id: string, method: string, args: string) {
@@ -1559,6 +1581,174 @@ test("D-127 · Boni's calls are off until they are turned on in Avisos, and say 
   await on.tap();
   await expect(on).not.toBeChecked();
   await expect(settings.getByRole("combobox", { name: "Desde" })).toHaveCount(0);
+});
+
+/** Ajustes › Avisos on a phone that keeps the three calls he tried, the last one three minutes ago. */
+async function openTrials(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const began = Date.now();
+    const heard = (...all: string[]) => all.map((text) => ({ what: "heard", text }));
+    const replies = [
+      { rest: 500, read: 300, voice: 100 },
+      { rest: 700, read: 500, voice: 100 },
+    ];
+    w.__trials = [
+      { id: "t-3", began: began - 180_000, ms: 21_400, replies, events: heard("Sí.", "Mañana.") },
+      { id: "t-2", began: began - 86_400_000, ms: 9_000, mark: "bad", events: [] },
+      { id: "t-1", began: began - 2 * 86_400_000, ms: 30_000, events: heard("<b>Hola</b>") },
+    ];
+  });
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await settings.getByRole("tab", { name: "Avisos" }).tap();
+  const list = settings.getByRole("region", { name: "Llamadas de prueba" });
+  await expect(list.getByRole("listitem")).toHaveCount(3);
+  return { list, rows: list.getByRole("listitem") };
+}
+
+test("D-186 · the calls he tried are in Avisos for a week: he hears them, says how each went, sends one and deletes them", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  const { list, rows } = await openTrials(page);
+  const asked = async (what: string) => (await calls(page)).filter((c) => c.startsWith(what));
+  await expect(list).toContainText("Se borran solas a los 7 días");
+  await expect(rows.nth(0)).toContainText("21 s · tardó 1,1 s de media en contestarte");
+  await expect(rows.nth(0)).toContainText("Entendió: «Sí.» «Mañana.»");
+  await expect(rows.nth(1)).toContainText("No entendió nada.");
+  // What he said is text, whatever it says.
+  await expect(rows.nth(2)).toContainText("«<b>Hola</b>»");
+  const mark = (name: string) => rows.nth(0).getByRole("button", { name, exact: true });
+  const [good, bad] = [mark("Bien"), mark("Mal")];
+  await good.tap();
+  await expect(good).toHaveAttribute("aria-pressed", "true");
+  await bad.tap();
+  await expect(bad).toHaveAttribute("aria-pressed", "true");
+  await expect(good).toHaveAttribute("aria-pressed", "false");
+  // Pressed again, he says nothing of it.
+  await bad.tap();
+  await expect(bad).toHaveAttribute("aria-pressed", "false");
+  expect(await asked("markCallTrial")).toEqual([
+    'markCallTrial ["t-3","good"]',
+    'markCallTrial ["t-3","bad"]',
+    'markCallTrial ["t-3",null]',
+  ]);
+  // Heard to its end, it can be heard again. None was sent by it.
+  await rows.nth(0).getByRole("button", { name: /^Oír/ }).tap();
+  await expect(rows.nth(0).getByRole("button", { name: /^Parar/ })).toBeVisible();
+  await expect(rows.nth(0).getByRole("button", { name: /^Oír/ })).toBeVisible();
+  expect(await asked("sendCallTrial")).toEqual([]);
+  await rows
+    .nth(0)
+    .getByRole("button", { name: /^Enviar/ })
+    .tap();
+  await expect(rows.nth(0)).toContainText("Enviada");
+  await expect(rows.nth(0).getByRole("button", { name: /^Enviar/ })).toHaveCount(0);
+  await expect(rows.nth(1).getByRole("button", { name: /^Enviar/ })).toBeVisible();
+  expect(await asked("sendCallTrial")).toEqual(['sendCallTrial ["t-3"]']);
+  await page.screenshot({ path: "e2e-boni/screenshots/android-call-trials.png" });
+  // Each is deleted with two presses, and the focus goes to the list's name.
+  await rows
+    .nth(1)
+    .getByRole("button", { name: /^Borrar/ })
+    .tap();
+  expect(await asked("removeCallTrial")).toEqual([]);
+  await rows
+    .nth(1)
+    .getByRole("button", { name: /^¿Borrarla\?/ })
+    .tap();
+  await expect(rows).toHaveCount(2);
+  await expect(list.getByRole("heading")).toBeFocused();
+  // Two touches at once are one press: the question was not read yet. And with the keyboard.
+  await list.getByRole("button", { name: "Borrar todas" }).press("Enter");
+  await list.getByRole("button", { name: "¿Borrar todas?" }).press("Enter");
+  await expect(rows).toHaveCount(0);
+  await expect(list).toContainText("No queda ninguna guardada.");
+  expect(await asked("removeCallTrial")).toEqual([
+    'removeCallTrial ["t-2"]',
+    "removeCallTrial [null]",
+  ]);
+});
+
+test("D-186 · what fails with a call he tried is said, and the list stays as the phone has it", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  const { list, rows } = await openTrials(page);
+  const set = (what: object) => page.evaluate((w) => void Object.assign(window as object, w), what);
+  const toast = page.locator(".toast").last();
+  const send = rows.nth(0).getByRole("button", { name: /^Enviar/ });
+  await set({ __trialNotSent: "offline" });
+  await send.tap();
+  await expect(toast).toContainText("Sin conexión");
+  await set({ __trialNotSent: "refused" });
+  await send.tap();
+  await expect(toast).toContainText("No se ha podido enviar");
+  await expect(send).toBeVisible();
+  await set({ __trialsFail: "markCallTrial" });
+  const good = rows.nth(0).getByRole("button", { name: "Bien", exact: true });
+  await good.tap();
+  await expect(toast).toContainText("No se pudo cambiar");
+  await expect(good).toHaveAttribute("aria-pressed", "false");
+  await set({ __trialsFail: "callTrialSound" });
+  await rows.nth(0).getByRole("button", { name: /^Oír/ }).tap();
+  await expect(toast).toContainText("ya no está en este móvil");
+  await expect(rows.nth(0).getByRole("button", { name: /^Oír/ })).toBeVisible();
+  // One that went meanwhile, a week old, is not there when he comes back to Boni.
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown[]>;
+    w.__trials = (w.__trials ?? []).slice(0, 1);
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(rows).toHaveCount(1);
+  await set({ __trialsFail: "removeCallTrial" });
+  await rows
+    .nth(0)
+    .getByRole("button", { name: /^Borrar/ })
+    .tap();
+  await rows
+    .nth(0)
+    .getByRole("button", { name: /^¿Borrarla\?/ })
+    .tap();
+  await expect(toast).toContainText("No se pudo cambiar");
+  await expect(rows).toHaveCount(1);
+  // Nothing of it is left half done by leaving the question.
+  await set({ __trialsFail: "" });
+  await rows
+    .nth(0)
+    .getByRole("button", { name: /^Borrar/ })
+    .tap();
+  await list.getByRole("heading").tap();
+  await expect(rows.nth(0).getByRole("button", { name: /^Borrar/ })).toBeVisible();
+  await expect(rows).toHaveCount(1);
+});
+
+test("D-186 · the calls he tried, in English and no wider than the phone", async ({ page }) => {
+  await openAndroid(page);
+  await openTrials(page);
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await settings.getByRole("tab", { name: "Apariencia" }).tap();
+  await settings
+    .getByRole("group", { name: "Idioma" })
+    .getByRole("button", { name: "English" })
+    .tap();
+  const english = page.getByRole("dialog", { name: "Settings" });
+  await english.getByRole("tab", { name: "Notifications" }).tap();
+  const list = english.getByRole("region", { name: "Test calls" });
+  const rows = list.getByRole("listitem");
+  await expect(list).toContainText("They delete themselves after 7 days");
+  await expect(rows.nth(0)).toContainText("took 1.1 s on average to answer you");
+  await expect(rows.nth(0)).toContainText("It understood: “Sí.” “Mañana.”");
+  await expect(rows.nth(1)).toContainText("It understood nothing.");
+  await rows.nth(0).getByRole("button", { name: /^Send/ }).tap();
+  await expect(rows.nth(0)).toContainText("Sent");
+  await rows
+    .nth(0)
+    .getByRole("button", { name: /^Delete/ })
+    .tap();
+  await expect(rows.nth(0).getByRole("button", { name: /^Delete it\?/ })).toBeVisible();
+  expect(await english.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
 });
 
 test("D-127 · a situation is made with its name and the devices that begin it; nothing is asked of the phone before he goes to choose them", async ({

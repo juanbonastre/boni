@@ -353,6 +353,9 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "PUT /api/data/intention": "tailnet",
   "GET /api/data/calls": "tailnet",
   "PUT /api/data/calls": "tailnet",
+  // The logs of the test calls that a phone keeps, and the sound of one he sends (callTrials.ts, D-186).
+  "PUT /api/data/calls/trials": "tailnet",
+  "PUT /api/data/calls/trials/:id/sound": "tailnet",
   "GET /api/data/calls/:id": "tailnet",
   "POST /api/data/calls/:id": "tailnet",
   "POST /api/data/calls/:id/answer": "tailnet",
