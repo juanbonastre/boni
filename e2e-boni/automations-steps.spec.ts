@@ -967,7 +967,7 @@ test.describe("the step's view", () => {
       await expect(page.locator(".auto-zoom").getByRole("button")).toHaveCount(3);
       await expect(page.getByRole("button", { name: "Ordenar" })).toHaveCount(0);
       await expect(testGo(page)).toBeEnabled();
-      await expect(logLine(page)).toHaveText("Sin probar");
+      await expect(logLine(page)).toHaveText("Sin probar · no avisa ni guarda");
       expect(await sideways(page)).toEqual([]);
       await page.screenshot({ path: `${SHOTS}/phone-automation.png` });
       // One finger on the canvas moves it; two apart zoom it.
@@ -1063,7 +1063,7 @@ test.describe("the step's view", () => {
       const box = testBar(page).getByRole("dialog");
       await expect(box.getByRole("spinbutton", { name: "Mínimo" })).toHaveValue("300");
       await box.getByRole("button", { name: "Probar" }).tap();
-      await expect(logLine(page)).toHaveText("Completada");
+      await expect(logLine(page)).toHaveText("Prueba completada · no avisó ni guardó");
       await expect(logLine(page)).toHaveAttribute(
         "title",
         "Última prueba hace un momento · completada · 7 pasos · 0,4 s · no escribió nada · habría escrito 129 filas",
@@ -1899,7 +1899,7 @@ test.describe("testing", () => {
     await testGo(page).click();
     const box = testBar(page).getByRole("dialog");
     await box.getByRole("button", { name: "Probar" }).click();
-    await expect(logLine(page)).toHaveText("Completada");
+    await expect(logLine(page)).toHaveText("Prueba completada · no avisó ni guardó");
     await expect(logLine(page)).toHaveAttribute(
       "title",
       /7 pasos · .* · no escribió nada · habría escrito 129 filas$/,
@@ -2006,7 +2006,7 @@ test.describe("testing", () => {
     const minimo = box.getByRole("spinbutton", { name: "Mínimo" });
     await expect(minimo).toHaveValue("280");
     await box.getByRole("button", { name: "Probar" }).click();
-    await expect(logLine(page)).toHaveText("Completada");
+    await expect(logLine(page)).toHaveText("Prueba completada · no avisó ni guardó");
     expect((await testsAsked(page)).at(-1)).toMatchObject({ fields: { minimo: 280 } });
     // Opened again, both say the last test's.
     await openStep(page, "s_inicio");

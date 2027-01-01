@@ -2678,8 +2678,9 @@ AU-222). Who answers it or puts it away is what the server
   AU-97, AU-182, AU-194; the sketch's screen 10). Saved, the header's one state is what runs, in `--muted`: «Sin publicar», «Versión 4» (the draft is the document that
   runs) or «Con cambios»; «Guardado» and the whole of it are its tooltip. Then,
   once published, the switch «Encendida» / «Apagada» (the app's `.switch`), and «Publicar», a small primary button
-  with the upload icon. «⋯» gains «Ejecutar» (published only) and «Ajustes» above a separator, then Duplicar and
-  Eliminar; under «Versiones», published only as it, «Ver en el mapa» (I-25, task 292). The phone shows none of them but the switch and «Ejecutar», a small button, once published: the name has its
+  with the upload icon. Once published, «Ejecutar» with the run arrow is at its right and is the one primary button of the editor,
+  «Publicar» a plain one from then on (D-188): what runs for real is in sight, and never looks like «Probar». «⋯» gains
+  «Ajustes» above a separator, then Duplicar and Eliminar; under «Versiones», published only as it, «Ver en el mapa» (I-25, task 292). The phone shows none of them but the switch and «Ejecutar», primary there too, once published: the name has its
   own line and they go under it, the tabs on the left and the switch and «Ejecutar» on the right (AU-74, decision 15:
   there it is looked at, tested, run and turned off or on, never edited or published; one tap on the switch is all it
   takes, so its notice says «Encendida» or «Apagada» with «Deshacer», task 222). **«Publicar»** saves what is
@@ -2741,7 +2742,7 @@ AU-222). Who answers it or puts it away is what the server
   screen comes again with what changes (task 267). With none, «Sin funciones» and «Nueva función» in the middle. A missing name or code is said after «Guardar» or «Probar», under its field. Numbers are typed and shown
   as his language writes them.
 - **«Pedir a Boni»** (F19, task 89, `AutomationAsk.tsx`; AU-141). A small button with `Sparkles` at the end of the bar of
-  «Probar», at the foot of the canvas: the header keeps its six things (AU-62). Not on the phone, nor in one of Boni's own. A modal of 520 px: a
+  «Probar», at the foot of the canvas: the header keeps to its own things (AU-62). Not on the phone, nor in one of Boni's own. A modal of 520 px: a
   field of four lines (Intro asks, Mayús+Intro is another line), «Cancelar» and «Pedir»; while it waits, «Preparando la
   propuesta…» in `--muted` and only «Cancelar»; with no proposal, why in `--bad` under the field, whose words stay.
   The proposal takes the place of the canvas, laid out as «Versiones». On the left (a column) «Propuesta», his words in
@@ -2816,7 +2817,7 @@ AU-222). Who answers it or puts it away is what the server
   version, as «Volver a esta». From a shared device «Cerrar»
   says «Solo desde un dispositivo personal.» and changes nothing.
 - **«Ejecuciones»** (F14d P2, `AutomationRuns.tsx`, `automations/runs.ts`, `automations/runWords.ts`; AU-18, AU-93,
-  AU-97, AU-99 to AU-101, AU-103, AU-190; the sketch's screen 8). «Ejecutar» (the header, «⋯», the notice of
+  AU-97, AU-99 to AU-101, AU-103, AU-190; the sketch's screen 8). «Ejecutar» (the header, the notice of
   publishing, and a ▶ in the list's row of a published automation, which opens it and asks its fields) goes to this
   tab with the run it started. On the left, 330 px, «Todas | Fallos | Pruebas» (`.segmented`) over the runs, the
   newest first and fifty at a time with «Ver más»: each a row of three lines, when («hoy, 09:12», «ayer, 19:44»,
@@ -3076,8 +3077,11 @@ AU-222). Who answers it or puts it away is what the server
   SALIDA with nothing tested says «Sin probar» and nothing else. A trigger's «Datos de prueba» can be typed: they are
   the next test's, never the draft's.
 - **«Probar»** (F14b E, `AutomationTest.tsx`, `AutomationRows.tsx`; AU-64, AU-67, AU-71 to AU-73, AU-83, AU-84, AU-90
-  to AU-94): at the bottom centre of the canvas, one small bar on `--surface`: the button «Probar» and, beside it, the
-  «Registro» folded in one line of 12 px `--muted` cut with an ellipsis: «Sin probar», then one state, «Completada», or «Falló en «Si»» and «2 problemas»
+  to AU-94): at the bottom centre of the canvas, one small bar on `--surface`: the button «Probar», plain and with a
+  flask (the primary one, with the run arrow, is «Ejecutar» in the header: D-188), and, beside it, the
+  «Registro» folded in 12 px `--muted`, in one line, or in two where it does not fit: «Sin probar · no avisa ni guarda», then one
+  state, «Prueba completada · no avisó ni guardó» (never cut: in a canvas under 760 px the bar takes its whole width with the
+  zoom over it, and under 560 px the word «Registro» is only heard), or «Falló en «Si»» and «2 problemas»
   in `--bad`, underlined: a click selects that step (or the first with a problem; a step deleted since keeps its name,
   with no link). When it was, its steps, how long and what it would have written are its tooltip and the first line of
   what it unfolds. With several triggers «Probar»

@@ -460,19 +460,21 @@ test.describe("the editor", () => {
     // Bottom left, bottom centre, top right.
     expect((zoom?.x ?? 0) - flow.x).toBeLessThan(40);
     expect(flow.y + flow.height - ((zoom?.y ?? 0) + (zoom?.height ?? 0))).toBeLessThan(40);
-    const goMiddle = (go?.x ?? 0) + (go?.width ?? 0) / 2;
-    expect(Math.abs(goMiddle - (flow.x + flow.width / 2))).toBeLessThan(160);
+    const bar = await testBar(page).boundingBox();
+    const barMiddle = (bar?.x ?? 0) + (bar?.width ?? 0) / 2;
+    expect(Math.abs(barMiddle - (flow.x + flow.width / 2))).toBeLessThan(2);
     expect(flow.y + flow.height - ((go?.y ?? 0) + (go?.height ?? 0))).toBeLessThan(40);
     expect(flow.x + flow.width - ((add?.x ?? 0) + (add?.width ?? 0))).toBeLessThan(40);
     expect((add?.y ?? 0) - flow.y).toBeLessThan(40);
     // «Registro»: one line, «Sin probar».
     await expect(testBar(page).locator(".auto-log-name")).toHaveText("Registro");
-    await expect(logLine(page)).toHaveText("Sin probar");
-    expect(await logLine(page).evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("nowrap");
+    await expect(logLine(page)).toHaveText("Sin probar · no avisa ni guarda");
+    // In one line where it fits (D-188: in two where it does not, never cut).
+    expect((await logLine(page).boundingBox())?.height).toBeLessThan(24);
     // Then the last test: how it ended; when, how many steps, how long and that it wrote nothing, on hover.
     await testGo(page).click();
     await testBar(page).getByRole("dialog").getByRole("button", { name: "Probar" }).click();
-    await expect(logLine(page)).toHaveText("Completada");
+    await expect(logLine(page)).toHaveText("Prueba completada · no avisó ni guardó");
     await expect(logLine(page)).toHaveAttribute(
       "title",
       "Última prueba hace un momento · completada · 7 pasos · 0,4 s · no escribió nada · habría escrito 129 filas",
@@ -480,7 +482,7 @@ test.describe("the editor", () => {
     // Opened again: the line of the tests the server keeps.
     await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();
     await openCanvas(page, TESTED.name, 7);
-    await expect(logLine(page)).toHaveText("Completada");
+    await expect(logLine(page)).toHaveText("Prueba completada · no avisó ni guardó");
     await expect(logLine(page)).toHaveAttribute(
       "title",
       "Última prueba hace un momento · completada · 7 pasos · 0,4 s · no escribió nada · habría escrito 129 filas",

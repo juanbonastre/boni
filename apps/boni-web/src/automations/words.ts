@@ -464,15 +464,14 @@ export function logWords(
 
 /**
  * The same in one state, which is what the bar shows (AU-64): «Sin probar», «2 problemas», «Esperando respuesta»,
- * «Completada», «Falló en «Filtrar»»; the rest (`logWords`) is its tooltip and the head of the «Registro» unfolded.
+ * «Prueba completada», «Falló en «Filtrar»»; before a test and after one that ended well, that it neither notifies nor
+ * saves, so that nobody waits for a notice of it (D-188). The rest (`logWords`) is its tooltip and the head of the «Registro» unfolded.
  */
 export function logState(t: T, line: LogLine, nameOf: (step: string) => string): string {
-  if (line.kind === "untested") return t("auto.view.untested");
+  if (line.kind === "untested") return t("auto.log.untested");
   if (line.kind === "problems") return t("auto.log.problems", { n: line.count });
   if (line.kind === "waiting") return t("auto.run.how.waiting");
-  return line.ok
-    ? t("auto.run.how.done")
-    : t("auto.run.how.failedAt", { step: nameOf(line.failedAt) });
+  return line.ok ? t("auto.log.done") : t("auto.run.how.failedAt", { step: nameOf(line.failedAt) });
 }
 
 /** What names a step on its own (AU-86). */
