@@ -7,6 +7,45 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2027-01-01 (eighty-second) — server 0.8.157 · Boni desktop 0.4.125 · Boni Android
+
+What it brings is «Conexiones»: a service that answers by API, with its key, read at its hours into a table, without code. It
+carries all of release 81 too, for who did not install it: the calls that answer sooner, the views of one's own on the
+phone's home screen, and the chat with one's own ChatGPT plan.
+
+Nothing is asked of any web, nor signed in to, until somebody does it there.
+
+Needs:
+- **The server, 0.8.157**, from «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the
+  owner's one-time code. No copy by hand, because the piece copies the databases with the server stopped. Without it there
+  is no «Conexiones» in any app, nor «Tu plan de ChatGPT».
+- **Boni Android, 0.2.855**, from main, through Obtainium. Coming from release 80, it is also the one with the calls and the
+  widget of 81: then two calls of «Probar una llamada», in «Ajustes → Avisos», and the second one's seconds are the good ones.
+- **Boni desktop, 0.4.125**, with «Actualizar» in «Ajustes → Escritorio»; 0.4.124 can be skipped. One that was opened by an
+  update from 0.4.121 or before is closed first with «Salir» in the tray's icon and opened again.
+- **To try a connection**: «Ajustes → Conexiones → Conexión nueva», with the address the service gives for its data, which
+  starts with https, and its key if it asks for one. It is made whole on the phone too; its steps are changed on the computer.
+- In any order, and straight from release 79 or 80. Boni Calendar's apps do not change.
+- It was tried over 0.8.155, the server of releases 79 and 80. Over an older one it does all that releases 75, 77, 78 and 79
+  say under their own «Needs», in the same order.
+- The databases do not change. Going back to 0.8.155 or 0.8.156 is possible: there, a connection with a key fails saying that
+  its step is not valid and asks nothing of the web, and the key, kept sealed, serves again when this version returns. Of the
+  ChatGPT plan, what release 81 says.
+
+Not verified: a real service with a real key; signing in to ChatGPT with a real account; a real phone, for the calls and for
+the widget's cards; the owner's own server and data.
+
+What it brings:
+- A new section, «Ajustes → Conexiones», adds a service that answers by API without touching any code: its address, its
+  key if it asks for one, «Consultar» to see what it brings, which column each datum goes to, and how often. «Crear» makes
+  the table and an ordinary automation that fills it, which opens in the editor like any other.
+- A key is for one website only. Boni keeps it encrypted, sends it nowhere else and never shows it again; it can be changed
+  or deleted in the same section, and a «Consultar una web» step can use it too.
+- «Crear o modificar» no longer writes a row that is already as it would leave it, and an automation that saves many rows
+  does not hold the server while it does.
+- Inside the web app, the largest file, which held nearly everything the screens do, is now some forty smaller ones, each
+  with its subject. It changes nothing on the screen.
+
 ## 2027-01-01 (eighty-first) — server 0.8.156 · Boni desktop 0.4.124 · Boni Android
 
 What it brings is a call that answers sooner and no longer takes a breath or a knock for a word, the views of one's own on
