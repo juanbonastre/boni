@@ -34,22 +34,29 @@ internal object WidgetCard {
     fun words(context: Context): Context =
         context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(locale(context)) })
 
-    fun colours(context: Context): Colours {
+    fun colours(context: Context) = Colours(light(context))
+
+    fun light(context: Context): Boolean {
         val theme = Shell.get(context).clientSettings().optString("theme")
         val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        return Colours(theme == "light" || (theme == "system" && night != Configuration.UI_MODE_NIGHT_YES))
+        return theme == "light" || (theme == "system" && night != Configuration.UI_MODE_NIGHT_YES)
     }
 
     /** Puts the widget `id`, drawn by `views` (its width and height in dp) for each way the phone is held. */
     fun put(context: Context, id: Int, views: (Int, Int) -> RemoteViews) {
-        val manager = AppWidgetManager.getInstance(context)
-        val o = manager.getAppWidgetOptions(id)
-        fun dp(key: String, or: Int) = o.getInt(key, 0).takeIf { it > 0 } ?: or
-        // As launchers report them: upright, the least width and the most height; on its side, the other two.
-        val upright = views(dp(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250), dp(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 220))
-        val onSide = views(dp(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 250), dp(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 220))
-        manager.updateAppWidget(id, RemoteViews(onSide, upright))
+        val (width, height) = upright(context, id)
+        val onSide = views(
+            dp(context, id, AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 250), dp(context, id, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 220),
+        )
+        AppWidgetManager.getInstance(context).updateAppWidget(id, RemoteViews(onSide, views(width, height)))
     }
+
+    /** Its width and height in dp with the phone upright, as launchers report them: the least width and the most height; on its side, the other two. */
+    fun upright(context: Context, id: Int): Pair<Int, Int> =
+        dp(context, id, AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) to dp(context, id, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 220)
+
+    private fun dp(context: Context, id: Int, key: String, or: Int): Int =
+        AppWidgetManager.getInstance(context).getAppWidgetOptions(id).getInt(key, 0).takeIf { it > 0 } ?: or
 
     /**
      * What its head says. `hour`: when what it shows is of, and `of` the same for a screen reader (null: it shows

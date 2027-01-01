@@ -3466,6 +3466,13 @@ html.widget-page body {
   flex: 1;
   min-height: 0;
 }
+/* The cards of a view of his own for the phone's widget (OwnShot.tsx): each is cut with half of the gap around it. */
+.picture-cards {
+  padding: 4px;
+}
+.picture-cards .own-calcs-said {
+  display: none;
+}
 
 /* ---------- the conversation with the agent (components/Chat.tsx) ---------- */
 .chat {

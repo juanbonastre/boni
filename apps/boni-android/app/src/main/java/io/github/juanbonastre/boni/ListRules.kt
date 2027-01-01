@@ -67,6 +67,9 @@ object ListRules {
     private fun of(kept: String?, account: String?): JSONObject? =
         parsed(kept)?.takeIf { account != null && it.str("account") == account && it.optJSONObject("list") != null }
 
+    /** The list kept of `account`, as the server said it. */
+    fun list(kept: String?, account: String): JSONObject? = of(kept, account)?.getJSONObject("list")
+
     fun mark(kept: String?, account: String): String? = of(kept, account)?.getJSONObject("list")?.str("mark")
 
     /** The server's `answer` to `account` as it is kept; null when it is no list. `before`: what was kept, which it may say is the same. */

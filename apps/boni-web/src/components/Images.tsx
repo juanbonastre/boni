@@ -19,8 +19,10 @@ import {
 } from "lucide-react";
 import {
   type CSSProperties,
+  createContext,
   memo,
   type RefObject,
+  useContext,
   useEffect,
   useLayoutEffect,
   useReducer,
@@ -173,9 +175,12 @@ function useResolved(row: string, name: string, wanted = true) {
   return { file, failed: said && !file ? failed : null, again };
 }
 
+/** In a page that nobody sees (a picture for the phone's home screen) nothing comes near: every image is asked for. */
+export const AllNear = createContext(false);
 /** Whether an element is on the screen or a screen away, and from then on (problem 165: what is far is not asked for). */
 function useNear(ref: { current: HTMLElement | null }): boolean {
-  const [near, setNear] = useState(false);
+  const all = useContext(AllNear);
+  const [near, setNear] = useState(all);
   useEffect(() => {
     const el = ref.current;
     if (near || !el) return;
@@ -378,7 +383,10 @@ export function OwnImage({
 }) {
   const box = useRef<HTMLSpanElement>(null);
   const near = useNear(box);
+  const still = useContext(AllNear);
   const [url, setUrl] = useState<string | null>(null);
+  /** For a picture of it, which waits until it is there (`OwnShot`). */
+  const [state, setState] = useState<"asked" | "missed" | undefined>(of ? "asked" : undefined);
   const back = useStore((s) => s.back);
   const sha = of && "sha" in of ? of.sha : "";
   const row = of && "row" in of ? of.row : "";
@@ -387,14 +395,22 @@ export function OwnImage({
     setUrl(null);
     if (!near || !(sha || row)) return;
     const asked = sha ? fileInline(sha) : resolveFile(row, "").then((f) => f?.url ?? null);
-    asked.then((u) => live && setUrl(u)).catch(() => undefined);
+    setState("asked");
+    asked.then(
+      (u) => {
+        if (!live) return;
+        setUrl(u);
+        setState(undefined);
+      },
+      () => live && setState("missed"),
+    );
     return () => {
       live = false;
     };
   }, [near, sha, row, back]);
   return (
-    <span ref={box} className={`own-image ${height}`}>
-      {url && <img src={url} alt="" draggable={false} decoding="async" />}
+    <span ref={box} className={`own-image ${height}`} data-state={state}>
+      {url && <img src={url} alt="" draggable={false} decoding={still ? "sync" : "async"} />}
     </span>
   );
 }
