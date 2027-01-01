@@ -235,13 +235,20 @@ test("D-174 · Boni opens again once it has ended, able to ask for the password;
       ],
       { encoding: "utf8" },
     ).stdout.trim();
+  const opened = async () => {
+    for (let n = 0; n < 100 && !fs.existsSync(seen); n++)
+      await new Promise((ok) => setTimeout(ok, 50));
+  };
   assert.equal(run(), String(barred()));
-  for (let n = 0; n < 100 && !fs.existsSync(seen); n++)
-    await new Promise((ok) => setTimeout(ok, 50));
+  await opened();
   const flag = /NoNewPrivs:\s*\d/.exec(fs.readFileSync("/proc/self/status", "utf8"))[0];
   assert.equal(fs.readFileSync(seen, "utf8"), `--window=a b\n${flag}\n`);
   // Seen for what it is in a process that has the flag, as `app.relaunch` leaves it.
+  fs.rmSync(seen);
   assert.equal(run("setpriv", "--no-new-privs"), "true");
+  // It opens it too, once it has ended: its folder goes only then, or a file came while it was being removed.
+  await opened();
+  assert.ok(fs.existsSync(seen));
 });
 
 test("D-174 · what pkexec says is told from what the installation says", () => {
