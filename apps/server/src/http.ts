@@ -694,6 +694,11 @@ export function makeApp(opts: ServerOptions): App {
         push: (account, device, message, o) =>
           push.tell(account, device, message, o).catch(() => false),
         reaches: (account, device) => push.tells(account, device),
+        trials: {
+          sounds: (account) => agentHost.trialSounds(account),
+          signedIn: (account, device) =>
+            signedInDevices(db, account, "").some((d) => d.id === device),
+        },
         busy: async (account, leaving) => {
           const source = freeSource(account, agentHost.tz);
           return source ? busyNow(source, leaving) : false;
@@ -1397,6 +1402,7 @@ export function makeApp(opts: ServerOptions): App {
           recorded: async (from, to) =>
             (await observations?.segments(s.user.id, { from, to }, `mcp:${s.device}`)) ?? [],
           failures: (day, time) => (opts.agent as AgentHost).failures(s.user.id, day, time),
+          sounds: opts.agent.trialSounds(s.user.id),
         },
       );
       if (out === null) {
@@ -1669,12 +1675,20 @@ export function makeApp(opts: ServerOptions): App {
           const bad = () => send(res, 400, { error: "bad-request" });
           if (url.pathname.startsWith("/api/data/calls/trials")) {
             if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+            const sounds = opts.agent.trialSounds(s.user.id);
             if (route === "PUT /api/data/calls/trials/:id/sound") {
-              const r = setTrialSound(store, device.id, params.id ?? "", await bodyOf(req), now());
+              const r = setTrialSound(
+                store,
+                sounds,
+                device.id,
+                params.id ?? "",
+                await bodyOf(req),
+                now(),
+              );
               if (r === "gone") return send(res, 404, { error: "not-found" });
               return r === "bad" ? bad() : send(res, 200, { ok: true });
             }
-            const set = setTrials(store, device.id, await bodyOf(req), now());
+            const set = setTrials(store, sounds, device.id, await bodyOf(req), now());
             return set === "bad" ? bad() : send(res, 200, { ok: true });
           }
           if (route === "PUT /api/data/calls") {

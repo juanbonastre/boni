@@ -675,6 +675,11 @@ export class AgentHost {
     return [...this.stores.keys()].map((id) => join(users, `${id}.db`));
   }
 
+  /** Where the account's sent test calls are (callTrials.ts); null with nothing kept on disk. */
+  trialSounds(account: number): string | null {
+    return this.o.dataDir ? join(this.o.dataDir, "users", `${account}`, "call-trials") : null;
+  }
+
   /** An account's store's file, for a thread that reads it with its own connection (measuring.ts). */
   storePath(account: number): string {
     if (!this.o.dataDir) throw new Error("no data dir");

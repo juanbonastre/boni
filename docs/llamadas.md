@@ -322,24 +322,25 @@ llamada», que no contestan a nada suyo; de una llamada de verdad no se guarda n
 
 - **Qué se guarda.** En el móvil (`CallTrials.kt`), todo lo que oyó el micrófono, hasta tres minutos, y un registro: con qué
   modelos se oyó y se habló, qué dijo Boni y cuándo, cada lectura del reconocedor (el trozo, por su largo y su CRC, con la frase
-  delante o sin ella, qué salió y cuánto tardó), cómo acabó cada escucha con el volumen de cada momento, y cada espera. Cada
-  cosa lleva su momento dentro del sonido.
+  delante o sin ella, qué salió y cuánto tardó) y cómo acabó cada escucha, con el volumen de cada momento. Todo eso lleva
+  su momento dentro del sonido; las esperas van aparte, en su orden.
 - **Dónde está.** El registro va también a su servidor (`callTrials.ts`), sin el sonido. El de una llamada va solo si él pulsa
   «Enviar» en ella. Un asistente conectado lee los registros con `call_trials`, y el sonido enviado con `call_trial_sound`, por trozos.
-- **Cuánto dura.** Siete días desde la llamada, y veinte como mucho. Se borran solas en los dos sitios, se abra Boni o no, también las
-  de un móvil del que no se sabe más; él puede borrar una o todas antes, y cerrar la sesión las borra del móvil. Lo borrado en el móvil
+  El sonido es un archivo junto al almacén, no dentro: dentro pesaría en cada copia diaria.
+- **Cuánto dura.** Siete días desde la llamada, y veinte como mucho en cada móvil. Se borran solas en los dos sitios, se abra Boni o no, también las
+  de un móvil del que no se sabe más; él puede borrar una o todas antes, y cerrar la sesión las borra del móvil y del servidor. Lo borrado en el móvil
   se borra en el servidor en cuanto hay red, con su sonido. No entran en la copia diaria.
 - **Qué hace él.** Al acabar la prueba, la pantalla pregunta «¿Cómo ha ido?»: «Bien», «Regular» o «Mal». En Ajustes → Avisos,
-  debajo de «Probar una llamada», está la lista: cuándo fue, qué entendió, cuánto tardó de media, su nota, oírla, enviarla y borrarla.
+  al final de «Llamadas», está la lista, también sin red: cuándo fue, qué entendió, cuánto tardó de media, su nota, oírla, enviarla y borrarla.
 
 **Cuando falla**
 
 - **Límites**: pasados los tres minutos no se guarda más sonido, y el registro sigue. Un registro muy largo pierde primero los
   volúmenes y luego lo último. El servidor no toma más de veinte, ni un sonido de más de tres minutos, ni el de una que no conoce.
 - **Errores**: un disco lleno, o un fallo al escribir, no se nota en la llamada: se guarda lo que haya, o nada. Una llamada cortada a
-  la mitad (la app se cerró) no se guarda. Sin red, el registro espera y «Enviar» lo dice y no cambia nada. Un servidor de antes no
+  la mitad (la app se cerró) no se guarda, y lo que dejó se borra en unas horas. Sin red, el registro, o lo borrado, espera y «Enviar» lo dice y no cambia nada. Un servidor de antes no
   toma ninguna: se quedan en el móvil.
 - **Conflicto**: borrada mientras se enviaba, su sonido se borra también del servidor.
 - **Undo**: borrar se pulsa dos veces y no se deshace.
-- **Vacío**: sin ninguna, no hay lista.
+- **Vacío**: sin ninguna, no hay lista; al borrar la última, se dice que no queda ninguna.
 - **Móvil**: solo existe en el teléfono que hizo la prueba.

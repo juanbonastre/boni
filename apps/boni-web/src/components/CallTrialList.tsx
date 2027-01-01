@@ -12,6 +12,11 @@ import { Sure } from "./Sure.tsx";
 import { useRead } from "./useRead.ts";
 
 const RATE = 16_000;
+/** Why one was not sent, as the phone says it. */
+const NOT_SENT: Partial<Record<string, string>> = {
+  offline: "error.offline",
+  gone: "calls.trials.noSound",
+};
 
 /** Plays one at a time; what plays stops as the list goes. */
 function usePlayer(of: CallTrialsHost) {
@@ -76,7 +81,8 @@ export function CallTrialList({ of }: { of: CallTrialsHost }) {
   /** Does it, and shows what the phone has after, done or not; whether it was. */
   const change = async (what: () => Promise<unknown>) => {
     const done = await what().then(
-      () => true,
+      // The phone answers `false` for a mark it could not write.
+      (r) => r !== false,
       () => false,
     );
     if (!done) toast(t("decisions.failed"));
@@ -90,15 +96,8 @@ export function CallTrialList({ of }: { of: CallTrialsHost }) {
   const send = (id: string) =>
     change(async () => {
       const why = await of.send(id);
-      toast(
-        t(
-          why === ""
-            ? "calls.trials.sentNow"
-            : why === "offline"
-              ? "error.offline"
-              : "calls.trials.notSent",
-        ),
-      );
+      const said = NOT_SENT[why] ?? "calls.trials.notSent";
+      toast(t(why === "" ? "calls.trials.sentNow" : said));
     });
   return (
     <section className="devices call-trials" aria-labelledby="call-trials-title">

@@ -3,7 +3,7 @@
 // and a calendar made up by the test and its own clock; at the end, once through the server's routes and a real sealed
 // message, as his phone would.
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -1850,6 +1850,17 @@ it("D-127 · by the server's routes: his phone turns it on, hears it sealed for 
       rate: 16_000,
       pcm_base64: Buffer.alloc(320, 1).toString("base64"),
     });
+    // Another phone's go once it has no session: it may have left before it said what was deleted on it.
+    const other = await login("Otro móvil");
+    const its = { trials: [{ id: "t-2", began }] };
+    expect((await call(other, "PUT", trials, its)).status).toBe(200);
+    expect((await call(other, "PUT", `${trials}/t-2/sound`, given)).status).toBe(200);
+    await agent.calls?.tick([1]);
+    expect((await asked("call_trials")).trials).toHaveLength(2);
+    await call(other, "POST", "/api/logout");
+    await agent.calls?.tick([1]);
+    expect((await asked("call_trials")).trials).toEqual([{ id: "t-1", began, mark: "bad" }]);
+    expect(readdirSync(agent.trialSounds(1) as string)).toHaveLength(1);
     // A situation, by its own routes: the laptop's word counts for nothing. Turned off, there are no such routes.
     const at = "/api/data/situations";
     expect((await call(phone, "POST", at, { name: "En el coche" })).status).toBe(404);

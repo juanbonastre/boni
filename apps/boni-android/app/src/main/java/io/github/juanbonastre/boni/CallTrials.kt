@@ -175,14 +175,25 @@ class CallTrials(private val dir: File, private val now: () -> Long = System::cu
         val sound = sound(id) ?: return "gone"
         // By hand: JSONObject writes each «/» as two letters, and a silence is full of them.
         val body = "{\"sound\":\"${java.util.Base64.getEncoder().encodeToString(sound)}\"}"
-        for ((path, what) in listOf("trials" to said(all()).toString(), "trials/$id/sound" to body)) {
-            val r = request(CallRules.path(path), what)
-            if (!CallRules.said(r).reached || r.optBoolean("notConfigured")) return "offline"
-            if (r.optInt("status") != 200) return "refused"
-        }
+        give(request).let { if (it != "") return it }
+        asked(request(CallRules.path("trials/$id/sound"), body)).let { if (it != "") return it }
         // Deleted as it went: its log's going, told next, takes it from there too.
         return if (write(id) { it.put("sent", true) }) "" else "gone"
     }
+
+    /** Has the server keep the logs there are here, and no other: "", `offline` or `refused`, as `send`. */
+    fun give(request: (path: String, body: String) -> JSONObject): String =
+        asked(request(CallRules.path("trials"), said(all()).toString()))
+
+    private fun asked(r: JSONObject): String = when {
+        !CallRules.said(r).reached || r.optBoolean("notConfigured") -> "offline"
+        r.optInt("status") != 200 -> "refused"
+        else -> ""
+    }
+
+    /** There is nothing to take away, now or later. */
+    @Synchronized
+    fun none() = going == null && all().isEmpty()
 
     /** One, or all. */
     @Synchronized
@@ -210,6 +221,18 @@ class CallTrials(private val dir: File, private val now: () -> Long = System::cu
             one ?: CallTrials(File(context.applicationContext.filesDir, "call-trials")).also { one = it }
         }
 
+        /** What is kept of a try beside what went on in it: with what it was heard and said, and how it ended. */
+        fun about(app: Context, call: LiveCall) = JSONObject()
+            .put("language", call.asked.language)
+            .put("ears", VoiceModel.PARAKEET.name)
+            .put("voice", VoiceModel.SUPERTONIC.name)
+            .put("app", app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
+            .put("cores", Runtime.getRuntime().availableProcessors())
+            .put("why", call.why?.name?.lowercase().orEmpty())
+            // Said before it was kept, as he hung up.
+            .apply { MARKS.getOrNull(call.mark)?.let { put("mark", it) } }
+            .put("replies", JSONArray(call.replies.map { JSONObject().put("rest", it.rest).put("read", it.read).put("voice", it.voice) }))
+
         /** What he sees of them in the page, and what goes to his server: the log alone; the sound, by `send`. */
         fun said(all: List<JSONObject>): JSONObject = JSONObject().put("trials", JSONArray(all))
 
@@ -225,16 +248,15 @@ class CallTrials(private val dir: File, private val now: () -> Long = System::cu
 class CallTrialWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val app = applicationContext
-        val all = CallTrials.get(app).all()
+        val trials = CallTrials.get(app)
         if (tags.contains(SWEEPS)) {
-            if (all.isEmpty()) WorkManager.getInstance(app).cancelUniqueWork(SWEEPS)
+            if (trials.none()) WorkManager.getInstance(app).cancelUniqueWork(SWEEPS)
             return Result.success()
         }
         val shell = Shell.get(app)
         shell.inAccount() ?: return Result.success()
-        val said = CallRules.said(shell.request("PUT", CallRules.path("trials"), CallTrials.said(all).toString()))
         // A server from before does not keep them: they stay here.
-        return if (said.reached) Result.success() else Result.retry()
+        return if (trials.give { path, body -> shell.request("PUT", path, body) } == "offline") Result.retry() else Result.success()
     }
 
     companion object {
@@ -247,7 +269,12 @@ class CallTrialWorker(context: Context, params: WorkerParameters) : Worker(conte
                 OneTimeWorkRequestBuilder<CallTrialWorker>().setConstraints(CallWorker.NETWORK)
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).addTag(CallAnswerWorker.TAG).build(),
             )
-            work.enqueueUniquePeriodicWork(
+            sweeps(app)
+        }
+
+        /** Looks every few hours while there is any. */
+        fun sweeps(app: Context) {
+            WorkManager.getInstance(app).enqueueUniquePeriodicWork(
                 SWEEPS, ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<CallTrialWorker>(6, TimeUnit.HOURS).addTag(SWEEPS).build(),
             )

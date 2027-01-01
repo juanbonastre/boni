@@ -4,13 +4,12 @@
  * phone gives all those it has each time, so what is deleted there goes here. The sound of one comes only when he sends
  * that one, and goes with its log. A week at most, and out of the daily copies (`LIVE`).
  */
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { MS_DAY as DAY } from "@boni/calendar";
 import { LIVE, type UserStore } from "@boni/store";
 
 const KEY = `${LIVE}call-trials`;
-/** Whose sound is here, each a phone's id and the call's. */
-const SENT = `${LIVE}call-trials-sent`;
-const soundKey = (of: string) => `${LIVE}call-trial-sound:${of}`;
 /** A WAV's head, and its one channel of 16 bits at 16,000 a second: how many bytes a ms is. */
 const HEAD = 44;
 const PER_MS = 32;
@@ -27,6 +26,13 @@ export const TRIAL_LIMITS = {
 const SKEW_MS = DAY;
 const ID = /^[A-Za-z0-9-]{1,80}$/;
 
+/**
+ * Where an account's sent sounds are, each a file of its own beside its store: in the store they would weigh in every
+ * daily copy, which has only the files that a record names. Null: a server that keeps nothing on disk.
+ */
+export type SoundsDir = string | null;
+const fileOf = (device: string, id: string) => `${device}_${id}.wav`;
+
 type Trial = { id: string; began: number } & Record<string, unknown>;
 type Kept = Record<string, Trial[]>;
 
@@ -39,28 +45,32 @@ function keptOf(store: Pick<UserStore, "setting">): Kept {
     return {};
   }
 }
-const sentOf = (store: Pick<UserStore, "setting">): string[] =>
-  JSON.parse(store.setting(SENT) ?? "[]") as string[];
-const setSent = (store: UserStore, all: string[]) =>
-  store.setSetting(SENT, all.length ? JSON.stringify(all) : null);
-
-/** What is kept from now on; a sound whose log is not there any more goes with it. */
-function keep(store: UserStore, kept: Kept): void {
+/** What is kept from now on; a sound whose log is not there any more goes with it, however it was left. */
+function keep(store: UserStore, sounds: SoundsDir, kept: Kept): void {
   const some = Object.entries(kept).filter(([, all]) => all.length);
-  const has = new Set(some.flatMap(([device, all]) => all.map((t) => `${device}/${t.id}`)));
-  const sent = sentOf(store);
-  for (const of of sent) if (!has.has(of)) store.setSetting(soundKey(of), null);
-  if (sent.some((of) => !has.has(of)))
-    setSent(
-      store,
-      sent.filter((of) => has.has(of)),
-    );
   store.setSetting(KEY, some.length ? JSON.stringify(Object.fromEntries(some)) : null);
+  dropLoose(sounds, kept);
+}
+function dropLoose(sounds: SoundsDir, kept: Kept): void {
+  if (!sounds) return;
+  const has = new Set(
+    Object.entries(kept).flatMap(([device, all]) => all.map((t) => fileOf(device, t.id))),
+  );
+  for (const f of filesIn(sounds)) if (!has.has(f)) rmSync(join(sounds, f), { force: true });
+}
+/** None, where nothing was ever sent. */
+function filesIn(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
 }
 
 /** All that this phone keeps now, in the place of what it had given. */
 export function setTrials(
   store: UserStore,
+  sounds: SoundsDir,
   device: string,
   body: unknown,
   now: number,
@@ -79,13 +89,14 @@ export function setTrials(
     );
   };
   if (!all.every(fine)) return "bad";
-  keep(store, { ...keptOf(store), [device]: all.filter((t) => inTime(t, now)) });
+  keep(store, sounds, { ...keptOf(store), [device]: all.filter((t) => inTime(t, now)) });
   return "ok";
 }
 
 /** The sound of one whose log is here, as he sends it from his phone: a WAV, in base64. */
 export function setTrialSound(
   store: UserStore,
+  sounds: SoundsDir,
   device: string,
   id: string,
   body: unknown,
@@ -97,26 +108,34 @@ export function setTrialSound(
   const wav = Buffer.from(text, "base64");
   if (wav.length < HEAD || wav.toString("latin1", 0, 4) !== "RIFF") return "bad";
   if (wav.toString("base64") !== text) return "bad";
-  if (!keptOf(store)[device]?.some((t) => t.id === id && inTime(t, now))) return "gone";
-  const of = `${device}/${id}`;
-  store.setSetting(soundKey(of), text);
-  setSent(store, [...new Set([...sentOf(store), of])]);
+  if (!sounds || !keptOf(store)[device]?.some((t) => t.id === id && inTime(t, now))) return "gone";
+  mkdirSync(sounds, { recursive: true, mode: 0o700 });
+  // Whole or not at all; one left halfway goes with the next sweep.
+  const at = join(sounds, fileOf(device, id));
+  writeFileSync(`${at}.part`, wav, { mode: 0o600 });
+  renameSync(`${at}.part`, at);
   return "ok";
 }
 
 /** Part of a sound he sent, with no head: its samples of 16 bits. Null: it is not here. */
 export function trialSound(
   store: Pick<UserStore, "setting">,
+  sounds: SoundsDir,
   id: string,
   from: number,
   length: number,
   now: number,
 ): { ms: number; from: number; rate: number; pcm_base64: string } | null {
-  if (!trialsOf(store, now).some((t) => t.id === id)) return null;
-  const of = sentOf(store).find((o) => o.endsWith(`/${id}`));
-  const text = of && store.setting(soundKey(of));
-  if (!text) return null;
-  const pcm = Buffer.from(text, "base64").subarray(HEAD);
+  const of = Object.entries(keptOf(store)).find(([, all]) =>
+    all.some((t) => t.id === id && inTime(t, now)),
+  );
+  if (!sounds || !of) return null;
+  let pcm: Buffer;
+  try {
+    pcm = readFileSync(join(sounds, fileOf(of[0], id))).subarray(HEAD);
+  } catch {
+    return null;
+  }
   const part = pcm.subarray(from * PER_MS, (from + length) * PER_MS);
   return {
     ms: Math.floor(pcm.length / PER_MS),
@@ -126,13 +145,23 @@ export function trialSound(
   };
 }
 
-/** What is a week old goes, also of a phone that is heard of no more. */
-export function sweepTrials(store: UserStore, now: number): void {
+/**
+ * What is a week old goes, also of a phone that is heard of no more; and all of one with no session any more, which
+ * may have left before it could say what was deleted on it. What is loose, too.
+ */
+export function sweepTrials(
+  store: UserStore,
+  sounds: SoundsDir,
+  now: number,
+  signedIn: (device: string) => boolean = () => true,
+): void {
   const kept = keptOf(store);
-  const old = Object.values(kept).some((all) => all.some((t) => !inTime(t, now)));
-  if (!old) return;
-  for (const d of Object.keys(kept)) kept[d] = (kept[d] ?? []).filter((t) => inTime(t, now));
-  keep(store, kept);
+  const left = Object.entries(kept).map(
+    ([device, all]) => [device, signedIn(device) ? all.filter((t) => inTime(t, now)) : []] as const,
+  );
+  if (left.some(([device, all]) => all.length !== kept[device]?.length))
+    keep(store, sounds, Object.fromEntries(left));
+  else dropLoose(sounds, kept);
 }
 
 /** Those there are, of any phone of his, the newest first. */

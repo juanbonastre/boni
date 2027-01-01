@@ -189,6 +189,8 @@ interface Ctx {
   dated?: (from: number, to: number) => Promise<Dated[]>;
   /** What Boni records by itself that this assistant may see (observations/service.ts). */
   recorded?: (from: number, to: number) => Promise<SeriesTold[]>;
+  /** Where the sounds of the test calls he sent are (callTrials.ts); none, there are none. */
+  sounds?: string | null;
   /** What failed of what Boni does alone (failures.ts); none without the agent. */
   failures?: FailuresOf;
 }
@@ -2811,7 +2813,7 @@ const TOOLS: Tool[] = [
       const { partMs } = TRIAL_LIMITS;
       const from = ms(a.from, "from", 0, 3_600_000, 0);
       const length = ms(a.length, "length", 1, partMs, partMs);
-      const part = trialSound(c.base, str(a.id, "id", 80), from, length, c.now());
+      const part = trialSound(c.base, c.sounds ?? null, str(a.id, "id", 80), from, length, c.now());
       if (!part)
         throw new ToolFail(
           "id: there is no sound of that call here: he has not sent it, or it was deleted (a week at most)",
@@ -3175,7 +3177,7 @@ export async function mcpAnswer(
   aside?: AsideRead,
   propose?: ProposeWrite,
   mailType: string | null = null,
-  around: Pick<Ctx, "dated" | "recorded" | "failures"> = {},
+  around: Pick<Ctx, "dated" | "recorded" | "failures" | "sounds"> = {},
 ): Promise<unknown | null> {
   const c: Ctx = {
     ...(actions ? { actions } : {}),

@@ -14,8 +14,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
-import org.json.JSONArray
-import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /**
@@ -72,7 +70,11 @@ class CallService : Service() {
 
     private fun talk(call: LiveCall) {
         val app = applicationContext
-        if (call.asked.trial) call.trace = CallTrials.get(app).begin(call.asked.id)
+        if (call.asked.trial) {
+            call.trace = CallTrials.get(app).begin(call.asked.id)
+            // From now on, as this one may be cut short.
+            CallTrialWorker.sweeps(app)
+        }
         val voice = CallVoice(app, call)
         val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "boni:call")
         awake.acquire(CallRules.LASTS_MS + 60_000)
@@ -97,7 +99,7 @@ class CallService : Service() {
             ear?.close()
             voice.close()
             call.trace?.let {
-                CallTrials.get(app).keep(call.asked.id, it, about(app, call))
+                CallTrials.get(app).keep(call.asked.id, it, CallTrials.about(app, call))
                 CallTrials.tell(app)
             }
             awake.release()
@@ -112,16 +114,6 @@ class CallService : Service() {
             }
         }
     }
-
-    /** What is kept of a try beside what went on in it: with what it was heard and said, and how it ended. */
-    private fun about(app: Context, call: LiveCall) = JSONObject()
-        .put("language", call.asked.language)
-        .put("ears", VoiceModel.PARAKEET.name)
-        .put("voice", VoiceModel.SUPERTONIC.name)
-        .put("app", app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
-        .put("cores", Runtime.getRuntime().availableProcessors())
-        .put("why", call.why?.name?.lowercase().orEmpty())
-        .put("replies", JSONArray(call.replies.map { JSONObject().put("rest", it.rest).put("read", it.read).put("voice", it.voice) }))
 
     companion object {
         /** The one it is talking in. On the main thread. */

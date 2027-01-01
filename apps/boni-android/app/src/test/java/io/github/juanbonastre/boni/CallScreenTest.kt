@@ -314,5 +314,10 @@ class CallScreenTest {
         assertTrue("It is very noisy and Boni did not hear you well." in seen(call))
         val asking = CallTalk.Asking("Is now a good time?", listOf("Yes", "No"), trouble = CallWhy.NOISE)
         assertTrue(seen(listening(asking)).containsAll(listOf("It is very noisy", "I cannot hear you well. Say it closer, or touch it here.", "Speaker", "Yes")))
+        val tried = LiveCall(asked.copy(trial = true), "cuenta").apply {
+            at = LiveCall.At.OVER
+            trace = CallTrace(app.cacheDir, 0)
+        }
+        assertTrue(seen(tried).containsAll(listOf("How did it go?", "Well", "So-so", "Badly")))
     }
 }

@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import java.nio.ByteBuffer
@@ -111,6 +112,69 @@ class CallTrialsTest {
         one("a", seconds = 200)
         assertEquals(180_000, trials.all().single().getLong("ms"))
         assertEquals(44 + 180 * Cutter.RATE * 2, trials.sound("a")!!.size)
+        // What went on after them is still told.
+        assertEquals("read", trials.all().single().getJSONArray("events").getJSONObject(1).getString("what"))
+    }
+
+    @Test
+    fun `D-186 a log too long loses its levels first, and then what came last`() {
+        fun log(id: String, times: Int): JSONObject {
+            val t = trials.begin(id)
+            repeat(times) { i -> t.add("heard", "text" to "a".repeat(200), "n" to i, "levels" to "9".repeat(600)) }
+            trials.keep(id, t, JSONObject())
+            val log = trials.all().first { it.getString("id") == id }
+            assertTrue(CallTrials.said(listOf(log)).toString().length < 40_000)
+            return log
+        }
+        assertTrue(log("a", 20).getJSONArray("events").getJSONObject(0).has("levels"))
+        val less = log("b", 100).getJSONArray("events")
+        assertEquals(100, less.length())
+        assertFalse(less.getJSONObject(0).has("levels"))
+        val least = log("c", 300).getJSONArray("events")
+        assertTrue("${least.length()}", least.length() in 100..250)
+        assertEquals(0, least.getJSONObject(0).getInt("n"))
+    }
+
+    @Test
+    fun `D-186 with no room to write, the call hears nothing of it`() {
+        // Where its folder should be there is a file.
+        dir.mkdirs()
+        File(dir, "a").writeText("")
+        val t = CallTrace(File(dir, "a"), now)
+        t.heard(ShortArray(320), 320)
+        t.add("says", "text" to "Hola.")
+        t.close("a", JSONObject())
+        assertEquals(0, trials.all().size)
+    }
+
+    @Test
+    fun `D-186 it says with what it was heard and spoken, each wait of his, and his mark when he said it first`() {
+        val asked = CallAsked("a", "", 0, "es", emptyList(), "", emptyList(), trial = true)
+        val call = LiveCall(asked, "cuenta").apply {
+            replies.add(LiveCall.Reply(500, 300, 100))
+            mark = 2
+            why = CallWhy.NOISE
+        }
+        val about = CallTrials.about(RuntimeEnvironment.getApplication(), call)
+        assertEquals(listOf(VoiceModel.PARAKEET.name, VoiceModel.SUPERTONIC.name), listOf("ears", "voice").map(about::getString))
+        assertEquals(listOf("es", "noise", "bad"), listOf("language", "why", "mark").map(about::getString))
+        assertEquals(300, about.getJSONArray("replies").getJSONObject(0).getInt("read"))
+    }
+
+    @Test
+    fun `D-186 what is deleted with no network is given again until the server has it`() {
+        for (id in listOf("a", "b")) one(id)
+        trials.remove("a")
+        assertEquals("offline", trials.give { _, _ -> JSONObject().put("ok", false).put("offline", true) })
+        var given = ""
+        assertEquals("", trials.give { _, body -> given = body; answer(200) })
+        assertEquals(listOf("b"), JSONObject(given).getJSONArray("trials").let { all -> List(all.length()) { all.getJSONObject(it).getString("id") } })
+        assertFalse(trials.none())
+        trials.remove(null)
+        assertTrue(trials.none())
+        // One that goes on is something to look after, as it may be cut short.
+        trials.begin("c")
+        assertFalse(trials.none())
     }
 
     private fun answer(status: Int) = JSONObject().put("ok", true).put("status", status).put("body", "{\"ok\":true}")

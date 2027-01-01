@@ -397,7 +397,8 @@ async function openAndroid(
             const kept = (w.__trials ?? []) as Record<string, unknown>[];
             const one = kept.find((x) => x.id === a[0]);
             if (method === "callTrials") return { trials: kept };
-            if (method === "markCallTrial") return !!one && !!Object.assign(one, { mark: a[1] });
+            if (method === "markCallTrial")
+              return !w.__trialsFull && !!one && !!Object.assign(one, { mark: a[1] });
             if (method === "sendCallTrial") {
               const why = (w.__trialNotSent as string) ?? (one ? "" : "gone");
               if (one && !why) one.sent = true;
@@ -1686,7 +1687,10 @@ test("D-186 · what fails with a call he tried is said, and the list stays as th
   await send.tap();
   await expect(toast).toContainText("No se ha podido enviar");
   await expect(send).toBeVisible();
-  await set({ __trialsFail: "markCallTrial" });
+  await set({ __trialNotSent: "gone" });
+  await send.tap();
+  await expect(toast).toContainText("ya no está en este móvil");
+  await set({ __trialsFull: true });
   const good = rows.nth(0).getByRole("button", { name: "Bien", exact: true });
   await good.tap();
   await expect(toast).toContainText("No se pudo cambiar");
@@ -1718,10 +1722,37 @@ test("D-186 · what fails with a call he tried is said, and the list stays as th
   await rows
     .nth(0)
     .getByRole("button", { name: /^Borrar/ })
+    .press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(rows.nth(0).getByRole("button", { name: /^Borrar/ })).toBeVisible();
+  await rows
+    .nth(0)
+    .getByRole("button", { name: /^Borrar/ })
     .tap();
   await list.getByRole("heading").tap();
   await expect(rows.nth(0).getByRole("button", { name: /^Borrar/ })).toBeVisible();
   await expect(rows).toHaveCount(1);
+});
+
+test("D-186 · his calls are there though the server does not say how it calls, and with none there is no list", async ({
+  page,
+}) => {
+  await openAndroid(page, { missing: ["api/data/calls"] });
+  const { list, rows } = await openTrials(page);
+  await rows.nth(0).getByRole("button", { name: /^Oír/ }).tap();
+  await expect(rows.nth(0).getByRole("button", { name: /^Parar/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__trials = [];
+  });
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await settings.getByRole("tab", { name: "Avisos" }).tap();
+  // Asked when he opened it with them, and now.
+  await expect
+    .poll(async () => (await calls(page)).filter((c) => c.startsWith("callTrials")))
+    .toHaveLength(2);
+  await expect(list).toHaveCount(0);
 });
 
 test("D-186 · the calls he tried, in English and no wider than the phone", async ({ page }) => {

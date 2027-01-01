@@ -372,7 +372,7 @@ class AndroidBridge(
         private const val REACHES = "[\"GET\",\"${Paths.REACH}\""
 
         fun lane(method: String, args: String): Lane = when (method) {
-            "uploadFile" -> Lane.UPLOAD
+            "uploadFile", "sendCallTrial" -> Lane.UPLOAD
             // They wait for the owner: the picker, the phone's question about its places.
             "chooseFiles", "setRecorder", "setWake", "readyCalls", "pairedDevices", "readyPlaces", "placeHere" -> Lane.OWNER
             // Told by how it begins: what a request carries may be long, and this runs on the page's own call.
