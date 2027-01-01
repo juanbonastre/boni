@@ -204,7 +204,9 @@ private class CallMic(private val trace: CallTrace?) {
 class CallVoice(
     private val app: Context,
     private val call: LiveCall,
-    private val recognise: (ByteArray, FloatArray?) -> String = { pcm, lead -> Voice.get(app).recognise(pcm, lead) },
+    private val recognise: (ByteArray, FloatArray?) -> String = { pcm, lead ->
+        Voice.get(app).recognise(pcm, lead, english = call.asked.language == "en")
+    },
 ) : CallTalk.Ports {
     private val speech = call.speech ?: CallSpeech(app, call.asked.language)
     private val hearing = Executors.newSingleThreadExecutor()

@@ -30,6 +30,8 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
  * Boni's ears and its voice on this phone (docs/conversacion.md §3.7, D-124): what each one needs is downloaded once
@@ -138,7 +140,7 @@ class Voice private constructor(context: Context) :
 
     /** Loaded, and asked once already: the first time takes longer than the others. */
     fun ready() = thread(name = "voice-ready") {
-        runCatching { words(ByteArray(RATE * 2), null) }.onFailure { Log.w(MainActivity.TAG, "voice: ${it.message}") }
+        runCatching { words(FloatArray(RATE), null) }.onFailure { Log.w(MainActivity.TAG, "voice: ${it.message}") }
     }
 
     /**
@@ -146,12 +148,12 @@ class Voice private constructor(context: Context) :
      * the language, and takes a lone «sí» for an English «see»: `lead` is a phrase in his language that it hears first
      * (`VoiceLead`), and its words are left out.
      */
-    fun recognise(pcm: ByteArray, lead: FloatArray? = null): String = VoiceLead.read(pcm, lead) { words(pcm, it) }
+    fun recognise(pcm: ByteArray, lead: FloatArray? = null, english: Boolean = false): String =
+        VoiceLead.read(samples(pcm), lead, english, ::words)
 
-    private fun words(pcm: ByteArray, lead: FloatArray?): String = use { r ->
+    private fun words(x: FloatArray, lead: FloatArray?): String = use { r ->
         val stream = r.createStream()
         try {
-            val x = samples(pcm)
             stream.acceptWaveform(if (lead == null) x else lead + FloatArray(RATE * VoiceLead.REST_MS / 1000) + x, RATE)
             r.decode(stream)
             val said = r.getResult(stream)
@@ -186,8 +188,23 @@ object VoiceLead {
     private const val LATE = 0.45f
     private val LANGUAGES = listOf("es", "en")
 
-    /** What lasts this long or more needs none. */
-    const val UNTIL_S = 4
+    /** With a voice in it for this long, a piece is heard alone: after the phrase, whole sentences were lost. */
+    private const val LONG_MS = 1_000
+
+    /** A moment of sound; and what part of the loudest one is a voice. */
+    private const val MOMENT_MS = 20
+    private const val VOICE = 0.1
+
+    /**
+     * How loud a piece is made, and the faint noise under it. Where a microphone takes the noise away, the silence around a
+     * voice is a nothing that the recogniser never heard as it learnt, and it gives no words for what is clearly said.
+     */
+    private const val PEAK = 0.5f
+    private const val FAINT = 0.02f
+
+    /** What a breath, a knock or a hum comes out as when it is heard alone. */
+    private val NOISES =
+        "yeah yes yep okay ok right all mm mmm mhm hmm hm uh um oh ah huh thank thanks you very much th no one".split(' ').toSet()
 
     /** As short as it can be: he waits for it to be read each time. A longer one made it no better. */
     fun text(language: String) = if (language == "en") "Hello." else "Hola."
@@ -206,16 +223,71 @@ object VoiceLead {
         }
     }
 
+    /** The commonest words of Spanish, without those that English has more than it. */
+    private val SPANISH = (
+        "de la que el en y los se del las un por una su para es al lo como más pero le " +
+            "ha si sí sé sin sobre este esta esto está ya entre cuando todo ser dos también fue era " +
+            "muy hasta desde mi porque estoy nos te hay eso bien vale gracias hoy mañana ahora luego tengo"
+        ).split(' ').toSet()
+
+    /** As loud as the others, with a faint noise under it: always the same, so that a piece is always read the same. */
+    fun even(x: FloatArray): FloatArray {
+        val most = x.maxOfOrNull(::abs) ?: 0f
+        val k = if (most > 0) PEAK / most else 0f
+        var seed = 1L
+        return FloatArray(x.size) {
+            seed = seed * 16_807 % 2_147_483_647
+            x[it] * k + (seed / 2_147_483_647f - 0.5f) * FAINT
+        }
+    }
+
+    /** From the first moment of a voice in it to the last, in ms. */
+    fun voicedMs(x: FloatArray): Int {
+        val moment = Voice.RATE * MOMENT_MS / 1000
+        val loud = List(x.size / moment) { i ->
+            var sum = 0.0
+            for (k in i * moment until (i + 1) * moment) sum += x[k] * x[k]
+            sqrt(sum)
+        }
+        val over = (loud.maxOrNull() ?: 0.0) * VOICE
+        val first = loud.indexOfFirst { it > over }
+        return if (first < 0) 0 else (loud.indexOfLast { it > over } - first + 1) * MOMENT_MS
+    }
+
+    /** Whether words heard alone are somebody's, and no noise: three, or two of Spanish, or one that is long. */
+    fun said(text: String): Boolean {
+        val all = wordsOf(text)
+        val own = all - NOISES
+        return all.size > 1 && spanish(all) || all.size > 2 && own.size > 1 || own.any { it.length > 4 }
+    }
+
     /**
-     * What `words` makes of a piece, with the phrase before it or with none: what is long tells its language by itself. One
-     * that has no words after the phrase has none: heard alone, a breath or a knock comes out as «Yeah» or «Okay», which
-     * would be a yes that nobody said.
+     * Whether words heard alone can be taken as they are: they are surely Spanish, or so many that they are surely not.
+     * «Sí, me viene bien», said low, came out as «Say it mean every year».
      */
-    fun read(pcm: ByteArray, lead: FloatArray?, words: (FloatArray?) -> String): String {
-        if (lead == null) return words(null)
-        // So much sound with hardly a word in it is a noise: it is read as what is short.
-        if (pcm.size / 2 >= Voice.RATE * UNTIL_S) words(null).let { if (it.trim().count(Char::isWhitespace) > 1) return it }
-        return runCatching { words(lead) }.getOrElse { words(null) }
+    fun sure(text: String): Boolean = wordsOf(text).let { it.size > 6 || spanish(it) }
+
+    private fun spanish(words: Set<String>) = words.any { it in SPANISH }
+
+    private fun wordsOf(text: String): Set<String> = Regex("[\\p{L}\\p{N}]+").findAll(text.lowercase()).map { it.value }.toSet()
+
+    /**
+     * What `words` makes of a piece, with the phrase before it or with none. One of a second or more is heard alone; a short
+     * one, after the phrase, as alone it may be taken for English; and each the other way when that gives none, or a few
+     * words that may not be Spanish. Alone, a breath or a knock comes out as «Yeah» or «Okay», a yes that nobody said, so
+     * what is heard so counts only when it is surely somebody's (`said`). `english`: the phrase is in English, and so are
+     * his words.
+     */
+    fun read(x: FloatArray, lead: FloatArray?, english: Boolean = false, words: (FloatArray, FloatArray?) -> String): String {
+        fun alone() = words(even(x), null)
+        fun kept(text: String) = text.takeIf(::said).orEmpty()
+        // As it came, or a breath would be made into a word more often; and evened only if that gives nothing.
+        fun bare() = words(x, null).ifBlank { kept(alone()) }
+        if (lead == null) return bare()
+        val long = if (voicedMs(x) >= LONG_MS) alone() else null
+        if (long != null && said(long) && (english || sure(long))) return long
+        val short = runCatching { words(x, lead) }.getOrElse { return kept(long.orEmpty()).ifEmpty(::bare) }
+        return short.ifBlank { kept(long ?: alone()) }
     }
 
     /** What was heard from `from` on, in seconds. */
