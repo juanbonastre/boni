@@ -155,6 +155,9 @@ cómo se habla con OpenAI, nada más.
   lleva el servidor (D-125).
 - Son para quien inició sesión y nacen de lo que él hace; lo que corra solo pide un permiso expreso. **Por eso** solo contesta
   mensajes escritos en el chat. Las automatizaciones serían otra decisión.
+- Hace falta un plan que lo permita: la ayuda de OpenAI nombra Go, Plus y Pro, leída en extractos. **Por eso** la pantalla lo
+  dice antes de iniciar sesión. Un espacio de trabajo o de una universidad puede tenerlo cerrado, y entonces lo dice la página
+  de OpenAI.
 - No se reparte ni se revende. **Por eso** cada cuenta inicia la suya, y nadie usa la de otra.
 - Gasta los límites del plan. Los créditos de después están apagados hasta que el dueño se los da a esta app en ChatGPT.
 - **Lo que no se encontró escrito**: cuánto guarda OpenAI lo que llega por aquí y si entrena con ello. Lo dice la pantalla,
@@ -175,7 +178,8 @@ devuelve.
 
 - **Límites**: el del plan se comparte con lo que se use en ChatGPT; al llegar, el turno lo dice. Una llamada tiene 5 minutos y 8 MB
   de respuesta; esta vía no admite un tope de tokens. 15 minutos para pegar la dirección.
-- **Errores**: sin red, con OpenAI caído, rechazado o sin modelos, cada uno se dice con sus palabras, nunca con las de OpenAI.
+- **Errores**: sin red, con OpenAI caído, rechazado o sin modelos, cada uno se dice con sus palabras, nunca con las de OpenAI,
+  salvo el nombre corto de su error al iniciar sesión (`invalid_grant (400)`), para poder buscarlo.
   Ningún otro modelo contesta en su lugar, tampoco cuando OpenAI cierra la sesión o retira el modelo elegido: cada mensaje lo
   dice hasta que el dueño inicia sesión otra vez o elige otro. Con el plan apagado, sin sesión porque él la cerró o desde un
   dispositivo compartido contesta el modelo de la cuenta, que puede costar, como con el plan de Claude.

@@ -3,12 +3,12 @@
  * owner pays, through Claude Code on their server. Off until they turn it on, and on only while it is signed in there.
  * Shown only to that account on a personal device; what it spends and what Anthropic may do with it is said beside it.
  */
-import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 import type { ClaudePlan } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
 import { agentApi, errorText, reloadModelChoices, toast, useStore } from "../store.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { OutLink } from "./OutLink.tsx";
 import { beforeIsNull, useRead } from "./useRead.ts";
 
 /** Where Anthropic keeps the choice of using what it receives to train (its own page). */
@@ -52,11 +52,7 @@ export function PlanSettings({ readOnly }: { readOnly: boolean }) {
             <span>{t("models.plan.switch")}</span>
             <span className="muted small">{t("models.plan.help")}</span>
             <span className="muted small">
-              {t("models.plan.data")}{" "}
-              <a href={PRIVACY} target="_blank" rel="noreferrer">
-                {t("models.plan.dataLink")}
-                <ExternalLink size={11} strokeWidth={1.8} aria-hidden="true" />
-              </a>
+              {t("models.plan.data")} <OutLink to={PRIVACY}>{t("models.plan.dataLink")}</OutLink>
             </span>
             <span className="small" role="status">
               {state

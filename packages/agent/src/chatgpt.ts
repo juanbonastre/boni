@@ -57,6 +57,16 @@ function errorIn(body: unknown): { code: string; param: string } {
   };
 }
 
+/**
+ * OpenAI's own name of an error and its status, to look it up by: «invalid_grant (400)». Only a name is taken: what is a
+ * sentence may carry what was sent.
+ */
+export function chatGptNamed(status: number | null, body: unknown): string {
+  const { code } = errorIn(body);
+  const name = /^[a-z0-9_.-]{1,80}$/i.test(code) ? code : "";
+  return [name, status && (name ? `(${status})` : `HTTP ${status}`)].filter(Boolean).join(" ");
+}
+
 /** OpenAI's own reasons about the plan and its permission: another token of the same sign-in changes none of them. */
 const OF_THE_PLAN = /^(?:subscription_sharing|chatpass)_/;
 

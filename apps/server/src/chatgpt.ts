@@ -20,6 +20,7 @@ import {
   CHATGPT,
   ChatGptProvider,
   chatGptCode,
+  chatGptNamed,
   type ModelProvider,
   ProviderError,
   tokenRefused,
@@ -101,6 +102,12 @@ export type SignInNo =
   | "chatgpt-provider"
   | "chatgpt-already"
   | "chatgpt-refused";
+
+/** A sign-in that did not finish: why, and the code to look it up by, OpenAI's own or what was missing in its answer. */
+export interface SignInFailed {
+  error: SignInNo;
+  code?: string;
+}
 
 export interface GptState {
   on: boolean;
@@ -499,11 +506,12 @@ export class ChatGptPlan {
   }
 
   /** Ends it with the address the browser was sent back to. Null: signed in, and on; else why not. */
-  async finish(account: number, address: string): Promise<SignInNo | null> {
+  async finish(account: number, address: string): Promise<SignInFailed | null> {
+    const no = (error: SignInNo, code = ""): SignInFailed => ({ error, ...(code && { code }) });
     const b = this.begun.get(account);
     if (!b || this.now() - b.at > WAIT_MS) {
       this.begun.delete(account);
-      return "chatgpt-late";
+      return no("chatgpt-late");
     }
     const at = address.trim();
     const url = URL.canParse(at) ? new URL(at) : null;
@@ -511,14 +519,16 @@ export class ChatGptPlan {
     const one = (k: string) => (q?.getAll(k).length === 1 ? (q.get(k) as string) : "");
     // Another page's address, or that of another sign-in (somebody else's): this one goes on waiting.
     if (!url || `${url.origin}${url.pathname}` !== BACK || !same(one("state"), b.state))
-      return "chatgpt-address";
+      return no("chatgpt-address");
     // Its code is good once: whoever comes second finds nothing begun.
     this.begun.delete(account);
-    if (q?.has("error")) return "chatgpt-denied";
+    if (q?.has("error"))
+      return no("chatgpt-denied", chatGptNamed(null, { error: one("error_code") || one("error") }));
     const client = q?.has("client_id") ? one("client_id") : (b.client ?? "");
     const code = one("code");
-    if (!code || !/^[\w-]{1,200}$/.test(client) || client === NEW_CLIENT) return "chatgpt-refused";
-    if (b.client && b.client !== client) return "chatgpt-refused";
+    if (!code || !/^[\w-]{1,200}$/.test(client) || client === NEW_CLIENT)
+      return no("chatgpt-refused", code ? "client_id" : "code");
+    if (b.client && b.client !== client) return no("chatgpt-refused", "client_id");
     const now = this.past(account);
     this.tried.set(account, client);
     let r: { status: number; body: unknown } | null = null;
@@ -538,17 +548,17 @@ export class ChatGptPlan {
     // Signed out, or begun again, while OpenAI answered: that is the last he said.
     const over = this.past(account) !== now;
     if (!r || r.status >= 500) {
-      if (over) return "chatgpt-late";
+      if (over) return no("chatgpt-late");
       // It may not have got there: the same address can be given again.
       this.begun.set(account, b);
-      return r ? "chatgpt-provider" : "chatgpt-network";
+      return r ? no("chatgpt-provider", chatGptNamed(r.status, r.body)) : no("chatgpt-network");
     }
-    const got = over ? "chatgpt-late" : this.signedIn(account, b, client, r);
-    if (typeof got === "string" || !this.has(account)) {
+    const got = over ? no("chatgpt-late") : this.signedIn(account, b, client, r);
+    if ("error" in got || !this.has(account)) {
       // Nothing it gave is left open there.
       const given = text(isObj(r.body) ? r.body.refresh_token : "", 20_000);
       if (given) void this.revoke(client, given);
-      return typeof got === "string" ? got : "chatgpt-refused";
+      return "error" in got ? got : no("chatgpt-refused");
     }
     this.save(account, got);
     this.tried.delete(account);
@@ -562,15 +572,17 @@ export class ChatGptPlan {
     b: Begun,
     client: string,
     r: { status: number; body: unknown },
-  ): Session | SignInNo {
+  ): Session | SignInFailed {
     const body = isObj(r.body) ? r.body : {};
     const got = r.status === 200 ? this.tokens(body) : null;
     const who = identity(body.id_token, client, b.nonce, this.now());
     if (r.status === 200 && !text(body.scope, 2000).split(/\s+/).includes(SPENDS))
-      return "chatgpt-no-permission";
-    if (!got || !who) return "chatgpt-refused";
+      return { error: "chatgpt-no-permission" };
+    if (r.status !== 200) return { error: "chatgpt-refused", code: chatGptNamed(r.status, r.body) };
+    // It said yes, and what it gave does not do: which part of it.
+    if (!got || !who) return { error: "chatgpt-refused", code: got ? "id_token" : "access_token" };
     const had = this.session(account);
-    if (had && had.subject !== who.subject) return "chatgpt-other";
+    if (had && had.subject !== who.subject) return { error: "chatgpt-other" };
     return { client, ...who, ...got, models: had?.models ?? [] };
   }
 

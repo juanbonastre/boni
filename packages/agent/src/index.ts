@@ -60,7 +60,7 @@ export {
   type ChatLevel,
   chatChange,
 } from "./chatChange.ts";
-export { CHATGPT, ChatGptProvider, chatGptCode, tokenRefused } from "./chatgpt.ts";
+export { CHATGPT, ChatGptProvider, chatGptCode, chatGptNamed, tokenRefused } from "./chatgpt.ts";
 export { historyNow } from "./closedSince.ts";
 export {
   type ConfirmRow,

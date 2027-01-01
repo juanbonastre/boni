@@ -63,6 +63,9 @@ async function openModels(page: Page) {
     .click();
   await page.locator(".models-settings").waitFor();
 }
+/** What the app opens outside, recorded instead of opened. */
+const opened = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
 const plan = (page: Page) =>
   page.getByRole("region", { name: /^(Tu plan de ChatGPT|Your ChatGPT plan)$/ });
 const begin = (page: Page) =>
@@ -73,6 +76,11 @@ const address = (page: Page) =>
 test("D-185 · he signs in with the address the browser was left at, and then the chat offers what his plan has, said as his ChatGPT plan's", async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    const at = window as unknown as { __opened: string[] };
+    at.__opened = [];
+    window.open = ((u: string) => void at.__opened.push(u)) as unknown as typeof window.open;
+  });
   await openApp(page, "/?still", {
     agent: {
       ...agent([NONE], [CHOICES_AGENT, WITH]),
@@ -99,6 +107,7 @@ test("D-185 · he signs in with the address the browser was left at, and then th
   await expect(it.getByRole("status")).toHaveText("Sin sesión iniciada");
   await expect(it).toContainText("Gasta los límites de tu plan, los mismos que usas en ChatGPT");
   await expect(it).toContainText("no hemos encontrado cuánto guarda");
+  await expect(it).toContainText("sirven Go, Plus y Pro. El gratuito no");
   await expect(it.getByRole("link", { name: "Ver el uso en ChatGPT" })).toHaveAttribute(
     "href",
     "https://chatgpt.com/settings/usage",
@@ -107,7 +116,9 @@ test("D-185 · he signs in with the address the browser was left at, and then th
   await expect(it.getByRole("checkbox")).toHaveCount(0);
   expect(await sent(page, "POST api/agent/models/chatgpt")).toEqual([]);
   await begin(page);
-  await expect(it.getByRole("link", { name: "Abrir ChatGPT" })).toHaveAttribute("href", URL_);
+  // It opens by the host, as every page outside (D-35).
+  await it.getByRole("link", { name: "Abrir ChatGPT" }).click();
+  expect(await opened(page)).toEqual([URL_]);
   const finish = it.getByRole("button", { name: "Terminar" });
   await expect(finish).toBeDisabled();
   await address(page).fill("https://chatgpt.com/");
@@ -184,7 +195,14 @@ test("D-185 · a sign-in that is over closes and says to begin again; one that n
   page,
 }) => {
   await openApp(page, "/?still", {
-    agent: { ...agent(), "POST api/agent/models/chatgpt/finish": [no("chatgpt-late"), ON] },
+    agent: {
+      ...agent(),
+      "POST api/agent/models/chatgpt/finish": [
+        no("chatgpt-late"),
+        { ...no("chatgpt-refused"), code: "invalid_grant (400)" },
+        ON,
+      ],
+    },
   });
   await openModels(page);
   const it = plan(page);
@@ -194,8 +212,17 @@ test("D-185 · a sign-in that is over closes and says to begin again; one that n
   await begin(page);
   await address(page).fill(BACK);
   await it.getByRole("button", { name: "Terminar" }).click();
-  await expect(page.getByText("Ese intento ya no vale")).toBeVisible();
+  await expect(it.getByRole("alert")).toContainText("Ese intento ya no vale");
   await expect(address(page)).toHaveCount(0);
+  // Refused by OpenAI: its own code is there to be looked up, until another is begun.
+  await begin(page);
+  await expect(it.getByRole("alert")).toHaveCount(0);
+  await address(page).fill(BACK);
+  await it.getByRole("button", { name: "Terminar" }).click();
+  await expect(it.getByRole("alert")).toHaveText(
+    "OpenAI no aceptó la sesión: empieza otra vez. Código: invalid_grant (400)",
+  );
+  await page.screenshot({ path: `${SHOTS}/chatgpt-refused.png` });
   await begin(page);
   await address(page).fill(BACK);
   // No network, and a server that never answers: what he pasted is kept, and goes the next time.
@@ -325,5 +352,13 @@ test.describe("on the phone, in English", () => {
     await expect(it.getByRole("button")).toHaveCount(0);
     await it.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOTS}/chatgpt-phone-en.png` });
+    // A page outside that the phone cannot open says so (D-35).
+    await page.evaluate(() => {
+      window.open = () => {
+        throw new Error("invented");
+      };
+    });
+    await it.getByRole("link", { name: "Manage usage in ChatGPT" }).tap();
+    await expect(page.locator(".toast")).toContainText("Could not be opened");
   });
 });
