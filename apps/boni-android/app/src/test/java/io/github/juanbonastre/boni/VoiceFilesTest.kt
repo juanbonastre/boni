@@ -15,6 +15,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import kotlin.concurrent.thread
 
 /** The dictation's recogniser coming to the phone (D-124), as boni-desktop's voice.test.cjs. */
 class VoiceFilesTest {
@@ -114,6 +115,102 @@ class VoiceFilesTest {
         assertEquals("space", files(free = 1000) { rest(it) }.get {})
         assertEquals(emptyList<Long>(), asked)
         assertEquals("offline", files { throw IOException("net") }.get {})
+    }
+
+    private val second = VoiceModel("second", "https://example.com/second.tar.bz2", model.bytes, model.sha256, model.files)
+    private fun set(vararg models: VoiceModel, open: (String, Long) -> VoiceFiles.Answer = { _, from -> rest(from) }) =
+        VoiceSet(File(folder.root, "voice"), models.toList(), { url, from -> open(url, from) }) { Long.MAX_VALUE }
+
+    private fun VoiceSet.names() = all().filter { it.ready() }.map { it.model.name }
+
+    @Test
+    fun `D-187 one he asks for is the one in use once it is here, and the other stays until he takes it away`() {
+        val s = set(model, second)
+        assertEquals("the first, for who has none", "invented", s.used().model.name)
+        // What the phone had from before he could choose goes on being it.
+        assertEquals("ready", set(second).get(null) { _, _ -> })
+        assertEquals("second", s.used().model.name)
+        val during = mutableSetOf<String>()
+        assertEquals("ready", s.get("invented") { _, bytes -> during += s.used().model.name; assertEquals(model.bytes, bytes) })
+        assertEquals("while it comes, the one he had", setOf("second"), during)
+        assertEquals("invented", s.used().model.name)
+        assertEquals(listOf("invented", "second"), s.names())
+        // As the phone is started again.
+        assertEquals("invented", set(model, second).used().model.name)
+        assertFalse("the one in use", s.remove("invented"))
+        assertTrue(s.choose("second"))
+        assertTrue(s.remove("invented"))
+        assertEquals(listOf("second"), s.names())
+        assertEquals("second", s.used().model.name)
+        assertEquals(contents.keys + "chosen", folder.root.walk().filter { it.isFile }.map { it.name }.toSet())
+    }
+
+    @Test
+    fun `D-187 one that is not here, or does not come, changes nothing`() {
+        var cut = false
+        val s = set(model, second) { _, from -> if (cut) rest(from, 40) else rest(from) }
+        assertEquals("ready", s.get("second") { _, _ -> })
+        assertFalse(s.choose("invented"))
+        assertFalse(s.choose("../second"))
+        assertEquals("error", s.get("another") { _, _ -> })
+        assertFalse(s.remove("another"))
+        cut = true
+        assertEquals("offline", s.get("invented") { _, _ -> })
+        assertEquals("second", s.used().model.name)
+        // What had come of it can go too.
+        assertTrue(s.remove("invented"))
+        assertEquals(0L, s.all().first().have())
+        cut = false
+        assertEquals("cancelled", s.get("invented") { _, _ -> s.cancel() })
+        assertEquals("second", s.used().model.name)
+        // One that he no longer can choose, as an app from after had it: the phone has another.
+        File(folder.root, "voice/chosen").writeText("from-after")
+        assertEquals("second", s.used().model.name)
+    }
+
+    @Test
+    fun `D-187 half of one is nobody's choice, and it can go`() {
+        val s = set(model, second)
+        val during = mutableSetOf<List<Any>>()
+        assertEquals(
+            "cancelled",
+            s.get("second") { _, _ ->
+                during.add(listOf(s.used().model.name, s.comes(s.used()), s.remove("second")))
+                // Another's name stops nothing.
+                s.cancel("invented")
+                s.cancel("second")
+            },
+        )
+        assertEquals("with none here, the one that comes", setOf(listOf<Any>("second", true, false)), during)
+        assertEquals("the first, for who has none whole", "invented", s.used().model.name)
+        assertTrue(s.all()[1].have() > 0)
+        assertTrue(s.remove("second"))
+        assertEquals(0L, s.all()[1].have())
+    }
+
+    @Test
+    fun `D-187 one that waits for another is stopped by its name, and the other goes on`() {
+        val from = mutableListOf<String>()
+        val s = set(model, second) { url, at -> from += url; rest(at) }
+        var second: String? = null
+        var waits: Thread? = null
+        val got = s.get("invented") { _, _ ->
+            if (waits != null) return@get
+            val it = thread { second = s.get("second") { _, _ -> } }
+            waits = it
+            while (it.state != Thread.State.BLOCKED) Thread.sleep(1)
+            s.cancel("second")
+        }
+        waits?.join()
+        assertEquals(listOf("ready", "cancelled"), listOf(got, second))
+        assertEquals(listOf("invented"), s.names())
+        assertEquals("never asked for", listOf(model.url), from)
+    }
+
+    @Test
+    fun `D-187 only one of many languages hears a phrase first`() {
+        assertEquals(listOf(true, true, false), VoiceModel.EARS.map { it.nemo })
+        assertEquals(VoiceModel.EARS.size, VoiceModel.EARS.map { it.sha256 }.toSet().size)
     }
 
     @Test

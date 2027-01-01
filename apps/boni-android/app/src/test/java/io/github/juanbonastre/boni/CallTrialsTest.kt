@@ -155,8 +155,11 @@ class CallTrialsTest {
             mark = 2
             why = CallWhy.NOISE
         }
+        assertEquals("until he chooses", Speech.FIRST, Speech.get(RuntimeEnvironment.getApplication()).speaker)
+        Speech.get(RuntimeEnvironment.getApplication()).speaker = 6
         val about = CallTrials.about(RuntimeEnvironment.getApplication(), call)
-        assertEquals(listOf(VoiceModel.PARAKEET.name, VoiceModel.SUPERTONIC.name), listOf("ears", "voice").map(about::getString))
+        assertEquals(6, about.getInt("speaker"))
+        assertEquals(listOf(VoiceModel.ULTRA.name, VoiceModel.SUPERTONIC.name), listOf("ears", "voice").map(about::getString))
         assertEquals(listOf("es", "noise", "bad"), listOf("language", "why", "mark").map(about::getString))
         assertEquals(300, about.getJSONArray("replies").getJSONObject(0).getInt("read"))
     }

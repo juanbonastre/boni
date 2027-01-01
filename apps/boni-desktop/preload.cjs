@@ -70,14 +70,20 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   appsRestart: () => ipcRenderer.invoke("apps:restart"),
   // Dictation (D-124): how much of its download has come arrives as "voice" events; `pcm` is an ArrayBuffer.
   voiceState: () => ipcRenderer.invoke("voice:state"),
-  voiceGet: () => ipcRenderer.invoke("voice:get"),
-  voiceCancel: () => ipcRenderer.send("voice:cancel"),
+  voiceGet: (id) => ipcRenderer.invoke("voice:get", id),
+  voiceCancel: (id) => ipcRenderer.send("voice:cancel", id),
   voiceWarm: (lang) => ipcRenderer.send("voice:warm", lang),
   voiceRecognise: (pcm, lang) => ipcRenderer.invoke("voice:recognise", pcm, lang),
+  // Which of them he has here and which hears him, and the same of Boni's voices (D-187).
+  voiceModels: () => ipcRenderer.invoke("voice:models"),
+  useVoice: (id) => ipcRenderer.invoke("voice:use", id),
+  removeVoice: (id) => ipcRenderer.invoke("voice:remove", id),
+  speaker: () => ipcRenderer.invoke("speech:speaker"),
+  useSpeaker: (speaker) => ipcRenderer.invoke("speech:use", speaker),
   // Boni's voice: the same, as "speech" events; a sentence comes back as its sound, `{ pcm, rate }`.
   speechState: () => ipcRenderer.invoke("speech:state"),
   speechGet: () => ipcRenderer.invoke("speech:get"),
   speechCancel: () => ipcRenderer.send("speech:cancel"),
   speechWarm: () => ipcRenderer.send("speech:warm"),
-  speechSpeak: (text, lang) => ipcRenderer.invoke("speech:speak", text, lang),
+  speechSpeak: (text, lang, speaker) => ipcRenderer.invoke("speech:speak", text, lang, speaker),
 });

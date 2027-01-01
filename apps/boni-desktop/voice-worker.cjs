@@ -1,7 +1,7 @@
 // The recogniser of the dictation (voice.cjs), in a process of its own: it holds about 1 GB of memory, which goes with
-// it, and a fault of its native code does not take Boni along. It gets the folder of its files, then pieces of sound,
-// and answers each with its words: a short one is heard after a phrase in the person's language (voice-lead.cjs). It
-// writes nothing and has no network of its own to use.
+// it, and a fault of its native code does not take Boni along. It gets the folder of its files and how they are made, then
+// pieces of sound, and answers each with its words: a short one is heard after a phrase in the person's language, if it
+// is given one (voice-lead.cjs). It writes nothing and has no network of its own to use.
 const path = require("node:path");
 const os = require("node:os");
 const { OfflineRecognizer } = require("sherpa-onnx-node");
@@ -17,7 +17,8 @@ const recogniser = new OfflineRecognizer({
       joiner: at("joiner.int8.onnx"),
     },
     tokens: at("tokens.txt"),
-    modelType: "nemo_transducer",
+    // Said outright: this sherpa-onnx does not know the name that TinyASR gives itself.
+    modelType: process.argv[3] === "nemo" ? "nemo_transducer" : "transducer",
     numThreads: Math.max(1, Math.min(4, os.availableParallelism() >> 1)),
   },
 });

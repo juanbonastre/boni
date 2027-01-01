@@ -14,8 +14,8 @@ import { startServer } from "./server.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const PASSWORD = "una contraseña larga de ejemplo";
-const { MODEL, SPEECH } = createRequire(import.meta.url)("../apps/boni-desktop/voice.cjs") as {
-  MODEL: Model;
+const { EARS, SPEECH } = createRequire(import.meta.url)("../apps/boni-desktop/voice.cjs") as {
+  EARS: Model[];
   SPEECH: Model;
 };
 interface Model {
@@ -24,6 +24,9 @@ interface Model {
 }
 const REAL = process.env.BONI_VOICE_FILES;
 const REAL_SPEECH = process.env.BONI_SPEECH_FILES;
+const ears = (part: string) => EARS.find((m) => m.name.includes(part)) as Model;
+/** The one of `BONI_VOICE_FILES`, by its folder's name, or the one Boni had first. */
+const FIRST = EARS.find((m) => REAL?.includes(m.name)) ?? ears("-v3-");
 
 let dir = "";
 let server: ChildProcess | null = null;
@@ -42,7 +45,8 @@ test.beforeAll(async () => {
   const started = await startServer(env);
   server = started.process;
   for (const [folder, model, real] of [
-    ["voice", MODEL, REAL],
+    ["voice", FIRST, REAL],
+    ["voice", ears("tiny-asr"), undefined],
     ["speech", SPEECH, REAL_SPEECH],
   ] as const) {
     const files = join(dir, "electron", folder, model.name);
@@ -131,4 +135,27 @@ test("the camera is not given to it", async () => {
     ),
   );
   expect(refused).toBe("NotAllowedError");
+});
+
+test("D-187 · which one hears him, and the voice Boni speaks with, are kept by the app on this computer", async () => {
+  const w = await (app as ElectronApplication).firstWindow();
+  const open = async () => {
+    await w.locator(".topbar").waitFor();
+    await w.keyboard.press("Control+,");
+    await w.getByRole("dialog").getByRole("tab", { name: "Voz", exact: true }).click();
+  };
+  const radio = (name: RegExp | string) => w.getByRole("radio", { name });
+  await open();
+  // The one he had before there were several goes on hearing him; one with no files cannot be chosen.
+  if (!REAL) await expect(radio(/^Parakeet v3/)).toBeChecked();
+  await expect(radio(/^Parakeet Ultra/)).toBeDisabled();
+  await radio(/^TinyASR/).click();
+  await expect(radio(/^TinyASR/)).toBeChecked();
+  await expect(w.getByRole("radio", { name: "Voz 2", exact: true })).toBeChecked();
+  await w.getByRole("radio", { name: "Voz 7", exact: true }).click();
+  await expect(w.getByRole("radio", { name: "Voz 7", exact: true })).toBeChecked();
+  await w.reload();
+  await open();
+  await expect(radio(/^TinyASR/)).toBeChecked();
+  await expect(w.getByRole("radio", { name: "Voz 7", exact: true })).toBeChecked();
 });

@@ -224,8 +224,9 @@ class CallTrials(private val dir: File, private val now: () -> Long = System::cu
         /** What is kept of a try beside what went on in it: with what it was heard and said, and how it ended. */
         fun about(app: Context, call: LiveCall) = JSONObject()
             .put("language", call.asked.language)
-            .put("ears", VoiceModel.PARAKEET.name)
-            .put("voice", VoiceModel.SUPERTONIC.name)
+            .put("ears", Voice.get(app).model.name)
+            .put("voice", Speech.get(app).model.name)
+            .put("speaker", Speech.get(app).speaker)
             .put("app", app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
             .put("cores", Runtime.getRuntime().availableProcessors())
             .put("why", call.why?.name?.lowercase().orEmpty())

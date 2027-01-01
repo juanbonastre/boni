@@ -426,6 +426,8 @@ export interface VoiceFiles {
   ready: boolean;
   bytes: number;
   have: number;
+  /** Its download goes on, whoever asked for it: this window, another, or this one before it was loaded again. */
+  coming?: boolean;
 }
 /** What an app downloads once and then has: the recogniser, and the voice. */
 export interface Downloaded {
@@ -444,7 +446,30 @@ export interface Sound {
 }
 /** What says Boni's words on this very device, a sentence at a time. */
 export interface SpeechHost extends Downloaded {
-  speak(text: string, lang: "es" | "en"): Promise<Sound>;
+  /** `speaker`: another of its voices than the one he chose, to hear it before he does. */
+  speak(text: string, lang: "es" | "en", speaker?: number): Promise<Sound>;
+  /** Its voices, from 0, and the one he chose (D-187); an app from before has one alone. */
+  speakers?: {
+    state(): Promise<{ used: number; of: number }>;
+    use(speaker: number): Promise<unknown>;
+  };
+}
+/** One of those that can hear him on this device (D-187), by the name it is packed under (core/voiceModels.ts). */
+export interface VoiceModel extends VoiceFiles {
+  id: string;
+  used: boolean;
+}
+export interface VoiceModels {
+  /** In the order they are shown. */
+  all(): Promise<VoiceModel[]>;
+  /** Downloads it; once here, it is the one that hears him. */
+  get(id: string, progress: (have: number, bytes: number) => void): Promise<VoiceGot>;
+  /** Stops its download, and no other. */
+  cancel(id: string): void;
+  /** False: it is not here. */
+  use(id: string): Promise<boolean>;
+  /** Takes its files off the device; false for the one in use. */
+  remove(id: string): Promise<boolean>;
 }
 /**
  * What turns speech into words on this very device (D-124): a recogniser it downloads once. The page listens and cuts
@@ -460,6 +485,8 @@ export interface VoiceHost extends Downloaded {
   recognise(pcm: Int16Array<ArrayBuffer>, lang?: "es" | "en"): Promise<string>;
   /** The page opens its microphone, or has closed it: «Oye Boni» lets it go meanwhile. */
   microphone?(open: boolean): Promise<unknown>;
+  /** What he can choose to be heard by; `state` and `get` are of the one in use. An app from before has one alone. */
+  models?: VoiceModels;
 }
 
 /** «Oye Boni» on this phone (docs/conversacion.md §3.7, D-124). */
@@ -522,6 +549,9 @@ export interface CallTrial {
   mark?: CallMark;
   /** Its sound is in his server too, as he sent it. */
   sent?: boolean;
+  /** What heard him, and which of Boni's voices spoke, from 0; one kept by an app from before says no voice. */
+  ears?: string;
+  speaker?: number;
   /** Each wait of his for an answer, in ms. */
   replies?: { rest: number; read: number; voice: number }[];
   events?: { what: string; text?: string }[];
@@ -670,51 +700,80 @@ declare global {
       changeMade?(ops: readonly MadeOp[]): readonly unknown[] | null;
       copied?(ended: string): void;
       voiceState?(): Promise<VoiceFiles>;
-      voiceGet?(): Promise<VoiceGot>;
-      voiceCancel?(): void;
+      voiceGet?(id?: string): Promise<VoiceGot>;
+      voiceCancel?(id?: string): void;
       voiceWarm?(lang?: string): void;
       voiceRecognise?(pcm: ArrayBuffer, lang?: string): Promise<string>;
       speechState?(): Promise<VoiceFiles>;
       speechGet?(): Promise<VoiceGot>;
       speechCancel?(): void;
       speechWarm?(): void;
-      speechSpeak?(text: string, lang: string): Promise<{ pcm: ArrayBuffer; rate: number }>;
+      speechSpeak?(
+        text: string,
+        lang: string,
+        speaker?: number,
+      ): Promise<{ pcm: ArrayBuffer; rate: number }>;
+      voiceModels?(): Promise<VoiceModel[]>;
+      useVoice?(id: string): Promise<boolean>;
+      removeVoice?(id: string): Promise<boolean>;
+      speaker?(): Promise<{ used: number; of: number }>;
+      useSpeaker?(speaker: number): Promise<unknown>;
     };
   }
 }
 
 const desktopGet =
-  (b: NonNullable<Window["boniDesktop"]>, type: "voice" | "speech", get: () => Promise<VoiceGot>) =>
-  async (progress: (have: number, bytes: number) => void) => {
+  (
+    b: NonNullable<Window["boniDesktop"]>,
+    type: "voice" | "speech",
+    get: (id?: string) => Promise<VoiceGot>,
+  ) =>
+  async (progress: (have: number, bytes: number) => void, id?: string) => {
     const off = b.onEvent((e) => e.type === type && progress(e.have, e.bytes));
     try {
-      return await get();
+      return await get(id);
     } finally {
       off();
     }
   };
 /** A shell from before dictation has none of it. */
 function desktopVoice(b: NonNullable<Window["boniDesktop"]>): VoiceHost | undefined {
-  const { voiceState, voiceGet, voiceRecognise } = b;
+  const { voiceState, voiceGet, voiceRecognise, voiceModels, useVoice, removeVoice } = b;
   if (!voiceState || !voiceGet || !voiceRecognise) return undefined;
+  const get = desktopGet(b, "voice", voiceGet);
   return {
+    ...(voiceModels && useVoice && removeVoice
+      ? {
+          models: {
+            all: () => voiceModels(),
+            get: (id, progress) => get(progress, id),
+            cancel: (id) => b.voiceCancel?.(id),
+            use: (id) => useVoice(id),
+            remove: (id) => removeVoice(id),
+          },
+        }
+      : {}),
     state: () => voiceState(),
-    get: desktopGet(b, "voice", voiceGet),
+    get: (progress) => get(progress),
     cancel: () => b.voiceCancel?.(),
     warm: (lang) => b.voiceWarm?.(lang),
     recognise: (pcm, lang) => voiceRecognise(pcm.buffer, lang),
   };
 }
 function desktopSpeech(b: NonNullable<Window["boniDesktop"]>): SpeechHost | undefined {
-  const { speechState, speechGet, speechSpeak } = b;
+  const { speechState, speechGet, speechSpeak, speaker, useSpeaker } = b;
   if (!speechState || !speechGet || !speechSpeak) return undefined;
+  const get = desktopGet(b, "speech", speechGet);
   return {
+    ...(speaker && useSpeaker
+      ? { speakers: { state: () => speaker(), use: (n) => useSpeaker(n) } }
+      : {}),
     state: () => speechState(),
-    get: desktopGet(b, "speech", speechGet),
+    get: (progress) => get(progress),
     cancel: () => b.speechCancel?.(),
     warm: () => b.speechWarm?.(),
-    async speak(text, lang) {
-      const { pcm, rate } = await speechSpeak(text, lang);
+    async speak(text, lang, of) {
+      const { pcm, rate } = await speechSpeak(text, lang, of);
       return { pcm: new Int16Array(pcm), rate };
     },
   };

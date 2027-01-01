@@ -326,7 +326,7 @@ Para saber por qué una llamada no le entendió, o tardó, hace falta oír lo qu
 llamada», que no contestan a nada suyo; de una llamada de verdad no se guarda nunca el sonido (D-124, D-127, D-186).
 
 - **Qué se guarda.** En el móvil (`CallTrials.kt`), todo lo que oyó el micrófono, hasta tres minutos, y un registro: con qué
-  modelos se oyó y se habló, qué dijo Boni y cuándo, cada lectura del reconocedor (el trozo, por su largo y su CRC, con la frase
+  modelo se oyó y con cuál de las voces se habló (los que él eligió: [conversacion.md](conversacion.md) §3.7, D-187), qué dijo Boni y cuándo, cada lectura del reconocedor (el trozo, por su largo y su CRC, con la frase
   delante o sin ella, qué salió y cuánto tardó) y cómo acabó cada escucha, con el volumen de cada momento. Todo eso lleva
   su momento dentro del sonido; las esperas van aparte, en su orden.
 - **Dónde está.** El registro va también a su servidor (`callTrials.ts`), sin el sonido. El de una llamada va solo si él pulsa
