@@ -409,21 +409,44 @@ class CallTest {
     fun `D-124 a short piece is heard after the phrase, and a noise with no words after it has none`() {
         val lead = FloatArray(100)
         val asked = ArrayList<Boolean>()
-        fun read(seconds: Int, with: FloatArray?, after: () -> String) =
-            VoiceLead.read(ByteArray(Voice.RATE * 2 * seconds), with) {
-                asked.add(it != null)
-                if (it != null) after() else "Alone."
+        /** A piece with that much voice in it, and half a second of nothing at each side. */
+        fun piece(ms: Int) = Speech.bytes(FloatArray(Voice.RATE * (ms + 1_000) / 1000) { if (it / 16 in 500 until 500 + ms) 0.2f else 0f })
+        fun read(ms: Int, with: FloatArray?, alone: String = "Yeah.", after: () -> String) =
+            VoiceLead.read(Voice.samples(piece(ms)), with) { _, phrase ->
+                asked.add(phrase != null)
+                if (phrase != null) after() else alone
             }
-        assertEquals("Sí.", read(1, lead) { "Sí." })
-        // Alone, a breath comes out as «Yeah», which would be a yes.
-        assertEquals("", read(1, lead) { "" })
-        assertEquals("Alone.", read(1, lead) { error("ended") })
-        assertEquals(listOf(true, true, true, false), asked)
-        // What is long tells its language by itself; and without Boni's voice there is no phrase.
-        assertEquals("Alone it is long.", VoiceLead.read(ByteArray(Voice.RATE * 8), lead) { if (it == null) "Alone it is long." else "no" })
-        // So long and with a word at most, it is a noise that came out as one.
-        assertEquals("", VoiceLead.read(ByteArray(Voice.RATE * 8), lead) { if (it == null) "Yeah." else "" })
-        assertEquals("Alone.", read(1, null) { "no" })
+        assertEquals("Sí.", read(400, lead) { "Sí." })
+        // A breath alone is «Yeah», which would be a yes; a sentence of his is not lost.
+        assertEquals("", read(400, lead) { "" })
+        assertEquals("Con predominancia.", read(400, lead, "Con predominancia.") { "" })
+        assertEquals("Yeah.", read(400, lead) { error("ended") })
+        assertEquals(listOf(true, true, false, true, false, true, false), asked)
+        asked.clear()
+        // What is long tells its language by itself, and is read once; if it is no more than a noise, as what is short.
+        assertEquals("Me viene muy bien.", read(1_200, lead, "Me viene muy bien.") { "no" })
+        assertEquals("", read(1_200, lead, "Thank you.") { "" })
+        assertEquals("Sí, sí, sí.", read(1_200, lead, "See see see.") { "Sí, sí, sí." })
+        // So is what it took for English; and if nothing comes out after the phrase, that is what there is.
+        assertEquals("Sí, me viene bien.", read(1_200, lead, "Say it mean every year.") { "Sí, me viene bien." })
+        assertEquals("Say it mean every year.", read(1_200, lead, "Say it mean every year.") { "" })
+        assertEquals("Yeah.", read(400, null) { "no" })
+        assertEquals(listOf(false, false, true, false, true, false, true, false, true, false), asked)
+        // In a call in English its words are as sure.
+        assertEquals("I already took it.", VoiceLead.read(Voice.samples(piece(1_200)), lead, english = true) { _, phrase -> if (phrase == null) "I already took it." else "it" })
+        // A whole sentence of another language is that one's.
+        assertTrue(VoiceLead.sure("Please remind me tomorrow morning about those keys"))
+        for (no in listOf("", "Mm-hmm.", "Yeah, okay, thank you.", "Oh no.", "All right.", "Thank you very much.")) assertFalse(no, VoiceLead.said(no))
+        for (his in listOf("No lo sé.", "Mañana.", "Ya te digo", "No sé.", "Sí, vale.")) assertTrue(his, VoiceLead.said(his))
+        // A voice with nothing around it is made as loud as the others, with a faint noise where there was none.
+        val even = VoiceLead.even(Voice.samples(piece(400)))
+        assertTrue(even.take(100).any { it != 0f } && even.take(100).all { kotlin.math.abs(it) < 0.02f })
+        assertEquals(0.5f, even.max(), 0.02f)
+        // With no phrase it is heard as it came, and so only when that gives nothing.
+        val loud = ArrayList<Float>()
+        assertEquals("Con predominancia.", VoiceLead.read(Voice.samples(piece(400)), null) { x, _ -> loud.add(x.max()); if (loud.size == 1) "" else "Con predominancia." })
+        assertEquals(0.2f, loud[0], 0.01f)
+        assertEquals(0.5f, loud[1], 0.02f)
         // His own signs stay, and what could not be written goes.
         val from = floatArrayOf(1f, 2f, 3f)
         assertEquals("", VoiceLead.after(arrayOf("▁Hola", ","), floatArrayOf(.6f, .9f), .5f))
