@@ -25,13 +25,15 @@ async function openAndroid(
     offline?: boolean;
     /** The account has a collection of files, «Archivos» (task 213). */
     archive?: boolean;
+    /** What else the app keeps, by its file's name. */
+    files?: Record<string, string>;
   } = {},
 ) {
   await page.addInitScript(
-    ({ examples, configured, launch, missing, unsent, offline, archive }) => {
+    ({ examples, configured, launch, missing, unsent, offline, archive, kept }) => {
       const w = window as unknown as Record<string, unknown>;
       const calls: string[] = [];
-      const files = new Map<string, string>();
+      const files = new Map<string, string>(Object.entries(kept));
       if (unsent) files.set("unsent.json", JSON.stringify(unsent));
       // No connection while it is true (`__offline`).
       w.__offline = offline;
@@ -72,6 +74,9 @@ async function openAndroid(
               : "chart-spending-by-category.json",
           );
         if (p === "api/agent/proposals" && examples["proposals.json"]) return ok("proposals.json");
+        // A view of his own on a widget: its images, and its calculations.
+        if (p.endsWith("/inline") && examples["inline.json"]) return ok("inline.json");
+        if (p === "api/views/calc" && examples["calc.json"]) return ok("calc.json");
         // A record Boni Calendar opens in Boni («Abrir en Boni»), invented.
         if (p === "api/data/types")
           return [
@@ -405,6 +410,7 @@ async function openAndroid(
             return "Compra pilas.";
           case "pictureReady":
             w.__pictureReady = [...((w.__pictureReady as unknown[] | undefined) ?? []), a[0]];
+            w.__drawn = JSON.parse((a[1] as string | null) ?? "null");
             return null;
           case "takeLaunch": {
             const l = launch;
@@ -520,6 +526,7 @@ async function openAndroid(
       unsent: opts.unsent ?? null,
       offline: opts.offline ?? false,
       archive: opts.archive ?? false,
+      kept: opts.files ?? {},
     },
   );
   await page.goto(opts.url ?? "/?still");
@@ -948,6 +955,134 @@ test("a home-screen widget's picture with nothing new to show: the app is told t
   });
   await expect(other.locator(".picture")).toContainText("Esta gráfica ya no existe");
   await expect.poll(async () => typeof (await pictures(other))?.[0]).toBe("number");
+});
+
+/** The list that the phone keeps for a widget of a view drawn with one of his own, as ListRules.kt writes it. */
+const SHELF = (() => {
+  const titles = ["El faro inventado", "Mapa de un río", "Tres inviernos", "La casa sin número"];
+  const field = (id: string, name: string, type: string) => ({ id, name, type });
+  const own = {
+    spec: {
+      version: 1,
+      shape: "cards",
+      slots: [
+        { id: "portada", name: "Portada", kind: "image" },
+        { id: "nota", name: "Nota", kind: "number" },
+        { id: "leido", name: "Leído", kind: "number" },
+      ],
+      calcs: [{ id: "quedan", name: "Quedan", code: "100 - $json.leido" }],
+      pieces: [
+        { type: "image", slot: "portada", height: "s" },
+        { type: "title" },
+        { type: "stars", slot: "nota" },
+        { type: "bar", slot: "leido", of: 100 },
+        { type: "value", slot: "quedan", named: true },
+        { type: "button", label: "Terminado", set: { leido: 100 } },
+      ],
+    },
+    slots: { portada: "f_portada", nota: "f_nota", leido: "f_leido" },
+    titles: {},
+    type: {
+      id: "t_libros",
+      name: "Libros",
+      icon: "",
+      titleField: "f_titulo",
+      count: 9,
+      level: "visible",
+      fields: [
+        field("f_titulo", "Título", "text"),
+        field("f_portada", "Portada", "file"),
+        field("f_nota", "Nota", "number"),
+        field("f_leido", "Leído", "number"),
+      ],
+      rowUi: { open: true, hidden: [] },
+    },
+  };
+  const rows = titles.map((title, i) => ({
+    id: `e_${i}`,
+    title,
+    done: false,
+    values: {
+      f_titulo: title,
+      f_portada: `${i}`.repeat(64),
+      f_nota: 5 - i,
+      f_leido: 100 - 25 * i,
+    },
+  }));
+  return { mark: "1.a", name: "Estantería", collection: "Libros", own, rows, total: 9 };
+})();
+const SHELF_FILE = "view-t_libros.v_fichas.json";
+const keptShelf = (list: object) =>
+  JSON.stringify({ account: "https://boni.example.ts.net ejemplo", at: 1792340000000, list });
+const COVER = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#4f6d8f"/><circle cx="150" cy="100" r="60" fill="#e8c26a"/></svg>',
+).toString("base64");
+
+test("D-170 · the cards of a view of his own drawn for the phone's widget: from the list the app keeps, with its images and calculations, none of its buttons, and the app is told where each is", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 330 });
+  const url = "/?picture=%40view%3At_libros%3Av_fichas&still";
+  const inline = JSON.stringify({ mime: "image/svg+xml", data: COVER });
+  const calc = JSON.stringify({ values: [[0, 25, 50, 75]], failed: [] });
+  await openAndroid(page, {
+    url,
+    files: { [SHELF_FILE]: keptShelf(SHELF) },
+    examples: { "inline.json": inline, "calc.json": calc },
+  });
+  const drawn = (p: Page) =>
+    p.evaluate(
+      () =>
+        (window as unknown as { __drawn?: import("../apps/boni-web/src/host.ts").DrawnCards })
+          .__drawn,
+    );
+  const cards = page.locator(".picture-cards .own-item");
+  await expect.poll(async () => (await drawn(page))?.whole).toBe(true);
+  expect(await pictures(page)).toEqual([1792340000000]);
+  await expect(cards).toHaveCount(4);
+  await expect(cards.nth(1)).toContainText("Mapa de un río");
+  await expect(cards.nth(1)).toContainText(/Quedan\s*25/);
+  await expect(page.getByRole("button")).toHaveCount(0);
+  const said = (await drawn(page))!;
+  expect(said.mark).toBe("1.a");
+  expect(said.cards.map((c) => c.id)).toEqual(["e_0", "e_1", "e_2", "e_3"]);
+  // Two in each row that fill it with half of a gap at each side: the phone cuts pieces that touch (ListCards.kt).
+  const [a, b] = said.cards;
+  expect([a!.x, a!.y, a!.w, b!.x, b!.y]).toEqual([4, 4, 152, 164, 4]);
+  await page.screenshot({
+    path: "e2e-boni/screenshots/phone-widget-cards.png",
+    omitBackground: true,
+  });
+  // It is only read: nothing of the widget's list is asked for nor written.
+  expect((await calls(page)).filter((c) => c.includes("/views/v_fichas"))).toEqual([]);
+  expect(
+    (await calls(page)).filter((c) => c.startsWith("storeWrite") && c.includes("view-")),
+  ).toEqual([]);
+
+  // What does not come is said, and the rest is drawn; a drawing that this app cannot read has no card.
+  const other = await page.context().newPage();
+  const images = {
+    ...SHELF,
+    own: {
+      ...SHELF.own,
+      spec: { ...SHELF.own.spec, calcs: [], pieces: SHELF.own.spec.pieces.slice(0, 4) },
+    },
+  };
+  await openAndroid(other, {
+    url: `${url}&theme=light`,
+    files: { [SHELF_FILE]: keptShelf(images) },
+    offline: true,
+  });
+  await expect(other.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect.poll(async () => (await drawn(other))?.whole, { timeout: 15_000 }).toBe(false);
+  expect((await drawn(other))!.cards).toHaveLength(4);
+  const newer = { ...SHELF, own: { ...SHELF.own, spec: { ...SHELF.own.spec, version: 9 } } };
+  const third = await page.context().newPage();
+  await openAndroid(third, { url, files: { [SHELF_FILE]: keptShelf(newer) } });
+  await expect.poll(() => drawn(third)).toEqual({ mark: "1.a", whole: true, cards: [] });
+  const none = await page.context().newPage();
+  await openAndroid(none, { url });
+  await expect.poll(() => pictures(none)).toEqual([null]);
 });
 
 test("signing out on the phone leaves no file of the account in the app (A-61, task 317)", async ({

@@ -214,7 +214,8 @@ export function androidHost(native: AndroidNative): Host {
       setTargets: (entries, menu) =>
         void call("setTargets", JSON.stringify(entries), menu).catch(() => undefined),
       takeLaunch: () => call<string | null>("takeLaunch").catch(() => null),
-      pictureReady: (of) => void call("pictureReady", of).catch(() => undefined),
+      pictureReady: (of, drawn) =>
+        void call("pictureReady", of, drawn ? JSON.stringify(drawn) : null).catch(() => undefined),
     },
     live: true,
     ...(native.hasVoice?.()

@@ -7,6 +7,7 @@ import { Stopped, tellFault, Whole } from "./components/Part.tsx";
 import { PeekPage } from "./components/Peek.tsx";
 import { viewOf } from "./core/viewWidget.ts";
 import { host } from "./host.ts";
+import { OwnShot } from "./OwnShot.tsx";
 import { copyUnseen } from "./offline/unseen.ts";
 import { PicturePage } from "./Picture.tsx";
 import { androidBack, init, openToday, TODAY_WIDGET, useStore } from "./store.ts";
@@ -39,17 +40,24 @@ const notStarted = (e: unknown) => {
 };
 
 const pictureId = params.get("picture");
+const listId = pictureId && viewOf(pictureId);
+const asked = params.get("theme");
+const pictureTheme = asked === "light" || asked === "dark" ? asked : undefined;
 
 if (params.get("copy") === "1") {
   void copyUnseen(host);
 } else if (pictureId) {
-  // A home-screen widget's picture (Android): one chart, drawn off screen. With a fault nothing says that it is ready:
+  // A home-screen widget's picture (Android): one chart, or the cards of a view, drawn off screen. With a fault nothing says that it is ready:
   // the launcher keeps the last picture, and never one of «Volver a cargar».
   document.documentElement.classList.add("widget-page");
   void init("widget").then(() =>
     root.render(
       <StrictMode>
-        <PicturePage chartId={pictureId} />
+        {listId ? (
+          <OwnShot of={listId} theme={pictureTheme} />
+        ) : (
+          <PicturePage chartId={pictureId} />
+        )}
       </StrictMode>,
     ),
   );

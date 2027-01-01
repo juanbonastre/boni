@@ -276,9 +276,18 @@ export interface PhoneHost {
   takeLaunch(): Promise<string | null>;
   /**
    * A picture page (a home-screen widget) has drawn its chart: the app takes the picture now. `of`: when its numbers
-   * are from (epoch ms); null when it has none, and the last picture with them is worth more.
+   * are from (epoch ms); null when it has none, and the last picture with them is worth more. `drawn`: of a list's cards.
    */
-  pictureReady(of: number | null): void;
+  pictureReady(of: number | null, drawn?: DrawnCards): void;
+}
+/** The picture of a view of his own: where each card is, for the phone to make a button of each (ListCards.kt). */
+export interface DrawnCards {
+  /** Of the list it was drawn from (`ViewFirst`). */
+  mark: string;
+  /** Nothing is missing in it: if not, it is drawn again at the next round. */
+  whole: boolean;
+  /** In the order of the rows, in CSS px. None: this app does not know how to draw it, and its lines are shown. */
+  cards: { id: string; x: number; y: number; w: number; h: number }[];
 }
 
 export interface Host {

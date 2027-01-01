@@ -957,7 +957,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     «12 más», the view. It asks when «Hoy» does, so a change made elsewhere is in it at the next of those. A server that
     fails leaves the last list with «Sin actualizar · 18:40» («No se ha podido actualizar» when there is none), and a
     view gone or closed says so until the server says another thing. With no view saved, choosing one says how to save
-    it on the computer. Signed out it says «Entra en Boni para ver tu lista», nothing of it
+    it on the computer. One drawn with a view of his own (task 418, D-170; docs/vistas.md §8) has its cards under the same
+    head, 130 px or wider with 8 px between them and 12 at the sides: pictures that the app draws, in its theme, each a
+    button that opens its row. Those that fit whole, and «7 más»; its lines while there is no picture. Signed out it says «Entra en Boni para ver tu lista», nothing of it
     stays on the device, and which view it was does (A-61).
 - **Boni's notices outside the app** (task 62, A-17): what Boni says on its own (an automation's «Avisar», the agent's
   `notify`, the month's budget) is a system notification on the phone and on the computer even when Boni is closed,
