@@ -1488,7 +1488,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   enlace, Borrar; with several chosen, «Borrar N»); a row not chosen is chosen alone first. «Duplicar» (task 223)
   makes «X (copia)» with its values and its text, which keep saying where they came from. A row brought back is where
   it was among the rest: a deletion is no change of it.
-  **Where the rows are files** (task 213; `TableFiles.tsx`, `store.ts` `newFiles`) a new row is a file: every
+  **Where the rows are files** (task 213; `TableFiles.tsx`, `store/newRows.ts` `newFiles`) a new row is a file: every
   «Nuevo» opens the system's chooser, several at once, and each is a row already filled, one after another; closed
   without choosing, nothing is made (in one that keeps notes beside its files, a new row is a note as ever, and files
   are dropped). Files dragged over the table outline it as the conversation does («Soltar») and
@@ -2127,7 +2127,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     app relaunches. The caret goes after the draft, so typing goes on where it stopped; the same in every field
     that opens with text in it (a sent message being corrected, a conversation being renamed; `core/caret.ts`,
     task 97: Chromium puts it at the start).
-  - **Dropping files on it** (task 85, seventh part; `Chat.tsx`, `core/uploads.ts`, `store.ts` `dropFiles`;
+  - **Dropping files on it** (task 85, seventh part; `Chat.tsx`, `core/uploads.ts`, `store/uploads.ts` `dropFiles`;
     docs/sistema.md §4.7; A-24, I-36): files dragged over the conversation outline it with a 2 px dashed `--accent`
     border, 6 px in, and one word in the middle, «Soltar» (it takes no clicks). Each file dropped goes up at once,
     not when the message is sent, as a chip where its chip will be (I-15): its name, «N %» in `--muted` tabular
@@ -2141,7 +2141,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     thing will appear; NN/g, «Drag–and–Drop: How to Design for Ease of Use»: the drop zone is highlighted while
     something is dragged over it; Apple HIG, «Drag and drop»: show where the item will go and accept it where it is
     dropped.
-  - **«Adjuntar» on its bar** (task 114; `Chat.tsx` `Composer`, `store.ts` `attachFiles`; docs/sistema.md §4.7,
+  - **«Adjuntar» on its bar** (task 114; `Chat.tsx` `Composer`, `store/uploads.ts` `attachFiles`; docs/sistema.md §4.7,
     octava parte; A-24, I-36): a paperclip icon button, the first thing of the row under the text (before the model,
     as §3.6 of `conversacion.md` orders it), 28 px (48 px on the phone), its tooltip and name «Adjuntar». It opens
     the system's own chooser, several files at once: on the desktop and in a browser the file dialog, on the phone
@@ -2172,8 +2172,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **«Oye Boni»** (task 81, D-124; `Wake.tsx`; docs/conversacion.md §3.7): a group of its own in Ajustes → Privacidad, only on
     a phone that can. Closed, it says «Apagado», «Escuchando», «En pausa» or «Falta un paso»; inside, the switch, what the phone still
     needs with the button that goes there, and the last times it was heard, so that one that wakes by itself is noticed.
-- **What Boni acts on, lit** (F9, task 85, fifth part; `App.tsx` `ScreenLight`, `store.ts` `screenActs`; docs/sistema.md
-  §4.7; I-34): what `screen.highlight` or `screen.scroll` names (rows, blocks, an automation's steps, paragraphs), and the
+- **What Boni acts on, lit** (F9, task 85, fifth part; `App.tsx` `ScreenLight`, `store/screen.ts` `screenActs`;
+  docs/sistema.md §4.7; I-34): what `screen.highlight` or `screen.scroll` names (rows, blocks, an automation's steps, paragraphs), and the
   step that stopped a run opened over the map, get a 2 px `--accent` outline, 2 px away, held for half the time and
   faded to nothing in 2.4 s (`[data-boni-lit]`, `ease-out`); the first is brought into view (`nearest`, or the centre
   for a scroll). It is an outline, never a layer: everything under it keeps its clicks. With «menos movimiento» it is

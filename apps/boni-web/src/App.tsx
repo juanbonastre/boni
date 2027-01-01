@@ -129,7 +129,7 @@ function AsksOnLeaving() {
  * The main window, laid out as Boni Calendar: the sidebar, the main area (a page of the user's, the
  * conversation, or one chart on its own) and the side panel (capture, chart editor) next to it. A page or a
  * collection in a window of its own (task 170) is the same without what only the main one has: the sidebar, the
- * Bandeja, Ajustes and the conversation, which come up there when they are asked for here (`toMain`, store.ts).
+ * Bandeja, Ajustes and the conversation, which come up there when they are asked for here (`toMain`, store/connection.ts).
  */
 export function App() {
   useTheme();
