@@ -80,6 +80,9 @@ class CallScreenTest {
         val yesNo = CallTalk.Asking("¿Riego las plantas de ejemplo?", listOf("Sí", "No"), his = true)
         open(listening(yesNo)) { v ->
             val all = views(v)
+            // The second of two touches on the answer before is not for this one.
+            all.single { it.text.toString() == "No" }.performClick()
+            assertEquals(-1, yesNo.picked)
             assertTrue(all.map { it.text.toString() }.containsAll(listOf("Te escucho", "¿Riego las plantas de ejemplo?", "Altavoz", "Colgar")))
             SystemClock.sleep(600)
             all.single { it.text.toString() == "No" }.performClick()
@@ -97,7 +100,7 @@ class CallScreenTest {
         assertFalse("Sí" in seen(talking("Hola, soy Boni.", his = false)))
     }
 
-    private fun orb(v: View): CallOrb? = v as? CallOrb ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { orb(g.getChildAt(it)) } }
+    private fun wave(v: View): CallWave? = v as? CallWave ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { wave(g.getChildAt(it)) } }
 
     private fun press(v: View, name: String) {
         // The name under a round button is touched with it.
@@ -106,17 +109,29 @@ class CallScreenTest {
     }
 
     @Test
-    fun theCircleIsFullWhileBoniSpeaksAndHollowInHisTurnAndMovesWithTheVoice() {
+    fun theVoiceIsBonisOrHisAndMovesWithIt() {
         val call = talking("Hola, soy Boni.", his = false)
         open(call) { v ->
-            assertEquals(CallOrb.Looks.FULL, orb(v)!!.looks)
+            assertEquals(CallWave.Looks.BONI, wave(v)!!.looks)
             call.does = LiveCall.Does.LISTENS
             call.loud = 0.7f
             Calls.changed!!.invoke()
-            assertEquals(CallOrb.Looks.HOLLOW, orb(v)!!.looks)
-            assertEquals(0.7f, orb(v)!!.loud())
+            assertEquals(CallWave.Looks.HIS, wave(v)!!.looks)
+            assertEquals(0.7f, wave(v)!!.loud())
         }
-        assertEquals(CallOrb.Looks.RINGS, open(LiveCall(asked, "cuenta")) { orb(it)!!.looks })
+        // As it rings nobody talks yet.
+        assertFalse(open(LiveCall(asked, "cuenta")) { wave(it)!!.isShown })
+    }
+
+    @Test
+    @Config(qualifiers = "es-w390dp-h800dp")
+    fun whatItHearsHimSayIsReadAsHeSaysItAndStaysWithItsQuestion() {
+        val call = listening(CallTalk.Asking("¿Riego las plantas de ejemplo?", listOf("Sí", "No"), his = true)).apply { heard = "pues creo que" }
+        assertTrue("pues creo que" in seen(call))
+        call.past = LiveCall.Past("¿Te viene bien ahora?", "Sí, dime")
+        assertTrue(seen(call).containsAll(listOf("¿Te viene bien ahora?", "Sí, dime")))
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        assertFalse(seen(call).any { "pues" in it || "plantas" in it || "dime" in it })
     }
 
     @Test
@@ -153,9 +168,9 @@ class CallScreenTest {
         Calls.live = listening(asking)
         val window = Robolectric.buildActivity(CallActivity::class.java).setup()
         fun beside() = window.get().window.decorView.let { v ->
-            val at = IntArray(2).also { orb(v)!!.getLocationOnScreen(it) }
+            val at = IntArray(2).also { wave(v)!!.getLocationOnScreen(it) }
             val words = IntArray(2).also { a -> views(v).single { it.text.toString() == asking.text }.getLocationOnScreen(a) }
-            words[0] > at[0]
+            words[0] >= at[0] + wave(v)!!.width
         }
         assertFalse(beside())
         RuntimeEnvironment.setQualifiers("w480dp-h320dp-land")
@@ -256,6 +271,17 @@ class CallScreenTest {
             Calls.said(app, why)
         }
         assertEquals(CallWhy.entries.size, said.toSet().size)
+    }
+
+    @Test
+    fun atTheEndOfATryItSaysHowLongHeWaited() {
+        fun end(trial: Boolean) = seen(LiveCall(asked.copy(trial = trial), "cuenta").apply {
+            at = LiveCall.At.OVER
+            talked = true
+            replies.addAll(listOf(600L, 1_000L))
+        })
+        assertTrue(end(trial = true).any { it.startsWith("Boni te ha contestado en 0") && "8 s" in it })
+        assertFalse(end(trial = false).any { "de media" in it })
     }
 
     @Test

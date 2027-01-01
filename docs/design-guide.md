@@ -982,26 +982,30 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     as it was typed), and it travels sealed for each device (the distributor never reads it).
 - **Boni's call** (task 373, D-127; `CallActivity.kt`, `CallOrb.kt`; docs/llamadas.md §11): the phone rings with its own
   ringtone and shows Boni's screen, also over the lock, in the app's dark tokens. From top to bottom: «Boni» (20 sp) and the
-  name he gave the call («Una pregunta» at first; never the question); the circle (260 dp, in the accent, it shrinks to 96
-  where the words need the room, 64 on a low screen); whose turn it is (16 sp, `--muted`); the words (21 sp); the answers;
-  and, always in sight where the thumb is, two round buttons of 72 dp with their name under them.
-  - **The circle says whose turn it is**, with no reading: full, Boni speaks; hollow, a ring with a thin one around it, he is
-    listened to. Its edge waves with the voice of whoever speaks, and is almost still in a quiet room. Pale and slowly
-    breathing, «Un momento…»; a thin faint ring, it is over. As it rings, Boni's bubble in three circles. With the phone's
-    animations off nothing moves.
+  name he gave the call («Una pregunta» at first; never the question); the talk, which grows from its foot; the answers; the
+  voice with whose turn it is under it (15 sp, `--muted`); and, always in sight where the thumb is, two round buttons of 72
+  dp with their name under them.
+  - **The talk is read as it goes**, as a conversation: what Boni says (24 sp, from the left); what it is hearing him say,
+    while he says it, in a bubble at the right (20 sp, `--surface-2`, 18 dp corners); and over them, in `--muted` at 16 sp, the
+    last question with its answer, when the screen is 600 dp high or more. So he sees that he is heard, and what was understood.
+  - **The voice says whose turn it is**, with no reading: 35 thin bars whose last moments go out from the middle to both
+    sides (136 dp, 84 on a low screen). In the accent, over a glow of it, Boni speaks; in white, he is listened to. In a
+    quiet room they are a row of dots, which run for «Un momento…» and go out when it is over. As it rings, Boni's bubble in
+    a disc (260 dp, 64 at the least) from which circles go out. With the phone's animations off nothing moves.
   - **It rings:** «Boni te llama», with «Ahora no» (a clock) and «Contestar» (the accent). With the phone in use it is
     Android's own call notice, with the same two. «Ahora no» turns the screen into «¿Te llamo más tarde?» with «En 15
     minutos», «Esta tarde», «Hoy no» and, quieter, «No me llames más para esto», which asks to unlock.
-  - **In the call:** «Boni habla» with what it says; «Te escucho» with the question alone and its answers as pills (52 dp,
+  - **In the call:** «Boni habla» and «Te escucho», with the question and, from when it is asked, its answers as pills (52 dp,
     `--surface-2`): two short ones side by side, as «Sí» and «No», any others one under the other. «Altavoz», on from the
     start (the accent over its soft tint), and «Colgar», in `--bad`. With the phone locked, only Boni's fixed phrases, «Sí»
     and «No» are seen. What went wrong takes the place of «Te escucho» («Hay mucho ruido»), what he can do the place of the words
     («No te oigo bien. Dilo más cerca o tócalo aquí.»), and the question stays under it in `--muted`.
   - **At the end**, «Llamada terminada» with «Seguir en Boni», and it goes by itself in 6 s. When it could not go on, the
     reason is read there, for 30 s, or in a quiet notice when its screen is not open.
-  - On its side, the circle goes beside the words. Nothing of it has to be read or touched while he talks. From Android's
-    «Call style» notices and Apple's CallKit, a call is answered as any other; from the voice modes of today's assistants, one
-    shape that lives with the voice instead of a page of text.
+  - At the end of a try, how long Boni took to answer, on average.
+  - On its side, the voice goes beside the words. Nothing of it has to be read or touched while he talks. From Android's
+    «Call style» notices and Apple's CallKit, a call is answered as any other; from the voice modes of today's assistants, the
+    talk written as it goes, with the voice at its foot.
 - **A row beside its table** (task 231, I-45; Notion's side peek and Linear's are the model). In Boni, pressing a row in
   a table, a board, a list, a gallery or a calendar opens its page in the right side panel, and the table stays where it
   was, the open row marked in it (`--beside`, a faint accent, and an accent
