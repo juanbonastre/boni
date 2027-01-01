@@ -221,7 +221,8 @@ export function androidHost(native: AndroidNative): Host {
       ? {
           voice: {
             ...downloaded("voice"),
-            recognise: (pcm) => call<string>("voiceRecognise", base64(pcm)),
+            warm: (lang) => void call("voiceWarm", lang).catch(() => undefined),
+            recognise: (pcm, lang) => call<string>("voiceRecognise", base64(pcm), lang),
             // An app from before does not know it, and has nothing else that listens.
             microphone: (open) => call("voiceMicrophone", open).catch(() => null),
           },

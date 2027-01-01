@@ -144,6 +144,11 @@ describe("D-124 · dictation on the phone", () => {
     expect(await host.voice?.get((have, bytes) => seen.push([have, bytes]))).toBe("ready");
     expect(seen).toEqual([[5, 10]]);
     expect(await host.voice?.recognise(Int16Array.of(1, -2))).toBe("Compra pan.");
-    expect(calls.at(-1)).toEqual(["voiceRecognise", [btoa("\x01\x00\xfe\xff")]]);
+    expect(calls.at(-1)?.[1][0]).toBe(btoa("\x01\x00\xfe\xff"));
+    // The recogniser is not told the language by the sound: the app is, by the page.
+    host.voice?.warm("es");
+    expect(calls.at(-1)).toEqual(["voiceWarm", ["es"]]);
+    await host.voice?.recognise(Int16Array.of(1), "en");
+    expect(calls.at(-1)).toEqual(["voiceRecognise", [btoa("\x01\x00"), "en"]]);
   });
 });

@@ -27,6 +27,8 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /**
  * Boni's ears and its voice on this phone (docs/conversacion.md §3.7, D-124): what each one needs is downloaded once
@@ -54,10 +56,15 @@ abstract class Local<T : Any>(context: Context, folder: String, model: VoiceMode
 
     fun cancel() = files.cancel()
 
-    fun warm() {
+    /** A file of its own beside the model's, which goes with them; null while they are not here. */
+    protected fun beside(name: String): File? = if (files.ready()) File(files.path(name)) else null
+
+    /** `then`: once it is loaded. */
+    fun warm(then: () -> Unit = {}) {
         lane.execute {
             try {
                 if (files.ready()) loaded()
+                then()
                 rest()
             } catch (e: Exception) {
                 Log.w(MainActivity.TAG, "voice: ${e.message}")
@@ -133,7 +140,9 @@ class Voice private constructor(context: Context) :
      * the language, and takes a lone «sí» for an English «see»: `lead` is a phrase in his language that it hears first
      * (`VoiceLead`), and its words are left out.
      */
-    fun recognise(pcm: ByteArray, lead: FloatArray? = null): String = use { r ->
+    fun recognise(pcm: ByteArray, lead: FloatArray? = null): String = VoiceLead.read(pcm, lead) { words(pcm, it) }
+
+    private fun words(pcm: ByteArray, lead: FloatArray?): String = use { r ->
         val stream = r.createStream()
         try {
             val x = samples(pcm)
@@ -141,7 +150,7 @@ class Voice private constructor(context: Context) :
             r.decode(stream)
             val said = r.getResult(stream)
             if (lead == null) said.text
-            else VoiceLead.after(said.tokens, said.timestamps, (lead.size.toFloat() / RATE) + VoiceLead.REST_MS / 2000f)
+            else VoiceLead.after(said.tokens, said.timestamps, lead.size.toFloat() / RATE)
         } finally {
             stream.release()
         }
@@ -163,8 +172,11 @@ class Voice private constructor(context: Context) :
 
 /** The phrase that the recogniser hears before what he says, in Boni's own voice, for it to know the language. */
 object VoiceLead {
-    /** Between it and what he says. */
-    const val REST_MS = 200
+    /** Between it and what he says: the recogniser says that a word begins up to 0.4 s before it does. */
+    const val REST_MS = 500
+
+    /** What lasts this long or more needs none. */
+    const val UNTIL_S = 4
     fun text(language: String) = if (language == "en") "Hello, good morning. How are you?" else "Hola, buenos días. ¿Qué tal?"
 
     /** The sound of it, as the recogniser takes it. */
@@ -181,11 +193,20 @@ object VoiceLead {
         }
     }
 
+    /**
+     * What `words` makes of a piece, with the phrase before it or with none. What is long tells its language by itself; and a
+     * short word that is lost after the phrase, or if that fails, is heard alone.
+     */
+    fun read(pcm: ByteArray, lead: FloatArray?, words: (FloatArray?) -> String): String {
+        if (lead == null || pcm.size / 2 >= Voice.RATE * UNTIL_S) return words(null)
+        return runCatching { words(lead) }.getOrDefault("").ifBlank { words(null) }
+    }
+
     /** What was heard from `from` on, in seconds. */
     fun after(tokens: Array<String>, at: FloatArray, from: Float): String =
         tokens.indices.filter { it < at.size && at[it] >= from }.joinToString("") { tokens[it] }.replace('▁', ' ')
-            // The end of the phrase's own question mark.
-            .trimStart { !it.isLetterOrDigit() && it != '¿' && it != '¡' }.trim()
+            // What the recogniser could not write goes, and so does the phrase's own question mark, which may come late.
+            .replace("<unk>", " ").trimStart { it.isWhitespace() || it in "?.!,…" }.trim()
 }
 
 /** What says a sentence aloud: its sound, for the page to play. */
@@ -212,6 +233,36 @@ class Speech private constructor(context: Context) :
     )
 
     override fun end(it: OfflineTts) = it.release()
+
+    @Volatile private var lead: FloatArray? = null
+    private val making = AtomicBoolean()
+
+    /**
+     * The phrase for the recogniser to know the language (`VoiceLead`), or null: it is not made yet, and then it is for the
+     * next time; or none is needed, as in English, which is what a short word is taken for with nothing before it. Once made
+     * it is kept beside the voice's files, as the voice is heavy to load for it each time; and one that fails is asked for no
+     * more until the app starts again.
+     */
+    fun lead(language: String): FloatArray? {
+        if (language != "es") return null
+        lead?.let { return it }
+        val kept = beside("lead-$language.pcm") ?: return null
+        val pcm = runCatching { kept.readBytes() }.getOrNull()
+        if (pcm != null && pcm.isNotEmpty()) return Voice.samples(pcm).also { lead = it }
+        if (making.compareAndSet(false, true)) thread(name = "voice-lead") {
+            try {
+                val x = VoiceLead.of(CallSpeech.trimmed(speak(VoiceLead.text(language), language)))
+                lead = x
+                // Whole or not at all.
+                val part = File(kept.path + ".part")
+                part.writeBytes(bytes(x))
+                if (!part.renameTo(kept)) part.delete()
+            } catch (e: Exception) {
+                Log.w(MainActivity.TAG, "voice: no phrase before it: ${e.message}")
+            }
+        }
+        return null
+    }
 
     /** Which of its voices, how fast and in how many steps: the same in boni-desktop's speech-worker.cjs. */
     fun speak(text: String, lang: String): Said = use { v ->

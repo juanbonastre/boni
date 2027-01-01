@@ -72,8 +72,8 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   voiceState: () => ipcRenderer.invoke("voice:state"),
   voiceGet: () => ipcRenderer.invoke("voice:get"),
   voiceCancel: () => ipcRenderer.send("voice:cancel"),
-  voiceWarm: () => ipcRenderer.send("voice:warm"),
-  voiceRecognise: (pcm) => ipcRenderer.invoke("voice:recognise", pcm),
+  voiceWarm: (lang) => ipcRenderer.send("voice:warm", lang),
+  voiceRecognise: (pcm, lang) => ipcRenderer.invoke("voice:recognise", pcm, lang),
   // Boni's voice: the same, as "speech" events; a sentence comes back as its sound, `{ pcm, rate }`.
   speechState: () => ipcRenderer.invoke("speech:state"),
   speechGet: () => ipcRenderer.invoke("speech:get"),

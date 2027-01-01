@@ -47,6 +47,7 @@ const { changeMade, dropSent, madeWaiting, noteSent } = require("./made.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates, openAgain } = require("./update.cjs");
 const { createVoice, MODEL, SPEECH } = require("./voice.cjs");
+const { createLead } = require("./voice-lead.cjs");
 
 const PACKAGED_UI = path.join(__dirname, "web", "index.html");
 const DEV_UI = path.join(__dirname, "..", "boni-web", "dist", "index.html");
@@ -1431,6 +1432,11 @@ const local = (dir, model, worker) =>
   });
 const voice = local("voice", MODEL, "voice-worker.cjs");
 const speech = local("speech", SPEECH, "speech-worker.cjs");
+const leadOf = createLead({
+  ready: () => speech.state().ready,
+  speak: (what) => speech.ask(what),
+  log,
+});
 for (const [name, its] of Object.entries({ voice, speech })) {
   ipcMain.handle(`${name}:state`, () => its.state());
   ipcMain.handle(`${name}:get`, (e) => {
@@ -1443,9 +1449,12 @@ for (const [name, its] of Object.entries({ voice, speech })) {
     });
   });
   ipcMain.on(`${name}:cancel`, () => its.cancel());
-  ipcMain.on(`${name}:warm`, () => its.warm());
+  ipcMain.on(`${name}:warm`, (_e, lang) => {
+    its.warm();
+    if (its === voice) leadOf(lang);
+  });
 }
-ipcMain.handle("voice:recognise", (_e, pcm) => voice.ask({ pcm }));
+ipcMain.handle("voice:recognise", (_e, pcm, lang) => voice.ask({ pcm, lead: leadOf(lang) }));
 ipcMain.handle("speech:speak", (_e, text, lang) =>
   speech.ask({ text: String(text).slice(0, 1000), lang: lang === "en" ? "en" : "es" }),
 );

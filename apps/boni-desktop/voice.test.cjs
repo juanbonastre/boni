@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createVoice, MODEL, SPEECH } = require("./voice.cjs");
+const { createLead, RATE, read, TEXT } = require("./voice-lead.cjs");
 
 const PACK = Buffer.from("an invented recogniser, packed");
 const MODEL_FILES = { "encoder.int8.onnx": 4, "tokens.txt": 3 };
@@ -153,7 +154,83 @@ test("a process that dies or never answers fails its piece, and the next one get
   assert.equal(silent.workers[0].killed, true);
 });
 
-test("the phone's app downloads the same recogniser and the same voice", () => {
+test("D-124 · a short piece is heard after a phrase of Boni's, none of whose words reach the answer", async () => {
+  let here = false;
+  const asked = [];
+  // Half a second of silence, one of voice, and half more, as the voice gives it: 24,000 a second.
+  const pcm = Int16Array.from({ length: 48_000 }, (_, i) =>
+    i >= 12_000 && i < 36_000 ? 8_000 : 0,
+  ).buffer;
+  const phrase = createLead({
+    ready: () => here,
+    speak: async (what) => {
+      asked.push(what);
+      return { pcm, rate: 24_000 };
+    },
+  });
+  // Without the voice there is none, it is made aside, and English needs none.
+  assert.equal(phrase("es"), null);
+  here = true;
+  assert.equal(phrase("es"), null);
+  await new Promise((ok) => setImmediate(ok));
+  for (const other of [undefined, "en", "constructor"]) assert.equal(phrase(other), null);
+  const lead = phrase("es");
+  assert.deepEqual(asked, [{ text: TEXT.es, lang: "es" }]);
+  // Its silence is off, but for a little of it.
+  assert.ok(Math.abs(lead.length - RATE * 1.26) < 3, `${lead.length}`);
+  assert.ok(Math.abs(lead[RATE / 2] - 8_000 / 32_768) < 1e-6);
+
+  const his = new Float32Array(RATE).fill(0.5);
+  const lengths = [];
+  /** What the recogniser says after the phrase, which ends at 1.26 s: `tokens`, from there on. */
+  const hears = (...tokens) => {
+    lengths.length = 0;
+    return read(
+      (x) => {
+        lengths.push(x.length);
+        if (x.length === his.length) return { text: "Alone." };
+        if (tokens[0] === null) throw new Error("ended");
+        const all = ["▁Hola", ",", "▁tal", "?", ...tokens];
+        const at = [0.1, 0.4, 1, 1.3, ...tokens.map((_, i) => 1.45 + i / 10)];
+        return { text: "no", tokens: all, timestamps: at };
+      },
+      his,
+      lead,
+    );
+  };
+  assert.equal(hears("▁S", "í", "."), "Sí.");
+  assert.deepEqual(lengths, [lead.length + RATE * 1.5]);
+  assert.equal(hears("?", "▁¿", "Qué", "?"), "¿Qué?");
+  assert.equal(hears("▁-3", "▁grados"), "-3 grados");
+  assert.equal(hears("?", "▁<unk>", "▁Pan"), "Pan");
+  // Lost after the phrase, or when that fails, it is heard alone.
+  for (const lost of [[], ["?"], ["<unk>"], [null]]) {
+    assert.equal(hears(...lost), "Alone.");
+    assert.equal(lengths.length, 2);
+  }
+  // What is long tells its language by itself, and so is heard as it is; and all of it, with no phrase.
+  const plain = (x, l) => read((y) => ({ text: `${y.length}`, tokens: [], timestamps: [] }), x, l);
+  assert.equal(plain(new Float32Array(RATE * 4), lead), `${RATE * 4}`);
+  assert.equal(plain(his, null), `${RATE}`);
+});
+
+test("a voice that cannot say the phrase is asked for it once", async () => {
+  let asked = 0;
+  const phrase = createLead({
+    ready: () => true,
+    speak: async () => {
+      asked++;
+      throw new Error("ended");
+    },
+  });
+  for (let i = 0; i < 3; i++) {
+    assert.equal(phrase("es"), null);
+    await new Promise((ok) => setImmediate(ok));
+  }
+  assert.equal(asked, 1);
+});
+
+test("the phone's app downloads the same recogniser and the same voice, and has the same phrase", () => {
   const kotlin = path.join(
     __dirname,
     "../boni-android/app/src/main/java/io/github/juanbonastre/boni/Voice.kt",
@@ -163,4 +240,5 @@ test("the phone's app downloads the same recogniser and the same voice", () => {
   for (const m of [MODEL, SPEECH])
     for (const v of [m.url, m.sha256, m.bytes, ...Object.entries(m.files).flat()])
       assert.ok(text.includes(plain(v)), `Voice.kt has not ${v}`);
+  for (const v of Object.values(TEXT)) assert.ok(text.includes(v), `Voice.kt has not ${v}`);
 });
