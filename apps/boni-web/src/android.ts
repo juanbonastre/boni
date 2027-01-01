@@ -4,6 +4,7 @@ import type {
   BluetoothDevice,
   BluetoothSigns,
   CallsPhone,
+  CallTrial,
   ChosenFile,
   ClientSettings,
   Downloaded,
@@ -43,6 +44,7 @@ export interface AndroidNative {
   hasSpeech?(): boolean;
   hasWake?(): boolean;
   hasCalls?(): boolean;
+  hasCallTrials?(): boolean;
   hasSigns?(): boolean;
   hasPlaces?(): boolean;
 }
@@ -64,6 +66,9 @@ function sound(text: string): Int16Array<ArrayBuffer> {
   for (let i = 0; i < all.length; i++) bytes[i] = all.charCodeAt(i);
   return new Int16Array(bytes.buffer);
 }
+
+/** What comes before the samples in a WAV, in bytes. */
+const WAV_HEAD = 44;
 
 export function androidHost(native: AndroidNative): Host {
   let seq = 0;
@@ -250,6 +255,20 @@ export function androidHost(native: AndroidNative): Host {
             ready: () => call<CallsPhone>("readyCalls"),
             openScreen: () => void call("callsScreen").catch(() => undefined),
             try: (language) => call<string>("tryCall", language),
+            ...(native.hasCallTrials?.()
+              ? {
+                  trials: {
+                    all: async () => (await call<{ trials: CallTrial[] }>("callTrials")).trials,
+                    mark: (id, mark) => call("markCallTrial", id, mark),
+                    remove: (id) => call("removeCallTrial", id),
+                    sound: async (id) => {
+                      const wav = await call<string | null>("callTrialSound", id);
+                      return wav === null ? null : sound(wav).subarray(WAV_HEAD / 2);
+                    },
+                    send: (id) => call<string>("sendCallTrial", id),
+                  },
+                }
+              : {}),
           },
         }
       : {}),
@@ -293,6 +312,7 @@ export function androidHost(native: AndroidNative): Host {
     },
     notices: {
       state: () => call<PhoneNoticesState | null>("notices"),
+      ask: () => call<PhoneNoticesState | null>("askNotices"),
       set: (own) => call<PhoneNoticesState | null>("setNotices", own),
       openBattery: () => void call("openBattery").catch(() => undefined),
     },

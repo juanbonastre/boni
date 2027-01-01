@@ -160,6 +160,8 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
     algo suyo se ha caído (cinco como mucho), que esa cuenta también lee: con uno que no pueda leer, ntfy rechaza la
     conexión entera, y la app lo dice como una clave que no se acepta. La app los pide con `GET /api/push`, solo por la
     tailnet. Sin la clave, o con un servidor de antes, el teléfono sigue necesitando la app de ntfy.
+  - La app pregunta qué le da el servidor al arrancar, al abrir Ajustes › Avisos y al volver a Boni (como mucho una vez
+    por minuto mientras no le da nada, y una por hora después): una clave recién puesta se nota sin cerrar la app.
   - Se elige en el teléfono, en Ajustes › Avisos, «Recibir los avisos sin otra aplicación». Con la app de ntfy
     instalada está apagado hasta que se encienda; sin ella, se enciende solo. Boni Calendar pasa a recibirlos por Boni la
     próxima vez que se abre.
@@ -579,6 +581,8 @@ minute» del registro, que siguen donde estaban.
 - **Historial**: en qué paso va su cambio a hechos y si algo no cuadra (`docs/datos.md` §6.2): cuentas, nunca lo que dice un cambio. Lo
   dan `server_measures`, `diagnose` y la ruta de la app, que aún no lo enseña.
 - **Qué falló**: lo de «Cuando algo deja de funcionar», «El historial». A un asistente se lo da `server_failures`.
+- **Sus llamadas de prueba**: el registro de las de la última semana, con `call_trials`, y el sonido de las que él envió, con
+  `call_trial_sound` (`docs/llamadas.md` §13). En Ajustes de la app del móvil, entero; aquí no se enseñan.
 - **Copias**: cuántas guarda el servidor de la cuenta y si cada una volvería entera (A-58): las que no, por su día y con qué les
   pasa. Al arrancar, después de la más nueva, abre las demás una a una en otro hilo; hasta que acaba (unos minutos) dice cuántas
   quedan. Una antigua dañada se dice aquí y no avisa: el aviso es de la más nueva. A un modelo no se le dice cuántos

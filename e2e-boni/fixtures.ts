@@ -1213,6 +1213,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         without: [] as string[],
       };
       let calls: CallSettings | null = null;
+      /** The calls he tried whose logs his phone gave (D-186). */
+      let trialIds: string[] = [];
       let situations: SituationView[] | null = null;
       let intention: Intention | null = null;
       let places: NamedPlace[] = structuredClone(opts.named ?? []);
@@ -4161,6 +4163,25 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             }));
           }
           return [200, JSON.stringify({ ...(method === "POST" ? { made } : {}), places })];
+        }
+        // The calls he tried (the server's callTrials.ts, D-186): what his phone gives of them, and the sound of one it sent.
+        if (method === "PUT" && p.startsWith("api/data/calls/trials")) {
+          const bad = [400, '{"error":"bad-request"}'] as [number, string];
+          if (p.endsWith("/sound")) {
+            const sound = (body as { sound?: unknown }).sound;
+            if (typeof sound !== "string" || !sound.startsWith("UklGR")) return bad;
+            return trialIds.includes(p.split("/").at(-2) ?? "")
+              ? [200, '{"ok":true}']
+              : [404, '{"error":"not-found"}'];
+          }
+          const all = (body as { trials?: { id?: unknown; began?: unknown }[] }).trials;
+          const fine = (x: { id?: unknown; began?: unknown }) =>
+            typeof x.id === "string" &&
+            Number.isSafeInteger(x.began) &&
+            JSON.stringify(x).length <= 40_000;
+          if (!Array.isArray(all) || all.length > 20 || !all.every(fine)) return bad;
+          trialIds = all.map((x) => String(x.id));
+          return [200, '{"ok":true}'];
         }
         // Boni's calls (the server's calls.ts): turned on, it is this device that rings.
         if (p === "api/data/calls") {

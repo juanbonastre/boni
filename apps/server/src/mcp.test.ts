@@ -175,6 +175,8 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
       "automations_test",
       "automations_runs",
       "server_status",
+      "call_trials",
+      "call_trial_sound",
       "server_measures",
       "server_update",
       "undo",

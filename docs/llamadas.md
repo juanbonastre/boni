@@ -94,6 +94,7 @@ Son topes del código, no consejos al modelo. Se cambian en Ajustes → Avisos, 
 | Que va en el coche | En el móvil; en la ejecución, el nombre que él le puso | Lo mismo |
 | El calendario | Donde está | El código, para saber si hay un evento. Ningún modelo |
 | Lo que contesta | El sonido no sale del móvil ni se guarda; el texto, en la ejecución | Lo que haga la automatización con ello, como cualquier respuesta |
+| Una llamada de prueba (§13) | Su sonido, en el móvil una semana; en su servidor, solo el de la que él envíe. Lo que se entendió y lo que tardó, en los dos | Él. Un asistente conectado, lo que hay en el servidor, mientras esté |
 
 - **Verlo.** Las llamadas están en Automatizaciones con las demás, y «Ejecuciones» dice por qué empezó cada una.
 - **Apagarlo.** Una, en su automatización o en la propia llamada («No me llames más para esto»). Todas, en Ajustes →
@@ -239,7 +240,7 @@ final de sus frases o se pierde lo primero que él dice.
   esperando; si su límite ya pasó, no. Se borra al cerrar la sesión (A-61).
 - **Contestada desde otro sitio**, o apagadas las llamadas, el móvil deja de sonar.
 - **Encenderla** solo se puede en el móvil que va a sonar, que dice allí qué le falta y deja probar una llamada (siempre a la vista; si falta algo, dice qué), que no
-  guarda nada y no vuelve a llamar. Desde cualquier otro dispositivo se ve, se cambia y se apaga. Un servidor o una app de antes no la enseñan.
+  contesta a nada ni vuelve a llamar, y que se guarda una semana para ver cómo fue (§13). Desde cualquier otro dispositivo se ve, se cambia y se apaga. Un servidor o una app de antes no la enseñan.
 
 ## 12. Al subirse al coche: las situaciones, como están hechas
 
@@ -313,3 +314,33 @@ Una automatización también la empieza y la acaba, y entonces no llama (`situac
 - **Vacío**: sin ninguna, una frase dice para qué sirven y «Nueva situación»; en el disparador, «Crear en Ajustes». Sin
   aparatos emparejados, se dice dónde emparejar uno.
 - **Móvil**: solo ahí se eligen los aparatos; lo demás se hace desde cualquier dispositivo personal.
+
+## 13. Las llamadas de prueba, guardadas una semana
+
+Para saber por qué una llamada no le entendió, o tardó, hace falta oír lo que oyó ella. Solo se guardan las de «Probar una
+llamada», que no contestan a nada suyo; de una llamada de verdad no se guarda nunca el sonido (D-124, D-127, D-186).
+
+- **Qué se guarda.** En el móvil (`CallTrials.kt`), todo lo que oyó el micrófono, hasta tres minutos, y un registro: con qué
+  modelos se oyó y se habló, qué dijo Boni y cuándo, cada lectura del reconocedor (el trozo, por su largo y su CRC, con la frase
+  delante o sin ella, qué salió y cuánto tardó) y cómo acabó cada escucha, con el volumen de cada momento. Todo eso lleva
+  su momento dentro del sonido; las esperas van aparte, en su orden.
+- **Dónde está.** El registro va también a su servidor (`callTrials.ts`), sin el sonido. El de una llamada va solo si él pulsa
+  «Enviar» en ella. Un asistente conectado lee los registros con `call_trials`, y el sonido enviado con `call_trial_sound`, por trozos.
+  El sonido es un archivo junto al almacén, no dentro: dentro pesaría en cada copia diaria.
+- **Cuánto dura.** Siete días desde la llamada, y veinte como mucho en cada móvil. Se borran solas en los dos sitios, se abra Boni o no, también las
+  de un móvil del que no se sabe más; él puede borrar una o todas antes, y cerrar la sesión las borra del móvil y del servidor. Lo borrado en el móvil
+  se borra en el servidor en cuanto hay red, con su sonido. No entran en la copia diaria.
+- **Qué hace él.** Al acabar la prueba, la pantalla pregunta «¿Cómo ha ido?»: «Bien», «Regular» o «Mal». En Ajustes → Avisos,
+  al final de «Llamadas», está la lista, también sin red: cuándo fue, qué entendió, cuánto tardó de media, su nota, oírla, enviarla y borrarla.
+
+**Cuando falla**
+
+- **Límites**: pasados los tres minutos no se guarda más sonido, y el registro sigue. Un registro muy largo pierde primero los
+  volúmenes y luego lo último. El servidor no toma más de veinte, ni un sonido de más de tres minutos, ni el de una que no conoce.
+- **Errores**: un disco lleno, o un fallo al escribir, no se nota en la llamada: se guarda lo que haya, o nada. Una llamada cortada a
+  la mitad (la app se cerró) no se guarda, y lo que dejó se borra en unas horas. Sin red, el registro, o lo borrado, espera y «Enviar» lo dice y no cambia nada. Un servidor de antes no
+  toma ninguna: se quedan en el móvil.
+- **Conflicto**: borrada mientras se enviaba, su sonido se borra también del servidor.
+- **Undo**: borrar se pulsa dos veces y no se deshace.
+- **Vacío**: sin ninguna, no hay lista; al borrar la última, se dice que no queda ninguna.
+- **Móvil**: solo existe en el teléfono que hizo la prueba.

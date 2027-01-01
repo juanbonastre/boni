@@ -9,6 +9,7 @@ import { ApiError } from "../core/api.ts";
 import { deviceZone } from "../core/clock.ts";
 import { type CallsPhone, host } from "../host.ts";
 import { agentApi, toast, useStore } from "../store.ts";
+import { CallTrialList } from "./CallTrialList.tsx";
 import { Loading } from "./Disclosure.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { Switch } from "./Switch.tsx";
@@ -24,6 +25,16 @@ const GAPS = [30, 60, 120, 180];
 const WHY = ["silent", "in-call", "no-microphone", "no-voices", "no-screen"] as const;
 
 export function CallSettings() {
+  return (
+    <>
+      <Calling />
+      {/* They are this phone's: there with no network, and with a server that does not call. */}
+      {host.calls?.trials && <CallTrialList of={host.calls.trials} />}
+    </>
+  );
+}
+
+function Calling() {
   const t = useStore((s) => s.t);
   const { value, failed, again, change } = useKept<Calls, CallsChange>(agentApi.calls, (e) =>
     e instanceof ApiError && e.code === "no-phone" ? t("calls.noPhone") : null,

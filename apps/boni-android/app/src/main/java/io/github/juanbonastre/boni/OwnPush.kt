@@ -69,16 +69,17 @@ object OwnPush {
     /**
      * What the server offers now, asked for with the session; not reached, what it offered last. Never on the UI thread.
      * `keyOnly`, with Boni in the background: another key for the same place, and nothing else. What takes the addresses
-     * away waits for the app to open, which asks for new ones.
+     * away waits for the app to open, which asks for new ones. False when the server did not say.
      */
-    fun ask(ctx: Context, keyOnly: Boolean = false) {
-        val account = Shell.get(ctx).inAccount() ?: return
-        val r = Shell.get(ctx).ownPush() ?: return
+    fun ask(ctx: Context, keyOnly: Boolean = false): Boolean {
+        val account = Shell.get(ctx).inAccount() ?: return false
+        val r = Shell.get(ctx).ownPush() ?: return false
         // Its answer for now: the session is over, or something failed there.
-        if (r.status == 401 || r.status >= 500) return
+        if (r.status == 401 || r.status >= 500) return false
         val now = if (r.status == 200) OwnPushRules.offer(r.body) else null
-        if (keyOnly && (now == null || now.server != offer(ctx)?.server)) return
+        if (keyOnly && (now == null || now.server != offer(ctx)?.server)) return true
         offered(ctx, account, now)
+        return true
     }
 
     /** Kept only while `account`, which asked, is still in: its key does not come back after it left (A-61). */

@@ -85,6 +85,12 @@ class LiveCall(val asked: CallAsked, val account: String?) {
 
     @Volatile var past: Past? = null
 
+    /** What goes on in it, kept to be looked at later: only of a try (CallTrials, D-186). */
+    @Volatile var trace: CallTrace? = null
+
+    /** How he said at its end that it went, by its place in `CallTrials.MARKS`; on the main thread. */
+    var mark = -1
+
     /** What is said first, made ready while it rings; and how long he waited each time for Boni to answer, in ms. */
     @Volatile var speech: CallSpeech? = null
     val replies = CopyOnWriteArrayList<Reply>()
@@ -217,7 +223,7 @@ object Calls {
         ctx.startActivity(Intent(action, app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** One to hear how it goes, in a few seconds, to lock the phone meanwhile: "" or why it cannot. Nothing of it is sent. */
+    /** One to hear how it goes, in a few seconds, to lock the phone meanwhile: "" or why it cannot. It is kept (CallTrials). */
     fun tryOne(ctx: Context, language: String): String {
         val app = ctx.applicationContext
         val why = if (live != null) "in-call" else CallRules.refusal(phone(app))
@@ -443,6 +449,7 @@ object Calls {
     fun forget(ctx: Context) {
         val app = ctx.applicationContext
         CallAnswerWorker.forget(app)
+        CallTrials.get(app).forget()
         main.post {
             live?.let { over(app, it, DisconnectCause.CANCELED) }
             left = null

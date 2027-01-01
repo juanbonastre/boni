@@ -46,6 +46,13 @@ export const ELSEWHERE: Record<string, { test: string } | { why: string } | { no
     test: "recorded.spec.ts › what the server refuses is said and nothing changes",
   },
   "PUT /api/observations/:series/place": { why: "Boni Calendar's: e2e/where.spec.ts breaks it" },
+  // The phone's app sends them, not the page (CallTrialsTest.kt tries them refused): what it says of it then.
+  "PUT /api/data/calls/trials": {
+    test: "android.spec.ts › what fails with a call he tried is said",
+  },
+  "PUT /api/data/calls/trials/:id/sound": {
+    test: "android.spec.ts › what fails with a call he tried is said",
+  },
   "PUT /api/data/memories/:id": {
     test: "memory.spec.ts › is said on it, and what was written stays",
   },

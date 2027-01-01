@@ -714,6 +714,10 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "whether Boni may interrupt him, now and in each situation of his, said in «Ajustes» (D-171)",
   "PUT /api/data/calls":
     "which of his phones Boni may ring to ask him something, and within what limits, chosen in «Ajustes» (D-127)",
+  "PUT /api/data/calls/trials":
+    "his phone gives the logs of the calls he tried, to be looked at for a week (D-186)",
+  "PUT /api/data/calls/trials/:id/sound":
+    "he sends the sound of one call he tried, for an assistant of his to hear it (D-186)",
   "POST /api/data/calls/:id": "his phone says how a call goes: it rings, he takes it, it is over",
   "POST /api/data/calls/:id/answer": "an automation's question, answered aloud in a call",
   "PUT /api/account/prefs":

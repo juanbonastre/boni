@@ -28,6 +28,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 /**
@@ -282,7 +283,7 @@ class CallActivity : Activity() {
         if (c.at == LiveCall.At.OVER && !leaving) {
             leaving = true
             // Put off or not taken, there is nothing to go on with.
-            foot.postDelayed({ if (call === c && c.at == LiveCall.At.OVER) finish() }, if (c.why != null) Calls.EXPLAINS_MS else if (c.talked) STAYS_MS else 0)
+            foot.postDelayed({ if (call === c && c.at == LiveCall.At.OVER) finish() }, if (c.why != null || c.trace != null) Calls.EXPLAINS_MS else if (c.talked) STAYS_MS else 0)
         }
     }
 
@@ -349,11 +350,38 @@ class CallActivity : Activity() {
             }
             add(pill(getString(R.string.call_never), quiet = true) { never() })
         } else if (c.at == LiveCall.At.OVER) {
+            if (c.trace != null) marks(c)
             add(pill(getString(R.string.call_go_on)) {
                 startActivity(UnlockActivity.intent(this))
                 finish()
             })
         }
+    }
+
+    /** How a try went, by his word: it is kept with it (CallTrials). */
+    private fun marks(c: LiveCall) {
+        rows.addView(text(16f, MUTED).apply { text = getString(R.string.call_trial_how) }, under(first = true))
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        val names = listOf(R.string.call_trial_good, R.string.call_trial_fair, R.string.call_trial_bad)
+        val show = {
+            for (i in 0 until row.childCount) (row.getChildAt(i) as Button).run {
+                isSelected = i == c.mark
+                setTextColor(if (isSelected) ACCENT else TEXT)
+                background = pillBack(if (isSelected) ON else SURFACE, if (isSelected) ACCENT else LINE)
+            }
+        }
+        names.forEachIndexed { i, name ->
+            val mark = pill(getString(name)) {
+                c.mark = i
+                show()
+                val app = applicationContext
+                thread(name = "call-mark") { if (CallTrials.get(app).mark(c.asked.id, CallTrials.MARKS[i])) CallTrials.tell(app) }
+            }
+            mark.setPadding(dp(4), dp(10), dp(4), dp(10))
+            row.addView(mark, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        }
+        show()
+        rows.addView(row, under(first = false))
     }
 
     private fun round(c: LiveCall) {
@@ -405,16 +433,18 @@ class CallActivity : Activity() {
 
     private fun ripple(shape: GradientDrawable) = RippleDrawable(ColorStateList.valueOf(PRESSED), shape, null)
 
+    private fun pillBack(color: Int, line: Int?) = ripple(GradientDrawable().apply {
+        cornerRadius = dp(26).toFloat()
+        setColor(color)
+        if (line != null) setStroke(dp(1), line)
+    })
+
     private fun pill(name: String, quiet: Boolean = false, pressed: () -> Unit) = Button(this).apply {
         text = name
         isAllCaps = false
         setTextSize(TypedValue.COMPLEX_UNIT_SP, if (quiet) 16f else 18f)
         setTextColor(if (quiet) MUTED else TEXT)
-        background = ripple(GradientDrawable().apply {
-            cornerRadius = dp(26).toFloat()
-            setColor(if (quiet) Color.TRANSPARENT else SURFACE)
-            if (!quiet) setStroke(dp(1), LINE)
-        })
+        background = if (quiet) pillBack(Color.TRANSPARENT, null) else pillBack(SURFACE, LINE)
         typeface = Typeface.DEFAULT
         stateListAnimator = null
         minHeight = dp(52)

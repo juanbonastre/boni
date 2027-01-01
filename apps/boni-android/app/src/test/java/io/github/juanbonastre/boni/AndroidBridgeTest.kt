@@ -18,6 +18,7 @@ class AndroidBridgeTest {
         assertEquals(Lane.NETWORK, lane("login", "[{}]"))
         assertEquals(Lane.NETWORK, lane("logout"))
         assertEquals(Lane.PHONE, lane("notices"))
+        assertEquals(Lane.NETWORK, lane("askNotices"))
         assertEquals(Lane.NETWORK, lane("setNotices", "[true]"))
     }
 
@@ -30,6 +31,7 @@ class AndroidBridgeTest {
     @Test
     fun whatWaitsForTheOwnerOrIsLongHasItsOwn() {
         assertEquals(Lane.UPLOAD, lane("uploadFile"))
+        assertEquals(Lane.UPLOAD, lane("sendCallTrial"))
         assertEquals(Lane.FETCH, lane("voiceGet"))
         assertEquals(Lane.HEAR, lane("voiceRecognise"))
         assertEquals(Lane.FETCH, lane("speechGet"))
