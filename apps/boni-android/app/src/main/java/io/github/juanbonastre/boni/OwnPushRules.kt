@@ -54,6 +54,8 @@ object OwnPushRules {
         val alerts = o.optJSONArray("alerts") ?: JSONArray()
         // One that is no topic, or one too many, does not take the notices with it.
         val topics = (0 until alerts.length()).map { alerts.getString(it) }.filter(TOPIC::matches).take(MAX_ALERT_TOPICS)
+            // As the phone keeps them: in another order they would pass for others, and cut the connection to make it again.
+            .distinct().sorted()
         if (server == null || !KEY.matches(key)) null
         else PushOffer(server, key, topics)
     } catch (e: Exception) {
