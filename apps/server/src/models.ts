@@ -1901,7 +1901,8 @@ export async function serveModels(
         if (!why) return send(res, 200, gpt.kept(who.account));
       } else {
         if (typeof b.address !== "string" || b.address.length > 8000) return bad(res);
-        why = await gpt.finish(who.account, b.address);
+        const no = await gpt.finish(who.account, b.address);
+        return no ? send(res, 409, no) : now();
       }
       return why ? send(res, 409, { error: why }) : now();
     }

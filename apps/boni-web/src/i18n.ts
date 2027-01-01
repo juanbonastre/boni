@@ -892,6 +892,10 @@ const es = {
   "models.gpt.data":
     "Lo que el chat le enseña va a OpenAI con tu cuenta. En sus páginas no hemos encontrado cuánto guarda lo que llega por aquí ni si entrena con ello.",
   "models.gpt.dataLink": "Tus datos en ChatGPT",
+  "models.gpt.plans":
+    "Hace falta un plan de pago: OpenAI dice que sirven Go, Plus y Pro. El gratuito no, y el de un trabajo o una universidad puede tenerlo cerrado.",
+  "models.gpt.plansLink": "Planes que sirven",
+  "models.gpt.code": "{said}. Código: {code}",
   "models.gpt.terms": "Condiciones",
   "models.gpt.asking": "Preguntando a ChatGPT…",
   "models.gpt.ready": "Sesión iniciada: {who}",
@@ -7338,6 +7342,10 @@ const en: Record<Key, string> = {
   "models.gpt.data":
     "What the chat shows it goes to OpenAI with your account. We have not found in its pages how long it keeps what comes this way, nor whether it trains on it.",
   "models.gpt.dataLink": "Your data in ChatGPT",
+  "models.gpt.plans":
+    "A paid plan is needed: OpenAI says that Go, Plus and Pro do. The free one does not, and a work or university one may have it closed.",
+  "models.gpt.plansLink": "Plans that do",
+  "models.gpt.code": "{said}. Code: {code}",
   "models.gpt.terms": "Terms",
   "models.gpt.asking": "Asking ChatGPT…",
   "models.gpt.ready": "Signed in: {who}",

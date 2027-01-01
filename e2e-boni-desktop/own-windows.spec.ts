@@ -296,6 +296,27 @@ test("I-47 · what is written in one shows in the other; the conversation and Aj
   await expect(w.locator(".crumb.current")).toHaveText("Apuntes");
 });
 
+test("D-35 · a link to a page outside, in Ajustes, opens in the system's browser", async () => {
+  const w = await main();
+  const a = app as ElectronApplication;
+  // Recorded instead of opened: nothing leaves this machine.
+  await a.evaluate(({ shell }) => {
+    const at = globalThis as unknown as { __outside: string[] };
+    at.__outside = [];
+    shell.openExternal = async (url) => void at.__outside.push(url);
+  });
+  await w.keyboard.press("Control+,");
+  await w.locator(".modal").getByRole("tab", { name: "Modelos" }).click();
+  const link = w.locator(".modal").getByRole("link", { name: "Ver el uso en ChatGPT" });
+  await link.click();
+  await link.press("Enter");
+  await expect
+    .poll(() => a.evaluate(() => (globalThis as unknown as { __outside: string[] }).__outside))
+    .toEqual(Array(2).fill("https://chatgpt.com/settings/usage"));
+  await w.keyboard.press("Escape");
+  await expect(w.locator(".modal")).toHaveCount(0);
+});
+
 test("D-83 · typed and its window closed at once: on the server, and in the main window", async () => {
   const w = await main();
   const [page] = owns() as [Page];

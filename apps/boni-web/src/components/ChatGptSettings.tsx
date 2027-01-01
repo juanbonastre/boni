@@ -4,27 +4,20 @@
  * that opens nothing: the owner copies it and pastes it here, and the server does the rest. Shown only to an account
  * that keeps the server, on a personal device; what it spends and what is not known of its data is said beside it.
  */
-import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ChatGptPlan } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
 import { agentApi, errorText, reloadModelChoices, toast, useStore } from "../store.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { OutLink } from "./OutLink.tsx";
 import { beforeIsNull, useRead } from "./useRead.ts";
 
-/** OpenAI's own pages: what the plan has left and its credits, the terms of this access, and what it does with what it gets. */
+/** OpenAI's own pages: what the plan has left and its credits, the plans that do, the terms of this access, and what it does with what it gets. */
 const USAGE = "https://chatgpt.com/settings/usage";
+const PLANS =
+  "https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites";
 const TERMS = "https://openai.com/policies/sign-in-with-chatgpt-terms/";
 const DATA = "https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt";
-
-function Out({ to, children }: { to: string; children: string }) {
-  return (
-    <a href={to} target="_blank" rel="noreferrer">
-      {children}
-      <ExternalLink size={11} strokeWidth={1.8} aria-hidden="true" />
-    </a>
-  );
-}
 
 export function ChatGptSettings({ readOnly }: { readOnly: boolean }) {
   const t = useStore((s) => s.t);
@@ -32,6 +25,8 @@ export function ChatGptSettings({ readOnly }: { readOnly: boolean }) {
   const [busy, setBusy] = useState(false);
   /** A sign-in begun: OpenAI's address to open, and what is pasted. `no`: why what was pasted did not do. */
   const [begun, setBegun] = useState<{ url: string; address: string; no: string } | null>(null);
+  /** Why the last sign-in did not finish: it stays there, with its code, until another begins. */
+  const [ended, setEnded] = useState("");
   const start = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const open = begun !== null;
@@ -43,10 +38,12 @@ export function ChatGptSettings({ readOnly }: { readOnly: boolean }) {
   }, [open]);
   if (value === null) return null;
 
-  const why = (e: unknown) =>
-    e instanceof ApiError && e.code.startsWith("chatgpt-")
-      ? t(`models.gpt.no.${e.code.slice("chatgpt-".length)}`)
-      : errorText(t, e);
+  const why = (e: unknown) => {
+    if (!(e instanceof ApiError) || !e.code.startsWith("chatgpt-")) return errorText(t, e);
+    const said = t(`models.gpt.no.${e.code.slice("chatgpt-".length)}`);
+    const { code } = (e.body ?? {}) as { code?: unknown };
+    return typeof code === "string" && code ? t("models.gpt.code", { said, code }) : said;
+  };
   /** One thing at a time; `fail` says why not, or the notice does. */
   const run = async (does: () => Promise<void>, fail?: (why: string, e: unknown) => void) => {
     if (busy) return;
@@ -66,7 +63,10 @@ export function ChatGptSettings({ readOnly }: { readOnly: boolean }) {
   };
   const begin = () =>
     run(
-      async () => setBegun({ url: await agentApi.beginChatGpt(), address: "", no: "" }),
+      async () => {
+        setBegun({ url: await agentApi.beginChatGpt(), address: "", no: "" });
+        setEnded("");
+      },
       (no) => {
         toast(no);
         // Signed in from another device meanwhile: it is shown.
@@ -92,7 +92,7 @@ export function ChatGptSettings({ readOnly }: { readOnly: boolean }) {
           return;
         }
         setBegun(null);
-        toast(no);
+        setEnded(no);
       },
     );
   const turn = (on: boolean) =>
@@ -123,13 +123,18 @@ export function ChatGptSettings({ readOnly }: { readOnly: boolean }) {
             <div className="setting-label">
               <span>{t("models.gpt.switch")}</span>
               <span className="muted small">
-                {t("models.gpt.help")} <Out to={USAGE}>{t("models.gpt.usage")}</Out>
+                {t("models.gpt.help")} <OutLink to={USAGE}>{t("models.gpt.usage")}</OutLink>
               </span>
               <span className="muted small">
-                {t("models.gpt.data")} <Out to={DATA}>{t("models.gpt.dataLink")}</Out>
+                {t("models.gpt.data")} <OutLink to={DATA}>{t("models.gpt.dataLink")}</OutLink>
                 {" · "}
-                <Out to={TERMS}>{t("models.gpt.terms")}</Out>
+                <OutLink to={TERMS}>{t("models.gpt.terms")}</OutLink>
               </span>
+              {value && !signed && (
+                <span className="muted small">
+                  {t("models.gpt.plans")} <OutLink to={PLANS}>{t("models.gpt.plansLink")}</OutLink>
+                </span>
+              )}
               <span className="small" role="status">
                 {value
                   ? t(`models.gpt.${value.state}`, { who: value.who || "ChatGPT" })
@@ -181,6 +186,11 @@ export function ChatGptSettings({ readOnly }: { readOnly: boolean }) {
               )}
             </div>
           </div>
+          {ended && !begun && !signed && (
+            <p className="field-error" role="alert">
+              {ended}
+            </p>
+          )}
           {begun && (
             <form
               className="gpt-steps"
@@ -192,7 +202,7 @@ export function ChatGptSettings({ readOnly }: { readOnly: boolean }) {
             >
               <ol>
                 <li>
-                  {t("models.gpt.step1")} <Out to={begun.url}>{t("models.gpt.open")}</Out>
+                  {t("models.gpt.step1")} <OutLink to={begun.url}>{t("models.gpt.open")}</OutLink>
                 </li>
                 <li>{t("models.gpt.step2")}</li>
                 <li>{t("models.gpt.step3")}</li>

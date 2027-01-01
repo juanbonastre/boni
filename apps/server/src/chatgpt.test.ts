@@ -384,7 +384,10 @@ describe("D-185 · signing in", () => {
     const denied = new URL(openai.allow(await begin()));
     denied.searchParams.delete("code");
     denied.searchParams.set("error", "access_denied");
-    expect((await finish(denied.toString())).body).toEqual({ error: "chatgpt-denied" });
+    expect((await finish(denied.toString())).body).toEqual({
+      error: "chatgpt-denied",
+      code: "access_denied",
+    });
     const old = openai.allow(await begin());
     const newer = await begin();
     expect((await finish(old)).body).toEqual({ error: "chatgpt-address" });
@@ -397,7 +400,21 @@ describe("D-185 · signing in", () => {
     openai.scope = "";
     expect((await finish(openai.allow(await begin(), { client: "a b" }))).body).toEqual({
       error: "chatgpt-refused",
+      code: "client_id",
     });
+    // OpenAI's own name of its error is told, to look it up by; never its words, which may carry what was sent.
+    const words = { error: { code: "plan_not_eligible", message: "code 123 of the owner" } };
+    for (const [status, body, code] of [
+      [400, { error: "invalid_grant", error_description: "no" }, "invalid_grant (400)"],
+      [403, words, "plan_not_eligible (403)"],
+      [400, { error: "The code 123 is not good" }, "HTTP 400"],
+      [200, { ...words, scope: "chatgpt.tokens.use.direct" }, "access_token"],
+    ] as const) {
+      openai.fails = [{ at: "/oauth/token", status, body }];
+      const no = await finish(openai.allow(await begin()));
+      expect([no.status, no.body]).toEqual([409, { error: "chatgpt-refused", code }]);
+    }
+    openai.fails = [];
     expect((await api(mine, "GET", "models/chatgpt")).body).toMatchObject({ state: "signed-out" });
   });
 
@@ -406,7 +423,10 @@ describe("D-185 · signing in", () => {
     openai.fails = [{ at: "/oauth/token" }];
     expect((await finish(address)).body).toEqual({ error: "chatgpt-network" });
     openai.fails = [{ at: "/oauth/token", status: 503 }];
-    expect((await finish(address)).body).toEqual({ error: "chatgpt-provider" });
+    expect((await finish(address)).body).toEqual({
+      error: "chatgpt-provider",
+      code: "HTTP 503",
+    });
     openai.fails = [];
     expect((await finish(address)).body).toMatchObject({ on: true, state: "ready" });
   });
