@@ -29,6 +29,7 @@ class OwnPushTest {
         assertEquals(emptyList<String>(), of(good.replace("equipo", "equipo/json?x="))!!.alerts)
         val many = (1..9).joinToString(",") { "\"t$it\"" }
         assertEquals(listOf("t1", "t2", "t3", "t4", "t5"), of(good.replace("\"equipo\"", many))!!.alerts)
+        assertEquals(listOf("alfa", "zeta"), of(good.replace("\"equipo\"", "\"zeta\",\"alfa\",\"zeta\""))!!.alerts)
         assertNull(of(good.replace("tk_inventado", "tk\\r\\nX: 1")))
         assertNull(of(good.replace("https://", "file://")))
     }
