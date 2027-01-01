@@ -2,7 +2,7 @@ import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
 import { MAP, MODELS } from "./agent-scenarios.ts";
 import { arrow, LEER_CORREO, readMail, step, TESTED } from "./automation-data.ts";
-import { type FakeRun, openApp, openInTree } from "./fixtures.ts";
+import { elsewhere, type FakeRun, fault, openApp, openInTree } from "./fixtures.ts";
 
 /**
  * What came from before, in the app (docs/automatizaciones.md §5.10 to §5.13, phase F16): the flows converted to
@@ -567,7 +567,7 @@ test.describe("what came from before, as automations (F16)", () => {
 
     // «Abrir borrador»: the canvas opens the draft, never published and with no switch to turn it on.
     await card.getByRole("button", { name: "Abrir borrador" }).click();
-    await expect(toast(page)).toContainText("Borrador abierto");
+    await expect(toast(page)).toContainText("Borrador abierto, sin publicar");
     await expect(page.locator(".auto-head .auto-published")).toHaveText("Sin publicar");
     await expect(page.getByRole("textbox", { name: "Nombre de la automatización" })).toHaveValue(
       TESTED.name,
@@ -576,7 +576,57 @@ test.describe("what came from before, as automations (F16)", () => {
       page.locator('.auto-head input[data-boni-action="automations.enable"]'),
     ).toHaveCount(0);
     await expect(page.locator(".automation-proposal")).toHaveCount(0);
+    // D-190: from the notice, the editor being open already, the screen that says what it will be able to do.
+    await toast(page).getByRole("button", { name: "Publicar" }).click();
+    const publish = page.locator(".auto-modal");
+    await expect(publish.getByRole("heading", { name: "Lo que podrá hacer" })).toBeVisible();
+    expect(await recorded(page, "__autoPublish")).toEqual([]);
+    await publish.getByRole("button", { name: "Publicar versión 1" }).click();
+    await expect(page.locator(".auto-head .auto-published")).toHaveText("Versión 1");
   });
+  for (const late of [false, true])
+    test(`D-190 · AU-140 · a change accepted in the Bandeja over its own open editor: ${late ? "«Publicar» pressed before the new draft is here opens on it too" : "the editor shows the new draft, and «Publicar» of the notice opens on it"}`, async ({
+      page,
+    }) => {
+      const changed = { ...AUTO_PROPOSAL.automation, changes: { name: TESTED.name } };
+      await openApp(page, "/?still", {
+        automations: [{ ...TESTED, published: { versions: 1 } }],
+        agent: {
+          ...BEFORE(),
+          "GET api/agent/proposals": [{ proposals: [{ ...AUTO_PROPOSAL, automation: changed }] }],
+          "POST api/agent/proposals/:id/accept": [{ automation: TESTED.id }],
+        },
+      });
+      await openList(page);
+      await page.locator(".db-table tbody tr").getByText(TESTED.name, { exact: true }).click();
+      const state = page.locator(".auto-head .auto-published");
+      await expect(state).toHaveText("Versión 1");
+      // The draft the server makes as it accepts: the editor still has the one of before.
+      const path = `api/agent/automations/${TESTED.id}`;
+      const now = (await elsewhere(page, "GET", path)).body;
+      const automation = { ...now.automation, name: "Revisar pendientes de hoy" };
+      await elsewhere(page, "PUT", `${path}/draft`, { automation, rev: now.rev });
+      await page
+        .locator(".topbar")
+        .getByRole("button", { name: /^Bandeja/ })
+        .click();
+      if (late) await fault(page, { on: `GET ${path}`, status: 500 });
+      await page
+        .locator(".automation-proposal")
+        .getByRole("button", { name: "Abrir borrador" })
+        .click();
+      if (late) {
+        await expect(toast(page)).toContainText("Borrador abierto, sin publicar");
+        await expect(nameBox(page)).toHaveValue(TESTED.name);
+        await fault(page, null);
+      } else {
+        await expect(state).toHaveText("Con cambios");
+        await expect(nameBox(page)).toHaveValue("Revisar pendientes de hoy");
+      }
+      await toast(page).getByRole("button", { name: "Publicar" }).click();
+      await expect(page.locator(".auto-modal")).toContainText("Será la versión 2.");
+      await expect(nameBox(page)).toHaveValue("Revisar pendientes de hoy");
+    });
   test("AU-152 · no flow of the old format is left: the list and the map open the new canvas, a page's button made before still starts the same one, and the old editor's route is asked for nothing", async ({
     page,
   }) => {
@@ -665,6 +715,89 @@ test.describe("what came from before, on a phone (F16)", () => {
     await expect(toggle(page)).toBeChecked();
     expect(await recorded(page, "__autoConversion")).toEqual([]);
   });
+});
+
+/** D-190's words, as each language says them on the phone. */
+const SAID = {
+  es: {
+    inbox: /^Bandeja/,
+    pages: /^Páginas/,
+    list: "Automatizaciones",
+    open: "Abrir borrador",
+    opened: "Borrador abierto, sin publicar",
+    still: "Sin publicar: sigue en marcha la versión 1",
+    publish: "Publicar",
+    will: "Lo que podrá hacer",
+    version: "Publicar versión 2",
+    done: "Publicada la versión 2",
+    run: "Ejecutar",
+  },
+  en: {
+    inbox: /^Inbox/,
+    pages: /^Pages/,
+    list: "Automations",
+    open: "Open as a draft",
+    opened: "Draft opened, not published",
+    still: "Not published: version 1 is still running",
+    publish: "Publish",
+    will: "What it will be able to do",
+    version: "Publish version 2",
+    done: "Version 2 published",
+    run: "Run",
+  },
+} as const;
+test.describe("a proposed change on the phone", () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+  for (const lang of ["es", "en"] as const) {
+    const say = SAID[lang];
+    test(`D-190 · AU-140 · opened from the Bandeja, it says that the version of before still runs, and «Publicar» is there, with what it will be able to do (${lang})`, async ({
+      page,
+    }) => {
+      const changed = { ...AUTO_PROPOSAL.automation, changes: { name: TESTED.name } };
+      await openApp(page, "/?still", {
+        automations: [{ ...TESTED, published: { versions: 1, docs: { 1: { name: "Antes" } } } }],
+        agent: {
+          ...BEFORE(),
+          "GET api/agent/proposals": [{ proposals: [{ ...AUTO_PROPOSAL, automation: changed }] }],
+          "POST api/agent/proposals/:id/accept": [{ automation: TESTED.id }],
+        },
+        language: lang,
+      });
+      await page.getByRole("button", { name: say.inbox }).first().tap();
+      await page
+        .locator(".automation-proposal")
+        .getByRole("button", { name: say.open, exact: true })
+        .tap();
+      await expect(toast(page)).toContainText(say.opened);
+      // Its line has «Publicar», and stays: the notice has none, which would be there twice.
+      await expect(toast(page).getByRole("button")).toHaveCount(0);
+      const line = page.locator(".auto-not-running");
+      await expect(line.locator("span")).toHaveText(say.still);
+      await expect(line).toBeInViewport({ ratio: 1 });
+      await expect(head(page).locator(".auto-run-phone")).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+      await page.screenshot({ path: `e2e-boni/screenshots/phone-draft-opened-${lang}.png` });
+      await line.getByRole("button", { name: say.publish, exact: true }).tap();
+      const publish = page.locator(".auto-modal");
+      await expect(publish.getByRole("heading", { name: say.will })).toBeVisible();
+      // The whole screen, as the phone's others, and its buttons in sight.
+      expect(await publish.evaluate((el) => el.getBoundingClientRect().width)).toBe(360);
+      const go = publish.getByRole("button", { name: say.version, exact: true });
+      await expect(go).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: `e2e-boni/screenshots/phone-publish-${lang}.png` });
+      // Nothing was published until this.
+      expect(await recorded(page, "__autoPublish")).toEqual([]);
+      await go.tap();
+      await expect(toast(page)).toContainText(say.done);
+      expect(await recorded(page, "__autoPublish")).toHaveLength(1);
+      await expect(line).toHaveCount(0);
+      await expect(head(page).getByRole("button", { name: say.publish, exact: true })).toHaveCount(
+        0,
+      );
+    });
+  }
 });
 
 test.describe("a page's chat on the phone, in English (AU-137)", () => {

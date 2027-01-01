@@ -531,6 +531,8 @@ test.describe("the panels of «Traer correo», «Revisar instrucciones» and «A
       const order = ["p-decisions", "p-measure", "p-suggest", "p-reviewer", "trigger"];
       const column = {
         ...REVIEW,
+        // As Boni's own are: unpublished, the line that says so (D-190) takes the room of the column's last one.
+        published: { versions: 1 },
         places: REVIEW.places.map((p) => ({ ...p, x: 0, y: order.indexOf(p.step) * 120 })),
       };
       await openApp(page, "/?still", {

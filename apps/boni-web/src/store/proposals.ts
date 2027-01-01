@@ -2,6 +2,7 @@
  * The Bandeja's proposals: accepted, refused, answered and brought back.
  */
 
+import { DO } from "../automations/words.ts";
 import type { DataValue, RequestAnswer } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
 import { newId } from "../core/clock.ts";
@@ -10,7 +11,7 @@ import type { MemoryPart } from "../core/memories.ts";
 import { addStep } from "../core/steps.ts";
 import { webmailOf } from "../core/webmail.ts";
 import { phoneLayout } from "../host.ts";
-import { showAutomation } from "./collections.ts";
+import { showAutomation, showToPublish } from "./collections.ts";
 import { agent, rowsChanged, toMain } from "./connection.ts";
 import { SHARED_REFUSALS } from "./conversations.ts";
 import { mailboxHost, openWebmail } from "./mail.ts";
@@ -220,7 +221,8 @@ export function acceptProposal(
 }
 /**
  * «Abrir borrador» of an automation a model proposed (AU-140): the server makes the draft from what it stored, every
- * «Sí» lowered, and the canvas opens it; nothing is published, nothing is turned on. A shared device is refused.
+ * «Sí» lowered, and the canvas opens it; nothing is published, nothing is turned on, and the notice says so with
+ * «Publicar» beside it, which on the phone is in the editor's own line (D-190). A shared device is refused.
  */
 export function openProposedAutomation(id: string) {
   return decide(id, "accept", async () => {
@@ -228,7 +230,12 @@ export function openProposedAutomation(id: string) {
       const made = await agent.acceptAutomation(id);
       dropProposal(id);
       showAutomation(made);
-      toast(get().t("inbox.automation.opened"));
+      const publish = {
+        label: get().t(DO.publish),
+        boniAction: "automations.publish",
+        run: () => showToPublish(made),
+      } as const;
+      toast(get().t("inbox.automation.opened"), phoneLayout() ? undefined : publish);
     } catch (e) {
       if (e instanceof ApiError && e.code === "stale")
         decideFailed(id, { text: get().t("inbox.automation.staleTag") });
