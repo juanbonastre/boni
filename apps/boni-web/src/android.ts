@@ -16,6 +16,7 @@ import type {
   ShellEvent,
   VoiceFiles,
   VoiceGot,
+  VoiceModel,
   WakeState,
 } from "./host.ts";
 
@@ -45,6 +46,8 @@ export interface AndroidNative {
   hasWake?(): boolean;
   hasCalls?(): boolean;
   hasCallTrials?(): boolean;
+  /** Whether he can choose what hears him and what speaks (D-187). */
+  hasVoiceModels?(): boolean;
   hasSigns?(): boolean;
   hasPlaces?(): boolean;
 }
@@ -108,19 +111,24 @@ export function androidHost(native: AndroidNative): Host {
       native.call(id, method, JSON.stringify(args));
     });
 
+  const bring = async (
+    type: "voice" | "speech",
+    progress: (have: number, bytes: number) => void,
+    ...which: string[]
+  ) => {
+    const heard = (e: ShellEvent) => {
+      if (e.type === type) progress(e.have, e.bytes);
+    };
+    listeners.add(heard);
+    try {
+      return await call<VoiceGot>(`${type}Get`, ...which);
+    } finally {
+      listeners.delete(heard);
+    }
+  };
   const downloaded = (type: "voice" | "speech"): Downloaded => ({
     state: () => call<VoiceFiles>(`${type}State`),
-    async get(progress) {
-      const heard = (e: ShellEvent) => {
-        if (e.type === type) progress(e.have, e.bytes);
-      };
-      listeners.add(heard);
-      try {
-        return await call<VoiceGot>(`${type}Get`);
-      } finally {
-        listeners.delete(heard);
-      }
-    },
+    get: (progress) => bring(type, progress),
     cancel: () => void call(`${type}Cancel`).catch(() => undefined),
     warm: () => void call(`${type}Warm`).catch(() => undefined),
   });
@@ -231,6 +239,16 @@ export function androidHost(native: AndroidNative): Host {
             recognise: (pcm, lang) => call<string>("voiceRecognise", base64(pcm), lang),
             // An app from before does not know it, and has nothing else that listens.
             microphone: (open) => call("voiceMicrophone", open).catch(() => null),
+            ...(native.hasVoiceModels?.()
+              ? {
+                  models: {
+                    all: () => call<VoiceModel[]>("voiceModels"),
+                    get: (id, progress) => bring("voice", progress, id),
+                    use: (id) => call<boolean>("useVoice", id),
+                    remove: (id) => call<boolean>("removeVoice", id),
+                  },
+                }
+              : {}),
           },
         }
       : {}),
@@ -298,10 +316,24 @@ export function androidHost(native: AndroidNative): Host {
       ? {
           speech: {
             ...downloaded("speech"),
-            async speak(text, lang) {
-              const said = await call<{ pcm: string; rate: number }>("speechSpeak", text, lang);
+            async speak(text, lang, speaker) {
+              const which = speaker === undefined ? [] : [speaker];
+              const said = await call<{ pcm: string; rate: number }>(
+                "speechSpeak",
+                text,
+                lang,
+                ...which,
+              );
               return { pcm: sound(said.pcm), rate: said.rate };
             },
+            ...(native.hasVoiceModels?.()
+              ? {
+                  speakers: {
+                    state: () => call<{ used: number; of: number }>("speaker"),
+                    use: (n) => call("useSpeaker", n),
+                  },
+                }
+              : {}),
           },
         }
       : {}),

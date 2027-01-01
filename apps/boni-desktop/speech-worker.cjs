@@ -21,14 +21,14 @@ const voice = new OfflineTts({
   },
   maxNumSentences: 1,
 });
-/** Which of its ten voices, how fast, and how many steps it takes over each sentence. The same in Voice.kt. */
-const HOW = { sid: 0, speed: 1.1, numSteps: 8 };
+/** How fast it speaks, and how many steps it takes over each sentence. The same in Voice.kt. */
+const HOW = { speed: 1.1, numSteps: 8 };
 
-process.parentPort.on("message", ({ data: { id, text, lang } }) => {
+process.parentPort.on("message", ({ data: { id, text, lang, speaker = 0 } }) => {
   try {
     const { samples, sampleRate } = voice.generate({
       text,
-      generationConfig: new GenerationConfig({ ...HOW, extra: { lang } }),
+      generationConfig: new GenerationConfig({ ...HOW, sid: speaker, extra: { lang } }),
       // Electron takes no memory that is not its own.
       enableExternalBuffer: false,
     });

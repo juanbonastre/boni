@@ -46,7 +46,7 @@ const { createCopying } = require("./copying.cjs");
 const { changeMade, dropSent, madeWaiting, noteSent } = require("./made.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates, openAgain } = require("./update.cjs");
-const { createVoice, MODEL, SPEECH } = require("./voice.cjs");
+const { createVoice, EARS, SPEECH } = require("./voice.cjs");
 const { createLead } = require("./voice-lead.cjs");
 
 const PACKAGED_UI = path.join(__dirname, "web", "index.html");
@@ -1421,43 +1421,67 @@ function calendarRuns() {
 }
 
 // ---------- hearing and speaking (docs/conversacion.md §3.7, D-124): the sound stays in this computer ----------
-const local = (dir, model, worker) =>
+const local = (dir, models, worker, choice = {}) =>
   createVoice({
     dir: path.join(app.getPath("userData"), dir),
-    model,
+    models,
+    ...choice,
     fetch: (url, init) => net.fetch(url, init),
-    start: (files) =>
-      utilityProcess.fork(path.join(__dirname, worker), [files], { serviceName: `Boni ${dir}` }),
+    start: (files, model) =>
+      utilityProcess.fork(path.join(__dirname, worker), [files, model.nemo ? "nemo" : ""], {
+        serviceName: `Boni ${dir}`,
+      }),
     log,
   });
-const voice = local("voice", MODEL, "voice-worker.cjs");
-const speech = local("speech", SPEECH, "speech-worker.cjs");
+const keepVoice = (fields) => {
+  settings = { ...settings, ...fields };
+  save();
+};
+// What he chose of each (D-187): this computer's own, as its files are.
+const voice = local("voice", EARS, "voice-worker.cjs", {
+  chosen: () => settings.ears,
+  choose: (ears) => keepVoice({ ears }),
+});
+const speech = local("speech", [SPEECH], "speech-worker.cjs");
 const leadOf = createLead({
   ready: () => speech.state().ready,
-  speak: (what) => speech.ask(what),
+  // Always in the voice it was tried with, whichever he chose: it is for the recogniser alone.
+  speak: (what) => speech.ask({ ...what, speaker: 0 }),
   log,
 });
 for (const [name, its] of Object.entries({ voice, speech })) {
   ipcMain.handle(`${name}:state`, () => its.state());
-  ipcMain.handle(`${name}:get`, (e) => {
+  ipcMain.handle(`${name}:get`, (e, which) => {
     let told = -1;
     return its.get((have, bytes) => {
       const percent = Math.floor((have / bytes) * 100);
       if (percent === told || e.sender.isDestroyed()) return;
       told = percent;
       e.sender.send("boni:event", { type: name, have, bytes });
-    });
+    }, which);
   });
   ipcMain.on(`${name}:cancel`, () => its.cancel());
   ipcMain.on(`${name}:warm`, (_e, lang) => {
     its.warm();
-    if (its === voice) leadOf(lang);
+    if (its === voice && voice.used().nemo) leadOf(lang);
   });
 }
-ipcMain.handle("voice:recognise", (_e, pcm, lang) => voice.ask({ pcm, lead: leadOf(lang) }));
-ipcMain.handle("speech:speak", (_e, text, lang) =>
-  speech.ask({ text: String(text).slice(0, 1000), lang: lang === "en" ? "en" : "es" }),
+ipcMain.handle("voice:recognise", (_e, pcm, lang) =>
+  voice.ask({ pcm, lead: voice.used().nemo ? leadOf(lang) : null }),
 );
+ipcMain.handle("voice:models", () => voice.all());
+ipcMain.handle("voice:use", (_e, name) => voice.use(name));
+ipcMain.handle("voice:remove", (_e, name) => voice.remove(name));
+ipcMain.handle("speech:speak", (_e, text, lang, speaker) =>
+  speech.ask({
+    text: String(text).slice(0, 1000),
+    lang: lang === "en" ? "en" : "es",
+    // The one he listens to before he chooses it, if he does.
+    speaker: S.cleanSpeaker(speaker ?? settings.speaker),
+  }),
+);
+ipcMain.handle("speech:speaker", () => ({ used: settings.speaker, of: S.SPEAKERS }));
+ipcMain.handle("speech:use", (_e, speaker) => keepVoice({ speaker: S.cleanSpeaker(speaker) }));
 /** Of the microphone and the camera, only the first, and only for Boni's own page; the rest, as Electron has it. */
 function allowMicrophone() {
   session.defaultSession.setPermissionRequestHandler((web, permission, answer, details) => {

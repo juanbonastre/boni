@@ -5,7 +5,7 @@ const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createVoice, MODEL, SPEECH } = require("./voice.cjs");
+const { createVoice, EARS, SPEECH } = require("./voice.cjs");
 const { createLead, RATE, read, TEXT } = require("./voice-lead.cjs");
 
 const PACK = Buffer.from("an invented recogniser, packed");
@@ -23,13 +23,20 @@ function world(t, o = {}) {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "boni-voice-")), "voice");
   const asked = [];
   const workers = [];
+  let coming = "";
+  const chosen = { name: "" };
   const voice = createVoice({
     dir,
-    model,
+    models: o.models ?? [model],
+    chosen: () => chosen.name,
+    choose: (name) => {
+      chosen.name = name;
+    },
     limits: { stallMs: 50, idleMs: 40, pieceMs: 60, ...o.limits },
     free: async () => o.free ?? 1e12,
-    fetch: async (_url, { headers, signal }) => {
+    fetch: async (url, { headers, signal }) => {
       asked.push(headers.Range ?? "all");
+      coming = url;
       if (o.offline) throw new Error("net");
       const from = Number(/\d+/.exec(headers.Range ?? "")?.[0] ?? 0);
       const rest = (o.body ?? PACK).subarray(o.whole ? 0 : from);
@@ -45,12 +52,14 @@ function world(t, o = {}) {
     },
     unpack: async (file, into) => {
       assert.deepEqual(fs.readFileSync(file), PACK);
-      fs.mkdirSync(path.join(into, model.name));
+      const { name: its } = (o.models ?? [model]).find((m) => m.url === coming) ?? model;
+      fs.mkdirSync(path.join(into, its));
       for (const [name, bytes] of Object.entries(MODEL_FILES))
-        fs.writeFileSync(path.join(into, model.name, name), "x".repeat(o.short ? 1 : bytes));
+        fs.writeFileSync(path.join(into, its, name), "x".repeat(o.short ? 1 : bytes));
     },
-    start: () => {
+    start: (files) => {
       const w = new EventEmitter();
+      w.files = path.basename(files);
       w.killed = false;
       w.kill = () => {
         w.killed = true;
@@ -154,6 +163,67 @@ test("a process that dies or never answers fails its piece, and the next one get
   assert.equal(silent.workers[0].killed, true);
 });
 
+test("D-187 · one he asks for hears him once it is here, and the other stays until he takes it away", async (t) => {
+  const second = { ...model, name: "second", url: "https://example.com/second.tar.bz2" };
+  const { voice, workers, dir, o } = world(t, { models: [model, second] });
+  const ready = () =>
+    voice
+      .all()
+      .filter((m) => m.ready)
+      .map((m) => m.id);
+  const pcm = new ArrayBuffer(2);
+  assert.equal(voice.used().name, "invented", "the first, for who has none");
+  assert.equal(await voice.get(() => {}, "second"), "ready");
+  assert.equal(voice.used().name, "second");
+  await voice.ask({ pcm });
+  assert.equal(voice.use("invented"), false, "it is not here");
+  // While it comes, or when it does not, he is heard by the one he had.
+  o.body = Buffer.alloc(PACK.length);
+  assert.equal(await voice.get(() => {}, "invented"), "error");
+  assert.equal(voice.used().name, "second");
+  delete o.body;
+  assert.equal(await voice.get(() => {}, "invented"), "ready");
+  assert.deepEqual([voice.used().name, ready()], ["invented", ["invented", "second"]]);
+  assert.equal(workers[0].killed, true, "the other lets its memory go");
+  await voice.ask({ pcm });
+  assert.deepEqual(
+    workers.map((w) => w.files),
+    ["second", "invented"],
+  );
+  assert.equal(voice.remove("invented"), false, "the one in use");
+  assert.equal(voice.remove("second"), true);
+  assert.deepEqual([ready(), fs.readdirSync(dir)], [["invented"], ["invented"]]);
+  assert.equal(await voice.get(() => {}, "another"), "error");
+  assert.equal(voice.remove("another"), false);
+});
+
+test("D-187 · who had one from before he could choose goes on with it", async (t) => {
+  const second = { ...model, name: "second", url: "https://example.com/second.tar.bz2" };
+  const { voice, dir } = world(t, { models: [model, second] });
+  fs.mkdirSync(path.join(dir, "second"), { recursive: true });
+  for (const [name, bytes] of Object.entries(MODEL_FILES))
+    fs.writeFileSync(path.join(dir, "second", name), "x".repeat(bytes));
+  // Half of another changes nothing.
+  fs.writeFileSync(path.join(dir, "invented.part"), "abc");
+  assert.equal(voice.used().name, "second");
+  assert.equal(voice.state().ready, true);
+});
+
+test("D-187 · a piece being read is ended before another hears him", async (t) => {
+  const second = { ...model, name: "second", url: "https://example.com/second.tar.bz2" };
+  const { voice, workers } = world(t, { models: [model, second] });
+  await voice.get(() => {}, "invented");
+  await voice.get(() => {}, "second");
+  const words = voice.ask({ pcm: new ArrayBuffer(4) });
+  assert.equal(voice.use("invented"), true);
+  assert.equal(await words, "4 bytes");
+  await voice.ask({ pcm: new ArrayBuffer(2) });
+  assert.deepEqual(
+    workers.map((w) => w.files),
+    ["second", "invented"],
+  );
+});
+
 test("D-124 · a short piece is heard after a phrase of Boni's, none of whose words reach the answer", async () => {
   let here = false;
   const asked = [];
@@ -180,16 +250,19 @@ test("D-124 · a short piece is heard after a phrase of Boni's, none of whose wo
   assert.ok(Math.abs(lead.length - RATE * 1.26) < 3, `${lead.length}`);
   assert.ok(Math.abs(lead[RATE / 2] - 8_000 / 32_768) < 1e-6);
 
-  const his = new Float32Array(RATE).fill(0.5);
+  // Half a second of voice in one of sound; and a second and a half of voice.
+  const his = new Float32Array(RATE).fill(0.5, RATE / 4, (RATE * 3) / 4);
+  const long = new Float32Array(RATE * 2).fill(0.5, RATE / 4, (RATE * 7) / 4);
   const lengths = [];
   let dated = 1.3;
+  let alone = "Yeah.";
   /** What the recogniser says after the phrase, which ends at 1.26 s: `tokens`, from there on. */
   const hears = (...tokens) => {
     lengths.length = 0;
     return read(
       (x) => {
         lengths.push(x.length);
-        if (x.length === his.length) return { text: "Alone." };
+        if (x.length === his.length) return { text: alone };
         if (tokens[0] === null) throw new Error("ended");
         const all = ["▁Hola", ".", ...tokens];
         const at = [0.1, dated, ...tokens.map((_, i) => dated + 0.15 + i / 10)];
@@ -207,15 +280,22 @@ test("D-124 · a short piece is heard after a phrase of Boni's, none of whose wo
   // With no words after the phrase it has none: alone, a breath comes out as «Yeah», which would be a yes.
   for (const lost of [[], ["?"], ["<unk>"]]) {
     assert.equal(hears(...lost), "");
-    assert.equal(lengths.length, 1);
+    assert.equal(lengths.length, 2);
   }
-  // Only when that fails is it heard alone.
+  // But a sentence of his that was lost after it is not.
+  alone = "Con predominancia.";
+  assert.equal(hears(), "Con predominancia.");
+  alone = "No sé.";
+  assert.equal(hears(), "No sé.");
+  alone = "Alone.";
+  // When that fails it is heard alone, whatever it gives.
   assert.equal(hears(null), "Alone.");
   assert.equal(lengths.length, 2);
+  alone = "Yeah.";
   // The phrase's own stop may be dated after its end.
   dated = 1.6;
   assert.equal(hears(), "");
-  const late = { tokens: ["▁Hola", ","], timestamps: [1.3, 1.5] };
+  const late = { text: "Yeah.", tokens: ["▁Hola", ","], timestamps: [1.3, 1.5] };
   assert.equal(
     read(() => late, his, lead),
     "",
@@ -223,10 +303,52 @@ test("D-124 · a short piece is heard after a phrase of Boni's, none of whose wo
   assert.equal(hears("▁S", "í", "."), "Sí.");
   // What is long tells its language by itself, and so is heard as it is; and all of it, with no phrase.
   const plain = (x, l, text) => read(() => ({ text, tokens: [], timestamps: [] }), x, l);
-  assert.equal(plain(new Float32Array(RATE * 4), lead, "It is long."), "It is long.");
+  assert.equal(plain(long, lead, "Suena muy bien."), "Suena muy bien.");
   assert.equal(plain(his, null, "Yes."), "Yes.");
   // So long and with a word at most, it is a noise that came out as one.
-  assert.equal(plain(new Float32Array(RATE * 4), lead, "Yeah."), "");
+  for (const noise of ["Yeah.", "Mm-hmm.", "All right.", "Thank you very much."])
+    assert.equal(plain(long, lead, noise), "");
+  // Few words that may not be Spanish are not his, while something comes out after the phrase.
+  const both = (after) =>
+    read(
+      (x) =>
+        x.length === long.length
+          ? { text: "Say it mean every year." }
+          : { tokens: ["▁Hola", ".", ...after], timestamps: [0.1, 1.3, 1.5] },
+      long,
+      lead,
+    );
+  assert.equal(both(["▁Sí."]), "Sí.");
+  assert.equal(both([]), "Say it mean every year.");
+  // A whole sentence of another language is that one's.
+  const english = "Please remind me tomorrow morning about those keys.";
+  assert.equal(plain(long, lead, english), english);
+  // Alone, its silence is no nothing: it has a faint noise, and its voice is as loud as the others'.
+  read(
+    (x) => {
+      assert.ok(x.subarray(0, 100).some(Boolean));
+      assert.ok(x.subarray(0, 100).every((v) => Math.abs(v) < 0.02));
+      assert.ok(Math.abs(Math.max(...x) - 0.5) < 0.02);
+      return { text: "Suena muy bien." };
+    },
+    long,
+    lead,
+  );
+  // With no phrase it is heard as it came, and so only when that gives nothing.
+  const loud = [];
+  const none = (x) => {
+    loud.push(Math.max(...x));
+    return { text: loud.length === 1 ? "" : "Con predominancia." };
+  };
+  assert.equal(
+    read(
+      none,
+      his.map((v) => v / 5),
+      null,
+    ),
+    "Con predominancia.",
+  );
+  assert.ok(Math.abs(loud[0] - 0.1) < 0.001 && loud[1] > 0.45, `${loud}`);
 });
 
 test("a voice that cannot say the phrase is asked for it once", async () => {
@@ -245,14 +367,14 @@ test("a voice that cannot say the phrase is asked for it once", async () => {
   assert.equal(asked, 1);
 });
 
-test("the phone's app downloads the same recogniser and the same voice, and has the same phrase", () => {
+test("the phone's app downloads the same recognisers and the same voice, and has the same phrase", () => {
   const kotlin = path.join(
     __dirname,
     "../boni-android/app/src/main/java/io/github/juanbonastre/boni/Voice.kt",
   );
   const plain = (v) => String(v).replaceAll("_", "");
   const text = plain(fs.readFileSync(kotlin, "utf8"));
-  for (const m of [MODEL, SPEECH])
+  for (const m of [...EARS, SPEECH])
     for (const v of [m.url, m.sha256, m.bytes, ...Object.entries(m.files).flat()])
       assert.ok(text.includes(plain(v)), `Voice.kt has not ${v}`);
   for (const v of Object.values(TEXT)) assert.ok(text.includes(v), `Voice.kt has not ${v}`);

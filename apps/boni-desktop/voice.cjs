@@ -7,13 +7,30 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
 
-/** Parakeet TDT 0.6b v3 (NVIDIA, CC-BY-4.0), as sherpa-onnx packs it. The same in boni-android's Voice.kt. */
-const MODEL = {
+// All these, and why these, are in docs/conversacion.md §3.7 (D-187); the same in boni-android's Voice.kt. `nemo`: a
+// recogniser made as NVIDIA's are: of many languages, it hears a phrase in his first (voice-lead.cjs).
+/** Parakeet Ultra (Moondream, CC-BY-4.0): Parakeet v3, trained further. */
+const ULTRA = {
+  name: "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8",
+  url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2",
+  bytes: 487805035,
+  sha256: "daf0c8a415d98707b4d0815387d9fce02449725710f7447062578a5dd823d50b",
+  /** What it is used for, and how long each is: with one missing or cut short it is not here. */
+  files: {
+    "encoder.int8.onnx": 42455741,
+    "encoder.int8.weights": 610897920,
+    "decoder.int8.onnx": 11845274,
+    "joiner.int8.onnx": 6355277,
+    "tokens.txt": 93939,
+  },
+  nemo: true,
+};
+/** Parakeet TDT 0.6b v3 (NVIDIA, CC-BY-4.0), as sherpa-onnx packs it: the only one until D-187. */
+const PARAKEET = {
   name: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
   url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
   bytes: 488140948,
   sha256: "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d",
-  /** What it is used for, and how long each is: with one missing or cut short it is not here. */
   files: {
     "encoder.int8.onnx": 42455691,
     "encoder.int8.weights": 610897920,
@@ -21,8 +38,24 @@ const MODEL = {
     "joiner.int8.onnx": 6355277,
     "tokens.txt": 93939,
   },
+  nemo: true,
 };
-/** Supertonic 3 (Supertone; code MIT, weights OpenRAIL-M), as sherpa-onnx packs it. The same in Voice.kt. */
+/** TinyASR (Telegram, GPL-3.0), only for Spanish: small and quick. */
+const TINY = {
+  name: "sherpa-onnx-tiny-asr-zipformer-es-int8",
+  url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-tiny-asr-zipformer-es-int8.tar.bz2",
+  bytes: 55129623,
+  sha256: "1060e3b8b7e87c93ef4a12eae51d80bee2857f14d7dfa60d42d09abb04d7fbb9",
+  files: {
+    "encoder.int8.onnx": 63834398,
+    "decoder.int8.onnx": 2132870,
+    "joiner.int8.onnx": 2693519,
+    "tokens.txt": 43879,
+  },
+};
+/** What he can choose from, in its order: the first, for who has none. */
+const EARS = [ULTRA, PARAKEET, TINY];
+/** Supertonic 3 (Supertone; code MIT, weights OpenRAIL-M), as sherpa-onnx packs it. */
 const SPEECH = {
   name: "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
   url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
@@ -52,14 +85,18 @@ const run = (command, args, signal) =>
   });
 
 /**
- * `dir`: a folder of this app's for the files. `fetch`: the app's own. `start(dir)`: the process that recognises, as
- * Electron's `utilityProcess`. `unpack(file, into, signal)` and `free(dir)`: the system's, or a test's.
+ * `dir`: a folder of this app's for the files. `fetch`: the app's own. `models`: those he can choose from, which live in
+ * it side by side (D-187); `chosen()` and `choose(name)`: what he chose, where the app keeps it. `start(dir, model)`: the
+ * process that recognises, as Electron's `utilityProcess`. `unpack(file, into, signal)` and `free(dir)`: the system's, or
+ * a test's.
  */
 function createVoice({
   dir,
   fetch,
   start,
-  model = MODEL,
+  models,
+  chosen = () => "",
+  choose = () => {},
   limits = LIMITS,
   log = () => {},
   unpack = (file, into, signal) => run("tar", ["-xjf", file, "-C", into], signal),
@@ -68,17 +105,47 @@ function createVoice({
     return s.bavail * s.bsize;
   },
 }) {
-  const home = path.join(dir, model.name);
-  const part = path.join(dir, `${model.name}.part`);
+  const homeOf = (model) => path.join(dir, model.name);
+  const partOf = (model) => path.join(dir, `${model.name}.part`);
   const fresh = path.join(dir, "new");
   const sizeOf = (f) => fs.statSync(f, { throwIfNoEntry: false })?.size ?? 0;
-  const whole = (at) =>
+  const whole = (model, at) =>
     Object.entries(model.files).every(([name, bytes]) => sizeOf(path.join(at, name)) === bytes);
 
-  const state = () => {
-    const ready = whole(home);
-    return { ready, bytes: model.bytes, have: ready ? model.bytes : sizeOf(part) };
+  const stateOf = (model) => {
+    const ready = whole(model, homeOf(model));
+    return { ready, bytes: model.bytes, have: ready ? model.bytes : sizeOf(partOf(model)) };
   };
+  const named = (name) => models.find((m) => m.name === name);
+  /** What he chose; until he does, the one that this computer has, or has begun to bring. */
+  const used = () =>
+    named(chosen()) ??
+    models.find((m) => stateOf(m).ready) ??
+    models.find((m) => stateOf(m).have > 0) ??
+    models[0];
+  const state = () => stateOf(used());
+  /** All that he can choose from, and which is in use. */
+  const all = () => {
+    const one = used();
+    return models.map((m) => ({ id: m.name, used: m === one, ...stateOf(m) }));
+  };
+  /** From the next time it is asked something; false when that one is not here. */
+  function use(name) {
+    const model = named(name);
+    if (!model || !stateOf(model).ready) return false;
+    choose(name);
+    // What it is reading, it ends.
+    if (of !== model && !waiting.size) close("another");
+    return true;
+  }
+  /** Takes the files of one that is not in use off the computer. */
+  function remove(name) {
+    const model = named(name);
+    if (!model || model === used() || model === getting?.model) return false;
+    fs.rmSync(homeOf(model), { recursive: true, force: true });
+    fs.rmSync(partOf(model), { force: true });
+    return true;
+  }
 
   // ---------- the download ----------
   /** The one there is, for every window that asks for it meanwhile. */
@@ -86,7 +153,8 @@ function createVoice({
   let stop = null;
 
   /** From where it was left: what is on the disk is asked for no more. */
-  async function download(signal, progress) {
+  async function download(model, signal, progress) {
+    const part = partOf(model);
     let have = sizeOf(part);
     if (have > model.bytes) have = 0;
     if (have === model.bytes) return;
@@ -123,13 +191,15 @@ function createVoice({
     return hash.digest("hex");
   }
 
-  async function bring(signal, progress) {
+  async function bring(model, signal, progress) {
+    const part = partOf(model);
+    const home = homeOf(model);
     try {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       fs.rmSync(fresh, { recursive: true, force: true });
       const open = Object.values(model.files).reduce((a, b) => a + b, 0);
       if ((await free(dir)) < model.bytes - sizeOf(part) + open + SPARE) return "space";
-      await download(signal, progress);
+      await download(model, signal, progress);
       if (sizeOf(part) < model.bytes) throw new Error("download cut short");
       if (sizeOf(part) !== model.bytes || (await sha(part)) !== model.sha256) {
         fs.rmSync(part, { force: true });
@@ -139,7 +209,7 @@ function createVoice({
       fs.mkdirSync(fresh, { mode: 0o700 });
       await unpack(part, fresh, signal);
       const came = path.join(fresh, model.name);
-      if (!whole(came)) throw new Error("not whole once unpacked");
+      if (!whole(model, came)) throw new Error("not whole once unpacked");
       signal.throwIfAborted();
       fs.rmSync(home, { recursive: true, force: true });
       fs.renameSync(came, home);
@@ -155,8 +225,18 @@ function createVoice({
     }
   }
 
-  function get(progress) {
-    if (state().ready) return Promise.resolve("ready");
+  /** The one in use, or the one of `name`, which is the one in use once it is here. */
+  async function get(progress, name) {
+    const model = name ? named(name) : used();
+    if (!model) return "error";
+    // One at a time.
+    while (getting && getting.model !== model) await getting.done;
+    const got = await come(model, progress);
+    return got === "ready" && name && !use(name) ? "error" : got;
+  }
+
+  function come(model, progress) {
+    if (stateOf(model).ready) return "ready";
     if (!getting) {
       const abort = new AbortController();
       const heard = new Set();
@@ -164,8 +244,8 @@ function createVoice({
       const tell = (have) => {
         for (const h of heard) h(have, model.bytes);
       };
-      getting = { heard, done: null };
-      getting.done = bring(abort.signal, tell).finally(() => {
+      getting = { model, heard, done: null };
+      getting.done = bring(model, abort.signal, tell).finally(() => {
         getting = null;
         stop = null;
       });
@@ -177,6 +257,8 @@ function createVoice({
   // ---------- the words ----------
   /** The process, what it was asked and has not answered (one at a time inside), and when it goes. */
   let worker = null;
+  /** What it was started with. */
+  let of = null;
   let asked = 0;
   const waiting = new Map();
   let idle = null;
@@ -199,8 +281,11 @@ function createVoice({
   }
 
   function open() {
-    if (worker) return worker;
-    const w = start(home);
+    const now = used();
+    if (worker && (of === now || waiting.size)) return worker;
+    if (worker) close("another");
+    of = now;
+    const w = start(homeOf(of), of);
     worker = w;
     w.on("message", ({ id, answer, error }) => {
       const a = waiting.get(id);
@@ -240,7 +325,18 @@ function createVoice({
     });
   }
 
-  return { state, get, cancel: () => stop?.(), warm, ask, close: () => close("closed") };
+  return {
+    state,
+    used,
+    all,
+    use,
+    remove,
+    get,
+    cancel: () => stop?.(),
+    warm,
+    ask,
+    close: () => close("closed"),
+  };
 }
 
-module.exports = { createVoice, MODEL, SPEECH };
+module.exports = { createVoice, EARS, SPEECH };

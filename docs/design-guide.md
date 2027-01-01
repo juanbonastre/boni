@@ -2007,11 +2007,18 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   then «Probar una llamada», which rings in a few seconds. Then the hours, how many a day and the time
   between two. A server or an app from before shows none of it.
 - **«Llamadas de prueba»** (task 430, D-186; `CallTrialList.tsx`), last of Avisos, on the phone that made them and only while there is
-  any: a line says that they delete themselves after 7 days and where the sound is. Each: when it was, with the bin at its right, pressed twice; how long it lasted and its
+  any: a line says that they delete themselves after 7 days and where the sound is. Each: when it was, with the bin at its right, pressed twice; what heard him and the voice that spoke («TinyASR · Voz 3»); how long it lasted and its
   average wait; «Entendió: «…»», or «No entendió nada.»; and under that, in one row that wraps, «Bien · Regular · Mal» (a segmented
   control; the one pressed again is taken back), ▶ that turns into ■ while it is heard (one at a time), «Enviar», which gives way to
   «Enviada». «Borrar todas» at the end, also twice. After deleting, the focus goes to the list's name.
   The call's own screen asks «¿Cómo ha ido?» as a try ends, with the same three, and waits 30 seconds for it.
+- **«Voz»** (task 431, D-187; `VoiceSettings.tsx`), a section of its own in Ajustes after Modelos, in the desktop and Android apps
+  that can choose. Two lists with a radio in each row, whose whole label is pressed. «Para entenderte»: each recogniser's name and,
+  muted under it, what it is best at and its size («El que mejor entiende · 488 MB»). One that is not here cannot be chosen: at its right «Descargar»,
+  which while it comes is «Parar» with its percent beside (the same button, so the focus stays), and once here it is the one in use. Why one did
+  not come is said under its name, in `--bad`. One that is here and not in use has the bin, pressed twice; after it, the focus goes to the
+  list's name. «Para hablarte»: «Voz 1» to «Voz 10», each with ▶, which says a sentence in that voice without choosing it
+  and turns into ■ meanwhile (one at a time); before they are here, one row with their size and «Descargar».
 - **«Situaciones»** (task 373, D-127; `SituationSettings.tsx`, docs/llamadas.md §12; shown only where the server has them
   turned on, `SITUATIONS`): a section of its own in Ajustes, after
   Avisos. A line says what they are for; then each one with its name, what begins it («Al conectarse este móvil a: …», or
@@ -2500,7 +2507,7 @@ AU-222). Who answers it or puts it away is what the server
 - **Settings** (Boni): one section at a time, chosen in a column on the left (tabs along the top on a phone or a narrow
   window, in as many lines as they take, so every one is seen; the arrows, Home and End go through them and Tab stops at
   the open one). Every tab's title is as tall and its rows at least 44 px, every field is the app's `.input`, and no tab
-  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Bancos, Avisos, Tus datos,
+  opens with a sentence (task 225): Cuenta, Modelos, Voz, Privacidad, Decisiones, Correo, Bancos, Avisos, Tus datos,
   Apariencia, Escritorio (only those that apply).
   It opens on Cuenta, which asks for the server's address on the desktop and Android only: in a browser it is the page's
   own. **Apariencia**: the theme, the language and, in the desktop app only, «Tamaño» (−, the

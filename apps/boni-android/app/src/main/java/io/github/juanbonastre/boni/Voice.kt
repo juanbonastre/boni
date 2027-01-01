@@ -14,6 +14,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -30,35 +31,62 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
  * Boni's ears and its voice on this phone (docs/conversacion.md §3.7, D-124): what each one needs is downloaded once
  * from its public release, and works here. The page opens the microphone and hands over the sound (`Voice`), and plays
- * what comes of a sentence (`Speech`): neither is written down nor sent anywhere.
+ * what comes of a sentence (`Speech`): neither is written down nor sent anywhere. Of several that do the same, he chooses
+ * which (D-187).
  */
-abstract class Local<T : Any>(context: Context, folder: String, model: VoiceModel) {
-    private val files = VoiceFiles(File(context.filesDir, folder), model, ::open)
+abstract class Local<T : Any>(context: Context, folder: String, models: List<VoiceModel>) {
+    private val set = VoiceSet(File(context.filesDir, folder), models, ::open)
+    private val files get() = set.used()
+
+    /** The one in use, which may not be here yet. */
+    val model get() = files.model
 
     /** One at a time, on its own thread: its native code is asked by nobody else, and it goes from here too. */
     private val lane = Executors.newSingleThreadScheduledExecutor()
     private var one: T? = null
     private var idle: ScheduledFuture<*>? = null
 
-    protected abstract fun make(path: (String) -> String): T
+    /** What `one` was made of: another may have been chosen since. */
+    private var of: VoiceFiles? = null
+
+    protected abstract fun make(model: VoiceModel, path: (String) -> String): T
     protected abstract fun end(it: T)
 
-    fun state(): JSONObject = JSONObject()
-        .put("ready", files.ready())
-        .put("bytes", files.model.bytes)
-        .put("have", files.have())
+    fun state(): JSONObject = files.let(::said)
 
-    /** Downloads it, from where it was left; it returns when it ended, and how ("ready", "cancelled", "offline"…). */
-    fun get(progress: (have: Long) -> Unit): String = files.get(progress)
+    private fun said(it: VoiceFiles) = JSONObject()
+        .put("ready", it.ready())
+        .put("bytes", it.model.bytes)
+        .put("have", it.have())
 
-    fun cancel() = files.cancel()
+    /** All that he can choose from, and which is in use. */
+    fun all(): JSONArray {
+        val used = files
+        return JSONArray(set.all().map { said(it).put("id", it.model.name).put("used", it === used) })
+    }
+
+    /**
+     * Downloads the one in use, or the one of `name`, which is the one in use from then on; from where it was left. It
+     * returns when it ended, and how ("ready", "cancelled", "offline"…).
+     */
+    fun get(name: String?, progress: (have: Long, bytes: Long) -> Unit): String = set.get(name, progress)
+
+    fun cancel() = set.cancel()
+
+    /** From the next time it is asked something; false when that one is not here. */
+    fun choose(name: String): Boolean = set.choose(name)
+
+    /** Takes the files of one that is not in use off the phone. */
+    fun remove(name: String): Boolean = set.remove(name)
 
     /** A file of its own beside the model's, which goes with them; null while they are not here. */
-    protected fun beside(name: String): File? = if (files.ready()) File(files.path(name)) else null
+    protected fun beside(name: String): File? = files.let { if (it.ready()) File(it.path(name)) else null }
 
     /** `then`: once it is loaded. */
     fun warm(then: () -> Unit = {}) {
@@ -74,7 +102,7 @@ abstract class Local<T : Any>(context: Context, folder: String, model: VoiceMode
     }
 
     protected fun <R> use(work: (T) -> R): R = lane.submit<R> {
-        if (!files.ready()) throw IOException("${files.model.name} is not here")
+        if (!files.ready()) throw IOException("${model.name} is not here")
         try {
             work(loaded())
         } finally {
@@ -82,15 +110,24 @@ abstract class Local<T : Any>(context: Context, folder: String, model: VoiceMode
         }
     }.get()
 
-    private fun loaded(): T = one ?: make(files::path).also { one = it }
+    private fun loaded(): T {
+        val now = files
+        if (of !== now) unload()
+        return one ?: make(now.model, now::path).also {
+            one = it
+            of = now
+        }
+    }
+
+    private fun unload() {
+        one?.let(::end)
+        one = null
+    }
 
     /** The recogniser takes about 1 GB of the phone's memory: with nothing asked of it for a while, it goes. */
     private fun rest() {
         idle?.cancel(false)
-        idle = lane.schedule({
-            one?.let(::end)
-            one = null
-        }, IDLE_S, TimeUnit.SECONDS)
+        idle = lane.schedule(::unload, IDLE_S, TimeUnit.SECONDS)
     }
 
     protected companion object {
@@ -116,8 +153,8 @@ abstract class Local<T : Any>(context: Context, folder: String, model: VoiceMode
 
 /** What turns speech into words. */
 class Voice private constructor(context: Context) :
-    Local<OfflineRecognizer>(context, "voice", VoiceModel.PARAKEET) {
-    override fun make(path: (String) -> String) = OfflineRecognizer(
+    Local<OfflineRecognizer>(context, "voice", VoiceModel.EARS) {
+    override fun make(model: VoiceModel, path: (String) -> String) = OfflineRecognizer(
         null,
         OfflineRecognizerConfig(
             featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
@@ -128,7 +165,8 @@ class Voice private constructor(context: Context) :
                     joiner = path("joiner.int8.onnx"),
                 ),
                 tokens = path("tokens.txt"),
-                modelType = "nemo_transducer",
+                // Said outright: this sherpa-onnx does not know the name that TinyASR gives itself, and closes the app.
+                modelType = if (model.nemo) "nemo_transducer" else "transducer",
                 numThreads = threads(),
             ),
         ),
@@ -138,20 +176,23 @@ class Voice private constructor(context: Context) :
 
     /** Loaded, and asked once already: the first time takes longer than the others. */
     fun ready() = thread(name = "voice-ready") {
-        runCatching { words(ByteArray(RATE * 2), null) }.onFailure { Log.w(MainActivity.TAG, "voice: ${it.message}") }
+        runCatching { words(FloatArray(RATE), null) }.onFailure { Log.w(MainActivity.TAG, "voice: ${it.message}") }
     }
 
     /**
-     * What is said in `pcm`: 16-bit samples, the low byte first, one channel, 16,000 a second. The recogniser cannot be told
-     * the language, and takes a lone «sí» for an English «see»: `lead` is a phrase in his language that it hears first
-     * (`VoiceLead`), and its words are left out.
+     * What is said in `pcm`: 16-bit samples, the low byte first, one channel, 16,000 a second. A recogniser of many languages
+     * cannot be told which, and takes a lone «sí» for an English «see»: `lead` is a phrase in his language that it hears
+     * first (`VoiceLead`), and its words are left out. One that `leads` not is not given it.
      */
-    fun recognise(pcm: ByteArray, lead: FloatArray? = null): String = VoiceLead.read(pcm, lead) { words(pcm, it) }
+    fun recognise(pcm: ByteArray, lead: FloatArray? = null, english: Boolean = false): String =
+        VoiceLead.read(samples(pcm), lead.takeIf { leads }, english, ::words)
 
-    private fun words(pcm: ByteArray, lead: FloatArray?): String = use { r ->
+    /** Whether the one in use hears that phrase first. */
+    val leads get() = model.nemo
+
+    private fun words(x: FloatArray, lead: FloatArray?): String = use { r ->
         val stream = r.createStream()
         try {
-            val x = samples(pcm)
             stream.acceptWaveform(if (lead == null) x else lead + FloatArray(RATE * VoiceLead.REST_MS / 1000) + x, RATE)
             r.decode(stream)
             val said = r.getResult(stream)
@@ -186,8 +227,23 @@ object VoiceLead {
     private const val LATE = 0.45f
     private val LANGUAGES = listOf("es", "en")
 
-    /** What lasts this long or more needs none. */
-    const val UNTIL_S = 4
+    /** With a voice in it for this long, a piece is heard alone: after the phrase, whole sentences were lost. */
+    private const val LONG_MS = 1_000
+
+    /** A moment of sound; and what part of the loudest one is a voice. */
+    private const val MOMENT_MS = 20
+    private const val VOICE = 0.1
+
+    /**
+     * How loud a piece is made, and the faint noise under it. Where a microphone takes the noise away, the silence around a
+     * voice is a nothing that the recogniser never heard as it learnt, and it gives no words for what is clearly said.
+     */
+    private const val PEAK = 0.5f
+    private const val FAINT = 0.02f
+
+    /** What a breath, a knock or a hum comes out as when it is heard alone. */
+    private val NOISES =
+        "yeah yes yep okay ok right all mm mmm mhm hmm hm uh um oh ah huh thank thanks you very much th no one".split(' ').toSet()
 
     /** As short as it can be: he waits for it to be read each time. A longer one made it no better. */
     fun text(language: String) = if (language == "en") "Hello." else "Hola."
@@ -206,16 +262,71 @@ object VoiceLead {
         }
     }
 
+    /** The commonest words of Spanish, without those that English has more than it. */
+    private val SPANISH = (
+        "de la que el en y los se del las un por una su para es al lo como más pero le " +
+            "ha si sí sé sin sobre este esta esto está ya entre cuando todo ser dos también fue era " +
+            "muy hasta desde mi porque estoy nos te hay eso bien vale gracias hoy mañana ahora luego tengo"
+        ).split(' ').toSet()
+
+    /** As loud as the others, with a faint noise under it: always the same, so that a piece is always read the same. */
+    fun even(x: FloatArray): FloatArray {
+        val most = x.maxOfOrNull(::abs) ?: 0f
+        val k = if (most > 0) PEAK / most else 0f
+        var seed = 1L
+        return FloatArray(x.size) {
+            seed = seed * 16_807 % 2_147_483_647
+            x[it] * k + (seed / 2_147_483_647f - 0.5f) * FAINT
+        }
+    }
+
+    /** From the first moment of a voice in it to the last, in ms. */
+    fun voicedMs(x: FloatArray): Int {
+        val moment = Voice.RATE * MOMENT_MS / 1000
+        val loud = List(x.size / moment) { i ->
+            var sum = 0.0
+            for (k in i * moment until (i + 1) * moment) sum += x[k] * x[k]
+            sqrt(sum)
+        }
+        val over = (loud.maxOrNull() ?: 0.0) * VOICE
+        val first = loud.indexOfFirst { it > over }
+        return if (first < 0) 0 else (loud.indexOfLast { it > over } - first + 1) * MOMENT_MS
+    }
+
+    /** Whether words heard alone are somebody's, and no noise: three, or two of Spanish, or one that is long. */
+    fun said(text: String): Boolean {
+        val all = wordsOf(text)
+        val own = all - NOISES
+        return all.size > 1 && spanish(all) || all.size > 2 && own.size > 1 || own.any { it.length > 4 }
+    }
+
     /**
-     * What `words` makes of a piece, with the phrase before it or with none: what is long tells its language by itself. One
-     * that has no words after the phrase has none: heard alone, a breath or a knock comes out as «Yeah» or «Okay», which
-     * would be a yes that nobody said.
+     * Whether words heard alone can be taken as they are: they are surely Spanish, or so many that they are surely not.
+     * «Sí, me viene bien», said low, came out as «Say it mean every year».
      */
-    fun read(pcm: ByteArray, lead: FloatArray?, words: (FloatArray?) -> String): String {
-        if (lead == null) return words(null)
-        // So much sound with hardly a word in it is a noise: it is read as what is short.
-        if (pcm.size / 2 >= Voice.RATE * UNTIL_S) words(null).let { if (it.trim().count(Char::isWhitespace) > 1) return it }
-        return runCatching { words(lead) }.getOrElse { words(null) }
+    fun sure(text: String): Boolean = wordsOf(text).let { it.size > 6 || spanish(it) }
+
+    private fun spanish(words: Set<String>) = words.any { it in SPANISH }
+
+    private fun wordsOf(text: String): Set<String> = Regex("[\\p{L}\\p{N}]+").findAll(text.lowercase()).map { it.value }.toSet()
+
+    /**
+     * What `words` makes of a piece, with the phrase before it or with none. One of a second or more is heard alone; a short
+     * one, after the phrase, as alone it may be taken for English; and each the other way when that gives none, or a few
+     * words that may not be Spanish. Alone, a breath or a knock comes out as «Yeah» or «Okay», a yes that nobody said, so
+     * what is heard so counts only when it is surely somebody's (`said`). `english`: the phrase is in English, and so are
+     * his words.
+     */
+    fun read(x: FloatArray, lead: FloatArray?, english: Boolean = false, words: (FloatArray, FloatArray?) -> String): String {
+        fun alone() = words(even(x), null)
+        fun kept(text: String) = text.takeIf(::said).orEmpty()
+        // As it came, or a breath would be made into a word more often; and evened only if that gives nothing.
+        fun bare() = words(x, null).ifBlank { kept(alone()) }
+        if (lead == null) return bare()
+        val long = if (voicedMs(x) >= LONG_MS) alone() else null
+        if (long != null && said(long) && (english || sure(long))) return long
+        val short = runCatching { words(x, lead) }.getOrElse { return kept(long.orEmpty()).ifEmpty(::bare) }
+        return short.ifBlank { kept(long ?: alone()) }
     }
 
     /** What was heard from `from` on, in seconds. */
@@ -234,10 +345,17 @@ object VoiceLead {
 
 /** What says a sentence aloud: its sound, for the page to play. */
 class Speech private constructor(context: Context) :
-    Local<OfflineTts>(context, "speech", VoiceModel.SUPERTONIC) {
+    Local<OfflineTts>(context, "speech", listOf(VoiceModel.SUPERTONIC)) {
     class Said(val pcm: ByteArray, val rate: Int)
 
-    override fun make(path: (String) -> String) = OfflineTts(
+    private val prefs = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+
+    /** Which of its voices he chose, from 0 (D-187). */
+    var speaker: Int
+        get() = prefs.getInt("speaker", 0).coerceIn(0, VOICES - 1)
+        set(of) = prefs.edit().putInt("speaker", of.coerceIn(0, VOICES - 1)).apply()
+
+    override fun make(model: VoiceModel, path: (String) -> String) = OfflineTts(
         null,
         OfflineTtsConfig(
             model = OfflineTtsModelConfig(
@@ -275,7 +393,7 @@ class Speech private constructor(context: Context) :
         if (pcm != null && pcm.isNotEmpty()) return Voice.samples(pcm).also { lead = it }
         if (making.compareAndSet(false, true)) thread(name = "voice-lead") {
             try {
-                val x = VoiceLead.of(CallSpeech.trimmed(speak(VoiceLead.text(language), language)))
+                val x = VoiceLead.of(phrase(language))
                 lead = x
                 // Whole or not at all.
                 val part = File(kept.path + ".part")
@@ -288,18 +406,25 @@ class Speech private constructor(context: Context) :
         return null
     }
 
+    /** That phrase, always in the voice it was tried with, whichever he chose: it is for the recogniser alone. */
+    fun phrase(language: String): Said = VoiceLead.text(language).let { text ->
+        kept(beside(named(text, language, "call"))) { CallSpeech.trimmed(speak(text, language, speaker = 0)) }
+    }
+
     /**
      * A sentence of a call, without the silence around it. What Boni says in every call (`CallWords.always`) has nothing of
      * his: made once, it is kept beside the voice's files, and no call waits for it again.
      */
     fun call(text: String, language: String): Said {
-        val at = if (text in CallWords.of(language).always) beside(named(text, language, "call")) else null
+        val by = speaker
+        val at = if (text in CallWords.of(language).always) beside(named(text, language, "call", by)) else null
         // What is made in the call itself has him waiting: half the time, and as well understood.
-        return kept(at) { CallSpeech.trimmed(speak(text, language, if (at == null) SOON_STEPS else STEPS)) }
+        return kept(at) { CallSpeech.trimmed(speak(text, language, if (at == null) SOON_STEPS else STEPS, by)) }
     }
 
-    private fun named(text: String, language: String, what: String) =
-        "$what-$language-${UUID.nameUUIDFromBytes(text.toByteArray())}.pcm"
+    /** The first voice's are named as before there were others: what a phone has kept goes on being good. */
+    private fun named(text: String, language: String, what: String, by: Int = 0) =
+        "$what-$language-${if (by == 0) "" else "$by-"}${UUID.nameUUIDFromBytes(text.toByteArray())}.pcm"
 
     /** What Boni says in most calls, made while there is none, for the next one; `goes`: whether to go on. */
     fun usual(language: String, goes: () -> Boolean) = thread(name = "voice-usual") {
@@ -307,14 +432,16 @@ class Speech private constructor(context: Context) :
             .onFailure { Log.w(MainActivity.TAG, "voice: ${it.message}") }
     }
 
-    /** Which of its voices, how fast and in how many steps: the same in boni-desktop's speech-worker.cjs. */
-    fun speak(text: String, lang: String, steps: Int = STEPS): Said = use { v ->
-        val how = GenerationConfig(sid = 0, speed = 1.1f, numSteps = steps, extra = mapOf("lang" to lang))
+    /** In which of its voices, how fast and in how many steps: the same in boni-desktop's speech-worker.cjs. */
+    fun speak(text: String, lang: String, steps: Int = STEPS, speaker: Int = this.speaker): Said = use { v ->
+        val how = GenerationConfig(sid = speaker, speed = 1.1f, numSteps = steps, extra = mapOf("lang" to lang))
         val said = v.generateWithConfig(text.take(1000), how)
         Said(bytes(said.samples), said.sampleRate)
     }
 
     companion object {
+        /** How many voices it has. */
+        const val VOICES = 10
         private const val STEPS = 8
         private const val SOON_STEPS = 5
         private const val KEPT_HEAD = 8
@@ -358,9 +485,28 @@ class VoiceModel(
     val bytes: Long,
     val sha256: String,
     val files: Map<String, Long>,
+    /** A recogniser made as NVIDIA's are: of many languages, it hears a phrase in his first (`VoiceLead`). */
+    val nemo: Boolean = false,
 ) {
+    /** All these, and why these, are in docs/conversacion.md §3.7; the same in boni-desktop's voice.cjs. */
     companion object {
-        /** Parakeet TDT 0.6b v3 (NVIDIA, CC-BY-4.0), as sherpa-onnx packs it. The same in boni-desktop's voice.cjs. */
+        /** Parakeet Ultra (Moondream, CC-BY-4.0): Parakeet v3, trained further. */
+        val ULTRA = VoiceModel(
+            name = "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8",
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2",
+            bytes = 487_805_035,
+            sha256 = "daf0c8a415d98707b4d0815387d9fce02449725710f7447062578a5dd823d50b",
+            files = mapOf(
+                "encoder.int8.onnx" to 42_455_741,
+                "encoder.int8.weights" to 610_897_920,
+                "decoder.int8.onnx" to 11_845_274,
+                "joiner.int8.onnx" to 6_355_277,
+                "tokens.txt" to 93_939,
+            ),
+            nemo = true,
+        )
+
+        /** Parakeet TDT 0.6b v3 (NVIDIA, CC-BY-4.0), as sherpa-onnx packs it: the only one until D-187. */
         val PARAKEET = VoiceModel(
             name = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
             url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
@@ -373,9 +519,27 @@ class VoiceModel(
                 "joiner.int8.onnx" to 6_355_277,
                 "tokens.txt" to 93_939,
             ),
+            nemo = true,
         )
 
-        /** Supertonic 3 (Supertone; code MIT, weights OpenRAIL-M), as sherpa-onnx packs it. The same in voice.cjs. */
+        /** TinyASR (Telegram, GPL-3.0), only for Spanish: small and quick. */
+        val TINY = VoiceModel(
+            name = "sherpa-onnx-tiny-asr-zipformer-es-int8",
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-tiny-asr-zipformer-es-int8.tar.bz2",
+            bytes = 55_129_623,
+            sha256 = "1060e3b8b7e87c93ef4a12eae51d80bee2857f14d7dfa60d42d09abb04d7fbb9",
+            files = mapOf(
+                "encoder.int8.onnx" to 63_834_398,
+                "decoder.int8.onnx" to 2_132_870,
+                "joiner.int8.onnx" to 2_693_519,
+                "tokens.txt" to 43_879,
+            ),
+        )
+
+        /** What he can choose from, in its order: the first, for who has none. */
+        val EARS = listOf(ULTRA, PARAKEET, TINY)
+
+        /** Supertonic 3 (Supertone; code MIT, weights OpenRAIL-M), as sherpa-onnx packs it. */
         val SUPERTONIC = VoiceModel(
             name = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
             url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
@@ -391,6 +555,63 @@ class VoiceModel(
                 "voice.bin" to 517_168,
             ),
         )
+    }
+}
+
+/**
+ * Those of a kind that he can choose from (D-187), in the same folder (`dir`), with nothing of Android in it: each comes
+ * when he asks for it and stays until he takes it away, and one is in use.
+ */
+class VoiceSet(
+    private val dir: File,
+    models: List<VoiceModel>,
+    open: (url: String, from: Long) -> VoiceFiles.Answer,
+    free: (File) -> Long = { it.usableSpace },
+) {
+    private val files = models.map { VoiceFiles(dir, it, open, free) }
+    private val choice = File(dir, "chosen")
+    private val turn = Any()
+
+    @Volatile private var coming: VoiceFiles? = null
+
+    fun all(): List<VoiceFiles> = files
+    private fun of(name: String) = files.firstOrNull { it.model.name == name }
+
+    /** What he chose; until he does, the one that the phone has, or has begun to bring. */
+    fun used(): VoiceFiles = runCatching { choice.readText() }.getOrNull()?.let(::of)
+        ?: files.firstOrNull { it.ready() } ?: files.firstOrNull { it.have() > 0 } ?: files.first()
+
+    /** One at a time. Asked for by its name, it is the one in use once it is here. */
+    fun get(name: String?, progress: (have: Long, bytes: Long) -> Unit): String {
+        val it = if (name == null) used() else of(name) ?: return "error"
+        val got = if (it.ready()) "ready" else synchronized(turn) {
+            coming = it
+            try {
+                it.get { have -> progress(have, it.model.bytes) }
+            } finally {
+                coming = null
+            }
+        }
+        return if (got == "ready" && name != null && !choose(name)) "error" else got
+    }
+
+    fun cancel() {
+        coming?.cancel()
+    }
+
+    @Synchronized
+    fun choose(name: String): Boolean {
+        if (of(name)?.ready() != true) return false
+        // Whole or not at all.
+        val part = File(dir, "chosen.part")
+        return runCatching { part.writeText(name) }.isSuccess && part.renameTo(choice)
+    }
+
+    @Synchronized
+    fun remove(name: String): Boolean {
+        val it = of(name)?.takeIf { it !== used() && it !== coming } ?: return false
+        it.remove()
+        return true
     }
 }
 
@@ -418,6 +639,11 @@ class VoiceFiles(
 
     fun cancel() {
         stopped = true
+    }
+
+    fun remove() {
+        home.deleteRecursively()
+        part.delete()
     }
 
     /** Asked again while it goes, it waits for it and finds it done. */

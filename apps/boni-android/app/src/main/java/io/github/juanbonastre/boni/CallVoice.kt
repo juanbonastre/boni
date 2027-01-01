@@ -28,8 +28,13 @@ import kotlin.concurrent.thread
  * Boni's voice in a call, made before it is needed: a phone takes as long to make a sentence as to say half of it. What is
  * asked for now goes before what may be said later. It lives in memory, and goes with the call.
  */
-class CallSpeech(private val language: String, private val speak: (text: String, language: String) -> Speech.Said) {
-    constructor(app: Context, language: String) : this(language, { s, l -> Speech.get(app).call(s, l) })
+class CallSpeech(
+    private val language: String,
+    private val phrase: ((language: String) -> Speech.Said)? = null,
+    private val speak: (text: String, language: String) -> Speech.Said,
+) {
+    constructor(app: Context, language: String) :
+        this(language, { Speech.get(app).phrase(it) }, { s, l -> Speech.get(app).call(s, l) })
 
     private val made = HashMap<String, FutureTask<Speech.Said>>()
     private val order = AtomicLong()
@@ -66,7 +71,7 @@ class CallSpeech(private val language: String, private val speak: (text: String,
     }
 
     /** For the recogniser to know his language (`VoiceLead`); null until it is made. */
-    private val lead = FutureTask { VoiceLead.of(trimmed(speak(VoiceLead.text(language), language))) }
+    private val lead = FutureTask { VoiceLead.of(phrase?.invoke(language) ?: trimmed(speak(VoiceLead.text(language), language))) }
 
     init {
         make(lead, later = true)
@@ -204,7 +209,9 @@ private class CallMic(private val trace: CallTrace?) {
 class CallVoice(
     private val app: Context,
     private val call: LiveCall,
-    private val recognise: (ByteArray, FloatArray?) -> String = { pcm, lead -> Voice.get(app).recognise(pcm, lead) },
+    private val recognise: (ByteArray, FloatArray?) -> String = { pcm, lead ->
+        Voice.get(app).recognise(pcm, lead, english = call.asked.language == "en")
+    },
 ) : CallTalk.Ports {
     private val speech = call.speech ?: CallSpeech(app, call.asked.language)
     private val hearing = Executors.newSingleThreadExecutor()
@@ -492,7 +499,7 @@ class CallVoice(
         val bytes = ByteBuffer.allocate(piece.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         piece.forEach(bytes::putShort)
         piece.fill(0)
-        val lead = speech.lead()
+        val lead = speech.lead()?.takeIf { Voice.get(app).leads }
         val since = System.nanoTime()
         recognise(bytes.array(), lead).also {
             call.trace?.read(bytes.array(), lead != null, it, (System.nanoTime() - since) / 1_000_000)

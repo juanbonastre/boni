@@ -5,6 +5,7 @@ import { configured } from "../store.ts";
 export type Section =
   | "account"
   | "models"
+  | "voice"
   | "ai"
   | "decisions"
   | "mail"
@@ -27,7 +28,9 @@ export function settingsSections(
   return [
     "account",
     // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
-    ...(linked ? (["models", "ai", "decisions", "mail", "banks"] as const) : []),
+    ...(linked ? (["models"] as const) : []),
+    ...(linked && host.voice?.models ? (["voice"] as const) : []),
+    ...(linked ? (["ai", "decisions", "mail", "banks"] as const) : []),
     ...(linked && knows.includes("web-keys") ? (["connections"] as const) : []),
     ...(linked ? (["notices"] as const) : []),
     ...(linked && knows.includes("situations") ? (["situations"] as const) : []),

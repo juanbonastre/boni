@@ -202,9 +202,14 @@ final de sus frases o se pierde lo primero que él dice.
     Aprende cuánto de su propia voz vuelve por el micrófono y cuánto ruido hay, y solo toma por él lo que suena claramente más;
     si lo oído son varias palabras seguidas de las que ella decía, o una que no contesta a nada, es su eco. Por eso una
     opción de varias palabras se dice cuando ella acaba, no encima.
-  - **En español.** Al reconocedor no se le puede decir el idioma, y toma un «sí» suelto por un «see» inglés. Lo corto lo
-    lee detrás de «Hola.», o «Hello.» en inglés, dicho por la voz de Boni y que después se quita (`VoiceLead`). Si detrás no
-    sale ninguna palabra, no la hay, y lo que dura cuatro segundos o más con una o dos palabras se lee también así: leído sin ello, un soplido o un golpe salía como «Yeah» u «Okay», que es un «sí» que nadie dijo.
+  - **En español.** Al reconocedor no se le puede decir el idioma, y toma un «sí» suelto por un «see» inglés. Lo que
+    tiene menos de un segundo de voz lo lee detrás de «Hola.», o «Hello.» en inglés, dicho por la voz de Boni y que
+    después se quita (`VoiceLead`). Lo que dura más lo lee solo: detrás de la frase perdía frases enteras, y Boni
+    pedía que se repitieran. Cada uno se lee también de la otra manera si no sale nada, o si, en una llamada en
+    español, lo que se lee solo son pocas palabras y ninguna es claramente española. Leído solo, un soplido o un golpe sale como «Yeah» u «Okay», que es un «sí» que
+    nadie dijo: eso no cuenta, salvo que la frase no esté hecha. Y antes de leerlo solo se iguala el volumen y se le pone debajo un ruido que apenas se
+    oye, porque con el silencio total que deja el micrófono al quitar el ruido no sacaba palabras (detalle en
+    [conversacion.md](conversacion.md) §3.7).
   - **Cuándo ha terminado.** A los 200 ms de callar ya lee lo dicho. Si es una respuesta, le bastan 500 ms; si no, o si tras ella va
     una coma («Sí, pero…»), 1,3 segundos, y 3 si acaba en una palabra que pide otra.
   - **Sin esperas.** La voz de toda la llamada se hace mientras suena, y en una prueba desde que se pide. Lo que Boni dice en
@@ -321,7 +326,7 @@ Para saber por qué una llamada no le entendió, o tardó, hace falta oír lo qu
 llamada», que no contestan a nada suyo; de una llamada de verdad no se guarda nunca el sonido (D-124, D-127, D-186).
 
 - **Qué se guarda.** En el móvil (`CallTrials.kt`), todo lo que oyó el micrófono, hasta tres minutos, y un registro: con qué
-  modelos se oyó y se habló, qué dijo Boni y cuándo, cada lectura del reconocedor (el trozo, por su largo y su CRC, con la frase
+  modelo se oyó y con cuál de las voces se habló (los que él eligió: [conversacion.md](conversacion.md) §3.7, D-187), qué dijo Boni y cuándo, cada lectura del reconocedor (el trozo, por su largo y su CRC, con la frase
   delante o sin ella, qué salió y cuánto tardó) y cómo acabó cada escucha, con el volumen de cada momento. Todo eso lleva
   su momento dentro del sonido; las esperas van aparte, en su orden.
 - **Dónde está.** El registro va también a su servidor (`callTrials.ts`), sin el sonido. El de una llamada va solo si él pulsa

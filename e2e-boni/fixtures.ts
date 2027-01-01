@@ -146,6 +146,30 @@ export interface FakeRun {
   opens?: string;
 }
 
+/** One of those that can hear him on his device (D-187), as the app says it. */
+export interface InventedEars {
+  id: string;
+  used: boolean;
+  ready: boolean;
+  bytes: number;
+  have: number;
+}
+/** As who had Boni before he could choose has them: Parakeet v3 here, and in use. */
+export const inventedEars = (): InventedEars[] => {
+  const of = (name: string, bytes: number, here = false) => ({
+    id: `sherpa-onnx-${name}`,
+    used: here,
+    ready: here,
+    bytes,
+    have: here ? bytes : 0,
+  });
+  return [
+    of("nemo-parakeet-tdt-0.6b-ultra-int8", 487_805_035),
+    of("nemo-parakeet-tdt-0.6b-v3-int8", 488_140_948, true),
+    of("tiny-asr-zipformer-es-int8", 55_129_623),
+  ];
+};
+
 export interface Options {
   /** Boni's own records with no call to a model and no activity yet (boni-records.ts). */
   boniNone?: boolean;
@@ -412,6 +436,11 @@ export interface Options {
    * its download), and what it says of each piece in turn: null, that one fails; then nothing. None: an older shell.
    */
   voice?: { here: boolean; says?: (string | null)[] };
+  /**
+   * He can choose what hears him and what speaks (D-187): `window.__ears`, those of this device, and `__speaker`, the voice
+   * in use. `__voiceGot(how)` ends the download that goes on.
+   */
+  voices?: InventedEars[];
   /** Its voice too: whether it is here, how long each sentence lasts, and whether it fails (`mute`). */
   speech?: { here?: boolean; ms: number; mute?: boolean };
   /** How long accepting a proposal takes (ms; default as any request, 20). */
@@ -5917,10 +5946,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 bytes: 488_140_948,
                 have: 0,
               }),
-              voiceGet: () =>
+              voiceGet: (id?: string) =>
                 new Promise((ok) => {
+                  record("__calls", `voiceGet ${id ?? ""}`);
                   w.__voiceGot = (how: string) => {
                     w.__voiceHere = how === "ready";
+                    if (id && how === "ready")
+                      w.__ears = (w.__ears as InventedEars[]).map((m) => ({
+                        ...m,
+                        used: m.id === id,
+                        ...(m.id === id ? { ready: true, have: m.bytes } : {}),
+                      }));
                     ok(how);
                   };
                 }),
@@ -5947,10 +5983,43 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               },
               speechCancel: () => undefined,
               speechWarm: () => undefined,
-              speechSpeak: async (text: string, lang: string) => {
-                record("__calls", `speechSpeak ${lang} ${text}`);
+              speechSpeak: async (text: string, lang: string, speaker?: number) => {
+                record(
+                  "__calls",
+                  `speechSpeak ${lang} ${text}${speaker === undefined ? "" : ` ${speaker}`}`,
+                );
                 if (opts.speech?.mute) throw new Error("ended");
                 return { pcm: new ArrayBuffer((opts.speech?.ms ?? 0) * 16), rate: 8000 };
+              },
+            }
+          : {}),
+        ...(opts.voices
+          ? {
+              voiceModels: async () => {
+                if (w.__earsLost) throw new Error("lost");
+                w.__ears ??= opts.voices;
+                return w.__ears;
+              },
+              useVoice: async (id: string) => {
+                record("__calls", `useVoice ${id}`);
+                const all = w.__ears as InventedEars[];
+                if (w.__earsRefuse || !all.some((m) => m.id === id && m.ready)) return false;
+                w.__ears = all.map((m) => ({ ...m, used: m.id === id }));
+                return true;
+              },
+              removeVoice: async (id: string) => {
+                record("__calls", `removeVoice ${id}`);
+                if (w.__earsRefuse) return false;
+                w.__ears = (w.__ears as InventedEars[]).map((m) =>
+                  m.id === id ? { ...m, ready: false, have: 0 } : m,
+                );
+                return true;
+              },
+              speaker: async () => ({ used: w.__speaker ?? 0, of: 10 }),
+              useSpeaker: async (n: number) => {
+                record("__calls", `useSpeaker ${n}`);
+                if (w.__earsRefuse) throw new Error("lost");
+                w.__speaker = n;
               },
             }
           : {}),

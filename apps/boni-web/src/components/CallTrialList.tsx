@@ -5,10 +5,12 @@
 import { Play, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { localeOf, moment, number } from "../core/format.ts";
+import { earsTitle } from "../core/voiceModels.ts";
 import { CALL_MARKS, type CallMark, type CallTrial, type CallTrialsHost } from "../host.ts";
 import { toast, useStore } from "../store.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { Sure } from "./Sure.tsx";
+import { usePlayer } from "./usePlayer.ts";
 import { useRead } from "./useRead.ts";
 
 const RATE = 16_000;
@@ -18,51 +20,17 @@ const NOT_SENT: Partial<Record<string, string>> = {
   gone: "calls.trials.noSound",
 };
 
-/** Plays one at a time; what plays stops as the list goes. */
-function usePlayer(of: CallTrialsHost) {
-  const t = useStore((s) => s.t);
-  const [playing, setPlaying] = useState<string | null>(null);
-  const out = useRef<AudioContext | null>(null);
-  const stop = () => {
-    void out.current?.close().catch(() => undefined);
-    out.current = null;
-    setPlaying(null);
-  };
-  useEffect(
-    () => () => {
-      void out.current?.close().catch(() => undefined);
-      out.current = null;
-    },
-    [],
-  );
-  const play = async (id: string) => {
-    stop();
-    // Made in the press itself: later the browser would not let it sound.
-    const mine = new AudioContext();
-    out.current = mine;
-    setPlaying(id);
-    const pcm = await of.sound(id).catch(() => null);
-    // Another one, or none, was asked for while it came.
-    if (out.current !== mine) return;
-    if (!pcm?.length) {
-      stop();
-      return toast(t("calls.trials.noSound"));
-    }
-    const buffer = mine.createBuffer(1, pcm.length, RATE);
-    buffer.getChannelData(0).set(Float32Array.from(pcm, (v) => v / 32768));
-    const from = mine.createBufferSource();
-    from.buffer = buffer;
-    from.connect(mine.destination);
-    from.onended = () => out.current === mine && stop();
-    from.start();
-  };
-  return { playing, play, stop };
-}
-
 export function CallTrialList({ of }: { of: CallTrialsHost }) {
   const t = useStore((s) => s.t);
   const { value, failed, again } = useRead(of.all);
-  const { playing, play, stop } = usePlayer(of);
+  const { playing, play, stop } = usePlayer<string>();
+  const hear = async (id: string) => {
+    const pcm = await play(id, async () => {
+      const heard = await of.sound(id);
+      return heard?.length ? { pcm: heard, rate: RATE } : null;
+    });
+    if (pcm === "none") toast(t("calls.trials.noSound"));
+  };
   const title = useRef<HTMLHeadingElement>(null);
   const [asked, setAsked] = useState(false);
   /** A row that goes takes the focus with it: it is given to the list's name, not lost. */
@@ -111,7 +79,7 @@ export function CallTrialList({ of }: { of: CallTrialsHost }) {
             key={trial.id}
             trial={trial}
             playing={playing === trial.id}
-            play={() => (playing === trial.id ? stop() : void play(trial.id))}
+            play={() => (playing === trial.id ? stop() : void hear(trial.id))}
             mark={(mark) => void change(() => of.mark(trial.id, mark))}
             send={() => send(trial.id)}
             remove={() => remove(trial.id)}
@@ -149,6 +117,11 @@ function Trial(p: {
   const waits = (trial.replies ?? []).map((r) => r.rest + r.read + r.voice);
   const wait = waits.reduce((sum, ms) => sum + ms, 0) / Math.max(1, waits.length);
   const name = (what: string) => `${what}: ${when}`;
+  /** What heard him and what spoke, to compare one with another. */
+  const by = [
+    ...(trial.ears ? [earsTitle(trial.ears)] : []),
+    ...(trial.speaker === undefined ? [] : [t("voices.voice", { n: trial.speaker + 1 })]),
+  ];
   return (
     <li className="call-trial">
       <div className="call-trial-when">
@@ -171,6 +144,7 @@ function Trial(p: {
           .filter(Boolean)
           .join(" · ")}
       </span>
+      {by.length > 0 && <span className="muted small">{by.join(" · ")}</span>}
       <span className="small call-trial-heard">
         {heard.length
           ? t("calls.trials.heard", {

@@ -2489,6 +2489,32 @@ section:has(> .while) > .setting {
 .call-trials > .btn {
   margin-top: 10px;
 }
+/* Ajustes › Voz (D-187): each one's radio beside its name, and what is done with it at its end. */
+.voice-choice:first-of-type {
+  margin-top: 0;
+}
+.voice-pick {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+.voice-pick:has(input:disabled) {
+  cursor: default;
+}
+.voice-pick input {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+.devices.voice-choice .setting-control {
+  display: flex;
+}
+.voice-failed {
+  color: var(--bad);
+}
 /* Ajustes › Bancos: the steps at Enable Banking, each bank with its accounts, and the movements that wait. */
 .bank-steps {
   display: flex;

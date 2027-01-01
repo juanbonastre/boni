@@ -63,6 +63,7 @@ import { SituationSettings } from "./SituationSettings.tsx";
 import { Sure } from "./Sure.tsx";
 import { type Section, settingsSections } from "./settingsSections.ts";
 import { offIsNull, useRead } from "./useRead.ts";
+import { VoiceSettings } from "./VoiceSettings.tsx";
 import { WebsSetting } from "./WebsSetting.tsx";
 
 /** Settings (Boni Calendar's modal): account, appearance and, on the desktop, the tray and the widgets. */
@@ -168,6 +169,7 @@ export function SettingsModal() {
               )}
               {/* What configures the models (D-05); what they do is on the map's steps (docs/sistema.md §4.4). */}
               {section === "models" && <ModelsSettings />}
+              {section === "voice" && <VoiceSettings />}
               {section === "ai" && (
                 <>
                   <SearchSetting />

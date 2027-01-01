@@ -55,7 +55,13 @@ const DEFAULTS = {
   mirror: M.cleanState(null),
   // The windows' zoom (Ctrl+= / Ctrl+- / Ctrl+0, or Ajustes › Apariencia): 1 is the page's own size.
   zoom: 1,
+  // What hears him on this computer ("": none chosen) and which of Boni's voices speaks (D-187; voice.cjs).
+  ears: "",
+  speaker: 0,
 };
+/** How many voices Boni's has. */
+const SPEAKERS = 10;
+const cleanSpeaker = (n) => (Number.isInteger(n) && n >= 0 && n < SPEAKERS ? n : 0);
 const ZOOM_MIN = 0.7;
 const ZOOM_MAX = 2;
 
@@ -115,6 +121,8 @@ function loadSettings(file) {
       typeof s.zoom === "number" && s.zoom >= ZOOM_MIN && s.zoom <= ZOOM_MAX
         ? Math.round(s.zoom * 10) / 10
         : 1,
+    ears: typeof s.ears === "string" ? s.ears.slice(0, 80) : "",
+    speaker: cleanSpeaker(s.speaker),
     // Kept as they were (the first client's widget mode); unused here.
     ...(typeof raw.widgetMode === "string" ? { widgetMode: raw.widgetMode } : {}),
   };
@@ -253,4 +261,6 @@ module.exports = {
   migrate,
   clientView,
   applyPatch,
+  SPEAKERS,
+  cleanSpeaker,
 };

@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { answered, CARD_DETAILED, FILE_ASK } from "./agent-scenarios.ts";
 import { audit } from "./audit.ts";
-import { EXAMPLES } from "./fixtures.ts";
+import { EXAMPLES, inventedEars } from "./fixtures.ts";
 
 /**
  * The page inside the Android app: everything goes through a stand-in for `window.boniAndroid` (AndroidBridge.kt)
@@ -430,6 +430,19 @@ async function openAndroid(
           case "voiceState":
           case "speechState":
             return { ready: true, bytes: 1, have: 1 };
+          case "voiceModels":
+            return w.__ears ?? [];
+          case "useVoice":
+            w.__ears = (w.__ears as { id: string }[]).map((m) => ({ ...m, used: m.id === a[0] }));
+            return true;
+          case "speaker":
+            return { used: w.__speaker ?? 0, of: 10 };
+          case "useSpeaker":
+            w.__speaker = a[0];
+            return null;
+          // Half a second of a silence.
+          case "speechSpeak":
+            return { pcm: btoa("\0".repeat(16_000)), rate: 16_000 };
           case "voiceGet":
           case "speechGet":
             return "ready";
@@ -454,6 +467,7 @@ async function openAndroid(
         hasWake: () => true,
         hasCalls: () => true,
         hasCallTrials: () => true,
+        hasVoiceModels: () => true,
         hasSigns: () => true,
         hasPlaces: () => true,
         call(id: string, method: string, args: string) {
@@ -1603,7 +1617,15 @@ async function openTrials(page: Page) {
       { rest: 700, read: 500, voice: 100 },
     ];
     w.__trials = [
-      { id: "t-3", began: began - 180_000, ms: 21_400, replies, events: heard("Sí.", "Mañana.") },
+      {
+        id: "t-3",
+        began: began - 180_000,
+        ms: 21_400,
+        ears: "sherpa-onnx-tiny-asr-zipformer-es-int8",
+        speaker: 2,
+        replies,
+        events: heard("Sí.", "Mañana."),
+      },
       { id: "t-2", began: began - 86_400_000, ms: 9_000, mark: "bad", events: [] },
       { id: "t-1", began: began - 2 * 86_400_000, ms: 30_000, events: heard("<b>Hola</b>") },
     ];
@@ -1678,6 +1700,39 @@ test("D-186 · the calls he tried are in Avisos for a week: he hears them, says 
     'removeCallTrial ["t-2"]',
     "removeCallTrial [null]",
   ]);
+});
+
+test("D-187 · on the phone he chooses what hears him and in which voice Boni speaks, and a call he tried says which", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  await page.evaluate(
+    (all) => void Object.assign(window as object, { __ears: all }),
+    inventedEars().map((m) => ({ ...m, ready: true, have: m.bytes })),
+  );
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await settings.getByRole("tab", { name: "Voz" }).tap();
+  const tiny = settings.getByRole("radio", { name: /^TinyASR/ });
+  await expect(settings.getByRole("radio", { name: /^Parakeet v3/ })).toBeChecked();
+  await tiny.tap();
+  await expect(tiny).toBeChecked();
+  const third = settings.getByRole("radio", { name: "Voz 3", exact: true });
+  await settings.getByRole("button", { name: "Oír: Voz 3" }).tap();
+  await expect(settings.getByRole("button", { name: "Parar: Voz 3" })).toBeVisible();
+  await third.tap();
+  await expect(third).toBeChecked();
+  await page.screenshot({ path: "e2e-boni/screenshots/android-voices.png" });
+  const asked = (await calls(page)).filter((c) => /^(use|speechSpeak)/.test(c));
+  expect(asked).toEqual([
+    'useVoice ["sherpa-onnx-tiny-asr-zipformer-es-int8"]',
+    'speechSpeak ["Hola, soy Boni. Mañana tienes el taller a las nueve y media.","es",2]',
+    "useSpeaker [2]",
+  ]);
+  await settings.getByRole("button", { name: "Cerrar", exact: true }).tap();
+  const { rows } = await openTrials(page);
+  await expect(rows.nth(0)).toContainText("TinyASR · Voz 3");
+  await expect(rows.nth(1)).not.toContainText("Voz");
 });
 
 test("D-186 · what fails with a call he tried is said, and the list stays as the phone has it", async ({

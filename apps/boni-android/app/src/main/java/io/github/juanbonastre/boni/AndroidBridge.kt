@@ -128,6 +128,10 @@ class AndroidBridge(
     @JavascriptInterface
     fun hasCalls(): Boolean = activity != null
 
+    /** Whether he can choose what hears him and what speaks (D-187). */
+    @JavascriptInterface
+    fun hasVoiceModels(): Boolean = activity != null
+
     /** Whether it keeps the calls he tries (CallTrials, D-186). */
     @JavascriptInterface
     fun hasCallTrials(): Boolean = activity != null
@@ -187,7 +191,7 @@ class AndroidBridge(
         }
         // Dictation (Voice, D-124): the page opens the microphone, and hands over the sound of each piece in base64.
         "voiceState" -> Voice.get(context).state()
-        "voiceGet" -> bring(Voice.get(context), "voice", VoiceModel.PARAKEET)
+        "voiceGet" -> bring(Voice.get(context), "voice", text(a, 0))
         "voiceCancel" -> Voice.get(context).cancel().let { null }
         "voiceWarm" -> {
             // The phrase after it: the first time, the voice that says it has to be loaded too.
@@ -196,6 +200,10 @@ class AndroidBridge(
         }
         "voiceRecognise" -> Voice.get(context)
             .recognise(Base64.decode(a.getString(0), Base64.DEFAULT), Speech.get(context).lead(a.optString(1)))
+        // Which of them he has here and which hears him (D-187).
+        "voiceModels" -> Voice.get(context).all()
+        "useVoice" -> Voice.get(context).choose(a.getString(0))
+        "removeVoice" -> Voice.get(context).remove(a.getString(0))
         // The page opens or closes the microphone: «Oye Boni» lets it go meanwhile (WakeService).
         "voiceMicrophone" -> {
             WakeService.taken = a.getBoolean(0)
@@ -273,11 +281,17 @@ class AndroidBridge(
         }
         // Boni's voice (Speech): a sentence comes back as its sound, in base64 too.
         "speechState" -> Speech.get(context).state()
-        "speechGet" -> bring(Speech.get(context), "speech", VoiceModel.SUPERTONIC)
+        "speechGet" -> bring(Speech.get(context), "speech", null)
         "speechCancel" -> Speech.get(context).cancel().let { null }
         "speechWarm" -> Speech.get(context).warm().let { null }
-        "speechSpeak" -> Speech.get(context).speak(a.getString(0), a.getString(1)).let {
+        // In the voice he chose, or in the one he is listening to before he does.
+        "speechSpeak" -> Speech.get(context).let { it.speak(a.getString(0), a.getString(1), speaker = a.optInt(2, it.speaker)) }.let {
             JSONObject().put("pcm", Base64.encodeToString(it.pcm, Base64.NO_WRAP)).put("rate", it.rate)
+        }
+        "speaker" -> JSONObject().put("used", Speech.get(context).speaker).put("of", Speech.VOICES)
+        "useSpeaker" -> {
+            Speech.get(context).speaker = a.getInt(0)
+            null
         }
         // Who brings Boni's notices to this phone (OwnPush, D-114). Not in the test copy, which never registers for them.
         "notices" -> if (context.resources.getBoolean(R.bool.test_copy)) null else OwnPush.said(context)
@@ -355,10 +369,9 @@ class AndroidBridge(
     }
 
     /** Brings the recogniser or the voice, telling the page each percent more (events named `type`). */
-    private fun bring(what: Local<*>, type: String, model: VoiceModel): String {
-        val bytes = model.bytes
+    private fun bring(what: Local<*>, type: String, name: String?): String {
         var told = -1L
-        return what.get { have ->
+        return what.get(name) { have, bytes ->
             val percent = have * 100 / bytes
             if (percent != told) {
                 told = percent

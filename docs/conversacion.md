@@ -297,7 +297,7 @@ Las reglas:
 ### 3.7 La voz
 
 La voz es otra entrada a la misma conversación, no otro sistema: lo que se dice entra como lo que se escribe, con las
-mismas herramientas, tarjetas y permisos. Va por partes, y están hechas las tres (tarea 81, D-124).
+mismas herramientas, tarjetas y permisos. Va por partes, y están hechas las cuatro (tareas 81 y 431, D-124 y D-187).
 
 **1. Dictar en la barra (hecho).** El micrófono, junto a enviar, en las apps del ordenador y del teléfono. En un
 navegador no está: no tiene con qué pasar la voz a texto sin mandarla fuera.
@@ -305,23 +305,25 @@ navegador no está: no tiene con qué pasar la voz a texto sin mandarla fuera.
 - **Cómo se usa.** Se pulsa y se habla; el botón se enciende, un anillo crece con la voz y al lado va el tiempo. Lo dicho
   se escribe en la barra a cada pausa, detrás de lo que hubiera. Se termina con el mismo botón, con Intro o con Escape;
   el texto se corrige si hace falta y se envía a mano. Mientras se dicta no se envía nada.
-- **Quién lo pasa a texto.** El propio aparato, con Parakeet TDT 0.6b v3 (NVIDIA, CC-BY-4.0: 25 idiomas, el español entre
-  ellos) y sherpa-onnx (Apache-2.0). Se eligió midiendo tres con 96 frases inventadas y ruido: falla el 8 % de las
-  palabras, frente al 13 % de Canary 180m, y Kroko corta palabras. No hay papel `voice` de un proveedor ni coste.
+- **Quién lo pasa a texto.** El propio aparato, con sherpa-onnx (Apache-2.0) y el modelo que su dueño elija en Ajustes →
+  «Voz» (parte 4): Parakeet Ultra si no ha elegido ninguno. No hay papel `voice` de un proveedor ni coste.
 - **Qué hace cada parte.** La página abre el micrófono y corta lo que oye donde la voz descansa (`core/voice.ts`,
   `voice.ts`); así las palabras de un trozo llegan mientras se dice el siguiente. La app solo descarga el
   reconocedor y dice las palabras de cada trozo (`VoiceHost` en `host.ts`): en el ordenador, un proceso aparte
   (`voice.cjs`, `voice-worker.cjs`), que ocupa cerca de 1 GB y se cierra a los tres minutos sin uso; en el teléfono,
   `Voice.kt`, que lo suelta al minuto y medio.
-- **Lo corto, en su idioma.** Al reconocedor no se le puede decir el idioma, y toma un «sí» suelto por un «see» inglés. Un
-  trozo de menos de cuatro segundos lo lee detrás de «Hola.», dicho por la voz de Boni si
-  la app está en español, y las palabras de esa frase se quitan (`voice-lead.cjs`; en el teléfono, `VoiceLead`, que guarda junto
-  a la voz el sonido de esa frase, nunca el de la persona). Si detrás no sale ninguna palabra, no la hay, y un trozo largo con una o dos se lee también así: leído solo, un
-  soplido o un golpe salía como «Yeah». Con la voz de Boni sin descargar, lee como antes. Medido a mano
-  el 2027-01-01 con cuatro voces inventadas y veinte palabras o frases cortas, entendió enteras 51 de 80, antes 38; con
-  ruido, 44, antes 31. Con una frase más larga salía igual, y tardaba más. Lo corto dicho en inglés con la app en español apenas cambia (15 de 18, antes 17). En inglés no
-  mejoraba nada, y no se usa.
-- **La descarga.** 488 MB una sola vez en cada aparato, cuando el dueño pulsa «Descargar». Viene de la publicación oficial
+- **Lo corto, en su idioma.** A los dos Parakeet, que saben 25, no se les puede decir el idioma, y toman un «sí» suelto por un «see»
+  inglés. Un trozo con menos de un segundo de voz lo leen detrás de «Hola.», dicho por la voz de Boni si la app está en
+  español, y las palabras de esa frase se quitan (`voice-lead.cjs`; en el teléfono, `VoiceLead`, que guarda junto a la
+  voz el sonido de esa frase, nunca el de la persona). Lo que dura más se lee solo, con el volumen igualado y un ruido
+  muy flojo debajo. Cada uno se lee también de la otra manera si no da ninguna palabra, o si son pocas y ninguna es
+  claramente española. Leído solo, un soplido o un golpe sale como «Yeah»: lo leído así solo cuenta si son tres
+  palabras, dos en español o una larga, que no sean de esas. Con la voz de Boni sin descargar, todo se lee solo y como
+  llega, y lo anterior solo si no da nada. Medido a mano el 2027-01-01 con trozos de grabaciones públicas de personas
+  que leen en español: de 117 sin ruido se quedaban sin ninguna palabra 17, y ahora una; de otros tantos con ruido, 6,
+  y ahora ninguno. De 196 ruidos, ninguno dio una palabra. Con cuatro voces inventadas y veinte palabras o frases
+  cortas entiende enteras 58 de 80. En inglés la frase no mejoraba nada, y no se usa. TinyASR, que solo sabe español, lo lee todo solo.
+- **La descarga.** 488 MB (55 con TinyASR) una sola vez en cada aparato, cuando el dueño pulsa «Descargar». Viene de la publicación oficial
   de sherpa-onnx, con su SHA-256 escrito en el código; sigue por donde iba si se corta, y ocupa 670 MB.
 - **El sonido no se guarda ni sale del aparato** (salvo el de una llamada de prueba: `llamadas.md` §13). El micrófono solo está abierto mientras se dicta: se cierra al
   terminar, al cambiar de conversación, al esconder la app, tras 30 segundos sin voz y a los 10 minutos.
@@ -407,6 +409,38 @@ lo que se diga justo después de la frase. Escucha siempre, así que tiene sus p
   - **Vacío**: la frase sola abre Boni escuchando, y se cierra tras 30 segundos sin voz.
   - **Al salir de la cuenta** se apaga y olvida las veces. Si la sesión se cierra desde otro sitio, no escucha hasta que
     se vuelve a entrar. Tras reiniciar el teléfono, escucha desde el primer desbloqueo.
+
+**4. Elegir quién le oye y con qué voz habla (hecho).** En Ajustes → «Voz», en las apps del ordenador y del teléfono
+(tarea 431, D-187). Vale para dictar, para «Hablar» y para las llamadas, y se elige en cada aparato: un ordenador puede con más.
+
+- **Para entenderte.** Tres modelos, todos gratuitos y dentro del aparato. Cada uno se descarga cuando él lo pide, y al llegar
+  es el que se usa; los demás se quedan para volver a ellos, o se borran. Quien ya tenía el primero, Parakeet v3,
+  sigue con él hasta que elija otro.
+- **Para hablarte.** Las diez voces de Supertonic 3, que vienen juntas en su descarga. Cada una se oye antes de elegirla. «Oye Boni» y la
+  frase que se antepone a lo corto siguen siendo de la primera.
+- **Lo medido** el 2027-01-01, con grabaciones públicas de personas que hablan en español (80 frases de FLEURS, 260 palabras sueltas de
+  MSWC), en un ordenador de cuatro núcleos. «En la app» es como lee Boni, con la frase delante donde toca; «ruido» es el de un coche, a 10 dB.
+
+  | | Tamaño | Palabras mal, en silencio y con ruido | Palabras sueltas bien, en la app | Trozos de 0,6 a 3,5 s: palabras mal, en la app | Por palabra suelta |
+  |---|---|---|---|---|---|
+  | Parakeet TDT 0.6b Ultra (NVIDIA, CC-BY-4.0) | 488 MB | 3,2 % y 4,4 % | 162 de 260 | 19 % | 0,3 s |
+  | Parakeet TDT 0.6b v3 (NVIDIA, CC-BY-4.0) | 488 MB | 3,7 % y 4,7 % | 133 | 23 % | 0,4 s |
+  | TinyASR (solo español; su archivo de licencia dice GPL-3.0) | 55 MB | 5,3 % y 8,2 % | 145 | 21 % | 0,05 s |
+
+  Con 98 ruidos inventados (golpes, soplidos, toses), ninguno de los tres dio una palabra. Los pesos no van en este repositorio ni en las
+  apps: cada aparato los baja de la publicación de sherpa-onnx.
+- **Los que se dejaron fuera.** Canary 180m saca un «sí» de la mitad de los ruidos: en una llamada, un sí que nadie ha dicho. Parakeet Redux
+  falla el triple con ruido. Nemotron 3.5 y Qwen3-ASR tardan el doble o más y no entienden mejor. Cohere Transcribe 2.0 no funciona aún con
+  sherpa-onnx 2.0.4. De las voces, las de Piper y Kokoro no dicen español con esa versión. Ninguno de pago: eso sacaría su voz del
+  aparato, y solo entraría si su dueño lo pide.
+- **Cuando falla:**
+  - **Límites**: se descarga uno cada vez, y hace falta su sitio libre mientras llega. El que se usa no se puede borrar.
+  - **Errores**: sin red, sin espacio o si falla, lo dice junto a su nombre y se le sigue oyendo con el de antes. Una descarga cortada
+    sigue por donde iba, o se borra. Si la app no puede cambiarlo, lo dice y se queda el que estaba.
+  - **Conflicto**: lo que se está leyendo al cambiar lo acaba el de antes, y lo siguiente lo lee el nuevo. Otra ventana que eligió otro se ve al volver a Boni.
+  - **Undo**: se elige otra vez el de antes; lo borrado se vuelve a descargar.
+  - **Vacío**: sin ninguno descargado, se ofrecen los tres, y la barra ofrece el recomendado. Sin las voces, su descarga.
+  - **Móvil**: igual. Una app anterior no tiene la sección, y una página anterior sigue con el que esté elegido.
 
 Por eso las piezas de §3.1 a §3.5 se hacen pensando en ella: eventos en vivo, turnos guardados, tarjetas con su texto, y
 poder parar.
