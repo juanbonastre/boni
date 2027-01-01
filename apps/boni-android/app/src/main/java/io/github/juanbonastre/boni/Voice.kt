@@ -128,13 +128,20 @@ class Voice private constructor(context: Context) :
 
     override fun end(it: OfflineRecognizer) = it.release()
 
-    /** What is said in `pcm`: 16-bit samples, the low byte first, one channel, 16,000 a second. */
-    fun recognise(pcm: ByteArray): String = use { r ->
+    /**
+     * What is said in `pcm`: 16-bit samples, the low byte first, one channel, 16,000 a second. The recogniser cannot be told
+     * the language, and takes a lone «sí» for an English «see»: `lead` is a phrase in his language that it hears first
+     * (`VoiceLead`), and its words are left out.
+     */
+    fun recognise(pcm: ByteArray, lead: FloatArray? = null): String = use { r ->
         val stream = r.createStream()
         try {
-            stream.acceptWaveform(samples(pcm), RATE)
+            val x = samples(pcm)
+            stream.acceptWaveform(if (lead == null) x else lead + FloatArray(RATE * VoiceLead.REST_MS / 1000) + x, RATE)
             r.decode(stream)
-            r.getResult(stream).text
+            val said = r.getResult(stream)
+            if (lead == null) said.text
+            else VoiceLead.after(said.tokens, said.timestamps, (lead.size.toFloat() / RATE) + VoiceLead.REST_MS / 2000f)
         } finally {
             stream.release()
         }
@@ -152,6 +159,33 @@ class Voice private constructor(context: Context) :
             return FloatArray(s.remaining()) { s.get(it) / 32768f }
         }
     }
+}
+
+/** The phrase that the recogniser hears before what he says, in Boni's own voice, for it to know the language. */
+object VoiceLead {
+    /** Between it and what he says. */
+    const val REST_MS = 200
+    fun text(language: String) = if (language == "en") "Hello, good morning. How are you?" else "Hola, buenos días. ¿Qué tal?"
+
+    /** The sound of it, as the recogniser takes it. */
+    fun of(said: Speech.Said): FloatArray {
+        val x = Voice.samples(said.pcm)
+        val step = said.rate.toDouble() / Voice.RATE
+        // Each one is the mean of those it stands for: what is too high for so few a second would come back as noise.
+        return FloatArray((x.size / step).toInt()) { i ->
+            val from = (i * step).toInt()
+            val to = ((i + 1) * step).toInt().coerceIn(from + 1, x.size)
+            var sum = 0f
+            for (k in from until to) sum += x[k]
+            sum / (to - from)
+        }
+    }
+
+    /** What was heard from `from` on, in seconds. */
+    fun after(tokens: Array<String>, at: FloatArray, from: Float): String =
+        tokens.indices.filter { it < at.size && at[it] >= from }.joinToString("") { tokens[it] }.replace('▁', ' ')
+            // The end of the phrase's own question mark.
+            .trimStart { !it.isLetterOrDigit() && it != '¿' && it != '¡' }.trim()
 }
 
 /** What says a sentence aloud: its sound, for the page to play. */

@@ -31,8 +31,8 @@ import android.telecom.TelecomManager
 import android.util.Log
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
-import java.util.concurrent.Future
 
 /** The call there is now, from when it rings until it is over. */
 class LiveCall(val asked: CallAsked, val account: String?) {
@@ -77,8 +77,17 @@ class LiveCall(val asked: CallAsked, val account: String?) {
     /** He is unlocking the phone to turn it off for good: until then nothing gives it up for left without an answer. */
     @Volatile var unlocksUntil = 0L
 
-    /** What is said first, made ready while it rings. */
-    @Volatile var hello: Future<Speech.Said>? = null
+    /** What is being heard of what he says, to be read as he says it. */
+    @Volatile var heard = ""
+
+    /** The last that was asked and answered: it stays over what comes next. `his`: what of it a locked phone does not show. */
+    class Past(val asked: String, val answer: String, val his: Boolean)
+
+    @Volatile var past: Past? = null
+
+    /** What is said first, made ready while it rings; and how long he waited each time for Boni to answer, in ms. */
+    @Volatile var speech: CallSpeech? = null
+    val replies = CopyOnWriteArrayList<Long>()
 }
 
 /**
@@ -99,7 +108,6 @@ object Calls {
     /** What is told to the server, in its order; and the server's calls, which wait for it. */
     private val telling = Executors.newSingleThreadExecutor()
     private val asking = Executors.newSingleThreadExecutor()
-    private val making = Executors.newSingleThreadExecutor()
 
     @Volatile var live: LiveCall? = null
         internal set
@@ -256,9 +264,8 @@ object Calls {
     fun shows(app: Context, call: LiveCall) {
         if (live !== call || call.at != LiveCall.At.RINGING || call.shown) return
         call.shown = true
-        val words = CallWords.of(call.asked.language).hello(call.asked.questions.size, call.asked.trial)
-        call.hello = making.submit<Speech.Said> { Speech.get(app).speak(words, call.asked.language) }
         Voice.get(app).warm()
+        call.speech = CallSpeech(app, call.asked.language).apply { soon(CallWords.of(call.asked.language).first(call.asked)) }
         app.getSystemService(NotificationManager::class.java).notify(RINGING_ID, ringing(app, call))
         main.postDelayed({
             if (live === call && call.at == LiveCall.At.RINGING) {
@@ -376,6 +383,7 @@ object Calls {
             live = null
             silence(app)
         }
+        call.speech?.close()
         drop(call, cause)
         // CallService stops by itself: stopped before it shows its notice, Android would end the app.
         redraw()

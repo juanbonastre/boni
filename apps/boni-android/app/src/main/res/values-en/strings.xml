@@ -130,6 +130,7 @@
     <string name="call_speaker">Speaker</string>
     <string name="call_hang_up">Hang up</string>
     <string name="call_over">Call ended</string>
+    <string name="call_took">Boni answered you in %.1f s on average.</string>
     <string name="call_why_no_voice">Boni could not get its voice ready.</string>
     <string name="call_why_no_sound">The phone does not let Boni be heard.</string>
     <string name="call_why_no_microphone">Boni gets no sound from the microphone.</string>
