@@ -193,11 +193,12 @@ class Shell private constructor(context: Context) {
         val recorder = Recorder.get(app)
         // Before the new token is there to send with: the server takes rows only of the device that records.
         recorder.renamed(str("device"), json!!.optString("device", device))
-        // Another one's: what the phone listened for, and when, was not his, nor the devices that began his situations.
+        // Another one's: what the phone listened for, and when, was not his, nor the devices that began his situations, nor the calls he tried.
         if (account() != "$url ${json.optString("user", user)}") {
             Wake.get(app).forget()
             Signs.forget(app)
             Places.forget(app)
+            CallTrials.get(app).forget()
         }
         tokens.write(token)
         prefs.edit()
@@ -215,6 +216,8 @@ class Shell private constructor(context: Context) {
         QueueWorker.warm(app)
         CopyWorker.schedule(app)
         WidgetWorker.refresh(app)
+        // What was deleted here with the session closed is still there.
+        CallTrials.tell(app)
         emitSettings()
         emit?.invoke(JSONObject().put("type", "changed").put("what", "all"))
         return JSONObject().put("ok", true).put("settings", clientSettings())

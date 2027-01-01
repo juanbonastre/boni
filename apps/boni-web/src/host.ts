@@ -505,8 +505,37 @@ export interface CallsHost {
   ready(): Promise<CallsPhone>;
   /** The phone's own screen where an app is let show itself over the lock. */
   openScreen(): void;
-  /** Rings in a few seconds, to hear how it goes; "" or why it cannot. Nothing of it is kept. */
+  /** Rings in a few seconds, to hear how it goes; "" or why it cannot. */
   try(language: string): Promise<string>;
+  /** Those he tried, which the phone keeps for a week (D-186); an app from before keeps none. */
+  trials?: CallTrialsHost;
+}
+
+/** How he says a call he tried went. */
+export const CALL_MARKS = ["good", "fair", "bad"] as const;
+export type CallMark = (typeof CALL_MARKS)[number];
+/** What the phone kept of one (CallTrials.kt), as far as it is shown. */
+export interface CallTrial {
+  id: string;
+  began: number;
+  ms: number;
+  mark?: CallMark;
+  /** Its sound is in his server too, as he sent it. */
+  sent?: boolean;
+  /** Each wait of his for an answer, in ms. */
+  replies?: { rest: number; read: number; voice: number }[];
+  events?: { what: string; text?: string }[];
+}
+export interface CallTrialsHost {
+  /** The newest first. */
+  all(): Promise<CallTrial[]>;
+  mark(id: string, mark: CallMark | null): Promise<unknown>;
+  /** One, or all; here and in the server. */
+  remove(id: string | null): Promise<unknown>;
+  /** What the microphone heard, at 16,000 samples a second; null when it is not here any more. */
+  sound(id: string): Promise<Int16Array<ArrayBuffer> | null>;
+  /** Gives that one's sound to the server; "" or why not: `gone`, `offline`, `refused`. */
+  send(id: string): Promise<string>;
 }
 
 /** The Bluetooth devices that begin his situations on this phone (docs/llamadas.md §12, D-127). No address ever comes here. */

@@ -581,6 +581,8 @@ minute» del registro, que siguen donde estaban.
 - **Historial**: en qué paso va su cambio a hechos y si algo no cuadra (`docs/datos.md` §6.2): cuentas, nunca lo que dice un cambio. Lo
   dan `server_measures`, `diagnose` y la ruta de la app, que aún no lo enseña.
 - **Qué falló**: lo de «Cuando algo deja de funcionar», «El historial». A un asistente se lo da `server_failures`.
+- **Sus llamadas de prueba**: el registro de las de la última semana, con `call_trials`, y el sonido de las que él envió, con
+  `call_trial_sound` (`docs/llamadas.md` §13). En Ajustes de la app del móvil, entero; aquí no se enseñan.
 - **Copias**: cuántas guarda el servidor de la cuenta y si cada una volvería entera (A-58): las que no, por su día y con qué les
   pasa. Al arrancar, después de la más nueva, abre las demás una a una en otro hilo; hasta que acaba (unos minutos) dice cuántas
   quedan. Una antigua dañada se dice aquí y no avisa: el aviso es de la más nueva. A un modelo no se le dice cuántos

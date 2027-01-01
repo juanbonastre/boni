@@ -2004,8 +2004,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   it is turned on, and only from the phone that rings: elsewhere it is disabled and says where it is done, and once on it
   says «Llama a pixel» and can be changed or turned off. On that phone, first what it still needs, one thing at a time with
   the button that gives it (the microphone, the notices, the download of the voices with its «%», the screen over the lock),
-  then «Probar una llamada», which rings in a few seconds and keeps nothing. Then the hours, how many a day and the time
+  then «Probar una llamada», which rings in a few seconds. Then the hours, how many a day and the time
   between two. A server or an app from before shows none of it.
+- **«Llamadas de prueba»** (task 430, D-186; `CallTrialList.tsx`), last of Avisos, on the phone that made them and only while there is
+  any: a line says that they delete themselves after 7 days and where the sound is. Each: when it was, with the bin at its right, pressed twice; how long it lasted and its
+  average wait; «Entendió: «…»», or «No entendió nada.»; and under that, in one row that wraps, «Bien · Regular · Mal» (a segmented
+  control; the one pressed again is taken back), ▶ that turns into ■ while it is heard (one at a time), «Enviar», which gives way to
+  «Enviada». «Borrar todas» at the end, also twice. After deleting, the focus goes to the list's name.
+  The call's own screen asks «¿Cómo ha ido?» as a try ends, with the same three, and waits 30 seconds for it.
 - **«Situaciones»** (task 373, D-127; `SituationSettings.tsx`, docs/llamadas.md §12; shown only where the server has them
   turned on, `SITUATIONS`): a section of its own in Ajustes, after
   Avisos. A line says what they are for; then each one with its name, what begins it («Al conectarse este móvil a: …», or

@@ -285,6 +285,26 @@ class CallScreenTest {
     }
 
     @Test
+    fun atTheEndOfAKeptTryHeSaysHowItWent() {
+        fun over(kept: Boolean) = LiveCall(asked.copy(trial = true), "cuenta").apply {
+            at = LiveCall.At.OVER
+            talked = true
+            if (kept) trace = CallTrace(app.cacheDir, 0)
+        }
+        assertFalse("¿Cómo ha ido?" in seen(over(kept = false)))
+        val call = over(kept = true)
+        open(call) { v ->
+            assertTrue(views(v).map { it.text.toString() }.containsAll(listOf("¿Cómo ha ido?", "Bien", "Regular", "Mal")))
+            SystemClock.sleep(1_000)
+            press(v, "Regular")
+            assertEquals(listOf("Regular"), views(v).filter { it.isSelected }.map { it.text.toString() })
+        }
+        assertEquals("fair", CallTrials.MARKS[call.mark])
+        // Its screen made again, it is still said.
+        open(call) { v -> assertEquals(listOf("Regular"), views(v).filter { it.isSelected }.map { it.text.toString() }) }
+    }
+
+    @Test
     @Config(qualifiers = "en-w320dp-h480dp")
     fun inEnglishItIsSaidInEnglish() {
         val call = talking("", his = false).apply {
@@ -294,5 +314,10 @@ class CallScreenTest {
         assertTrue("It is very noisy and Boni did not hear you well." in seen(call))
         val asking = CallTalk.Asking("Is now a good time?", listOf("Yes", "No"), trouble = CallWhy.NOISE)
         assertTrue(seen(listening(asking)).containsAll(listOf("It is very noisy", "I cannot hear you well. Say it closer, or touch it here.", "Speaker", "Yes")))
+        val tried = LiveCall(asked.copy(trial = true), "cuenta").apply {
+            at = LiveCall.At.OVER
+            trace = CallTrace(app.cacheDir, 0)
+        }
+        assertTrue(seen(tried).containsAll(listOf("How did it go?", "Well", "So-so", "Badly")))
     }
 }

@@ -140,6 +140,10 @@
     <string name="call_why_too_long">The call reached its ten minutes.</string>
     <string name="call_why_cut">Something failed on the phone and the call was cut.</string>
     <string name="call_go_on">Continue in Boni</string>
+    <string name="call_trial_how">How did it go?</string>
+    <string name="call_trial_good">Well</string>
+    <string name="call_trial_fair">So-so</string>
+    <string name="call_trial_bad">Badly</string>
     <string name="call_trial">Test</string>
     <string name="call_trial_question">How does this call sound?</string>
 </resources>

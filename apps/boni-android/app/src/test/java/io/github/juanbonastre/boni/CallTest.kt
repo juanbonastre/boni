@@ -659,7 +659,7 @@ class CallTest {
     }
 
     @Test
-    fun `D-127 it lasts ten minutes at most, and a try says that nothing is kept`() {
+    fun `D-127 it lasts ten minutes at most, and a try says that it is kept for a week`() {
         val l = Line("sí", "uno", "", "dos", "").apply { each = 4 * 60_000L }
         l.next.add(CallRules.questions(JSONArray(listOf(question(step = "s_2"))))!!)
         assertEquals(CallTalk.End.LEFT, l.talk(question(), question(step = "s_2"), test = this))
@@ -674,7 +674,7 @@ class CallTest {
         val t = Line("yes", "fine", "").apply { how = CallTalk.Sent.How.TRIAL }
         t.talk(question(), language = "en", trial = true, test = this)
         assertTrue(t.said.first().contains("This is a test"))
-        assertTrue(t.said.contains("This is how it sounds. As it is a test, I save nothing."))
+        assertTrue(t.said.contains("This is how it sounds. I keep this test for a week, to see how it went."))
         // Put off, it promises no other call.
         val off = Line("no", "en quince minutos")
         assertEquals(CallTalk.End.LATER, off.talk(question(), trial = true, test = this))

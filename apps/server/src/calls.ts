@@ -18,6 +18,7 @@ import { momentOf, stillDue } from "./automations/moment.ts";
 import { answerRunGoing, askGivenOf, cancelWaits, runAsks } from "./automations/runs.ts";
 import { runMayRing, situationOfRun } from "./automations/situation.ts";
 import type { PeopleEvent } from "./automations/waits.ts";
+import { sweepTrials } from "./callTrials.ts";
 import {
   type CallAnswer,
   type CallRule,
@@ -233,6 +234,11 @@ export interface CallsOptions {
     message: Record<string, unknown>,
     o: { ttl: number; counts: boolean },
   ) => Promise<boolean>;
+  /** The calls he tried (callTrials.ts, D-186): where the sounds he sent are, and whether that phone has a session. */
+  trials?: {
+    sounds: (account: number) => string | null;
+    signedIn: (account: number, device: string) => boolean;
+  };
   /** Whether that device takes Boni's notices, so it can be told to ring. */
   reaches: (account: number, device: string) => boolean;
   /** Whether an event with an hour is going on now in his calendars; `leaving`: one that ends within so long is not. */
@@ -857,6 +863,9 @@ export class Calls {
     for (const account of accounts) {
       if (!host.hasStore(account)) continue;
       const store = host.store(account);
+      const { trials } = this.o;
+      if (trials)
+        sweepTrials(store, trials.sounds(account), this.now(), (d) => trials.signedIn(account, d));
       if (!stateOf(store).calls.length) continue;
       all.push(this.lane(account, () => this.look(account, store)));
     }
