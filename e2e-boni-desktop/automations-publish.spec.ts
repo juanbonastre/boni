@@ -273,10 +273,9 @@ test.describe("«Ejecuciones» in the desktop app (F14d P2)", () => {
     });
     const id = made.id as string;
     await openAutomation(w, NAME, 3);
-    // Published from its screen, then run from «⋯»: with no fields it starts at once.
+    // Published from its screen, then run from the header: with no fields it starts at once.
     await publish(w);
-    await head(w).getByRole("button", { name: "Más" }).click();
-    await w.getByRole("menuitem", { name: "Ejecutar", exact: true }).click();
+    await head(w).getByRole("button", { name: "Ejecutar", exact: true }).click();
     await expect(head(w).getByRole("tab", { name: "Ejecuciones" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -418,8 +417,7 @@ test.describe("«Ejecuciones» in the desktop app (F14d P2)", () => {
       },
     });
     const go = async () => {
-      await head(w).getByRole("button", { name: "Más" }).click();
-      await w.getByRole("menuitem", { name: "Ejecutar", exact: true }).click();
+      await head(w).getByRole("button", { name: "Ejecutar", exact: true }).click();
     };
     /** How many rows are marked on the server, read a page of rows at a time. */
     const marked = async () => {
@@ -737,8 +735,7 @@ test.describe("what a run tells and asks in the desktop app (F14d P3)", () => {
     await expect(runBar(w).locator(".auto-run-proposal")).toHaveText("Propuesta aceptada");
     // Read again by another run, what was accepted is still from outside (AU-170).
     await runsOf(w, "Releer las copias", 3, 0);
-    await head(w).getByRole("button", { name: "Más" }).click();
-    await w.getByRole("menuitem", { name: "Ejecutar", exact: true }).click();
+    await head(w).getByRole("button", { name: "Ejecutar", exact: true }).click();
     await expect(runBar(w)).toContainText("Completada", { timeout: 60_000 });
     await expect(runBar(w)).toContainText("Creó 3 filas en Tareas · con datos de fuera");
     expect(await tareas(w)).toBe((before as number) + 6);
@@ -764,8 +761,7 @@ test.describe("what a run tells and asks in the desktop app (F14d P3)", () => {
     await expect(runBar(w).locator(".auto-run-proposal")).toHaveCount(0);
     const before = (await tareas(w)) as number;
     // By hand: the same version and the same rows get the same decision.
-    await head(w).getByRole("button", { name: "Más" }).click();
-    await w.getByRole("menuitem", { name: "Ejecutar", exact: true }).click();
+    await head(w).getByRole("button", { name: "Ejecutar", exact: true }).click();
     // Two starts: the dialog asks which, «Disparado por el usuario» first.
     const start = w.getByRole("dialog", { name: "Ejecutar" });
     await expect(start.getByRole("radio", { name: "Disparado por el usuario" })).toBeChecked();

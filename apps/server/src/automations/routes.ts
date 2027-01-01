@@ -115,7 +115,7 @@ export const RUN_ACTIONS: Readonly<Record<string, AutomationAction>> = {
     effect: "flow",
     undo: "«Deshacer lo que hizo» in the run (automations.undo_run): all it saved, or nothing",
     control:
-      "«Ejecutar» in the list's row, the header's «⋯» and the publish notice; «Reintentar» in a run",
+      "«Ejecutar» in the list's row, the editor's header and the publish notice; «Reintentar» in a run",
   },
   "automations.undo_run": {
     effect: "touch",

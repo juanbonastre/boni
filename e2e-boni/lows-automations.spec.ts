@@ -293,7 +293,7 @@ test.describe("on the computer", () => {
     // «Guardado» is still said to a reader, and takes no room beside it.
     await expect(saved(page)).toHaveText("Guardado");
     expect((await box(saved(page))).width).toBeLessThanOrEqual(1);
-    await expect(logLine(page)).toHaveText("Completada");
+    await expect(logLine(page)).toHaveText("Prueba completada · no avisó ni guardó");
     await expect(logLine(page)).toHaveAttribute("title", /Última prueba .*7 pasos/);
     // A change: one word too.
     await nameBox(page).fill("Revisar lo pendiente");

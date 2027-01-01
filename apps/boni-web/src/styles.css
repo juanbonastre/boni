@@ -15105,6 +15105,7 @@ tr[data-boni-pointed] > td {
 }
 .auto-flow {
   position: relative;
+  container: auto-flow / inline-size;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -16086,9 +16087,14 @@ fieldset.auto-list {
 /* «Probar» (E, AU-64): bottom centre of the canvas, with the «Registro» folded beside it in one line. */
 .auto-test-bar {
   position: absolute;
-  left: 50%;
+  /* Centred by its margins: from «left: 50%» it could take only half the canvas, and its line was cut with room to spare. */
+  left: 0;
+  right: 0;
   bottom: 10px;
-  transform: translateX(-50%);
+  width: fit-content;
+  margin-inline: auto;
+  /* Moves nothing: with it its boxes open in the browser's top layer (Popover.tsx, `toWindow`), over «+» and its panel. */
+  transform: translateX(0);
   z-index: 5;
   display: flex;
   align-items: center;
@@ -16104,11 +16110,37 @@ fieldset.auto-list {
   .auto-test-bar {
     left: 10px;
     right: 10px;
-    transform: none;
+    width: auto;
     max-width: none;
   }
   .auto-zoom {
     bottom: 78px;
+  }
+}
+/* The same where the canvas itself is narrow (a small window, the conversation beside it): the bar takes its width and the
+   zoom goes over it, so that «no avisa ni guarda» is read whole (D-188). Narrower still, «Registro» is only heard. */
+@container auto-flow (max-width: 760px) {
+  .auto-test-bar {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-width: none;
+  }
+  /* Not in a canvas with no bar: a run's, a version's, an empty one. */
+  .auto-zoom:has(~ .auto-test-bar) {
+    bottom: 78px;
+  }
+}
+@container auto-flow (max-width: 560px) {
+  .auto-log-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .auto-log > .auto-log-line {
+    -webkit-line-clamp: 3;
   }
 }
 .auto-test-go {
@@ -16132,9 +16164,11 @@ fieldset.auto-list {
 }
 .auto-log-line {
   min-width: 0;
+  /* A second line where one does not fit: what a test does not do is read whole (D-188). */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 button.auto-log-line {
   font: inherit;
@@ -17110,7 +17144,7 @@ button.auto-log-line {
 .auto-head > .auto-published,
 .auto-head .auto-switch,
 .auto-head .auto-publish,
-.auto-head .auto-run-phone,
+.auto-head .auto-run-go,
 .auto-head > .icon-btn {
   flex-shrink: 0;
 }
@@ -18461,7 +18495,7 @@ button.auto-log-line {
 }
 /* «Ejecutar» at the end of the name's line, whose words may take two: at its size it no longer fits beside the switch. */
 .auto-head.phone:has(.auto-run-phone) > .auto-name {
-  flex: 1 1 calc(100% - 120px);
+  flex: 1 1 calc(100% - 140px);
 }
 .auto-head.phone .auto-name.look {
   white-space: normal;

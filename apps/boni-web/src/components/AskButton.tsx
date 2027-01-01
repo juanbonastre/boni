@@ -30,8 +30,8 @@ export interface Writer {
 export const WriterContext = createContext<Writer | null>(null);
 
 /**
- * «Pedir a Boni» on the bar of «Probar», with what else is done to the whole draft: the header keeps its six things
- * (AU-62). Nothing where the automation is only looked at, nor in one of Boni's own.
+ * «Pedir a Boni» on the bar of «Probar», with what else is done to the whole draft: the header keeps to its own
+ * things (AU-62). Nothing where the automation is only looked at, nor in one of Boni's own.
  */
 export function AskButton() {
   const writer = useContext(WriterContext);
