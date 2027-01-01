@@ -7,6 +7,40 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2027-01-01 (eighty-fourth) — Boni desktop 0.4.127 · Boni Android
+
+What it brings is «Ajustes → Voz», to choose what hears you and the voice Boni speaks with, on the computer and on the
+phone. It carries all of release 83 too, for who did not install it: calls that understand whole sentences again, test
+calls that are kept for a week, the summary of a list that no longer fails for being long, and «Ejecutar» in sight.
+
+Boni speaks with another voice, «Voz 2», until one is chosen; the one of before is «Voz 1». What hears you does not change
+until you choose another.
+
+Needs:
+- **The server does not change since release 83**: it is 0.8.158. One that is still on 0.8.157 (release 82) goes straight to
+  it, from «Ajustes → Servidor», also on the phone, with the owner's one-time code. «Voz» does not need it; the summary of
+  a list does, and so does an assistant that reads the test calls.
+- **Boni Android, 0.2.868**, from main, through Obtainium. Coming from release 82, it is also the one that understands whole
+  sentences again. Then «Ajustes → Voz»: the one in use says so, and another is downloaded with its button: 488 MB for
+  Parakeet Ultra, with 1.4 GB free while it comes, and 55 MB for TinyASR. Best with Wi-Fi.
+- **To compare them**: one call of «Probar una llamada», in «Ajustes → Avisos», with each, answered with whole sentences.
+  Its list says which one each call used and how he said it went.
+- **Boni desktop, 0.4.127**, with «Actualizar» in «Ajustes → Escritorio»; 0.4.126 can be skipped. What is chosen on one
+  device is not chosen on the other.
+- In any order. Boni Calendar's apps do not change.
+- Going back to the apps of release 83 is possible: they hear with Parakeet v3 and speak in the first voice, and where v3
+  was deleted, or never downloaded, they ask to download it.
+
+Not verified: a real phone, which is what says how long each one takes there and how well it hears in a call.
+
+What it brings:
+- **«Ajustes → Voz» lets you choose what hears you and the voice Boni speaks with**, on the computer and on the phone, each
+  with its own choice. To understand you there are three, free and on the device: Parakeet Ultra, which understands best;
+  Parakeet v3, the one until now; and TinyASR, much smaller and quicker, only in Spanish. To speak to you, ten voices, which can be heard before choosing.
+- Boni now speaks with «Voz 2» until you choose another. What hears you does not change until you choose: what you had goes on.
+  A new device gets Parakeet Ultra when you ask for the download.
+- The list of test calls says which ones each call used, to compare them.
+
 ## 2027-01-01 (eighty-third) — server 0.8.158 · Boni desktop 0.4.126 · Boni Android
 
 What it brings is, above all, a Boni that understands whole sentences again, in its calls, in «Hablar» and when dictating:
