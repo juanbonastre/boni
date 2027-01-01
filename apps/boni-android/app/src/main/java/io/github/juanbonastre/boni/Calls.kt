@@ -80,8 +80,8 @@ class LiveCall(val asked: CallAsked, val account: String?) {
     /** What is being heard of what he says, to be read as he says it. */
     @Volatile var heard = ""
 
-    /** The last that was asked and answered: it stays over what comes next. `his`: what of it a locked phone does not show. */
-    class Past(val asked: String, val answer: String, val his: Boolean)
+    /** The last that was asked and what he answered, which a locked phone does not show: it stays over what comes next. */
+    class Past(val asked: String, val answer: String)
 
     @Volatile var past: Past? = null
 

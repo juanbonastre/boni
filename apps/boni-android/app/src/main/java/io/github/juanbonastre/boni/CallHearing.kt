@@ -147,9 +147,6 @@ class Turn(private val waitMs: Long, private val longestMs: Long, private val re
         private set
 
     /** He said something of which no words were made: it is asked again, with no more waiting. */
-    var unclear = false
-        private set
-
     private fun unclear(cutter: Cutter) = cutter.silentMs >= UNCLEAR_MS && cutter.voiceMs in WORD_MS until NOISE_MS
 
     private var words = ""
@@ -167,6 +164,12 @@ class Turn(private val waitMs: Long, private val longestMs: Long, private val re
         this.text = text
     }
 
+    /** Its clock begins again, that much later. */
+    fun later(ms: Long) {
+        since -= ms
+        read -= ms
+    }
+
     /** Whether to stop listening, at `at`. `all`: what was heard is read whole, with nothing on its way. */
     fun over(at: Long, cutter: Cutter, all: Boolean): Boolean {
         val rest = rest(text)
@@ -178,7 +181,6 @@ class Turn(private val waitMs: Long, private val longestMs: Long, private val re
             words.isEmpty() -> read >= waitMs + againMs
             else -> read - since >= rest + steadyMs
         }
-        unclear = whole && words.isEmpty() && unclear(cutter)
         val over = whole || at >= longestMs
         if (over) noisy = if (words.isEmpty()) read > 0 && cutter.voiceMs >= NOISE_MS else whole && !rested
         return over
@@ -189,7 +191,7 @@ class Turn(private val waitMs: Long, private val longestMs: Long, private val re
         private const val NOISE_MS = 2_000
 
         /** A short word, at the least; and how long after it nothing more is waited for. */
-        private const val WORD_MS = 160
+        const val WORD_MS = 160
         private const val UNCLEAR_MS = 2_000
     }
 }
@@ -222,7 +224,9 @@ class Listening(
     var flat = true
         private set
     val noisy get() = turn.noisy
-    val unclear get() = turn.unclear
+
+    /** Something sounded as a voice, and no words were made of it: that is no silence of his. */
+    val unclear get() = turn.text.isBlank() && cutter.voiceMs >= Turn.WORD_MS
 
     /** The words so far, how much voice there was, and how long ago the last of it was. */
     val words get() = turn.text
@@ -232,6 +236,7 @@ class Listening(
     /** Boni is done speaking: he is waited for from now on. */
     fun yours() {
         earlyAt -= ms
+        turn.later(ms)
         yoursAt = samples * 1000 / Cutter.RATE
     }
 
@@ -298,7 +303,7 @@ class Around {
     private val shares = ArrayDeque<Double>()
     private val said = ArrayDeque<Double>()
 
-    /** The same while neither speaks: others who talk nearby go up and down, and it takes the loudest of it. */
+    /** The same while neither speaks: others who talk nearby go up and down. */
     private val calm = ArrayDeque<Double>()
 
     /**
@@ -311,13 +316,14 @@ class Around {
         if (!his && said.max() < QUIET) add(calm, heard, NOISE)
         val noise = maxOf(
             if (levels.size < ENOUGH) 0.0 else low(levels, 0.15) * OVER_NOISE,
-            if (calm.size < ENOUGH) 0.0 else low(calm, 0.9) * OVER_CALM,
+            // A «¿diga?» of his before Boni speaks is not the noise of the place: it has silences in it.
+            if (calm.size < KNOWN) 0.0 else minOf(low(calm, 0.5) * OVER_CALM, low(calm, 0.15) * OVER_LOWEST),
         )
         // It comes back a little late.
         val recent = said.max()
         if (recent < QUIET) return noise
-        if (boni >= QUIET) add(shares, heard / recent, LEARNS)
-        val share = if (shares.size < ENOUGH) UNKNOWN else low(shares, 0.9)
+        if (!his && boni >= QUIET) add(shares, heard / recent, LEARNS)
+        val share = if (shares.size < ENOUGH) UNKNOWN else low(shares, 0.6)
         return maxOf(noise, minOf(share, MOST) * CLEARLY * recent)
     }
 
@@ -336,11 +342,13 @@ class Around {
         const val LEARNS = 250
         const val NOISE = 200
         const val OVER_NOISE = 2.2
-        const val OVER_CALM = 1.25
+        const val OVER_CALM = 1.9
+        const val OVER_LOWEST = 5
+        const val KNOWN = 75
         const val QUIET = 0.005
         const val UNKNOWN = 0.2
         const val MOST = 0.4
-        const val CLEARLY = 1.8
+        const val CLEARLY = 2.5
     }
 }
 
@@ -405,7 +413,7 @@ object Heard {
         "^(no|que no|nada|para nada|que va|nunca|todavia no|aun no|ahora no|hoy no|mejor no|creo que no|tampoco|" +
             "nope|not yet|not really|never|i don t think so)( |$)",
     )
-    /** «No» that says yes, and what turns either into something else. */
+    /** «No» that says yes to a good moment, and may say either to a question; and what turns a yes or a no into something else. */
     private val NO_MATTER = Regex("^(no )?no (pasa nada|hay problema|me importa|problem|worries)( |$)")
     private val TURNS = Regex("(^| )(pero|aunque|depende|no se|quiza|quizas|a lo mejor|but|maybe|depends|not sure|don t know)( |$)")
 
@@ -424,7 +432,7 @@ object Heard {
         val s = bare(heard)
         yesOrNo(s)?.let { return it }
         if (TURNS.containsMatchIn(s)) return null
-        if (NO_MATTER.containsMatchIn(s)) return true
+        if (NO_MATTER.containsMatchIn(s)) return null
         if (NO_OPENS.containsMatchIn(s)) return if (" $s ".contains(" si ") || " $s ".contains(" yes ")) null else false
         if (YES_OPENS.containsMatchIn(s)) return if (" $s ".contains(" no ") || " $s ".contains(" not ")) null else true
         return null
@@ -433,16 +441,40 @@ object Heard {
     /** Whether it is Boni's own voice come back: what was heard is a part of what it was saying. */
     fun echo(heard: String, saying: String): Boolean = plain(heard).let { it.isEmpty() || " ${plain(saying)} ".contains(" $it ") }
 
-    private val DENIES = Regex("^(no|nope|que no|eso no|asi no|mal|incorrecto|te equivocas|te has equivocado|equivocado|that s not|that is not|wrong|incorrect|you got it wrong)( |$)")
+    private val DENIES = Regex(
+        "^(mal|incorrecto|falso|te equivocas|te has equivocado|equivocado|wrong|incorrect|you got it wrong)( |$)|" +
+            "(^| )(no|nope|not|nunca|tampoco|que va|para nada|nada de eso)( |$)",
+    )
 
-    /** After what it understood is read back, whether he says that it is not that: a correction begins so too. */
-    fun denies(heard: String): Boolean = DENIES.containsMatchIn(plain(heard))
+    /** «Y no olvides la leche» goes on with what he was saying; «y no» does not. */
+    private val GOES_ON = Regex("^(y|and) .*(?<! no| not)$")
 
-    private val AGREES = Regex("^(si|vale|claro|correcto|exacto|eso es|perfecto|bien|muy bien|ok|okay|yes|yeah|right|correct|exactly|that s it|good)( |$)")
-    private val BUT = Regex("(^| )(no|not|pero|but)( |$)")
+    /** After what it understood is read back, whether he says that it is not that, wherever in his words he says it. */
+    fun denies(heard: String): Boolean = plain(heard).let { DENIES.containsMatchIn(it) && !GOES_ON.matches(it) }
 
-    /** The same, whether he says that it is: as yes is said to that, with nothing against it. */
-    fun agrees(heard: String): Boolean = plain(heard).let { AGREES.containsMatchIn(it) && !BUT.containsMatchIn(it) }
+    /** The same, or that there is something else to it: «pero mañana». */
+    fun corrects(heard: String): Boolean = denies(heard) || TURNS.containsMatchIn(plain(heard))
+
+    private const val AGREED = "si|vale|claro|claro que si|correcto|exacto|exactamente|eso es|asi es|eso|perfecto|bien|muy bien|genial|de acuerdo|" +
+        "esta bien|es correcto|es asi|bueno|ok|okay|dale|gracias|thanks|thank you|it is|yes|yeah|yep|right|correct|exactly|that s it|that s right|good|perfect"
+    private val AGREES = Regex("^($AGREED)( ($AGREED))*( (gracias|muchas gracias|boni|bonnie|thanks|thank you))*$")
+
+    /** The same, whether he says that it is, and nothing else: «sí, el martes» corrects it. */
+    fun agrees(heard: String): Boolean = AGREES.matches(bare(heard))
+
+    /**
+     * His words without the end of what Boni was saying, when the microphone heard both: two words of it at the least, as he
+     * may well begin with the one it ended with; and no more than `most`, those that there was time for. What he says after
+     * «…o la semana que viene» may be just that.
+     */
+    fun without(heard: String, saying: String, most: Int = Int.MAX_VALUE): String {
+        val his = plain(heard).split(" ")
+        val boni = plain(saying).split(" ")
+        val n = (minOf(his.size, boni.size, most) downTo 2).firstOrNull { his.take(it) == boni.takeLast(it) } ?: return heard
+        var rest = heard.trim()
+        while (rest.isNotEmpty() && plain(rest).split(" ").size > his.size - n) rest = rest.substringAfter(' ', "")
+        return if (his.size == n) "" else rest
+    }
 
     private val GO_ON = Regex(
         "^(te |me )?(dime|diga|digame|adelante|venga|cuentame|pregunta|preguntame|escucho|viene bien|va bien|cuando quieras|aqui estoy|" +
@@ -457,6 +489,7 @@ object Heard {
     fun goodMoment(heard: String): Boolean? {
         val s = bare(heard)
         if (NOT_NOW.containsMatchIn(s)) return false
+        if (NO_MATTER.containsMatchIn(s)) return true
         return meant(s) ?: if (!TURNS.containsMatchIn(s) && GO_ON.containsMatchIn(s)) true else null
     }
 
@@ -492,5 +525,7 @@ object Heard {
         if (Regex("[,…]\\s*$").containsMatchIn(said)) 3_000
         // A «sí» alone is not the «si» that something follows.
         else if (yesOrNo(said) == null && plain(said).split(" ").last() in HANGING) 3_000
-        else 1_300
+        else RESTS_MS
+
+    const val RESTS_MS = 1_300
 }

@@ -28,7 +28,9 @@ import kotlin.concurrent.thread
  * Boni's voice in a call, made before it is needed: a phone takes as long to make a sentence as to say half of it. What is
  * asked for now goes before what may be said later. It lives in memory, and goes with the call.
  */
-class CallSpeech(private val app: Context, private val language: String) {
+class CallSpeech(private val language: String, private val speak: (text: String, language: String) -> Speech.Said) {
+    constructor(app: Context, language: String) : this(language, { s, l -> Speech.get(app).speak(s, l) })
+
     private val made = HashMap<String, FutureTask<Speech.Said>>()
     private val order = AtomicLong()
     private val lane = ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, PriorityBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
@@ -44,7 +46,7 @@ class CallSpeech(private val app: Context, private val language: String) {
     }
 
     /** For the recogniser to know his language (`VoiceLead`); null until it is made. */
-    private val lead = FutureTask { VoiceLead.of(trimmed(Speech.get(app).speak(VoiceLead.text(language), language))) }
+    private val lead = FutureTask { VoiceLead.of(trimmed(speak(VoiceLead.text(language), language))) }
 
     init {
         make(lead, later = true)
@@ -54,10 +56,22 @@ class CallSpeech(private val app: Context, private val language: String) {
 
     @Synchronized
     fun of(piece: String, later: Boolean = false): Future<Speech.Said> {
-        val kept = made[piece]
-        val of = kept ?: FutureTask { trimmed(Speech.get(app).speak(piece, language)) }.also { made[piece] = it }
+        // One that failed is tried again.
+        val kept = made[piece]?.takeUnless { it.isCancelled || it.isDone && runCatching { it.get() }.isFailure }
+        val of = kept ?: FutureTask { trimmed(speak(piece, language)) }.also { made[piece] = it }
         if (kept == null || !later) make(of, later)
         return of
+    }
+
+    private var guessed = emptyList<String>()
+
+    /** What it would say to what he has said so far: a guess before it that was not begun is let go. */
+    @Synchronized
+    fun guess(text: String) {
+        val pieces = CallWords.pieces(text).filter { it !in made || it in guessed }
+        for (old in guessed - pieces.toSet()) if (made[old]?.cancel(false) == true) made.remove(old)
+        guessed = pieces
+        pieces.forEach { of(it, later = true) }
     }
 
     fun soon(texts: List<String>) = texts.flatMap(CallWords::pieces).forEach { of(it, later = true) }
@@ -72,7 +86,7 @@ class CallSpeech(private val app: Context, private val language: String) {
         /** From what level it is a voice, and how much of the silence around it stays. */
         private const val LEAST = 300
         private const val BEFORE_MS = 40
-        private const val AFTER_MS = 180
+        private const val AFTER_MS = 220
 
         /** The voice comes with almost a second of silence around each sentence: the talk would be slow for nothing. */
         fun trimmed(said: Speech.Said): Speech.Said {
@@ -163,7 +177,11 @@ private class CallMic {
  * The ears, the mouth and the line of a call (`CallTalk.Ports`), with the phone's own microphone and voice. It hears while
  * it speaks: an answer given over its question is one, and Boni is quiet at once.
  */
-class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk.Ports {
+class CallVoice(
+    private val app: Context,
+    private val call: LiveCall,
+    private val recognise: (ByteArray, FloatArray?) -> String = { pcm, lead -> Voice.get(app).recognise(pcm, lead) },
+) : CallTalk.Ports {
     private val speech = call.speech ?: CallSpeech(app, call.asked.language)
     private val hearing = Executors.newSingleThreadExecutor()
     private val around = Around()
@@ -208,7 +226,7 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
         check()
         ears()
         says(text, his)
-        for (s in CallWords.pieces(text)) play(made(speech.of(s), null), null)
+        for (s in CallWords.pieces(text)) made(speech.of(s), null)?.let { play(it, null) }
     }
 
     private fun says(text: String, his: Boolean) {
@@ -220,9 +238,23 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
 
     /** A listening, from when Boni begins to ask: what was heard so far, and whether that is enough to be quiet. */
     private inner class Ear(val asking: CallTalk.Asking, val saying: String, waitMs: Long, longestMs: Long) {
-        val listening = Listening(waitMs, longestMs, { if (asking.answers(it)) ANSWERED_MS else Heard.rest(it) }, ::words)
-        private val since = now()
+        val listening: Listening = Listening(waitMs, longestMs, { said ->
+            val rest = Heard.rest(said)
+            // «Sí,» may have a «pero» coming.
+            if (!asking.answers(clean(said))) rest else if (rest > Heard.RESTS_MS) Heard.RESTS_MS else ANSWERED_MS
+        }, ::words)
         private var looked = 0L
+
+        /** When Boni's first word of it was heard. */
+        var since = Long.MAX_VALUE
+
+        /** How much voice there had been when Boni ended; while it speaks, all of it is over Boni's. */
+        private var before = Int.MAX_VALUE
+
+        /** What he says, without what came back of Boni's own. */
+        fun clean(said: String): String =
+            if (saying.isEmpty() || listening.voiceMs == 0 || before == 0) said
+            else Heard.without(said, saying, before / SPOKEN_MS)
 
         /** The phone was locked at some moment of it. */
         var locked = locked()
@@ -244,36 +276,56 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
                 x.fill(0)
                 x = if (done) null else mic.next(0)
             }
-            if (saying.isNotEmpty() && listening.voiceMs in 1..SOON_MS && now() - since < SOON_MS) over = true
+            if (now() - since in 0 until SOON_MS && listening.voiceMs >= TALKS_MS) over = true
             if (now() - looked >= 100) {
                 looked = now()
                 locked = locked || locked()
             }
-            if (call.heard != listening.words) {
-                call.heard = listening.words
+            val said = if (echoed) "" else clean(listening.words)
+            if (call.heard != said) {
+                call.heard = said
                 Calls.redraw()
                 // What Boni says to it takes its time to be made: it begins as he rests.
-                if (listening.silentMs > 0) asking.next?.let { speech.soon(listOf(it(listening.words))) }
+                if (said.isNotBlank() && listening.silentMs > 0) asking.next?.let { speech.guess(it(said)) }
             }
             return done
         }
 
         /** He speaks over Boni: it lowers its voice, and is quiet once what he says is something. */
         val talks get() = listening.voiceMs >= TALKS_MS && listening.silentMs < 400
-        val enough get() = asking.picked >= 0 || asking.cuts(listening.words, saying)
-        val echoed get() = asking.echoes(listening.words, saying)
+        val enough get() = asking.picked >= 0 || asking.cuts(clean(listening.words), saying)
+
+        /** What was heard is Boni's own voice: none of it came after Boni ended, but for what a room holds of it. */
+        val echoed get() = saying.isNotEmpty() && listening.voiceMs - minOf(before, listening.voiceMs) < ROOM_MS && asking.echoes(listening.words, saying)
+
+        /** Boni is done: what there is of its own voice goes, unless he is talking over the end of it. */
+        fun yours() {
+            if (echoed && listening.silentMs >= ROOM_MS) listening.forget()
+            before = listening.voiceMs
+            listening.yours()
+        }
+
+        fun forget() {
+            listening.forget()
+            before = 0
+            listening.yours()
+        }
     }
 
     /** What is being made, once it is; he can hang up meanwhile, and it is not waited for without end. */
-    private fun made(of: Future<Speech.Said>, ear: Ear?): Speech.Said = try {
+    private fun made(of: Future<Speech.Said>, ear: Ear?): Speech.Said? = try {
         val since = now()
         while (!of.isDone && now() - since < MAKES_MS) {
             check()
             // Nothing is said meanwhile: the screen says that it goes on.
             if (now() - since >= 200) does(LiveCall.Does.WAITS)
-            if (ear == null) Thread.sleep(10) else ear.hear(0.0, 20)
+            if (ear == null) overheard(0.0, 10) else {
+                ear.hear(0.0, 20)
+                // He has answered already: it need not be said.
+                if (ear.enough) break
+            }
         }
-        of.get(0, TimeUnit.MILLISECONDS)
+        if (ear?.enough == true) null else of.get(0, TimeUnit.MILLISECONDS)
     } catch (e: ExecutionException) {
         throw CallTalk.Cannot(CallWhy.NO_VOICE, e.cause)
     } catch (e: TimeoutException) {
@@ -287,7 +339,7 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
         val settles = now() + SETTLES_MS
         while (!begun && !call.sound.settled && now() < settles) {
             check()
-            Thread.sleep(20)
+            if (ear == null) overheard(0.0, 20) else ear.hear(0.0, 20)
         }
         begun = true
         does(LiveCall.Does.SPEAKS)
@@ -313,6 +365,7 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
                 val head = track.playbackHeadPosition
                 if (n < 0 || played.stuck(now(), head)) throw CallTalk.Cannot(CallWhy.NO_SOUND)
                 at += n
+                if (head > 0 && ear != null && ear.since == Long.MAX_VALUE) ear.since = now()
                 if (head > 0 && ended > 0) {
                     call.replies.add(now() - ended)
                     ended = 0
@@ -339,12 +392,15 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
     }
 
     /** While it says what has no answer, it only learns what there is around. */
-    private fun overheard(boni: Double) {
+    private fun overheard(boni: Double, waitMs: Long = 0) {
         val mic = mic ?: return
-        while (true) {
-            val x = mic.next(0) ?: return
-            around.over(boni, Loudness.raw(x.size) { x[it].toInt() })
-            x.fill(0)
+        var x = mic.next(waitMs)
+        if (x == null && mic.failed != null) Thread.sleep(waitMs)
+        while (x != null) {
+            val one = x
+            around.over(boni, Loudness.raw(one.size) { one[it].toInt() })
+            one.fill(0)
+            x = mic.next(0)
         }
     }
 
@@ -373,9 +429,9 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
         // What is long tells its language by itself.
         val lead = if (piece.size < Cutter.RATE * LEADS_S) speech.lead() else null
         piece.fill(0)
-        val said = Voice.get(app).recognise(bytes.array(), lead)
+        val said = recognise(bytes.array(), lead)
         // Lost after the phrase, a short word is now and then heard alone.
-        if (said.isBlank() && lead != null) Voice.get(app).recognise(bytes.array()) else said
+        if (said.isBlank() && lead != null) recognise(bytes.array(), null) else said
     }
 
     /** Its screen is open and shows the answers: a locked phone does not show his. */
@@ -389,8 +445,7 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
         if (saying.isNotEmpty()) says(saying, asking.his)
         call.asking = asking
         return try {
-            // Told what went wrong, he has time to read it and to look for the answer.
-            hear(if (asking.trouble != null && touchable(asking)) TOUCHES_MS else waitMs, longestMs, asking, saying)
+            hear(if (asking.trouble != null && touchable(asking)) CallTalk.TOUCHES_MS else waitMs, longestMs, asking, saying)
         } catch (e: CallTalk.Cannot) {
             if (e.why != CallWhy.NO_MICROPHONE || !touchable(asking)) throw e
             touched(asking, longestMs)
@@ -407,11 +462,8 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
     private fun hear(waitMs: Long, longestMs: Long, asking: CallTalk.Asking, saying: String): CallTalk.Words {
         val ear = Ear(asking, saying, waitMs, longestMs)
         val listening = ear.listening
-        for (s in CallWords.pieces(saying)) if (play(made(speech.of(s), ear), ear)) break
-        if (ear.echoed) listening.forget()
-        // Something is being said, or was said, over it: it may still turn out to be Boni's own voice.
-        var overlaps = listening.voiceMs > 0
-        listening.yours()
+        for (s in CallWords.pieces(saying)) if (play(made(speech.of(s), ear) ?: break, ear)) break
+        ear.yours()
         does(LiveCall.Does.LISTENS)
         var since = now()
         while (asking.picked < 0) {
@@ -423,23 +475,22 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
             val kept = listening.flat && listening.ms >= SILENCED_MS && mic?.silenced() == true
             if (kept || mic?.failed != null || now() - since >= STILL_MS) throw CallTalk.Cannot(CallWhy.NO_MICROPHONE, mic?.failed)
             if (!done) continue
-            if (!overlaps || !ear.echoed) break
-            overlaps = false
-            listening.forget()
-            listening.yours()
+            // Read only now, it turned out to be Boni's own voice: he has still to speak.
+            if (!ear.echoed) break
+            ear.forget()
         }
-        val text = if (asking.picked < 0) listening.text { read(it, asking) } else ""
+        val text = if (asking.picked < 0) ear.clean(listening.text { read(it, asking) }) else ""
         check()
         if (text.isNotBlank()) ended = now() - listening.silentMs
         val answer = asking.names.getOrNull(asking.picked) ?: text
-        if (answer.isNotBlank()) call.past = LiveCall.Past(asking.text, answer, asking.his)
+        if (answer.isNotBlank()) call.past = LiveCall.Past(asking.text, answer)
         return CallTalk.Words(text, ear.locked || locked(), listening.noisy, listening.flat, asking.picked, touchable(asking), ear.over, listening.unclear)
     }
 
     /** With no microphone, his answer can still be touched: he is told so first, and then it is waited for. */
     private fun touched(asking: CallTalk.Asking, longestMs: Long): CallTalk.Words {
         var locked = locked()
-        val end = now() + if (asking.trouble == CallWhy.NO_MICROPHONE) minOf(TOUCHES_MS, longestMs) else 0
+        val end = now() + if (asking.trouble == CallWhy.NO_MICROPHONE) minOf(CallTalk.TOUCHES_MS, longestMs) else 0
         while (asking.picked < 0 && now() < end) {
             check()
             Thread.sleep(50)
@@ -511,12 +562,18 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
         }
     }
 
-    private companion object {
+    internal companion object {
         /** When his words are already an answer, a short rest is the end of them. */
         const val ANSWERED_MS = 500
 
         /** What is shorter than this, in seconds, is read after a phrase in his language. */
+        /** What a word of Boni's takes, at the least. */
+        const val SPOKEN_MS = 120
+
         const val LEADS_S = 4
+
+        /** What a room holds of a voice that has ended, and no word of his. */
+        const val ROOM_MS = 150
 
         /** Voice for this long, over Boni's, is somebody talking; and how low Boni's goes then. */
         const val TALKS_MS = 200
@@ -536,9 +593,6 @@ class CallVoice(private val app: Context, private val call: LiveCall) : CallTalk
 
         /** For the sound to go where it is to be heard. */
         const val SETTLES_MS = 2_000L
-
-        /** For his answer to be touched, when he could not be heard. */
-        const val TOUCHES_MS = 20_000L
 
         /** With no sound at all for this long, whether the system took the microphone away is asked. */
         const val SILENCED_MS = 1_500L

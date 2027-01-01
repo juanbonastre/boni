@@ -987,7 +987,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   dp with their name under them.
   - **The talk is read as it goes**, as a conversation: what Boni says (24 sp, from the left); what it is hearing him say,
     while he says it, in a bubble at the right (20 sp, `--surface-2`, 18 dp corners); and over them, in `--muted` at 16 sp, the
-    last question with its answer. So he sees that he is heard, and what was understood.
+    last question with its answer, when the screen is 600 dp high or more. So he sees that he is heard, and what was understood.
   - **The voice says whose turn it is**, with no reading: 35 thin bars whose last moments go out from the middle to both
     sides (136 dp, 84 on a low screen). In the accent, over a glow of it, Boni speaks; in white, he is listened to. In a
     quiet room they are a row of dots, which run for «Un momento…» and go out when it is over. As it rings, Boni's bubble in

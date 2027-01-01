@@ -105,7 +105,7 @@ class CallActivity : Activity() {
         orb = CallOrb(this).apply { minimumHeight = dp(if (tall) 96 else 64) }
         wave = CallWave(this).apply { loud = { call?.loud ?: 0f } }
         name = text(15f, MUTED).apply { setPadding(0, dp(3), 0, dp(if (tall) 18 else 8)) }
-        state = text(15f, MUTED).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        state = text(15f, MUTED)
         before = text(16f, MUTED).apply { gravity = Gravity.START }
         answered = said(16f, MUTED)
         words = text(WORDS, TEXT).apply { setPadding(0, dp(10), 0, 0) }
@@ -223,6 +223,8 @@ class CallActivity : Activity() {
             else -> CallWave.Looks.HIS
         }
         says(name, Calls.name(this, c.asked))
+        // Read aloud in the talk, «Te escucho» would be heard by Boni as an answer.
+        state.accessibilityLiveRegion = if (talks) View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
         says(state, if (rings) "" else getString(
             when {
                 !talks -> R.string.call_over
@@ -248,11 +250,18 @@ class CallActivity : Activity() {
         words.gravity = if (talks) Gravity.START else Gravity.CENTER_HORIZONTAL
         again.gravity = words.gravity
         says(again, if (trouble.isEmpty()) "" else asked)
-        val past = c.past?.takeIf { talks && tall && trouble.isEmpty() && !(it.his && locked) && it.asked != asked }
+        val past = c.past?.takeIf { talks && tall && trouble.isEmpty() && !locked && it.asked != asked }
         says(before, past?.asked.orEmpty())
         says(answered, past?.answer.orEmpty())
         // What he says is his: a locked phone does not show it.
-        says(heard, if (talks && !locked) c.heard else "")
+        val saying = if (talks && !locked) c.heard else ""
+        val grows = heard.text.toString() != saying
+        says(heard, saying)
+        // What he is saying now is what he looks at, and with it the answers.
+        if (grows && saying.isNotEmpty()) scroll.post {
+            val end = answers.bottom - scroll.height
+            scroll.scrollTo(0, maxOf(0, if (answers.childCount > 0) minOf(end, heard.top) else end))
+        }
         // While he talks Boni says them itself.
         words.accessibilityLiveRegion =
             if (talks && trouble.isEmpty()) View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -303,6 +312,8 @@ class CallActivity : Activity() {
 
     /** Two short ones side by side, as «Sí» and «No»; any others, one under the other. */
     private fun choices(asking: CallTalk.Asking, names: List<String>) {
+        // The second of two quick touches is not for the next question, whose answers come to the same place.
+        val asked = SystemClock.uptimeMillis()
         val short = names.size == 2 && names.all { it.length <= SHORT }
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -310,7 +321,7 @@ class CallActivity : Activity() {
         }
         if (short) answers.addView(row, MATCH_PARENT, WRAP_CONTENT)
         names.forEachIndexed { i, s ->
-            val answer = pill(s) { asking.pick(i) }.apply { minWidth = dp(96) }
+            val answer = pill(s) { if (SystemClock.uptimeMillis() - asked >= TWICE_MS) asking.pick(i) }.apply { minWidth = dp(96) }
             if (short) row.addView(answer, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(6), 0, dp(6), 0) })
             else answers.addView(answer, under(first = i == 0))
         }

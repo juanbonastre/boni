@@ -74,8 +74,12 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
         fun cuts(said: String, saying: String) =
             !Heard.echo(said, saying) && (answers(said) || ' ' in Heard.plain(said))
 
-        /** Whether that is Boni's own voice come back: a part of what it was saying, and no answer to it. */
-        fun echoes(said: String, saying: String) = said.isNotBlank() && Heard.echo(said, saying) && !answers(said)
+        /**
+         * Whether that is Boni's own voice come back: a part of what it was saying. One word of it that answers is his: «Dime
+         * sí o no».
+         */
+        fun echoes(said: String, saying: String) =
+            said.isNotBlank() && Heard.echo(said, saying) && (' ' in Heard.plain(said) || !answers(said))
 
         fun after(trouble: CallWhy?) = Asking(text, names, his, hisNames, trouble, answers, next)
     }
@@ -123,7 +127,9 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
         var ask = first
         var trouble: CallWhy? = null
         for (n in 1..TRIES) {
-            val said = hear(asking.after(trouble), ask, longestMs = longestMs)
+            // Told what went wrong, he has time to read it and to look for the answer.
+            val touches = trouble != null && asking.names.isNotEmpty()
+            val said = hear(asking.after(trouble), ask, longestMs = if (touches) maxOf(longestMs, TOUCHES_MS) else longestMs)
             if (said.picked >= 0 || said.text.isNotBlank()) read(said)?.let {
                 why = null
                 return it
@@ -220,7 +226,7 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
         val told = when (q.answer) {
             "yesNo" -> listOf(words.understood(words.yes), words.understood(words.no))
             "one" -> q.options.map(words::understood)
-            else -> listOf(words.isIt(""))
+            else -> listOf(words.isIt(""), words.right)
         }
         return told + if (asked.trial) words.trial else words.saved
     }
@@ -228,46 +234,89 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
     /** One question, answered and sent; null when nothing was made of what he said. */
     private fun answer(q: CallQuestion): Sent? = when (q.answer) {
         "yesNo" -> yesNo(q)
-        "one" -> until(
-            Asking(words.plain(q.text), q.options, his = true, hisNames = true, answers = { Heard.option(it, q.options) >= 0 }),
-            asks(q),
-            words.oneOf(q.options),
-        ) { w ->
-            (if (w.picked >= 0) w.picked else Heard.option(w.text, q.options)).takeIf { it >= 0 }?.let { it to w }
-        }?.let { (choice, w) ->
-            given(q.options[choice], w, q, JSONObject().put("choice", choice))
-        }
+        "one" -> one(q)
         else -> written(q)
     }
 
-    /** A plain yes or no is one; said in other words, it is read back first, and he can say that it is not that. */
+    private fun one(q: CallQuestion): Sent? {
+        var ask = asks(q)
+        for (n in 1..TRIES) {
+            val asking = Asking(words.plain(q.text), q.options, his = true, hisNames = true, answers = { Heard.option(it, q.options) >= 0 })
+            val (choice, w) = until(asking, ask, words.oneOf(q.options)) { w ->
+                (if (w.picked >= 0) w.picked else Heard.option(w.text, q.options)).takeIf { it >= 0 }?.let { it to w }
+            } ?: return null
+            given(q.options[choice], w, q, JSONObject().put("choice", choice)) { s ->
+                Heard.option(s, q.options).takeIf { it >= 0 }?.let { it == choice }
+            }?.let { return it }
+            ask = words.oneOf(q.options)
+        }
+        return null
+    }
+
+    /** A plain yes or no is one; said in other words, it is read back first, and only his yes or his silence sends it. */
     private fun yesNo(q: CallQuestion): Sent? {
         var ask = words.plain(q.text)
         for (n in 1..TRIES) {
-            val asking = Asking(words.plain(q.text), words.yesNo, his = true, answers = { Heard.meant(it) != null })
+            val asking = Asking(words.plain(q.text), words.yesNo, his = true, answers = { Heard.meant(it) != null }, next = { said ->
+                Heard.meant(said)?.let { if (it) words.yes else words.no }
+                    ?.let { if (Heard.yesOrNo(said) != null) words.understood(it) else words.isIt(it) }.orEmpty()
+            })
             val (yes, w) = until(asking, ask, words.yesOrNo) { w -> yes(w, Heard::meant)?.let { it to w } } ?: return null
             val name = if (yes) words.yes else words.no
             val answer = JSONObject().put("yes", yes)
-            if (w.picked >= 0 || Heard.yesOrNo(w.text) != null) return given(name, w, q, answer)
-            val reply = confirm(words.isIt(name), q, answer, w)
-            if (yes(reply) { !Heard.denies(it) } != false) return by.send(q, answer, w.locked || reply.locked)
-            why = CallWhy.NOT_UNDERSTOOD
+            if (w.picked >= 0 || Heard.yesOrNo(w.text) != null) given(name, w, q, answer) { s ->
+                // «Vale» to «Has dicho: no» is not another answer; «sí» may be.
+                Heard.meant(s)?.let { if (it == yes) true else if (Heard.plain(s) in listOf("si", "yes", "no")) false else null }
+            }?.let { return it }
+            else {
+                val reply = confirm(words.isIt(name), q, answer, w.locked)
+                if (agreed(reply)) return by.send(q, answer, w.locked || reply.locked)
+                why = CallWhy.NOT_UNDERSTOOD
+            }
             ask = words.yesOrNo
         }
         return null
     }
 
-    /** Sent, and told to him. Touched, there is nothing to take wrong: it goes first, as he may hang up at once. */
-    private fun given(name: String, w: Words, q: CallQuestion, answer: JSONObject): Sent {
-        if (w.picked < 0) back(words.understood(name), q, answer, w.locked)
-        val sent = by.send(q, answer, w.locked)
-        if (w.picked >= 0) by.say(words.chosen(name), his = true)
-        return sent
+    /** What he says to what was read back: a yes, or a silence that is one. Something said and not understood is neither. */
+    private fun agreed(w: Words) = if (w.picked >= 0) w.picked == 0 else if (w.text.isBlank()) !w.unclear && !w.noisy else Heard.agrees(w.text)
+
+    /** In a noise he was asked twice whether it is that, and nothing of it is a no. */
+    private fun silentInNoise(w: Words) = w.picked < 0 && w.text.isBlank() && w.noisy
+
+    /** What was understood, read back: he says whether it is that. */
+    private fun reads(text: String) = Asking(text, words.yesNo, his = true, answers = { Heard.denies(it) || Heard.agrees(it) })
+
+    /**
+     * Sent, and told to him. Touched, there is nothing to take wrong: it goes first, as he may hang up at once. Said, it is
+     * told first, and null when he says over it that it is something else: «sí… pero mañana». What he says over it and
+     * tells neither is asked about. `same`: whether his words are that answer or another one.
+     */
+    private fun given(name: String, w: Words, q: CallQuestion, answer: JSONObject, same: (String) -> Boolean?): Sent? {
+        if (w.picked >= 0) return by.send(q, answer, w.locked).also { by.say(words.chosen(name), his = true) }
+        val text = words.understood(name)
+        val reply = kept(q, answer, w.locked) {
+            if (over()) Words("", w.locked).also { by.say(text, his = true) }
+            else hear(Asking(text, his = true, answers = { Heard.denies(it) }), text, CORRECTS_MS)
+        }
+        var locked = w.locked || reply.locked
+        val told = same(reply.text)
+        val right = when {
+            reply.text.isBlank() -> if (reply.unclear) null else true
+            told != null -> told
+            Heard.corrects(reply.text) -> false
+            Heard.agrees(reply.text) -> true
+            else -> null
+        } ?: if (over()) true else kept(q, answer, locked) { hear(reads(text), words.right, CONFIRM_MS) }.let {
+            locked = locked || it.locked
+            agreed(it) || silentInNoise(it)
+        }
+        if (right) return by.send(q, answer, locked)
+        why = CallWhy.NOT_UNDERSTOOD
+        return null
     }
 
-    /** Tells him what it understood. When its voice fails there, what he said is not lost with it. */
-    private fun back(text: String, q: CallQuestion, answer: JSONObject, locked: Boolean) = kept(q, answer, locked) { by.say(text, his = true) }
-
+    /** When its voice fails as it tells him what it understood, what he said is not lost with it. */
     private fun <T> kept(q: CallQuestion, answer: JSONObject, locked: Boolean, does: () -> T): T = try {
         does()
     } catch (e: Cannot) {
@@ -278,7 +327,7 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
     /**
      * What he says in his own words: read back, and sent unless he says it is not that. Anything else than a yes or his
      * silence is not taken for a yes either, once: what he said is asked again, and what he says then is read back too.
-     * When he only went on with what he was saying, that is joined to it.
+     * When he only went on with what he was saying, or there is no asking again, that is joined to it.
      */
     private fun written(q: CallQuestion): Sent? {
         var ask = words.plain(q.text)
@@ -289,13 +338,14 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
             var reply: Words
             var more = 0
             while (true) {
-                reply = confirm(words.isIt(text), q, JSONObject().put("text", text), said)
+                reply = confirm(words.isIt(text), q, JSONObject().put("text", text), locked)
                 locked = locked || reply.locked
-                if (!reply.over || reply.picked >= 0 || reply.text.isBlank() || Heard.denies(reply.text) || Heard.agrees(reply.text) || more++ >= GOES_ON) break
+                // Asked no more, what he adds goes with it: «El martes. Sí, el miércoles».
+                if (!reply.over && n < TRIES || reply.picked >= 0 || reply.text.isBlank() || Heard.denies(reply.text) || Heard.agrees(reply.text) || more++ >= GOES_ON) break
                 text = "$text ${reply.text.trim()}".take(MAX_ANSWER)
             }
-            val yes = yes(reply) { it.isBlank() || Heard.agrees(it) } == true
-            val no = yes(reply) { !Heard.denies(it) } == false
+            val yes = agreed(reply) || silentInNoise(reply)
+            val no = if (reply.picked >= 0) reply.picked == 1 else Heard.denies(reply.text)
             if (yes || (n == TRIES && !no)) return by.send(q, JSONObject().put("text", text), locked)
             ask = words.sayAgain
         }
@@ -303,27 +353,37 @@ class CallTalk(private val asked: CallAsked, private val by: Ports) {
     }
 
     /**
-     * Reads back what it understood and hears what he says to it. His silence is a yes only when he could have said no; out
-     * of time, what he said is not lost for want of a yes that nobody has to say.
+     * Reads back what it understood and hears what he says to it. His silence is a yes only when he could have said no: with
+     * no sound, or with something said that was not understood, he is asked once more. Out of time, what he said is not lost
+     * for want of a yes that nobody has to say.
      */
-    private fun confirm(text: String, q: CallQuestion, answer: JSONObject, of: Words): Words = kept(q, answer, of.locked) {
+    private fun confirm(text: String, q: CallQuestion, answer: JSONObject, locked: Boolean): Words = kept(q, answer, locked) {
         if (over()) {
             by.say(text, his = true)
-            return@kept Words("", of.locked)
+            return@kept Words("", locked)
         }
-        val asking = Asking(text, words.yesNo, his = true, answers = { Heard.denies(it) || Heard.agrees(it) })
+        val asking = reads(text)
         val said = hear(asking, text, CONFIRM_MS)
-        if (!said.flat || !said.touch || said.picked >= 0 || over()) said
-        else {
+        if (said.picked >= 0 || said.text.isNotBlank() || over()) return@kept said
+        if (said.flat && said.touch) {
             by.say("${words.silent} ${words.touch}")
-            hear(asking.after(CallWhy.NO_MICROPHONE), "", CONFIRM_MS)
-        }
+            hear(asking.after(CallWhy.NO_MICROPHONE), "", CONFIRM_MS, TOUCHES_MS)
+        } else if (said.noisy) hear(asking.after(CallWhy.NOT_UNDERSTOOD), words.right, CONFIRM_MS, TOUCHES_MS)
+        // It may have been a cough: his silence is waited for no longer than the first time.
+        else if (said.unclear) hear(asking, words.right, CONFIRM_MS)
+        else said
     }
 
     companion object {
         /** How long it waits for him to begin to speak, and after reading back what it understood. */
         const val WAIT_MS = 7_000L
         const val CONFIRM_MS = 2_000L
+
+        /** After «Has dicho: sí», only for what he had already begun to say. */
+        const val CORRECTS_MS = 250L
+
+        /** For his answer to be touched, when he could not be heard or understood. */
+        const val TOUCHES_MS = 20_000L
 
         /** How long it listens at most: to a yes, a no or an option, and to an answer in his own words. */
         const val SHORT_MS = 10_000L
@@ -363,12 +423,16 @@ class CallWords private constructor(private val en: Boolean) {
     fun understood(what: String) = t("Has dicho: ${plain(what)}.", "You said: ${plain(what)}.")
     fun chosen(what: String) = t("Has elegido: ${plain(what)}.", "You chose: ${plain(what)}.")
 
-    /** With nothing in it, what is the same whatever he said. It has no «no» in it, which would be heard as his (`Heard.echo`). */
-    fun isIt(what: String) = t("He entendido: ${plain(what)}. Si me equivoco, dímelo.", "I heard: ${plain(what)}. If I got it wrong, tell me.")
+    /**
+     * With nothing in it, what is the same whatever he said. It has no «si» nor «no» in it: his own over it would be taken
+     * for its echo, and wait for its end.
+     */
+    fun isIt(what: String) = t("He entendido: ${plain(what)}. Corrígeme y lo cambio.", "I heard: ${plain(what)}. If I got it wrong, tell me.")
     val noise = t("Hay ruido y no te oigo bien.", "It is noisy and I cannot hear you well.")
     val closerOrTouch = t("Dilo más cerca o tócalo en la pantalla.", "Say it closer, or touch it on the screen.")
     val silent = t("No me llega sonido del micrófono.", "No sound comes from the microphone.")
     val touch = t("Toca tu respuesta en la pantalla.", "Touch your answer on the screen.")
+    val right = t("¿Es correcto?", "Is that right?")
     val sayAgain = t("Dímelo otra vez.", "Tell me again.")
     val saved = t("Guardado.", "Saved.")
     val kept = t("Ahora no llego a tu servidor. Lo guardo aquí y lo mando en cuanto pueda.", "I cannot reach your server now. I will keep it here and send it as soon as I can.")

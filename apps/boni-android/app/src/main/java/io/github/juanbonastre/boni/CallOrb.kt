@@ -74,6 +74,11 @@ class CallWave(context: Context) : View(context) {
         set(v) {
             if (field == v) return
             field = v
+            if (v == Looks.OVER) {
+                // Drawn once and no more: nothing of the last voice stays.
+                levels.fill(0f)
+                shine = 0f
+            }
             invalidate()
         }
 

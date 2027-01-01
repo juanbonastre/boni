@@ -167,7 +167,8 @@ Boni lo dice, cuelga y la pregunta espera en su aviso), y cómo se oye. De la de
 conecta, si el sonido sale ya por el coche, que la conexión se note con Boni cerrado y tras reiniciar el móvil, que lo repita
 cada tres horas, y qué hace el modo de conducir: si pone «No molestar», no suena y queda el aviso, y Boni no lo puede saber antes. De la pantalla: la
 onda con una voz de verdad, tocar una respuesta con ruido, girar el móvil a mitad y oírla con TalkBack. De cómo oye (§11): cuánto
-tarda un teléfono en leer lo dicho, que al acabar la prueba se lee en la pantalla, y cuánto de la voz de Boni vuelve por el micrófono con el altavoz.
+tarda un teléfono en leer lo dicho, que al acabar la prueba se lee en la pantalla, cuánto de la voz de Boni vuelve por el micrófono con el altavoz, y si por Bluetooth se corta el
+final de sus frases o se pierde lo primero que él dice.
 
 ## 11. La fase 1, como está hecha
 
@@ -191,27 +192,28 @@ tarda un teléfono en leer lo dicho, que al acabar la prueba se lee en la pantal
   paso. Se puede decir también en voz alta, al
   «¿te viene bien ahora?». «No me llames más para esto» apaga la automatización y pide desbloquear.
 - **La conversación** (`CallTalk.kt`) son frases fijas y las preguntas del paso; ningún modelo interviene, así que no
-  cuesta nada. Tras un «Sí o no» o una opción dice «Has dicho…». Un «sí» o un «no» dichos con más palabras («sí, ya la he sacado»)
+  cuesta nada. Tras un «Sí o no» o una opción dice «Has dicho…», y si él lo corrige mientras lo dice, no lo guarda y lo pregunta otra vez. Un «sí» o un «no» dichos con más palabras («sí, ya la he sacado»)
   y un texto los repite («He entendido…»): con un «sí» o callando se guarda; un «no», o una corrección, dichos como sea, hacen
-  que lo pregunte otra vez; y si solo siguió con lo que estaba diciendo, se añade a ello. Lo que no entiende lo pregunta dos veces.
+  que lo pregunte otra vez; y si solo siguió con lo que estaba diciendo, se añade a ello. Si a eso contestó algo que no se entendió, pregunta «¿Es correcto?»: no lo toma por un silencio. Con un ruido que no para, callar no confirma un «sí» dicho con más palabras; un texto y un «sí» a secas, sí. Lo que no entiende lo pregunta dos veces.
 - **Cómo oye** (`CallVoice.kt`, `CallHearing.kt`). El micrófono está abierto desde la primera palabra de Boni hasta que se
   cuelga: abierto en cada turno, se perdía un «sí» dicho enseguida. Lo que oye mientras no ha preguntado nada lo tira.
   - **Encima de Boni.** Una respuesta, o dos palabras, dichas sobre su pregunta la callan; antes de saber qué son, baja la voz.
     Aprende cuánto de su propia voz vuelve por el micrófono y cuánto ruido hay, y solo toma por él lo que suena claramente más;
-    si lo oído es un trozo de lo que ella decía y no contesta a nada, es su eco.
+    si lo oído son varias palabras seguidas de las que ella decía, o una que no contesta a nada, es su eco. Por eso una
+    opción de varias palabras se dice cuando ella acaba, no encima.
   - **En español.** Al reconocedor no se le puede decir el idioma, y toma un «sí» suelto por un «see» inglés. Lo corto lo
     lee detrás de una frase en el idioma de la aplicación, dicha por la voz de Boni y que después se quita (`VoiceLead`).
-  - **Cuándo ha terminado.** A los 200 ms de callar ya lee lo dicho. Si es una respuesta, le bastan 500 ms; si no, 1,3
-    segundos, y 3 si acaba en una palabra que pide otra.
+  - **Cuándo ha terminado.** A los 200 ms de callar ya lee lo dicho. Si es una respuesta, le bastan 500 ms; si no, o si tras ella va
+    una coma («Sí, pero…»), 1,3 segundos, y 3 si acaba en una palabra que pide otra.
   - **Sin esperas.** Mientras él habla se hace ya la voz de lo que probablemente vendrá después, y a cada frase se le
     quita el silencio con que sale, casi un segundo.
   - **Medido** el 2026-12-31 con una voz simulada que habla con este mismo código en un ordenador, con silencio, ruido de
-    coche y de calle, lejos del micrófono y con eco: antes entendía 2 de 9 llamadas; con esto, 9 de 10. Un «sí» se contesta en unos 0,7 segundos, antes 2,5.
+    coche y de calle, lejos del micrófono y con eco: antes entendía 2 de 9 llamadas; con esto, las diez (comprobado a mano, no en CI). Un «sí» se contesta en unos 0,7 segundos, antes 2,5.
 - **Por dónde se oye.** Por el altavoz, y por el auricular mientras el móvil está en la oreja, con la pantalla apagada
   para la mejilla. Unos auriculares, el coche y lo que él elija con «Altavoz» se quedan como están, y al quitar los
   auriculares no sale en alto por sí sola; si los hay y la llamada aún no va por ellos, espera segundo y medio a que vaya. Android empieza las llamadas por el auricular: con el móvil en la mano no se oía.
 - **Qué se ve en la pantalla** (`CallActivity.kt`, `CallOrb.kt`). La conversación escrita, según va: lo que dice Boni, debajo lo
-  que le va entendiendo a él mientras habla y, encima y más apagado, lo último que se preguntó y se contestó. Al pie, una
+  que le va entendiendo a él mientras habla y, encima y más apagado, si la pantalla es alta, lo último que se preguntó y se contestó. Al pie, una
   onda con la voz de quien habla: la de Boni en color, con un resplandor; la de él en blanco, para que vea que se le oye.
   Con las animaciones del móvil quitadas, no se mueve. Con el móvil bloqueado, solo las frases fijas de Boni: ni la
   pregunta, ni las opciones, ni lo que ha entendido. Al acabar una prueba dice cuánto ha tardado de media en contestarle.

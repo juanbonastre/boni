@@ -80,6 +80,9 @@ class CallScreenTest {
         val yesNo = CallTalk.Asking("¿Riego las plantas de ejemplo?", listOf("Sí", "No"), his = true)
         open(listening(yesNo)) { v ->
             val all = views(v)
+            // The second of two touches on the answer before is not for this one.
+            all.single { it.text.toString() == "No" }.performClick()
+            assertEquals(-1, yesNo.picked)
             assertTrue(all.map { it.text.toString() }.containsAll(listOf("Te escucho", "¿Riego las plantas de ejemplo?", "Altavoz", "Colgar")))
             SystemClock.sleep(600)
             all.single { it.text.toString() == "No" }.performClick()
@@ -125,11 +128,10 @@ class CallScreenTest {
     fun whatItHearsHimSayIsReadAsHeSaysItAndStaysWithItsQuestion() {
         val call = listening(CallTalk.Asking("¿Riego las plantas de ejemplo?", listOf("Sí", "No"), his = true)).apply { heard = "pues creo que" }
         assertTrue("pues creo que" in seen(call))
-        call.past = LiveCall.Past("¿Te viene bien ahora?", "Sí, dime", his = false)
+        call.past = LiveCall.Past("¿Te viene bien ahora?", "Sí, dime")
         assertTrue(seen(call).containsAll(listOf("¿Te viene bien ahora?", "Sí, dime")))
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
-        call.past = LiveCall.Past("¿Riego las plantas de ejemplo?", "Sí", his = true)
-        assertFalse(seen(call).any { "pues" in it || "plantas" in it })
+        assertFalse(seen(call).any { "pues" in it || "plantas" in it || "dime" in it })
     }
 
     @Test
