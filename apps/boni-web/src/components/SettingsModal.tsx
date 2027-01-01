@@ -45,6 +45,7 @@ import { AiLevels } from "./AiLevels.tsx";
 import { AppsUpdate } from "./AppsUpdate.tsx";
 import { BankSettings } from "./BankSettings.tsx";
 import { ACCENT } from "./Chart.tsx";
+import { ConnectionSettings } from "./ConnectionSettings.tsx";
 import { Devices } from "./Devices.tsx";
 import { Disclosure, Loading } from "./Disclosure.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
@@ -177,6 +178,7 @@ export function SettingsModal() {
               {section === "decisions" && <Decisions />}
               {section === "mail" && <MailSettings />}
               {section === "banks" && <BankSettings />}
+              {section === "connections" && <ConnectionSettings />}
               {section === "notices" && <NoticesSettings />}
               {section === "situations" && <SituationSettings />}
               {section === "data" && (

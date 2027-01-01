@@ -12,6 +12,7 @@ import type {
   SituationView,
 } from "../apps/boni-web/src/core/situations.ts";
 import type { TypeDef } from "../packages/entities/src/schema.ts";
+import type { WebKeyInfo } from "../packages/entities/src/webKey.ts";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
 import { chartEngine } from "./chart-engine.ts";
@@ -357,6 +358,18 @@ export interface Options {
   beforeStop?: boolean;
   /** A server that has all of that and starts nothing by a change of his data (AU-113, AU-117; up to 0.8.140). */
   beforeChanges?: boolean;
+  /**
+   * «Ajustes → Conexiones» (docs/internet.md §12, D-183) on a device of his own: the keys there are, and what an invented
+   * site answers any step that asks it and has no `test` of its own. `accepts`: the key it asks for, without which it
+   * says 401. `rows`, as the step gives them with no list chosen, and the `lists` in them. Every connection is an
+   * automation that asks a web. Without it, a server from before them.
+   */
+  webs?: {
+    keys?: WebKeyInfo[];
+    accepts?: string;
+    rows?: Record<string, unknown>[];
+    lists?: { path: string; n: number; fields: string[] }[];
+  };
   /** A server from before «Consultar una web» (docs/internet.md, F20a). */
   beforeWebs?: boolean;
   /** A server whose «Consultar una web» only brings data (before task 413). */
@@ -1316,12 +1329,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       // sidebar (a folder of notes by default), and the records with a note. Collections made here are empty.
       const madeCols: {
         id: string;
+        /** What a step names it by, as each of its columns'. */
+        key?: string;
         name: string;
         icon: string;
         titleField: string;
         count: number;
         level: string;
-        fields: { id: string; name: string; type: string }[];
+        fields: { id: string; key?: string; name: string; type: string }[];
         rowUi: { open: boolean; hidden: string[] };
       }[] = [];
       // «Formulario rápido» as the server gives and answers it (apps/server/src/quickForm.ts): each collection's choice,
@@ -2406,6 +2421,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                       "web",
                       ...(opts.beforeWebPages ? [] : ["web-page"]),
                       ...(opts.sharedDevice ? [] : ["web-allow"]),
+                      ...(opts.webs && !opts.sharedDevice ? ["web-keys"] : []),
                     ]),
                 // Only of who has a mailbox (IN-25).
                 ...(opts.mail ? ["mail"] : []),
@@ -2713,6 +2729,105 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const made: AutoHere["runs"][number] = { ...r, advancing: true, seenAt: undefined };
         a.runs.push(made);
         return made;
+      };
+      // «Conexiones» (D-183): the keys as the server gives them, and each one's own text, which only a step's test reads.
+      let webKeys: WebKeyInfo[] = (opts.webs?.keys ?? []).map((k) => ({ ...k }));
+      const secrets: Record<string, string> = {};
+      let websOn = true;
+      const asksWeb = (doc: AutoHere["doc"] | undefined) =>
+        (doc?.steps ?? []).filter((s) => s.type === "web") as unknown as {
+          id: string;
+          params: { address?: unknown; key?: string };
+        }[];
+      const hostsOf = (doc: AutoHere["doc"] | undefined) =>
+        asksWeb(doc).flatMap(({ params: { address } }) => {
+          const first = Array.isArray(address) ? address[0] : address;
+          const host = typeof first === "string" && /^https:\/\/([^/?#]+)/.exec(first)?.[1];
+          return host || [];
+        });
+      const websAnswer = (method: string, p: string, body: unknown): [number, string] => {
+        const key = /^api\/agent\/webs\/keys\/([^/]+)$/.exec(p)?.[1];
+        if (method !== "GET" && opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
+        if (key) {
+          const { key: secret, ...b } = (body ?? {}) as Omit<WebKeyInfo, "id"> & { key?: string };
+          webKeys = webKeys.filter((k) => k.id !== key);
+          if (method === "DELETE") delete secrets[key];
+          else {
+            webKeys.push({ ...b, header: b.header ?? "Authorization", id: key });
+            if (secret) secrets[key] = secret;
+          }
+        } else if (method === "PUT") websOn = (body as { on: boolean }).on;
+        const asking = autos.filter((a) => !a.deleted && !a.boni);
+        return [
+          200,
+          JSON.stringify({
+            on: websOn,
+            askers: asking
+              .filter((a) => a.enabled && hostsOf(runningOf(a)?.doc).length)
+              .map((a) => ({ id: a.id, name: a.doc.name, hosts: hostsOf(runningOf(a)?.doc) })),
+            ...(opts.sharedDevice
+              ? {}
+              : {
+                  keys: [...webKeys].sort((x, y) => x.name.localeCompare(y.name)),
+                  connections: asking
+                    .flatMap((a) => {
+                      const now = runningOf(a)?.doc;
+                      const shown = now ?? a.doc;
+                      if (!asksWeb(shown).length) return [];
+                      const run = [...a.runs].sort((x, y) => y.at - x.at)[0];
+                      // Here nobody has asked for its view: the list is what follows it.
+                      if (run?.advancing) run.seenAt ??= Date.now();
+                      const is = run && runState(a, run);
+                      const e = (run?.error ?? {}) as { web?: unknown; failure?: unknown };
+                      const why = e.web ?? e.failure;
+                      const steps = [...asksWeb(now), ...asksWeb(a.doc)];
+                      return {
+                        id: a.id,
+                        name: a.doc.name,
+                        hosts: hostsOf(shown),
+                        published: !!now,
+                        enabled: a.enabled,
+                        keys: [...new Set(steps.flatMap((s) => s.params.key ?? []))],
+                        last:
+                          run && is
+                            ? {
+                                at: run.at,
+                                state: is.state,
+                                ...(is.done && why ? { why } : {}),
+                              }
+                            : null,
+                      };
+                    })
+                    .sort((x, y) => x.name.localeCompare(y.name)),
+                }),
+          }),
+        ];
+      };
+      /** What the invented site answers an automation whose test nobody wrote. */
+      const askedSite = (a: AutoHere): AutoHere["spec"] => {
+        const site = opts.webs;
+        if (!site?.rows) return undefined;
+        const steps: Record<string, AutoTestSpec> = {};
+        let failed = false;
+        for (const s of asksWeb(a.doc)) {
+          const { key } = s.params;
+          const gone = !!key && !webKeys.some((k) => k.id === key);
+          const ok = !gone && (!site.accepts || secrets[key ?? ""] === site.accepts);
+          failed ||= !ok;
+          steps[s.id] = ok
+            ? {
+                rows: { "out:main": site.rows.map((json) => ({ json })) },
+                web: { tries: 1, status: 200, rows: site.rows.length, lists: site.lists ?? [] },
+              }
+            : {
+                state: "failed",
+                error: {
+                  code: "step",
+                  web: gone ? { code: "web.noKey" } : { code: "web.key", detail: { status: 401 } },
+                },
+              };
+        }
+        return { steps, state: failed ? "failed" : "done" };
       };
       const automationAnswer = (
         method: string,
@@ -3258,7 +3373,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (typeof req.trigger !== "string" || !req.fields || typeof req.fields !== "object")
             return bad;
           record("__autoTests", JSON.stringify(req));
-          const spec = a.spec;
+          const spec = a.spec ?? askedSite(a);
           // The answers to a test that waits (AU-203): it goes on with them, as the server's `answerTest`.
           const answers = (body as { answers?: unknown } | undefined)?.answers;
           if (answers && typeof answers === "object") {
@@ -3343,7 +3458,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             return bad;
           if (!a.tests[step]) return gone;
           record("__autoRows", `${step} ${side}:${name} ${offset}`);
-          const r = testRows(a.spec?.steps[step], `${side}:${name}`);
+          const r = testRows((a.spec ?? askedSite(a))?.steps[step], `${side}:${name}`);
           const total = countOf(r);
           const rows: Record<string, unknown>[] = [];
           for (let i = offset; i < Math.min(total, offset + 50); i++) {
@@ -3741,18 +3856,33 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             ? [404, JSON.stringify({ error: "not-found" })]
             : [200, JSON.stringify({ samples })];
         if (p === "api/data/types" && method === "POST") {
-          const want = (body ?? {}) as { name?: string; parent?: string; sample?: string };
+          const want = (body ?? {}) as {
+            name?: string;
+            parent?: string;
+            sample?: string;
+            title?: string;
+            columns?: { name: string; type: string }[];
+          };
           const sample = samples.find((s) => s.id === want.sample);
           const name = sample?.name ?? String(want.name).trim();
           const id = `t_hecha_${madeCols.length + 1}`;
           madeCols.push({
             id,
+            key: id.slice(2),
             name,
             icon: "",
             titleField: "f_titulo",
             count: 0,
             level: "visible",
-            fields: [{ id: "f_titulo", name: "Título", type: "text" }],
+            fields: [
+              { id: "f_titulo", key: "titulo", name: want.title?.trim() || "Título", type: "text" },
+              ...(want.columns ?? []).map((c) => ({
+                id: `f_${nameKey(c.name)}`,
+                key: nameKey(c.name),
+                name: c.name.trim(),
+                type: c.type,
+              })),
+            ],
             rowUi: { open: false, hidden: [] },
           });
           if (want.parent) parents[id] = want.parent;
@@ -5067,6 +5197,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           memory: (id, version) =>
             memories?.some((m) => m.id === id && m.version === version) ?? false,
           models,
+          webKeys,
         };
       };
       /** The server's refusal of a request, before anything here is done with it. */
@@ -5273,6 +5404,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             body,
             path.split("?")[1] ?? "",
           );
+        if (opts.webs && (p === "api/agent/webs" || p.startsWith("api/agent/webs/keys/")))
+          return websAnswer(method, p, body);
         if (p === "api/agent/proposals" && inbox)
           return [200, JSON.stringify({ proposals: inbox })];
         if (p === "api/agent/requests" && asked)

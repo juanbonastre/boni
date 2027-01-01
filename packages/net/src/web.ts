@@ -1,6 +1,6 @@
 import type { LookupAddress } from "node:dns";
 import https from "node:https";
-import { siteFault } from "@boni/entities";
+import { headerFault, keyFault, siteFault } from "@boni/entities";
 import { isBlockedAddress } from "./address.ts";
 import { NetSafetyError, safeLookup, systemResolve } from "./fetch.ts";
 
@@ -9,8 +9,8 @@ import { NetSafetyError, safeLookup, systemResolve } from "./fetch.ts";
  * the chat (`page`, IN-33): narrower than `fetchText`, which the
  * calendars use and which accepts `http`, any port and a redirect to another site.
  *
- * It only reads: `GET`, no body, no cookies, no key, and always the same headers, so nothing but the address says
- * anything. `https` at its usual port with a certificate valid for that name; public addresses only, looked at when
+ * It only reads: `GET`, no body, no cookies, and always the same headers, so nothing but the address says anything; with a
+ * key of the owner's (`key`, IN-30), one header more, and then no redirect is followed at all (IN-36). `https` at its usual port with a certificate valid for that name; public addresses only, looked at when
  * connecting; a redirect is followed only within the same site. It gives the answer's bytes as they came, with what
  * they say to be: reading them is the caller's.
  */
@@ -32,8 +32,9 @@ export class WebError extends Error {
     | "no-answer"
     | "other-site"
     | "redirects"
+    | "keyed"
     | "too-large";
-  /** `other-site`: the host it wanted to send to. */
+  /** `other-site` and `keyed`: the host it wanted to send to. */
   readonly host: string | undefined;
   constructor(code: WebError["code"], message: string, host?: string) {
     super(message);
@@ -53,6 +54,12 @@ export interface WebTestOptions {
   ca?: string;
 }
 
+/** The header a key goes in, as `keyHeader` of @boni/entities writes it. */
+export interface WebKeyHeader {
+  name: string;
+  value: string;
+}
+
 const HEADERS = {
   accept: "application/json, text/csv;q=0.9, text/plain;q=0.8",
   "accept-encoding": "identity",
@@ -69,7 +76,7 @@ type Once = { status: number; location: string | null; type: string; body: Buffe
 function getOnce(
   url: URL,
   maxBytes: number,
-  headers: typeof HEADERS | typeof PAGE_HEADERS,
+  headers: Readonly<Record<string, string>>,
   signal: AbortSignal,
   test: WebTestOptions,
 ): Promise<Once> {
@@ -149,12 +156,19 @@ function errorOf(e: unknown): WebError {
 /** The same site for whoever wrote its address: with «www.» or without it. */
 const bare = (url: URL): string => url.origin.replace("://www.", "://");
 
-/** Asks one address (see above). Any status is an answer; what is not one throws `WebError`. */
+/**
+ * Asks one address (see above). Any status is an answer; what is not one throws `WebError`. With a `key`, one that
+ * redirects is `keyed`: where it goes next is the site's word, and the key was given for this address.
+ */
 export async function askWeb(
   address: string,
-  o: { maxBytes: number; timeoutMs: number; redirects: number; page?: boolean },
+  o: { maxBytes: number; timeoutMs: number; redirects: number; page?: boolean; key?: WebKeyHeader },
   test: WebTestOptions = {},
 ): Promise<WebAnswer> {
+  const fixed: Readonly<Record<string, string>> = o.page ? PAGE_HEADERS : HEADERS;
+  if (o.key && (headerFault(o.key.name) || keyFault(o.key.value.replace(/^Bearer /, ""))))
+    throw new WebError("shape", "the key cannot go in a header");
+  const headers = o.key ? { ...fixed, [o.key.name]: o.key.value } : fixed;
   const signal = AbortSignal.timeout(o.timeoutMs);
   let url: URL | null = null;
   let next = address;
@@ -164,7 +178,7 @@ export async function askWeb(
     url = new URL(next);
     let r: Once;
     try {
-      r = await getOnce(url, o.maxBytes, o.page ? PAGE_HEADERS : HEADERS, signal, test);
+      r = await getOnce(url, o.maxBytes, headers, signal, test);
     } catch (e) {
       throw errorOf(e);
     }
@@ -176,6 +190,7 @@ export async function askWeb(
     } catch {
       throw new WebError("redirects", "it sends nowhere");
     }
+    if (o.key) throw new WebError("keyed", "a request with a key follows no redirect", to.hostname);
     // Another site, another port or `http` is another place: the owner allowed this one.
     if (o.page ? bare(to) !== bare(url) : to.origin !== url.origin)
       throw new WebError("other-site", "it sends to another site", to.hostname);

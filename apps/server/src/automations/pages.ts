@@ -433,6 +433,8 @@ export const KNOWS = [
 ] as const;
 /** On a personal device, also this: only there he allows a web's address (IN-07). */
 export const ALLOWS_WEB = "web-allow";
+/** And this: the keys a web is asked with, and «Ajustes → Conexiones» (D-183). */
+export const WEB_KEYS_HERE = "web-keys";
 
 /** With a mailbox, also this: «Llega un correo» and «Preparar respuesta» are of nobody who receives no mail (IN-25). */
 export const HAS_MAIL = "mail";
@@ -462,7 +464,7 @@ export function pagesAndAutomations(
     knows: [
       ...KNOWS,
       ...(SITUATIONS.on ? ["situations"] : []),
-      ...(personal ? [ALLOWS_WEB] : []),
+      ...(personal ? [ALLOWS_WEB, WEB_KEYS_HERE] : []),
       ...(mailHooksOf(store) ? [HAS_MAIL] : []),
     ],
     feeds: Object.fromEntries(fedBlocks(store)),

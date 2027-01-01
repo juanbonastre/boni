@@ -2123,6 +2123,8 @@ const WEB_STEP: StepTypeSpec = {
       params: [
         // Missing, `webProblems` says it: a proposal may come without one (IN-07).
         { key: WEB_PARAMS.address, control: "value", of: "address", place: "shown", shape: true },
+        // Which key, by its id: the app offers the ones of that site (IN-30).
+        { key: WEB_PARAMS.key, control: "value", of: "text", place: "shown", shape: true },
         { key: WEB_PARAMS.allowed, control: "value", of: "text", place: "hidden", shape: true },
         {
           key: WEB_PARAMS.read,

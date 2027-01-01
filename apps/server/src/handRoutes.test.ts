@@ -29,7 +29,7 @@ let dir: string;
 let db: Db;
 let host: AgentHost;
 /** What an answer carries, of what these tests take from one. */
-type Body = { id: string; row: { id: string }; page: { id: string } };
+type Body = { id: string; error: string; row: { id: string }; page: { id: string } };
 let call: (method: string, path: string, body?: unknown) => Promise<{ status: number; body: Body }>;
 const apps: { app: App; server: Server }[] = [];
 
@@ -133,6 +133,46 @@ describe("the owner's hand on his collections and pages runs their action (ROUTE
     expect(lastBy(id)).toMatchObject(HIS);
   });
 
+  it("IN-38 · a collection asked with its columns is made whole at once, or not at all", async () => {
+    const made = await call("POST", T, {
+      name: "Consumo de luz",
+      title: "Tarifa",
+      columns: [
+        { name: "Día", type: "date" },
+        { name: "kWh", type: "number" },
+      ],
+    });
+    expect(made.status).toBe(200);
+    const def = store().schema().types[made.body.id];
+    expect(def?.fields.map((f) => [f.name, f.type])).toEqual([
+      ["Tarifa", "text"],
+      ["Día", "date"],
+      ["kWh", "number"],
+    ]);
+    const before = Object.keys(store().schema().types).length;
+    for (const [columns, code] of [
+      [
+        [
+          { name: "Día", type: "date" },
+          { name: "día", type: "text" },
+        ],
+        "column-taken",
+      ],
+      [[{ name: "Tarifa", type: "text" }], "column-taken"],
+      [[{ name: "Casa", type: "relation" }], "column-type"],
+      [[{ name: " ", type: "text" }], "bad-body"],
+      [[{ type: "text" }], "bad-body"],
+      ["Día", "bad-body"],
+      [Array.from({ length: 61 }, (_, i) => ({ name: `c${i}`, type: "text" })), "bad-body"],
+    ] as const) {
+      const r = await call("POST", T, { name: "Otra de luz", title: "Tarifa", columns });
+      expect([r.status >= 400, r.body.error], JSON.stringify(columns).slice(0, 60)).toEqual([
+        true,
+        code,
+      ]);
+    }
+    expect(Object.keys(store().schema().types)).toHaveLength(before);
+  });
   it("moving a collection inside another, and back to the top", async () => {
     const [mother, daughter] = [await make("Medios"), await make("Revistas")];
     const path = `${T}/${daughter}/parent`;

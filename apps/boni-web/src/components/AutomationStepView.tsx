@@ -195,6 +195,7 @@ import { AgentTools } from "./AutomationTools.tsx";
 import {
   listFields,
   WebAddress,
+  WebKeyChoice,
   WebListChoice,
   WebOut,
   WebPermission,
@@ -1333,6 +1334,7 @@ export function AutomationStepView({
   const whole = useMemo(() => wholeDraft(state.draft, library), [state.draft, library]);
   const linked = useStore((s) => s.pageLinks !== null);
   const pages = useStore((s) => s.pageLinks?.knows.includes("web-page") === true);
+  const webKeys = useStore((s) => s.pageLinks?.knows.includes("web-keys") === true);
   const callable = useCallable();
   // «El asistente» of «La pueden iniciar» (AU-142), with a server that lets it run one.
   const assisted = useStore((s) => s.pageLinks?.knows.includes(FROM_ASSISTANT) === true);
@@ -1806,6 +1808,9 @@ export function AutomationStepView({
           // «Qué trae» (D-165) only with a server that reads pages: another would not publish it.
           if (isWeb && param.key === WEB_PARAMS.read && !pages && !(WEB_PARAMS.read in step.params))
             return [];
+          // «Clave» (IN-30) only with a server that keeps them and on a device of his own; one it has is always seen.
+          if (isWeb && param.key === WEB_PARAMS.key && !webKeys && !(WEB_PARAMS.key in step.params))
+            return [];
           // «Una fila por cada…» (IN-09) once a test found a list to choose.
           if (isWeb && param.key === WEB_PARAMS.list && !lastTest?.web?.lists?.length && !row.value)
             return [];
@@ -1932,6 +1937,17 @@ export function AutomationStepView({
                     marked={isMarked}
                     locale={cite.locale}
                     typing={view.typing}
+                  />
+                ) : isWeb && param.key === WEB_PARAMS.key ? (
+                  <WebKeyChoice
+                    t={t}
+                    step={step}
+                    label={name}
+                    set={(key) =>
+                      key === null
+                        ? edit((d) => removeOption(d, step.id, param.key))
+                        : setValue(key)
+                    }
                   />
                 ) : isWeb && param.key === WEB_PARAMS.list ? (
                   <WebListChoice

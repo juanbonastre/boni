@@ -2782,7 +2782,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   vienen de esa colección) o sobre «Las que cumplan…», que pide al menos una condición: sin ella la automatización
   no es válida. «Las que cumplan…» alcanza a todas las filas que cumplen la condición; el tope lo ponen los límites
   de la ejecución (AU-17). «Crear o modificar» con más de una fila que coincide falla el paso y dice cuántas: no
-  elige una.
+  elige una. Si la que coincide ya dice lo mismo, no la escribe y la da como está (tarea 429): lo que consulta una web cada
+  hora llenaría el historial con lo que ya sabía.
   Lo que se escribe se pone como lo guarda el campo (tarea 249, 2026-12-24; `fitted`, `rows.ts`), aquí y en los fijos
   de un «Agente» (AU-52): un valor en blanco en un campo que no es de texto lo deja vacío, y al modificar la pantalla
   lo dice («Deja «Día» vacío»); una sola opción, día o fila en un campo de varias es una lista de una; un número es un

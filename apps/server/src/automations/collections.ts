@@ -20,7 +20,7 @@
  * How a search reads (A-15): the store has no query by a view's filter, so a search or an aggregate reads the
  * collection once (`list`: one query for the records and one for their labels, each label parsed once), as a view
  * does, and filters, sorts and cuts here; a row is made only for what the limit keeps. Timed with 3,000 rows in its
- * test.
+ * test. A run that searches again reads only what changed since (listed.ts).
  *
  * A row that changed since it was read (docs/datos.md DT-15, DT-16): the change goes in beside what others wrote in other
  * fields. In a field a person wrote meanwhile his value stays and this one waits in the Bandeja (clashes.ts); one
@@ -71,6 +71,7 @@ import {
 import { type FilterItem, filterRulesOf, isFilterGroup, matchesFilters } from "@boni/views";
 import { offerClashes } from "../clashes.ts";
 import { closedLabel, closedRecords } from "./closed.ts";
+import { listed } from "./listed.ts";
 import type { ReachStore } from "./policy.ts";
 import { automationOfLabel, entering, leaving } from "./words.ts";
 
@@ -311,12 +312,13 @@ export function storeCollections(
     return (e) =>
       matchesFilters(e.entity.values, (f) => typeOf.get(f), byIds, { today, zone: who.zone });
   };
+  const list = listed(store);
   /**
    * The records that match the conditions, not yet in rows. The values alone: a row is its fields, never its text, which
    * is not read (task 173, A-49: a search of the mail read every mail's text and held the owner's server 27.5 s).
    */
   const matching = (t: TypeDef, where: readonly FilterItem[]): StoredEntity[] =>
-    store.list(t.id, { body: false }).filter(matches(t, where));
+    list(t.id).filter(matches(t, where));
 
   /** «Incluir relacionadas»: each relation holds the row it points to (a list of rows, for one to many). */
   const withRelated = (

@@ -572,6 +572,11 @@ export interface RunDeps {
    */
   collectionNamed?(name: string, step?: string): string | undefined;
   /**
+   * Waited for before each row of a step that goes row by row: where the run lets the rest of the server go on, since
+   * thousands of rows that only read and write would hold it until the last one (A-15).
+   */
+  breathe?(): Promise<void>;
+  /**
    * Told as each step starts (`started`, its record `running`) and as it is decided (`ended`, its record as the
    * execution will hold it): what the server keeps as the run goes, so a run in progress is read up to its last
    * finished step and one a restart cut says where it was (AU-99, AU-190). A step the run stopped before, or took
@@ -2596,6 +2601,7 @@ class Run {
     } else if (all.length)
       for (const [i, row] of all.entries()) {
         if (i < from) continue;
+        await this.deps.breathe?.();
         if (await unit(row, i, all, this.scope(row, evaluated?.at(i)))) worked.push(i);
         // A row that waits for his «Sí» stops the walk there: the rows after it run once he answers.
         if (stop || record.confirm || record.called?.pending) break;

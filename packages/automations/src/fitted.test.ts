@@ -107,6 +107,39 @@ describe("a value as its field holds it (task 249)", () => {
   });
 });
 
+describe("a text that says the value of its field (IN-39)", () => {
+  const shape = {
+    key: "c",
+    fields: [
+      { key: "n", type: "number" as const },
+      { key: "d", type: "date" as const },
+      { key: "b", type: "checkbox" as const },
+      { key: "t", type: "text" as const },
+    ],
+  };
+  const as = (key: string, value: Cell) =>
+    fitted(shape, key, { value, label: OWN, derived: false }).value;
+
+  it("IN-39 · a number, a day or a yes said without a doubt is that value, and its label stays", () => {
+    expect([as("n", "12,5"), as("n", "1.234,56"), as("n", "-3")]).toEqual([12.5, 1234.56, -3]);
+    expect([as("d", "31/12/2026"), as("d", "2026-12-31")]).toEqual(["2026-12-31", "2026-12-31"]);
+    expect([as("b", "sí"), as("b", "false")]).toEqual([true, false]);
+    expect(as("t", "12,5")).toBe("12,5");
+    const outside = { value: "7", label: { ...OWN, instruct: false }, derived: true };
+    expect(fitted(shape, "n", outside)).toEqual({ ...outside, value: 7 });
+  });
+
+  it("IN-38 · a text of one line goes without the spaces around it, as it is kept: looked for, it is found", () => {
+    expect([as("t", " con espacios "), as("t", "  ")]).toEqual(["con espacios", ""]);
+  });
+
+  it("IN-39 · one that may be two values, or none, is never guessed: it stays as it came", () => {
+    for (const x of ["1.234", "0034611", "12 kWh", "1e5"]) expect(as("n", x), x).toBe(x);
+    for (const x of ["31/02/2026", "ayer", "12/2026"]) expect(as("d", x), x).toBe(x);
+    expect(as("b", "1")).toBe("1");
+  });
+});
+
 describe("«Crear o modificar» by an amount (task 249)", () => {
   it("AU-121 · it modifies the row with that amount in that currency, never another one's, and with none it makes one", async () => {
     const st = store(

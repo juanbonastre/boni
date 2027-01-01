@@ -136,10 +136,12 @@ import {
   aboveWeb,
   addressFault,
   addressOf,
+  keyOf,
   WEB_LIMITS,
   WEB_PARAMS,
   WEB_TYPE,
   webAllowed,
+  webHost,
   webParts,
 } from "./web.ts";
 import { notAllowed, writesOf } from "./writes.ts";
@@ -197,6 +199,7 @@ export const PROBLEMS = [
   // «Consultar una web» (web.ts, IN-02 to IN-10)
   "web.address", // there is none, or one that may not be asked. detail: why
   "web.permission", // the owner has not allowed this address
+  "web.key", // its key is not there any more, or is of another site. detail: why («gone», «site»), host
   "web.place", // something besides a «Programada» or a «Disparado por el usuario» reaches it. detail: name
   "web.many", // more than `WEB_LIMITS.steps` in the automation. detail: max
   "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
@@ -275,6 +278,8 @@ export interface ValidationContext {
   calls?(automation: string): CalledShape | undefined | null;
   /** The internet can be asked (`RunDeps.web`, F20): «Consultar una web» is a step type. */
   web?: boolean;
+  /** The site of a key of his (IN-30); undefined when he has none with that id, null while it is not known. Unchecked without it. */
+  webKey?(id: string): string | null | undefined;
   /** Whether he has that situation (D-127); null while it is not known yet, and unchecked without it. */
   situation?(id: string): boolean | null;
   /** Whether all that begins that situation may make his phone ring; unchecked without it. */
@@ -399,7 +404,7 @@ export function validate(
     if (step.type === CALL_TYPE) callParams(step, context, add);
     if (step.type === WAIT_TYPE) waitParams(step, add);
     if (step.type === BATCH_TYPE) batchSize(step, add);
-    if (step.type === WEB_TYPE) webProblems(step, automation, byId, add);
+    if (step.type === WEB_TYPE) webProblems(step, automation, byId, add, context);
     if (step.type === FAILURE_TYPE) failureParams(step, automation, add);
     if (isChangeType(step.type)) changeParams(step, context, add);
     if (step.type === SITUATION_TYPE && situationHoursWrong(step))
@@ -472,7 +477,15 @@ function webProblems(
   automation: Automation,
   byId: ReadonlyMap<string, Step>,
   add: Add,
+  context: ValidationContext,
 ): void {
+  const key = keyOf(step);
+  const site = key === null ? null : context.webKey?.(key);
+  const host = webHost(addressOf(step));
+  if (key !== null && context.webKey && site === undefined)
+    add("web.key", { step: step.id, param: WEB_PARAMS.key, detail: { why: "gone" } });
+  else if (site && host && site !== host)
+    add("web.key", { step: step.id, param: WEB_PARAMS.key, detail: { why: "site", host: site } });
   const at = { step: step.id, param: WEB_PARAMS.address };
   const why = addressFault(addressOf(step));
   if (why) add("web.address", { ...at, detail: { why } });

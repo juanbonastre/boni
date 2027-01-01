@@ -6,7 +6,7 @@
  *
  * What stays behind is never silent (`left`): a row fixed in a step or a block, a block that shows one of his files, a
  * link to a page that does not go, Boni's own automations, a relation whose collection nothing else needs, and that a
- * collection was inside another, a function's tests, the senders and the mails of a copy of «Leer correo». No row of his
+ * collection was inside another, a function's tests, which key a web is asked with (IN-35), the senders and the mails of a copy of «Leer correo». No row of his
  * goes, nor a run, a test, a pinned output or a key; what is written in the
  * steps does go (a text, an address), and the screen says so.
  */
@@ -29,6 +29,7 @@ import {
   heldUnder,
   isBoniOwn,
   isBoniType,
+  keyOf,
   MAIL_REPLY_TYPE,
   namedOf,
   ownViewIn,
@@ -42,6 +43,8 @@ import {
   parseAutomation,
   parsePackage,
   type Step,
+  WEB_PARAMS,
+  WEB_TYPE,
   withoutIds,
   withoutStarts,
   withoutUnseen,
@@ -99,6 +102,7 @@ export type LeftBehind =
   | { what: "say"; name: string }
   /** The «Ejemplos» of an «Agente» (D-118): cases of his own rows. */
   | { what: "examples"; name: string }
+  | { what: "key"; name: string }
   /** Another one calls it, so it goes as an automation and not as a template. */
   | { what: "template"; name: string };
 
@@ -142,14 +146,17 @@ const written = (text: string, word: string) =>
 function stepGoing(
   s: Step,
   live: ReadonlySet<string>,
-): { step: Step; left: "mail" | "say" | "examples" | null } {
+): { step: Step; left: "mail" | "say" | "examples" | "key" | null } {
   const says = s.type === MAIL_REPLY_TYPE;
   const held = (k: string) =>
     says
       ? k === BONI_PARAMS.say
       : isBoniType(s.type)
         ? k === BONI_PARAMS.rules || k === BONI_PARAMS.examples
-        : s.type === AGENT_TYPE && k === AGENT_PARAMS.examples;
+        : s.type === WEB_TYPE
+          ? // The permission names the key too.
+            keyOf(s) !== null && (k === WEB_PARAMS.key || k === WEB_PARAMS.allowed)
+          : s.type === AGENT_TYPE && k === AGENT_PARAMS.examples;
   const all = Object.entries(s.params);
   const params = Object.fromEntries(all.filter(([k]) => !held(k)));
   const step: Step = {
@@ -160,7 +167,13 @@ function stepGoing(
   const holds = all.some(
     ([k, v]) => held(k) && (Array.isArray(v) || typeof v === "string") && v.length > 0,
   );
-  const left = says ? "say" : s.type === AGENT_TYPE ? "examples" : "mail";
+  const left = says
+    ? "say"
+    : s.type === WEB_TYPE
+      ? "key"
+      : s.type === AGENT_TYPE
+        ? "examples"
+        : "mail";
   return { step, left: holds ? left : null };
 }
 
@@ -401,7 +414,7 @@ export function exportPackage(
       return "";
     });
     const made = steps.map((s) => stepGoing(s, liveKeys));
-    for (const what of ["mail", "say", "examples"] as const)
+    for (const what of ["mail", "say", "examples", "key"] as const)
       if (made.some((x) => x.left === what)) left.push({ what, name: doc.name });
     const clean = withoutIds(
       made.map((x) => x.step),

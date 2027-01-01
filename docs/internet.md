@@ -6,7 +6,8 @@ de su §10, AU-128). Los puntos van numerados (IN-nn), cada uno con su fase; lo 
 **Estado (2026-12-31): construidas la F20a, «Consultar una web»** (tarea 369, IN-01 a IN-13, D-120), **la F20e, buscar en
 internet desde el chat** (tarea 370, IN-32, D-121), **la F20b, contestar un correo hasta Borradores** (tarea 393, IN-20 a
 IN-26, D-146; y la que prepara una automatización, tarea 404, IN-25, D-157), **y la F20f, leer una página entera, desde el
-chat y desde una automatización** (tareas 401 y 413, IN-33, D-154 y D-165). Lo demás no.
+chat y desde una automatización** (tareas 401 y 413, IN-33, D-154 y D-165). **En curso, la F20c, claves y «Conexión nueva»**
+(tarea 429, IN-30 e IN-34 a IN-40, D-183, §12). Lo demás no.
 
 ## Índice
 
@@ -17,12 +18,13 @@ chat y desde una automatización** (tareas 401 y 413, IN-33, D-154 y D-165). Lo 
 - **3. Qué se abre**: cada peligro, por dónde entraría y qué lo para.
 - **4. F20a · Consultar una web**: la primera parte, con sus reglas.
 - **5. F20b · Contestar un correo, hasta Borradores**: Boni escribe y el dueño envía.
-- **6. Lo que viene después**: preguntar a internet en el chat, leer páginas, claves y enviar desde Boni.
+- **6. Lo que viene después**: preguntar a internet en el chat, leer páginas y enviar desde Boni.
 - **7. Lo que siempre pide un «Sí»**: la tabla entera.
 - **8. Fases y tamaño**.
 - **9. Decisiones**.
 - **10. Lo que no se hace**.
 - **11. Revisión**: qué encontró quien intentó romperlo.
+- **12. F20c · Claves y «Conexión nueva»**: añadir una cuenta que va por API sin programar.
 
 ## 0. Resumen
 
@@ -399,11 +401,7 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 
 ## 6. Lo que viene después
 
-- **IN-30** (F20c) · **Claves.** En Ajustes, «Claves de webs»: un nombre, un sitio y la clave, que se escribe una vez y
-  no se vuelve a enseñar. Cada una vale para un solo sitio. Va en una cabecera, nunca en la dirección. No sale en las
-  ejecuciones, los errores, una exportación ni lo que ve un modelo o un asistente, que solo saben su nombre; si la web
-  la devuelve en su respuesta, se tapa antes de guardar nada. No sigue ninguna redirección. Un paso que cambia de sitio
-  la pierde. Se construye cuando haya una web que la pida.
+- **IN-30** (F20c) · **Claves.** Está en el §12, con la pantalla que las usa.
 - **IN-31** (F20d) · **Enviar desde Boni.** El botón de la tarjeta pasa a poder ser «Enviar». Siempre uno a uno y con su
   toque, con 10 segundos para arrepentirse, y con la confirmación firmada por el dispositivo que el núcleo dejó
   propuesta (A19). Nunca desde una automatización, un asistente ni un widget. Si se corta en el momento de enviar, no se
@@ -506,11 +504,11 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 | **F20a** Consultar una web | §4 | El precio de la luz llega cada mañana a una colección y avisa de las tres horas más baratas, y un asistente que lo intenta no consigue una sola petición | De mediana a grande: 2 PR (la política, la descarga, el orden del motor y los topes; el editor, «Publicar» y Ajustes), y una sesión que intente romperla antes de fusionar el primero |
 | **F20e** Preguntar a internet en el chat | IN-32 | Desde el teléfono, pregunta un horario y ve la respuesta con su fuente y lo que se buscó | Mediana: 1 o 2 PR y la evaluación corta |
 | **F20b** Respuestas en Borradores | §5 | Desde el teléfono, contesta un correo de verdad y lo envía desde su correo, en su hilo | Mediana: 2 PR (la pieza del buzón y la política; la tarjeta) y una evaluación corta de quien redacta |
-| **F20c** Claves | IN-30 | Una web con clave funciona y la clave no aparece en ningún sitio donde se busca | Pequeña: 1 PR, cuando haga falta |
+| **F20c** Claves y «Conexión nueva» | §12 | Con un servicio inventado que pide clave, se rellena un formulario y sus datos llegan solos a una tabla; la clave no aparece en ningún sitio donde se busca | Mediana: 1 PR, y una sesión que intente sacar la clave antes de fusionarlo |
 | **F20d** Enviar | IN-31 | — | Mediana: 2 PR, solo si los borradores se quedan cortos |
 | **F20f** Leer páginas | IN-33 | Desde el teléfono, pega una dirección con su pregunta y Boni contesta con lo que dice la página; y, en una automatización, el texto de una página que él elija llega a un «Extraer» | Mediana: 1 PR en el chat, otro en las automatizaciones; con navegador, otro |
 
-**Orden**: F20a, F20e, F20b y F20f (hechas), y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
+**Orden**: F20a, F20e, F20b y F20f (hechas), la F20c (§12) y, cuando haga falta, la F20d. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
 prueba y en el PR de su fase: «ningún dato decide qué pide a internet una automatización, si lo pide ni cuántas veces» y
 «Boni no envía un correo; lo que deja en Borradores lo tocó él».
 
@@ -643,3 +641,108 @@ contesta, leyeran otro correo o dejaran algo sin el toque del dueño. No lo cons
 | La que paraba el presupuesto del mes contaba en los demás topes | IN-25: el presupuesto se mira antes |
 | «Pedir a Boni» decía que podría hacer «Nada», y «Ejecuciones» que acabó «Sin cambios» | «Lo que podrá hacer» y la línea de la ejecución dicen lo de la respuesta |
 | Seis protecciones no tenían prueba: quitarlas no hacía fallar ninguna | Cada una tiene la suya |
+
+## 12. F20c · Claves y «Conexión nueva»
+
+Diseño del 2027-01-01 (tarea 429, D-183), construido. Es el primer paso para que cualquiera añada una cuenta que va por API sin tocar
+el código. **Una conexión no es una pieza nueva: es una automatización que consulta una web y guarda lo que trae.** El
+formulario la monta entera con lo que ya hay (F20a y «Colección») y lo único que falta debajo son las claves. Así hereda los
+permisos, los topes, los reintentos, «Ejecuciones» y los avisos de fallo, y quien quiera más la abre en el editor.
+
+Lo mismo hacen otros: Airbyte monta un conector con un formulario y guarda la clave aparte, nunca en lo que se
+comparte; n8n limita una clave a unos dominios y Home Assistant pide dirección, cada cuánto y qué valor sacar (§2).
+
+### 12.1 Qué se ve
+
+**Ajustes → Conexiones**: las que hay, cada una con su nombre, su sitio, cuándo trajo datos por última vez o qué le falla, y
+su interruptor; debajo, «Conexión nueva» y «Claves». El correo, los bancos, los calendarios y la ubicación siguen donde
+están: juntarlos aquí es otro paso, que el dueño ve antes.
+
+**«Conexión nueva»**, en una sola pantalla que se va llenando. Con un contador de la luz inventado:
+
+1. *Nombre* («Contador») y *Dirección*, con «Poner el día» como en el paso.
+2. *Clave*: «Sin clave», una guardada de ese sitio, o «Clave nueva», que se pega una vez.
+3. «Consultar». Enseña lo que llegó: las listas que trae y sus primeras filas.
+4. *Una fila por cada…* y, por cada dato, a qué columna va o «No guardar».
+5. *Guardar en*: una tabla suya o una nueva, con el nombre de la conexión y las columnas que salen de los datos.
+6. *Qué distingue una fila de otra* («Día»), para que volver a leer no repita, y *Cada cuánto*: cada hora, cada día o cada
+   semana.
+7. «Crear», con una frase encima que dice lo que hará: «Consultará api.contador.example cada día a las 07:00 y guardará en
+   Consumo».
+
+### 12.2 Reglas
+
+- **IN-30** (F20c) · **Una clave vale para un solo sitio.** Tiene un nombre, un sitio y cómo se manda. Se escribe una vez, se
+  guarda sellada con la clave de la cuenta, como las de «Modelos», y no vuelve a ningún dispositivo. Va en una cabecera, nunca
+  en la dirección. Solo su mano, desde un dispositivo personal, la crea, la cambia o la borra: ni Boni, ni una automatización, ni
+  una herramienta del MCP (A-05).
+- **IN-34** (F20c) · **Cómo se manda**: en `Authorization`, con `Bearer` delante o sola, o en una cabecera con el nombre que diga
+  el servicio (`X-API-Key`). El nombre son letras, cifras y guiones, y no puede ser una de las que lleva toda petición ni de las
+  que cambian adónde va (`Host`, `Cookie`, `Connection`…). La clave, signos visibles sin espacios ni saltos de línea.
+- **IN-35** (F20c) · **El permiso es de la dirección y de la clave.** Cambiar una u otra lo apaga (IN-07). El paso guarda el
+  identificador de la clave, nunca la clave. Justo antes de pedir se mira que existe y que su sitio es, letra a letra, el de la
+  dirección; si no, no se pide. Lo que llega escrito por otro llega sin clave: un modelo no puede ponerla ni saber cuál vale, y
+  un paquete no la lleva.
+- **IN-36** (F20c) · **Con clave no se sigue ninguna redirección**, ni dentro del mismo sitio: el paso falla y dice adónde
+  quería ir.
+- **IN-37** (F20c) · **La clave no sale por ningún otro lado.** Ni ejecuciones, ni errores, ni el registro del servidor, ni
+  una exportación, ni lo que ve un modelo o un asistente, que solo saben que el paso lleva una y su identificador, que no sirve para pedirla. Si la
+  web la devuelve en su respuesta, se tapa con «***» antes de leerla y antes de cortar nada: tal cual, o con cualquiera de sus
+  signos escrito para una dirección (`%2B`), para un JSON (`\/`) o para una página (`&#43;`). Lo que no se puede tapar es una
+  clave que el sitio rehace a propósito (del revés, en base64): ese sitio ya la tenía. Por eso tiene 8 signos como mínimo: una más corta taparía
+  datos de verdad.
+- **IN-38** (F20c) · **El formulario monta una automatización y nada más**: «Programada», «Consultar una web» y «Colección: crear
+  o modificar», en el formato de siempre, publicada con su mano al pulsar «Crear». El servidor no sabe de conexiones: la
+  lista de Ajustes son las automatizaciones que consultan una web, también las montadas a mano. «Consultar» guarda ya el
+  borrador, porque la política solo deja pedir lo que está en él (IN-08); «Cancelar» lo manda a la papelera. Al crearla
+  consulta una primera vez, para que los datos estén ya, y puede guardar tantas filas como da una web (IN-10), por encima de
+  las 1.000 de una ejecución. De una web que solo dice cómo está algo ahora (un saldo) se ofrece guardar además cuándo se
+  consultó, que es lo que distingue una fila de otra. Una fila que vuelve como estaba no se escribe: leer lo mismo cada hora
+  no llena el historial (AU-121).
+- **IN-39** (F20c) · **Nada se adivina en silencio.** El tipo de cada columna nueva sale de todas las filas que llegaron (número, sí
+  o no, día, fecha y hora, dirección, o texto si hay duda) y se puede cambiar antes de crear. Un texto con cifras («123,45») es texto hasta que él diga
+  «Número»; entonces se ve cómo queda, y con uno que no se entiende no se puede crear y se dice cuál. Lo que distingue una fila
+  tiene que venir en todas: se marca como campo necesario (IN-09).
+- **IN-40** (F20c) · **Una clave que la web rechaza se dice por su nombre**: un 401 o un 403 con clave es «no acepta la clave», no se
+  reintenta, y Ajustes → Conexiones pone al lado «Cambiar la clave». La que se escribe después en el formulario ocupa su sitio, no queda al lado. Borrar una clave en uso dice antes qué conexiones la usan; esas fallan
+  diciendo que les falta.
+
+### 12.3 Cuando falla (F20c)
+
+- **Límites**: los de IN-10, sin otros para quien lleva clave. Además, 50 claves por cuenta, de 8 a 4.096 signos; el nombre, 60
+  letras; 50 datos por fila en el formulario. Al llegar, el campo no deja escribir más y el servidor lo rechaza por su nombre.
+  Un servicio que reparte sus datos en varias páginas solo da la primera: se dice junto al número de filas.
+- **Errores**: si «Consultar» falla, se queda todo lo escrito y se dice qué contestó. «Crear» hace primero la tabla y después
+  publica: si se corta en medio, la conexión queda en la lista como «Sin terminar» y se sigue desde ahí, sin hacer otra tabla. La
+  clave se guarda antes de consultar, así que un fallo después no obliga a pegarla otra vez.
+- **Conflicto**: una clave cambiada en otro dispositivo es la que usa la siguiente lectura. La borrada mientras se rellena el
+  formulario falla al consultar y se elige otra. Si la conexión a medias cambió en otro sitio, se dice y no se pisa. Si la tabla o una columna se borra antes de «Crear», no se publica y se dice
+  cuál falta.
+- **Vacío**: sin conexiones, Ajustes enseña solo «Conexión nueva». Una respuesta sin filas no deja seguir, porque no hay datos
+  de los que elegir; se queda la dirección para probar más tarde.
+- **Móvil**: el formulario funciona entero en el teléfono, en una columna. Abrir la automatización para cambiar sus pasos sigue
+  siendo del ordenador (AU-74).
+
+### 12.4 Lo que encontró la revisión
+
+Antes de entrar en `main` la leyeron dos que no la habían construido: uno contra esta sección y otro para sacar la clave.
+Nadie consiguió mandarla a otro sitio. Lo demás se arregló con su prueba:
+
+| Qué pasaba | Cómo queda |
+| --- | --- |
+| Una clave devuelta con solo algunos signos codificados (`/` sin tocar y `+` como `%2B`) no se tapaba, y un asistente podía leerla en una fila | Se busca signo a signo (IN-37) |
+| Se cortaba a 100 o 200 letras antes de tapar, y quedaba casi entera (el sitio al que redirige, el título de una página) | Se tapa y después se corta |
+| Una clave de solo cifras, o con comas dentro de un CSV, quedaba en trozos al leerla | Se tapa también antes de leer |
+| Lo que el dueño cierra mientras una ejecución sigue se podía leer 2 segundos más | Se mira en cada lectura (A-15) |
+| Un texto con espacios alrededor no se encontraba, y cada lectura añadía la misma fila | Se busca como se guarda (AU-121) |
+| Una columna borrada antes de «Crear» se dejaba de guardar sin decirlo, y una respuesta vacía dejaba seguir | Las dos paran y lo dicen (§12.3) |
+| Con un nombre de conexión de más de 60 letras no se podía guardar la clave | La clave toma su principio |
+
+### 12.5 Lo que no entra
+
+- **«Iniciar sesión con…» (OAuth)**: pide registrar Boni en cada servicio y renovar el permiso. Es el paso siguiente si una cuenta
+  lo necesita.
+- **Una clave que solo se admite en la dirección**, varias páginas de resultados, y pedir con `POST`: el servicio que lo exija
+  no se puede conectar todavía, y el formulario lo dice cuando lo reconoce.
+- **Juntar aquí el correo, los bancos, los calendarios y la ubicación, y compartir una conexión en un archivo**: los dos
+  pasos siguientes, que el dueño ve antes de que se construyan.

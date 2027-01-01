@@ -2143,6 +2143,167 @@ h3 + .access-title {
 .setting-note {
   margin: 0 0 8px;
 }
+/* «Conexiones» (Ajustes, D-183): its form in one column, each field under its name. */
+.connection-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.connection-form h4,
+.connection-keys h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.connection-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.connection-form label:not(.auto-many-item),
+.connection-field,
+.connection-by,
+.connection-key {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.connection-form p {
+  margin: 0;
+}
+/* What is written of a key, apart from the field that asked for one. */
+.connection-key {
+  gap: 12px;
+  padding: var(--box-pad);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+form.connection-key {
+  margin: 8px 0;
+}
+.connection-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.connection-ask > .btn {
+  flex: none;
+}
+.connection-ask > p {
+  flex: 1 1 14rem;
+}
+.connection-came {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-weight: 600;
+}
+.connection-came > .muted {
+  font-weight: 400;
+}
+/* One datum on a line: what it is called and brings, and the column it goes to. */
+.connection-data {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line-soft);
+}
+.connection-data > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 48px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.connection-data > li.off .connection-datum {
+  color: var(--muted);
+}
+.connection-datum {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connection-sample {
+  display: flex;
+  gap: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.connection-sample > span {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.connection-datum > .auto-many-item + .connection-sample {
+  padding-left: 22px;
+}
+.connection-bad {
+  color: var(--bad);
+}
+.connection-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+  gap: 6px;
+}
+.connection-column > .input:only-child {
+  grid-column: 1 / -1;
+}
+.connection-by {
+  align-items: flex-start;
+}
+.connection-by > legend {
+  padding: 0;
+}
+.connection-by > .auto-many-item {
+  min-height: 28px;
+}
+.connection-often {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* What it will do, before «Crear»: read as the text of a page, not as a hint. */
+.connection-says {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+.connection-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.connection-left {
+  flex: 1 1 12rem;
+}
+.connection-keys {
+  margin-top: 24px;
+}
+@media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
+  .connection-data > li {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 0;
+  }
+  .connection-by > .auto-many-item,
+  .connection-datum > .auto-many-item {
+    min-height: 44px;
+  }
+}
 /* «Situaciones» (Ajustes): one being written, and the phone's paired devices, each a whole line to touch. */
 .situation-form {
   display: flex;

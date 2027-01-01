@@ -19,7 +19,9 @@ export const WEB_TYPE = "web";
 export const WEB_PARAMS = {
   /** The address: text and, at most, days (`WebPart`). */
   address: "address",
-  /** The address the owner allowed, as `webPrint` writes it: another address has no permission, whoever changed it. */
+  /** The key it is asked with (IN-30): its id, never the key. Missing, none. */
+  key: "key",
+  /** The address the owner allowed, with its key (IN-35), as `webPrint` writes it: another address has no permission, whoever changed it. */
   allowed: "allowed",
   /** «Qué trae» (`WEB_READS`). */
   read: "read",
@@ -126,17 +128,33 @@ export function webHost(parts: readonly WebPart[] | null): string | null {
   return new URL(composeAddress(parts, "2026-12-30")).hostname;
 }
 
-/** The address as the permission keeps it (IN-07): any other address, or another day in it, has another. */
-export const webPrint = (parts: readonly WebPart[]): string =>
-  JSON.stringify(parts.map((p) => (typeof p === "string" ? p : [p.day, p.as])));
+/**
+ * The address as the permission keeps it (IN-07): any other address, or another day in it, has another; and so has the same
+ * one with a key, or with another key (IN-35).
+ */
+export const webPrint = (parts: readonly WebPart[], key: string | null = null): string =>
+  JSON.stringify([
+    ...parts.map((p) => (typeof p === "string" ? p : [p.day, p.as])),
+    ...(key === null ? [] : [{ key }]),
+  ]);
+
+/** The key a step says it asks with, by its id, or null. */
+export const keyOf = (step: Pick<Step, "params">): string | null => {
+  const key = step.params[WEB_PARAMS.key];
+  return typeof key === "string" && key ? key : null;
+};
 
 export const addressOf = (step: Pick<Step, "params">): WebPart[] | null =>
   webParts(step.params[WEB_PARAMS.address] ?? []);
 
-/** Whether the owner allowed the address this step has now. */
+/** Whether the owner allowed the address this step has now, with the key it has now. */
 export function webAllowed(step: Pick<Step, "params">): boolean {
   const parts = addressOf(step);
-  return !!parts && !addressFault(parts) && step.params[WEB_PARAMS.allowed] === webPrint(parts);
+  return (
+    !!parts &&
+    !addressFault(parts) &&
+    step.params[WEB_PARAMS.allowed] === webPrint(parts, keyOf(step))
+  );
 }
 
 // ---------------------------------------------------------------- where it may be (IN-05)
@@ -205,12 +223,12 @@ export function webSites(automation: Pick<Automation, "steps" | "arrows">): WebS
 // ---------------------------------------------------------------- arriving written by another (IN-07)
 
 /**
- * A web step that arrives not written by the owner's hand (`lowerYes`): without its permission, and from a model without
+ * A web step that arrives not written by the owner's hand (`lowerYes`): without its permission nor its key (IN-35), and from a model without
  * its address either, since one that has seen his data could hide them in it. `shown`: a package or a template, whose
  * address he sees whole when he allows it.
  */
 export function loweredWeb(step: Step, shown: boolean): Step {
-  const { address, allowed: _allowed, ...rest } = step.params;
+  const { address, allowed: _allowed, key: _key, ...rest } = step.params;
   return { ...step, params: shown && address !== undefined ? { address, ...rest } : rest };
 }
 
@@ -227,6 +245,10 @@ export const WEB_FAILURES = [
   "web.silent", // no answer in time
   "web.status", // detail: status
   "web.moved", // it sends to another site. detail: host
+  "web.keyMoved", // asked with a key, it sends elsewhere, which is not followed (IN-36). detail: host
+  "web.key", // the site does not take the key: a 401 or a 403 (IN-40). detail: status
+  "web.noKey", // the key is not there any more
+  "web.keySite", // the key is of another site. detail: host
   "web.private", // its name leads to a private network
   "web.certificate",
   "web.large", // detail: max
@@ -308,6 +330,7 @@ export const readWith = (step: Pick<Step, "params">): string =>
     step.params[WEB_PARAMS.list] ?? null,
     requiredOf(step.params[WEB_PARAMS.required]),
     ...(readsPage(step) ? ["page"] : []),
+    ...(keyOf(step) === null ? [] : [{ key: keyOf(step) }]),
   ]);
 
 // ---------------------------------------------------------------- the answer (IN-09)
@@ -348,10 +371,17 @@ function deeper(text: string, max: number): boolean {
 /** A key no object of Boni takes: written over one, it would change what the object is. */
 const UNSAFE = "__proto__";
 
-function jsonOf(text: string): { value: Cell } | null {
+function jsonOf(text: string, mask: (text: string) => string): { value: Cell } | null {
   if (deeper(text, WEB_LIMITS.depth)) return null;
   try {
-    const value = JSON.parse(text, (k, v) => (k === UNSAFE ? undefined : v)) as Cell | undefined;
+    // A figure that is the key is taken out as it came written: once a number, a long one has lost its end.
+    const read = (k: string, v: Cell, as?: { source?: string }) => {
+      if (k === UNSAFE) return undefined;
+      const source = typeof v === "number" ? as?.source : undefined;
+      const left = source === undefined ? undefined : mask(source);
+      return left === source ? v : left;
+    };
+    const value = JSON.parse(text, read) as Cell | undefined;
     return value === undefined ? null : { value };
   } catch {
     return null;
@@ -423,9 +453,15 @@ function csvRows(text: string): Record<string, Cell>[] {
 
 /**
  * What an answer of data is, by what it says it is and by what it holds (IN-09): JSON, CSV or text. Anything else fails
- * by its name: an image, or a page, which a step only takes when it is the one that reads pages.
+ * by its name: an image, or a page, which a step only takes when it is the one that reads pages. `mask`: what takes the key
+ * out of a text (IN-37), where reading it would leave it in pieces: a long figure loses its end, a CSV is cut at each
+ * comma. `withoutKey` takes out the rest.
  */
-export function readAnswer(type: string, body: Uint8Array): WebRead {
+export function readAnswer(
+  type: string,
+  body: Uint8Array,
+  mask: (text: string) => string = (x) => x,
+): WebRead {
   const [name = "", ...rest] = type.toLowerCase().split(";");
   const mime = name.trim();
   const charset = rest
@@ -447,15 +483,34 @@ export function readAnswer(type: string, body: Uint8Array): WebRead {
   if (text === undefined || text.includes("\u0000")) throw refused();
   const start = text.trimStart()[0];
   if (json || (!csv && (start === "{" || start === "["))) {
-    const read = jsonOf(text);
+    const read = jsonOf(text, mask);
     if (read) return { kind: "json", ...read };
     if (json) throw refused();
   }
   // A page that says it is plain text, or CSV, is still a page.
   if (/^\s*<(?:!doctype\s+html|html|head|body)\b/i.test(text)) throw new WebFault("web.page");
-  if (csv) return { kind: "csv", rows: csvRows(text) };
+  if (csv) return { kind: "csv", rows: csvRows(mask(text)) };
   if (start === "<") throw refused();
   return { kind: "text", text };
+}
+
+/**
+ * An answer without the key it was asked with (IN-37), whatever the site wrote around it: taken out of what was read and
+ * not of its bytes, so that no escape nor another alphabet hides it. Names of fields too, and a number that is the key.
+ */
+export function withoutKey(read: WebRead, mask: (text: string) => string): WebRead {
+  const clean = (v: Cell): Cell => {
+    if (typeof v === "string") return mask(v);
+    if (typeof v === "number") return mask(String(v)) === String(v) ? v : mask(String(v));
+    if (Array.isArray(v)) return v.map(clean);
+    return isRecord(v) ? record(v) : v;
+  };
+  const record = (r: Record<string, Cell>): Record<string, Cell> =>
+    Object.fromEntries(Object.entries(r).map(([k, v]) => [mask(k), clean(v)]));
+  if (read.kind === "json") return { kind: "json", value: clean(read.value) };
+  if (read.kind === "csv") return { kind: "csv", rows: read.rows.map(record) };
+  if (read.kind === "text") return { kind: "text", text: mask(read.text) };
+  return { kind: "page", title: mask(read.title), text: mask(read.text) };
 }
 
 const isRecord = (v: Cell | undefined): v is Record<string, Cell> =>

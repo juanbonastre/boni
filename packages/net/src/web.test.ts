@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { askWeb, WebError, type WebTestOptions } from "./web.ts";
+import { askWeb, WebError, type WebKeyHeader, type WebTestOptions } from "./web.ts";
 
 /**
  * The request of «Consultar una web» (docs/internet.md IN-01, IN-04, IN-10) against servers of the test itself: "the site"
@@ -71,7 +71,7 @@ const ask = (
   address: string,
   port: number,
   more: WebTestOptions = {},
-  limits: typeof LIMITS & { page?: boolean } = LIMITS,
+  limits: typeof LIMITS & { page?: boolean; key?: WebKeyHeader } = LIMITS,
 ) =>
   askWeb(address, limits, {
     port,
@@ -103,6 +103,55 @@ describe("IN-01 · D-120 · what is sent", () => {
       `GET /precios?dia=2026-12-30\naccept|application/json, text/csv;q=0.9, text/plain;q=0.8|accept-encoding|identity|user-agent|Boni|Host|sitio.example.org:${s.port}|Connection|close\n`,
     );
     expect(s.asked[1]).toBe(s.asked[0]);
+  });
+});
+
+describe("IN-30 · IN-36 · D-183 · with a key of his", () => {
+  const KEY = { name: "Authorization", value: "Bearer clave-inventada-1" };
+  const url = "https://sitio.example.org/consumo";
+
+  it("the same request with one header more", async () => {
+    const s = await site("127.0.0.1", (_, res) => json(res));
+    await ask(url, s.port, {}, { ...LIMITS, key: KEY });
+    await ask(
+      url,
+      s.port,
+      {},
+      { ...LIMITS, page: true, key: { name: "X-API-Key", value: "abcd1234" } },
+    );
+    expect(s.asked[0]).toBe(
+      `GET /consumo\naccept|application/json, text/csv;q=0.9, text/plain;q=0.8|accept-encoding|identity|user-agent|Boni|Authorization|Bearer clave-inventada-1|Host|sitio.example.org:${s.port}|Connection|close\n`,
+    );
+    expect(s.asked[1]).toContain("|X-API-Key|abcd1234|");
+  });
+
+  it("no redirect is followed, not even within the site: the key goes to the address it was given for and nowhere else", async () => {
+    for (const to of [
+      "/consumo/",
+      "https://otro.example.org/",
+      "http://sitio.example.org/consumo",
+    ]) {
+      const s = await site("127.0.0.1", (_, res) => {
+        res.statusCode = 302;
+        res.setHeader("location", to);
+        res.end();
+      });
+      const e = await ask(url, s.port, {}, { ...LIMITS, key: KEY }).catch((x: unknown) => x);
+      expect(e).toMatchObject({ code: "keyed", host: new URL(to, url).hostname });
+      expect(String((e as Error).message)).not.toContain("clave");
+      expect(s.asked).toHaveLength(1);
+    }
+  });
+
+  it("a header of another thing, or a key that would write one more, is not sent", async () => {
+    const s = await site("127.0.0.1", (_, res) => json(res));
+    for (const key of [
+      { name: "Host", value: "clave-inventada-1" },
+      { name: "X-Api\r\nHost", value: "clave-inventada-1" },
+      { name: "X-Api", value: "clave-inventada\r\nX-Otra: 1" },
+    ])
+      expect(await codeOf(ask(url, s.port, {}, { ...LIMITS, key }))).toBe("shape");
+    expect(s.asked).toEqual([]);
   });
 });
 

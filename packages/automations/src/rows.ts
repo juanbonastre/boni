@@ -4,7 +4,7 @@
  * fields (AU-162) and the label of the path that brought it here (AU-164). Rows are never changed in place: a step
  * makes new ones, so a run can be read afterwards step by step.
  */
-import type { Label, Labeled } from "@boni/entities";
+import { convertValue, type Label, type Labeled } from "@boni/entities";
 import type { CollectionShape } from "./effects.ts";
 
 /** A field's value: what JSON holds. A date is "YYYY-MM-DD", an instant epoch ms, money `{ amount, currency }`. */
@@ -82,8 +82,12 @@ export function cellOf(
 
 /** The kinds of field that hold a text: an empty one is a value of its own there, and no value in any other kind. */
 const TEXTS: readonly string[] = ["text", "longtext"];
+/** The kinds kept without the spaces around them. */
+const TRIMMED: readonly string[] = ["text", "url", "email", "phone"];
 /** The kinds that hold a list, whose fixed value the editor gives as the one thing chosen. */
 const LISTS: readonly string[] = ["multiselect", "dates"];
+/** The kinds a text may say without a doubt («12,5», «31/12/2026», «sí»), by the rule that changes a column's kind. */
+const SAID: readonly string[] = ["number", "date", "checkbox"];
 /** The currency of an amount given as a number alone, as a table's cell takes a new one. */
 const CURRENCY = "EUR";
 
@@ -91,8 +95,9 @@ const CURRENCY = "EUR";
  * A value as the field `key` of `shape` holds it, for what a step writes (AU-52, AU-121): an empty text in a field that
  * is not text leaves it empty («Fijo» left blank, a figure an expression did not find); one option, day or row in a
  * field of several is a list of one; a number is an amount in one of money, an instant in one of a date and an hour
- * (AU-04 holds instants as epoch ms) and its figures in a text. Any other value stays as it is: the store's own check
- * says whether it fits.
+ * (AU-04 holds instants as epoch ms) and its figures in a text; a text of one line, without the spaces around it; a text that says a number, a day or a yes without a doubt
+ * is that one (`convertValue`, IN-39: «1.234» may be two numbers, so it is none). Any other value stays as it is: the
+ * store's own check says whether it fits.
  */
 export function fitted(
   shape: CollectionShape | undefined,
@@ -103,8 +108,18 @@ export function fitted(
   if (!f) return v;
   const x = v.value;
   if (typeof x === "string") {
+    // As the store keeps it: looked for with its spaces, a row that is there would not be found (`checkValue`).
+    if (TRIMMED.includes(f.type) && x !== x.trim()) return { ...v, value: x.trim() };
     if (TEXTS.includes(f.type)) return v;
     if (x === "") return { ...v, value: null };
+    if (SAID.includes(f.type)) {
+      const said = convertValue(
+        { id: key, key, name: key, type: "text", label: v.label },
+        { id: key, key, name: key, type: f.type, label: v.label },
+        x,
+      );
+      return said.ok ? { ...v, value: said.value as Cell } : v;
+    }
     return LISTS.includes(f.type) || f.many ? { ...v, value: [x] } : v;
   }
   if (typeof x !== "number") return v;

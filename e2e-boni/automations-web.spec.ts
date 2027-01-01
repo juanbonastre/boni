@@ -239,6 +239,41 @@ test("IN-33 · D-165 · a server that does not read pages does not offer it", as
   await expect(brings(page)).toHaveCount(0);
 });
 
+test("IN-30 · IN-35 · «Clave» offers the ones of the address's site, by their name; choosing one turns the permission off, and the step keeps which", async ({
+  page,
+}) => {
+  const key = { header: "Authorization", bearer: true };
+  const mine = { ...key, id: "k_01jprecios000000000001", name: "Precios", site: "api.example.org" };
+  const other = { ...key, id: "k_01jajena0000000000001", name: "Ajena", site: "otra.example.org" };
+  await open(page, [made(ALLOWED)], { webs: { keys: [mine, other] } });
+  await openCanvas(page, NAME, 3);
+  await openStep(page, "s_01jweb");
+  const choice = param(page, "key").getByLabel("Clave", { exact: true });
+  await expect(choice.locator("option")).toHaveText(["Sin clave", "Precios"]);
+  await expect(allow(page)).toBeChecked();
+  await choice.selectOption({ label: "Precios" });
+  await expect(allow(page)).not.toBeChecked();
+  await expect.poll(async () => (await params(page))?.key).toBe(mine.id);
+  await allow(page).check();
+  await expect.poll(async () => (await params(page))?.allowed).toBe(webPrint(PARTS, mine.id));
+  await choice.selectOption({ label: "Sin clave" });
+  await expect(allow(page)).not.toBeChecked();
+  await expect.poll(async () => "key" in ((await params(page)) ?? {})).toBe(false);
+});
+
+test("IN-35 · a step whose key is gone says so, and says where keys are added", async ({
+  page,
+}) => {
+  const lost = { ...ALLOWED, key: "k_01jborrada000000000001" };
+  await open(page, [made(lost)], { webs: { keys: [] } });
+  await openCanvas(page, NAME, 3);
+  await openStep(page, "s_01jweb");
+  const choice = param(page, "key").getByLabel("Clave", { exact: true });
+  await expect(choice.locator("option:checked")).toHaveText("Una clave que ya no está");
+  await choice.selectOption({ label: "Sin clave" });
+  await expect(param(page, "key")).toContainText("Las claves se añaden en Ajustes → Conexiones");
+});
+
 test("IN-07 · on a shared device the address is there and cannot be allowed", async ({ page }) => {
   await open(page, [made({ address: PARTS })], { sharedDevice: true });
   await openCanvas(page, NAME, 3);

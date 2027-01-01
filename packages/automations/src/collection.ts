@@ -195,7 +195,11 @@ const asked = (v: Cell): string =>
     ? `${String(v.amount)} ${String(v.currency)}`
     : String(v);
 
-// «Crear o modificar»: the one row whose `match` fields hold the values written is modified; with none, one is made.
+/** Whether a cell holds that value already. */
+const alike = (a: Cell, b: Cell): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+// «Crear o modificar»: the one row whose `match` fields hold the values written is modified, unless it is as it would
+// be left; with none, one is made.
 const upsert: Executor = {
   mode: "perRow",
   async run(ctx) {
@@ -236,6 +240,13 @@ const upsert: Executor = {
       );
     }
     const [match] = found;
+    // As it was, nothing is written: what asks the same web every hour would fill the history with what it knew (IN-38).
+    // A field it may not see is not as it was: writing it is refused, by its name.
+    if (
+      match &&
+      Object.entries(fields).every(([k, v]) => k in match.json && alike(match.json[k] as Cell, v))
+    )
+      return one([stored(match)]);
     return writeAll(
       ctx,
       [

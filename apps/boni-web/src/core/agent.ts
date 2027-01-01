@@ -6,6 +6,7 @@ import {
   type WriteAction,
 } from "@boni/automations";
 import type { Repeats, Scope } from "@boni/calendar";
+import type { WebKeyInfo } from "@boni/entities";
 import {
   ACCESS_KINDS,
   ACCESS_LEVELS,
@@ -125,6 +126,7 @@ import { parsePlaces, parseSituations, type SituationSent } from "./situations.t
 import { parseTalks, type TalksFound } from "./talkFound.ts";
 import type { RowWrite } from "./unsent.ts";
 import { tracked } from "./wait.ts";
+import { type ConnectionView, parseConnections, type SentKey } from "./webKeys.ts";
 
 /**
  * The agent's conversation API (apps/server/src/agent.ts, docs/nucleo.md 7 and 7.14). What comes back is
@@ -3052,6 +3054,8 @@ export interface SearchState {
 export interface WebsState {
   on: boolean;
   askers: { id: string; name: string; hosts: string[] }[];
+  /** «Ajustes → Conexiones» (D-183); none from a server of before, or on a device that is not his own. */
+  kept: { connections: ConnectionView[]; keys: WebKeyInfo[] } | null;
 }
 /** What «Cuándo estás libre» goes by, kept in the account: hours of the day, days of the week (Sunday 0), minutes. */
 export interface FreePrefs {
@@ -5773,6 +5777,15 @@ export class AgentApi {
     );
     return isObj(b) && typeof b.id === "string" ? b.id : "";
   };
+  /** A new collection whole, with its columns, at once (IN-38); its id. Without `title` its own is «Título». */
+  createTable = async (table: {
+    name: string;
+    title?: string;
+    columns: readonly { name: string; type: string }[];
+  }): Promise<string> => {
+    const b = await this.call("POST", "", table, "api/data/types");
+    return isObj(b) && typeof b.id === "string" ? b.id : "";
+  };
   /** The sample tables there are to start from (D-181), in the person's language. */
   samples = async (): Promise<SampleTable[]> =>
     parseSamples(await this.call("GET", "", undefined, "api/data/samples"));
@@ -6515,13 +6528,21 @@ export class AgentApi {
       "webs",
       on === undefined ? undefined : { on },
     );
+    return this.websOf(b);
+  }
+  /** A key kept, or changed, by the id it was made with here; what there is after (IN-30). */
+  keepWebKey = async (id: string, key: SentKey): Promise<WebsState> =>
+    this.websOf(await this.call("PUT", `webs/keys/${encodeURIComponent(id)}`, key));
+  forgetWebKey = async (id: string): Promise<WebsState> =>
+    this.websOf(await this.call("DELETE", `webs/keys/${encodeURIComponent(id)}`));
+  private websOf(b: unknown): WebsState {
     if (!isObj(b) || typeof b.on !== "boolean") throw new ApiError(502, "bad-answer", "bad-answer");
     const askers = (Array.isArray(b.askers) ? b.askers : []).filter(isObj).flatMap((a) => {
       const [id, name] = [str(a.id, 80), str(a.name, 200)];
       const hosts = (Array.isArray(a.hosts) ? a.hosts : []).flatMap((h) => str(h, 253) ?? []);
       return id && hosts.length ? [{ id, name: name ?? "", hosts }] : [];
     });
-    return { on: b.on, askers };
+    return { on: b.on, askers, kept: parseConnections(b) };
   }
   /** Whether the conversation may search the internet, today's searches and their cost (D-121); `on` changes it. */
   async search(on?: boolean): Promise<SearchState> {
