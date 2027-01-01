@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 import {
   AI_RETRY,
   type AiPort,
+  LIST_SUMMARY_CHARS,
+  LIST_SUMMARY_ITEMS,
   READER_BATCH,
   READER_TEXT_CHARS,
   type ReaderCall,
@@ -23,6 +25,7 @@ import type { CollectionShape } from "./effects.ts";
 import { type Execution, type RunDeps, run } from "./engine.ts";
 import { resolve } from "./expression.ts";
 import { ACTION, type Automation, type Step } from "./format.ts";
+import { NOTIFY_LIMITS } from "./people.ts";
 import type { Row } from "./rows.ts";
 import { clock, deps, OUTSIDE, OWN, store } from "./run.test-util.ts";
 import { validate } from "./validate.ts";
@@ -73,6 +76,13 @@ function valid(call: ReaderCall): ReaderReply {
       return { answer: { choice: first }, model: MODEL };
     case "summarize_each":
       return { answer: { items: call.texts.map((t) => ({ line: t.slice(0, 20) })) }, model: MODEL };
+    case "summarize_list":
+      return {
+        answer: {
+          lines: Array.from({ length: call.items ?? 0 }, (_, i) => ({ n: i + 1, text: `${i}` })),
+        },
+        model: MODEL,
+      };
     case "summarize":
     case "rewrite":
       return { answer: { text: "un texto escrito" }, model: MODEL };
@@ -319,7 +329,7 @@ describe("the reader steps (F15)", () => {
       n: number,
       long: number,
       port: ReturnType<typeof scripted>,
-      length = "short",
+      length = "medium",
       locale = "es",
     ) => {
       const lista = ROWS(n, (i) => `${i} ${"a".repeat(long)}`).map((r) => ({ ...r, [kind]: null }));
@@ -341,10 +351,7 @@ describe("the reader steps (F15)", () => {
       if (!one || "fault" in one) throw one?.fault ?? new Error("nothing read");
       return { said: one.values.resumen, cut: got.record.cut };
     };
-    const line = (call: ReaderCall): ReaderReply => ({
-      answer: call.reader === "summarize" ? { text: "Hay" } : { items: [{ line: "Hay" }] },
-      model: MODEL,
-    });
+    const line = (_: ReaderCall): ReaderReply => ({ answer: { text: "Hay" }, model: MODEL });
     const read = (ai: ReturnType<typeof scripted>, i = 0) =>
       JSON.parse(ai.calls[i]?.texts[0] ?? "") as Record<string, unknown>[];
     // 70 rows shaped like his tasks: what goes is a list that can be read, of the first ones, and no empty field.
@@ -357,7 +364,9 @@ describe("the reader steps (F15)", () => {
     expect(first[0]).not.toHaveProperty(kind);
     expect([...(ai.calls[0]?.texts[0] ?? "")].length).toBeLessThanOrEqual(READER_TEXT_CHARS);
     expect(got).toEqual({ said: `Solo los ${first.length} primeros de 70. Hay`, cut: 1 });
-    expect((await summed(70, 100, scripted(line), "short", "en")).said).toMatch(/^Only the first /);
+    expect((await summed(70, 100, scripted(line), "medium", "en")).said).toMatch(
+      /^Only the first /,
+    );
     // One that fits says nothing and goes as it is, empty fields and all.
     const small = scripted(line);
     expect(await summed(3, 10, small, "medium")).toEqual({ said: "Hay", cut: 0 });
@@ -373,6 +382,102 @@ describe("the reader steps (F15)", () => {
     expect((await summed(5, 10, twice, "long")).said).toBe("Solo los 3 primeros de 5. Hay");
     expect(read(twice, 1)).toHaveLength(3);
     expect(twice.calls[1]?.again).toMatchObject({ short: [0] });
+  });
+
+  it("D-189 · «Resumir», short, over a list says its items one by one and, when not all fit, how many of how many, which code counts; too long is never a failure (task 433)", async () => {
+    const summed = async (
+      lista: Row["json"][string],
+      port: ReturnType<typeof scripted>,
+      locale = "es",
+    ) => {
+      const row: Row = { json: { lista }, label: OWN, path: null, parent: null };
+      const { automation } = reading("summarize", { text: cite("lista") });
+      const got = await readRows({
+        step: automation.steps[2] as Step,
+        rows: [row],
+        scope: (current) => ({ current, literal: OWN, row: () => row }),
+        resolve,
+        port,
+        modelCall: () => {},
+        now: () => 0,
+        zone: "Europe/Madrid",
+        locale,
+        model: OWN,
+      });
+      const one = got.outcomes[0];
+      return one && "values" in one ? one.values.resumen : one?.fault.ai;
+    };
+    const list = (n: number) => Array.from({ length: n }, (_, i) => ({ titulo: `Tarea ${i + 1}` }));
+    /** Each item as `say` has it, out of order, as a model may give them. */
+    const said = (say: (n: number) => string, skip = 0) =>
+      scripted((c) => ({
+        answer: {
+          lines: Array.from({ length: c.items ?? 0 }, (_, i) => ({ n: i + 1, text: say(i + 1) }))
+            .filter((l) => l.n !== skip)
+            .reverse(),
+        },
+        model: MODEL,
+      }));
+    // Few: all of them, in the list's order, and nothing more is said.
+    const few = said((n) => `Tarea ${n}.`);
+    expect(await summed(list(3), few)).toBe("Tarea 1; Tarea 2; Tarea 3.");
+    expect(few.calls).toMatchObject([{ reader: "summarize_list", items: 3, json: [0] }]);
+    // One the model left out is counted as left out.
+    expect(
+      await summed(
+        list(3),
+        said((n) => `Tarea ${n}`, 2),
+      ),
+    ).toBe("Solo 2 de 3: Tarea 1; Tarea 3.");
+    // Many: no more are read than could be said, what does not fit is counted, and a notice shows it whole.
+    const many = said((n) => `Tarea número ${n} ${"a".repeat(20)}`);
+    const text = (await summed(list(70), many)) as string;
+    expect(many.calls[0]?.items).toBe(LIST_SUMMARY_ITEMS);
+    expect(JSON.parse(many.calls[0]?.texts[0] ?? "")).toHaveLength(LIST_SUMMARY_ITEMS);
+    expect(text).toMatch(/^Solo 7 de 70: Tarea número 1 /);
+    expect(text.split("; ")).toHaveLength(7);
+    expect([...text].length).toBeLessThanOrEqual(LIST_SUMMARY_CHARS);
+    expect(LIST_SUMMARY_CHARS).toBeLessThan(NOTIFY_LIMITS.chars);
+    expect(await summed(list(70), many, "en")).toMatch(/^Only 7 of 70: /);
+    // What a model made of a list before: one line too long for it all. It is cut, and it is no failure.
+    const long = said(() => "b".repeat(4000));
+    const cut = (await summed(list(2), long)) as string;
+    expect(cut).toMatch(/^Solo 1 de 2: b+…$/);
+    expect([...cut].length).toBeLessThanOrEqual(LIST_SUMMARY_CHARS);
+    expect(long.calls).toHaveLength(1);
+    // All of them when they fit, with no room kept for a start that is not said; and one with no word is left out.
+    const three = (await summed(
+      list(3),
+      said(() => "c".repeat(88)),
+    )) as string;
+    expect(three).toMatch(/^c+; c+; c+\.$/);
+    expect(
+      await summed(
+        list(2),
+        said((n) => (n === 1 ? "..." : "¿Pagar?")),
+      ),
+    ).toBe("Solo 1 de 2: ¿Pagar?");
+    // With nothing in it, no model is asked and there is nothing to tell.
+    const none = said(() => "no");
+    expect(await summed([], none)).toBeNull();
+    expect(none.calls).toHaveLength(0);
+    // An item that is not there, one said twice, a link or nothing: asked again once, with half the list, and it fails.
+    for (const [lines, why] of [
+      [[{ n: 9, text: "Otra" }], "number"],
+      [
+        [
+          { n: 1, text: "Una" },
+          { n: 1, text: "Otra" },
+        ],
+        "number",
+      ],
+      [[{ n: 1, text: "https://ejemplo.example" }], "link"],
+      [[], "text"],
+    ] as const) {
+      const bad = scripted(() => ({ answer: { lines: lines as never }, model: MODEL }));
+      expect(await summed(list(8), bad)).toMatchObject({ code: "ai.reply", detail: { why } });
+      expect(bad.calls.map((c) => c.items)).toEqual([8, 4]);
+    }
   });
 
   it("AU-57 · only «Resumir» says what it left of a list, so the others get theirs as before: whole on the second call, for the port to shorten (task 362)", async () => {

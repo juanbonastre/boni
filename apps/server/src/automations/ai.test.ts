@@ -425,6 +425,29 @@ describe("«Reintentar si el modelo falla» on the server (decision 28 of docs/a
     expect(content("summarize_each", long, { again: { fault: "text" } })).toContain("[…]");
   });
 
+  it("D-189 · a list that is summed up goes with each item under its number, its dates told from today, and how many there are (task 433)", () => {
+    const asked = (texts: string[]) =>
+      readerRequest({
+        use: "reader",
+        model: null,
+        reader: "summarize_list",
+        texts,
+        json: [0],
+        now: START_OF_YEAR,
+        zone: "Europe/Madrid",
+      });
+    const two = asked([JSON.stringify([{ titulo: "Una", dia: "2025-12-31" }, { titulo: "Otra" }])]);
+    expect(two).toMatchObject({
+      kind: "summarize_list",
+      input: { count: 2, chars: 120, today: "2026-01-01" },
+    });
+    const { content } = two.input as { content: string };
+    expect(content).toMatch(/\[1\]\n\{"titulo":"Una".*\n\n\[2\]\n\{"titulo":"Otra"\}/);
+    expect(content).toContain("(yesterday: Wednesday 31 December)");
+    // One item too long by itself comes cut in the middle: it is still one.
+    expect(asked(['{"titulo":"aaa']).input).toMatchObject({ count: 1 });
+  });
+
   it("AU-57 · the port marks `transient` only our timeout and the provider's own timeout, overload or 5xx; its limit (429), a 4xx, a network fault, a key or the budget are not, so the engine never asks again after them", async () => {
     const coded = (code: string) => Object.assign(new Error("inventado"), { code });
     const provider = [

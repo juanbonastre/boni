@@ -31,6 +31,7 @@ export const READER_NAMES = [
   "label_each",
   "summarize",
   "summarize_each",
+  "summarize_list",
   "rewrite",
 ] as const;
 export type ReaderName = (typeof READER_NAMES)[number];
@@ -70,6 +71,8 @@ export interface ReaderCall {
   fields?: ReaderField[];
   /** «Escribir texto»'s instructions. */
   instructions?: string;
+  /** `summarize_list`: how many items its list has, which its answer names by number. */
+  items?: number;
   /** «Resumir»'s «Largo» when it is not the short one. */
   length?: "medium" | "long";
   /**
@@ -303,6 +306,8 @@ function ofPage(text: string, json: boolean, pages: readonly string[]): boolean 
 interface Packed {
   items: string[];
   read: number;
+  /** How many the whole list has. */
+  of: number;
 }
 const isEmpty = (v: unknown) =>
   v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length);
@@ -329,6 +334,41 @@ const onlyFirst = (locale: string, read: number, of: number): string =>
   locale.startsWith("en")
     ? `Only the first ${read === 1 ? "one" : read} of ${of}.`
     : `Solo ${read === 1 ? "el primero" : `los ${read} primeros`} de ${of}.`;
+
+/** What a list summed up short holds at most: what a notice shows of a text (`NOTIFY_LIMITS.chars`), and a little less. */
+export const LIST_SUMMARY_CHARS = 280;
+/** The items of such a list that are read: more than can be said in that room. */
+export const LIST_SUMMARY_ITEMS = 20;
+/**
+ * The lines of a list of `total` items as one text (D-189): those that fit, and when they are not all, it starts by
+ * saying how many they are and of how many. Code counts them, never the model.
+ */
+export function listSummary(locale: string, lines: readonly string[], total: number): string {
+  const only = (n: number) =>
+    `${locale.startsWith("en") ? "Only" : "Solo"} ${n} ${locale.startsWith("en") ? "of" : "de"} ${total}: `;
+  /** What ends a sentence of its own needs no full stop after it. */
+  const ended = (text: string) => (/[?!…]$/u.test(text) ? text : `${text}.`);
+  const clean = lines
+    .map((l) => l.replace(/\s+/gu, " ").replace(/(?<![.; ])[.; ]+$/u, ""))
+    .filter(Boolean);
+  const whole = ended(clean.join("; "));
+  if (clean.length >= total && [...whole].length <= LIST_SUMMARY_CHARS) return whole;
+  // The longest start there can be, and the full stop.
+  const room = LIST_SUMMARY_CHARS - only(total).length - 1;
+  const said: string[] = [];
+  let size = 0;
+  for (const l of clean) {
+    const text = [...l];
+    if (!said.length && text.length > room) {
+      said.push(`${text.slice(0, room - 1).join("")}…`);
+      break;
+    }
+    size += text.length + (said.length ? 2 : 0);
+    if (size > room) break;
+    said.push(l);
+  }
+  return `${said.length < total ? only(said.length) : ""}${ended(said.join("; "))}`;
+}
 
 /** What an AI step's record keeps of its calls (AU-54): how many, the models that answered, how long, what was cut. */
 export interface AiRecord {
@@ -481,7 +521,7 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
  * rule it broke (a key). «Clasificar» answers one of its options or nothing (null).
  */
 export function answerOf(
-  call: Pick<ReaderCall, "reader" | "options" | "fields">,
+  call: Pick<ReaderCall, "reader" | "options" | "fields" | "items">,
   answer: unknown,
   count: number,
 ): { values: Cell[] } | { fault: string } {
@@ -519,6 +559,24 @@ export function answerOf(
         lines.push(it.line);
       }
       return { values: lines };
+    }
+    case "summarize_list": {
+      if (keys !== "lines" || !Array.isArray(answer.lines)) return { fault: "keys" };
+      const lines = new Map<number, string>();
+      for (const l of answer.lines) {
+        if (!isObj(l) || typeof l.text !== "string") return { fault: "item" };
+        if (LINK_OR_HTML.test(l.text)) return { fault: "link" };
+        // A line of an item that is not there says something of its own, and two of one, something of another.
+        const { n } = l;
+        if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > (call.items ?? 0))
+          return { fault: "number" };
+        if (lines.has(n)) return { fault: "number" };
+        // One with no word says nothing of its item.
+        if (/[\p{L}\p{N}]/u.test(l.text)) lines.set(n, l.text.trim());
+      }
+      // Too long, or one missing, is no fault (D-189): code says what fits, and of how many.
+      const said = [...lines].sort(([a], [b]) => a - b).map(([, text]) => text);
+      return said.length ? { values: [said] } : { fault: "text" };
     }
     case "summarize":
     case "rewrite": {
@@ -614,9 +672,12 @@ export async function readRows(
       let text = textOf(given);
       let list: Packed | undefined;
       if (type === "summarize" && Array.isArray(given) && given.length) {
+        // Short, no more are read than could be said (D-189).
+        const few = long ? given : given.slice(0, LIST_SUMMARY_ITEMS);
+        if (few.length < given.length) text = textOf(few);
         const whole = [...text].length <= READER_TEXT_CHARS;
-        const items = whole ? given.map((x) => JSON.stringify(x) ?? "null") : packable(given);
-        list = { items, read: items.length };
+        const items = whole ? few.map((x) => JSON.stringify(x) ?? "null") : packable(few);
+        list = { items, read: items.length, of: given.length };
         if (!whole) {
           const got = pack(items, READER_TEXT_CHARS);
           text = got.text;
@@ -658,6 +719,10 @@ export async function readRows(
       if (type === "summarize" && long) {
         call.reader = "summarize";
         call.length = long;
+      } else if (list) {
+        // As one text among others, a line for it all named the first item or did not fit (task 433).
+        call.reader = "summarize_list";
+        call.items = list.read;
       }
       const chars = [...text];
       const page =
@@ -686,7 +751,8 @@ export async function readRows(
 
   // Nothing to read gives nothing, with no call: an empty text is a field left empty.
   const toRead = sent.filter((s) => {
-    if (s.text.trim() || type === "write") return true;
+    const none = type === "summarize" && s.json && s.text === "[]";
+    if ((s.text.trim() && !none) || type === "write") return true;
     outcomes[s.index] = { values: emptyValues(type, s.call), label: s.label };
     return false;
   });
@@ -696,6 +762,10 @@ export async function readRows(
   if (spec.reader === "label_each" || (spec.reader === "summarize_each" && !long)) {
     const byCall = new Map<string, Sent[]>();
     for (const s of toRead) {
+      if (s.call.reader === "summarize_list") {
+        batches.push([s]);
+        continue;
+      }
       const k = JSON.stringify(s.call);
       byCall.set(k, [...(byCall.get(k) ?? []), s]);
     }
@@ -718,14 +788,18 @@ export async function readRows(
     }
     return {
       ...call,
+      ...(call.items ? { items: batch[0]?.list?.read ?? call.items } : {}),
       texts: batch.map((s) => s.text),
       again: { fault, ...(short.length ? { short } : {}) },
     };
   };
-  const told = (s: Sent, v: Cell): Cell =>
-    s.list && s.list.read < s.list.items.length && typeof v === "string" && v
-      ? `${onlyFirst(input.locale, s.list.read, s.list.items.length)} ${v}`
+  const told = ({ list, call }: Sent, v: Cell): Cell => {
+    if (list && call.reader === "summarize_list")
+      return listSummary(input.locale, v as string[], list.of);
+    return list && list.read < list.of && typeof v === "string" && v
+      ? `${onlyFirst(input.locale, list.read, list.of)} ${v}`
       : v;
+  };
 
   for (const batch of batches) {
     const first = batch[0] as Sent;
@@ -773,7 +847,7 @@ export async function readRows(
         for (const s of batch) outcomes[s.index] = { fault: f };
         break;
       }
-      const checked = answerOf(call, reply.answer, batch.length);
+      const checked = answerOf(asked, reply.answer, batch.length);
       if ("values" in checked) values = checked.values;
       else fault = checked.fault;
     }
