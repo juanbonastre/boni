@@ -1392,7 +1392,7 @@ que un paso espere al dueño.
   |---|---|---|---|
   | «Extraer datos» | Texto, Campos (la lista de AU-53), Modelo | La fila de entrada con esos campos | `fill` |
   | «Clasificar» | Texto, Opciones (fijas, o una expresión que da la lista), Modelo | La fila con `clase`: una de las opciones, o vacío | `classify`, `label_each` |
-  | «Resumir» | Texto, Modelo | La fila con `resumen` | `summarize`, `summarize_each` |
+  | «Resumir» | Texto, Modelo | La fila con `resumen` | `summarize`, `summarize_each`, y `summarize_list` para una lista |
   | «Escribir texto» | Instrucciones, Texto (puede faltar), Modelo | La fila con `texto` | `rewrite` |
 
   Cada uno es un lector de `READERS` con su forma cerrada de `READER_SCHEMAS`; si a alguno le falta la forma, se
@@ -1435,6 +1435,12 @@ que un paso espere al dueño.
   (`withDays`) y qué día es hoy, como a los lectores de una respuesta: su instrucción lo daba por hecho y el puerto no lo
   ponía. Por eso la llamada lleva también la hora y la zona; esas notas no cuentan en los 4.000 caracteres. La
   prueba: `ai-steps.test.ts` («AU-57 · a list too long…») y `ai.test.ts` del servidor («AU-57 · a reader that writes for him…»).
+  Desde la tarea 433 (2027-01-01, D-189) eso vale para medio y largo. Corto, una lista tiene su lector, `summarize_list`: antes
+  iba a `summarize_each` como un solo texto y tenía que caber en una línea de 200 caracteres, y con modelos de verdad 11 de 20
+  respuestas no cabían (`ai.reply`) y otras nombraban solo la primera fila. Ahora cada elemento va con su número y vuelve
+  con una línea corta; el código junta las que caben en 280 caracteres, lo que un aviso enseña entero, y si no están todas
+  empieza por decirlo: «Solo 7 de 60: …». Se leen 20 como mucho, más de las que caben. Una respuesta larga se corta y
+  nunca hace fallar el paso; una lista vacía no llama a ningún modelo y no avisa de nada.
   Desde la tarea 154 (§5.16): donde este punto dice «el uso «Lector»» será la clase de llamada «Lectura», con la
   evaluación del modelo (AU-234, AU-235); su «Modelo» admite también una etiqueta (AU-238).
   Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): los cuatro se añaden en el editor, bajo «Usar IA»,
