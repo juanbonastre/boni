@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -223,15 +224,43 @@ object Notices {
         activity.askNotificationPermission()
         val app = activity.applicationContext
         pool.execute {
-            runCatching { OwnPush.ask(app) }.onFailure { Log.w(MainActivity.TAG, "notices: not asked: ${it.message}") }
+            ask(app)
             activity.runOnUiThread { receive(activity) }
         }
+    }
+
+    /** When the server last said what it gives (the phone's clock since it started, asleep too); null, not yet. */
+    @Volatile private var saidAt: Long? = null
+
+    private fun ask(ctx: Context) {
+        val said = runCatching { OwnPush.ask(ctx) }
+            .onFailure { Log.w(MainActivity.TAG, "notices: not asked: ${it.message}") }.getOrDefault(false)
+        saidAt = if (said) SystemClock.elapsedRealtime() else null
+    }
+
+    /** Boni is seen again, with no new start: the server may give now what it did not (the key put there since). */
+    fun seen(activity: MainActivity) {
+        val app = activity.applicationContext
+        pool.execute {
+            val ago = saidAt?.let { SystemClock.elapsedRealtime() - it }
+            if (OwnPushRules.askAgain(OwnPush.offer(app) != null, ago)) look(activity)
+        }
+    }
+
+    /** Asks the server now, as Ajustes › Avisos opens; what changed is followed. How it is left. Never on the UI thread. */
+    fun look(activity: MainActivity): JSONObject {
+        val before = OwnPush.offer(activity)
+        ask(activity)
+        val on = OwnPush.wanted(activity)
+        // With nothing new, or brought by another app before and after, nothing is registered again.
+        if (OwnPush.offer(activity) != before && (on || OwnPush.on(activity))) activity.runOnUiThread { receive(activity) }
+        return OwnPush.said(activity, on)
     }
 
     /** What he chooses in Ajustes: Boni by itself, or the phone's other app. How it is left. Never on the UI thread. */
     fun choose(activity: MainActivity, own: Boolean): JSONObject {
         OwnPush.choose(activity, own)
-        OwnPush.ask(activity)
+        ask(activity)
         val on = OwnPush.wanted(activity)
         activity.runOnUiThread { receive(activity) }
         return OwnPush.said(activity, on)

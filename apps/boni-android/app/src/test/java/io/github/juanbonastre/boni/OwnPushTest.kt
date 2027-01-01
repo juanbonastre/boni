@@ -44,6 +44,18 @@ class OwnPushTest {
         assertFalse(OwnPushRules.own(offered = false, choice = OwnPushRules.OWN, otherApp = false))
     }
 
+    @Test
+    fun theServerIsAskedAgainAsBoniIsSeenAgain() {
+        // The key was put on the server with the app open: it is found without ending the app.
+        assertTrue(OwnPushRules.askAgain(offered = false, ago = null))
+        assertFalse(OwnPushRules.askAgain(offered = false, ago = 59_000))
+        assertTrue(OwnPushRules.askAgain(offered = false, ago = 60_000))
+        // What it gives already hardly changes; not reached the last time, it is asked at once.
+        assertFalse(OwnPushRules.askAgain(offered = true, ago = 59 * 60_000L))
+        assertTrue(OwnPushRules.askAgain(offered = true, ago = 60 * 60_000L))
+        assertTrue(OwnPushRules.askAgain(offered = true, ago = null))
+    }
+
     // ---------- the addresses it gives ----------
     @Test
     fun eachAppHasOneAddressAndKeepsIt() {

@@ -265,6 +265,9 @@ class AndroidBridge(
         }
         // Who brings Boni's notices to this phone (OwnPush, D-114). Not in the test copy, which never registers for them.
         "notices" -> if (context.resources.getBoolean(R.bool.test_copy)) null else OwnPush.said(context)
+        "askNotices" ->
+            if (context.resources.getBoolean(R.bool.test_copy)) null
+            else activity?.let { Notices.look(it) } ?: OwnPush.said(context)
         "setNotices" -> activity?.let { Notices.choose(it, a.getBoolean(0)) }
         "openBattery" -> OwnPush.askBattery(context).let { null }
         "openPermissions" -> {
@@ -365,7 +368,7 @@ class AndroidBridge(
             "voiceRecognise" -> Lane.HEAR
             "speechSpeak" -> Lane.SPEAK
             // Who brings the notices is chosen once the server says what it gives (OwnPush.ask).
-            "login", "logout", "setNotices" -> Lane.NETWORK
+            "login", "logout", "askNotices", "setNotices" -> Lane.NETWORK
             else -> Lane.PHONE
         }
 

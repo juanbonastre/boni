@@ -413,6 +413,8 @@ export interface PhoneNoticesState {
 export interface PhoneNotices {
   /** Null, in the copy of the app the tests use, which receives none. */
   state(): Promise<PhoneNoticesState | null>;
+  /** The same, once the phone has asked the server what it gives now. */
+  ask(): Promise<PhoneNoticesState | null>;
   set(own: boolean): Promise<PhoneNoticesState | null>;
   /** The phone's own question about the battery saving. */
   openBattery(): void;
