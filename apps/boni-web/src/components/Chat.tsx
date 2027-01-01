@@ -1096,7 +1096,11 @@ function ModelChip() {
               }}
             >
               <span>{m.name}</span>
-              {m.plan && <span className="muted small">{t("chat.modelPlan")}</span>}
+              {m.plan && (
+                <span className="muted small">
+                  {t(m.plan === "gpt" ? "chat.modelPlanGpt" : "chat.modelPlan")}
+                </span>
+              )}
               {m === current && <Check size={13} strokeWidth={2} />}
             </button>
           ))}

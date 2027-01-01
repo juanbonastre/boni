@@ -11,6 +11,7 @@ import { wireAutomationModels } from "./automations/modelsOf.ts";
 import { AutomationScheduler } from "./automations/scheduler.ts";
 import { backupsKept, CopiesSeen, startBackups } from "./backups.ts";
 import { Banks } from "./banks.ts";
+import { ChatGptPlan } from "./chatgpt.ts";
 import { CopiesOut } from "./copiesOut.ts";
 import { Feeds, makeFetcher } from "./feeds.ts";
 import { compactStores, startFileMoves } from "./fileMoves.ts";
@@ -227,6 +228,12 @@ const models = new AccountModels({
         }),
       }
     : {}),
+  // His ChatGPT plan: nothing to install, off until he signs in from Ajustes (D-185).
+  chatgpt: new ChatGptPlan({
+    keepsServer: (account) => keepsServer(db, account),
+    store: (account) => agent.store(account),
+    dataKey: (account) => wrappedKeyProvider(key, wrappedKeysIn(db)).dataKey(String(account)),
+  }),
   zone: tz,
   defaults: apiKey
     ? {
