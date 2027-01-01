@@ -215,6 +215,17 @@ class Listening(
     private var early: Future<String>? = null
     private var earlyAt = 0L
     private var earlyVoice = 0
+
+    /** The last reading begun in a pause or as he spoke, and when. */
+    private var asked: Future<String>? = null
+    private var askedAt = 0L
+
+    /** All that was heard has been read. */
+    var whole = true
+        private set
+
+    /** What the last reading took; at its start, that of the listening before. */
+    var tookMs = 0L
     private var samples = 0L
     private var yoursAt = 0L
 
@@ -253,6 +264,10 @@ class Listening(
     fun push(x: ShortArray, count: Int, over: Double = 0.0): Boolean {
         samples += count
         flat = flat && (0 until count).all { x[it].toInt() == 0 }
+        if (asked?.isDone == true) {
+            tookMs = (samples - askedAt) * 1000 / Cutter.RATE
+            asked = null
+        }
         for (piece in cutter.push(x, count, over)) {
             // Nothing was said since it was read: those are its words.
             heard.add(early?.takeIf { earlyVoice == cutter.voiceMs } ?: read(piece))
@@ -266,17 +281,23 @@ class Listening(
             // What is being said and was not read yet may have more words.
             else if (heard.isNotEmpty() && cutter.now() == null) turn.words(joined(heard) { it.get() }, ms)
             val more = cutter.voiceMs != earlyVoice
-            if (more && (cutter.silentMs in PAUSE_MS until Cutter.REST_MS || cutter.silentMs < PAUSE_MS && ms - earlyAt >= turn.againMs)) {
+            if (more && (cutter.silentMs in PAUSE_MS until Cutter.REST_MS || cutter.silentMs < PAUSE_MS && ms - earlyAt >= againMs)) {
                 cutter.now()?.let {
                     earlyAt = ms
                     earlyVoice = cutter.voiceMs
                     early = read(it)
+                    asked = early
+                    askedAt = samples
                 }
             }
         }
         val all = done && (cutter.now() == null || early?.isDone == true && earlyVoice == cutter.voiceMs)
+        whole = all
         return turn.over(ms, cutter, all)
     }
+
+    /** Read while he speaks, his last word waits for that reading and for its own: where each takes long, there are fewer. */
+    private val againMs get() = maxOf(turn.againMs, minOf(tookMs * 2, SELDOM_MS))
 
     /** What he said, once it is over; `wait` waits for what is still being read. */
     fun text(wait: (Future<String>) -> String): String {
@@ -291,6 +312,7 @@ class Listening(
     private companion object {
         /** A pause in which what was said so far is read. */
         const val PAUSE_MS = 200
+        const val SELDOM_MS = 2_000L
     }
 }
 
@@ -396,8 +418,8 @@ object Heard {
 
     /** What a lone «sí», «no» or «vale» is now and then written as, when a yes or a no is all that is waited for. */
     private val ALIKE = mapOf(
-        "see" to "si", "so" to "si", "sea" to "si", "sir" to "si", "sie" to "si", "sii" to "si", "cii" to "si", "si si si" to "si", "dale" to "vale", "bale" to "vale", "ballet" to "vale",
-        "not" to "no", "know" to "no", "nou" to "no", "noo" to "no", "no no no" to "no",
+        "see" to "si", "so" to "si", "sea" to "si", "sir" to "si", "sie" to "si", "sii" to "si", "cii" to "si", "sid" to "si", "si si si" to "si", "dale" to "vale", "bale" to "vale", "ballet" to "vale",
+        "not" to "no", "know" to "no", "nou" to "no", "noo" to "no", "nord" to "no", "nort" to "no", "no no no" to "no",
     )
 
     /** How one begins to speak, which answers nothing: «hola, Boni», «pues», «bueno». */

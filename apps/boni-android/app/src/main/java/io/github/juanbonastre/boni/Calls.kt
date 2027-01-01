@@ -87,7 +87,10 @@ class LiveCall(val asked: CallAsked, val account: String?) {
 
     /** What is said first, made ready while it rings; and how long he waited each time for Boni to answer, in ms. */
     @Volatile var speech: CallSpeech? = null
-    val replies = CopyOnWriteArrayList<Long>()
+    val replies = CopyOnWriteArrayList<Reply>()
+
+    /** What a wait of his went in, in ms: to know that he had ended, to understand him, and for Boni's voice to begin. */
+    class Reply(val rest: Long, val read: Long, val voice: Long)
 }
 
 /**
@@ -111,6 +114,9 @@ object Calls {
 
     @Volatile var live: LiveCall? = null
         internal set
+
+    /** A try was asked for, and is to ring in a moment. */
+    @Volatile private var coming = false
 
     /** The last one, while it says why it could not go on: its screen may be made again meanwhile. */
     @Volatile var left: LiveCall? = null
@@ -216,13 +222,20 @@ object Calls {
         val app = ctx.applicationContext
         val why = if (live != null) "in-call" else CallRules.refusal(phone(app))
         if (why != null) return why
+        // Asked for twice, it is one.
+        if (coming) return ""
+        coming = true
         val question = CallQuestion("prueba", 0, "text", app.getString(R.string.call_trial_question), emptyList())
         val asked = CallAsked(
             UUID.randomUUID().toString(), app.getString(R.string.call_trial), 0, language, CallRules.LATER, "prueba", listOf(question),
             trial = true,
         )
         val account = Shell.get(app).inAccount()
-        main.postDelayed({ if (live == null && Shell.get(app).inAccount() == account) ring(app, LiveCall(asked, account)) }, TRIAL_MS)
+        val call = LiveCall(asked, account).also { ready(app, it) }
+        main.postDelayed({
+            coming = false
+            if (live == null && Shell.get(app).inAccount() == account) ring(app, call) else call.speech?.close()
+        }, TRIAL_MS)
         return ""
     }
 
@@ -264,8 +277,7 @@ object Calls {
     fun shows(app: Context, call: LiveCall) {
         if (live !== call || call.at != LiveCall.At.RINGING || call.shown) return
         call.shown = true
-        Voice.get(app).warm()
-        call.speech = CallSpeech(app, call.asked.language).apply { soon(CallWords.of(call.asked.language).first(call.asked)) }
+        ready(app, call)
         app.getSystemService(NotificationManager::class.java).notify(RINGING_ID, ringing(app, call))
         main.postDelayed({
             if (live === call && call.at == LiveCall.At.RINGING) {
@@ -273,6 +285,13 @@ object Calls {
                 over(app, call, DisconnectCause.MISSED)
             }
         }, CallRules.RINGS_MS)
+    }
+
+    /** What it is to hear and to say, made beforehand: asked for while it rings, or before. */
+    private fun ready(app: Context, call: LiveCall) {
+        if (call.speech != null) return
+        call.speech = CallSpeech(app, call.asked.language).apply { soon(CallWords.of(call.asked.language).all(call.asked)) }
+        Voice.get(app).ready()
     }
 
     /** Taken: on its screen, on the headset or in the car. */
@@ -384,6 +403,8 @@ object Calls {
             silence(app)
         }
         call.speech?.close()
+        // Its voice is at hand now; another call, or the next, has it to itself.
+        if (call.talked) Speech.get(app).usual(call.asked.language) { live == null && !coming }
         drop(call, cause)
         // CallService stops by itself: stopped before it shows its notice, Android would end the app.
         redraw()

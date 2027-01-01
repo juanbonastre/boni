@@ -278,9 +278,9 @@ class CallScreenTest {
         fun end(trial: Boolean) = seen(LiveCall(asked.copy(trial = trial), "cuenta").apply {
             at = LiveCall.At.OVER
             talked = true
-            replies.addAll(listOf(600L, 1_000L))
+            replies.addAll(listOf(LiveCall.Reply(540, 140, 40), LiveCall.Reply(540, 340, 240)))
         })
-        assertTrue(end(trial = true).any { it.startsWith("Boni te ha contestado en 0") && "8 s" in it })
+        assertTrue(end(trial = true).any { it.replace(',', '.').let { s -> listOf("en 0.8 s", "0.5 en esperar", "0.2 en entenderte", "0.1 en preparar").all(s::contains) } })
         assertFalse(end(trial = false).any { "de media" in it })
     }
 

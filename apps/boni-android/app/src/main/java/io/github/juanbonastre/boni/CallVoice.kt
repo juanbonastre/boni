@@ -29,20 +29,40 @@ import kotlin.concurrent.thread
  * asked for now goes before what may be said later. It lives in memory, and goes with the call.
  */
 class CallSpeech(private val language: String, private val speak: (text: String, language: String) -> Speech.Said) {
-    constructor(app: Context, language: String) : this(language, { s, l -> Speech.get(app).speak(s, l) })
+    constructor(app: Context, language: String) : this(language, { s, l -> Speech.get(app).call(s, l) })
 
     private val made = HashMap<String, FutureTask<Speech.Said>>()
     private val order = AtomicLong()
     private val lane = ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, PriorityBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
 
     /** Asked for twice, it is made once. */
-    private class Task(val later: Boolean, val at: Long, val of: FutureTask<*>) : Runnable, Comparable<Task> {
-        override fun run() = of.run()
+    private inner class Task(val later: Boolean, val at: Long, val of: FutureTask<*>) : Runnable, Comparable<Task> {
+        override fun run() {
+            if (!later || !waits(this)) of.run()
+        }
         override fun compareTo(other: Task) = compareValuesBy(this, other, { it.later }, { it.at })
     }
 
     private fun make(of: FutureTask<*>, later: Boolean) {
         if (!of.isDone && !lane.isShutdown) lane.execute(Task(later, order.incrementAndGet(), of))
+    }
+
+    private var held = false
+    private val waiting = ArrayList<Task>()
+
+    @Synchronized
+    private fun waits(one: Task) = held.also { if (it) waiting.add(one) }
+
+    /**
+     * While he speaks and is understood, nothing that can wait is begun: the phone has one processor for both, and he would
+     * wait twice as long for his answer.
+     */
+    @Synchronized
+    fun hold(on: Boolean) {
+        if (held == on) return
+        held = on
+        if (!on && !lane.isShutdown) waiting.forEach(lane::execute)
+        if (!on) waiting.clear()
     }
 
     /** For the recogniser to know his language (`VoiceLead`); null until it is made. */
@@ -68,10 +88,12 @@ class CallSpeech(private val language: String, private val speak: (text: String,
     /** What it would say to what he has said so far: a guess before it that was not begun is let go. */
     @Synchronized
     fun guess(text: String) {
-        val pieces = CallWords.pieces(text).filter { it !in made || it in guessed }
+        val all = CallWords.pieces(text)
+        val pieces = all.filter { it !in made || it in guessed }
         for (old in guessed - pieces.toSet()) if (made[old]?.cancel(false) == true) made.remove(old)
         guessed = pieces
-        pieces.forEach { of(it, later = true) }
+        // Also those that waited for him to be understood.
+        all.forEach { if (made[it]?.isDone != true) of(it) }
     }
 
     fun soon(texts: List<String>) = texts.flatMap(CallWords::pieces).forEach { of(it, later = true) }
@@ -79,6 +101,7 @@ class CallSpeech(private val language: String, private val speak: (text: String,
     @Synchronized
     fun close() {
         lane.shutdownNow()
+        waiting.clear()
         made.clear()
     }
 
@@ -201,8 +224,13 @@ class CallVoice(
     /** It has spoken already. */
     private var begun = false
 
-    /** When he ended his last words, until Boni says something after them; 0 when it has. */
+    /** When he ended his last words, until Boni says something after them; 0 when it has. And what of it went already. */
     private var ended = 0L
+    private var restMs = 0L
+    private var readMs = 0L
+
+    /** How long the last reading took: on a slow phone, what he says is not read again and again as he says it. */
+    private var slowMs = 0L
 
     private fun locked() = lock.isKeyguardLocked || lock.isDeviceLocked
     private fun check() {
@@ -238,12 +266,17 @@ class CallVoice(
 
     /** A listening, from when Boni begins to ask: what was heard so far, and whether that is enough to be quiet. */
     private inner class Ear(val asking: CallTalk.Asking, val saying: String, waitMs: Long, longestMs: Long) {
-        val listening: Listening = Listening(waitMs, longestMs, { said ->
+        val listening: Listening = Listening(waitMs, longestMs, ::rest, ::words).apply { tookMs = slowMs }
+        private var looked = 0L
+
+        /** How long a silence after that is the end of it. */
+        fun rest(said: String): Int {
             val rest = Heard.rest(said)
             // «Sí,» may have a «pero» coming.
-            if (!asking.answers(clean(said))) rest else if (rest > Heard.RESTS_MS) Heard.RESTS_MS else ANSWERED_MS
-        }, ::words)
-        private var looked = 0L
+            return if (!asking.answers(clean(said))) rest else if (rest > Heard.RESTS_MS) Heard.RESTS_MS else ANSWERED_MS
+        }
+
+        private var guessed = ""
 
         /** When Boni's first word of it was heard. */
         var since = Long.MAX_VALUE
@@ -276,6 +309,7 @@ class CallVoice(
                 x.fill(0)
                 x = if (done) null else mic.next(0)
             }
+            speech.hold(listening.voiceMs >= Turn.WORD_MS && (listening.silentMs < 400 || !listening.whole))
             if (now() - since in 0 until SOON_MS && listening.voiceMs >= TALKS_MS) over = true
             if (now() - looked >= 100) {
                 looked = now()
@@ -285,8 +319,11 @@ class CallVoice(
             if (call.heard != said) {
                 call.heard = said
                 Calls.redraw()
-                // What Boni says to it takes its time to be made: it begins as he rests.
-                if (said.isNotBlank() && listening.silentMs > 0) asking.next?.let { speech.guess(it(said)) }
+            }
+            // What Boni says to it takes its time to be made: it begins as he rests, with all of it read.
+            if (said.isNotBlank() && said != guessed && listening.silentMs > 0 && listening.whole) {
+                guessed = said
+                asking.next?.let { speech.guess(it(said)) }
             }
             return done
         }
@@ -367,7 +404,7 @@ class CallVoice(
                 at += n
                 if (head > 0 && ear != null && ear.since == Long.MAX_VALUE) ear.since = now()
                 if (head > 0 && ended > 0) {
-                    call.replies.add(now() - ended)
+                    call.replies.add(LiveCall.Reply(restMs, readMs, now() - ended - restMs - readMs))
                     ended = 0
                 }
                 val loud = Loudness.at(said.pcm, head, said.rate / 20)
@@ -450,6 +487,7 @@ class CallVoice(
         } catch (e: TimeoutException) {
             throw CallTalk.Cannot(CallWhy.CUT, e)
         } finally {
+            speech.hold(false)
             call.asking = null
             call.loud = 0f
         }
@@ -475,9 +513,16 @@ class CallVoice(
             if (!ear.echoed) break
             ear.forget()
         }
+        val quiet = now() - listening.silentMs
         val text = if (asking.picked < 0) ear.clean(listening.text { read(it, asking) }) else ""
         check()
-        if (text.isNotBlank()) ended = now() - listening.silentMs
+        slowMs = listening.tookMs
+        if (text.isNotBlank()) {
+            // What he would have been waited for anyway is no time of the reading's, which goes on meanwhile.
+            ended = quiet
+            restMs = minOf(now() - quiet, ear.rest(text).toLong())
+            readMs = now() - quiet - restMs
+        }
         val answer = asking.names.getOrNull(asking.picked) ?: text
         if (answer.isNotBlank()) call.past = LiveCall.Past(asking.text, answer)
         return CallTalk.Words(text, ear.locked || locked(), listening.noisy, listening.flat, asking.picked, touchable(asking), ear.over, listening.unclear)
