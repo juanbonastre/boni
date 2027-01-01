@@ -79,13 +79,21 @@ export function PhoneNotices() {
       ? t("phoneNotices.down", { when: moment(now.since, localeOf(lang)) })
       : t("phoneNotices.connecting");
   };
+  // The connection's mark, only while it is Boni's: with the words, never in their place.
+  const mark = !now.own
+    ? ""
+    : now.state === "up"
+      ? " up"
+      : now.state === "refused" || now.since
+        ? " bad"
+        : " waiting";
   return (
     <>
       <div className="setting">
         <div className="setting-label">
           <span>{t("phoneNotices.title")}</span>
           <span className="muted small">{t("phoneNotices.help")}</span>
-          <span className="muted small" role="status">
+          <span className={`phone-notices-state${mark}`} role="status">
             {how()}
           </span>
         </div>
