@@ -293,6 +293,7 @@ export function androidHost(native: AndroidNative): Host {
     },
     notices: {
       state: () => call<PhoneNoticesState | null>("notices"),
+      ask: () => call<PhoneNoticesState | null>("askNotices"),
       set: (own) => call<PhoneNoticesState | null>("setNotices", own),
       openBattery: () => void call("openBattery").catch(() => undefined),
     },

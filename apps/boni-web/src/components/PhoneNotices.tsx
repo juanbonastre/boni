@@ -39,6 +39,24 @@ export function PhoneNotices() {
       clearInterval(timer);
     };
   }, [watched]);
+  // As it opens, and on coming back to it: the server may give by now what the phone knew nothing of.
+  useEffect(() => {
+    let live = true;
+    const ask = () => {
+      if (document.visibilityState !== "visible") return;
+      const mine = changes.current;
+      void host.notices?.ask().then(
+        (s) => live && mine === changes.current && setNow(s),
+        () => undefined,
+      );
+    };
+    ask();
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      live = false;
+      document.removeEventListener("visibilitychange", ask);
+    };
+  }, []);
   if (!now?.offered) return null;
   const turn = async (own: boolean) => {
     changes.current++;

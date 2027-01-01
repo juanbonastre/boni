@@ -160,6 +160,8 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
     algo suyo se ha caído (cinco como mucho), que esa cuenta también lee: con uno que no pueda leer, ntfy rechaza la
     conexión entera, y la app lo dice como una clave que no se acepta. La app los pide con `GET /api/push`, solo por la
     tailnet. Sin la clave, o con un servidor de antes, el teléfono sigue necesitando la app de ntfy.
+  - La app pregunta qué le da el servidor al arrancar, al abrir Ajustes › Avisos y al volver a Boni (como mucho una vez
+    por minuto mientras no le da nada, y una por hora después): una clave recién puesta se nota sin cerrar la app.
   - Se elige en el teléfono, en Ajustes › Avisos, «Recibir los avisos sin otra aplicación». Con la app de ntfy
     instalada está apagado hasta que se encienda; sin ella, se enciende solo. Boni Calendar pasa a recibirlos por Boni la
     próxima vez que se abre.

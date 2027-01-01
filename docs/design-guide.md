@@ -1975,7 +1975,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   rest of the series is not touched. One at the time of an outside event has no «Pasar a hoy». Five are shown and the
   rest wait behind «Ver 7 más» (the server gives 30 and how many there are); with none, nothing is said.
 - **«Recibir los avisos sin otra aplicación»** (task 358, `PhoneNotices.tsx`, D-114): only on the phone, first in Ajustes ›
-  **Avisos**, and only when the server gives what it needs. A switch with what it costs in its help (a fixed, silent
+  **Avisos**, and only when the server gives what it needs, which the phone asks as «Avisos» opens and as Boni is seen
+  again: never only as the app starts. A switch with what it costs in its help (a fixed, silent
   notification) and under it how it is, in `--muted`: «Conectado», «Conectando…», «Sin conexión desde: Hoy, 20:30», or
   that the notices server does not take the key. Off, who brings them now, or that nobody does. While Android's battery
   saving can stop it, a row under it says so with «Permitir», which opens the system's own question; allowed, the row goes.

@@ -324,6 +324,11 @@ async function openAndroid(
           case "openPermissions":
           case "openBattery":
             return null;
+          case "askNotices":
+            // The server is asked: from here on the phone has what it gives.
+            if (w.__notices && w.__given)
+              w.__notices = { ...(w.__notices as object), offered: true };
+            return w.__notices ?? null;
           case "notices":
           case "setNotices": {
             const now = (w.__notices ?? null) as object | null;
@@ -1338,8 +1343,11 @@ test("D-114: the phone receives Boni's notices by itself: it is chosen in Ajuste
   await expect(own).toHaveCount(0);
   await settings.getByRole("button", { name: "Cerrar" }).first().tap();
 
-  // Until it is chosen, the app that brought them goes on.
-  await put({ offered: true });
+  // The server has it since: opening «Avisos» asks, with no new start of the app. Until it is chosen, the app that
+  // brought them goes on.
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__given = true;
+  });
   await open();
   await expect(own).not.toBeChecked();
   await expect(settings).toContainText("Ahora llegan con otra aplicación del móvil (ntfy).");
