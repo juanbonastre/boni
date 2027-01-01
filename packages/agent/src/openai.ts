@@ -1,5 +1,6 @@
 import { boundedFetch, isTooLong } from "./answerBody.ts";
 import { apiSchema, charged, jsonIn, ProviderError, refusedCode } from "./anthropic.ts";
+import { garbled } from "./argNames.ts";
 import type {
   CallOptions,
   ChatCall,
@@ -79,6 +80,21 @@ const usageOf = (u: WireUsage | undefined) => ({
   ...(typeof u?.cost === "number" && Number.isFinite(u.cost) ? { cost: u.cost } : {}),
 });
 
+type Used = ReturnType<typeof usageOf>;
+/** What an answer cost with the one thrown away before it. */
+const added = (a: Used, b: Used | undefined): Used =>
+  b
+    ? {
+        input: a.input + b.input,
+        output: a.output + b.output,
+        ...(a.cost !== undefined || b.cost !== undefined
+          ? { cost: (a.cost ?? 0) + (b.cost ?? 0) }
+          : {}),
+      }
+    : a;
+/** How many of those who garble are left out at once. */
+const GARBLERS = 5;
+
 /** A tool the model asked for, its arguments as the text they came in. */
 interface AskedTool {
   id: string;
@@ -123,6 +139,7 @@ async function heardIn(res: Response, onText?: (soFar: string) => void) {
     finish: null as string | null,
     error: null as string | null,
     model: undefined as string | undefined,
+    provider: undefined as string | undefined,
   };
   const at = new Map<number, AskedTool>();
   const line = (l: string) => {
@@ -138,6 +155,7 @@ async function heardIn(res: Response, onText?: (soFar: string) => void) {
     }
     if (d.usage) out.usage = d.usage;
     if (typeof d.model === "string") out.model = d.model;
+    if (typeof d.provider === "string") out.provider = d.provider;
     if (d.error) out.error = String(d.error.message ?? "failed");
     const choice = d.choices?.[0];
     if (typeof choice?.finish_reason === "string") out.finish = choice.finish_reason;
@@ -179,6 +197,12 @@ export class OpenAIProvider implements ModelProvider {
   private noReasoning = false;
   /** Learned: this server refused the planner's `json_object`, so the planner is asked with no format. */
   private noPlannerFormat = false;
+  /**
+   * Learned: who serves this model by OpenRouter and garbles what it asks for, the last few. OpenRouter shares one
+   * model's calls among dozens, the cheapest first, and one of them may not read its way of calling tools: with Kimi K3.1
+   * Pro, one failed 9 of 9 and the others none of 18 (2027-01-01, D-192).
+   */
+  private garblers: string[] = [];
 
   constructor(o: OpenAIOptions) {
     const url = new URL(o.baseURL);
@@ -221,9 +245,12 @@ export class OpenAIProvider implements ModelProvider {
   /** One answer of a turn as a loop (loop.ts), its words told as they come. */
   private async chat(
     req: ModelRequest,
-    { tools, end }: NonNullable<ModelRequest["chat"]>,
+    chat: NonNullable<ModelRequest["chat"]>,
     call: CallOptions,
+    /** When it is asked again for an answer that came garbled: what that one cost. */
+    before?: { usage?: Used },
   ): Promise<ModelResponse> {
+    const { tools, end } = chat;
     const router = this.id === "openrouter";
     const by = `${this.id}/${this.o.model}`;
     // Claude's models keep what they have read only when asked; the others do it by themselves.
@@ -245,7 +272,14 @@ export class OpenAIProvider implements ModelProvider {
       ...(end ? { tool_choice: "none" } : {}),
       ...(router && req.effort && !this.noReasoning ? { reasoning: { effort: req.effort } } : {}),
       ...(claude ? KEEP : {}),
-      ...(router && this.o.zdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
+      ...(router && (this.o.zdr || this.garblers.length)
+        ? {
+            provider: {
+              ...(this.o.zdr ? { zdr: true, data_collection: "deny" } : {}),
+              ...(this.garblers.length ? { ignore: this.garblers } : {}),
+            },
+          }
+        : {}),
     };
     const { res, value } = await this.post(
       body,
@@ -260,7 +294,12 @@ export class OpenAIProvider implements ModelProvider {
         /reasoning|effort/i.test(value)
       ) {
         this.noReasoning = true;
-        return this.chat(req, { tools, ...(end ? { end } : {}) }, call);
+        return this.chat(req, chat, call, before);
+      }
+      // Nobody else serves it: better one that garbles than none.
+      if (this.garblers.length && res.status === 404) {
+        this.garblers = [];
+        return this.chat(req, chat, call, before ?? {});
       }
       // Not every model asks for tools: whoever called goes the other way.
       if ([400, 404, 422].includes(res.status) && /\btools?\b|tool_choice/i.test(value))
@@ -271,9 +310,27 @@ export class OpenAIProvider implements ModelProvider {
       );
     }
     const { usage, error, finish, text, calls, reasoning } = value;
-    const used = usageOf(usage);
-    const paid = (e: ProviderError) => (usage ? charged(e, used) : e);
+    const used = added(usageOf(usage), before?.usage);
+    const paid = (e: ProviderError) => (usage || before?.usage ? charged(e, used) : e);
     if (error) throw paid(new ProviderError("failed", error.slice(0, 500)));
+    // Garbled by whoever served it: asked once more, of anybody else, and nothing of it stays in the conversation, where
+    // the model would copy it.
+    const asked = calls.map(argsRead);
+    const names = new Map(
+      tools.map((t) => [
+        t.name,
+        Object.keys((t.parameters as { properties?: object }).properties ?? {}),
+      ]),
+    );
+    if (
+      router &&
+      value.provider &&
+      !this.garblers.includes(value.provider) &&
+      asked.some((c) => garbled(c.args, names.get(c.name) ?? []))
+    ) {
+      this.garblers = [...this.garblers, value.provider].slice(-GARBLERS);
+      if (!before) return this.chat(req, chat, call, { usage: used });
+    }
     if (finish === "length") throw paid(new ProviderError("max-tokens"));
     if (finish === "content_filter") throw paid(new ProviderError("refusal"));
     if (finish === null) throw paid(new ProviderError("bad-body"));
@@ -284,7 +341,7 @@ export class OpenAIProvider implements ModelProvider {
       ...(reasoning.length ? { reasoning_details: reasoning } : {}),
     };
     return {
-      json: { text, calls: calls.map(argsRead), raw: { by, content } },
+      json: { text, calls: asked, raw: { by, content } },
       usage: used,
       model: value.model ?? this.o.model,
     };

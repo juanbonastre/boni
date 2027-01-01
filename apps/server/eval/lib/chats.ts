@@ -22,6 +22,8 @@ export interface ChatTurn {
 }
 export interface Chat {
   name: string;
+  /** Over an account of years (`fullLife.ts`), and not over the small one. */
+  full?: true;
   /** What he is doing meanwhile, which he lets the chat know (D-180). */
   doing?: string;
   turns: ChatTurn[];
@@ -61,6 +63,19 @@ const brief =
   };
 
 export const CHATS: Chat[] = [
+  {
+    name: "grafico",
+    full: true,
+    turns: [
+      {
+        say: "¿Puedes mostrar un gráfico con mis tareas pendientes?",
+        check: (s) =>
+          answers()(s) ?? (/\[chart\].*\d+, \d+/.test(s.text) ? null : "no chart with its figures"),
+      },
+      { say: "¿Y cuáles son las más urgentes?", check: says(/gestor|vencid|abril/i) },
+      { say: "¿En qué he gastado más este año?", check: answers(/casa|alquiler/i) },
+    ],
+  },
   {
     name: "conduciendo",
     doing: "En el coche",
