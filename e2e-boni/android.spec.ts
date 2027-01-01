@@ -1388,6 +1388,8 @@ test("D-114: the phone receives Boni's notices by itself: it is chosen in Ajuste
   await open();
   await expect(own).not.toBeChecked();
   await expect(settings).toContainText("Ahora llegan con otra aplicación del móvil (ntfy).");
+  const how = settings.locator(".phone-notices-state");
+  await expect(how).not.toHaveClass(/ (up|bad|waiting)$/);
   await expect(settings.getByRole("button", { name: "Permitir" })).toHaveCount(0);
   await own.tap();
   await expect(own).toBeChecked();
@@ -1395,18 +1397,27 @@ test("D-114: the phone receives Boni's notices by itself: it is chosen in Ajuste
     "setNotices [true]",
   );
   await expect(settings).toContainText("Conectando…");
+  await expect(how).toHaveClass(/ waiting$/);
   await settings.getByRole("button", { name: "Permitir" }).tap();
   expect((await calls(page)).filter((c) => c.startsWith("openBattery"))).toHaveLength(1);
   // What changes on the phone is seen without coming back.
   await put({ state: "refused" });
   await expect(settings).toContainText("El servidor de avisos no acepta la clave");
+  await expect(how).toHaveClass(/ bad$/);
   await put({ state: "up", unlimited: true });
   await expect(settings.getByText("Conectado", { exact: true })).toBeVisible();
+  // It is told apart from the help above it: its own mark, and not its grey.
+  await expect(how).toHaveClass(/ up$/);
+  const colour = (e: Element) => getComputedStyle(e).color;
+  expect(await how.evaluate(colour)).not.toBe(
+    await settings.getByText("Boni mantiene su propia conexión").evaluate(colour),
+  );
   await expect(settings.getByRole("button", { name: "Permitir" })).toHaveCount(0);
   await page.screenshot({ path: "e2e-boni/screenshots/android-own-notices.png" });
   // Cut while the page is open: it does not go on saying that it is connected.
   await put({ state: "down", since: Date.now() - 60_000 });
   await expect(settings).toContainText("Sin conexión desde:");
+  await expect(how).toHaveClass(/ bad$/);
   // With no other app, turning it off is losing them, and it is said.
   await put({ otherApp: false });
   await own.tap();

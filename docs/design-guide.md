@@ -1977,8 +1977,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
 - **«Recibir los avisos sin otra aplicación»** (task 358, `PhoneNotices.tsx`, D-114): only on the phone, first in Ajustes ›
   **Avisos**, and only when the server gives what it needs, which the phone asks as «Avisos» opens and as Boni is seen
   again: never only as the app starts. A switch with what it costs in its help (a fixed, silent
-  notification) and under it how it is, in `--muted`: «Conectado», «Conectando…», «Sin conexión desde: Hoy, 20:30», or
-  that the notices server does not take the key. Off, who brings them now, or that nobody does. While Android's battery
+  notification) and under it, apart from it and heavier, how it is, with a dot before the words: «Conectado» in `--good`;
+  «Conectando…» with a grey dot; «Sin conexión desde: Hoy, 20:30», or that the notices server does not take the key, in
+  `--bad`. As one more grey line of the help it was not seen. Off, with no dot, who brings them now, or that nobody does. While Android's battery
   saving can stop it, a row under it says so with «Permitir», which opens the system's own question; allowed, the row goes.
   Outside the app: a fixed notification of the lowest kind Android allows (channel «Conexión de los avisos», no sound, at
   the end of the list) that says only whether it is connected, and a channel «Avisos del servidor» for what the server's machine

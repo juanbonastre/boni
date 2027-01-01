@@ -2673,6 +2673,39 @@ section:has(> .while) > .setting {
   flex: 1 1 12rem;
   min-width: 0;
 }
+/* How the phone's own connection is, apart from the help above it: the last line of a grey text was not seen. */
+.phone-notices-state {
+  margin-top: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.phone-notices-state.up,
+.phone-notices-state.bad,
+.phone-notices-state.waiting {
+  position: relative;
+  padding-left: 15px;
+}
+.phone-notices-state.up::before,
+.phone-notices-state.bad::before,
+.phone-notices-state.waiting::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(0.5lh - 4px); /* beside its first line, when it takes two */
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.phone-notices-state.up {
+  color: var(--good);
+}
+.phone-notices-state.bad {
+  color: var(--bad);
+}
+.phone-notices-state.waiting::before {
+  background: var(--muted);
+}
 .setting-control {
   display: flex;
   align-items: center;
