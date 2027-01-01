@@ -7,6 +7,51 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2027-01-01 (eighty-third) — server 0.8.158 · Boni desktop 0.4.126 · Boni Android
+
+What it brings is, above all, a Boni that understands whole sentences again, in its calls, in «Hablar» and when dictating:
+since release 81 some came out as nothing. Also test calls that are kept for a week, to find out why one went wrong, a
+short summary of a list that no longer fails for being long, and «Ejecutar» in sight in the automations.
+
+Needs:
+- **The server, 0.8.158**, from «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the
+  owner's one-time code. No copy by hand, because the piece copies the databases with the server stopped. It is the one
+  with the summary of a list, which needs nothing else, and the one that an assistant reads the test calls from.
+- **Boni Android, 0.2.864**, from main, through Obtainium: the calls that understand again, the test calls that are
+  kept, and the notices' key found without closing Boni. Then one call of «Probar una llamada», in «Ajustes → Avisos»,
+  answered with whole sentences; as it ends, its screen asks how it went.
+- **Boni desktop, 0.4.126**, for «Hablar» and «Dictar» on the computer, with «Actualizar» in «Ajustes → Escritorio».
+- In any order. With only one of the server and the phone, a test call goes on as before, and its log stays on the phone.
+- An assistant that was connected from before may have to connect again to see `call_trials`.
+- Boni Calendar's apps do not change.
+- It was tried over 0.8.157 (release 82). Over an older one it does all that releases 75, 77, 78, 79, 81 and 82 say under
+  their own «Needs», in the same order.
+- The databases do not change. Going back to 0.8.157 is possible and loses nothing; but there, what was kept of the test
+  calls does not delete itself after its week: it does when this version returns.
+
+Not verified: a real phone, for the calls and for what is kept of them; a real morning's summary; the owner's own server
+and data.
+
+What it brings:
+- **Boni Android finds the notices' key without a new start.** «Recibir los avisos sin otra aplicación», in «Ajustes →
+  Avisos», appears as soon as the server has what it needs: the app asks as it opens that screen and as it is seen again.
+  Before, it asked only as it started, and it had to be closed whole.
+- A test call («Ajustes → Avisos → Probar una llamada») is now kept for a week, to find out why Boni did not understand or was
+  slow: its sound stays on the phone, and what it understood and how long it took goes to the server too. As it ends, the
+  screen asks how it went. Below, in the same section, there is the list, to hear each one, say how it went, send its sound and delete it.
+- The sound of a test call leaves the phone only with its own «Enviar». A connected assistant reads the rest with `call_trials`,
+  and a sound that was sent with `call_trial_sound`. All of it deletes itself after 7 days. Real calls are never kept.
+- **Boni understands whole sentences again**, in its calls, in «Hablar» and when dictating: since release 81 some clear
+  ones came out as nothing, and it asked for them to be said again. A breath or a knock still counts as nothing said.
+- **«Ejecutar» is in sight.** In a published automation, «Ejecutar» is a button of its own at the top, the main one, on the
+  computer as on the phone; it used to be inside «⋯», while «Probar» looked like the one to press.
+- **«Probar» says what it is**: a plain button with a flask, and beside it «Sin probar · no avisa ni guarda» and, once it
+  ends, «Prueba completada · no avisó ni guardó».
+- **«Resumir» of a list no longer fails for being long.** The short summary of a list, as the morning's one of the tasks,
+  says its items one by one and, when they do not all fit in a notice, starts by saying how many of how many («Solo 7 de
+  60: …»). Before, the whole list had to fit in one line, so some mornings the automation stopped and others named only the
+  first task. With nothing in the list there is no notice. Its order is the one of «Buscar» or «Ordenar».
+
 ## 2027-01-01 (eighty-second) — server 0.8.157 · Boni desktop 0.4.125 · Boni Android
 
 What it brings is «Conexiones»: a service that answers by API, with its key, read at its hours into a table, without code. It
