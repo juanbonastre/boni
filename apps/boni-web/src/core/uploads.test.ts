@@ -127,7 +127,7 @@ describe("a file added to a collection of files (task 213)", () => {
   it("is refused at once with why, or ends in its row, or in why it did not go in", () => {
     expect(added("t1", { name: "vídeo.mp4", size: MAX_DROP_BYTES + 1 }).why).toBe("too-big");
     expect(added("t1", { name: "vacío.txt", size: 0 }).why).toBe("empty");
-    // A name the server refuses does not stop it: it goes up with one it takes (store.ts, `nameToSend`; task 238).
+    // A name the server refuses does not stop it: it goes up with one it takes (store/uploads.ts, `nameToSend`; task 238).
     expect(added("t1", { name: ".oculto", size: 3 }).state).toBe("uploading");
     expect(added("t1", { name: "acta.pdf", size: 3 }).state).toBe("uploading");
     const row = { id: "e_01", values: { f_title: "acta.pdf" }, updated: 7 };

@@ -1274,7 +1274,7 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
 - **Novena parte (2026-11-13; la 115): el círculo en el teléfono.** Lo que había: en el escritorio el círculo vive
   dentro de las ventanas de Boni y abre la conversación encima de lo abierto; en el teléfono la conversación es la
   pestaña «Boni» (pantalla completa, `MobileApp.tsx`), y la app ya sabía abrir lo que le pide un atajo o una gráfica
-  de la pantalla de inicio (`Launcher.kt`, `navigate` en `store.ts`). Esto lo extiende con un destino más, `chat`:
+  de la pantalla de inicio (`Launcher.kt`, `navigate` en `store/start.ts`). Esto lo extiende con un destino más, `chat`:
   - **el widget** «Conversación» (`ChatWidget.kt`): el círculo del escritorio solo, en una casilla de la pantalla de
     inicio; un toque abre Boni en la pestaña «Boni», con la última conversación, encima de lo que hubiera abierto
     (se cierran los ajustes, una gráfica, un registro venido de otra app y la lista de conversaciones; el texto de
