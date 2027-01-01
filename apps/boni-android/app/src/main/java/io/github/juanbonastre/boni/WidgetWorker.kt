@@ -25,7 +25,7 @@ class WidgetWorker(context: Context, params: WorkerParameters) : Worker(context,
             val (w, h) = ChartWidget.sizePx(ctx, id)
             val latch = CountDownLatch(1)
             main.post {
-                WidgetRenderer(ctx).render(t.chartId, w, h) { picture, of ->
+                WidgetRenderer(ctx).render(t.chartId, w, h) { picture, of, _ ->
                     ChartWidget.finish(ctx, id, t, picture, of)
                     latch.countDown()
                 }

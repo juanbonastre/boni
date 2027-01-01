@@ -4,6 +4,7 @@ import {
   ACCOUNT_REFUSED,
   AnthropicProvider,
   anthropicOptions,
+  CHATGPT,
   CONNECTIONS,
   type Connection,
   choiceId,
@@ -75,6 +76,7 @@ import { type BoniDrawing, keepBoni } from "./automations/convert.ts";
 import { publishedOf } from "./automations/published.ts";
 import { runBoni } from "./automations/runs.ts";
 import { BUDGET_FLOW } from "./boniIds.ts";
+import type { ChatGptPlan } from "./chatgpt.ts";
 import type { Db } from "./db.ts";
 import { watched } from "./health.ts";
 import { bodyOf, send } from "./reply.ts";
@@ -217,6 +219,8 @@ export interface ModelsOptions {
   zone?: string;
   /** The owner's own Claude plan, for the chat alone (subscription.ts, D-126); none without it. */
   plan?: OwnerPlan;
+  /** The owner's own ChatGPT plan, for the chat alone too (chatgpt.ts, D-185). */
+  chatgpt?: ChatGptPlan;
   /** Tests only: the catalogue's download. */
   fetchCatalogue?: (url: string) => Promise<string>;
   /** Tests only: how a role's provider is made (default: the real one for its connection). */
@@ -818,7 +822,7 @@ export class AccountModels {
   /**
    * The models a conversation may plan with (AU-242): «El de la cuenta» (`current`, the row «Agente» as it answers)
    * and every loaded model the gate offers for «Agente» (AU-235). No tags: in the chat a model is chosen. From a
-   * personal device, the models of the owner's own plan too, where it is on (D-126): only a conversation has them.
+   * personal device, the models of the owner's own plans too, where they are on (D-126, D-185): only a conversation has them.
    */
   plannerChoices(account: number, trust: string): PlannerChoice[] {
     const out: PlannerChoice[] = [];
@@ -835,8 +839,15 @@ export class AccountModels {
           privacy: m.privacy,
           current: false,
         });
-    for (const c of this.planChoices(account, trust))
-      out.push({ ...c, connection: PLAN, zdr: false, privacy: "unknown", current: false });
+    for (const { id, model } of this.planChoices(account, trust))
+      out.push({
+        id,
+        model,
+        connection: id.startsWith(`${CHATGPT}:`) ? CHATGPT : PLAN,
+        zdr: false,
+        privacy: "unknown",
+        current: false,
+      });
     return out;
   }
 
@@ -870,9 +881,12 @@ export class AccountModels {
     };
   }
 
-  /** The models of the owner's plan a conversation may have from this device (D-126). */
-  planChoices(account: number, trust: string) {
-    return this.o.plan?.choices(account, trust) ?? [];
+  /** The models of the owner's plans a conversation may have from this device (D-126, D-185). */
+  planChoices(account: number, trust: string): { id: string; model: string; name?: string }[] {
+    return [
+      ...(this.o.plan?.choices(account, trust) ?? []),
+      ...(this.o.chatgpt?.choices(account, trust) ?? []),
+    ];
   }
 
   /** The owner's plan, for its account and a personal device alone; null: this one is told of none. */
@@ -880,13 +894,19 @@ export class AccountModels {
     const { plan } = this.o;
     return trust === "personal" && plan?.has(account) ? plan : null;
   }
+  /** The same of his ChatGPT plan (D-185). */
+  chatGptOf(account: number, trust: string): ChatGptPlan | null {
+    const { chatgpt } = this.o;
+    return trust === "personal" && chatgpt?.has(account) ? chatgpt : null;
+  }
 
   /** A planner for a conversation, by its choice's id; null when it is not one of `plannerChoices`. */
   plannerProvider(account: number, id: string, trust: string): ModelProvider | null {
-    const plan = this.o.plan?.provider(account, trust, id);
+    const plan =
+      this.o.plan?.provider(account, trust, id) ?? this.o.chatgpt?.provider(account, trust, id);
     if (plan) return plan;
     const c = this.plannerChoices(account, trust).find((x) => x.id === id && !x.current);
-    return c && c.connection !== PLAN
+    return c && c.connection !== PLAN && c.connection !== CHATGPT
       ? this.make(account, "agent", { ...c, connection: c.connection }, {})
       : null;
   }
@@ -1689,7 +1709,7 @@ export interface PlannerChoice {
   /** `connection:model` (with `:zdr` when it asks for providers that keep nothing). */
   id: string;
   /** One of «Modelos»' own, or the owner's plan. */
-  connection: Connection | typeof PLAN;
+  connection: Connection | typeof PLAN | typeof CHATGPT;
   model: string;
   zdr: boolean;
   privacy: Privacy;
@@ -1839,6 +1859,7 @@ export async function serveModels(
       return send(res, 200, {
         ...models.view(who.account),
         plan: !!models.planOf(who.account, who.trust),
+        chatgpt: !!models.chatGptOf(who.account, who.trust),
       });
     case "GET /api/agent/models/plan": {
       const plan = models.planOf(who.account, who.trust);
@@ -1853,6 +1874,36 @@ export async function serveModels(
       if (typeof b.on !== "boolean") return bad(res);
       const why = await plan.turn(who.account, b.on);
       return why ? send(res, 409, { error: why }) : send(res, 200, await plan.state(who.account));
+    }
+    case "GET /api/agent/models/chatgpt":
+    case "PUT /api/agent/models/chatgpt":
+    case "POST /api/agent/models/chatgpt/begin":
+    case "POST /api/agent/models/chatgpt/finish":
+    case "POST /api/agent/models/chatgpt/leave": {
+      const gpt = models.chatGptOf(who.account, who.trust);
+      if (!gpt) return send(res, 404, { error: "not-found" });
+      const now = async () => send(res, 200, await gpt.state(who.account));
+      if (route.startsWith("GET ")) return now();
+      if (route.endsWith("/begin")) {
+        const r = await gpt.begin(who.account);
+        return typeof r === "string" ? send(res, 409, { error: r }) : send(res, 200, r);
+      }
+      if (route.endsWith("/leave")) {
+        const closed = await gpt.leave(who.account);
+        return send(res, 200, { ...gpt.kept(who.account), closed });
+      }
+      const b = await bodyOf(req);
+      let why: string | null;
+      if (route.startsWith("PUT ")) {
+        if (typeof b.on !== "boolean") return bad(res);
+        why = await gpt.turn(who.account, b.on);
+        // Asked of OpenAI just now to turn it on, and not needed to turn it off.
+        if (!why) return send(res, 200, gpt.kept(who.account));
+      } else {
+        if (typeof b.address !== "string" || b.address.length > 8000) return bad(res);
+        why = await gpt.finish(who.account, b.address);
+      }
+      return why ? send(res, 409, { error: why }) : now();
     }
     case "GET /api/agent/models/catalogue":
       try {
@@ -1954,7 +2005,7 @@ export async function serveModels(
         (k) => k === new URL(req.url ?? "/", "http://boni").searchParams.get("kind"),
       );
       if (!kind) return bad(res);
-      // «Agente» is the chat's too: the plan's models go apart, so no step or row is ever offered one (D-126).
+      // «Agente» is the chat's too: the plans' models go apart, so no step or row is ever offered one (D-126).
       return send(res, 200, {
         ...models.choices(who.account, kind),
         ...(kind === "agent" ? { chat: models.planChoices(who.account, who.trust) } : {}),

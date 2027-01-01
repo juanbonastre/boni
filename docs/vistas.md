@@ -12,7 +12,7 @@ Tarea 418, elegido el 2026-12-31: Boni pinta siempre con sus piezas, y el JavaSc
 | 4b | Botones que arrancan una automatización con su fila | Hecha, §5 |
 | 5a | Una vista propia en un widget del ordenador | Hecha, §6 |
 | 5b | Vistas propias en un paquete | Hecha, §7 |
-| 6 | Una vista propia en los widgets del teléfono | Por diseñar |
+| 6 | Una vista propia en el widget del teléfono | Hecha, §8 |
 
 ## 1. Qué es una vista propia
 
@@ -255,8 +255,7 @@ están al abrirla.
 - **Vacío:** sin filas dice «No hay nada en esta vista.» Una pieza sin valor no sale.
 - **Borrado:** con la vista propia en la papelera, el widget enseña las líneas de siempre, y las fichas vuelven con ella.
 - **Versiones:** una app de antes, o un dibujo que esta no sabe leer, enseña las líneas de siempre.
-- **Móvil:** el widget «Una lista de Boni» sigue con sus líneas. Android no deja poner ahí las piezas de la app; haría falta
-  un dibujo hecho por la app, como el de las gráficas.
+- **Móvil:** el del teléfono es «Una lista de Boni» (§8).
 
 ## 7. Fase 5b: una vista propia en un paquete
 
@@ -293,3 +292,47 @@ código de sus cálculos, y lo que cambia o inicia cada botón. Después sale en
   traiga la misma. Las demás se quedan, y se dice. Al crear un paquete, una página cuya vista ya no está deja fuera ese bloque, y también se dice.
 - **Versiones:** con un servidor de antes no se ofrecen vistas al crear.
 - **Móvil:** se ven y se usan las instaladas. Crear, instalar y quitar siguen solo en el ordenador (AU-74).
+
+## 8. Fase 6: una vista propia en el widget del teléfono
+
+### 8.1 Qué se ve
+
+El widget «Una lista de Boni» de una pestaña con una vista propia enseña sus fichas en vez de líneas. Se pone y se cambia
+como antes, y uno ya puesto pasa a fichas solo. La cabecera sigue igual: el nombre, la hora y actualizar. Debajo van las
+fichas que caben enteras, una al lado de otra si hay sitio, y «7 más». Tocar una ficha abre su fila; los botones de la
+vista no salen (§6.1).
+
+### 8.2 Cómo se hace
+
+Android no deja poner en un widget las piezas de una app, ni que se desplace una página. Se sigue el camino de las
+gráficas: la página de la app pinta fuera de la pantalla y el widget enseña la imagen. Rehacer las piezas con las de
+Android se descartó: serían dos dibujos que mantener iguales.
+
+- **La lista** la pide el teléfono como siempre (`ListWorker.kt`) y la guarda. La página (`OwnShot.tsx`, abierta con
+  `?picture=@view:<colección>:<vista>`) lee ese archivo; ni pide la lista ni la escribe. Pide solo las imágenes y los
+  cálculos, con el mismo `OwnCards` de la app, y espera 20 s como mucho.
+- **El corte:** cuando no falta nada, la página dice dónde está cada ficha, y el teléfono corta la imagen en una por ficha
+  (`ListCards.kt`). Cada una es un botón con el texto de su línea para un lector de pantalla. Se pinta una vez, con el
+  ancho del teléfono de pie; tumbado se colocan las mismas fichas, más en cada fila.
+- **Cuándo se pinta:** si cambian la lista, el día, el tema, el idioma, el tamaño de la letra o el del widget. Con la
+  mismas filas no se vuelve a pintar, para no gastar batería, aunque cambie otra cosa de la colección. Al tocar la hora,
+  sí: la portada de otra fila puede haber cambiado. Si el teléfono cambia solo de claro a oscuro, en la ronda siguiente.
+- **Mientras se pinta** quedan las fichas de antes con su hora, no con la de la lista nueva. Si no hay, o eran de otro
+  tema, idioma o letra, las líneas.
+
+### 8.3 Cuando falla
+
+- **Límites:** las fichas enteras que caben, de las 30 primeras filas. Una primera ficha más alta que el widget se corta
+  por abajo. El sitio de «7 más» se reserva siempre. Si no cabe ninguna (muy bajo, o tumbado), las líneas.
+- **Errores:** si no se puede pintar (Android actualiza su navegador, falta memoria, pasa un minuto), quedan las líneas y
+  se vuelve a intentar en la ronda siguiente, cada 30 minutos. Si falta una imagen o un cálculo se enseña el resto y
+  también se vuelve a intentar, nunca antes de 25 minutos si el servidor contestaba; una imagen incompleta no sustituye a una completa de la misma lista. Sin conexión queda lo
+  último con «Sin conexión» y su hora.
+- **Conflicto:** no lo hay: solo lee. Un dibujo que llega tarde, de otra lista, otra vista u otra cuenta, no se pone.
+- **Permisos:** las imágenes se guardan en la carpeta privada de la app, fuera de las copias de Android. Al salir de la
+  cuenta, aunque se cierre desde otro sitio, se borran con la lista (A-61).
+- **Vacío:** sin filas, «No hay nada en esta vista.», como antes.
+- **Borrado:** con la vista propia en la papelera vuelven las líneas y se borran las imágenes; con la pestaña borrada, o
+  cerrada a este teléfono, lo dice el widget y también se borran.
+- **Versiones:** con un servidor de antes, o un dibujo que esta app no sabe leer, las líneas de siempre.
+- **Móvil:** es esto. Se abre también tras reiniciar el teléfono o actualizar la app, con las imágenes guardadas.

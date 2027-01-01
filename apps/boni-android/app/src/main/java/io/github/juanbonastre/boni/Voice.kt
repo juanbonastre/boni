@@ -24,6 +24,7 @@ import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -135,6 +136,11 @@ class Voice private constructor(context: Context) :
 
     override fun end(it: OfflineRecognizer) = it.release()
 
+    /** Loaded, and asked once already: the first time takes longer than the others. */
+    fun ready() = thread(name = "voice-ready") {
+        runCatching { words(ByteArray(RATE * 2), null) }.onFailure { Log.w(MainActivity.TAG, "voice: ${it.message}") }
+    }
+
     /**
      * What is said in `pcm`: 16-bit samples, the low byte first, one channel, 16,000 a second. The recogniser cannot be told
      * the language, and takes a lone «sí» for an English «see»: `lead` is a phrase in his language that it hears first
@@ -173,11 +179,18 @@ class Voice private constructor(context: Context) :
 /** The phrase that the recogniser hears before what he says, in Boni's own voice, for it to know the language. */
 object VoiceLead {
     /** Between it and what he says: the recogniser says that a word begins up to 0.4 s before it does. */
-    const val REST_MS = 500
+    const val REST_MS = 600
+
+    /** How long after it its own word and its stop may be dated, in seconds; nothing he says begins, or is over, by then. */
+    private const val LATE_WORD = 0.15f
+    private const val LATE = 0.45f
+    private val LANGUAGES = listOf("es", "en")
 
     /** What lasts this long or more needs none. */
     const val UNTIL_S = 4
-    fun text(language: String) = if (language == "en") "Hello, good morning. How are you?" else "Hola, buenos días. ¿Qué tal?"
+
+    /** As short as it can be: he waits for it to be read each time. A longer one made it no better. */
+    fun text(language: String) = if (language == "en") "Hello." else "Hola."
 
     /** The sound of it, as the recogniser takes it. */
     fun of(said: Speech.Said): FloatArray {
@@ -194,19 +207,29 @@ object VoiceLead {
     }
 
     /**
-     * What `words` makes of a piece, with the phrase before it or with none. What is long tells its language by itself; and a
-     * short word that is lost after the phrase, or if that fails, is heard alone.
+     * What `words` makes of a piece, with the phrase before it or with none: what is long tells its language by itself. One
+     * that has no words after the phrase has none: heard alone, a breath or a knock comes out as «Yeah» or «Okay», which
+     * would be a yes that nobody said.
      */
     fun read(pcm: ByteArray, lead: FloatArray?, words: (FloatArray?) -> String): String {
-        if (lead == null || pcm.size / 2 >= Voice.RATE * UNTIL_S) return words(null)
-        return runCatching { words(lead) }.getOrDefault("").ifBlank { words(null) }
+        if (lead == null) return words(null)
+        // So much sound with hardly a word in it is a noise: it is read as what is short.
+        if (pcm.size / 2 >= Voice.RATE * UNTIL_S) words(null).let { if (it.trim().count(Char::isWhitespace) > 1) return it }
+        return runCatching { words(lead) }.getOrElse { words(null) }
     }
 
     /** What was heard from `from` on, in seconds. */
-    fun after(tokens: Array<String>, at: FloatArray, from: Float): String =
-        tokens.indices.filter { it < at.size && at[it] >= from }.joinToString("") { tokens[it] }.replace('▁', ' ')
-            // What the recogniser could not write goes, and so does the phrase's own question mark, which may come late.
+    fun after(tokens: Array<String>, at: FloatArray, from: Float): String {
+        // Its stop, and the end of its word, may be dated late too: they are the phrase's all the same.
+        val late = tokens.indices.filter { it < at.size && at[it] >= from && at[it] < from + LATE }
+        val stop = late.firstOrNull { tokens[it].any { c -> c in "?.!" } }?.takeIf { end ->
+            val before = late.takeWhile { it < end }.joinToString("") { tokens[it] }.replace("▁", "").trim()
+            LANGUAGES.any { text(it).trimEnd('.').endsWith(before, ignoreCase = true) }
+        } ?: -1
+        return tokens.indices.filter { it > stop && it < at.size && at[it] >= from + LATE_WORD }.joinToString("") { tokens[it] }.replace('▁', ' ')
+            // What the recogniser could not write goes.
             .replace("<unk>", " ").trimStart { it.isWhitespace() || it in "?.!,…" }.trim()
+    }
 }
 
 /** What says a sentence aloud: its sound, for the page to play. */
@@ -246,7 +269,8 @@ class Speech private constructor(context: Context) :
     fun lead(language: String): FloatArray? {
         if (language != "es") return null
         lead?.let { return it }
-        val kept = beside("lead-$language.pcm") ?: return null
+        // Named for what it says: one kept with other words is made again.
+        val kept = beside(named(VoiceLead.text(language), language, "lead")) ?: return null
         val pcm = runCatching { kept.readBytes() }.getOrNull()
         if (pcm != null && pcm.isNotEmpty()) return Voice.samples(pcm).also { lead = it }
         if (making.compareAndSet(false, true)) thread(name = "voice-lead") {
@@ -264,17 +288,59 @@ class Speech private constructor(context: Context) :
         return null
     }
 
+    /**
+     * A sentence of a call, without the silence around it. What Boni says in every call (`CallWords.always`) has nothing of
+     * his: made once, it is kept beside the voice's files, and no call waits for it again.
+     */
+    fun call(text: String, language: String): Said {
+        val at = if (text in CallWords.of(language).always) beside(named(text, language, "call")) else null
+        // What is made in the call itself has him waiting: half the time, and as well understood.
+        return kept(at) { CallSpeech.trimmed(speak(text, language, if (at == null) SOON_STEPS else STEPS)) }
+    }
+
+    private fun named(text: String, language: String, what: String) =
+        "$what-$language-${UUID.nameUUIDFromBytes(text.toByteArray())}.pcm"
+
+    /** What Boni says in most calls, made while there is none, for the next one; `goes`: whether to go on. */
+    fun usual(language: String, goes: () -> Boolean) = thread(name = "voice-usual") {
+        runCatching { for (s in CallWords.of(language).usual) if (goes()) call(s, language) else break }
+            .onFailure { Log.w(MainActivity.TAG, "voice: ${it.message}") }
+    }
+
     /** Which of its voices, how fast and in how many steps: the same in boni-desktop's speech-worker.cjs. */
-    fun speak(text: String, lang: String): Said = use { v ->
-        val how = GenerationConfig(sid = 0, speed = 1.1f, numSteps = 8, extra = mapOf("lang" to lang))
+    fun speak(text: String, lang: String, steps: Int = STEPS): Said = use { v ->
+        val how = GenerationConfig(sid = 0, speed = 1.1f, numSteps = steps, extra = mapOf("lang" to lang))
         val said = v.generateWithConfig(text.take(1000), how)
         Said(bytes(said.samples), said.sampleRate)
     }
 
     companion object {
+        private const val STEPS = 8
+        private const val SOON_STEPS = 5
+        private const val KEPT_HEAD = 8
+
         @Volatile private var one: Speech? = null
         fun get(context: Context): Speech =
             one ?: synchronized(this) { one ?: Speech(context.applicationContext).also { one = it } }
+
+        /** What `make` says, kept in `at` the first time: how many samples a second, how many bytes, and these. */
+        fun kept(at: File?, make: () -> Said): Said {
+            if (at == null) return make()
+            runCatching {
+                val all = at.readBytes()
+                val head = ByteBuffer.wrap(all)
+                val rate = head.int
+                if (rate in 8_000..48_000 && head.int == all.size - KEPT_HEAD) return Said(all.copyOfRange(KEPT_HEAD, all.size), rate)
+            }
+            val said = make()
+            runCatching {
+                // Whole or not at all.
+                val part = File.createTempFile("call", ".part", at.parentFile)
+                part.writeBytes(ByteBuffer.allocate(KEPT_HEAD).putInt(said.rate).putInt(said.pcm.size).array() + said.pcm)
+                if (!part.renameTo(at)) part.delete()
+            }.onFailure { Log.w(MainActivity.TAG, "voice: not kept: ${it.message}") }
+            return said
+        }
 
         /** As the page reads it: 16-bit samples, the low byte first. */
         fun bytes(samples: FloatArray): ByteArray {

@@ -1,12 +1,13 @@
-# El plan de Claude del dueño, en el chat
+# Los planes de IA del dueño, en el chat
 
-Tarea 363, 2026-12-30. Boni puede contestar en el chat con el plan de Claude que el dueño ya paga (Pro, Max), a través de
-Claude Code, el programa oficial de Anthropic, en su propio servidor y con su sesión. Lo que manda es la regla D-126 de
-`docs/principios.md`.
+Tarea 363. Boni puede contestar en el chat con el plan de Claude que el dueño ya paga (Pro, Max), a través de
+Claude Code, el programa oficial de Anthropic, en su propio servidor y con su sesión (2026-12-30, regla D-126 de
+`docs/principios.md`), y con su plan de ChatGPT, por «Sign in with ChatGPT» (2027-01-01, regla D-185). Las primeras secciones
+son del de Claude; el de ChatGPT tiene [la suya](#el-plan-de-chatgpt).
 
 Índice: [qué es](#qué-es) · [qué permiten las condiciones](#qué-permiten-las-condiciones) · [las piezas](#las-piezas) ·
 [qué no puede hacer](#qué-no-puede-hacer) · [quién gasta el plan](#quién-gasta-el-plan) ·
-[instalarlo](#instalarlo) · [cuando falla](#cuando-falla) · [lo que queda](#lo-que-queda)
+[instalarlo](#instalarlo) · [cuando falla](#cuando-falla) · [el plan de ChatGPT](#el-plan-de-chatgpt) · [lo que queda](#lo-que-queda)
 
 ## Qué es
 
@@ -103,11 +104,15 @@ Una vez, el dueño, en su servidor; con el servidor ya actualizado:
 1. En el compose, un servicio nuevo: `build` con `dockerfile: apps/subscription/Dockerfile`, `read_only: true`,
    `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `mem_limit: 1g`, `pids_limit: 200`,
    `restart: unless-stopped` y una red solo suya. Dos volúmenes: una carpeta en `/run/boni-subscription`, y uno propio en
-   `/config`, los dos del usuario 1000.
+   `/config`. Los dos, del mismo usuario con el que corre el servidor: el socket solo lo abre quien lo creó. Si ese no es el
+   1000 de la imagen, el servicio lleva además `user: "<uid>:<gid>"`, igual que el del servidor, y `HOME=/tmp`.
 2. En el servicio del servidor: la misma carpeta en `/run/boni-subscription` y `BONI_SUBSCRIPTION=<su usuario de Boni>`.
 3. Arrancarlos e iniciar la sesión: `docker exec -it <contenedor> claude auth login`. Da un enlace que se abre en cualquier
    navegador y un código que se pega.
 4. En Boni, Ajustes → Modelos → «Tu plan de Claude», encender. En el chat, elegir el modelo.
+
+Al estar en el compose, cada actualización del servidor construye también esta caja: tarda algo más, y la sesión se queda en
+`/config`.
 
 Se deja de usar con el interruptor; `docker exec <contenedor> claude auth logout` cierra la sesión.
 
@@ -133,8 +138,58 @@ Se deja de usar con el interruptor; `docker exec <contenedor> claude auth logout
 - **Móvil**: se elige en el chat como los demás modelos; el interruptor se ve pero se cambia en el ordenador, como todo
   «Modelos» (AU-243).
 
+## El plan de ChatGPT
+
+OpenAI ofrece «Sign in with ChatGPT» para que una app de código abierto use el plan de quien inicia sesión. Aquí no hay caja
+ni programa: el servidor pide directamente a la API de OpenAI, con un permiso del dueño en lugar de una clave.
+
+**Qué permiten las condiciones.** Leídas el 2027-01-01, las páginas en extractos del buscador (desde donde se construyó
+no se abren) y el ejemplo oficial entero; se vuelven a leer antes de ampliar esto:
+[condiciones](https://openai.com/policies/sign-in-with-chatgpt-terms/),
+[servidores propios](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms),
+[lo que no admite](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) y
+[el ejemplo](https://github.com/openai/sign-in-with-chatgpt-devkit), cuya licencia no deja copiar su código: se tomó de él
+cómo se habla con OpenAI, nada más.
+
+- Las peticiones salen de la máquina del usuario o de una remota que solo él controla. **Por eso** solo lo tiene una cuenta que
+  lleva el servidor (D-125).
+- Son para quien inició sesión y nacen de lo que él hace; lo que corra solo pide un permiso expreso. **Por eso** solo contesta
+  mensajes escritos en el chat. Las automatizaciones serían otra decisión.
+- No se reparte ni se revende. **Por eso** cada cuenta inicia la suya, y nadie usa la de otra.
+- Gasta los límites del plan. Los créditos de después están apagados hasta que el dueño se los da a esta app en ChatGPT.
+- **Lo que no se encontró escrito**: cuánto guarda OpenAI lo que llega por aquí y si entrena con ello. Lo dice la pantalla,
+  junto al interruptor, antes de iniciar sesión. Las peticiones van con `store: false`, que no es una respuesta a eso.
+
+**Las piezas.** `apps/server/src/chatgpt.ts` (la sesión y quién puede gastar el plan), `packages/agent/src/chatgpt.ts` (la
+llamada, con herramientas: vale para el chat que mira antes de contestar, D-176) y `ChatGptSettings.tsx`.
+
+**Iniciar sesión.** OpenAI devuelve el navegador a una dirección del ordenador que lo abre (`127.0.0.1`), nunca a un servidor.
+Ahí no hay nada escuchando, así que la página no carga, y el dueño copia su dirección y la pega en Ajustes. Es lo que hacen
+otros programas sin pantalla. La dirección lleva un código de un solo uso que no vale sin el secreto que
+guardó el servidor (PKCE), y solo sirve para el intento que empezó esa cuenta (`state`): pegar la de otra persona no le deja en
+la sesión de ella. OpenAI propone iniciar sesión en el ordenador y copiar luego las credenciales al servidor; así no salen nunca
+de él. Los permisos se guardan cifrados con la clave de datos de la cuenta, como las claves de «Modelos», y ninguna ruta los
+devuelve.
+
+**Cuando falla.**
+
+- **Límites**: el del plan se comparte con lo que se use en ChatGPT; al llegar, el turno lo dice. Una llamada tiene 5 minutos y 8 MB
+  de respuesta; esta vía no admite un tope de tokens. 15 minutos para pegar la dirección.
+- **Errores**: sin red, con OpenAI caído, rechazado o sin modelos, cada uno se dice con sus palabras, nunca con las de OpenAI.
+  Ningún otro modelo contesta en su lugar, tampoco cuando OpenAI cierra la sesión o retira el modelo elegido: cada mensaje lo
+  dice hasta que el dueño inicia sesión otra vez o elige otro. Con el plan apagado, sin sesión porque él la cerró o desde un
+  dispositivo compartido contesta el modelo de la cuenta, que puede costar, como con el plan de Claude.
+- **Conflicto**: cada renovación gasta la anterior, así que hay una a la vez por cuenta y se guarda antes de usarla. Lo último
+  que dice el dueño manda: si cierra la sesión, la apaga o empieza otra mientras OpenAI contesta, lo que llega no se guarda y
+  se le devuelve a OpenAI. Una cuenta que deja de llevar el servidor queda sin sesión. Dos servidores
+  con la misma copia de los datos se la quitarían el uno al otro: el que se quede sin ella inicia la suya.
+- **Vacío**: sin sesión no se ofrece nada en el chat ni se pregunta nada a OpenAI.
+- **Móvil**: se elige en el chat; en Ajustes solo se lee, como todo «Modelos» (AU-243).
+- **Cerrar sesión**: se borra aquí lo primero y luego se avisa a OpenAI; si no lo confirma, se dice dónde quitarla.
+
 ## Lo que queda
 
-- **ChatGPT**, por Codex, con la misma caja y el mismo trato: antes hay que leer las condiciones de OpenAI en sus páginas, que
-  desde donde se construyó esto no se abren.
+- **Probar el de ChatGPT con una cuenta de verdad**: se construyó contra una imitación de OpenAI hecha con lo que dicen sus
+  páginas y su ejemplo oficial. Hasta la primera sesión no se sabe si acepta cada campo que se le manda.
+- Leer enteras las páginas de OpenAI que aquí solo se vieron en extractos.
 - Las automatizaciones y el correo, con el plan: no, mientras las condiciones no lo digan claro.

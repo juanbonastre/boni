@@ -957,7 +957,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     «12 más», the view. It asks when «Hoy» does, so a change made elsewhere is in it at the next of those. A server that
     fails leaves the last list with «Sin actualizar · 18:40» («No se ha podido actualizar» when there is none), and a
     view gone or closed says so until the server says another thing. With no view saved, choosing one says how to save
-    it on the computer. Signed out it says «Entra en Boni para ver tu lista», nothing of it
+    it on the computer. One drawn with a view of his own (task 418, D-170; docs/vistas.md §8) has its cards under the same
+    head, 130 px or wider with 8 px between them and 12 at the sides: pictures that the app draws, in its theme, each a
+    button that opens its row. Those that fit whole, and «7 más»; its lines while there is no picture. Signed out it says «Entra en Boni para ver tu lista», nothing of it
     stays on the device, and which view it was does (A-61).
 - **Boni's notices outside the app** (task 62, A-17): what Boni says on its own (an automation's «Avisar», the agent's
   `notify`, the month's budget) is a system notification on the phone and on the computer even when Boni is closed,
@@ -3569,7 +3571,12 @@ AU-222). Who answers it or puts it away is what the server
   account whose plan the server has and on a personal device: one box with a switch, «Contestar en el chat con mi plan de
   Claude»; under it, muted, what it spends and where it is used, what Anthropic keeps, with «Verlo en Claude», and its state in
   a line («Listo: Claude Code 2.1.358, con la sesión iniciada», «Falta iniciar sesión: …», «El contenedor de Claude Code no
-  contesta en tu servidor»). Not ready, it cannot be turned on and «Mirar otra vez» asks again. Then the month's spending against the budget (a
+  contesta en tu servidor»). Not ready, it cannot be turned on and «Mirar otra vez» asks again. **«Tu plan de ChatGPT»** (task 363, D-185), for an
+  account that keeps the server and on a personal device: the same box, with «Continuar con ChatGPT» in place of the switch until he
+  signs in. Pressed, three numbered steps open under it, the first with the link «Abrir ChatGPT», and a field for the
+  address the browser was left at, with «Cancelar» and «Terminar»; what was pasted stays while it can still be sent, its error
+  under the field, and a sign-in that is over closes the steps and says to begin again. Signed in, it says with which account, and
+  has the switch and «Cerrar sesión». In the chat's menu its models say «de tu plan de ChatGPT», and the chip «· tu plan». Then the month's spending against the budget (a
   tile with its bar; each model's € is on its row) and «Cambiar el presupuesto», by the line that says the budget and
   its warning («Presupuesto: 10,00 € al mes, aviso al 80 %»; with Boni's «Aviso del presupuesto» turned off, «…,
   aviso apagado»; with a budget of 0 €, «Sin presupuesto», and the tile's bar never in its warning colour: states in

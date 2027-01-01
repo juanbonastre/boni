@@ -23,11 +23,13 @@ const choices = (
     models?: unknown[];
     answers?: string | null;
     reviewer?: string | null;
+    chat?: unknown[];
   } = {},
 ) =>
   parseModelChoices({
     kind: "reading",
     ...("reviewer" in o ? { reviewer: o.reviewer } : {}),
+    ...(o.chat ? { chat: o.chat } : {}),
     account: { value: null, answers: o.answers === undefined ? A : o.answers },
     tags: o.tags ?? [
       { id: "tag:barato0000000001", name: "Barato", answers: B, state: "ok" },
@@ -135,6 +137,16 @@ describe("«Modelo» and «Modelos» as data", () => {
     const o = modelOptions(choices(), "tag:barato0000000001", { tags: false });
     expect(o.tags).toEqual([]);
     expect(o.models).toHaveLength(2);
+    // The models of his own plans (D-126, D-185) are the chat's alone: a step's dropdown has none.
+    const plans = [
+      { id: "claude-code:claude-opus-5-6", model: "claude-opus-5-6" },
+      { id: "chatgpt:gpt-inventado", model: "gpt-inventado", name: "GPT Inventado" },
+    ];
+    expect(modelOptions(choices({ chat: plans }), "", { tags: false }).models.slice(2)).toEqual([
+      { value: "claude-code:claude-opus-5-6", name: "Claude Opus 5.6", plan: "claude" },
+      { value: "chatgpt:gpt-inventado", name: "GPT Inventado", plan: "gpt" },
+    ]);
+    expect(modelOptions(choices({ chat: plans }), "").models).toHaveLength(2);
   });
 
   it("AU-232 · a move puts the model where the other was, keeps every model once, and the list's words come from the data", () => {

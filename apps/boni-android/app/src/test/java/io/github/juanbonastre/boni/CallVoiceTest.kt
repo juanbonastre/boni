@@ -105,6 +105,11 @@ class CallVoiceTest {
         assertTrue("${left.last()}", left.last() > Cutter.RATE)
         assertEquals(CallVoice.LOW, volumes.first())
         assertEquals("Sí.", call.past!!.answer)
+        // What he waited for goes in three parts, and a plain answer is waited for half a second.
+        voice.say("Vale.")
+        val r = call.replies.single()
+        assertTrue("${r.rest}", r.rest in 400..600)
+        assertTrue("${r.read} ${r.voice}", r.read in 0..400 && r.voice in 0..600)
     }
 
     @Test

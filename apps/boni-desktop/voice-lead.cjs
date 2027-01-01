@@ -8,10 +8,10 @@ const RATE = 16_000;
  * Between the phrase and what he says: the recogniser says that a word begins up to 0.4 s before it does. And how long a
  * piece needs no phrase, as it tells its language by itself.
  */
-const REST = RATE / 2;
+const REST = RATE * 0.6;
 const UNTIL = RATE * 4;
 /** In English there is none: it is what a short word is taken for with nothing before it, and a phrase made it no better. */
-const TEXT = { es: "Hola, buenos días. ¿Qué tal?" };
+const TEXT = { es: "Hola." };
 
 /** The phrase's sound, `{ pcm, rate }` as the voice gives it, with no silence around it and as the recogniser takes it. */
 function leadOf({ pcm, rate }) {
@@ -28,9 +28,6 @@ function leadOf({ pcm, rate }) {
   });
 }
 
-/** Whether this piece is heard after it. */
-const leads = (samples, lead) => !!lead && samples.length < UNTIL;
-
 function withLead(samples, lead) {
   const all = new Float32Array(lead.length + REST + samples.length);
   all.set(lead);
@@ -38,11 +35,25 @@ function withLead(samples, lead) {
   return all;
 }
 
+/** How long after the phrase its own word and its stop may be dated; nothing he says begins, or is over, by then. */
+const LATE_WORD = 0.15;
+const LATE = 0.45;
+
 /** What was heard after the phrase, of the recogniser's answer. */
 function after({ tokens, timestamps }, lead) {
-  const from = lead.length / RATE;
-  const words = tokens.filter((_, i) => timestamps[i] >= from).join("");
-  // What the recogniser could not write goes, and so does the phrase's own question mark, which may come late.
+  const end = lead.length / RATE;
+  // Its stop, and the end of its word, may be dated late too: they are the phrase's all the same.
+  const first = tokens.findIndex((_, i) => timestamps[i] >= end);
+  const stop = tokens.findIndex(
+    (x, i) => i >= first && /[?.!]/.test(x) && timestamps[i] < end + LATE,
+  );
+  const before =
+    first < 0 ? "" : tokens.slice(first, stop).join("").replaceAll("▁", "").trim().toLowerCase();
+  const mark = Object.values(TEXT).some((t) => t.slice(0, -1).toLowerCase().endsWith(before))
+    ? stop
+    : -1;
+  const words = tokens.filter((_, i) => i > mark && timestamps[i] >= end + LATE_WORD).join("");
+  // What the recogniser could not write goes.
   return words
     .replaceAll("▁", " ")
     .replaceAll("<unk>", " ")
@@ -51,16 +62,21 @@ function after({ tokens, timestamps }, lead) {
 }
 
 /**
- * The words of a piece: a short one's, after the phrase. Lost after it, or if that fails, it is heard alone. `hear` gives
- * the recogniser's answer.
+ * The words of a piece: a short one's, after the phrase, and alone only if that fails. One that has no words after it has
+ * none: heard alone, a breath or a knock comes out as «Yeah» or «Okay». `hear` gives the recogniser's answer.
  */
 function read(hear, samples, lead) {
-  if (leads(samples, lead))
-    try {
-      const said = after(hear(withLead(samples, lead)), lead);
-      if (said) return said;
-    } catch {}
-  return hear(samples).text;
+  if (!lead) return hear(samples).text;
+  if (samples.length >= UNTIL) {
+    const { text } = hear(samples);
+    // So much sound with hardly a word in it is a noise: it is read as what is short.
+    if (text.trim().split(/\s+/).length > 2) return text;
+  }
+  try {
+    return after(hear(withLead(samples, lead)), lead);
+  } catch {
+    return hear(samples).text;
+  }
 }
 
 /**

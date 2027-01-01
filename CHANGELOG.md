@@ -7,6 +7,47 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2027-01-01 (eighty-first) — server 0.8.156 · Boni desktop 0.4.124 · Boni Android
+
+What it brings is a call that answers sooner and no longer takes a breath or a knock for a word, the views of one's own on
+the phone's home screen, and a chat that can answer with one's own ChatGPT plan.
+
+Nothing changes by itself in the chat: until somebody signs in to ChatGPT, the same models as before answer.
+
+Needs:
+- **The server, 0.8.156**, from «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the
+  owner's one-time code. No copy by hand, because the piece copies the databases with the server stopped. It is only
+  for the ChatGPT plan: the other two things need none of it.
+- **Boni Android, 0.2.853**, from main, through Obtainium: the calls and the widget. Then two calls of «Probar una llamada»,
+  in «Ajustes → Avisos»: the first one also makes what the next ones keep, so the second one's seconds are the good ones. Its
+  last screen says how long Boni took to answer, and in what.
+- **Boni desktop, 0.4.124**, for «Dictar» and «Hablar» on the computer, with «Actualizar» in «Ajustes → Escritorio». One that
+  was opened by an update from 0.4.121 or before is closed first with «Salir» in the tray's icon and opened again.
+- **The ChatGPT plan, if it is wanted**: on the computer, «Ajustes → Modelos → Tu plan de ChatGPT → Continuar con ChatGPT».
+  After saying yes at OpenAI, the browser opens a page that does not load, which is expected: its address is copied and pasted
+  there. It is offered only to an account that keeps the server. Then its models are in the chat's choice of model.
+- In any order, and straight from release 79 too. Boni Calendar's apps do not change.
+- It was tried over 0.8.155 (release 79). Over an older one it does all that releases 75, 77, 78 and 79 say under their
+  own «Needs», in the same order.
+- The databases do not change. Going back to 0.8.155 is possible: there, the ChatGPT plan is not seen, and a conversation that
+  had one of its models is answered by the account's, which may cost; the sign-in is kept for when this version returns.
+
+Not verified: signing in to ChatGPT with a real account, and what OpenAI answers then; a real phone, both for how long a
+call takes and for the widget's cards; the owner's own server and data.
+
+What it brings:
+- **Your own views on the phone's home screen** (task 418). The widget «Una lista de Boni» of a view drawn with one you
+  built shows its cards, as the app draws them, instead of lines: those that fit, and «7 más». Touching a card opens its
+  row. One already there changes by itself. While a card cannot be drawn, the lines are there as before.
+- **Boni's calls answer sooner.** What Boni says in every call is kept on the phone, nothing else is made while it understands him, and a
+  short answer is read in less time: on a computer slowed down six times, 1.7 seconds for each answer instead of 4.3. The end of a test call
+  also says where the time went: waiting for him to finish, understanding him, and making the voice.
+- **A noise is no longer heard as a word.** A breath or a knock could come out as «Yeah» or «Okay», and count as a yes, in a call, and
+  with the app in Spanish in «Hablar» and «Dictar». It is nothing now.
+- The chat can answer with your own ChatGPT plan: Ajustes → Modelos → «Tu plan de ChatGPT» → «Continuar con ChatGPT».
+  Off until you sign in there; nothing to install. It spends the plan's limits, only for what you write in the chat, and
+  counts 0 € in the month. Not proved yet with a real account.
+
 ## 2027-01-01 (eightieth) — Boni desktop 0.4.123 · Boni Android
 
 What it brings is a Boni that hears better: a call hears the person from their first word and answers sooner, with a new

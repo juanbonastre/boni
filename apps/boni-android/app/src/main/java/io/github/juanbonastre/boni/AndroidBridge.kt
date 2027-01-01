@@ -33,8 +33,8 @@ class AndroidBridge(
     private val shell: Shell,
     /** The app's window (launcher entries that started it); null for a page nobody sees (UnseenPage). */
     private val activity: MainActivity?,
-    /** A widget's picture page has drawn its chart: when its numbers are from (epoch ms), null when it has none. */
-    private val onPicture: ((Long?) -> Unit)? = null,
+    /** A widget's picture page is drawn: when its numbers are from (epoch ms; null: it has none), and where a view's cards are. */
+    private val onPicture: ((Long?, String?) -> Unit)? = null,
     /** The page that brings the copy up to date unseen has ended, and how (CopyWorker). */
     private val onCopied: ((String) -> Unit)? = null,
 ) {
@@ -276,7 +276,8 @@ class AndroidBridge(
         }
         "pictureReady" -> {
             val of = if (a.isNull(0)) null else a.getLong(0)
-            onPicture?.let { ready -> ui.post { ready(of) } }
+            val cards = if (a.isNull(1)) null else a.getString(1)
+            onPicture?.let { ready -> ui.post { ready(of, cards) } }
             null
         }
         "copied" -> {

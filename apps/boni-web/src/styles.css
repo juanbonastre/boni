@@ -3466,6 +3466,13 @@ html.widget-page body {
   flex: 1;
   min-height: 0;
 }
+/* The cards of a view of his own for the phone's widget (OwnShot.tsx): each is cut with half of the gap around it. */
+.picture-cards {
+  padding: 4px;
+}
+.picture-cards .own-calcs-said {
+  display: none;
+}
 
 /* ---------- the conversation with the agent (components/Chat.tsx) ---------- */
 .chat {
@@ -10164,6 +10171,18 @@ button.ghost-open:hover {
 }
 .models-key input {
   flex: 1 1 12rem;
+}
+/* «Continuar con ChatGPT» (D-185): what to do there, in order, and the address pasted under it. */
+.gpt-steps {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+.gpt-steps ol {
+  margin: 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: 4px;
 }
 .models-cases li {
   min-width: 0;

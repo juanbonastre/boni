@@ -202,13 +202,19 @@ final de sus frases o se pierde lo primero que él dice.
     si lo oído son varias palabras seguidas de las que ella decía, o una que no contesta a nada, es su eco. Por eso una
     opción de varias palabras se dice cuando ella acaba, no encima.
   - **En español.** Al reconocedor no se le puede decir el idioma, y toma un «sí» suelto por un «see» inglés. Lo corto lo
-    lee detrás de una frase en el idioma de la aplicación, dicha por la voz de Boni y que después se quita (`VoiceLead`).
+    lee detrás de «Hola.», o «Hello.» en inglés, dicho por la voz de Boni y que después se quita (`VoiceLead`). Si detrás no
+    sale ninguna palabra, no la hay, y lo que dura cuatro segundos o más con una o dos palabras se lee también así: leído sin ello, un soplido o un golpe salía como «Yeah» u «Okay», que es un «sí» que nadie dijo.
   - **Cuándo ha terminado.** A los 200 ms de callar ya lee lo dicho. Si es una respuesta, le bastan 500 ms; si no, o si tras ella va
     una coma («Sí, pero…»), 1,3 segundos, y 3 si acaba en una palabra que pide otra.
-  - **Sin esperas.** Mientras él habla se hace ya la voz de lo que probablemente vendrá después, y a cada frase se le
-    quita el silencio con que sale, casi un segundo.
+  - **Sin esperas.** La voz de toda la llamada se hace mientras suena, y en una prueba desde que se pide. Lo que Boni dice en
+    cualquier llamada, que no lleva nada suyo ni de la pregunta, se guarda junto a la voz la primera vez y no se hace más
+    (`Speech.call`; lo más común que falte, al acabar una llamada). Solo queda hacer sus palabras, tras «He entendido:», en cinco pasos en vez de ocho: la mitad de tiempo, y se entiende igual. Desde que él
+    habla hasta que se le entiende no empieza ninguna voz que pueda esperar: el teléfono hace las dos cosas a la vez a la mitad de velocidad. Y donde
+    leer tarda, se lee menos veces mientras habla, para que su última palabra no espere a la lectura de antes. A cada frase se le quita el silencio con que sale, casi un segundo.
   - **Medido** el 2026-12-31 con una voz simulada que habla con este mismo código en un ordenador, con silencio, ruido de
     coche y de calle, lejos del micrófono y con eco: antes entendía 2 de 9 llamadas; con esto, las diez (comprobado a mano, no en CI). Un «sí» se contesta en unos 0,7 segundos, antes 2,5.
+    El 2027-01-01, con el ordenador seis veces más lento, cada respuesta tarda 1,7 segundos de media, antes 4,3. Soplidos, toses y golpes
+    no dan ninguna palabra; un «sí» muy flojo de una de las cuatro voces se pierde, y se le vuelve a preguntar.
 - **Por dónde se oye.** Por el altavoz, y por el auricular mientras el móvil está en la oreja, con la pantalla apagada
   para la mejilla. Unos auriculares, el coche y lo que él elija con «Altavoz» se quedan como están, y al quitar los
   auriculares no sale en alto por sí sola; si los hay y la llamada aún no va por ellos, espera segundo y medio a que vaya. Android empieza las llamadas por el auricular: con el móvil en la mano no se oía.
@@ -216,7 +222,7 @@ final de sus frases o se pierde lo primero que él dice.
   que le va entendiendo a él mientras habla y, encima y más apagado, si la pantalla es alta, lo último que se preguntó y se contestó. Al pie, una
   onda con la voz de quien habla: la de Boni en color, con un resplandor; la de él en blanco, para que vea que se le oye.
   Con las animaciones del móvil quitadas, no se mueve. Con el móvil bloqueado, solo las frases fijas de Boni: ni la
-  pregunta, ni las opciones, ni lo que ha entendido. Al acabar una prueba dice cuánto ha tardado de media en contestarle.
+  pregunta, ni las opciones, ni lo que ha entendido. Al acabar una prueba dice cuánto ha tardado de media en contestarle y en qué: esperar a que acabara, entenderle y preparar la voz.
 - **Tocar en vez de decir.** Desde que pregunta salen las respuestas para tocarlas: «Sí» y «No», las opciones o cuándo
   volver a llamar. Tocada, es la misma respuesta que dicha, con la misma etiqueta de si el móvil estaba bloqueado; Boni dice
   «Has elegido…» cuando ya la ha enviado, así que colgar justo después no la pierde. Un toque vale solo para la pregunta en

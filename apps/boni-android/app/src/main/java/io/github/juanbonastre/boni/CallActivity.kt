@@ -28,6 +28,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.math.roundToInt
 
 /**
  * What is seen of a call of Boni's (D-127), also over the lock: who calls and the name he gave it, never what is asked.
@@ -285,9 +286,13 @@ class CallActivity : Activity() {
         }
     }
 
-    /** At the end of a try, how long he waited for Boni each time, on average: a slow phone is told from one that does not hear. */
-    private fun took(c: LiveCall): String =
-        if (!c.asked.trial || c.replies.isEmpty()) "" else getString(R.string.call_took, c.replies.average() / 1000)
+    /** At the end of a try, how long he waited for Boni each time, on average, and what for: a slow phone is told from one that does not hear. */
+    private fun took(c: LiveCall): String {
+        if (!c.asked.trial || c.replies.isEmpty()) return ""
+        // In tenths, so that the parts shown are what the whole is.
+        val of = listOf<(LiveCall.Reply) -> Long>({ it.rest }, { it.read }, { it.voice }).map { (c.replies.map(it).average() / 100).roundToInt() / 10.0 }
+        return getString(R.string.call_took, of.sum(), of[0], of[1], of[2])
+    }
 
     /** What to do when he was not heard or understood; nothing when there is nothing that he can do. */
     private fun wrong(why: CallWhy, touch: Boolean): String = when (why) {
