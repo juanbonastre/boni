@@ -426,6 +426,8 @@ export interface VoiceFiles {
   ready: boolean;
   bytes: number;
   have: number;
+  /** Its download goes on, whoever asked for it: this window, another, or this one before it was loaded again. */
+  coming?: boolean;
 }
 /** What an app downloads once and then has: the recogniser, and the voice. */
 export interface Downloaded {
@@ -462,6 +464,8 @@ export interface VoiceModels {
   all(): Promise<VoiceModel[]>;
   /** Downloads it; once here, it is the one that hears him. */
   get(id: string, progress: (have: number, bytes: number) => void): Promise<VoiceGot>;
+  /** Stops its download, and no other. */
+  cancel(id: string): void;
   /** False: it is not here. */
   use(id: string): Promise<boolean>;
   /** Takes its files off the device; false for the one in use. */
@@ -697,7 +701,7 @@ declare global {
       copied?(ended: string): void;
       voiceState?(): Promise<VoiceFiles>;
       voiceGet?(id?: string): Promise<VoiceGot>;
-      voiceCancel?(): void;
+      voiceCancel?(id?: string): void;
       voiceWarm?(lang?: string): void;
       voiceRecognise?(pcm: ArrayBuffer, lang?: string): Promise<string>;
       speechState?(): Promise<VoiceFiles>;
@@ -743,6 +747,7 @@ function desktopVoice(b: NonNullable<Window["boniDesktop"]>): VoiceHost | undefi
           models: {
             all: () => voiceModels(),
             get: (id, progress) => get(progress, id),
+            cancel: (id) => b.voiceCancel?.(id),
             use: (id) => useVoice(id),
             remove: (id) => removeVoice(id),
           },

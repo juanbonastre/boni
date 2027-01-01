@@ -71,7 +71,7 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   // Dictation (D-124): how much of its download has come arrives as "voice" events; `pcm` is an ArrayBuffer.
   voiceState: () => ipcRenderer.invoke("voice:state"),
   voiceGet: (id) => ipcRenderer.invoke("voice:get", id),
-  voiceCancel: () => ipcRenderer.send("voice:cancel"),
+  voiceCancel: (id) => ipcRenderer.send("voice:cancel", id),
   voiceWarm: (lang) => ipcRenderer.send("voice:warm", lang),
   voiceRecognise: (pcm, lang) => ipcRenderer.invoke("voice:recognise", pcm, lang),
   // Which of them he has here and which hears him, and the same of Boni's voices (D-187).

@@ -15,6 +15,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import kotlin.concurrent.thread
 
 /** The dictation's recogniser coming to the phone (D-124), as boni-desktop's voice.test.cjs. */
 class VoiceFilesTest {
@@ -165,6 +166,45 @@ class VoiceFilesTest {
         // One that he no longer can choose, as an app from after had it: the phone has another.
         File(folder.root, "voice/chosen").writeText("from-after")
         assertEquals("second", s.used().model.name)
+    }
+
+    @Test
+    fun `D-187 half of one is nobody's choice, and it can go`() {
+        val s = set(model, second)
+        val during = mutableSetOf<List<Any>>()
+        assertEquals(
+            "cancelled",
+            s.get("second") { _, _ ->
+                during.add(listOf(s.used().model.name, s.comes(s.used()), s.remove("second")))
+                // Another's name stops nothing.
+                s.cancel("invented")
+                s.cancel("second")
+            },
+        )
+        assertEquals("with none here, the one that comes", setOf(listOf<Any>("second", true, false)), during)
+        assertEquals("the first, for who has none whole", "invented", s.used().model.name)
+        assertTrue(s.all()[1].have() > 0)
+        assertTrue(s.remove("second"))
+        assertEquals(0L, s.all()[1].have())
+    }
+
+    @Test
+    fun `D-187 one that waits for another is stopped by its name, and the other goes on`() {
+        val from = mutableListOf<String>()
+        val s = set(model, second) { url, at -> from += url; rest(at) }
+        var second: String? = null
+        var waits: Thread? = null
+        val got = s.get("invented") { _, _ ->
+            if (waits != null) return@get
+            val it = thread { second = s.get("second") { _, _ -> } }
+            waits = it
+            while (it.state != Thread.State.BLOCKED) Thread.sleep(1)
+            s.cancel("second")
+        }
+        waits?.join()
+        assertEquals(listOf("ready", "cancelled"), listOf(got, second))
+        assertEquals(listOf("invented"), s.names())
+        assertEquals("never asked for", listOf(model.url), from)
     }
 
     @Test

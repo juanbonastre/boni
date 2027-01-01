@@ -1834,6 +1834,7 @@ test("D-186 · the calls he tried, in English and no wider than the phone", asyn
   await expect(list).toContainText("They delete themselves after 7 days");
   await expect(rows.nth(0)).toContainText("took 1.1 s on average to answer you");
   await expect(rows.nth(0)).toContainText("It understood: “Sí.” “Mañana.”");
+  await expect(rows.nth(0)).toContainText("TinyASR · Voice 3");
   await expect(rows.nth(1)).toContainText("It understood nothing.");
   await rows.nth(0).getByRole("button", { name: /^Send/ }).tap();
   await expect(rows.nth(0)).toContainText("Sent");

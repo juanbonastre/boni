@@ -6,13 +6,13 @@
  * saved: the automation is made by its first step, which the empty canvas asks for («Disparador»). The canvas
  * (AutomationCanvas.tsx, C2) changes the state; the boxes that moved go to the server after the draft, by their own
  * route (AU-05). «Probar» and the step's view come later (docs/automatizaciones.md §8). P1 of F14d adds what the
- * header says of the version that runs, the switch «Encendida», «Publicar» with its screen, «⋯ → Ejecutar» and
+ * header says of the version that runs, the switch «Encendida», «Ejecutar», «Publicar» with its screen and
  * «⋯ → Ajustes» (AU-95, AU-96, AU-97, AU-194, AU-17; AutomationPublish.tsx).
  */
 import { type Automation, type Cell, DRAFT_MAX } from "@boni/automations";
 import { newId } from "@boni/entities";
 import { SYS } from "@boni/views";
-import { ArrowLeft, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, MoreHorizontal, Play } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askedTaken, askRefusedWords, type Proposal, withoutYes } from "../automations/asking.ts";
 import { copyLoses } from "../automations/boni.ts";
@@ -1288,7 +1288,8 @@ const SAVE_WORDS = {
 
 /**
  * Back, the name, one state (AU-62, AU-95: what is not saved or, saved, the version that runs), the switch once published (AU-194), «Publicar» and «⋯»
- * with «Ejecutar» (published), «Ajustes», Duplicar and Eliminar. On the phone, the name, the switch and «Ejecutar»:
+ * with «Ajustes», Duplicar and Eliminar. Once published, «Ejecutar» is in sight and is the one primary button (D-188);
+ * until then «Publicar» is. On the phone, the name, the switch and «Ejecutar»:
  * there it is looked at, tested, run and turned off or on, never edited nor published (AU-74, decision 15).
  */
 function Header({
@@ -1484,21 +1485,10 @@ function Header({
             <span>{published.enabled ? t("flows.enabled") : t("flows.disabled")}</span>
           </label>
         )}
-        {/* AU-74: the phone looks, tests and, once published, runs and turns it off or on; it neither edits nor publishes. */}
-        {exists && phone && byHand && (
-          <button
-            type="button"
-            className="btn small auto-run-phone"
-            data-boni-action="automations.run"
-            onClick={onRun}
-          >
-            {t(DO.run)}
-          </button>
-        )}
         {exists && !phone && (
           <button
             type="button"
-            className="btn primary small auto-publish"
+            className={`btn small auto-publish${byHand ? "" : " primary"}`}
             data-boni-action="automations.publish"
             aria-disabled={nothing || undefined}
             title={nothing ? t("auto.pub.same") : undefined}
@@ -1507,20 +1497,22 @@ function Header({
             {t(DO.publish)}
           </button>
         )}
+        {/* AU-74: on the phone too, which looks, tests, runs and turns it off or on; it neither edits nor publishes. */}
+        {exists && byHand && (
+          <button
+            type="button"
+            className={`btn primary small auto-run-go${phone ? " auto-run-phone" : ""}`}
+            data-boni-action="automations.run"
+            onClick={onRun}
+          >
+            <Play size={13} strokeWidth={2} aria-hidden />
+            {t(DO.run)}
+          </button>
+        )}
         {exists && !phone && (
           <PopButton label={<MoreHorizontal size={16} strokeWidth={1.8} />} title={t("auto.more")}>
             {(close) => (
               <div className="menu-list" role="menu">
-                {byHand && (
-                  <MenuRow
-                    label={t(DO.run)}
-                    boniAction="automations.run"
-                    onClick={() => {
-                      close();
-                      onRun();
-                    }}
-                  />
-                )}
                 <MenuRow
                   label={t("auto.view.settings")}
                   boniAction="automations.edit"

@@ -24,31 +24,51 @@ import { useRead } from "./useRead.ts";
 /** Boni's voices come together, in one download. */
 const VOICES = "voices";
 
-interface Bringing {
-  /** The one that is coming: one at a time. */
-  id: string | null;
+/** One that comes, and how much of it has. */
+interface Coming {
+  id: string;
   percent: number;
+}
+interface Bringing {
+  /** The one that was asked for here: one at a time. */
+  mine: Coming | null;
+  /** The one that the app says is coming, in each list: the box where he writes asked for it, or another window. */
+  seen: { ears: Coming | null; voices: Coming | null };
   /** Why the last one did not come. */
   failed: { id: string; why: Exclude<VoiceGot, "ready" | "cancelled"> } | null;
 }
 /** It goes on with Ajustes closed, and is found so when it is opened again. */
-const useBringing = create<Bringing>(() => ({ id: null, percent: 0, failed: null }));
+const useBringing = create<Bringing>(() => ({
+  mine: null,
+  seen: { ears: null, voices: null },
+  failed: null,
+}));
+const comingOf = (s: Bringing) => s.mine ?? s.seen.ears ?? s.seen.voices;
+const percentOf = (have: number, bytes: number) =>
+  Math.min(100, Math.floor((have / Math.max(bytes, 1)) * 100));
+const seenOf = (id: string, it: VoiceFiles | undefined): Coming | null =>
+  it?.coming ? { id, percent: percentOf(it.have, it.bytes) } : null;
 
 type Get = (progress: (have: number, bytes: number) => void) => Promise<VoiceGot>;
 async function bring(id: string, get: Get) {
   const set = useBringing.setState;
-  if (useBringing.getState().id !== null) return;
-  set({ id, percent: 0, failed: null });
+  if (comingOf(useBringing.getState())) return;
+  set({ mine: { id, percent: 0 }, failed: null });
   const got = await get((have, bytes) =>
-    set({ percent: Math.min(100, Math.floor((have / Math.max(bytes, 1)) * 100)) }),
+    set({ mine: { id, percent: percentOf(have, bytes) } }),
   ).catch((): VoiceGot => "error");
-  set({ id: null, failed: got === "ready" || got === "cancelled" ? null : { id, why: got } });
+  set({ mine: null, failed: got === "ready" || got === "cancelled" ? null : { id, why: got } });
 }
 
-/** What the device has, read again as a download ends and as he comes back to Boni. */
-function useDevice<V>(read: () => Promise<V>) {
+/** What the device has, read again as a download ends, as he comes back to Boni, and each second while one comes. */
+function useDevice<V>(
+  read: () => Promise<V>,
+  list: keyof Bringing["seen"],
+  seen: (v: V) => Coming | null,
+) {
   const of = useRead(read);
-  const bringing = useBringing((s) => s.id);
+  const { value } = of;
+  const bringing = useBringing((s) => s.mine?.id);
   const first = useRef(true);
   useEffect(() => {
     if (!first.current) void of.again();
@@ -57,8 +77,23 @@ function useDevice<V>(read: () => Promise<V>) {
   useEffect(() => {
     const look = () => void (document.visibilityState === "visible" && of.again());
     document.addEventListener("visibilitychange", look);
-    return () => document.removeEventListener("visibilitychange", look);
+    // Of two windows side by side, neither was ever hidden.
+    window.addEventListener("focus", look);
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("focus", look);
+    };
   }, []);
+  const tell = (it: Coming | null) =>
+    useBringing.setState((s) => ({ seen: { ...s.seen, [list]: it } }));
+  useEffect(() => {
+    const now = value === undefined ? null : seen(value);
+    tell(now);
+    if (!now) return;
+    const timer = setTimeout(() => void of.again(), 1000);
+    return () => clearTimeout(timer);
+  }, [value]);
+  useEffect(() => () => tell(null), []);
   return of;
 }
 
@@ -77,7 +112,7 @@ export function VoiceSettings() {
   const { voice, speech } = host;
   return (
     <>
-      {voice?.models && <Ears models={voice.models} cancel={() => voice.cancel()} />}
+      {voice?.models && <Ears models={voice.models} />}
       {speech?.speakers && <Voices speech={speech} speakers={speech.speakers} />}
     </>
   );
@@ -86,8 +121,9 @@ export function VoiceSettings() {
 /** «Descargar», and while it comes how much has and «Parar»: the same button, which keeps the focus. */
 function Download(p: { id: string; name: string; get: Get; cancel: () => void }) {
   const t = useStore((s) => s.t);
-  const { id, percent } = useBringing();
-  const mine = id === p.id;
+  const coming = useBringing(comingOf);
+  const mine = coming?.id === p.id;
+  const percent = coming?.percent ?? 0;
   const word = t(mine ? "voices.stop" : "voice.get");
   return (
     <>
@@ -106,7 +142,7 @@ function Download(p: { id: string; name: string; get: Get; cancel: () => void })
         type="button"
         className="btn small"
         aria-label={`${word}: ${p.name}`}
-        disabled={id !== null && !mine}
+        disabled={coming !== null && !mine}
         onClick={() => (mine ? p.cancel() : void bring(p.id, p.get))}
       >
         {word}
@@ -128,13 +164,16 @@ function Failed({ id }: { id: string }) {
 
 const mb = (bytes: number) => Math.round(bytes / 1e6);
 
-function Ears({ models, cancel }: { models: VoiceModels; cancel: () => void }) {
+function Ears({ models }: { models: VoiceModels }) {
   const t = useStore((s) => s.t);
-  const { value, setValue, failed, again } = useDevice(models.all);
+  const { value, setValue, failed, again } = useDevice(models.all, "ears", (all) => {
+    const it = all.find((m) => m.coming);
+    return seenOf(it?.id ?? "", it);
+  });
   const title = useRef<HTMLHeadingElement>(null);
   const [gone, setGone] = useState(0);
-  const bringing = useBringing((s) => s.id);
-  useFocusKept(title, `${gone} ${bringing === null}`);
+  const coming = useBringing((s) => comingOf(s) !== null);
+  useFocusKept(title, `${gone} ${coming}`);
   const change = async (what: Promise<boolean>) => {
     if (!(await what.catch(() => false))) toast(t("decisions.failed"));
     await again();
@@ -153,7 +192,7 @@ function Ears({ models, cancel }: { models: VoiceModels; cancel: () => void }) {
               key={m.id}
               m={m}
               get={(progress) => models.get(m.id, progress)}
-              cancel={cancel}
+              cancel={() => models.cancel(m.id)}
               use={() => {
                 setValue((all) => all?.map((x) => ({ ...x, used: x.id === m.id })));
                 void change(models.use(m.id));
@@ -179,7 +218,7 @@ function Ear(p: {
 }) {
   const t = useStore((s) => s.t);
   const [asked, setAsked] = useState(false);
-  const coming = useBringing((s) => s.id === p.m.id);
+  const coming = useBringing((s) => comingOf(s)?.id === p.m.id);
   const { m } = p;
   const name = earsTitle(m.id);
   const about = earsAbout(m.id);
@@ -206,7 +245,7 @@ function Ear(p: {
       <div className="setting-control with-gap">
         {!m.ready && <Download id={m.id} name={name} get={p.get} cancel={p.cancel} />}
         {/* What takes room and is not in use: one here, or half of one. */}
-        {!m.used && m.have > 0 && !coming && (
+        {!(m.used && m.ready) && m.have > 0 && !coming && (
           <Sure
             asked={asked}
             setAsked={setAsked}
@@ -236,6 +275,8 @@ function Voices({
       const [pack, its] = await Promise.all([speech.state(), speakers.state()]);
       return { pack, ...its };
     },
+    "voices",
+    (v) => seenOf(VOICES, v.pack),
   );
   const { playing, coming, play, stop } = usePlayer<number>();
   const title = useRef<HTMLHeadingElement>(null);

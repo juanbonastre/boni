@@ -200,7 +200,9 @@ async function tested(page: Page) {
     .getByRole("dialog")
     .getByRole("button", { name: "Probar" })
     .click();
-  await expect(page.locator(".auto-test-bar .auto-log-line")).toHaveText("Completada");
+  await expect(page.locator(".auto-test-bar .auto-log-line")).toHaveText(
+    "Prueba completada · no avisó ni guardó",
+  );
   await still(page);
 }
 async function openStep(page: Page, id: string) {
@@ -313,7 +315,9 @@ test.describe("on the phone", () => {
       .getByRole("dialog")
       .getByRole("button", { name: "Probar" })
       .tap();
-    await expect(page.locator(".auto-test-bar .auto-log-line")).toHaveText("Completada");
+    await expect(page.locator(".auto-test-bar .auto-log-line")).toHaveText(
+      "Prueba completada · no avisó ni guardó",
+    );
     await still(page);
     await shot(page, "automatizaciones-telefono");
   });

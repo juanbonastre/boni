@@ -64,6 +64,56 @@ test("D-187 · one he asks for comes with its percent, hears him from then on, a
   expect(await asked(page)).toEqual([`voiceGet ${ULTRA}`, `removeVoice ${V3}`]);
 });
 
+test("D-187 · one that comes is seen and stopped after a reload, and its half can go with nothing else here", async ({
+  page,
+}) => {
+  await open(page, {
+    voices: inventedEars().map((m) => ({ ...m, used: false, ready: false, have: 0 })),
+  });
+  await button(page, "Descargar: TinyASR").click();
+  await expect(button(page, "Parar: TinyASR")).toBeVisible();
+  await page.reload();
+  await settings(page);
+  // It came on meanwhile: what the app says of it, each second.
+  const bar = row(page, /^TinyASR/).getByRole("progressbar");
+  await expect(bar).toHaveText("0 %");
+  await page.evaluate(() => {
+    const w = window as unknown as { __ears: { bytes: number; have: number; coming?: boolean }[] };
+    w.__ears = w.__ears.map((m) => (m.coming ? { ...m, have: m.bytes / 2 } : m));
+  });
+  await expect(bar).toHaveText("50 %");
+  await expect(button(page, "Descargar: Parakeet Ultra")).toBeDisabled();
+  await expect(button(page, "Borrar: TinyASR")).toHaveCount(0);
+  await button(page, "Parar: TinyASR").click();
+  await button(page, "Borrar: TinyASR").click();
+  await button(page, "¿Borrarlo?: TinyASR").click();
+  await expect(button(page, "Borrar: TinyASR")).toHaveCount(0);
+  await expect(button(page, "Descargar: Parakeet Ultra")).toBeEnabled();
+  const TINY = "sherpa-onnx-tiny-asr-zipformer-es-int8";
+  expect((await recorded(page)).calls.filter((c) => c.includes(TINY))).toEqual([
+    `voiceCancel ${TINY}`,
+    `removeVoice ${TINY}`,
+  ]);
+});
+
+test("D-187 · one that another window asked for is not asked for twice here", async ({ page }) => {
+  await openApp(page, "/", {
+    voice: { here: false },
+    speech: { ms: 300 },
+    voices: inventedEars().map((m) => ({ ...m, used: false, ready: false, have: 0 })),
+  });
+  await settings(page);
+  await expect(button(page, "Descargar: Parakeet Ultra")).toBeEnabled();
+  // As another window of his, side by side with this one: it is read as he comes to this one.
+  await page.evaluate(() => {
+    const w = window as unknown as { __ears: { id: string; bytes: number }[] };
+    w.__ears = w.__ears.map((m, i) => (i ? m : { ...m, coming: true, have: m.bytes / 4 }));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(row(page, /^Parakeet Ultra/).getByRole("progressbar")).toHaveText("25 %");
+  await expect(button(page, "Descargar: TinyASR")).toBeDisabled();
+});
+
 test("D-187 · a download that does not come says why, and he is heard as before", async ({
   page,
 }) => {
@@ -117,12 +167,12 @@ test("D-187 · what the app refuses changes nothing, and what it has is read aga
   await button(page, "Borrar: TinyASR").click();
   await button(page, "¿Borrarlo?: TinyASR").click();
   await expect(button(page, "Borrar: TinyASR")).toBeVisible();
-  // Another window of his chose meanwhile.
+  // Another window of his, side by side with this one, chose meanwhile: neither is ever hidden.
   await page.evaluate(() => {
     const w = window as unknown as { __ears: { id: string }[]; __speaker: number };
     w.__ears = w.__ears.map((m) => ({ ...m, used: m.id.includes("tiny") }));
     w.__speaker = 6;
-    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
   });
   await expect(radio(page, /^TinyASR/)).toBeChecked();
   await expect(radio(page, "Voz 7")).toBeChecked();
@@ -152,7 +202,12 @@ test("D-187 · a voice is heard before he chooses it, and the arrows go through 
   // It ends by itself, and nothing was chosen.
   await expect(button(page, "Oír: Voz 7")).toBeVisible();
   await expect(radio(page, "Voz 1")).toBeChecked();
+  // Tab: the radios are one stop, and each ▶ another.
   await radio(page, "Voz 1").focus();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Oír: Voz 1").first()).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(radio(page, "Voz 1")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(radio(page, "Voz 2")).toBeChecked();
   expect(await asked(page)).toEqual([

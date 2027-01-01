@@ -892,7 +892,9 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     await expect(send).toBeDisabled();
     await ask.getByRole("button", { name: "Sí", exact: true }).click();
     await send.click();
-    await expect(testBar(page).locator(".auto-log-line")).toHaveText("Completada");
+    await expect(testBar(page).locator(".auto-log-line")).toHaveText(
+      "Prueba completada · no avisó ni guardó",
+    );
     await expect(askPanel(page)).toHaveCount(0);
     const bodies = await testBodies(page);
     expect(bodies.at(-1)).toEqual({

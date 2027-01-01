@@ -85,7 +85,12 @@ function world(t, o = {}) {
 
 test("D-124 · the recogniser is downloaded once, checked, and only then is it here", async (t) => {
   const { voice, asked, dir } = world(t);
-  assert.deepEqual(voice.state(), { ready: false, bytes: PACK.length, have: 0 });
+  assert.deepEqual(voice.state(), {
+    ready: false,
+    bytes: PACK.length,
+    have: 0,
+    coming: false,
+  });
   const seen = [];
   const both = [voice.get((have, bytes) => seen.push([have, bytes])), voice.get(() => {})];
   assert.deepEqual(await Promise.all(both), ["ready", "ready"]);
@@ -122,7 +127,12 @@ test("a server that gives the whole file instead of the rest is taken from the s
 test("what is not the recogniser is thrown away, and nothing half made is taken for it", async (t) => {
   const other = world(t, { body: Buffer.from("x".repeat(PACK.length)) });
   assert.equal(await other.voice.get(() => {}), "error");
-  assert.deepEqual(other.voice.state(), { ready: false, bytes: PACK.length, have: 0 });
+  assert.deepEqual(other.voice.state(), {
+    ready: false,
+    bytes: PACK.length,
+    have: 0,
+    coming: false,
+  });
   const longer = world(t, { body: Buffer.concat([PACK, PACK]) });
   assert.equal(await longer.voice.get(() => {}), "error");
   const short = world(t, { short: true });
@@ -190,11 +200,11 @@ test("D-187 · one he asks for hears him once it is here, and the other stays un
     workers.map((w) => w.files),
     ["second", "invented"],
   );
-  assert.equal(voice.remove("invented"), false, "the one in use");
-  assert.equal(voice.remove("second"), true);
+  assert.equal(await voice.remove("invented"), false, "the one in use");
+  assert.equal(await voice.remove("second"), true);
   assert.deepEqual([ready(), fs.readdirSync(dir)], [["invented"], ["invented"]]);
   assert.equal(await voice.get(() => {}, "another"), "error");
-  assert.equal(voice.remove("another"), false);
+  assert.equal(await voice.remove("another"), false);
 });
 
 test("D-187 · who had one from before he could choose goes on with it", async (t) => {
@@ -221,6 +231,75 @@ test("D-187 · a piece being read is ended before another hears him", async (t) 
   assert.deepEqual(
     workers.map((w) => w.files),
     ["second", "invented"],
+  );
+});
+
+test("D-187 · half of one is nobody's choice, and it can go; the bar still offers the first", async (t) => {
+  const second = { ...model, name: "second", url: "https://example.com/second.tar.bz2" };
+  const { voice, o } = world(t, { models: [model, second], stalls: true });
+  const going = voice.get(() => {}, "second");
+  await new Promise((ok) => setTimeout(ok, 10));
+  // While it comes, it is the one that the bar shows too, and it cannot be taken away.
+  assert.deepEqual([voice.used().name, voice.state().coming], ["second", true]);
+  assert.equal(await voice.remove("second"), false);
+  voice.cancel("second");
+  assert.equal(await going, "cancelled");
+  assert.equal(voice.used().name, "invented", "the first, for who has none whole");
+  assert.equal(voice.all()[1].have, 5);
+  assert.equal(await voice.remove("second"), true);
+  assert.equal(voice.all()[1].have, 0);
+  o.stalls = false;
+  assert.equal(await voice.get(() => {}), "ready");
+  assert.equal(voice.used().name, "invented");
+});
+
+test("D-187 · one is stopped by its name: the one that waits for another, and the other goes on", async (t) => {
+  const second = { ...model, name: "second", url: "https://example.com/second.tar.bz2" };
+  const { voice, o, asked } = world(t, {
+    models: [model, second],
+    stalls: true,
+    limits: { stallMs: 200 },
+  });
+  const first = voice.get(() => {}, "invented");
+  const then = voice.get(() => {}, "second");
+  voice.cancel("second");
+  assert.equal(await then, "cancelled");
+  assert.equal(voice.all()[0].coming, true);
+  const again = voice.get(() => {}, "second");
+  await new Promise((ok) => setTimeout(ok, 10));
+  o.stalls = false;
+  voice.cancel("invented");
+  assert.deepEqual(await Promise.all([first, again]), ["cancelled", "ready"]);
+  assert.equal(voice.used().name, "second");
+  assert.equal(asked.length, 2, "what was given up as it waited was never asked for");
+});
+
+test("D-187 · what is asked after he chose another is for the new one, and a file goes only once it is read", async (t) => {
+  const second = { ...model, name: "second", url: "https://example.com/second.tar.bz2" };
+  const { voice, workers } = world(t, { models: [model, second] });
+  await voice.get(() => {}, "invented");
+  await voice.get(() => {}, "second");
+  const who = [];
+  const piece = (bytes) =>
+    voice.ask((its) => {
+      who.push(its.name);
+      return { pcm: new ArrayBuffer(bytes) };
+    });
+  const before = piece(2);
+  voice.use("invented");
+  const after = [piece(4), piece(6)];
+  const gone = voice.remove("second");
+  assert.equal(voice.all()[1].ready, true, "it is still being read");
+  assert.equal(await before, "2 bytes");
+  assert.deepEqual(await Promise.all(after), ["4 bytes", "6 bytes"]);
+  assert.equal(await gone, true);
+  assert.deepEqual(who, ["second", "invented", "invented"]);
+  assert.deepEqual(
+    workers.map((w) => [w.files, w.killed]),
+    [
+      ["second", true],
+      ["invented", false],
+    ],
   );
 });
 

@@ -232,7 +232,10 @@ object Notices {
     /** When the server last said what it gives (the phone's clock since it started, asleep too); null, not yet. */
     @Volatile private var saidAt: Long? = null
 
-    private fun ask(ctx: Context) {
+    private val asking = Any()
+
+    /** One at a time: of two together, the answer that left first could come last and undo the other's. */
+    private fun ask(ctx: Context) = synchronized(asking) {
         val said = runCatching { OwnPush.ask(ctx) }
             .onFailure { Log.w(MainActivity.TAG, "notices: not asked: ${it.message}") }.getOrDefault(false)
         saidAt = if (said) SystemClock.elapsedRealtime() else null

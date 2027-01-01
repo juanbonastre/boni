@@ -153,6 +153,7 @@ export interface InventedEars {
   ready: boolean;
   bytes: number;
   have: number;
+  coming?: boolean;
 }
 /** As who had Boni before he could choose has them: Parakeet v3 here, and in use. */
 export const inventedEars = (): InventedEars[] => {
@@ -5926,6 +5927,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const expr = new URLSearchParams(path.split("?")[1]).get("expr") ?? "";
         return expr.includes(slow.expr) ? slow.ms : 20;
       };
+      const keepEars = (change: (m: InventedEars, i: number) => InventedEars) => {
+        w.__ears = (w.__ears as InventedEars[]).map(change);
+        sessionStorage.setItem("__ears", JSON.stringify(w.__ears));
+      };
       w.boniDesktop = {
         // The desktop apps of this computer (A-52): their versions, and how their update answers.
         ...(opts.apps
@@ -5949,10 +5954,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               voiceGet: (id?: string) =>
                 new Promise((ok) => {
                   record("__calls", `voiceGet ${id ?? ""}`);
+                  // It goes on with the page closed: one loaded again finds it coming.
+                  if (w.__ears) keepEars((m, i) => ({ ...m, coming: id ? m.id === id : i === 0 }));
                   w.__voiceGot = (how: string) => {
                     w.__voiceHere = how === "ready";
+                    if (w.__ears) keepEars((m) => ({ ...m, coming: false }));
                     if (id && how === "ready")
-                      w.__ears = (w.__ears as InventedEars[]).map((m) => ({
+                      keepEars((m) => ({
                         ...m,
                         used: m.id === id,
                         ...(m.id === id ? { ready: true, have: m.bytes } : {}),
@@ -5960,7 +5968,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                     ok(how);
                   };
                 }),
-              voiceCancel: () => (w.__voiceGot as (how: string) => void)("cancelled"),
+              voiceCancel: (id?: string) => {
+                record("__calls", `voiceCancel ${id ?? ""}`);
+                if (w.__ears) keepEars((m) => ({ ...m, coming: false }));
+                (w.__voiceGot as ((how: string) => void) | undefined)?.("cancelled");
+              },
               voiceWarm: () => undefined,
               voiceRecognise: async (pcm: ArrayBuffer) => {
                 record("__calls", `voiceRecognise ${pcm.byteLength}`);
@@ -5997,7 +6009,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ? {
               voiceModels: async () => {
                 if (w.__earsLost) throw new Error("lost");
-                w.__ears ??= opts.voices;
+                w.__ears ??= JSON.parse(sessionStorage.getItem("__ears") ?? "null") ?? opts.voices;
                 return w.__ears;
               },
               useVoice: async (id: string) => {

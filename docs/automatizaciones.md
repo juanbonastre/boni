@@ -1651,9 +1651,9 @@ que un paso espere al dueño.
 
 **El editor** (pantalla 2)
 
-- **AU-62** (F14b, hecho) · La cabecera tiene seis cosas propias: volver y el nombre (se edita ahí), las pestañas
+- **AU-62** (F14b, hecho) · La cabecera tiene siete cosas propias: volver y el nombre (se edita ahí), las pestañas
   «Editor | Ejecuciones», un solo estado (el borrador se guarda solo: guardado, dice «Sin publicar», «Con cambios» o
-  «Versión 3»; si no, qué pasa con lo de aquí), el interruptor de encendida, «Publicar» y «⋯» (Ejecutar, Versiones, Duplicar, Ajustes, Eliminar).
+  «Versión 3»; si no, qué pasa con lo de aquí), el interruptor de encendida, «Publicar», «Ejecutar» (publicada, D-188) y «⋯» (Versiones, Duplicar, Ajustes, Eliminar).
   Debajo no hay más barras, y al lado solo lo que la barra de Boni lleva en todas las pantallas (plegar la barra
   lateral y la «Bandeja»). La F14b pone lo que no depende de publicar: volver y el nombre, «Guardado» y «⋯» con
   Duplicar y Eliminar. Las pestañas, el interruptor, «Publicar» y el resto de «⋯» llegan con la F14d (AU-17, AU-95 a
@@ -1688,14 +1688,15 @@ que un paso espere al dueño.
   captura de referencia («automatizaciones-lienzo»).
 - **AU-64** (F14b, hecho) · Abajo a la izquierda: acercar, alejar, encajar y «Ordenar». Abajo en el centro:
   «Probar», que ensaya la automatización entera. En el editor solo se prueba (entera aquí; un paso, con «Probar
-  paso»: AU-66 y AU-73); «Ejecutar», que corre la versión publicada, está en «⋯» (AU-97). Arriba a la derecha: «+».
+  paso»: AU-66 y AU-73); «Ejecutar», que corre la versión publicada, está en la cabecera (AU-97). «Probar» es un
+  botón normal con un matraz, y el «Registro» dice que no avisa ni guarda (D-188). Arriba a la derecha: «+».
   Abajo, plegado, el «Registro», que resume la última prueba en una línea (se despliega desde la F14d: AU-101).
   En la F14b: con un solo disparador, «Probar» empieza en él; con varios, abre un menú para elegir cuál. Si el
   disparador tiene campos, los pide en un cuadro pequeño junto al botón, con los de la última prueba ya puestos
   (AU-94). Mientras ensaya dice «Probando…» y no se puede pulsar; el resultado llega entero al acabar (ver cada paso
   mientras corre llega con las ejecuciones, F14d). Si la automatización tiene problemas, no ensaya: marca cada paso
   con problema en su tarjeta y el «Registro» dice cuántos hay; un clic en él lleva al primero. El «Registro» dice «Sin
-  probar» antes de la primera prueba; después, un estado, «Completada» o «Falló en «Filtrar»», y un clic selecciona ese paso (si se eliminó, su nombre sin
+  probar · no avisa ni guarda» antes de la primera prueba; después, un estado, «Prueba completada · no avisó ni guardó» o «Falló en «Filtrar»», y un clic selecciona ese paso (si se eliminó, su nombre sin
   enlace); cuándo, cuántos pasos, cuánto tardó y que no escribió nada, al pasar el ratón y al desplegarlo.
   Una prueba puede tardar lo que una ejecución (AU-17), y las apps cortan una petición a los 30 s (tarea 347,
   2026-12-30): a los 20 s el servidor contesta que sigue (`running`, con el nombre de esa prueba) y la app vuelve a
@@ -2044,8 +2045,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   AU-83).
   Hecho en P3b: abierta con una versión vieja para «Volver a esta» (AU-98): la pide con `version`, enseña el
   documento de esa versión en lugar del borrador y publica con `{ version }`.
-- **AU-97** (F14d, hecho) · «Ejecutar» corre la versión publicada: en su fila de la lista, en «⋯» de la cabecera
-  del editor y en el aviso que sale al publicar («Publicada la versión 4 · Ejecutar»). Desde la F17, también un
+- **AU-97** (F14d, hecho) · «Ejecutar» corre la versión publicada: en su fila de la lista, en la cabecera
+  del editor, a la vista y como botón principal (D-188; en «⋯» hasta el 2027-01-01), y en el aviso que sale al publicar («Publicada la versión 4 · Ejecutar»). Desde la F17, también un
   bloque de una página (AU-131).
   En la F14d: con «Campos que pide», sale el mismo cuadro que en «Probar» (AU-64, AU-94). La ruta contesta enseguida
   con la ejecución, que sigue en el servidor: la app lleva a «Ejecuciones» (AU-99) y la ve avanzar por avisos
@@ -2063,7 +2064,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   publicar, apagada, eliminada o desde un dispositivo compartido, no empieza y no se guarda nada. Un «Código» corre
   en la caja con `run: { test: false, startedBy: "user" }`; sin caja falla con `code.unavailable` y no escribe nada.
   Los avisos pequeños son el evento `run` del SSE: estado, paso y filas por salida, nunca las filas.
-  Hecho en P1, sobre el servidor simulado con la forma de la ruta de S2: «Ejecutar» en «⋯» de la cabecera, en el
+  Hecho en P1, sobre el servidor simulado con la forma de la ruta de S2: «Ejecutar» en «⋯» de la cabecera (en la cabecera desde D-188), en el
   aviso de publicar y, en el teléfono, en un botón de la cabecera (AU-74); con «Campos que pide», el cuadro de «Probar»; con cambios sin publicar, «Corre la versión N, sin
   los cambios sin publicar» (desde la parte C de P2, «Versión publicada: N»); apagada, «Está apagada» con «Encender»; otra en curso, «Ya se está ejecutando». Falta: registrar
   `automations.run` y su ruta (`withRunActions`, `RUN_ROUTES`) con `data-boni-action` en los controles, «Ejecutar» en la fila
@@ -3716,7 +3717,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
 - **AU-141** (F19, hecho) · «Pedir a Boni» en el editor: el dueño describe un cambio y Boni lo propone sobre el
   borrador, marcando cada paso nuevo, cambiado o quitado, para aceptarlo o no.
   Hecho en la tarea 89 (2026-12-30, D-112). El botón está en la barra de «Probar», al pie del lienzo, y la cabecera sigue con
-  sus seis cosas (AU-62). **Lo que ve**: la lista de cambios, cada uno con su casilla y con lo que había antes y lo
+  sus cosas (AU-62). **Lo que ve**: la lista de cambios, cada uno con su casilla y con lo que había antes y lo
   que habrá, entero y no contado (`inside.ts`): cada condición, cada campo, cada fila de una lista, cada permiso de una
   conexión y cada ajuste, y de un paso nuevo también. Dos valores distintos nunca se dicen con las mismas palabras. Debajo, «Lo que podrá hacer» (AU-182) y el lienzo con cada paso marcado. Quitar una casilla cambia las dos cosas
   a la vez: el lienzo enseña justo el borrador que deja «Aceptar» (`askedLook`). Lo aceptado es un solo «Deshacer».
@@ -4611,7 +4612,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
 | | Condición | Dónde |
 |---|---|---|
 | C1 | Como n8n | §3.1; el grafo y las filas (AU-01 a AU-19); el lienzo y la vista del paso (AU-62 a AU-74); probar, publicar y ejecuciones (§5.8) |
-| C2 | Sin opciones de golpe | La cabecera de seis cosas (AU-62); las tres columnas (AU-70); las reglas AU-75 a AU-87 |
+| C2 | Sin opciones de golpe | La cabecera con lo justo (AU-62); las tres columnas (AU-70); las reglas AU-75 a AU-87 |
 | C3 | JavaScript | Expresiones (AU-22 a AU-28) y «Código» (AU-30 a AU-39), con `$col` para consultar con filtros (AU-31) |
 | C4 | IA conectada a colecciones | «Agente» (AU-50 a AU-59); «Lecturas»: las decide la IA o las hace el código (AU-51) |
 | C5 | Límites en las conexiones | AU-40 a AU-48: No, Preguntar o Sí por acción; «Solo estas filas» y «Solo estos campos», también por acción |

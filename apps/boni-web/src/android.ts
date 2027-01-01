@@ -244,6 +244,7 @@ export function androidHost(native: AndroidNative): Host {
                   models: {
                     all: () => call<VoiceModel[]>("voiceModels"),
                     get: (id, progress) => bring("voice", progress, id),
+                    cancel: (id) => void call("voiceCancel", id).catch(() => undefined),
                     use: (id) => call<boolean>("useVoice", id),
                     remove: (id) => call<boolean>("removeVoice", id),
                   },

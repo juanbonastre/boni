@@ -26,6 +26,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -64,6 +65,7 @@ abstract class Local<T : Any>(context: Context, folder: String, models: List<Voi
         .put("ready", it.ready())
         .put("bytes", it.model.bytes)
         .put("have", it.have())
+        .put("coming", set.comes(it))
 
     /** All that he can choose from, and which is in use. */
     fun all(): JSONArray {
@@ -77,13 +79,17 @@ abstract class Local<T : Any>(context: Context, folder: String, models: List<Voi
      */
     fun get(name: String?, progress: (have: Long, bytes: Long) -> Unit): String = set.get(name, progress)
 
-    fun cancel() = set.cancel()
+    /** Stops the download that goes on; with a `name`, only if it is its own. */
+    fun cancel(name: String? = null) = set.cancel(name)
 
     /** From the next time it is asked something; false when that one is not here. */
     fun choose(name: String): Boolean = set.choose(name)
 
     /** Takes the files of one that is not in use off the phone. */
-    fun remove(name: String): Boolean = set.remove(name)
+    fun remove(name: String): Boolean = lane.submit<Boolean> {
+        // On the lane: what it is reading, or being loaded for, it ends before its files go from under it.
+        set.remove(name).also { if (it && of?.model?.name == name) unload() }
+    }.get()
 
     /** A file of its own beside the model's, which goes with them; null while they are not here. */
     protected fun beside(name: String): File? = files.let { if (it.ready()) File(it.path(name)) else null }
@@ -101,10 +107,12 @@ abstract class Local<T : Any>(context: Context, folder: String, models: List<Voi
         }
     }
 
-    protected fun <R> use(work: (T) -> R): R = lane.submit<R> {
+    /** `work`: with what was loaded, and which one it is. Whole with that one, chosen another meanwhile or not. */
+    protected fun <R> use(work: (T, VoiceModel) -> R): R = lane.submit<R> {
         if (!files.ready()) throw IOException("${model.name} is not here")
         try {
-            work(loaded())
+            val it = loaded()
+            work(it, of?.model ?: model)
         } finally {
             rest()
         }
@@ -176,7 +184,7 @@ class Voice private constructor(context: Context) :
 
     /** Loaded, and asked once already: the first time takes longer than the others. */
     fun ready() = thread(name = "voice-ready") {
-        runCatching { words(FloatArray(RATE), null) }.onFailure { Log.w(MainActivity.TAG, "voice: ${it.message}") }
+        runCatching { use { r, _ -> words(r, FloatArray(RATE), null) } }.onFailure { Log.w(MainActivity.TAG, "voice: ${it.message}") }
     }
 
     /**
@@ -185,14 +193,14 @@ class Voice private constructor(context: Context) :
      * first (`VoiceLead`), and its words are left out. One that `leads` not is not given it.
      */
     fun recognise(pcm: ByteArray, lead: FloatArray? = null, english: Boolean = false): String =
-        VoiceLead.read(samples(pcm), lead.takeIf { leads }, english, ::words)
+        use { r, its -> VoiceLead.read(samples(pcm), lead.takeIf { its.nemo }, english) { x, phrase -> words(r, x, phrase) } }
 
     /** Whether the one in use hears that phrase first. */
     val leads get() = model.nemo
 
-    private fun words(x: FloatArray, lead: FloatArray?): String = use { r ->
+    private fun words(r: OfflineRecognizer, x: FloatArray, lead: FloatArray?): String {
         val stream = r.createStream()
-        try {
+        return try {
             stream.acceptWaveform(if (lead == null) x else lead + FloatArray(RATE * VoiceLead.REST_MS / 1000) + x, RATE)
             r.decode(stream)
             val said = r.getResult(stream)
@@ -433,7 +441,7 @@ class Speech private constructor(context: Context) :
     }
 
     /** In which of its voices, how fast and in how many steps: the same in boni-desktop's speech-worker.cjs. */
-    fun speak(text: String, lang: String, steps: Int = STEPS, speaker: Int = this.speaker): Said = use { v ->
+    fun speak(text: String, lang: String, steps: Int = STEPS, speaker: Int = this.speaker): Said = use { v, _ ->
         val how = GenerationConfig(sid = speaker, speed = 1.1f, numSteps = steps, extra = mapOf("lang" to lang))
         val said = v.generateWithConfig(text.take(1000), how)
         Said(bytes(said.samples), said.sampleRate)
@@ -574,29 +582,47 @@ class VoiceSet(
 
     @Volatile private var coming: VoiceFiles? = null
 
+    /** A download asked for: it may be waiting for the one before, and be stopped there. */
+    private class Ask(val of: VoiceFiles) {
+        @Volatile var left = false
+    }
+    private val asks = CopyOnWriteArrayList<Ask>()
+
     fun all(): List<VoiceFiles> = files
     private fun of(name: String) = files.firstOrNull { it.model.name == name }
 
-    /** What he chose; until he does, the one that the phone has, or has begun to bring. */
-    fun used(): VoiceFiles = runCatching { choice.readText() }.getOrNull()?.let(::of)
-        ?: files.firstOrNull { it.ready() } ?: files.firstOrNull { it.have() > 0 } ?: files.first()
+    fun comes(it: VoiceFiles) = it === coming
+
+    /** What he chose; until he does, the one that the phone has. With none here, the one that comes, or the first. */
+    fun used(): VoiceFiles = runCatching { choice.readText() }.getOrNull()?.let(::of)?.takeIf { it.ready() }
+        ?: files.firstOrNull { it.ready() } ?: coming ?: files.first()
 
     /** One at a time. Asked for by its name, it is the one in use once it is here. */
     fun get(name: String?, progress: (have: Long, bytes: Long) -> Unit): String {
         val it = if (name == null) used() else of(name) ?: return "error"
-        val got = if (it.ready()) "ready" else synchronized(turn) {
-            coming = it
-            try {
-                it.get { have -> progress(have, it.model.bytes) }
-            } finally {
-                coming = null
+        val ask = Ask(it)
+        asks += ask
+        val got = try {
+            if (it.ready()) "ready" else synchronized(turn) {
+                if (ask.left) return "cancelled"
+                coming = it
+                try {
+                    it.get { have -> progress(have, it.model.bytes) }
+                } finally {
+                    coming = null
+                }
             }
+        } finally {
+            asks -= ask
         }
         return if (got == "ready" && name != null && !choose(name)) "error" else got
     }
 
-    fun cancel() {
-        coming?.cancel()
+    /** The one that comes; or that of `name`, which may be waiting for another, and no other. */
+    fun cancel(name: String? = null) {
+        val now = coming
+        if (name != null) asks.forEach { if (it.of.model.name == name) it.left = true }
+        if (name == null || now?.model?.name == name) now?.cancel()
     }
 
     @Synchronized
@@ -609,7 +635,8 @@ class VoiceSet(
 
     @Synchronized
     fun remove(name: String): Boolean {
-        val it = of(name)?.takeIf { it !== used() && it !== coming } ?: return false
+        // Half of one that is not in use yet can go; the one that hears him, or that comes, cannot.
+        val it = of(name)?.takeIf { it !== coming && !(it.ready() && it === used()) } ?: return false
         it.remove()
         return true
     }

@@ -114,15 +114,13 @@ function createVoice({
 
   const stateOf = (model) => {
     const ready = whole(model, homeOf(model));
-    return { ready, bytes: model.bytes, have: ready ? model.bytes : sizeOf(partOf(model)) };
+    const have = ready ? model.bytes : sizeOf(partOf(model));
+    return { ready, bytes: model.bytes, have, coming: getting?.model === model };
   };
   const named = (name) => models.find((m) => m.name === name);
-  /** What he chose; until he does, the one that this computer has, or has begun to bring. */
+  /** What he chose; until he does, the one that this computer has. With none here, the one that comes, or the first. */
   const used = () =>
-    named(chosen()) ??
-    models.find((m) => stateOf(m).ready) ??
-    models.find((m) => stateOf(m).have > 0) ??
-    models[0];
+    [named(chosen()), ...models].find((m) => m && stateOf(m).ready) ?? getting?.model ?? models[0];
   const state = () => stateOf(used());
   /** All that he can choose from, and which is in use. */
   const all = () => {
@@ -138,10 +136,14 @@ function createVoice({
     if (of !== model && !waiting.size) close("another");
     return true;
   }
-  /** Takes the files of one that is not in use off the computer. */
-  function remove(name) {
+  /** Takes the files of one off the computer, half of it too; not of the one that hears him, nor of one that comes. */
+  async function remove(name) {
     const model = named(name);
-    if (!model || model === used() || model === getting?.model) return false;
+    const kept = () => model === getting?.model || (model === used() && stateOf(model).ready);
+    // What it is reading, it ends before its files go from under it.
+    while (model && worker && of === model && waiting.size && !kept()) await read();
+    if (!model || kept()) return false;
+    if (of === model) close("removed");
     fs.rmSync(homeOf(model), { recursive: true, force: true });
     fs.rmSync(partOf(model), { force: true });
     return true;
@@ -151,6 +153,8 @@ function createVoice({
   /** The one there is, for every window that asks for it meanwhile. */
   let getting = null;
   let stop = null;
+  /** Those asked for that wait for it: each can be given up. */
+  const turns = new Set();
 
   /** From where it was left: what is on the disk is asked for no more. */
   async function download(model, signal, progress) {
@@ -230,9 +234,26 @@ function createVoice({
     const model = name ? named(name) : used();
     if (!model) return "error";
     // One at a time.
-    while (getting && getting.model !== model) await getting.done;
+    const turn = { model, left: false, leave: () => {} };
+    const gone = new Promise((ok) => {
+      turn.leave = () => {
+        turn.left = true;
+        ok();
+      };
+    });
+    turns.add(turn);
+    while (!stateOf(model).ready && getting && getting.model !== model && !turn.left)
+      await Promise.race([getting.done, gone]);
+    turns.delete(turn);
+    if (turn.left) return "cancelled";
     const got = await come(model, progress);
     return got === "ready" && name && !use(name) ? "error" : got;
+  }
+
+  /** Stops the one that comes; or that of `name`, which may be waiting for another, and no other. */
+  function cancel(name) {
+    for (const turn of turns) if (turn.model.name === name) turn.leave();
+    if (!name || getting?.model.name === name) stop?.();
   }
 
   function come(model, progress) {
@@ -280,9 +301,12 @@ function createVoice({
     if (worker && !waiting.size) idle = setTimeout(() => close("idle"), limits.idleMs);
   }
 
+  /** All that it was asked has its answer. */
+  const read = () => Promise.allSettled([...waiting.values()].map((a) => a.answer));
+
   function open() {
     const now = used();
-    if (worker && (of === now || waiting.size)) return worker;
+    if (worker && of === now) return worker;
     if (worker) close("another");
     of = now;
     const w = start(homeOf(of), of);
@@ -306,23 +330,30 @@ function createVoice({
 
   /** Ready for the first words, which come sooner so. */
   function warm() {
-    if (!state().ready) return;
+    if (!state().ready || (waiting.size && of !== used())) return;
     open();
     rest();
   }
 
-  /** What its process is asked: `{ pcm }`, 16-bit samples, one channel, 16,000 a second; or `{ text, lang }`. */
-  function ask(what) {
-    if (!state().ready) return Promise.reject(new Error("not here"));
-    return new Promise((ok, no) => {
-      const w = open();
-      clearTimeout(idle);
-      const id = ++asked;
-      // The time of the ones before it counts too: they go one at a time.
-      const timer = setTimeout(() => close("too long"), limits.pieceMs * (waiting.size + 1));
+  /**
+   * What its process is asked: `{ pcm }`, 16-bit samples, one channel, 16,000 a second; or `{ text, lang }`; or what gives
+   * it, of the one that will read it.
+   */
+  async function ask(what) {
+    // The one before ends what it has; what comes after his choice is for the new one.
+    while (worker && waiting.size && of !== used()) await read();
+    if (!state().ready) throw new Error("not here");
+    const w = open();
+    clearTimeout(idle);
+    const id = ++asked;
+    // The time of the ones before it counts too: they go one at a time.
+    const timer = setTimeout(() => close("too long"), limits.pieceMs * (waiting.size + 1));
+    const answer = new Promise((ok, no) => {
       waiting.set(id, { ok, no, timer });
-      w.postMessage({ ...what, id });
     });
+    waiting.get(id).answer = answer;
+    w.postMessage({ ...(typeof what === "function" ? what(of) : what), id });
+    return answer;
   }
 
   return {
@@ -332,7 +363,7 @@ function createVoice({
     use,
     remove,
     get,
-    cancel: () => stop?.(),
+    cancel,
     warm,
     ask,
     close: () => close("closed"),

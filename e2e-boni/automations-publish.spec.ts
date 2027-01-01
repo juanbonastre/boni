@@ -104,6 +104,8 @@ async function more(page: Page, item: string) {
   await head(page).getByRole("button", { name: "Más" }).click();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
+/** «Ejecutar», in the editor's header once published (D-188). */
+const runGo = (page: Page) => head(page).getByRole("button", { name: "Ejecutar", exact: true });
 const menuItems = async (page: Page) => {
   await head(page).getByRole("button", { name: "Más" }).click();
   const items = await page.locator(".pop-box .menu-item").allTextContents();
@@ -386,7 +388,7 @@ test.describe("the header and «Publicar»", () => {
     await expect(published(page)).toHaveText("Con cambios");
   });
   for (const language of ["es", "en"] as const)
-    test(`AU-62 AU-95 · in a narrow window the header takes a second line: the name keeps room to be read, the tabs, the switch, «Publicar» and «⋯» are whole in the window, and the page does not scroll (${language})`, async ({
+    test(`AU-62 AU-95 · in a narrow window the header takes a second line: the name keeps room to be read, the tabs, the switch, «Publicar», «Ejecutar» and «⋯» are whole in the window, and the page does not scroll (${language})`, async ({
       page,
     }) => {
       const name = "Revisar los libros pendientes de la biblioteca cada semana";
@@ -412,6 +414,7 @@ test.describe("the header and «Publicar»", () => {
         head(page).getByRole("tablist"),
         toggle(page),
         head(page).locator(".auto-publish"),
+        head(page).locator(".auto-run-go"),
         head(page).locator("[aria-haspopup]"),
       ];
       for (const w of [1280, 1030, 900, 800]) {
@@ -754,9 +757,11 @@ test.describe("the header and «Publicar»", () => {
     // «Probar» goes.
     await page.locator(".auto-test-bar").getByRole("button", { name: "Probar" }).click();
     await page.locator(".auto-trial-box").getByRole("button", { name: "Probar" }).click();
-    await expect(page.locator(".auto-log-line")).toHaveText("Completada");
+    await expect(page.locator(".auto-log-line")).toHaveText(
+      "Prueba completada · no avisó ni guardó",
+    );
     // «Ejecutar» is refused as «Publicar» is: its box stays, nothing runs.
-    await more(page, "Ejecutar");
+    await runGo(page).click();
     await screen(page).getByLabel("Mínimo").pressSequentially("250", { delay: 60 });
     await screen(page).getByRole("button", { name: "Ejecutar", exact: true }).click();
     await expect(toast(page)).toContainText("Solo desde un dispositivo personal.");
@@ -840,6 +845,11 @@ test.describe("the header on a phone", () => {
     // The switch, whole and in sight: off and on again, by the action the desktop's uses.
     await expect(head(page).locator(".auto-switch")).toContainText("Encendida");
     await expect(toggle(page)).toHaveAttribute("data-boni-action", "automations.enable");
+    // D-188: «Ejecutar» is the one primary button, and what «Probar» does not do is read whole.
+    await expect(page.locator(".auto-page .btn.primary")).toHaveText(["Ejecutar"]);
+    expect(
+      await page.locator(".auto-log-line").evaluate((el) => el.scrollHeight - el.clientHeight),
+    ).toBeLessThanOrEqual(0);
     await toggle(page).tap();
     await expect(head(page).locator(".auto-switch")).toContainText("Apagada");
     await toggle(page).tap();
@@ -878,6 +888,35 @@ test.describe("the header on a phone", () => {
   });
 });
 
+test.describe("«Ejecutar» and «Probar» on a phone in English", () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+  test("D-188 · the bar says, before a test and after it, that nothing is notified or saved, whole in English too", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      automations: [PUBLISHED],
+      agent: BEFORE(),
+      language: "en",
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Automations" }).tap();
+    await page.getByText(PUBLISHED.name, { exact: true }).first().tap();
+    const line = page.locator(".auto-test-bar .auto-log-line");
+    const cut = () => line.evaluate((el) => el.scrollHeight - el.clientHeight);
+    await expect(line).toHaveText("Not tested · won’t notify or save");
+    expect(await cut()).toBeLessThanOrEqual(0);
+    await expect(page.locator(".auto-page .btn.primary")).toHaveText(["Run"]);
+    await page.locator(".auto-test-go").tap();
+    await page.locator(".auto-trial-box").getByRole("button", { name: "Test", exact: true }).tap();
+    await expect(line).toHaveText("Test completed · nothing notified or saved");
+    expect(await cut()).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `${SHOTS}/phone-tried-en.png` });
+  });
+});
+
 test.describe("«Ejecutar»", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -903,22 +942,22 @@ test.describe("«Ejecutar»", () => {
     );
     expect(await sent(page, `POST api/agent/automations/${PUBLISHED.id}/run `)).toHaveLength(1);
   });
-  test("AU-97 · «Ejecutar» is in «⋯» of the editor's header and in the notice of publishing («Publicada la versión 1 · Ejecutar»); an automation never published has neither", async ({
+  test("AU-97 · «Ejecutar» is in the editor's header and in the notice of publishing («Publicada la versión 1 · Ejecutar»); an automation never published has neither", async ({
     page,
   }) => {
     await openApp(page, "/?still", { automations: [PUBLISHED, NEVER], agent: BEFORE() });
     await openCanvas(page, NEVER.name);
-    expect(await menuItems(page)).not.toContain("Ejecutar");
+    await expect(publishButton(page)).toHaveClass(/primary/);
+    await expect(runGo(page)).toHaveCount(0);
     await publishButton(page).click();
     await screen(page).getByRole("button", { name: "Publicar versión 1" }).click();
     await toast(page).getByRole("button", { name: "Ejecutar" }).click();
     // Its trigger asks «Mínimo»: the box of «Probar» asks it first.
     await expect(screen(page)).toHaveAccessibleName("Ejecutar");
     await screen(page).locator(".modal-actions").getByRole("button", { name: "Cancelar" }).click();
-    expect(await menuItems(page)).toContain("Ejecutar");
+    await expect(runGo(page)).toBeVisible();
     await openCanvas(page, PUBLISHED.name);
     expect(await menuItems(page)).toEqual([
-      "Ejecutar",
       "Ajustes",
       "Funciones",
       "Versiones",
@@ -927,12 +966,58 @@ test.describe("«Ejecutar»", () => {
       "Eliminar",
     ]);
   });
+  for (const width of [1440, 900])
+    test(`D-188 · published, «Ejecutar» is in sight in the header and is the only primary button, «Probar» and «Publicar» plain ones, at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openApp(page, "/?still", { automations: [PUBLISHED, NEVER], agent: BEFORE() });
+      await openCanvas(page, PUBLISHED.name);
+      await expect(runGo(page)).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".auto-page .btn.primary")).toHaveText(["Ejecutar"]);
+      await expect(publishButton(page)).toBeInViewport({ ratio: 1 });
+      const bar = page.locator(".auto-test-bar");
+      const line = bar.locator(".auto-log-line");
+      /** Whole, not cut: it is what tells a test from a run. */
+      const cut = () => line.evaluate((el) => el.scrollHeight - el.clientHeight);
+      await expect(line).toHaveText("Sin probar · no avisa ni guarda");
+      expect(await cut()).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: `${SHOTS}/run-and-try-${width}.png` });
+      await bar.getByRole("button", { name: "Probar", exact: true }).click();
+      await page
+        .locator(".auto-trial-box")
+        .getByRole("button", { name: "Probar", exact: true })
+        .click();
+      await expect(line).toHaveText("Prueba completada · no avisó ni guardó");
+      expect(await cut()).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: `${SHOTS}/run-and-tried-${width}.png` });
+      // The window made narrower still, with the sidebar away: both stay whole.
+      await page.setViewportSize({ width: 700, height: 800 });
+      await expect(runGo(page)).toBeInViewport({ ratio: 1 });
+      await expect.poll(cut).toBeLessThanOrEqual(0);
+    });
+  test("D-188 · in a narrow canvas the zoom goes over the bar of «Probar», and stays at the foot where there is no bar", async ({
+    page,
+  }) => {
+    const foot = () =>
+      page.evaluate(() => {
+        const of = (q: string) => document.querySelector(q)?.getBoundingClientRect().bottom ?? 0;
+        return of(".auto-flow") - of(".auto-zoom");
+      });
+    await page.setViewportSize({ width: 900, height: 800 });
+    await openRuns(page);
+    await expect(runCanvas(page).locator(".auto-zoom")).toBeVisible();
+    expect(await foot()).toBeLessThan(40);
+    await head(page).getByRole("tab", { name: "Editor" }).click();
+    await expect(page.locator(".auto-test-bar")).toBeVisible();
+    expect(await foot()).toBeGreaterThan(60);
+  });
   test("AU-97 · with «Campos que pide», «Ejecutar» shows the same box as «Probar» and runs the published version with them", async ({
     page,
   }) => {
     await openApp(page, "/?still", { automations: [PUBLISHED], agent: BEFORE() });
     await openCanvas(page, PUBLISHED.name);
-    await more(page, "Ejecutar");
+    await runGo(page).click();
     await screen(page).getByLabel("Mínimo").pressSequentially("250", { delay: 60 });
     await screen(page).getByRole("button", { name: "Ejecutar", exact: true }).click();
     await expect(screen(page)).toHaveCount(0);
@@ -954,7 +1039,7 @@ test.describe("«Ejecutar»", () => {
     await openList(page);
     await page.locator(".db-table tbody tr").getByText(two.name, { exact: true }).click();
     await expect(nameBox(page)).toHaveValue(two.name);
-    await more(page, "Ejecutar");
+    await runGo(page).click();
     const from = screen(page).getByRole("radiogroup", { name: "Ejecutar desde" });
     await expect(from.getByRole("radio")).toHaveCount(2);
     await expect(screen(page).getByRole("radiogroup", { name: "Probar desde" })).toHaveCount(0);
@@ -976,13 +1061,34 @@ test.describe("«Ejecutar»", () => {
     await expect(nameBox(page)).toHaveValue(NEVER.name);
     await openCanvas(page, PUBLISHED.name);
     for (const item of ["Ejecutar", "Ajustes"]) {
-      await more(page, item);
+      await (item === "Ejecutar" ? runGo(page).click() : more(page, item));
       await expect(screen(page)).toHaveAccessibleName(new RegExp(`^${item}`));
       await page.keyboard.press("Escape");
       await expect(screen(page)).toHaveCount(0);
       await expect(nameBox(page)).toHaveValue(PUBLISHED.name);
       await expect(page.locator(".auto-card")).toHaveCount(TESTED.steps.length);
+      if (item === "Ejecutar") await expect(runGo(page)).toBeFocused();
     }
+  });
+  test("AU-97 · D-188 · «Ejecutar» whose request finds no connection says so and keeps what was typed; pressed again, it runs once", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { automations: [PUBLISHED], agent: BEFORE() });
+    await openCanvas(page, PUBLISHED.name);
+    await runGo(page).click();
+    await screen(page).getByLabel("Mínimo").pressSequentially("250", { delay: 60 });
+    await fault(page, { on: "POST api/agent/automations/" });
+    const go = screen(page).getByRole("button", { name: "Ejecutar", exact: true });
+    await go.click();
+    await expect(toast(page)).toContainText("Sin conexión");
+    await expect(screen(page).getByLabel("Mínimo")).toHaveValue("250");
+    await fault(page, null);
+    await go.click();
+    await expect(head(page).getByRole("tab", { name: "Ejecuciones" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(runItems(page).filter({ hasText: "En ejecución" })).toHaveCount(1);
   });
   test("AU-97 AU-98 · Esc pressed the moment «Publicar» shows closes only it: the window takes Esc from its first paint, not from an effect run after it (task 186)", async ({
     page,
@@ -1017,7 +1123,7 @@ test.describe("«Ejecutar»", () => {
   }) => {
     await openApp(page, "/?still", { automations: [PUBLISHED], agent: BEFORE() });
     await openCanvas(page, PUBLISHED.name);
-    await more(page, "Ejecutar");
+    await runGo(page).click();
     await screen(page).getByLabel("Mínimo").pressSequentially("250", { delay: 60 });
     await screen(page).getByRole("button", { name: "Ejecutar", exact: true }).click();
     await expect(head(page).getByRole("tab", { name: "Ejecuciones" })).toHaveAttribute(
@@ -1052,7 +1158,7 @@ test.describe("«Ejecutar»", () => {
     });
     await openCanvas(page, PUBLISHED.name);
     await expect(toggle(page)).not.toBeChecked();
-    await more(page, "Ejecutar");
+    await runGo(page).click();
     await expect(screen(page)).toHaveCount(0);
     await expect(toast(page)).toContainText("Apagada");
     await toast(page).getByRole("button", { name: "Encender" }).click();
@@ -1060,7 +1166,7 @@ test.describe("«Ejecutar»", () => {
     // A change not published: the box says what runs.
     await nameBox(page).fill("Revisar pendientes cada semana");
     await nameBox(page).press("Enter");
-    await more(page, "Ejecutar");
+    await runGo(page).click();
     await expect(screen(page)).toContainText("Versión publicada: 1");
     await screen(page).getByLabel("Mínimo").fill("300");
     await screen(page).getByRole("button", { name: "Ejecutar", exact: true }).click();

@@ -50,7 +50,7 @@ class AndroidBridge(
     private val sending = Executors.newSingleThreadExecutor()
     private val picking = Executors.newSingleThreadExecutor()
     // The dictation's recogniser (D-124) takes minutes to come, and each piece of speech some seconds.
-    private val fetching = Executors.newSingleThreadExecutor()
+    private val fetching = Executors.newCachedThreadPool()
     private val hearing = Executors.newSingleThreadExecutor()
     private val speaking = Executors.newSingleThreadExecutor()
     private val answers = ConcurrentHashMap<String, String>()
@@ -192,7 +192,7 @@ class AndroidBridge(
         // Dictation (Voice, D-124): the page opens the microphone, and hands over the sound of each piece in base64.
         "voiceState" -> Voice.get(context).state()
         "voiceGet" -> bring(Voice.get(context), "voice", text(a, 0))
-        "voiceCancel" -> Voice.get(context).cancel().let { null }
+        "voiceCancel" -> Voice.get(context).cancel(text(a, 0)).let { null }
         "voiceWarm" -> {
             // The phrase after it: the first time, the voice that says it has to be loaded too.
             Voice.get(context).warm { Speech.get(context).lead(a.optString(0)) }

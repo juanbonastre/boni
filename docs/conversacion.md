@@ -324,7 +324,7 @@ navegador no está: no tiene con qué pasar la voz a texto sin mandarla fuera.
   y ahora ninguno. De 196 ruidos, ninguno dio una palabra. Con cuatro voces inventadas y veinte palabras o frases
   cortas entiende enteras 58 de 80. En inglés la frase no mejoraba nada, y no se usa. TinyASR, que solo sabe español, lo lee todo solo.
 - **La descarga.** 488 MB (55 con TinyASR) una sola vez en cada aparato, cuando el dueño pulsa «Descargar». Viene de la publicación oficial
-  de sherpa-onnx, con su SHA-256 escrito en el código; sigue por donde iba si se corta, y ocupa 670 MB.
+  de sherpa-onnx, con su SHA-256 escrito en el código; sigue por donde iba si se corta, y ocupa 670 MB (69 con TinyASR).
 - **El sonido no se guarda ni sale del aparato** (salvo el de una llamada de prueba: `llamadas.md` §13). El micrófono solo está abierto mientras se dicta: se cierra al
   terminar, al cambiar de conversación, al esconder la app, tras 30 segundos sin voz y a los 10 minutos.
 - **Cuando falla:**
@@ -416,14 +416,14 @@ lo que se diga justo después de la frase. Escucha siempre, así que tiene sus p
 - **Para entenderte.** Tres modelos, todos gratuitos y dentro del aparato. Cada uno se descarga cuando él lo pide, y al llegar
   es el que se usa; los demás se quedan para volver a ellos, o se borran. Quien ya tenía el primero, Parakeet v3,
   sigue con él hasta que elija otro.
-- **Para hablarte.** Las diez voces de Supertonic 3, que vienen juntas en su descarga. Cada una se oye antes de elegirla. «Oye Boni» y la
-  frase que se antepone a lo corto siguen siendo de la primera.
+- **Para hablarte.** Las diez voces de Supertonic 3, que vienen juntas en su descarga. Cada una se oye antes de elegirla. La frase que se
+  antepone a lo corto sigue siendo de la primera.
 - **Lo medido** el 2027-01-01, con grabaciones públicas de personas que hablan en español (80 frases de FLEURS, 260 palabras sueltas de
   MSWC), en un ordenador de cuatro núcleos. «En la app» es como lee Boni, con la frase delante donde toca; «ruido» es el de un coche, a 10 dB.
 
   | | Tamaño | Palabras mal, en silencio y con ruido | Palabras sueltas bien, en la app | Trozos de 0,6 a 3,5 s: palabras mal, en la app | Por palabra suelta |
   |---|---|---|---|---|---|
-  | Parakeet TDT 0.6b Ultra (NVIDIA, CC-BY-4.0) | 488 MB | 3,2 % y 4,4 % | 162 de 260 | 19 % | 0,3 s |
+  | Parakeet TDT 0.6b Ultra (Moondream, a partir del de NVIDIA, CC-BY-4.0) | 488 MB | 3,2 % y 4,4 % | 162 de 260 | 19 % | 0,3 s |
   | Parakeet TDT 0.6b v3 (NVIDIA, CC-BY-4.0) | 488 MB | 3,7 % y 4,7 % | 133 | 23 % | 0,4 s |
   | TinyASR (solo español; su archivo de licencia dice GPL-3.0) | 55 MB | 5,3 % y 8,2 % | 145 | 21 % | 0,05 s |
 
@@ -434,10 +434,12 @@ lo que se diga justo después de la frase. Escucha siempre, así que tiene sus p
   sherpa-onnx 2.0.4. De las voces, las de Piper y Kokoro no dicen español con esa versión. Ninguno de pago: eso sacaría su voz del
   aparato, y solo entraría si su dueño lo pide.
 - **Cuando falla:**
-  - **Límites**: se descarga uno cada vez, y hace falta su sitio libre mientras llega. El que se usa no se puede borrar.
+  - **Límites**: se descarga uno cada vez, se pida en Ajustes, en la barra o en otra ventana, y mientras llega hacen falta cerca de
+    1,4 GB libres (0,4 con TinyASR). El que se usa no se puede borrar; la mitad de uno, sí.
   - **Errores**: sin red, sin espacio o si falla, lo dice junto a su nombre y se le sigue oyendo con el de antes. Una descarga cortada
     sigue por donde iba, o se borra. Si la app no puede cambiarlo, lo dice y se queda el que estaba.
-  - **Conflicto**: lo que se está leyendo al cambiar lo acaba el de antes, y lo siguiente lo lee el nuevo. Otra ventana que eligió otro se ve al volver a Boni.
+  - **Conflicto**: lo que se está leyendo al cambiar lo acaba el de antes, y lo siguiente lo lee el nuevo. Lo que otra ventana eligió o
+    descarga se ve al volver a esta, y «Parar» para solo la suya.
   - **Undo**: se elige otra vez el de antes; lo borrado se vuelve a descargar.
   - **Vacío**: sin ninguno descargado, se ofrecen los tres, y la barra ofrece el recomendado. Sin las voces, su descarga.
   - **Móvil**: igual. Una app anterior no tiene la sección, y una página anterior sigue con el que esté elegido.

@@ -1460,14 +1460,14 @@ for (const [name, its] of Object.entries({ voice, speech })) {
       e.sender.send("boni:event", { type: name, have, bytes });
     }, which);
   });
-  ipcMain.on(`${name}:cancel`, () => its.cancel());
+  ipcMain.on(`${name}:cancel`, (_e, which) => its.cancel(which));
   ipcMain.on(`${name}:warm`, (_e, lang) => {
     its.warm();
     if (its === voice && voice.used().nemo) leadOf(lang);
   });
 }
 ipcMain.handle("voice:recognise", (_e, pcm, lang) =>
-  voice.ask({ pcm, lead: voice.used().nemo ? leadOf(lang) : null }),
+  voice.ask((its) => ({ pcm, lead: its.nemo ? leadOf(lang) : null })),
 );
 ipcMain.handle("voice:models", () => voice.all());
 ipcMain.handle("voice:use", (_e, name) => voice.use(name));
