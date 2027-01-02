@@ -7,6 +7,56 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2027-01-02 (eighty-sixth) — server 0.8.160 · Boni desktop 0.4.129 · Boni Android
+
+What it brings is the chat of Boni, tried by hundreds of everyday requests and mended: the automations it is asked for work
+again, and it says fewer things that are not so. Also the Claude plan, which can look at your data before it answers, and
+forms and lists where what is typed is always seen.
+
+Needs:
+- **The server, 0.8.160**, from «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the
+  owner's one-time code. No copy by hand, because the piece copies the databases with the server stopped. It is the one
+  with what changes in the chat, which needs nothing else.
+- **Boni Android, 0.2.877**, from main, through Obtainium.
+- **Boni desktop, 0.4.129**, with «Actualizar» in «Ajustes → Escritorio».
+- In any order. Boni Calendar's apps do not change.
+- **Release 85 can be skipped**: this one carries it. It was tried straight over 0.8.158 (release 83). Over an older one it
+  does all that releases 75, 77, 78, 79, 81, 82, 83 and 85 say under their own «Needs», in the same order.
+- «Mirar tus datos antes de contestar» of «Tu plan de Claude» is off until it is turned on, and each message then asks
+  Claude several times.
+- The databases do not change. Going back to 0.8.159 or 0.8.158 is possible and loses nothing; there, the Claude plan
+  answers as before, without looking.
+
+Not verified: the chat with the owner's own data; the Claude plan looking with the owner's own plan; a real phone; the
+owner's own server.
+
+What it brings:
+- **Your Claude plan can look at your data before it answers.** A switch of its own in Ajustes → Modelos → «Tu plan de Claude»,
+  off for now: with it, and with «Mirar tus datos antes de contestar» of «Chat» on, the plan looks, then answers, as the other
+  models do. Each message asks Claude several times instead of once. Off, it answers as before.
+- **What waits and what is typed are always in sight.** An automation that a connected assistant proposes is in the
+  Bandeja also with Boni's models off, where it said «Sin propuestas» before. On the phone the Bandeja's number is there
+  as soon as the app opens, on any screen. With a window open over everything (Ajustes, «Publicar»), `Ctrl+K` no longer
+  opens the search behind it, where what was typed went unseen and Enter changed the page underneath. A menu opens over
+  Boni's floating window, a condition of an automation («amount», «menor que», «-100») is read whole, and a run's buttons
+  stay in their box beside the open Bandeja.
+- **What is typed in a form is seen with something already chosen.** In «Apuntar gasto», with a category or a person
+  chosen, the list of names opened over the box being typed in; it opens under it now. In an automation, the field of
+  «Buscar por» is read whole.
+- **«Cada lunes a las 8 dime lo que tengo esa semana» works again in the chat.** An automation asked for in the conversation had
+  ended in an error since release 75. Boni now writes it with the same hand as «Pedir a Boni», with its day and its time, and
+  leaves it as a card: you open the draft and publish it.
+- **The chat says fewer things that are not so.** Tried over an invented account of several years, and mended: weekdays that did
+  not go with their date, «no hay ningún correo» when there was one, empty tables, things you had undone told as done,
+  something already accepted told as waiting for you, and hours in another time zone.
+- **«I did not look there».** When a search of the chat finds nothing and you keep a collection closed to the models, a line under
+  the answer names it, so that «no aparece» is not taken for an answer about your diary.
+- **Reminders.** Asked to remind you of something, Boni knows which of your calendars ring, and is told to say when what it
+  writes down will not.
+- **Undoing by asking.** «Deshaz lo último» failed when Boni looked at something before undoing it. Now it undoes it.
+- **Clearer cards and tables.** A card that waits for your yes names each thing by its title, its collection and its day, not by
+  its code. A table's columns have the names of your properties.
+
 ## 2027-01-02 (eighty-fifth) — server 0.8.159 · Boni desktop 0.4.128 · Boni Android
 
 What it brings is, above all, a chat that answers about a full account: asked for a chart of the open tasks, it stopped
