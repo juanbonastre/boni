@@ -300,6 +300,7 @@ class AndroidBridge(
             else activity?.let { Notices.look(it) } ?: OwnPush.said(context)
         "setNotices" -> activity?.let { Notices.choose(it, a.getBoolean(0)) }
         "openBattery" -> OwnPush.askBattery(context).let { null }
+        "openNotices" -> Notices.openSettings(context).let { null }
         "openPermissions" -> {
             val page = Uri.fromParts("package", context.packageName, null)
             context.startActivity(

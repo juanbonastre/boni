@@ -348,6 +348,7 @@ export function androidHost(native: AndroidNative): Host {
       ask: () => call<PhoneNoticesState | null>("askNotices"),
       set: (own) => call<PhoneNoticesState | null>("setNotices", own),
       openBattery: () => void call("openBattery").catch(() => undefined),
+      openSeen: () => void call("openNotices").catch(() => undefined),
     },
   };
 }

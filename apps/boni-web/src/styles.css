@@ -2701,7 +2701,8 @@ section:has(> .while) > .setting {
 .phone-notices-state.up {
   color: var(--good);
 }
-.phone-notices-state.bad {
+.phone-notices-state.bad,
+.phone-notices-hidden {
   color: var(--bad);
 }
 .phone-notices-state.waiting::before {

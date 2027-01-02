@@ -323,6 +323,7 @@ async function openAndroid(
           }
           case "openPermissions":
           case "openBattery":
+          case "openNotices":
             return null;
           case "askNotices":
             // The server is asked: from here on the phone has what it gives.
@@ -1414,6 +1415,18 @@ test("D-114: the phone receives Boni's notices by itself: it is chosen in Ajuste
   );
   await expect(settings.getByRole("button", { name: "Permitir" })).toHaveCount(0);
   await page.screenshot({ path: "e2e-boni/screenshots/android-own-notices.png" });
+  // Connected is not seen: what the phone hides is said, with its own page one touch away, and when the last one came.
+  await expect(settings).not.toContainText("Último aviso recibido");
+  await put({ seen: "no", last: Date.now() });
+  await expect(settings).toContainText("Android no enseña los avisos de Boni");
+  await expect(settings).toContainText("Último aviso recibido: Hoy, ");
+  await page.screenshot({ path: "e2e-boni/screenshots/android-hidden-notices.png" });
+  await settings.getByRole("button", { name: "Permitir" }).tap();
+  expect((await calls(page)).filter((c) => c.startsWith("openNotices"))).toHaveLength(1);
+  await put({ seen: "muted" });
+  await expect(settings).toContainText("Android enseña los avisos de Boni sin sonido");
+  await put({ seen: "yes" });
+  await expect(settings.getByRole("button", { name: "Permitir" })).toHaveCount(0);
   // Cut while the page is open: it does not go on saying that it is connected.
   await put({ state: "down", since: Date.now() - 60_000 });
   await expect(settings).toContainText("Sin conexión desde:");
@@ -1432,7 +1445,13 @@ test("D-114: the phone receives Boni's notices by itself: it is chosen in Ajuste
   await expect(page.locator(".toast")).toContainText("No se ha podido cambiar.");
   await expect(own).not.toBeChecked();
   // No connection for a while: since when. And in English.
-  await put({ own: true, state: "down", since: Date.now() - 60_000, unlimited: false });
+  await put({
+    own: true,
+    state: "down",
+    since: Date.now() - 60_000,
+    unlimited: false,
+    seen: "no",
+  });
   await settings.getByRole("tab", { name: "Apariencia" }).tap();
   await settings
     .getByRole("group", { name: "Idioma" })
@@ -1444,7 +1463,9 @@ test("D-114: the phone receives Boni's notices by itself: it is chosen in Ajuste
     english.getByRole("checkbox", { name: "Receive notices without another app" }),
   ).toBeChecked();
   await expect(english).toContainText("Not connected since:");
-  await expect(english.getByRole("button", { name: "Allow" })).toBeVisible();
+  await expect(english).toContainText("Android does not show Boni's notices");
+  await expect(english).toContainText("Last notice received:");
+  await expect(english.getByRole("button", { name: "Allow" })).toHaveCount(2);
   // Nothing of it is wider than the phone.
   expect(await english.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
 });

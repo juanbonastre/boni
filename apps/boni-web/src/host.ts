@@ -409,6 +409,10 @@ export interface PhoneNoticesState {
   since: number;
   /** The phone's battery saving leaves the connection alone. */
   unlimited: boolean;
+  /** What arrives is seen; `no`, the phone hides it and it is lost; `muted`, with no sound. An app from before says nothing. */
+  seen?: "yes" | "muted" | "no";
+  /** When the last one arrived, seen or not (epoch ms); 0, none yet. */
+  last?: number;
 }
 export interface PhoneNotices {
   /** Null, in the copy of the app the tests use, which receives none. */
@@ -418,6 +422,8 @@ export interface PhoneNotices {
   set(own: boolean): Promise<PhoneNoticesState | null>;
   /** The phone's own question about the battery saving. */
   openBattery(): void;
+  /** The phone's own page where Boni's notices are let be seen and heard. */
+  openSeen(): void;
 }
 
 /** How the recogniser's download ended: "space", it does not fit on this device. */

@@ -178,6 +178,9 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
   - Cuando falla:
     - **Límites**: dos aplicaciones, Boni y Boni Calendar, con una dirección cada una; diez avisos por hora y cuenta (A-17);
       lo que llega mientras el teléfono no está se recupera hasta donde guarda ntfy (doce horas si no se cambia).
+    - **Android los tapa**: con los avisos de Boni apagados en el teléfono, lo que llega no se enseña y se pierde, aunque
+      haya conexión. Ajustes › Avisos lo dice y lleva a la página de Android, y dice también cuándo llegó el último: así
+      se sabe si no llegó o si no se vio.
     - **Errores**: sin conexión, la notificación fija y Ajustes dicen desde cuándo, y lo que se perdió llega al volver, una
       sola vez. Si ntfy no acepta la clave, las dos lo dicen, y la app prueba otra vez al minuto, a los cinco y luego cada
       quince, preguntando antes al servidor de Boni si ya da otra. Si el sistema para la app, el despertador la vuelve a
