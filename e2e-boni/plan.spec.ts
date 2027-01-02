@@ -195,6 +195,47 @@ test("D-126 · a change of the switch the server refuses, or that never reaches 
   await expect(box).not.toBeChecked();
 });
 
+test("D-191 · with the plan on, looking before it answers is its own switch, off at first; refused or never answered, it stays as the server has it", async ({
+  page,
+}) => {
+  const off = { ...ON, looks: false };
+  await openApp(page, "/?still", {
+    agent: {
+      ...agent([off]),
+      "PUT api/agent/models/plan": [{ ...off, looks: true }],
+    },
+  });
+  await openModels(page);
+  const it = plan(page);
+  const looks = it.getByRole("checkbox", { name: /^Mirar tus datos antes de contestar/ });
+  await expect(looks).not.toBeChecked();
+  await expect(it).toContainText("Apagado, contesta como hasta ahora");
+  let n = 0;
+  for (const way of [{ status: 500 }, {}, { cutAfter: 300 }] as const) {
+    await fault(page, { on: "PUT api/agent/models/plan", ...way });
+    await looks.click();
+    await expect
+      .poll(() => sent(page, "PUT api/agent/models/plan").then((l) => l.length))
+      .toBe(++n);
+    await expect(page.locator(".toast")).toBeVisible();
+    await expect(it).toHaveAttribute("aria-busy", "false");
+    await expect(looks).not.toBeChecked();
+    await fault(page, null);
+  }
+  // By the keyboard, from the plan's own switch, and it keeps the focus.
+  await it.getByRole("checkbox", { name: "Contestar en el chat con mi plan de Claude" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(looks).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(looks).toBeChecked();
+  await expect(looks).toBeFocused();
+  expect((await sent(page, "PUT api/agent/models/plan")).at(-1)).toBe(
+    'PUT api/agent/models/plan {"looks":true}',
+  );
+  await it.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/plan-looks.png` });
+});
+
 test("D-126 · another account or a shared device is shown no plan", async ({ page }) => {
   await openApp(page, "/?still", {
     agent: {
@@ -216,7 +257,10 @@ test.describe("on the phone, in English", () => {
   }) => {
     await openApp(page, "/?still", {
       language: "en",
-      agent: { ...agent([ON], [WITH]), ...talk("claude-code:claude-haiku-5-5") },
+      agent: {
+        ...agent([{ ...ON, looks: true }], [WITH]),
+        ...talk("claude-code:claude-haiku-5-5"),
+      },
     });
     await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).tap();
     const chip = page.locator(".chat-model-btn");
@@ -243,8 +287,11 @@ test.describe("on the phone, in English", () => {
       "href",
       "https://claude.ai/settings/data-privacy-controls",
     );
-    await expect(it.getByRole("checkbox")).toBeChecked();
-    await expect(it.getByRole("checkbox")).toBeDisabled();
+    for (const name of ["Answer in the chat with my Claude plan", /^Look at your data before/]) {
+      await expect(it.getByRole("checkbox", { name })).toBeChecked();
+      await expect(it.getByRole("checkbox", { name })).toBeDisabled();
+    }
+    await expect(it).toContainText("Off, it answers as it has until now.");
     await it.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOTS}/plan-phone-settings-en.png` });
   });

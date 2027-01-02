@@ -3610,7 +3610,9 @@ AU-222). Who answers it or puts it away is what the server
   account whose plan the server has and on a personal device: one box with a switch, «Contestar en el chat con mi plan de
   Claude»; under it, muted, what it spends and where it is used, what Anthropic keeps, with «Verlo en Claude», and its state in
   a line («Listo: Claude Code 2.1.358, con la sesión iniciada», «Falta iniciar sesión: …», «El contenedor de Claude Code no
-  contesta en tu servidor»). Not ready, it cannot be turned on and «Mirar otra vez» asks again. **«Tu plan de ChatGPT»** (task 363, D-185), for an
+  contesta en tu servidor»). Not ready, it cannot be turned on and «Mirar otra vez» asks again. While it is on, a second
+  switch under it, «Mirar tus datos antes de contestar, también con mi plan» (task 435, D-191), off until he moves it, says what it
+  needs and what it costs; seen and not moved on the phone. **«Tu plan de ChatGPT»** (task 363, D-185), for an
   account that keeps the server and on a personal device: the same box, with «Continuar con ChatGPT» in place of the switch until he
   signs in. Pressed, three numbered steps open under it, the first with the link «Abrir ChatGPT», and a field for the
   address the browser was left at, with «Cancelar» and «Terminar»; what was pasted stays while it can still be sent, its error

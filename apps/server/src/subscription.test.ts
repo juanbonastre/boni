@@ -15,6 +15,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { createCollection } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
@@ -167,6 +168,7 @@ describe("D-126 · the plan's switch", () => {
   it("is off until the owner turns it on, and off nothing offers it nor takes it", async () => {
     expect((await api(mine, "GET", "models/plan")).body).toEqual({
       on: false,
+      looks: false,
       state: "ready",
       version: "2.1.358",
     });
@@ -197,6 +199,7 @@ describe("D-126 · the plan's switch", () => {
       });
       expect((await api(mine, "GET", "models/plan")).body).toEqual({
         on: false,
+        looks: false,
         state,
         version: "",
       });
@@ -210,6 +213,118 @@ describe("D-126 · the plan's switch", () => {
       body: { on: false },
     });
     expect((await api(mine, "PUT", "models/plan", { on: "sí" })).status).toBe(400);
+  });
+});
+
+describe("D-191 · the chat that looks before it answers (D-176), with the plan", () => {
+  const says = (q: PlanRequest, o: object): PlanReply =>
+    ({ ...(good(q) as object), text: JSON.stringify(o) }) as PlanReply;
+  const sent = () => asked.map((q) => q as Extract<PlanRequest, { op: "ask" }>);
+  beforeEach(() => {
+    models.setLooks(1, true);
+    host.store(1).setSetting("models/plan-looks", null);
+  });
+  afterAll(() => models.setLooks(1, false));
+
+  it("until its owner says so, it plans as it did, though the account's chat looks", async () => {
+    await turnOn();
+    const c = await chat();
+    expect(JSON.stringify((await say(mine, c.id)).body)).toContain("Contesta tu plan");
+    expect(asked).toHaveLength(1);
+    expect(JSON.stringify(sent()[0]?.input)).not.toContain('conversation":[{"he');
+  });
+
+  it("on, it is given the tools as text, the agent runs what it asks for, and it answers with what it saw", async () => {
+    await turnOn();
+    expect((await api(mine, "PUT", "models/plan", { looks: true })).body).toMatchObject({
+      on: true,
+      looks: true,
+    });
+    const c = await chat();
+    answer = (q) =>
+      says(
+        q,
+        asked.length === 1
+          ? { calls: [{ name: "entities_search", args: { text: "gato" } }], text: "" }
+          : { calls: [], text: "No hay nada del gato." },
+      );
+    const r = await say(mine, c.id, "¿qué sé del gato?");
+    expect(r).toMatchObject({ status: 200, body: { status: "done" } });
+    expect(JSON.stringify(r.body)).toContain("No hay nada del gato.");
+    const [first, second] = sent();
+    expect(asked).toHaveLength(2);
+    expect(first?.system).toContain('"name":"entities_search"');
+    expect(JSON.stringify(first?.input)).toContain("¿qué sé del gato?");
+    expect(JSON.stringify(second?.input)).toContain('"gave":[{"id":"t');
+    // What it is asked still has no tool, path nor option: the box is the same (D-126).
+    for (const q of asked)
+      expect(Object.keys(q).sort()).toEqual(["id", "input", "model", "ms", "op", "system"]);
+    expect(others).toEqual([]);
+    const row = models.spending(1).rows.find((x) => x.provider === "claude-code");
+    expect(row).toMatchObject({ eur: 0, unpriced: 0 });
+  });
+
+  it("needs both switches: with the account's off it plans; and it is nobody else's to move", async () => {
+    await turnOn();
+    await api(mine, "PUT", "models/plan", { looks: true });
+    models.setLooks(1, false);
+    const c = await chat();
+    expect(JSON.stringify((await say(mine, c.id)).body)).toContain("Contesta tu plan");
+    expect(asked).toHaveLength(1);
+    expect((await api(shared, "PUT", "models/plan", { looks: false })).status).toBe(403);
+    expect((await api(other, "PUT", "models/plan", { looks: true })).status).toBe(404);
+    expect((await api(mine, "PUT", "models/plan", { looks: "sí" })).status).toBe(400);
+    expect((await api(mine, "GET", "models/plan")).body).toMatchObject({ looks: true });
+  });
+
+  it("turned off while it looks, the plan is not used again", async () => {
+    await turnOn();
+    await api(mine, "PUT", "models/plan", { looks: true });
+    const c = await chat();
+    answer = async (q) => {
+      await api(mine, "PUT", "models/plan", { on: false });
+      return says(q, { calls: [{ name: "entities_search", args: { text: "gato" } }], text: "" });
+    };
+    const r = await say(mine, c.id);
+    expect(JSON.stringify(r.body)).toContain("plan-off");
+    expect(asked).toHaveLength(1);
+    expect(others).toEqual([]);
+  });
+
+  it("what it asks to write is written as by any model, and stays with its Undo if its next answers are none", async () => {
+    const store = host.store(1);
+    const { id: type } = createCollection(store, { name: "Cosa" }, "portatil-ejemplo");
+    const title = store.schema().types[type]?.titleField as string;
+    await turnOn();
+    await api(mine, "PUT", "models/plan", { looks: true });
+    const c = await chat();
+    const rows = () => store.list(type).length;
+    answer = (q) =>
+      asked.length === 1
+        ? says(q, {
+            calls: [{ name: "entities_create", args: { type, values: { [title]: "pan" } } }],
+            text: "",
+          })
+        : says(q, { nada: 1 });
+    const r = await say(mine, c.id, "apunta pan");
+    expect(asked).toHaveLength(3);
+    // It reads what it asked for beside what that gave.
+    expect(JSON.stringify(sent()[1]?.input)).toMatch(
+      /"you":\{"calls":\[\{"id":"t1_1","name":"entities_create"/,
+    );
+    expect(r.body).toMatchObject({ status: "stopped" });
+    expect(rows()).toBe(1);
+  });
+
+  it("an answer out of shape is asked for once more; the second time it is said, and nothing of it was done", async () => {
+    await turnOn();
+    await api(mine, "PUT", "models/plan", { looks: true });
+    const c = await chat();
+    answer = (q) => ({ ...good(q), text: '<invoke name="entities_delete">' }) as PlanReply;
+    const r = await say(mine, c.id);
+    expect(asked).toHaveLength(2);
+    expect(r.body).toMatchObject({ status: "stopped" });
+    expect(JSON.stringify(r.body)).not.toContain("invoke");
   });
 });
 

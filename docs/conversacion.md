@@ -544,7 +544,8 @@ y `Agent.converse`):
    como mucho 12 respuestas del modelo y 150.000 tokens; llegado ahí se le pide que acabe con lo que tiene.
 
 Lo que es una automatización o depende de un texto de fuera se le deja al plan (`hand_over`), y un modelo que no admite
-herramientas sigue con él.
+herramientas sigue con él. Al plan de Claude del dueño, que solo recibe y da texto, se le escriben en él, si lo enciende aparte
+(D-191, `suscripciones.md`, «Mirar antes de contestar»).
 
 **Lo que se conserva**, y en qué se apoya:
 - *Lo cerrado a los modelos.* Le llega un asa sin forma, sin tamaño y sin decir si está vacía, y los campos cerrados de un
