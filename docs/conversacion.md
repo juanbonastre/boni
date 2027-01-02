@@ -644,6 +644,12 @@ la aplicación entra aquí, o en una prueba sin modelo, antes de arreglarlo.
     turno le quedaba algo por hacer detrás de la tarjeta, no se cierra: se perdería sin decirlo.
   - Una cantidad se lee con su moneda en la tabla y en la lista de una respuesta, como en su página. En una tabla con filas
     que escribe el modelo, no: no se sabe de qué propiedad es cada número. Tampoco si la columna de la moneda está oculta.
+  - «Elegir», al lado de «Deshacer lo que hizo», que sigue deshaciendo el turno entero (`undoSome.ts`, `did.ts`): abre la lista
+    de lo que hizo el turno y se puede deshacer, una línea por registro con las palabras del Registro, sin nada marcado, y
+    deshace solo lo marcado, todo o nada. Sale cuando hizo cosas a más de un registro, también al volver a la conversación.
+    Un registro que quedó como estaba (la cita devuelta a su día) no está en la lista, y de los que han cambiado después se
+    dice cuántos son. Lo que un turno deshizo de otro, los ajustes que cambió y lo que guardaron las automatizaciones que puso en
+    marcha solo vuelven con el botón entero. Solo en un dispositivo personal. Enseña doscientos registros como mucho.
   - **Límites**: dice hasta tres títulos y cuántos más son. Las citas que ha dejado quietas las recuerda la memoria del servidor,
     de las últimas treinta conversaciones: si se reinicia en medio, la vuelve a dejar una vez.
   - **Errores**: un turno que para a medias (un límite, un «No») deja también las citas donde estaban, y lo dice.

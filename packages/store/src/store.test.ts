@@ -890,9 +890,9 @@ describe("the store", () => {
     store.remove(keep.entity.id, agent("r9"));
     // What the run changed, for the Registro.
     expect(store.runOps("r9")).toEqual([
-      { kind: "create", target: made.entity.id, undone: false },
-      { kind: "update", target: keep.entity.id, undone: false },
-      { kind: "delete", target: keep.entity.id, undone: false },
+      { seq: expect.any(Number), kind: "create", target: made.entity.id, undone: false },
+      { seq: expect.any(Number), kind: "update", target: keep.entity.id, undone: false },
+      { seq: expect.any(Number), kind: "delete", target: keep.entity.id, undone: false },
     ]);
     expect(store.runUndoable("r9")).toBe(true);
     expect(store.runsTouched()).toEqual([]);

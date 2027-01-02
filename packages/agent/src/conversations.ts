@@ -10,6 +10,7 @@ import { type Label, label, lineSaying, type SaidPart } from "@boni/entities";
 import type { ReplyComponent } from "@boni/entities/shared";
 import type { StoredEntity, UserStore } from "@boni/store";
 import type { Notice, Pending, Reply } from "./agent.ts";
+import { severalDid } from "./did.ts";
 import { type RowsOf, rowsOfVal } from "./rowsOfVal.ts";
 import { type Painted, paint, parseRef, type Val } from "./values.ts";
 
@@ -78,6 +79,8 @@ export interface TurnView {
   error: string | null;
   /** Whether its run changed something still not undone. */
   changed: boolean;
+  /** That what is left of it is of more than one record: there is something to choose (D-195); absent otherwise. */
+  several?: true;
   at: number;
   /** What the user pointed at with it, as its chips said it. */
   pointed: TurnChip[];
@@ -520,6 +523,7 @@ function viewOf(store: UserStore, s: StoredEntity, undoable?: (run: string) => b
     error: text(s, "error") || null,
     changed:
       text(s, "run") !== "" && (store.runUndoable(text(s, "run")) || !!undoable?.(text(s, "run"))),
+    ...(severalDid(store, text(s, "run")) ? { several: true as const } : {}),
     at: Number(text(s, "at")) || 0,
     pointed: json<TurnChip[]>(s.entity.values.f_pointed, []).slice(0, 20),
     corrected: text(s, "corrected") === "1",

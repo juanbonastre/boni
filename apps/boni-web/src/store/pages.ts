@@ -154,6 +154,39 @@ export async function undoRun(id: string) {
   await Promise.all([loadRuns(), loadInbox(), pagesAfterRun()]);
 }
 
+/** What a turn did, for «Elegir»; null, and said, when it cannot be read. */
+export async function loadTurnDid(id: string) {
+  try {
+    return await agent.turnDid(id);
+  } catch (e) {
+    toast(errorText(get().t, e));
+    return null;
+  }
+}
+
+/** What a turn did to these records alone taken back («Elegir», D-195); whether it was. */
+export async function undoSome(id: string, ids: string[]): Promise<boolean> {
+  const t = get().t;
+  let done = false;
+  try {
+    const { undone, several, changed } = await agent.undoSome(id, ids);
+    done = true;
+    toast(t("log.undone", { n: undone }));
+    rowsChanged();
+    set((s) => ({
+      chat: s.chat.map((e) => {
+        if (e.result?.run !== id) return e;
+        const { several: _, ...result } = e.result;
+        return { ...e, result: { ...result, changed, ...(several ? { several } : {}) } };
+      }),
+    }));
+  } catch (e) {
+    toast(e instanceof ApiError && e.status === 409 ? t("log.cannotUndo") : errorText(t, e));
+  }
+  await Promise.all([loadRuns(), loadInbox(), pagesAfterRun()]);
+  return done;
+}
+
 /** After a run or its Undo: the pages again, and the start if the open page is no longer there. */
 export async function pagesAfterRun() {
   const pages = await loadPages();

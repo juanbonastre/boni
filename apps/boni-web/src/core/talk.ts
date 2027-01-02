@@ -39,6 +39,7 @@ export const resultOf = (x: TurnView): TurnResult => ({
   error: x.error,
   // Whether its «Deshacer» has something left (a corrected turn's has not).
   ...(x.changed !== undefined ? { changed: x.changed } : {}),
+  ...(x.several ? { several: true as const } : {}),
 });
 
 /** On its way from here: neither answered nor failed yet, or going on after an answer to its card (`live`). */
@@ -55,6 +56,7 @@ const said = (r: TurnResult) =>
     r.instead ?? null,
     r.error,
     r.changed ?? null,
+    r.several ?? null,
   ]);
 /** What is known now of a turn: the same object when it says the same, so nothing on the screen moves for it. */
 function resultNow(was: TurnResult | null, x: TurnView): TurnResult {

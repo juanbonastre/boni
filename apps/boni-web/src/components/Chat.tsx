@@ -39,6 +39,7 @@ import {
   type RunDetail,
   type RunSummary,
   type StepWords,
+  type TurnDid,
   textOf,
 } from "../core/agent.ts";
 import { parseNumber } from "../core/answers.ts";
@@ -91,6 +92,7 @@ import {
   loadPageChat,
   loadRunDetail,
   loadRuns,
+  loadTurnDid,
   modelSilent,
   newConversation,
   openConversation,
@@ -120,6 +122,7 @@ import {
   toggleChatList,
   togglePointing,
   undoRun,
+  undoSome,
   unpoint,
   unqueue,
   uploadsOf,
@@ -1574,16 +1577,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
           )}
         {r?.run &&
           (r.status === "done" ? r.changed !== false : r.status === "stopped" && r.changed) &&
-          !entry.corrected && (
-            <button
-              type="button"
-              className="link-btn turn-undo"
-              onClick={() => void undoRun(r.run)}
-            >
-              <Undo2 size={13} strokeWidth={1.8} />
-              {t("chat.undo")}
-            </button>
-          )}
+          !entry.corrected && <TurnUndo run={r.run} several={!!r.several} />}
         {proposed.map((p) => (
           <ProposalCard key={p.id} p={p} />
         ))}
@@ -1743,6 +1737,111 @@ function recordOf(item: Painted): { type: string; id: string } | null {
 function typeOf(items: Painted[], types: readonly DataType[] | null): DataType | undefined {
   const at = items.map(recordOf).find((x) => x !== null)?.type;
   return types?.find((x) => at !== undefined && (x.key === at || x.id === at));
+}
+
+/**
+ * «Deshacer lo que hizo», which takes back the whole turn, and beside it «Elegir» when it did several things: the list of
+ * them under the buttons, each with its box, none marked (D-195).
+ */
+function TurnUndo({ run, several }: { run: string; several: boolean }) {
+  const t = useStore((s) => s.t);
+  const [did, setDid] = useState<TurnDid | "loading" | null>(null);
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const choose = useRef<HTMLButtonElement | null>(null);
+  const close = () => {
+    setDid(null);
+    setMarked(new Set());
+  };
+  const shown = did !== null;
+  useBackLayer(shown);
+  // Esc or the phone's Back closes the list and nothing else, wherever the focus is.
+  useEffect(() => {
+    if (!shown) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      setDid(null);
+      setMarked(new Set());
+      choose.current?.focus();
+    };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [shown]);
+  const read = async () => {
+    setDid("loading");
+    const d = await loadTurnDid(run);
+    // Closed meanwhile, it stays closed.
+    setDid((was) => (was === "loading" ? d : was));
+  };
+  const undo = async () => {
+    setBusy(true);
+    const done = await undoSome(run, [...marked]);
+    setBusy(false);
+    // Refused, something changed since it was read: the list is read again as it is now.
+    close();
+    if (!done) void read();
+  };
+  return (
+    <div className="turn-undo-row">
+      <div className="turn-undo-btns">
+        <button type="button" className="link-btn turn-undo" onClick={() => void undoRun(run)}>
+          <Undo2 size={13} strokeWidth={1.8} />
+          {t("chat.undo")}
+        </button>
+        {(several || did) && (
+          <button
+            ref={choose}
+            type="button"
+            className="link-btn turn-undo"
+            aria-expanded={!!did}
+            onClick={() => (did ? close() : void read())}
+          >
+            {t("chat.undoSome")}
+          </button>
+        )}
+      </div>
+      {did === "loading" && <p className="muted small">{t("chats.loading")}</p>}
+      {did && did !== "loading" && (
+        <fieldset className="turn-undo-list" disabled={busy}>
+          <legend className="sr-only">{t("chat.undoSome.list")}</legend>
+          {did.changes.length === 0 && <p className="muted small">{t("chat.undoSome.none")}</p>}
+          {did.changes.map((c) => (
+            <label key={c.id}>
+              <input
+                type="checkbox"
+                checked={marked.has(c.id)}
+                onChange={() =>
+                  setMarked((was) => {
+                    const next = new Set(was);
+                    if (!next.delete(c.id)) next.add(c.id);
+                    return next;
+                  })
+                }
+              />
+              <span>
+                {t(`log.change.${c.action}`, { title: c.title, collection: c.collection })}
+              </span>
+            </label>
+          ))}
+          {did.more > 0 && <p className="muted small">{t("log.change.more", { n: did.more })}</p>}
+          {did.later > 0 && (
+            <p className="muted small">{t("chat.undoSome.later", { n: did.later })}</p>
+          )}
+          {did.changes.length > 0 && (
+            <button
+              type="button"
+              className="btn small"
+              disabled={busy || marked.size === 0}
+              onClick={() => void undo()}
+            >
+              {t("chat.undoSome.do", { n: marked.size })}
+            </button>
+          )}
+        </fieldset>
+      )}
+    </div>
+  );
 }
 
 /** A record with its collection's amount as money, in its own currency, as every other screen says it (D-195). */

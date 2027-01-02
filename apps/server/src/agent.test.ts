@@ -174,6 +174,109 @@ describe("the conversation API", () => {
     expect(host.store(1).list("t_tarea").length).toBe(1);
   });
 
+  it("D-195 · of a turn that did several things, only the ones he marks are taken back", async () => {
+    const token = await login(base, "elena");
+    const make = (id: string, quote: string) => ({
+      id,
+      op: "call",
+      tool: "entities.create",
+      args: {
+        type: lit("tarea"),
+        values: { fn: "obj", args: [lit("titulo"), { quote }] },
+      },
+    });
+    plans.push({ version: 1, steps: [make("a", "leche"), make("b", "pan"), make("c", "huevos")] });
+    const turn = (await (
+      await post(base, token, "/api/agent/turn", { text: "apunta leche, pan y huevos" })
+    ).json()) as { run: string; several?: boolean };
+    expect(turn.several).toBe(true);
+    const at = `/api/agent/runs/${turn.run}`;
+    const get = (path: string) =>
+      fetch(`${base}${path}`, { headers: { authorization: `Bearer ${token}` } });
+    const did = async () =>
+      (await (await get(`${at}/did`)).json()) as {
+        changes: { id: string; action: string; title: string; collection: string }[];
+        more: number;
+      };
+    const all = await did();
+    expect(all.changes.map((c) => [c.action, c.title])).toEqual([
+      ["create", "leche"],
+      ["create", "pan"],
+      ["create", "huevos"],
+    ]);
+    const some = (ids: unknown) => post(base, token, `${at}/undo-some`, { ids });
+    const pan = all.changes[1]?.id as string;
+    expect(await (await some([pan])).json()).toEqual({ undone: 1, several: true, changed: true });
+    expect((await did()).changes.map((c) => c.title)).toEqual(["leche", "huevos"]);
+    // Taken back already, by another window: nothing of what he marked is done.
+    expect((await some([pan, all.changes[0]?.id])).status).toBe(409);
+    // Changed since: the same.
+    const leche = all.changes[0]?.id as string;
+    host.store(1).update(
+      leche,
+      {
+        f_titulo: {
+          value: "leche fresca",
+          label: host.store(1).get(leche)?.labels.f_titulo as never,
+        },
+      },
+      { actor: "user" },
+    );
+    expect((await some([leche, all.changes[2]?.id])).status).toBe(409);
+    // It is not offered any more, and how many there are is said.
+    expect(await did()).toMatchObject({ changes: [{ title: "huevos" }], more: 0, later: 1 });
+    expect((await some([])).status).toBe(400);
+    expect((await some("todo")).status).toBe(400);
+    expect((await get("/api/agent/runs/no-such/did")).status).toBe(404);
+    expect(
+      (await post(base, token, "/api/agent/runs/no-such/undo-some", { ids: [pan] })).status,
+    ).toBe(404);
+  });
+
+  it("D-195 · the conversation read again still offers the choice, and a shared device is neither offered it nor obeyed", async () => {
+    const token = await login(base, "elena");
+    const conversation = createConversation(host.store(1), { now: Date.now() });
+    const make = (id: string, quote: string) => ({
+      id,
+      op: "call",
+      tool: "entities.create",
+      args: { type: lit("tarea"), values: { fn: "obj", args: [lit("titulo"), { quote }] } },
+    });
+    plans.push({ version: 1, steps: [make("a", "arroz"), make("b", "sal")] });
+    const turn = (await (
+      await post(base, token, "/api/agent/turn", { text: "apunta arroz y sal", conversation })
+    ).json()) as { run: string };
+    const at = `/api/agent/runs/${turn.run}`;
+    const get = async (path: string) => {
+      const r = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${token}` } });
+      return { status: r.status, body: await r.json() };
+    };
+    const shown = async () =>
+      (
+        (await get(`/api/agent/conversations/${conversation}`)).body as {
+          turns: { several?: true; changed: boolean }[];
+        }
+      ).turns[0];
+    expect((await shown())?.several).toBe(true);
+    const device = sessionUser(db, token)?.device ?? "";
+    const trust = (t: string) =>
+      db.prepare("UPDATE devices SET trust = ? WHERE name = ?").run(t, device);
+    const ids = ((await get(`${at}/did`)).body as { changes: { id: string }[] }).changes.map(
+      (c) => c.id,
+    );
+    trust("shared");
+    try {
+      expect((await shown())?.several).toBeUndefined();
+      expect((await get(`${at}/did`)).status).toBe(403);
+      expect((await post(base, token, `${at}/undo-some`, { ids })).status).toBe(403);
+    } finally {
+      trust("personal");
+    }
+    const all = await post(base, token, `${at}/undo-some`, { ids });
+    expect(await all.json()).toEqual({ undone: 2, several: false, changed: false });
+    expect(await shown()).toMatchObject({ changed: false });
+  });
+
   it("a turn goes with what is on the screen: the references posted reach the plan as what the store holds (F9)", async () => {
     const token = await login(base, "elena");
     // A page as the first Boni's home left it: a chart of the account's saved ones, and a line of text.

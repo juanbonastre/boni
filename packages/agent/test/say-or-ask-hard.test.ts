@@ -3,6 +3,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { createConversation } from "../src/conversations.ts";
+import { didOf } from "../src/did.ts";
 import type { ChatAnswer } from "../src/providers.ts";
 import { ScriptedProvider } from "../src/providers.ts";
 import { type Env, field, makeEnv, OWN, OWNER, PERSONAL, type } from "./fixture.ts";
@@ -149,8 +150,27 @@ describe("D-195 · appointments, however the model groups its calls", () => {
     const s = acc([calls(task("e_a"), plan("e_d")), says("Hecho.")]);
     const r = await s.say("pasa lo de hoy al lunes");
     expect([s.day("e_a", "f_fecha"), s.day("e_d")]).toEqual([MONDAY, TODAY]);
+    // What it did is the task alone: the appointment is as it was, and there is nothing to choose.
+    expect(didOf(s.env.store, r.run)).toEqual([{ id: "e_a", action: "update" }]);
     s.agent.undoRun(r.run);
     expect([s.day("e_a", "f_fecha"), s.day("e_d")]).toEqual([TODAY, TODAY]);
+    expect(didOf(s.env.store, r.run)).toEqual([]);
+  });
+  it("of three moved, one is taken back alone, and the rest after with the whole Undo", async () => {
+    const s = acc([
+      calls(task("e_a"), task("e_b"), ["entities_delete", { id: "e_n" }]),
+      says("Hecho."),
+    ]);
+    const w = await s.say("pasa el banco y la pintura al lunes y quita la notaria");
+    const r = await s.agent.confirm(w.run, w.pending?.id as string, "personal");
+    expect(r.several).toBe(true);
+    expect(didOf(s.env.store, r.run).map((d) => d.action)).toEqual(["update", "update", "delete"]);
+    s.env.store.undoRun(r.run, { actor: "user" }, ["e_a", "e_n"]);
+    expect([s.day("e_a", "f_fecha"), s.day("e_b", "f_fecha")]).toEqual([TODAY, MONDAY]);
+    expect(s.env.store.get("e_n")?.entity.deleted).toBeUndefined();
+    expect(didOf(s.env.store, r.run)).toEqual([{ id: "e_b", action: "update" }]);
+    s.agent.undoRun(r.run);
+    expect(s.day("e_b", "f_fecha")).toBe(TODAY);
   });
   it("one he changed by hand while the turn waited for his card stays as he left it", async () => {
     const s = acc([

@@ -1019,6 +1019,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ],
         roles: { date: "f_gd", amount: "f_gi", category: "f_gk" } as Record<string, string>,
         rowUi: { open: false, hidden: [] as string[] },
+        ...(typeof opts.travel === "object" ? opts.travel : {}),
       };
       const visitas = {
         id: "t_visitas",
@@ -1488,7 +1489,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         libros,
         documentos,
         ...agenda,
-        ...(opts.travel ? [{ ...viaje, ...(opts.travel === true ? {} : opts.travel) }] : []),
+        ...(opts.travel ? [viaje] : []),
         ...(opts.places ? [visitas] : []),
         ...(opts.filesInTree || opts.archive ? [archivos] : []),
         ...madeCols,
@@ -4319,9 +4320,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 { ...libros, rules: partsOf(libros) },
                 documentos,
                 ...agenda,
-                ...(opts.travel
-                  ? [{ ...viaje, ...(opts.travel === true ? {} : opts.travel) }]
-                  : []),
+                ...(opts.travel ? [viaje] : []),
                 ...(opts.places ? [visitas] : []),
                 ...(opts.mail ? [correos] : []),
                 ...(opts.mail || opts.images || opts.archive ? [archivos] : []),

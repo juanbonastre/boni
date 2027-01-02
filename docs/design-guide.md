@@ -2216,6 +2216,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **What code saw and the answer may not say** (task 439, D-195): a notice under the answer, by title. «Ya estaba apuntado, sin
     hacer: «Leche». Ahora está dos veces.», «Sin mover, por ser una cita: «Dentista». Si también quieres moverla, dímelo.» A card
     asked again closes the earlier one («Te lo he vuelto a preguntar más abajo.»): one question, one card.
+  - **«Elegir»** (task 439, D-195; `Chat.tsx` `TurnUndo`): beside «Deshacer lo que hizo», in its same quiet type, when the turn did
+    something to more than one record. It opens, under the two, a framed list in the Registro's words («Creó «Leche» en
+    Tareas»), a box each and none marked; its one button counts what is marked («Deshacer 2») and is off with none. What
+    changed since can't be undone: how many there are is said in muted type («1 más ha cambiado después y se queda como está»). Esc, the
+    phone's Back or «Elegir» again closes it, and Esc gives the focus back.
   - **«¿Aceptar?», told in words** (task 256; `ChatValues.tsx` `CallRows`): the card names what his «Sí» accepts: «Propuesta»,
     then a run's in the words of its card in the Bandeja («Ordenar tareas: modificar 4 filas en Tareas») and, muted,
     its first three rows by their titles («y 2 más»), and the word its card has now («· Pasado», task 258). One that can no longer be accepted says so in the

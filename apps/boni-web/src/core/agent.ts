@@ -286,6 +286,8 @@ export interface TurnResult {
   error: string | null;
   /** Whether it changed something still not undone; absent from older servers (then «Deshacer» shows). */
   changed?: boolean;
+  /** That what is left of it is of more than one record, so there is something to choose (D-195); absent from older servers. */
+  several?: true;
   /**
    * What this answer of the run wrote that is still there, as it is found on the screen (task 104): lit by itself as it
    * comes. Absent when it wrote nothing, and from older servers.
@@ -295,6 +297,19 @@ export interface TurnResult {
   corrects?: string;
   /** The runs whose card this answer asks again (D-195): theirs wait no more. */
   asksAgain?: string[];
+}
+/** One record a turn made, changed or removed. */
+export interface TurnChange {
+  id: string;
+  action: RunAction;
+  title: string;
+  collection: string;
+}
+/** What a turn did: the records it can take back, how many more, and how many changed since and it cannot. */
+export interface TurnDid {
+  changes: TurnChange[];
+  more: number;
+  later: number;
 }
 /** One of the owner's conversations with Boni, as the list shows it (docs/conversacion.md 3.1). */
 export interface ConversationSummary {
@@ -2847,6 +2862,7 @@ export function parseTurn(v: unknown): TurnResult {
     ...(others.length ? { instead: others } : {}),
     error: typeof v.error === "string" ? v.error.slice(0, 80) : null,
     ...(typeof v.changed === "boolean" ? { changed: v.changed } : {}),
+    ...(v.several === true ? { several: true as const } : {}),
     ...(touched.length ? { touched: touched.slice(-20) } : {}),
     ...(str(v.corrects, 80) ? { corrects: v.corrects as string } : {}),
     ...(strs(v.asksAgain).length ? { asksAgain: strs(v.asksAgain) } : {}),
@@ -6827,5 +6843,33 @@ export class AgentApi {
   async undo(id: string): Promise<number> {
     const b = await this.call("POST", `runs/${encodeURIComponent(id)}/undo`);
     return isObj(b) && typeof b.undone === "number" ? b.undone : 0;
+  }
+  /** What a turn did that can be taken back, a record each («Elegir», D-195). */
+  async turnDid(id: string): Promise<TurnDid> {
+    const b = await this.call("GET", `runs/${encodeURIComponent(id)}/did`);
+    const all = isObj(b) && Array.isArray(b.changes) ? b.changes.filter(isObj) : [];
+    return {
+      changes: all.flatMap((x) => {
+        const action = oneOf(RUN_ACTIONS, x.action);
+        const row = str(x.id, 80);
+        return row && action
+          ? [{ id: row, action, title: str(x.title) ?? "", collection: str(x.collection) ?? "" }]
+          : [];
+      }),
+      more: isObj(b) && typeof b.more === "number" ? b.more : 0,
+      later: isObj(b) && typeof b.later === "number" ? b.later : 0,
+    };
+  }
+  /** What it did to these records alone taken back: how many changes, and what is left of the turn to undo. */
+  async undoSome(
+    id: string,
+    ids: string[],
+  ): Promise<{ undone: number; several: boolean; changed: boolean }> {
+    const b = await this.call("POST", `runs/${encodeURIComponent(id)}/undo-some`, { ids });
+    return {
+      undone: isObj(b) && typeof b.undone === "number" ? b.undone : 0,
+      several: isObj(b) && b.several === true,
+      changed: !isObj(b) || b.changed !== false,
+    };
   }
 }

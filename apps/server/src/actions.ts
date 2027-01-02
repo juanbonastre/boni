@@ -253,6 +253,8 @@ const UNDO_WAY_ROUTES: Readonly<Record<string, { way: UndoWay; of?: (t: ToolDef)
   // The run's operations, and what it changed beside the log (runUndo.ts, AgentHost.undoKept): a
   // calendar's definition, a collection's tabs or tree, the mail's settings and guide.
   "POST /api/agent/runs/:id/undo": { way: "run" },
+  // Of a turn, only the records he marks («Elegir», D-195).
+  "POST /api/agent/runs/:id/undo-some": { way: "run" },
   // A movement of the money screen, taken back there.
   "DELETE /api/v1/actions/:id": { way: "screen" },
   "POST /api/pages/:id/restore": { way: "trash", of: (t) => t.area === "pages" },

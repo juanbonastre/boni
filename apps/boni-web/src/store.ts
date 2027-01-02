@@ -250,6 +250,7 @@ export {
   keepAsNewPage,
   leavePageChat,
   loadPageChat,
+  loadTurnDid,
   movePage,
   nameCollection,
   newChatBlock,
@@ -284,6 +285,7 @@ export {
   slashPut,
   undoPage,
   undoRun,
+  undoSome,
   unsavedPageChat,
   usePageFocus,
 } from "./store/pages.ts";

@@ -68,6 +68,7 @@ import {
 import { TURN_READER_INPUT, turnReaderAction } from "./convert.ts";
 import { checkAnswers, type DecisionQuestion } from "./decider.ts";
 import { calibrate, levelsOf, resolve, type Thresholds } from "./decisions.ts";
+import { severalDid } from "./did.ts";
 import { exposure } from "./exposure.ts";
 import {
   checkFill,
@@ -606,6 +607,8 @@ export interface TurnResult {
   error: string | null;
   /** Whether it changed something still not undone (its «Deshacer» has something to undo). */
   changed?: boolean;
+  /** That what is left of it is of more than one record: he can choose which to take back (D-195). */
+  several?: true;
   /** A plan made by code only: the values of the steps it asked to keep (Agent.background). */
   kept?: Record<string, Json>;
   /** The run of the earlier turn this one corrects (§3.1): the device marks that turn «Corregido». */
@@ -6551,6 +6554,9 @@ export class Agent {
       ...(st.instead?.length ? { instead: st.instead } : {}),
       error,
       changed: this.o.store.runUndoable(st.id) || !!this.o.undoable?.(st.id),
+      ...(st.origin.trust === "personal" && severalDid(this.o.store, st.id)
+        ? { several: true as const }
+        : {}),
       ...(st.corrects ? { corrects: st.corrects } : {}),
       ...(st.asksAgain?.length ? { asksAgain: st.asksAgain } : {}),
     };

@@ -201,6 +201,8 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/agent/runs/:id": "tailnet",
   "GET /api/agent/origin/:id": "tailnet",
   "POST /api/agent/runs/:id/undo": "tailnet",
+  "GET /api/agent/runs/:id/did": "tailnet",
+  "POST /api/agent/runs/:id/undo-some": "tailnet",
   "POST /api/agent/runs/:id/automation": "tailnet",
   "GET /api/agent/events": "tailnet",
   // A collection shared with another account of the server (shared.ts, D-139).
