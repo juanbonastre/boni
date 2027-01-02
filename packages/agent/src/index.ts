@@ -138,6 +138,7 @@ export {
   resolve,
   type Thresholds,
 } from "./decisions.ts";
+export { didOf, severalDid } from "./did.ts";
 export { exposure } from "./exposure.ts";
 export {
   checkFill,

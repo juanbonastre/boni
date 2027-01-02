@@ -866,7 +866,8 @@ interface ModelProvider {
   proveedor que guarda el comienzo ya leído lo aprovecha: del segundo mensaje en adelante, unos 16.000 tokens de 17.000,
   y el mensaje cuesta la cuarta parte. Por la API de Anthropic se razona como antes (`medium`). Las conversaciones con las que se mide
   el chat (cuánto tarda, si hace lo que se le pide y qué enseña) están en `apps/server/eval/chat.ts`: siete, de varios
-  mensajes, sobre una vida inventada; se corren a mano y con tope.
+  mensajes, sobre una vida inventada; y las preguntas y encargos de cada día, sobre una cuenta de varios años, en
+  `apps/server/eval/everyday.ts` (`conversacion.md` §3.10). Se corren a mano y con tope.
 - **Las opciones entre las que un lector elige van en su esquema** como valores enumerados (`classify`, `label_each`
   y el tipo de `summarize_each`), no solo en el prompt, de modo que la salida estructurada ya no deja escribir una
   variante (2026-11-03, tarea 29: nueve de once fallos de la evaluación eran líneas correctas con un tipo que no era

@@ -2207,6 +2207,20 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **A control lit** (task 167, A-57): «¿qué puedo hacer aquí?» and «pulsa Nuevo» outline the buttons themselves, the
     same way; the conversation names them by the words they carry. The same button on several cards lights on
     all of them, and the page stays when one is already in view.
+  - **A record is named, never numbered** (task 437, D-193; `CallRows`): a confirmation card says a record by its title and,
+    muted, its collection and its own day («Llevar el coche · Tareas · jue 22 oct»), which tell two of one title apart. Its id is
+    shown only when its title came from outside (a mail's words, which the card does not say as his). Where a value came from is said once («Lo escribió el modelo»). A table's columns carry the names of the
+    properties («Fecha límite»), or the ones its answer gives, never their keys.
+  - **What was not looked in** (task 437, D-193): when its searches found nothing and a collection is closed to the models, the
+    notice under the answer names it: «No he mirado en lo que tienes cerrado a los modelos: «Diario».».
+  - **What code saw and the answer may not say** (task 439, D-195): a notice under the answer, by title. «Ya estaba apuntado, sin
+    hacer: «Leche». Ahora está dos veces.», «Sin mover, por ser una cita: «Dentista». Si también quieres moverla, dímelo.» A card
+    asked again closes the earlier one («Te lo he vuelto a preguntar más abajo.»): one question, one card.
+  - **«Elegir»** (task 439, D-195; `Chat.tsx` `TurnUndo`): beside «Deshacer lo que hizo», in its same quiet type, when the turn did
+    something to more than one record. It opens, under the two, a framed list in the Registro's words («Creó «Leche» en
+    Tareas»), a box each and none marked; its one button counts what is marked («Deshacer 2») and is off with none. What
+    changed since can't be undone: how many there are is said in muted type («1 más ha cambiado después y se queda como está»). Esc, the
+    phone's Back or «Elegir» again closes it, and Esc gives the focus back.
   - **«¿Aceptar?», told in words** (task 256; `ChatValues.tsx` `CallRows`): the card names what his «Sí» accepts: «Propuesta»,
     then a run's in the words of its card in the Bandeja («Ordenar tareas: modificar 4 filas en Tareas») and, muted,
     its first three rows by their titles («y 2 más»), and the word its card has now («· Pasado», task 258). One that can no longer be accepted says so in the

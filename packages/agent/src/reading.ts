@@ -390,6 +390,15 @@ const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes
 export const weekdayOf = (day: string): string =>
   WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()] ?? "";
 
+/** The civil day (YYYY-MM-DD) of an instant, where the owner lives. */
+export const dayIn = (tz: string, at: number): string =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at);
+
 /** The user's reading guide as the reader gets it (docs/nucleo.md 7.4b, point 2). */
 export interface ReadingGuide {
   /** The user's own words, at most 2,000 characters. */

@@ -392,13 +392,17 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
   undo(seq: number, meta: OpMeta): number;
   /** Whether a later change of the same record is still in effect, by the rule `undo` refuses with (a redo counts). */
   changedSince(seq: number): boolean;
-  undoRun(run: string | readonly string[], meta: OpMeta): number[];
+  /** Takes back what a run did; with `only`, what it did to those records and nothing else. All of it or nothing. */
+  undoRun(run: string | readonly string[], meta: OpMeta, only?: readonly EntityId[]): number[];
   /** Whether `undoRun` has something left to undo: a change of the run (its schema's too) not undone since. */
   runUndoable(run: string | readonly string[]): boolean;
   /** What a run changed, oldest first (schema changes left out), and whether each was undone since (the Registro). */
-  runOps(
-    run: string,
-  ): { kind: Exclude<OpKind, "schema" | "purge">; target: EntityId; undone: boolean }[];
+  runOps(run: string): {
+    seq: number;
+    kind: Exclude<OpKind, "schema" | "purge">;
+    target: EntityId;
+    undone: boolean;
+  }[];
   /** The runs with an operation somebody undid, once or more (`runOps` says which are undone now). */
   runsTouched(): string[];
   /** Every version of an entity's text with who wrote it, oldest first (for `blame`). */
@@ -2610,14 +2614,17 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const op = opRow(seq);
       return op !== undefined && laterInEffect(op, null);
     },
-    undoRun: (run, meta) =>
+    undoRun: (run, meta, only) =>
       tx(() => {
         const seqs = (
           db
             .prepare(
-              "SELECT seq FROM ops WHERE run IN (SELECT value FROM json_each(?)) ORDER BY seq DESC",
+              `SELECT seq FROM ops WHERE run IN (SELECT value FROM json_each(?1))
+                 AND (?2 IS NULL OR target IN (SELECT value FROM json_each(?2))) ORDER BY seq DESC`,
             )
-            .all(JSON.stringify([run].flat())) as { seq: number }[]
+            .all(JSON.stringify([run].flat()), only ? JSON.stringify(only) : null) as {
+            seq: number;
+          }[]
         ).map((r) => Number(r.seq));
         const done: number[] = [];
         for (const s of seqs) {
@@ -2664,6 +2671,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           redone: number;
         }[]
       ).map((r) => ({
+        seq: Number(r.seq),
         kind: r.kind,
         target: r.target,
         // Undone, unless that undo was undone too (a redo, task 120): only those are looked at again.

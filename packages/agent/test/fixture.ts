@@ -14,7 +14,7 @@ export const OWNER: Label = label("user", "personal", [{ kind: "user-edit", id: 
 export const mailLabel = (id: string): Label =>
   label("external", "personal", [{ kind: "mail", id }], true);
 
-const field = (
+export const field = (
   id: string,
   key: string,
   type: FieldDef["type"],
@@ -27,7 +27,7 @@ const field = (
   label: OWN,
   ...extra,
 });
-const type = (
+export const type = (
   id: string,
   key: string,
   fields: FieldDef[],
@@ -85,6 +85,7 @@ export function testRegistry(): ToolRegistry {
       name: { role: "content", required: true, describe: "its name" },
       trigger: { role: "definition", required: true, describe: "what starts it" },
       plan: { role: "definition", required: true, describe: "what it does" },
+      page: { role: "option", describe: "the page it is made from", byHand: true },
     },
     run: () => {
       throw new Error("only proposed");

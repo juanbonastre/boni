@@ -14,7 +14,7 @@ import {
   typeName,
   type Val,
 } from "@boni/agent";
-import { ownReminders, parseReminder, parseReminderDefaults } from "@boni/calendar";
+import { hasReminders, ownReminders, parseReminder, parseReminderDefaults } from "@boni/calendar";
 import type { Schema } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { editCalendar, readCalendarEdit } from "./calendarEdit.ts";
@@ -97,6 +97,8 @@ const typeOfCalendar = (s: DataService, store: ReadStore, id: string): string | 
  * The calendars the models may see: each one's collection open to them, and not one made of a field that whoever asks
  * does not know of (docs/datos.md §6.6): its name is one of that field's values.
  */
+const rings = (kept: unknown): boolean =>
+  hasReminders(parseReminderDefaults(isObj(kept) ? kept : {}));
 function seen(s: DataService, store: ReadStore) {
   const schema = store.schema();
   const known = (type: string, field: string) =>
@@ -119,6 +121,7 @@ function seen(s: DataService, store: ReadStore) {
       color: p.def.color,
       ...(splitBy ? { split: fieldName(splitBy) } : {}),
       ...(p.group ? { under: p.group.id } : {}),
+      ...(rings(p.raw.reminders) ? { reminds: true } : {}),
     };
   });
   // A split one with none of its calendars told is there by itself.
@@ -159,7 +162,7 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
     service: "data",
     title: "Ver calendarios",
     describe:
-      "The owner's calendars in Boni Calendar: each one's id, name, collection, colour, the field it is split by and the calendar a split one is under; and the collections that could be one",
+      "The owner's calendars in Boni Calendar: each one's id, name, collection, colour, the field it is split by and the calendar a split one is under, and reminds: true when its events ring on his phone (one without it rings only if he set reminders for all his calendars, which is not told here); and the collections that could be one",
     args: {},
     run(c) {
       const s = serviceOf(c.service);

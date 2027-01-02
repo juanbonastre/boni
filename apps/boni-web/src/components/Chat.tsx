@@ -1,3 +1,4 @@
+import { currencyOf, saysCurrency } from "@boni/views";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -38,6 +39,7 @@ import {
   type RunDetail,
   type RunSummary,
   type StepWords,
+  type TurnDid,
   textOf,
 } from "../core/agent.ts";
 import { parseNumber } from "../core/answers.ts";
@@ -90,6 +92,7 @@ import {
   loadPageChat,
   loadRunDetail,
   loadRuns,
+  loadTurnDid,
   modelSilent,
   newConversation,
   openConversation,
@@ -119,6 +122,7 @@ import {
   toggleChatList,
   togglePointing,
   undoRun,
+  undoSome,
   unpoint,
   unqueue,
   uploadsOf,
@@ -1573,16 +1577,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
           )}
         {r?.run &&
           (r.status === "done" ? r.changed !== false : r.status === "stopped" && r.changed) &&
-          !entry.corrected && (
-            <button
-              type="button"
-              className="link-btn turn-undo"
-              onClick={() => void undoRun(r.run)}
-            >
-              <Undo2 size={13} strokeWidth={1.8} />
-              {t("chat.undo")}
-            </button>
-          )}
+          !entry.corrected && <TurnUndo run={r.run} several={!!r.several} />}
         {proposed.map((p) => (
           <ProposalCard key={p.id} p={p} />
         ))}
@@ -1738,10 +1733,141 @@ function recordOf(item: Painted): { type: string; id: string } | null {
   return { type: type.value, id: id.value };
 }
 
+/** The collection the records of a list or a table are of: of the first that says it. */
+function typeOf(items: Painted[], types: readonly DataType[] | null): DataType | undefined {
+  const at = items.map(recordOf).find((x) => x !== null)?.type;
+  return types?.find((x) => at !== undefined && (x.key === at || x.id === at));
+}
+
+/**
+ * «Deshacer lo que hizo», which takes back the whole turn, and beside it «Elegir» when it did several things: the list of
+ * them under the buttons, each with its box, none marked (D-195).
+ */
+function TurnUndo({ run, several }: { run: string; several: boolean }) {
+  const t = useStore((s) => s.t);
+  const [did, setDid] = useState<TurnDid | "loading" | null>(null);
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const choose = useRef<HTMLButtonElement | null>(null);
+  const close = () => {
+    setDid(null);
+    setMarked(new Set());
+  };
+  const shown = did !== null;
+  useBackLayer(shown);
+  // Esc or the phone's Back closes the list and nothing else, wherever the focus is.
+  useEffect(() => {
+    if (!shown) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      setDid(null);
+      setMarked(new Set());
+      choose.current?.focus();
+    };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [shown]);
+  const read = async () => {
+    setDid("loading");
+    const d = await loadTurnDid(run);
+    // Closed meanwhile, it stays closed.
+    setDid((was) => (was === "loading" ? d : was));
+  };
+  const undo = async () => {
+    setBusy(true);
+    const done = await undoSome(run, [...marked]);
+    setBusy(false);
+    // Refused, something changed since it was read: the list is read again as it is now.
+    close();
+    if (!done) void read();
+  };
+  return (
+    <div className="turn-undo-row">
+      <div className="turn-undo-btns">
+        <button type="button" className="link-btn turn-undo" onClick={() => void undoRun(run)}>
+          <Undo2 size={13} strokeWidth={1.8} />
+          {t("chat.undo")}
+        </button>
+        {(several || did) && (
+          <button
+            ref={choose}
+            type="button"
+            className="link-btn turn-undo"
+            aria-expanded={!!did}
+            onClick={() => (did ? close() : void read())}
+          >
+            {t("chat.undoSome")}
+          </button>
+        )}
+      </div>
+      {did === "loading" && <p className="muted small">{t("chats.loading")}</p>}
+      {did && did !== "loading" && (
+        <fieldset className="turn-undo-list" disabled={busy}>
+          <legend className="sr-only">{t("chat.undoSome.list")}</legend>
+          {did.changes.length === 0 && <p className="muted small">{t("chat.undoSome.none")}</p>}
+          {did.changes.map((c) => (
+            <label key={c.id}>
+              <input
+                type="checkbox"
+                checked={marked.has(c.id)}
+                onChange={() =>
+                  setMarked((was) => {
+                    const next = new Set(was);
+                    if (!next.delete(c.id)) next.add(c.id);
+                    return next;
+                  })
+                }
+              />
+              <span>
+                {t(`log.change.${c.action}`, { title: c.title, collection: c.collection })}
+              </span>
+            </label>
+          ))}
+          {did.more > 0 && <p className="muted small">{t("log.change.more", { n: did.more })}</p>}
+          {did.later > 0 && (
+            <p className="muted small">{t("chat.undoSome.later", { n: did.later })}</p>
+          )}
+          {did.changes.length > 0 && (
+            <button
+              type="button"
+              className="btn small"
+              disabled={busy || marked.size === 0}
+              onClick={() => void undo()}
+            >
+              {t("chat.undoSome.do", { n: marked.size })}
+            </button>
+          )}
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
+/** A record with its collection's amount as money, in its own currency, as every other screen says it (D-195). */
+function withMoney(items: Painted[], types: readonly DataType[] | null): Painted[] {
+  return items.map((item) => {
+    const type = typeOf([item], types);
+    const field = type?.fields.find((f) => f.id === type.roles?.amount);
+    const p = field?.key && item.t === "rec" ? item.fields[field.key] : undefined;
+    if (!type || !field?.key || item.t !== "rec" || p?.t !== "v" || typeof p.value !== "number")
+      return item;
+    // Its currency is in a column that no screen shows, nor the answer brings: better none than a wrong one.
+    if (saysCurrency(type.hiddenKeys)) return item;
+    const values = Object.fromEntries(
+      type.fields.flatMap((f) => {
+        const v = f.key ? item.fields[f.key] : undefined;
+        return v?.t === "v" ? [[f.id, v.value]] : [];
+      }),
+    );
+    const value = { amount: p.value, currency: currencyOf(type.fields, values, p.value) };
+    return { ...item, fields: { ...item.fields, [field.key]: { ...p, value } } };
+  });
+}
+
 /** Of each field of a list's or a table's records, whether its numbers are years: worked out once for the whole column. */
 function yearsOf(items: Painted[], types: readonly DataType[] | null) {
-  const at = items.map(recordOf).find((x) => x !== null)?.type;
-  const type = types?.find((x) => at !== undefined && (x.key === at || x.id === at));
+  const type = typeOf(items, types);
   const known = new Map<string, boolean | null>();
   return (f: string): boolean | null => {
     if (!known.has(f)) known.set(f, yearColumn(items, f, type));
@@ -1993,7 +2119,10 @@ function ReplyView({ reply }: { reply: Reply }) {
       );
     }
     case "list": {
-      const items = d.items?.t === "list" ? d.items.items : d.items ? [d.items] : [];
+      const items = withMoney(
+        d.items?.t === "list" ? d.items.items : d.items ? [d.items] : [],
+        dataTypes,
+      );
       const group = d.group ? textOf(d.group) : "";
       const fields = fieldsOf(d.fields);
       const outside = allOutside(items, fields);
@@ -2152,7 +2281,7 @@ function ReplyView({ reply }: { reply: Reply }) {
       );
     }
     case "table": {
-      const rows = d.rows?.t === "list" ? d.rows.items : [];
+      const rows = withMoney(d.rows?.t === "list" ? d.rows.items : [], dataTypes);
       const first = rows.find((r) => r.t === "rec");
       const fields =
         fieldsOf(d.fields) ??
@@ -2161,6 +2290,10 @@ function ReplyView({ reply }: { reply: Reply }) {
           : []);
       const outside = allOutside(rows);
       const yearOf = yearsOf(rows, dataTypes);
+      const headers = d.headers?.t === "list" ? d.headers.items.map((x) => textOf(x)) : [];
+      const type = typeOf(rows, dataTypes);
+      const headOf = (f: string, i: number) =>
+        headers[i] ?? type?.fields.find((x) => x.key === f)?.name ?? f;
       return (
         <div
           className={`reply-table${outside ? " reply-ext" : ""}`}
@@ -2171,8 +2304,8 @@ function ReplyView({ reply }: { reply: Reply }) {
             <table>
               <thead>
                 <tr>
-                  {fields.map((f) => (
-                    <th key={f}>{f}</th>
+                  {fields.map((f, i) => (
+                    <th key={f}>{headOf(f, i)}</th>
                   ))}
                 </tr>
               </thead>
