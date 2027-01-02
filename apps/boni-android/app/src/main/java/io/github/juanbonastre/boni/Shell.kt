@@ -508,8 +508,8 @@ class Shell private constructor(context: Context) {
     /** The day, as the server says it now: null when it was not reached. */
     fun today(): HttpAnswer? {
         val zone = URLEncoder.encode(ZoneId.systemDefault().id, "UTF-8")
-        // `can`: this app knows an event of an external calendar when it comes (task 386).
-        return read("api/data/today?tz=$zone&can=external")
+        // `can`: this app knows an event of an external calendar when it comes (task 386). `widget`: a widget asks (D-199).
+        return read("api/data/today?tz=$zone&can=external&widget=1")
     }
 
     private fun read(path: String): HttpAnswer? = target()?.let { (server, token) -> asked(server, token, "GET", path, null) }

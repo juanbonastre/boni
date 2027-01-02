@@ -678,6 +678,15 @@ export function limitCases(automation: string): LimitCase[] {
     no("bad-request"),
   );
   add("POST", "data/files/uses")("files that are no list", { ids: "uno" }, no("bad-request"));
+  add("POST", "data/uses")("counts that are no days", { days: [1] }, no("bad-request"))(
+    "a day there is not",
+    { days: { "2027-02-30": { "screen.today": 1 } } },
+    no("bad-request"),
+  )(
+    "half a use",
+    { days: { "2027-01-02": { "screen.today": 0.5 } } },
+    no("bad-request"),
+  )("a part of a newer app", { days: { "2027-01-02": { "screen.of_tomorrow": 1 } } });
   add("PUT", "data/language")("a language there is not", { language: "fr" }, no("bad-request"));
   add("PUT", "data/left-notice")("an hour there is not", { at: "24:00" }, no("bad-request"));
   add("PUT", "data/free")("no hour left", { start: "20:00", end: "10:00" }, no("bad-request"))(

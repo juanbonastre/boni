@@ -15,6 +15,7 @@ import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
+import { partsUsed } from "./partsUsed.ts";
 
 /**
  * The routes that run their action itself (`ROUTE_RUNS`, docs/sistema.md §4.1, task 95): Boni Calendar's «Añadir
@@ -253,6 +254,10 @@ describe("the routes that run their action itself (ROUTE_RUNS, task 95)", () => 
       changes: [{ op: "upsert", row }],
     });
     expect(wrote.status).toBe(200);
+    // D-199: counted as a change of the calendar's, and nothing of it.
+    expect(partsUsed(store, Date.now(), "Europe/Madrid").parts).toContainEqual(
+      expect.objectContaining({ part: "calendar.change", times: 1 }),
+    );
     const fields = () => store.schema().types[AGENDA]?.fields.map((f) => f.name);
     expect(fields()).toEqual(["Nombre", "Día", "Tipo", "Aula"]);
     // The column has its field now, and the devices know: it is changed in Boni.

@@ -13,6 +13,7 @@ import { MS_DAY } from "@boni/calendar";
 import type { HistoryPhase, Storage, UserStore } from "@boni/store";
 import { serverRegistry } from "./actions.ts";
 import type { KeptCopy } from "./backups.ts";
+import { type PartsUsed, partsToldToModels, partsUsed } from "./partsUsed.ts";
 import type { SlowView } from "./slowDays.ts";
 
 /** How far back the engines' count reads the turns (AU-256). */
@@ -28,8 +29,10 @@ export interface StoreMeasures {
   turns: TurnEngines;
   /** The history's move to facts (docs/datos.md §6.2). */
   history: HistoryMeasure;
+  /** How many times a day each part of Boni is used (D-199). */
+  used: PartsUsed;
   /** How long each part took to read, in ms: the cost of asking, on this machine. */
-  took: { storage: number; turns: number };
+  took: { storage: number; turns: number; used: number };
 }
 
 /** Where the history's move is, and what it found: counts only, none of them of what a change says. */
@@ -61,27 +64,34 @@ const historyMeasure = (store: UserStore): HistoryMeasure => {
   };
 };
 
-export function measureStore(store: UserStore, now: number): StoreMeasures {
+export function measureStore(store: UserStore, now: number, zone: string): StoreMeasures {
   const t0 = performance.now();
   const storage = store.audit.storage();
   const plans = store.journal.planBytes();
   const t1 = performance.now();
   const turns = turnEngines(store, now - TURN_MEASURE_DAYS * MS_DAY, now + 1);
   const t2 = performance.now();
+  const used = partsUsed(store, now, zone);
+  const t3 = performance.now();
   return {
     at: now,
     storage,
     plans,
     turns,
     history: historyMeasure(store),
-    took: { storage: Math.round(t1 - t0), turns: Math.round(t2 - t1) },
+    used,
+    took: {
+      storage: Math.round(t1 - t0),
+      turns: Math.round(t2 - t1),
+      used: Math.round(t3 - t2),
+    },
   };
 }
 
 /** What the app shows and an assistant is told. */
 export interface MeasuresView {
   at: number;
-  took: { storage: number; turns: number };
+  took: StoreMeasures["took"];
   /** Bytes, and how many of each thing. */
   size: {
     total: number;
@@ -96,6 +106,7 @@ export interface MeasuresView {
   };
   turns: TurnEngines & { days: number };
   history: HistoryMeasure;
+  used: PartsUsed;
   /** What was slow on the last days; null where it is not kept. */
   slow: SlowView | null;
   /** The copies kept and whether each would come back whole (A-58), the newest first; null where none is made. */
@@ -140,6 +151,7 @@ export function measuresView(
     },
     turns: { days: TURN_MEASURE_DAYS, ...m.turns },
     history: m.history,
+    used: m.used,
     slow,
     copies,
   };
@@ -180,6 +192,7 @@ export function modelMeasures(
   return {
     ...v,
     size: { ...said, rest: size.rest + files.bytes },
+    used: partsToldToModels(v.used),
     copies: copies && copies.map(({ lost: _lost, ...c }) => c),
   };
 }

@@ -7,6 +7,7 @@
 import { accountLabel, backAddress } from "../apps/server/src/bankLimits.ts";
 import { offered, offers } from "../apps/server/src/sampleTables.ts";
 import { screenRefs } from "../apps/server/src/screenRefs.ts";
+import { usesSent } from "../apps/server/src/usesSent.ts";
 import { Invalid, normalizeSpec } from "../apps/server/src/v1/contract.ts";
 import { chatChange } from "../packages/agent/src/chatChange.ts";
 import {
@@ -1152,6 +1153,7 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
       b.ids.every((x) => typeof x === "string" && BUTTON.test(x))
       ? null
       : badRequest();
+  if (method === "POST" && p === "uses") return usesSent(b) ? null : badRequest();
   if (method === "PUT" && p === "language")
     return b.language === "es" || b.language === "en" ? null : badRequest();
   if (method === "PUT" && p === "left-notice") return changedLeftNotice(b) ? null : badRequest();

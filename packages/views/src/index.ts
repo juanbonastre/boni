@@ -115,4 +115,13 @@ export {
   templatePage,
 } from "./templates.ts";
 export { textMark } from "./textMark.ts";
+export {
+  DAILY_PARTS,
+  isUsePart,
+  USE_DAYS_LATE,
+  USE_MOST,
+  USE_PARTS,
+  type UseCounts,
+  type UsePart,
+} from "./useParts.ts";
 export { type ViewComponent, type ViewSpec, viewErrors, viewRows } from "./views.ts";

@@ -591,6 +591,7 @@ minute» del registro, que siguen donde estaban.
   quedan. Una antigua dañada se dice aquí y no avisa: el aviso es de la más nueva. A un modelo no se le dice cuántos
   archivos faltan. `check-backups` mira además los `system.db` de cada día y vale para una carpeta que esté en otro sitio.
 - **Turnos**: los de 90 días, por el motor que les tocaría hoy y por qué (AU-256).
+- **Qué partes se usan**: cuántas veces al día, en `used` (abajo).
 - **Sin parar a nadie**: el almacén lo lee otro hilo (`measureWorker.ts`) con una conexión abierta solo para leer
   (`openUserStore` con `readOnly`, la primera de DT-36). Una lectura a la vez por cuenta, y la misma respuesta durante un
   minuto. Las lecturas pesadas que `diagnose` cronometra a propósito se quedan en el comando.
@@ -608,6 +609,43 @@ minute» del registro, que siguen donde estaban.
 - **Conflicto**: dos a la vez comparten la misma lectura; una colección que se cierra mientras se mide ya no se dice.
 - **Vacío**: «Nada lento desde…», «Sin turnos». Un servidor de antes no tiene «Medidas».
 - **Móvil**: las mismas listas en una columna.
+
+### Qué partes se usan (2027-01-02, tarea 445, D-199)
+Cuántas veces al día se usa cada parte de Boni, para decidir con ello qué se mejora, qué se simplifica y qué sobra. Lo dice
+`server_measures` en `used`: las de 90 días (`parts`: veces, en cuántos días y el último), las de la lista que no usó nadie
+(`never`) y los últimos 14 días uno a uno (`byDay`). No hay pantalla: `used` va también en la respuesta de «Medidas», que aún no lo enseña.
+- **Solo palabras de Boni y números.** Nunca un título, un nombre, un texto, lo que se buscó ni de qué página, colección o
+  automatización se trata. Las partes que cuentan las apps son una lista cerrada (`USE_PARTS`, `packages/views/src/useParts.ts`): el servidor
+  no escribe una palabra que no esté en ella, y de las acciones del chat solo dice las que son de Boni, no las de un paquete.
+- **Se queda en su servidor**, en el almacén de su cuenta (`budgets`, las cuentas por día que ya había, con la clave `use:<parte>`). Boni
+  no lo manda a ningún sitio. Un asistente conectado con `server_measures` lo lee.
+- **Lo que ya se sabía** se cuenta desde antes, de lo que el almacén guarda: los turnos del chat (`chat.turn`, también los de un
+  botón de una página) y las herramientas que usaron (`chat.entities.query`), las propuestas aceptadas (`inbox.accepted`,
+  también las que se aceptan solas), las de los asistentes conectados (`assistant.search`) y las ejecuciones de verdad de las
+  automatizaciones por lo que las empezó (`automation.schedule`), con las de Boni aparte (`automation.boni`).
+- **Lo demás cuenta desde que se instala** (`since`, el primer día que una app dijo que se abrió): lo apunta cada app en el dispositivo, por su día, y lo manda al minuto de abrirse y
+  después cada cinco (`POST /api/data/uses`, `apps/boni-web/src/store/uses.ts`). Son las pantallas (`screen.*`), lo que se abre sobre ellas
+  (`over.*`), la voz (`voice.*`), los widgets, lo que se hace sin conexión (`offline.*`) y abrir la app (`app.phone`, `app.desktop`,
+  `app.browser`). Una pantalla cuenta al abrirla, también al pasar
+  de una página a otra, y al volver a la ventana con ella delante; lo que estaba abierto encima no cuenta otra vez al volver.
+- **Lo que solo ve el servidor** lo cuenta él al contestar bien: una llamada descolgada (`voice.call`), un cambio en Boni Calendar
+  (`calendar.change`), quien abre una colección compartida (`share.guest`, en la cuenta de quien la comparte) y los widgets del móvil, que piden
+  con `widget=1`.
+- **Lo que pasa solo cuenta una vez al día** (`DAILY_PARTS`): un widget puesto o un invitado que mira. Cuántas veces preguntan no
+  dice nada.
+- **A un modelo no se le dice** que algo lo empezó una situación (`automation.situation`, D-99).
+
+**Cuando falla**
+- **Límites**: la app guarda 30 días sin enviar, y el servidor no acepta un envío de más de 32 ni guarda un día de hace más de 30. De cada parte y día, un envío cuenta 1.000 como mucho.
+- **Errores**: sin red, lo contado espera en el dispositivo. Si la respuesta se pierde cuando pudo haber llegado, no se manda otra vez: se pierde
+  esa cuenta antes que contarla dos veces. Un servidor de antes contesta que no lo conoce y no se le pregunta más hasta abrir Boni otra
+  vez. Nada de esto se dice en la pantalla.
+- **Conflicto**: dos ventanas del mismo ordenador que apuntan en el mismo instante pueden perder una. Los dispositivos suman.
+- **Cuenta que se cierra**: lo contado y no enviado se borra con ella; nunca se manda a otra cuenta ni a otro servidor.
+- **Lo que no cuenta bien**: lo primero que se escribe al quedarse sin red puede no contar en `offline.write`; en el móvil, `widget.open` cuenta
+  también un gráfico puesto como icono; y de lo que empezó una situación solo se sabe lo del último mes, porque después Boni olvida que fue por ella (D-127).
+- **Vacío**: `since` sin día es que ninguna app con esto se ha abierto todavía; entonces `never` no dice nada.
+- **Móvil**: cuenta lo mismo que el ordenador, con sus pestañas como pantallas. Lo que apuntan sus widgets con la app cerrada sale al abrirla.
 
 ## Guardados (2026-12-24, tarea 174, A-60)
 Un guardado escribe en el WAL del almacén de su cuenta y no espera al disco (`synchronous = NORMAL`). Lo hacía el primero después de cada vuelco del

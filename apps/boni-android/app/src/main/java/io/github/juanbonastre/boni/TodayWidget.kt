@@ -233,7 +233,7 @@ class TodayWidget : AppWidgetProvider() {
 
         private fun midnight(context: Context) = own(context, MIDNIGHT, null)
 
-        private fun opensToday(context: Context) = WidgetCard.screen(context, Launcher.TODAY, "TODAY")
+        private fun opensToday(context: Context) = WidgetCard.screen(context, Launcher.TODAY_WIDGET, "TODAY")
     }
 }
 

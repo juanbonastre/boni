@@ -35,9 +35,9 @@ object ListRules {
     /** A file with rows of an account: it goes with it (A-61). */
     fun isFile(name: String) = name.startsWith("view-")
 
-    /** What the server is asked; `mark`: of the list kept, for it to say only that nothing of it changed. */
+    /** What the server is asked, saying that a widget asks (D-199); `mark`: of the list kept, for it to say only that nothing of it changed. */
     fun path(v: View, zone: ZoneId, mark: String?): String =
-        "api/data/types/${v.type}/views/${v.view}?tz=${URLEncoder.encode(zone.id, "UTF-8")}" +
+        "api/data/types/${v.type}/views/${v.view}?tz=${URLEncoder.encode(zone.id, "UTF-8")}&widget=1" +
             (mark?.let { "&had=${URLEncoder.encode(it, "UTF-8")}" } ?: "")
 
     /** Why there is no list of now: it was not reached, it failed, the view was deleted, or this phone may not see it. */

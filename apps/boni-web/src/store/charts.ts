@@ -40,6 +40,7 @@ import {
   useStore,
 } from "./state.ts";
 import { afterToast, toast, toastUndo } from "./toasts.ts";
+import { used } from "./uses.ts";
 import { loadDataTypes } from "./views.ts";
 
 export const openEditor = (spec: ChartSpec, isNew = false) => {
@@ -417,6 +418,7 @@ const tapped = new Map<string, number>();
  * closing the app. Tapped twice at once, or again before the server answers, it is one (task 332).
  */
 export async function runShortcut(sc: Shortcut) {
+  used("shortcut");
   const t = get().t;
   const form = formOf(get().screens[sc.screen]);
   const fill = () => overPanel(() => openScreen(sc.screen, sc.values, sc.id));

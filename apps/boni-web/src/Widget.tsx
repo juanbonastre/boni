@@ -10,10 +10,12 @@ import { host } from "./host.ts";
 import {
   charts,
   isOffline,
+  openFromWidget,
   pressToast,
   refresh,
   removeWidget,
   TODAY_WIDGET,
+  used,
   useStore,
 } from "./store.ts";
 import { useTheme } from "./theme.ts";
@@ -31,6 +33,7 @@ function useKeepsUp(behind: () => boolean) {
   const late = useRef(behind);
   useEffect(() => {
     let day = dayOfInstant(Date.now());
+    used("widget.desktop");
     let alone = false;
     let minutes = 0;
     const timer = setInterval(() => {
@@ -40,6 +43,7 @@ function useKeepsUp(behind: () => boolean) {
       minutes++;
       const deaf = s.settings.liveUnsupported && minutes % 15 === 0;
       if (today !== day || (offline ? !alone : late.current()) || deaf) refresh();
+      if (today !== day) used("widget.desktop");
       day = today;
       alone = offline;
     }, 60_000);
@@ -53,13 +57,12 @@ function useKeepsUp(behind: () => boolean) {
  */
 export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: string }) {
   const t = useStore((s) => s.t);
-  const desk = host.desktop!;
   if (chartId === TODAY_WIDGET)
     return (
       <Frame
         widgetId={widgetId}
         behind={() => !!useStore.getState().todayMissed}
-        opens={[[t("widget.open"), () => desk.openMain("today")]]}
+        opens={[[t("widget.open"), () => openFromWidget("today")]]}
       >
         {(menu) => <TodayCard widgetMenu={menu} />}
       </Frame>
@@ -70,7 +73,7 @@ export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: s
       <Frame
         widgetId={widgetId}
         behind={() => !!useShownView.getState().missed}
-        opens={[[t("widget.open"), () => desk.openMain(chartId.slice(1))]]}
+        opens={[[t("widget.open"), () => openFromWidget(chartId.slice(1))]]}
       >
         {(menu) => <ViewCard of={view} widgetMenu={menu} />}
       </Frame>
@@ -80,8 +83,8 @@ export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: s
       widgetId={widgetId}
       behind={() => charts.behind}
       opens={[
-        [t("widget.open"), () => desk.openMain(`chart:${chartId}`)],
-        [t("widget.edit"), () => desk.openMain(`edit:${chartId}`)],
+        [t("widget.open"), () => openFromWidget(`chart:${chartId}`)],
+        [t("widget.edit"), () => openFromWidget(`edit:${chartId}`)],
       ]}
     >
       {(menu) => <ChartCard chartId={chartId} compact className="widget-card" widgetMenu={menu} />}

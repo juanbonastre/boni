@@ -43,7 +43,7 @@ export async function diagnose(
   const schema = store.schema().types;
   // ---- how much there is
   // Counted as the app and an assistant see them (measures.ts); the times below are only this command's.
-  const { storage, plans, turns: engines, took } = measureStore(store, o.now);
+  const { storage, plans, turns: engines, took } = measureStore(store, o.now, o.tz);
   const biggest = [...storage.types]
     .sort((a, b) => b.rows - a.rows)
     .slice(0, 8)

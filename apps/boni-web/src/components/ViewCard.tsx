@@ -18,7 +18,7 @@ import { localeOf } from "../core/format.ts";
 import { dayText, lineOf, moneyText } from "../core/recordLine.ts";
 import type { ViewOf } from "../core/viewWidget.ts";
 import { host } from "../host.ts";
-import { memoriesKey, useStore, watchDay } from "../store.ts";
+import { memoriesKey, openFromWidget, useStore, watchDay } from "../store.ts";
 import { loadView, useShownView } from "../viewShown.ts";
 import { OwnCards } from "./DatabaseBlock.tsx";
 import { ListCard, NotHere, SinceWhen } from "./ListCard.tsx";
@@ -125,7 +125,7 @@ function Drawn({ list, own }: { list: ViewFirst; own: ViewDrawn }) {
         slots={own.slots}
         titles={own.titles}
         inside
-        onOpen={(r) => host.desktop?.openMain(`note:${r.id}`)}
+        onOpen={(r) => openFromWidget(`note:${r.id}`)}
       />
       {list.total > list.rows.length && (
         <p className="day-none">{t("db.left", { n: list.rows.length, all: list.total })}</p>
@@ -165,7 +165,7 @@ function Line({
         type="button"
         title={whole}
         aria-label={whole}
-        onClick={() => host.desktop?.openMain(`note:${row.id}`)}
+        onClick={() => openFromWidget(`note:${row.id}`)}
       >
         <span className="day-title">{title}</span>
         {amount && <span className={`day-when${day ? " view-amount" : ""}`}>{amount}</span>}

@@ -21,8 +21,10 @@ object Launcher {
     const val EXTRA_TARGET = "target"
     /** Boni's conversation (its circle and its home-screen widget, ChatWidget): the last one, over what is open. */
     const val CHAT = "chat"
-    /** The day (its home-screen widget, TodayWidget): Inicio. Never a launcher's entry. */
+    /** The day: Inicio. Never a launcher's entry. */
     const val TODAY = "today"
+    /** The same from its home-screen widget (TodayWidget), which is counted apart from a notice that opens the day (D-199). */
+    const val TODAY_WIDGET = "today:widget"
     /** What a notice may open besides a run (Notices.kt): the day, and «Lo que no sonó» in Ajustes (D-171). */
     val NOTICE_OPENS = setOf(TODAY, "settings:notices")
     private const val PREFIX = "boni:"
@@ -36,7 +38,7 @@ object Launcher {
 
     /** What an intent may ask the page to open. */
     fun opens(target: String): Boolean =
-        valid(target) || target in NOTICE_OPENS || RUN.matches(target) || ListRules.viewOf(target) != null
+        valid(target) || target in NOTICE_OPENS || target == TODAY_WIDGET || RUN.matches(target) || ListRules.viewOf(target) != null
 
     /**
      * Whether the intent a window starts with was asked for now. Android gives an old one again when it makes the window

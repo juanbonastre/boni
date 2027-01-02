@@ -351,7 +351,7 @@ describe("the server's move of the history (docs/datos.md §6.2)", () => {
     expect(said1.find((l) => l.startsWith("historial"))).toMatch(
       /^historial \(emptying\): .*; no cuadran change 9 says another f_titulo$/,
     );
-    expect(measureStore(o.store(1), now.t).history).toMatchObject({
+    expect(measureStore(o.store(1), now.t, "Europe/Madrid").history).toMatchObject({
       phase: "emptying",
       changes: 32,
       converted: 32,

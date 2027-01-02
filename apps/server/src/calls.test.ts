@@ -60,6 +60,7 @@ import {
   type Rule,
   setIntention,
 } from "./intention.ts";
+import { partsUsed } from "./partsUsed.ts";
 import { Push } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
 import { habitCounts } from "./situationHabits.ts";
@@ -1811,12 +1812,18 @@ it("D-127 · by the server's routes: his phone turns it on, hears it sealed for 
     expect((await call(phone, "POST", path, { what: "?" })).status).toBe(400);
     await call(phone, "POST", path, { what: "ringing" });
     await call(phone, "POST", path, { what: "answered" });
+    // D-199: a call picked up is one use, however many times it is said and whatever it asks.
+    await call(phone, "POST", path, { what: "answered" });
+    const calls = () =>
+      partsUsed(store, Date.now(), "Europe/Madrid").parts.find((p) => p.part === "voice.call");
+    expect(calls()).toMatchObject({ times: 1 });
     const said = { step: open.questions[0].step, i: 0, answer: { text: "Nada" }, locked: true };
     expect((await call(phone, "POST", `${path}/answer`, said)).body).toEqual({
       questions: [],
       taken: true,
     });
     expect((await call(phone, "POST", path, { what: "over" })).body).toEqual({ ok: true });
+    expect(calls()).toMatchObject({ times: 1 });
     // The logs of the calls he tried, and the sound of the one he sends (D-186): what an assistant of his reads.
     const trials = "/api/data/calls/trials";
     const began = Date.now();

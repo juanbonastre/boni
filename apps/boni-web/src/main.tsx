@@ -10,7 +10,7 @@ import { host } from "./host.ts";
 import { OwnShot } from "./OwnShot.tsx";
 import { copyUnseen } from "./offline/unseen.ts";
 import { PicturePage } from "./Picture.tsx";
-import { androidBack, init, openToday, TODAY_WIDGET, useStore } from "./store.ts";
+import { androidBack, init, openToday, TODAY_WIDGET, used, useStore } from "./store.ts";
 import { openView } from "./viewShown.ts";
 import { WidgetPage } from "./Widget.tsx";
 // Before the app's own, which change it: with the diagrams it would come after them (problem 410).
@@ -50,7 +50,8 @@ if (params.get("copy") === "1") {
   // A home-screen widget's picture (Android): one chart, or the cards of a view, drawn off screen. With a fault nothing says that it is ready:
   // the launcher keeps the last picture, and never one of «Volver a cargar».
   document.documentElement.classList.add("widget-page");
-  void init("widget").then(() =>
+  void init("widget").then(() => {
+    used("widget.phone");
     root.render(
       <StrictMode>
         {listId ? (
@@ -59,8 +60,8 @@ if (params.get("copy") === "1") {
           <PicturePage chartId={pictureId} />
         )}
       </StrictMode>,
-    ),
-  );
+    );
+  });
 } else if (params.get("peek") === "1") {
   document.documentElement.classList.add("peek-page");
   void init("peek")

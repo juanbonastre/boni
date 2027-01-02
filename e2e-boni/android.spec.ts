@@ -1146,6 +1146,29 @@ test("signing out on the phone leaves no file of the account in the app (A-61, t
   await expect.poll(files).toEqual([]);
 });
 
+test("D-199 · the phone counts its own screens and what its widgets open, and signing out takes the counts with it", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  const kept = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem("boni:uses") ?? "null")?.days ?? null);
+  const all = async () => Object.assign({}, ...Object.values((await kept()) ?? {}));
+  await expect.poll(all).toEqual({ "app.phone": 1, "screen.home": 1 });
+  await page.evaluate(() =>
+    (window as unknown as { __boniEvent: (j: string) => void }).__boniEvent(
+      JSON.stringify({ type: "navigate", screen: "today:widget" }),
+    ),
+  );
+  await expect.poll(all).toEqual({ "app.phone": 1, "screen.home": 1, "widget.open": 1 });
+  await page.evaluate(() => (window as unknown as { __boniBack: () => boolean }).__boniBack());
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  await page
+    .getByRole("dialog", { name: "Ajustes" })
+    .getByRole("button", { name: "Cerrar sesión", exact: true })
+    .tap();
+  await expect.poll(kept).toBeNull();
+});
+
 test("D-142 · the website of a mail's card opens in the phone's browser; one the phone could not open says so, and the card stays", async ({
   page,
 }) => {
