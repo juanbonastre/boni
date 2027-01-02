@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { Label } from "@boni/entities";
 import type { History } from "./history.ts";
 import type { ObsStorage } from "./observations.ts";
 
@@ -78,6 +79,16 @@ export interface AccessRow extends Seen {
   run: string | null;
 }
 
+/** A value from outside an actor was given: where it is and its label. */
+export interface OutsideGiven {
+  entity: string;
+  /** The field, or `$body` for the note's text. */
+  field: string;
+  label: Label;
+  /** When it was given last. */
+  at: number;
+}
+
 export interface Verification {
   ok: boolean;
   ops: number;
@@ -127,6 +138,11 @@ export interface Audit {
   accessOf(actions: number[]): Map<number, Seen[]>;
   /** Who saw an entity, newest first. */
   seenBy(entity: string, limit?: number): AccessRow[];
+  /**
+   * The values from outside (by their label now) that reached an actor in clear since `since`, latest first: what it
+   * writes afterwards may be made of them (D-200).
+   */
+  outsideGiven(by: By, since: number): OutsideGiven[];
   meta(ids: string[]): Map<string, EntityMeta>;
   /**
    * Who made, last changed and edited each of these records with an automation's own writes as the automation's
@@ -906,6 +922,54 @@ export function openAudit(
           tool: r.tool as string,
           run: (r.run as string | null) ?? null,
         })),
+    outsideGiven: (by, since) => {
+      // The records first, and of them the values from outside: few, whatever it read.
+      const values = db
+        .prepare(
+          `SELECT p.entity, p.field, p.label FROM field_prov p
+           WHERE p.entity IN (SELECT a.entity FROM actions x JOIN access a ON a.action = x.seq
+                              WHERE x.by = ? AND x.at >= ? AND x.decision = 'allow')
+             AND json_extract(p.label, '$.integrity') = 'external'`,
+        )
+        .all(by, since) as {
+        entity: string;
+        field: string;
+        label: string;
+      }[];
+      if (!values.length) return [];
+      const given = new Map<string, number>();
+      for (const r of db
+        .prepare(
+          `SELECT a.entity, a.fields, a.body, max(x.at) AS at FROM actions x JOIN access a ON a.action = x.seq
+           WHERE x.by = ? AND x.at >= ? AND x.decision = 'allow'
+             AND a.entity IN (SELECT value FROM json_each(?)) GROUP BY a.entity, a.fields, a.body`,
+        )
+        .iterate(by, since, j([...new Set(values.map((v) => v.entity))])) as Iterable<{
+        entity: string;
+        fields: string;
+        body: string | null;
+        at: number;
+      }>)
+        for (const f of [...(p(r.fields) as string[]), ...(r.body === "text" ? ["$body"] : [])]) {
+          const key = `${r.entity}|${f}`;
+          given.set(key, Math.max(given.get(key) ?? 0, r.at));
+        }
+      return values
+        .flatMap((v) => {
+          const at = given.get(`${v.entity}|${v.field}`);
+          return at === undefined
+            ? []
+            : [
+                {
+                  entity: v.entity,
+                  field: v.field,
+                  label: p(v.label) as Label,
+                  at,
+                },
+              ];
+        })
+        .sort((a, b) => b.at - a.at);
+    },
     metaByRuns: (ids) => {
       const news = writersOf(new Map(ids.map((id) => [id, writers.get(id)?.last ?? 0])));
       type Kept = Pick<EntityMeta, "createdBy" | "updatedBy" | "editors">;

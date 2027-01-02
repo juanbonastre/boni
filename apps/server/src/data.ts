@@ -1592,6 +1592,8 @@ function optionsHeld(
 ): SelectOption[] {
   if (f.options) return f.options;
   const names: string[] = [];
+  /** The labels of the values each was taken from that say less for it than who makes the change (D-200). */
+  const from: (Label | undefined)[] = [];
   const seen = new Set<string>();
   const asText = { ...f, type: "longtext" } as FieldDef;
   for (const e of usedAll(store, type, f.id)) {
@@ -1601,16 +1603,23 @@ function optionsHeld(
       const name = part.trim();
       if (!name || name.length > 80 || names.length > 100 || seen.has(name)) continue;
       seen.add(name);
-      if (!names.some((n) => sameName(n, name))) names.push(name);
+      if (names.some((n) => sameName(n, name))) continue;
+      names.push(name);
+      const its =
+        l.integrity === "user" ? undefined : store.get(e.id, { body: false })?.labels[f.id];
+      from.push(its?.integrity === "external" ? its : undefined);
     }
   }
-  return names.length > 100
-    ? []
-    : optionsFrom(
-        names.map((name) => ({ name })),
-        [],
-        l,
-      );
+  if (names.length > 100) return [];
+  const made = optionsFrom(
+    names.map((name) => ({ name })),
+    [],
+    l,
+  );
+  return made.map((o, i) => {
+    const its = from[i];
+    return its ? { ...o, label: join(o.label, its) } : o;
+  });
 }
 
 /**
