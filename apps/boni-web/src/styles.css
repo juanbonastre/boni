@@ -1541,9 +1541,6 @@ select.input {
   border-radius: 10px;
   box-shadow: var(--shadow);
 }
-.picked + .input + .options {
-  top: auto;
-}
 .option {
   display: flex;
   align-items: center;
@@ -16059,7 +16056,10 @@ fieldset.auto-list {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* Its own column for the rule of the narrow ones: in a field that is itself beside its name, «Última modificación»
+   was left 87 px (task 438). */
 .auto-entry-body {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 8px;

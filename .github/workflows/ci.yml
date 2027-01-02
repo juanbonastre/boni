@@ -276,7 +276,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.boni == 'true' && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10 # 250 presses take 40 s; four walks at once, with the setup, about 3 min
+    timeout-minutes: 10 # 250 presses take 40 s; four walks at once, with the setup, a minute and a half
     continue-on-error: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -9,10 +9,11 @@ not. It looks for what fails, what confuses and what could be better. `usability
 | What | When | What it finds | What it cannot | Cost |
 |---|---|---|---|---|
 | The suites | every change | what somebody thought of | the rest | about 14 minutes of waiting, no plan, no money |
-| **The walk** (`make walk`) | every change to the app; another seed each time | a thing thrown, a control with no name, a field written in under something else, a choice that cannot be read, a page wider than the screen, what never ends loading, a number that goes with a reload | whether what it did was right, or understood | about 3 minutes beside the suites, no plan, no money |
+| **The walk** (`make walk`) | every change to the app; another seed each time | a thing thrown, a control with no name, a field written in under something else, a choice that cannot be read, a page wider than the screen, what never ends loading, a number that goes with a reload | whether what it did was right, or understood | a minute and a half beside the suites, no plan, no money |
 | **The live round** | before a release, over what it brings | what does not do what it says, what is taken for something else, what is not seen | the phone's own shell, real notices, speed, use over weeks | two or three agents, 15 to 20 minutes, 150,000 to 250,000 tokens each, no money |
 
 The walk found by itself two of the six faults of the first round, in 40 seconds each, and nothing on the code once mended.
+Its first run in CI, with a seed never tried, found two more that nobody had seen.
 One agent, blind over the release before those faults were mended, found on its own two of the six a person had found
 («Probar» taken for the button that runs; a draft opened and taken for accepted). The others were for a cheaper test:
 what changes with the app open, every link of every window, and an account as full as a real one.
