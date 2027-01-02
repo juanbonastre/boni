@@ -1738,10 +1738,15 @@ function recordOf(item: Painted): { type: string; id: string } | null {
   return { type: type.value, id: id.value };
 }
 
+/** The collection the records of a list or a table are of: of the first that says it. */
+function typeOf(items: Painted[], types: readonly DataType[] | null): DataType | undefined {
+  const at = items.map(recordOf).find((x) => x !== null)?.type;
+  return types?.find((x) => at !== undefined && (x.key === at || x.id === at));
+}
+
 /** Of each field of a list's or a table's records, whether its numbers are years: worked out once for the whole column. */
 function yearsOf(items: Painted[], types: readonly DataType[] | null) {
-  const at = items.map(recordOf).find((x) => x !== null)?.type;
-  const type = types?.find((x) => at !== undefined && (x.key === at || x.id === at));
+  const type = typeOf(items, types);
   const known = new Map<string, boolean | null>();
   return (f: string): boolean | null => {
     if (!known.has(f)) known.set(f, yearColumn(items, f, type));
@@ -2161,6 +2166,10 @@ function ReplyView({ reply }: { reply: Reply }) {
           : []);
       const outside = allOutside(rows);
       const yearOf = yearsOf(rows, dataTypes);
+      const headers = d.headers?.t === "list" ? d.headers.items.map((x) => textOf(x)) : [];
+      const type = typeOf(rows, dataTypes);
+      const headOf = (f: string, i: number) =>
+        headers[i] ?? type?.fields.find((x) => x.key === f)?.name ?? f;
       return (
         <div
           className={`reply-table${outside ? " reply-ext" : ""}`}
@@ -2171,8 +2180,8 @@ function ReplyView({ reply }: { reply: Reply }) {
             <table>
               <thead>
                 <tr>
-                  {fields.map((f) => (
-                    <th key={f}>{f}</th>
+                  {fields.map((f, i) => (
+                    <th key={f}>{headOf(f, i)}</th>
                   ))}
                 </tr>
               </thead>

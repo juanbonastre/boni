@@ -110,7 +110,11 @@ export const functionRowName = (t: T, arg: string): string | null =>
 
 /** Where a value came from, in words. */
 export function provenance(t: T, integrity: string, sources: string[]): string {
-  const from = [...new Set(sources)].map((s) => t(`prov.source.${s}`)).join(", ");
+  // «Lo escribió el modelo · el modelo» said one thing twice.
+  const from = [...new Set(sources)]
+    .filter((s) => s !== integrity)
+    .map((s) => t(`prov.source.${s}`))
+    .join(", ");
   return from ? `${t(`prov.${integrity}`)} · ${from}` : t(`prov.${integrity}`);
 }
 
@@ -199,11 +203,10 @@ export function CallRows({ view }: { view: ConfirmView }) {
               {r.empty ? (
                 <span className="muted">{t("confirm.empty")}</span>
               ) : r.detail ? (
+                // By its name and where it is, never by the id it goes by (D-193).
                 <>
                   {reveal(r.detail)}
-                  {r.role !== "type" && !whichOne(r) && !inWords && (
-                    <span className="muted small"> {reveal(r.value)}</span>
-                  )}
+                  {r.of && <span className="muted small"> · {reveal(r.of)}</span>}
                 </>
               ) : r.asks ? (
                 <AskedOf asks={r.asks} />

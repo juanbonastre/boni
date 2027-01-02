@@ -365,16 +365,24 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
     undo: undoOf("automations.create"),
     title: "Proponer automatización",
     describe:
-      'Propose a new automation for the user, something that runs on its own trigger or by hand: it waits as a card until he opens it as a draft, never on. name: a few words; trigger: {"lit": {"manual": true, "inputs": [{"name": "..."}]}} (by hand, with a form) or {"lit": {"schedule": {"every": "day" | "week" | "hour", "at": "HH:MM", "day": 0-6}}}; plan: {"lit": {"version": 1, "steps": [...]}} in this same plan language, its form\'s names and $today (on a schedule) as refs',
+      'Propose a new automation for the user, something that runs on its own trigger or by hand: it waits as a card until he opens it as a draft, never on. Another model writes its steps from "words" alone, so say there everything he asked for: when it starts (the day and the hour), what it looks at, by the names of his collections, and what it does or tells him',
     args: {
       automation: {
         role: "definition",
         describe: "the whole automation, in the format (his hand)",
+        byHand: true,
       },
       name: { role: "content", describe: "its name, in a few words" },
-      trigger: { role: "definition", describe: "what starts it" },
-      plan: { role: "definition", describe: "what it does, in the plan language" },
-      page: { role: "option", describe: "the id of the page it is made from (his hand)" },
+      words: {
+        role: "content",
+        describe:
+          "what it has to do and when, whole and in plain words: nothing else is read to write it",
+      },
+      page: {
+        role: "option",
+        describe: "the id of the page it is made from (his hand)",
+        byHand: true,
+      },
     },
     // Run only by his hand's route (`runAction` gives it the service): a turn's or the MCP's call stays a proposal,
     // which `acceptAutomationProposal` takes from the Bandeja (a flow_save call carries no service: never run here).
@@ -402,19 +410,24 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
     undo: undoOf("automations.edit"),
     title: "Proponer un cambio de automatización",
     describe:
-      'Propose a change of one of the user\'s automations (id: one of "flows"): name, trigger and plan as automations.create, the whole of it as it should be; it waits as a card until he opens it in his draft, never published',
+      'Propose a change of one of the user\'s automations (id: one of "flows"): words: what has to be different in it, and only that; it waits as a card until he opens it in his draft, never published',
     args: {
       id,
       automation: {
         role: "definition",
         describe: "the whole automation, in the format (his hand)",
+        byHand: true,
       },
       name: { role: "content", describe: "its name, in a few words" },
-      trigger: { role: "definition", describe: "what starts it" },
-      plan: { role: "definition", describe: "what it does, in the plan language" },
+      words: {
+        role: "content",
+        describe:
+          "what it has to do and when, whole and in plain words: nothing else is read to write it",
+      },
       rev: {
         role: "option",
         describe: "the draft's rev it was made over (set by the code): a newer draft refuses it",
+        byHand: true,
       },
     },
     run(c, a) {

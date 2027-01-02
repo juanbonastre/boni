@@ -69,8 +69,8 @@ import { askModel, dayIn } from "./ai.ts";
 import { boniOwn, mailHooksOf } from "./boni.ts";
 import { callables } from "./calls.ts";
 import { libraryOf } from "./library.ts";
-import { paramOf } from "./mcpTools.ts";
 import { modelClock, modelsOf } from "./modelsOf.ts";
+import { paramOf } from "./paramTold.ts";
 import { aiProblems, contextOf, outsideOf } from "./publish.ts";
 import { BAD, NOT_FOUND, open, type ServiceError } from "./service.ts";
 import { packaged, saidOf } from "./words.ts";
@@ -141,14 +141,39 @@ export async function askBoni(
   if (!o) return NOT_FOUND;
   if (boniOwn(store.journal.automation(id)?.by ?? "")) return { refused: "boni-own" };
   if (o.draft.rev !== request.rev) return { refused: "stale" };
-  const known = seenBy(store);
-  const seen = known.schema().types;
-  const shut = [
-    ...new Set([...declared(store, o.automation, null).keys(), ...named(store, o.automation)]),
-  ].flatMap((t) => (seen[t] ? [] : (store.schema().types[t]?.name ?? [])));
+  const shut = closedIn(store, o.automation);
   if (shut.length) return { refused: "closed", names: shut };
-  const turn: Turn = { store, id, text, hand, draft: o.automation, known };
+  const turn: Turn = { store, id, text, hand, draft: o.automation, known: seenBy(store) };
   return request.what === "change" ? askChange(turn) : askCode(turn, request.step, request.param);
+}
+
+/**
+ * What he asked for in the conversation, as a whole automation or as a change of one of his (AU-140, D-193): written by
+ * the same model and held to the same checks as «Pedir a Boni». `id` null: a new one, from an empty draft. Nothing is kept.
+ */
+export async function askFromTurn(
+  store: UserStore,
+  id: string | null,
+  text: string,
+  blank: Automation,
+  hand: Pick<AskHand, "now" | "zone">,
+): Promise<AskAnswer> {
+  if (!text.trim()) return BAD;
+  if (text.length > ASK_LIMITS.text) return { refused: "too-long" };
+  const draft = id ? open(store, id)?.automation : blank;
+  if (!draft) return NOT_FOUND;
+  if (boniOwn(store.journal.automation(draft.id)?.by ?? "")) return { refused: "boni-own" };
+  const names = closedIn(store, draft);
+  if (names.length) return { refused: "closed", names };
+  const known = seenBy(store);
+  return askChange({
+    store,
+    id: draft.id,
+    text,
+    hand: { ...hand, trust: "personal" },
+    draft,
+    known,
+  });
 }
 
 interface Turn {
@@ -165,6 +190,14 @@ const seenBy = (store: UserStore): UserStore =>
   Object.assign(Object.create(store) as UserStore, {
     schema: () => ({ ...store.schema(), types: readStore(store).schema().types }),
   });
+
+/** The names of the collections a draft uses and no model may see. */
+function closedIn(store: UserStore, a: Automation): string[] {
+  const seen = seenBy(store).schema().types;
+  return [...new Set([...declared(store, a, null).keys(), ...named(store, a)])].flatMap((t) =>
+    seen[t] ? [] : (store.schema().types[t]?.name ?? []),
+  );
+}
 
 /**
  * The collections a draft names, whatever it does with them: one whose connection says «No» to everything, the one a

@@ -203,3 +203,79 @@ test("D-161 · D-163 · in English, on a phone: what it did not find, beside wha
     );
   }
 });
+
+test("D-193 · what the chat could not look in is said by name, a record on a card by its title and where it is, and a table with the names he knows", async ({
+  page,
+}) => {
+  const cell = (value: unknown) => ({ t: "v", value });
+  const answer = (template: string) => ({ component: "text", data: { template: cell(template) } });
+  const shut = {
+    ...DONE,
+    run: "run-c1",
+    replies: [answer("No, esa palabra no aparece.")],
+    notices: [{ code: "not-looked", n: 1, in: ["Diario inventado"] }],
+  };
+  const table = {
+    ...DONE,
+    run: "run-c2",
+    replies: [
+      {
+        component: "table",
+        data: {
+          rows: {
+            t: "list",
+            items: [{ t: "rec", fields: { mes: cell("Septiembre"), total: cell(120) } }],
+          },
+          fields: cell("mes, total"),
+          headers: { t: "list", items: [cell("Mes"), cell("Total gastado")] },
+        },
+      },
+    ],
+  };
+  const gone = {
+    ...DONE,
+    run: "run-c3",
+    status: "waiting",
+    replies: [],
+    pending: {
+      kind: "confirm",
+      id: "c3",
+      view: {
+        tool: "entities.delete",
+        title: "Borrar",
+        rows: [row("id", "e_inventado1", { role: "target", detail: "Leche", of: "Compra" })],
+      },
+    },
+  };
+  await openApp(page, "/?still", { agent: { "POST api/agent/turn": [shut, table, gone] } });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).click();
+  await send(page, "Escribe a Boni…", "¿sale esa palabra en mi diario?");
+  await expect(page.locator(".turn-notices").last()).toHaveText(
+    "No he mirado en lo que tienes cerrado a los modelos: «Diario inventado».",
+  );
+  await send(page, "Escribe a Boni…", "lo que gasté, por meses");
+  await expect(page.locator(".reply-table th")).toHaveText(["Mes", "Total gastado"]);
+  await send(page, "Escribe a Boni…", "quita la leche");
+  const card = page.locator(".confirm-card");
+  await expect(card).toContainText("Leche · Compra");
+  await expect(card).not.toContainText("e_inventado1");
+  await page.screenshot({ path: `${SHOTS}/where-told-true.png` });
+});
+
+test("D-193 · in English, on the phone: what it did not look in, several and the rest by their number", async ({
+  page,
+}) => {
+  const shut = {
+    ...DONE,
+    run: "run-c4",
+    notices: [{ code: "not-looked", n: 4, in: ["Diary", "Health", "Letters"] }],
+  };
+  await openApp(page, "/?still", { language: "en", agent: { "POST api/agent/turn": [shut] } });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).click();
+  await send(page, "Write to Boni…", "is that word in my diary?");
+  await expect(page.locator(".turn-notices").last()).toHaveText(
+    "I did not look in what you keep closed to the models: “Diary”, “Health”, “Letters” and 1 more.",
+  );
+});

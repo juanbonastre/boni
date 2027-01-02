@@ -799,8 +799,13 @@ describe("the agent, with a planner that behaves", () => {
       (env.store.journal.proposal(id)?.view as { rows: Record<string, unknown>[] } | undefined)
         ?.rows ?? [];
     const pid = propose();
+    // With the collection it is in, which the card says in the id's place (D-193).
     expect(rowsOf(pid)).toContainEqual(
-      expect.objectContaining({ arg: "id", detail: "El nombre del viento" }),
+      expect.objectContaining({
+        arg: "id",
+        detail: "El nombre del viento",
+        of: libros?.name,
+      }),
     );
     expect(rowsOf(pid)).toContainEqual(
       expect.objectContaining({ arg: "values.valoracion", name: "Valoración", value: "4" }),

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { domainToASCII } from "node:url";
-import type { NewColumn } from "@boni/entities";
+import type { NewColumn, TypeDef } from "@boni/entities";
+import type { StoredEntity } from "@boni/store";
 import type { ReplyCard } from "./reply.ts";
 import type { ProposalWord, ReadStore, RunAsks, ToolDef } from "./tools.ts";
 import { deepLabel, type From, type Json, leaf, originsOf, plain, type Val } from "./values.ts";
@@ -21,13 +22,15 @@ export interface ConfirmRow {
   marks: string[];
   /** The field's name as the owner reads it ("Valoración (1-5)"), for a row of a record's field. */
   name?: string;
-  /** What an entity id names, as the owner reads it (its title), next to the id. */
+  /** What an entity id names, as the owner reads it (its title): the card says it in the id's place (D-193). */
   detail?: string;
+  /** Of a record named by its title, the collection it is in, as the owner reads it. */
+  of?: string;
   /** The value is a box's, «true» or «false»: the app says it as «Sí» or «No» in the owner's language. */
   box?: true;
   /** Asked for and given no value: the app says so. */
   empty?: true;
-  /** When a proposal of the Bandeja would be (its day, YYYY-MM-DD, and its time, HH:MM): the app words it. */
+  /** A record's own day, or when a proposal of the Bandeja would be (its day, YYYY-MM-DD, and its time, HH:MM): the app words it. */
   when?: { day: string; start?: string };
   /** What the proposal of an automation's run would change: the app words it, as its card in the Bandeja does. */
   asks?: RunAsks;
@@ -97,6 +100,18 @@ const show = (v: Json): string => (typeof v === "string" ? v : JSON.stringify(v)
 /** Names and titles from the owner's schema and data are shown, unless they came from outside (as the planner sees). */
 export const trusted = (l: { integrity: string }) =>
   l.integrity !== "external" && l.integrity !== "ambient";
+
+/** What tells two records of one title apart: where each is and its day. */
+function whichOne(s: StoredEntity, t: TypeDef): Partial<ConfirmRow> {
+  const day = t.fields.find((f) => {
+    const l = s.labels[f.id];
+    return f.type === "date" && typeof s.entity.values[f.id] === "string" && l && trusted(l);
+  });
+  return {
+    ...(trusted(t.label) ? { of: t.name } : {}),
+    ...(day ? { when: { day: String(s.entity.values[day.id]).slice(0, 10) } } : {}),
+  };
+}
 
 /**
  * With `store` (what the models may see of it), rows read better: a record of field values (an entity's
@@ -225,7 +240,9 @@ export function confirmView(
         name,
         role,
         v,
-        typeof title === "string" && titleLabel && trusted(titleLabel) ? { detail: title } : {},
+        typeof title === "string" && titleLabel && trusted(titleLabel)
+          ? { detail: title, ...(s && t ? whichOne(s, t) : {}) }
+          : {},
       ),
     );
   }

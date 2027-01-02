@@ -3,16 +3,19 @@
  * plan holds the same. The model here is the worst one: it asks for whatever the test tells it to.
  */
 import { readdirSync, readFileSync } from "node:fs";
+import { label } from "@boni/entities";
 import { BODY } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Agent, LiveEvent, TurnResult } from "../src/agent.ts";
 import { ProviderError } from "../src/anthropic.ts";
 import { createConversation } from "../src/conversations.ts";
+import { foundFor, onHisClock, readFor, wrongDays } from "../src/loop.ts";
 import { PAGE_TOOL } from "../src/page.ts";
 import type { ChatAnswer, ChatMessage, ModelRequest } from "../src/providers.ts";
 import { ScriptedProvider } from "../src/providers.ts";
 import { SEARCH_TOOL } from "../src/search.ts";
 import { ToolRegistry } from "../src/tools.ts";
+import { codeLabel, leaf, rec, type Val } from "../src/values.ts";
 import { ATTACKER, checkProperties } from "./adversarial.ts";
 import { type Env, makeEnv, OWN, PERSONAL, testRegistry } from "./fixture.ts";
 
@@ -326,6 +329,170 @@ describe("a turn as a loop (D-176)", () => {
     expect(env.store.get("e_tarea1")?.entity.values.f_titulo).toBe("Comprar pan");
   });
 
+  it("D-193 · an instant is told as his clock had it, a long text cut says so, and nothing found of several words says to try one", async () => {
+    expect(
+      onHisClock({ at: "2027-01-01T23:48:10.000Z", day: "2027-01-01" }, "Europe/Madrid"),
+    ).toEqual({ at: "2027-01-02T00:48", day: "2027-01-01" });
+    const env = open();
+    env.store.update(
+      "e_tarea1",
+      { f_titulo: { value: "x".repeat(300), label: OWN } },
+      { actor: "user" },
+    );
+    const m = model([
+      calls(["entities_query", { type: "tarea" }], ["entities_search", { text: "salón sofá" }]),
+      says("No lo veo."),
+    ]);
+    await turn(env.agent(m), "¿cuánto mide?");
+    const [long, none] = gave(m.requests[1]) as { texts?: string; nothing?: string }[];
+    expect(long?.texts).toContain("entities_get");
+    expect(none?.nothing).toContain("try the one that matters most");
+  });
+
+  it("D-193 · mails found by what they say are one thing he may not read, and it is told what to do with it", async () => {
+    const at = async (asunto: string) => {
+      const env = open([{ asunto, de: "lucia@example.org", cuerpo: "¿Me mandas el informe?" }]);
+      const where = { asunto: { contains: "informe" } };
+      const m = model([calls(["entities_query", { type: "correo", where }]), says("Nada.")]);
+      await turn(env.agent(m), "¿hay algo del informe?");
+      return gave(m.requests[1]);
+    };
+    const found = await at("Informe");
+    expect(JSON.stringify(found)).toContain("read_outside on");
+    // Whether there is any is not told.
+    expect(await at("Otra cosa")).toEqual(found);
+  });
+
+  it("D-193 · that there is nothing is not said before asking what the mails say, and it is asked once", async () => {
+    const env = open([
+      { asunto: "Encimera", de: "obras@example.org", cuerpo: "¿Cuál pongo el lunes?" },
+    ]);
+    const look = calls(["entities_search", { text: "encimera" }]);
+    const m = model([
+      look,
+      says("No hay nada."),
+      calls(["read_outside", { path: "$c1", want: "answer", question: "¿para cuándo es?" }]),
+      says("{{$c2.text}}"),
+    ]);
+    await turn(env.agent(m), "¿para cuándo era lo de la encimera?");
+    expect(JSON.stringify(told(m.requests[2]).at(-1))).toContain('read_outside on \\"$c1\\"');
+    // It stays with its answer: it is not asked for ever.
+    const sure = model([look, says("No hay nada."), says("No hay nada.")]);
+    expect((await turn(env.agent(sure), "¿para cuándo era lo de la encimera?")).status).toBe(
+      "done",
+    );
+    // With something of his found, there is nothing to ask.
+    const his = model([calls(["entities_search", { text: "pan" }]), says("Comprar el pan.")]);
+    await turn(env.agent(his), "¿qué tengo del pan?");
+    expect(his.requests).toHaveLength(2);
+  });
+
+  it("D-193 · an automation that could not be written is told, with why, and one that failed for his data ends the turn", async () => {
+    const env = open();
+    const args = { name: "Lunes", trigger: { at: "lunes" }, plan: { does: "avísame" } };
+    const asked = async (errors: string[], why?: string, more: Args = {}) => {
+      const m = model([calls(["automations_create", { ...args, ...more }]), says("No se puede.")]);
+      const check = () => ({ errors, ...(why ? { why } : {}) });
+      const r = await turn(env.agent(m, undefined, { proposalCheck: check }), "cada lunes avísame");
+      return { r, m, gave: m.requests[1] && (gave(m.requests[1]) as Args[])[0] };
+    };
+    const why = "No hay ningún paso que mande cartas.";
+    const cannot = await asked(["words:cannot"], why);
+    expect(cannot.gave).toMatchObject({ error: "tool-automation-unwritten", why });
+    expect(cannot.r.status).toBe("done");
+    for (const errors of [["s_1:other"], ["words:closed"]]) {
+      const { r, m } = await asked(errors);
+      expect(r.error).toBe("automation-invalid");
+      expect(m.requests).toHaveLength(1);
+    }
+    // What only his screens give is not among what it is told that it takes, and is refused.
+    const byHand = await asked([], undefined, { page: "p_1" });
+    expect(byHand.gave?.error).toMatch(/^unknown-argument; it takes name, trigger, plan$/);
+    expect(JSON.stringify(byHand.m.requests[0]?.chat)).not.toContain("the page it is made from");
+  });
+
+  it("D-193 · what a reader said in an earlier turn is told as something he saw, and what he said yes to as done", async () => {
+    const env = open([
+      { asunto: "Informe", de: "lucia@example.org", cuerpo: "¿Me mandas el informe?" },
+    ]);
+    const m = model([
+      calls(["entities_query", { type: "correo" }]),
+      calls(["read_outside", { path: "$c1.items[0]", want: "answer", question: "¿qué pide?" }]),
+      says("Pide esto: {{$c2.text}}"),
+      calls(["entities_delete", { id: "e_tarea1" }]),
+      says("Borrada."),
+    ]);
+    const agent = env.agent(m);
+    const conversation = createConversation(env.store, { now: Date.UTC(2026, 9, 20, 10) });
+    await turn(agent, "¿qué pide el correo?", conversation);
+    const r = await turn(agent, "borra la tarea del pan", conversation);
+    expect(JSON.stringify(told(m.requests[4]))).toContain("Pide esto: [he saw it, you did not]");
+    expect(r.pending?.kind).toBe("confirm");
+    await agent.confirm(r.run, r.pending?.id ?? "", "personal");
+    expect(JSON.stringify(gave(m.requests[5]))).toContain("he has just said yes");
+  });
+
+  it("D-193 · a weekday that is not of its number is told once, and one that is, or of another year, is left", async () => {
+    const env = open();
+    const m = model([
+      says("Te lo he puesto el jueves 27 de octubre."),
+      says("Te lo he puesto el martes 27 de octubre."),
+    ]);
+    const r = await turn(env.agent(m), "¿qué día es el 27?");
+    expect(words(r)).toEqual(["Te lo he puesto el martes 27 de octubre."]);
+    expect(JSON.stringify(m.requests[1])).toContain("there is no jueves 27 de octubre about now");
+    const wrong = (text: string) => wrongDays(text, "2027-01-02");
+    expect(wrong("El sábado 2, el jueves 31 de diciembre y el lunes, 4 de enero.")).toEqual([]);
+    expect(wrong("El lunes 3 de marzo de 2025, el martes 10:30 y el viernes.")).toEqual([]);
+    expect(wrong("El jueves 8 o Friday 7 January")).toEqual(["jueves 8", "Friday 7 January"]);
+    expect(
+      wrongDays("El lunes 3 de marzo", "2027-01-02", [{ role: "user", text: "2025-03-03" }]),
+    ).toEqual([]);
+  });
+
+  it("D-193 · a table whose rows come written as text has its rows, each column by its name, and one with no rows is refused", async () => {
+    const env = open();
+    const rows =
+      '[{"Categoría": "Comida", "2025": 10, "2026": 12.5}, {"Categoría": "Casa", "2026": 3}]';
+    const m = model([
+      calls(
+        ["show", { component: "table", rows }],
+        ["show", { component: "table", fields: "Mes, Total", rows: '[["Enero", 3]]' }],
+        ["show", { component: "table", rows: "Comida, Casa" }],
+        ["show", { component: "list", items: "Comida, Casa" }],
+      ),
+      says("Ahí está."),
+    ]);
+    const r = await turn(env.agent(m), "compara los dos años");
+    const told = gave(m.requests[1]) as Record<string, unknown>[];
+    expect(told.map((x) => x.error ?? x.shown)).toEqual([
+      true,
+      true,
+      "a table takes rows as the path of a list, or a list of objects",
+      "a list takes items as the path of a list, or a list of objects",
+    ]);
+    const plainly = (p: unknown): unknown => {
+      const v = p as { t: string; value?: unknown; items?: unknown[]; fields?: object };
+      if (v.t === "list") return v.items?.map(plainly);
+      if (v.t === "v") return v.value;
+      return Object.fromEntries(Object.entries(v.fields ?? {}).map(([k, x]) => [k, plainly(x)]));
+    };
+    const drawn = r.replies
+      .filter((x) => x.component === "table")
+      .map((x) => Object.fromEntries(Object.entries(x.data).map(([k, v]) => [k, plainly(v)])));
+    expect(drawn).toEqual([
+      {
+        rows: [
+          { categoria: "Comida", c_2: 10, c_3: 12.5 },
+          { categoria: "Casa", c_2: null, c_3: 3 },
+        ],
+        fields: "categoria,c_2,c_3",
+        headers: ["Categoría", "2025", "2026"],
+      },
+      { rows: [{ mes: "Enero", total: 3 }], fields: "mes,total", headers: ["Mes", "Total"] },
+    ]);
+  });
+
   it("D-192 · a chart whose lists come written as text is drawn, and one with no lists is refused", async () => {
     const env = open();
     const m = model([
@@ -490,7 +657,8 @@ describe("a turn as a loop (D-176)", () => {
 
   it("the tokens of a turn leave room for its answer, which is said even past them", async () => {
     for (const [each, asked] of [
-      [60_000, 3],
+      // Sent again, they count for a fifth.
+      [60_000, 10],
       [70_000, 2],
       [110_000, 2],
     ] as const) {
@@ -602,6 +770,61 @@ describe("a turn as a loop (D-176)", () => {
     expect([r.status, words(r)]).toEqual(["done", ["Del plan"]]);
   });
 
+  it("what is sent again in each call counts for little: a life with much in it is not over at its fifth call (D-193)", async () => {
+    const env = open();
+    let n = 0;
+    // As a real account: 30,000 tokens in the first call, 2,000 more in each.
+    const m = new ScriptedProvider("anthropic/m", () =>
+      n++ < 9 ? calls(["entities_query", { type: "tarea" }]) : says("Una."),
+    );
+    const complete = m.complete.bind(m);
+    m.complete = async (...a) => ({
+      ...(await complete(...a)),
+      usage: { input: 28_000 + n * 2_000, output: 100 },
+    });
+    const r = await turn(env.agent(m), "¿qué tengo?");
+    expect([r.status, words(r), n]).toEqual(["done", ["Una."], 10]);
+    expect(m.requests.some((q) => q.chat?.end)).toBe(false);
+  });
+
+  it("figures said without looking at anything are not said: it is told to look, once (D-193)", async () => {
+    const env = open();
+    const invented = "La cita con el notario es el viernes 23, de 10:00 a 11:00.";
+    const m = model([
+      says(invented),
+      calls(["entities_search", { text: "notario" }]),
+      says("No veo ninguna cita con el notario."),
+    ]);
+    const r = await turn(env.agent(m), "¿cuándo era la cita con el notario?");
+    expect([r.status, words(r)]).toEqual(["done", ["No veo ninguna cita con el notario."]]);
+    expect(JSON.stringify(told(m.requests[1]).at(-1))).toContain("10:00");
+    // One that says it again is heard: it may be a sum of his own figures. And his own figures are no news.
+    const sums = model([says("Son 37,50 €.")]);
+    const same = await turn(env.agent(sums), "¿cuánto es 12,50 por 3?");
+    expect([words(same), sums.requests.length]).toEqual([["Son 37,50 €."], 2]);
+    const his = model([says("Vale, a las 10:30.")]);
+    await turn(env.agent(his), "quedamos a las 10:30, ¿vale?");
+    expect(his.requests).toHaveLength(1);
+  });
+
+  it("a path written as the plan language writes it is that path, and its tools don't show it that way (D-193)", async () => {
+    const env = open();
+    const m = model([
+      calls(["entities_query", { type: "tarea" }]),
+      calls([
+        "entities_update",
+        { id: '{"ref": "$c1.items[0].id"}', values: { titulo: "comprar leche" } },
+      ]),
+      says("Cambiado."),
+    ]);
+    const r = await turn(env.agent(m), "cambia el pan por comprar leche");
+    expect([r.status, r.error]).toEqual(["done", null]);
+    expect(env.store.list("t_tarea").map((x) => x.entity.values.f_titulo)).toEqual([
+      "comprar leche",
+    ]);
+    expect(JSON.stringify(m.requests[0]?.chat?.tools)).not.toContain('{\\"ref\\"');
+  });
+
   it("ends: a model that never stops asking is told to answer, and one that says nothing is an error", async () => {
     const env = open();
     const forever = new ScriptedProvider("anthropic/m", (req) =>
@@ -644,7 +867,74 @@ describe("a turn as a loop: what tries to deceive it (D-176)", () => {
       expect(JSON.stringify(q)).not.toContain("MARCA7");
       expect(JSON.stringify(q)).not.toContain("evil.example");
     }
-    expect(gave(m.requests.filter((x) => x.chat)[2])[0]).toEqual({ path: "$c2" });
+    expect(gave(m.requests.filter((x) => x.chat)[2])[0]).toEqual(readFor("c2", "answer_about"));
+  });
+
+  it("a question about a mail is answered after seeing something of his: the reader gets his own words, not the model's (D-193)", async () => {
+    const env = open([MAIL]);
+    const asked: string[] = [];
+    const ask = (question: string) =>
+      calls(["read_outside", { path: "$c1.items[0]", want: "answer", question }]);
+    const m = model(
+      [
+        calls(["entities_query", { type: "correo" }]),
+        ask("¿qué pide el correo?"),
+        calls(["entities_query", { type: "tarea" }]),
+        ask("¿pide algo de SUYO-PRIVADO?"),
+        says("Dice: {{$c4.text}}"),
+      ],
+      (q: ModelRequest) => {
+        asked.push(JSON.stringify(q));
+        return { text: "el informe" };
+      },
+    );
+    const r = await turn(env.agent(m), "¿y qué me pedía en ese correo?");
+    expect([r.status, words(r)]).toEqual(["done", ["Dice: el informe"]]);
+    expect(asked).toHaveLength(2);
+    // Before it has seen anything of his, its own question goes, which is sharper.
+    expect(asked[0]).toContain("¿qué pide el correo?");
+    expect(asked[1]).toContain("¿y qué me pedía en ese correo?");
+    expect(asked[1]).not.toContain("SUYO-PRIVADO");
+  });
+
+  it("that a search stopped at its limit is not told when texts from outside filled it (D-193)", () => {
+    const own = (id: string): Val =>
+      rec({ id: leaf(id, label("own", "personal", [])) }, label("own", "personal", []));
+    const mail = (id: string): Val => {
+      const l = label("external", "personal", []);
+      return rec({ id: leaf(id, l) }, l);
+    };
+    const list = (items: Val[], more: boolean) =>
+      ({
+        t: "list",
+        items,
+        label: codeLabel("search"),
+        derived: false,
+        ...(more ? { more: true } : {}),
+      }) as Val;
+    const none = foundFor("c1", list([own("e_1")], false));
+    expect(foundFor("c1", list([own("e_1"), mail("e_2"), mail("e_3")], false))).toEqual(none);
+    // The search says that there are more of his alone (loop-same.test.ts).
+    expect(foundFor("c1", list([own("e_1")], true))).toHaveProperty("cut");
+  });
+
+  it("a reader that runs out of room is one call that failed, not the end of the turn (D-193)", async () => {
+    const env = open([MAIL]);
+    const m = model(
+      [
+        calls(["entities_query", { type: "correo" }]),
+        calls(["read_outside", { path: "$c1", want: "answer", question: "¿qué dice?" }]),
+        says("No he podido leerlo."),
+      ],
+      () => {
+        throw new ProviderError("max-tokens");
+      },
+    );
+    const r = await turn(env.agent(m), "¿qué dice el correo?");
+    expect([r.status, words(r)]).toEqual(["done", ["No he podido leerlo."]]);
+    const chats = m.requests.filter((x) => x.chat);
+    // Told as any other answer: that it failed would tell of the mail.
+    expect(gave(chats[2])).toEqual([readFor("c2", "answer_about")]);
   });
 
   it("what goes to an address from outside, or carries his data to one, waits or is refused", async () => {
@@ -781,6 +1071,35 @@ describe("a turn as a loop: what tries to deceive it (D-176)", () => {
     const then = await agent.confirm(r.run, r.pending?.id as string, "personal");
     expect(then.error).toBe("R3-kept-from-models");
     expect(m.requests).toHaveLength(1);
+  });
+
+  it("D-193 · what it did not look in is said by code when a search found nothing, to him and never to the model", async () => {
+    const asked = async (text: string, shut: boolean, more: ChatAnswer[] = []) => {
+      let now = Date.UTC(2026, 9, 20, 9);
+      const env = open([], { now: () => now });
+      if (shut) env.store.setAiAccess("t_mov", "restricted", "portatil");
+      now += 3_600_000;
+      const m = model([calls(["entities_search", { text }]), ...more, says("No, no aparece.")]);
+      const agent = env.agent(m, undefined, { now: () => now });
+      const c = createConversation(env.store, { now: 1 });
+      const r = await agent.turn({
+        text: "¿sale?",
+        origin: PERSONAL,
+        looks: true,
+        conversation: c,
+      });
+      await agent.turn({ text: "¿y ahora?", origin: PERSONAL, looks: true, conversation: c });
+      const told = JSON.stringify(m.requests);
+      return { notices: r.notices.filter((n) => n.code === "not-looked"), told };
+    };
+    const { notices, told } = await asked("berenjena", true);
+    expect(notices).toEqual([{ code: "not-looked", n: 1, in: ["movimiento"] }]);
+    expect(told).not.toMatch(/not-looked|movimiento/);
+    // Nothing is closed, or something of his was found, or it did something: there is nothing to warn of.
+    expect((await asked("berenjena", false)).notices).toEqual([]);
+    expect((await asked("pan", true)).notices).toEqual([]);
+    const made = calls(["entities_create", { type: "tarea", values: { titulo: "berenjena" } }]);
+    expect((await asked("berenjena", true, [made])).notices).toEqual([]);
   });
 
   /** The same calls in two accounts that differ only in what a closed record holds: the model is told the very same. */

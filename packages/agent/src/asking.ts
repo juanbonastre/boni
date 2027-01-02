@@ -103,6 +103,8 @@ Answer: {"steps": [...], "remove": ["<id>"], "arrows": {"add": [...], "remove": 
 - "cannot": when the request cannot be done with these steps and collections, one sentence that says why to the user, in
   "language", with everything else empty. Never invent a collection, a field, an option or an automation: use only keys of the input.
 
+A draft with no steps is an automation to be made whole: its first step is the trigger that starts it, and with no other way
+said to give what it finds or works out, "notify" tells it to him.
 Change as little as possible: do what was asked and nothing else, and leave out of "steps" every step that stays the same.
 Every step needs a path of arrows from a trigger. No loops.
 
