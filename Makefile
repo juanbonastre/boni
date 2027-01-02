@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help setup dev build check timed test map e2e bench-chrome bench-observations desktop package bench-electron \
-	server e2e-boni boni-desktop package-boni e2e-boni-desktop e2e-calendar-desktop conciliacion
+	server e2e-boni boni-desktop package-boni e2e-boni-desktop e2e-calendar-desktop conciliacion walk
 
 help: ## List available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -56,6 +56,9 @@ e2e: ## Run Playwright tests (system Chrome): Boni Calendar, then Boni
 
 e2e-boni: ## Only Boni's Playwright tests (apps/boni-web)
 	$(QUEUE) pnpm exec playwright test -c playwright.boni.config.ts $(ARGS)
+
+walk: ## Presses everything in Boni at random and says what looks broken; SEED=<n> another walk, STEPS=<n> longer (docs/agents/live-round.md)
+	$(QUEUE) env WALK_SEED=$(or $(SEED),1) WALK_STEPS=$(or $(STEPS),250) pnpm exec playwright test -c playwright.walk.config.ts
 
 boni-desktop: ## Run Boni's desktop app (Electron) with the built web app
 	pnpm --filter @boni/boni-web build

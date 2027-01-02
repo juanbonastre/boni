@@ -1032,6 +1032,18 @@ const jobOf = (name) => {
   return ci.slice(start, next ? start + 1 + next.index : undefined);
 };
 
+test("T-25 · a target of the Makefile with a folder's name is phony, or make does nothing and says it is done", () => {
+  const make = readFileSync(join(ROOT, "Makefile"), "utf8");
+  const phony = /^\.PHONY:((?:.*\\\n)*.*)/m.exec(make)?.[1].split(/[\s\\]+/) ?? [];
+  const folders = new Set(trackedFiles(".").map((f) => f.split("/")[0]));
+  const named = [...make.matchAll(/^([\w-]+):/gm)].map((m) => m[1]).filter((t) => folders.has(t));
+  assert.ok(named.length > 0, "no target has a folder's name: this test looks at nothing");
+  assert.deepEqual(
+    named.filter((t) => !phony.includes(t)),
+    [],
+  );
+});
+
 test("T-25 · the local check and CI's `check` run the same quick passes, and neither the timed tests", () => {
   const make = readFileSync(join(ROOT, "Makefile"), "utf8");
   const steps = /^check:.*\n((?:\t.*\n)+)/m.exec(make)?.[1] ?? "";
