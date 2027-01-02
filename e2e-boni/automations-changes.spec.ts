@@ -4,7 +4,7 @@
  * «Ejecuciones» and «Publicar» say it. What starts them, and its limits, is apps/server/src/automations/changes.test.ts's;
  * here, what is seen and what is sent.
  */
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { arrow, step, testOf } from "./automation-data.ts";
 import {
   BEFORE,
@@ -382,6 +382,19 @@ test.describe("on the phone", () => {
   });
 });
 
+/** Whether a box shows the words it holds: measured in its own letter, beside its arrow. */
+const readWhole = (box: Locator) =>
+  box.evaluate((el: HTMLSelectElement | HTMLInputElement) => {
+    const s = getComputedStyle(el);
+    const pen = document.createElement("canvas").getContext("2d");
+    if (!pen) return "no canvas";
+    pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const words = "selectedOptions" in el ? (el.selectedOptions[0]?.text ?? "") : el.value;
+    const room =
+      el.clientWidth - Number.parseFloat(s.paddingLeft) - Number.parseFloat(s.paddingRight);
+    return pen.measureText(words).width + 16 <= room ? "whole" : `«${words}» in ${room} px`;
+  });
+
 test("D-194 · a condition of «Cuando cambia una colección» is read whole: its field, «menor que» and a negative figure, each in its box", async ({
   page,
 }) => {
@@ -402,20 +415,29 @@ test("D-194 · a condition of «Cuando cambia una colección» is read whole: it
   await expect(value).toBeVisible();
   const ends = (r: { y: number; height: number } | null) => (r ? r.y + r.height : Number.NaN);
   expect((await value.boundingBox())?.y).toBeGreaterThanOrEqual(ends(await op.boundingBox()));
-  // The words of each box, measured in its own letter, beside its arrow.
   const boxes = await where.locator(".db-filter-row").locator("select.input, input.input").all();
   expect(boxes.length).toBeGreaterThanOrEqual(6);
-  for (const box of boxes)
-    expect(
-      await box.evaluate((el: HTMLSelectElement | HTMLInputElement) => {
-        const s = getComputedStyle(el);
-        const pen = document.createElement("canvas").getContext("2d");
-        if (!pen) return "no canvas";
-        pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-        const words = "selectedOptions" in el ? (el.selectedOptions[0]?.text ?? "") : el.value;
-        const room =
-          el.clientWidth - Number.parseFloat(s.paddingLeft) - Number.parseFloat(s.paddingRight);
-        return pen.measureText(words).width + 16 <= room ? "whole" : `«${words}» in ${room} px`;
-      }),
-    ).toBe("whole");
+  for (const box of boxes) expect(await readWhole(box)).toBe("whole");
+});
+
+test("D-194 · a field of «Buscar por» is read whole on a computer's screen: its name goes over it", async ({
+  page,
+}) => {
+  const keeps = step("s_01jguarda", "Guardar libro", "collection", {
+    action: "upsert",
+    collection: "libros",
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page, [{ id: ID, name: "Guarda", updated: 1, ...row([changes(), keeps]) }]);
+  await openCanvas(page, "Guarda", 2);
+  await openStep(page, keeps.id);
+  const by = param(page, "match");
+  await by.getByRole("button", { name: "Añadir" }).click();
+  const field = by.locator(".auto-entry-body select");
+  await expect.poll(async () => (await optionsIn(field)).length).toBeGreaterThan(1);
+  // The name of a field of eighteen letters, as «Última modificación»: no sample has one so long.
+  await field.evaluate((el: HTMLSelectElement) => {
+    el.add(new Option("Última modificación", "x", true, true));
+  });
+  expect(await readWhole(field)).toBe("whole");
 });

@@ -453,3 +453,41 @@ test.describe("on a phone", () => {
     await expect(page.locator(".m-item-main", { hasText: "Ruta de la sierra" })).toHaveCount(0);
   });
 });
+
+for (const phone of [false, true])
+  test.describe(phone ? "a phone" : "a computer", () => {
+    test.use(
+      phone
+        ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
+        : { viewport: { width: 1280, height: 800 } },
+    );
+    test(`D-194 · on a ${phone ? "phone" : "computer"}, with something already chosen, the list opens under the box and what is typed is seen`, async ({
+      page,
+    }) => {
+      await openApp(page, "/?still");
+      if (phone) {
+        await page.locator(".m-fab").tap();
+        await page.locator(".m-capture").first().tap();
+      } else
+        await page.locator(".doc-actions").getByRole("button", { name: "Apuntar gasto" }).click();
+      const field = page.locator(".field", { hasText: "Categor" });
+      const box = field.locator("input");
+      await box.fill("a");
+      await box.press("Enter");
+      await expect(field.locator(".picked-chip")).toBeVisible();
+      await box.fill("zanjax");
+      const list = field.getByRole("listbox");
+      await expect(list).toBeVisible();
+      // Both read at once: the form moves while it opens.
+      const under = () =>
+        field.evaluate((f) => {
+          const input = f.querySelector("input")!.getBoundingClientRect();
+          const top = document.elementFromPoint(input.x + 40, input.y + input.height / 2);
+          return [
+            top?.tagName,
+            f.querySelector(".options")!.getBoundingClientRect().y >= input.bottom,
+          ];
+        });
+      await expect.poll(under).toEqual(["INPUT", true]);
+    });
+  });

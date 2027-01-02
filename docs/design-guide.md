@@ -3072,7 +3072,8 @@ AU-222). Who answers it or puts it away is what the server
   control on the right, seven rows at most (AU-75); an option added has «Quitar» at its end, and «Añadir opción»
   after the rows lists the ones not there yet (it is gone when none is left). The controls are the seven of the
   catalogue and no other (AU-80): a value (a box, «Fijo» or «Expresión»: below), a choice (a select), yes or
-  no (a switch), a list (each entry one folded line saying what it holds, «Fila 1» while empty, opened to edit it), the conditions (the views' filter
+  no (a switch), a list (each entry one folded line saying what it holds, «Fila 1» while empty, opened to edit it, each
+  name over its control where the entry is narrow, D-194), the conditions (the views' filter
   editor, «Propiedad · Condición · valor», «Añadir filtro», «Filtro avanzado» for one level of groups, the value
   fixed or an expression, on its own line under the other two so that each is read whole, D-194), the fields of a row («Campo · Valor») and a picker (the account's collections by name).
   «Ajustes» is the same six rows in every step (AU-78): Si falla (Parar, Seguir, Salir por error), Reintentos (veces
