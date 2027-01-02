@@ -239,7 +239,8 @@ test("D-187 · half of one is nobody's choice, and it can go; the bar still offe
   const second = { ...model, name: "second", url: "https://example.com/second.tar.bz2" };
   const { voice, o } = world(t, { models: [model, second], stalls: true });
   const going = voice.get(() => {}, "second");
-  await new Promise((ok) => setTimeout(ok, 10));
+  // Its first bytes are on the disk: on a busy machine they take longer than any fixed wait.
+  await t.waitFor(() => assert.equal(voice.all()[1].have, 5));
   // While it comes, it is the one that the bar shows too, and it cannot be taken away.
   assert.deepEqual([voice.used().name, voice.state().coming], ["second", true]);
   assert.equal(await voice.remove("second"), false);
