@@ -3525,6 +3525,10 @@ html.widget-page body {
 .m-app .field-label {
   font-size: 14px;
 }
+/* «Siguiente» of the keyboard stops with the field over the sticky buttons, not under them (D-194). */
+.m-app .field :is(input, textarea, select, button) {
+  scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom));
+}
 .m-app .field-help,
 .m-app .field-error,
 .m-app .form-error {
