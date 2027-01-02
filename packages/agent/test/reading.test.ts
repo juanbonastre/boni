@@ -382,6 +382,18 @@ describe("the text the «Revisora» may rewrite reaches it only as code binds it
     expect(r.requests).toHaveLength(1);
   });
 
+  it("D-193 · a line with the reader's own instructions copied at its end is kept without them", () => {
+    const line = "Lucía pide el informe antes del viernes";
+    const said = (x: string) => checkReader("summarize_each", { items: [{ line: x }] }, [], 1);
+    const kept = { ok: { items: [{ line }] } };
+    expect(said(line)).toEqual(kept);
+    expect(said(`${line} (150 characters at most, plain text, no links)`)).toEqual(kept);
+    expect(said(`${line}. 150 caracteres max, texto plano`)).toEqual(kept);
+    // His own hundred and fifty is no instruction.
+    const his = "El anuncio tiene 150 caracteres";
+    expect(said(his)).toEqual({ ok: { items: [{ line: his }] } });
+  });
+
   it("AU-211 · the «Revisora»'s new text is one checked plain text: absent or null as none, a string within 4000 characters, nothing else", () => {
     const base = { rules: [], examples: [] };
     expect(checkReader("review_reading", base)).toEqual({ ok: base });

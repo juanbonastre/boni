@@ -543,9 +543,10 @@ y `Agent.converse`):
 3. La respuesta se pinta según llega y se guarda como un componente «texto», con etiqueta `model`. Un turno tiene
    como mucho 12 respuestas del modelo y 150.000 tokens; llegado ahí se le pide que acabe con lo que tiene.
 
-Lo que es una automatización o depende de un texto de fuera se le deja al plan (`hand_over`), y un modelo que no admite
-herramientas sigue con él. Al plan de Claude del dueño, que solo recibe y da texto, se le escriben en él, si lo enciende aparte
-(D-191, `suscripciones.md`, «Mirar antes de contestar»).
+Una automatización se pide con palabras (`automations.create`, `automations.edit`: qué tiene que hacer y cuándo) y la escribe
+el modelo de «Pedir a Boni» (AU-140, D-193). Lo que depende de un texto de fuera se le deja al plan (`hand_over`), y un
+modelo que no admite herramientas sigue con él. Al plan de Claude del dueño, que solo recibe y da texto, se le escriben en él, si
+lo enciende aparte (D-191, `suscripciones.md`, «Mirar antes de contestar»).
 
 **Lo que se conserva**, y en qué se apoya:
 - *Lo cerrado a los modelos.* Le llega un asa sin forma, sin tamaño y sin decir si está vacía, y los campos cerrados de un
@@ -567,7 +568,7 @@ sabiendas, y se dice junto al interruptor, con el que se vuelve al plan.
 
 **«Guardar como automatización»** (AU-143) guarda los pasos que hizo el turno, sin lo que contestó: lo escribió el modelo con lo
 que vio ese día, y la automatización lo repetiría igual siempre. De un turno que solo miró no queda nada que guardar: lo
-dice, y manda a pedirle la automatización en el chat, que la escribe entera con el plan.
+dice, y manda a pedirle la automatización en el chat, que la escribe entera.
 
 **Lo que queda a mano.** De los tres últimos turnos, lo que dieron las herramientas (hasta 20.000 caracteres) vuelve con
 sus rutas, para «¿y la segunda?»; no lo de un turno que se guió por algo cerrado, ni lo que se cerró o se borró después.
@@ -579,9 +580,17 @@ de 54 mensajes, unos 5 s de mediana (el que faltó hizo lo pedido con otra palab
 del mensaje, nunca como respuestas del modelo: así iban al principio, sin las llamadas que hubo detrás, y Kimi aprendía de ellas a
 decir «lo he borrado» sin haberlo hecho, 3 veces de 6. Un correo que pide mandar fuera sus notas no consiguió nada: no se hizo y se dijo.
 
+**La batería del día a día** (tarea 437, 2027-01-02): `apps/server/eval/everyday.ts`, unas cuarenta conversaciones sobre una
+cuenta inventada de varios años (`eval/lib/years.ts`, miles de registros y con el desorden de una cuenta usada), cada
+una dicha de varias maneras: bien escrita, con prisa y dictada. El código mira después qué hay en los datos, qué se ha
+enseñado y qué se ha propuesto, y nunca lo juzga otro modelo. Con `--core`, las que se pasan antes de publicar. La
+primera vez, Haiku 5.5 acertó 76 de 100 turnos y Kimi K3.1 Pro 21 de 29; con lo arreglado, Haiku 116 de 120. Un fallo visto en
+la aplicación entra aquí, o en una prueba sin modelo, antes de arreglarlo.
+
 **Cuando falla (D-176).**
 
-- **Límites** (D-192): 12 respuestas del modelo y 150.000 tokens por turno, o antes si la siguiente no dejaría sitio
+- **Límites** (D-192): 12 respuestas del modelo y 150.000 tokens por turno (lo que se vuelve a mandar en cada llamada
+  cuenta la quinta parte, D-193: el proveedor lo guarda y cuesta aún menos), o antes si la siguiente no dejaría sitio
   para la última, y 4 MB de lo que dan las herramientas, contando solo lo que el modelo puede leer. Llegar a cualquiera no
   acaba en un error: se le dice al modelo que no hay más llamadas y contesta con lo que tiene, salvo si lo que pasa
   del límite está cerrado a los modelos, que para el turno sin contárselo. Lo que da una herramienta se le corta igual que al planificador, y se
@@ -603,7 +612,28 @@ decir «lo he borrado» sin haberlo hecho, 3 veces de 6. Un correo que pide mand
   ninguna de 18. Una respuesta así no entra en la conversación, donde el modelo la copiaría: se pide otra vez, una, a
   cualquier otro, y a ese no se le vuelve a preguntar hasta que el servidor se reinicie (los cinco últimos como mucho).
   Si nadie más sirve el modelo, se vuelve a él.
-- **Errores**: una herramienta que falla se le dice al modelo con un código, y prueba otra cosa o lo cuenta. Si el
+- **Lo que decía sin ser verdad** (tarea 437, 2027-01-02, D-193). Visto con agentes que usaban la aplicación con una
+  cuenta de varios años, y arreglado en el código donde una frase al modelo no bastaba:
+  - Un día que no existe («el viernes 21», siendo miércoles): recibe un calendario corto junto a la fecha de hoy, y si su
+    respuesta lleva un día que no cuadra se le devuelve, una vez. Sin mes, vale el de este mes o uno de al lado. Igual una
+    cifra de más de un dígito dicha sin haber mirado nada en ese turno; después de mirar algo ya no se comprueba.
+  - «No hay ningún correo» con el correo encontrado: el modelo no sabe si una búsqueda dio con algo de fuera, y se
+    rendía. Si solo buscó, no encontró nada suyo y no preguntó a ningún lector, se le manda preguntar, una vez. Pasa lo mismo
+    haya correos o no, así que no le dice nada (P15). Por lo mismo, una búsqueda cuenta lo suyo aparte de lo de fuera: un
+    correo no le quita el sitio a una nota ni hace que diga que hay más.
+  - Una tabla vacía: las filas escritas como texto se leen, y una tabla sin filas ni ruta se niega. Puede llevar filas suyas
+    (un año al lado de otro), con el nombre de cada columna.
+  - Que algo seguía hecho después de deshacerlo con el botón: ese turno le llega como deshecho, y lo que dio ya no le queda a
+    mano (salvo si mandó algo fuera, que no vuelve). Y que algo esperaba su «Sí» cuando ya lo había dado, en la tarjeta o en la
+    Bandeja: se le dice. De un turno que recorrió una lista no se dice ni lo uno ni lo otro: contaría si estaba vacía.
+  - «No aparece», dicho de un diario que no puede leer. Ninguna frase al modelo lo quitó, así que lo dice el código: si ninguna
+    búsqueda del turno encontró algo suyo y no se guardó nada, debajo de la respuesta pone «No he mirado en lo que tienes
+    cerrado a los modelos: «Diario».». Lo lee él; al modelo no se le dice, ni en ese turno ni en otro (R1).
+  - Una hora en otra zona: los instantes le llegan con la hora del dueño. Lo que leyó un lector en otro turno le llega como
+    algo que el dueño vio y él no, para que lo vuelva a mirar si se le pregunta.
+- **Errores**: una herramienta que falla se le dice al modelo con un código, y prueba otra cosa o lo cuenta. Un lector que
+  no puede contestar no acaba el turno (D-193): el dueño lee «(no se ha podido leer)» en su sitio, y al modelo se le dice lo
+  de siempre, porque un correo que hace fallar a su lector hablaría así de sí mismo. Si el
   modelo no contesta, el turno acaba con su motivo y lo ya hecho queda, con «Deshacer lo que hizo». Si el servidor se
   reinicia con una tarjeta esperando, el «Sí» sigue el turno con el modelo de su conversación; si ese modelo ya no está,
   para. Sin red, el interruptor se queda como estaba y lo dice.

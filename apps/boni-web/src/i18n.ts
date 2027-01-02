@@ -5179,7 +5179,8 @@ const es = {
     "Boni ha guardado un recuerdo escrito por el modelo: no lo usará hasta que lo confirmes.",
   "notice.memory-refused":
     "Ya dijiste que no a recordar esto. Para que lo recuerde, escríbelo con tus palabras: «recuerda que…».",
-  "notice.schema-changed": "Boni ha cambiado tus tipos o campos (puedes deshacerlo).",
+  "notice.schema-changed":
+    "Boni ha cambiado tus colecciones o sus propiedades (puedes deshacerlo).",
   "notice.proposals": "{n} propuestas en la bandeja",
   "notice.proposals.one": "1 propuesta en la bandeja",
   "notice.saved-in": "Guardado en {where}.",
@@ -5187,6 +5188,7 @@ const es = {
   "notice.nothing-found": "No he encontrado nada de eso, así que no he hecho nada.",
   "notice.part-not-found": "Algo de lo que pedías no lo he encontrado.",
   "notice.nothing-to-do": "No había nada que hacer ni que contarte.",
+  "notice.not-looked": "No he mirado en lo que tienes cerrado a los modelos: {where}.",
   "notice.stopped-there": "Algo de lo que pedías no lo he encontrado, y ahí he parado.",
   "notice.where.name": "«{name}»",
   "notice.where.more": "{where} y {n} más",
@@ -11633,7 +11635,7 @@ const en: Record<Key, string> = {
     "Boni saved a memory the model wrote: it won't use it until you confirm it.",
   "notice.memory-refused":
     "You already said no to remembering this. To have it remembered, write it in your own words: “remember that…”.",
-  "notice.schema-changed": "Boni changed your types or fields (you can undo it).",
+  "notice.schema-changed": "Boni changed your collections or their properties (you can undo it).",
   "notice.proposals": "{n} proposals in the inbox",
   "notice.proposals.one": "1 proposal in the inbox",
   "notice.saved-in": "Saved in {where}.",
@@ -11641,6 +11643,7 @@ const en: Record<Key, string> = {
   "notice.nothing-found": "I found nothing of that, so I did nothing.",
   "notice.part-not-found": "Some of what you asked for, I did not find.",
   "notice.nothing-to-do": "There was nothing to do, or to tell you.",
+  "notice.not-looked": "I did not look in what you keep closed to the models: {where}.",
   "notice.stopped-there": "Some of what you asked for, I did not find, and I stopped there.",
   "notice.where.name": "“{name}”",
   "notice.where.more": "{where} and {n} more",

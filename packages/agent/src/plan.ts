@@ -116,7 +116,8 @@ const REPLY_DATA: Readonly<Record<(typeof REPLY_COMPONENTS)[number], string[]>> 
   number: ["value", "unit", "caption"],
   // `group`: a field of the items; the list shows one section per value, in the items' order (decided 2026-11-02).
   list: ["items", "fields", "caption", "group"],
-  table: ["rows", "fields", "caption"],
+  // `headers`: what each of `fields` is called, when the rows are the answer's own and no collection names them.
+  table: ["rows", "fields", "caption", "headers"],
   // Bars (or a line) of numbers the tools gave, one per label: `kind` "bar" or "line".
   chart: ["labels", "values", "kind", "unit", "caption"],
   // A run drawn in the conversation (task 92): its way from what started it to where it ended, «Ampliar» to the map.
@@ -137,6 +138,8 @@ export interface PlanCatalog {
   } | null;
   /** The plan is a turn's (the planner's, a button's): `CODE_READERS` are refused. */
   turn?: boolean;
+  /** It is a turn that looks before it acts, and nothing is done yet: what it read does not keep it from taking a turn back. */
+  undoLate?: boolean;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -488,7 +491,7 @@ export function validatePlan(
             errors.push(`${where}.args: turn-not-from-history`);
           if (inEach) errors.push(`${where}: undo-in-each`);
           if (undoes++ > 0) errors.push(`${where}: undo-once`);
-          if (calls > 0) errors.push(`${where}: undo-not-first`);
+          if (calls > 0 && !catalog.undoLate) errors.push(`${where}: undo-not-first`);
         }
         calls++;
         break;

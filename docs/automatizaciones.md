@@ -3723,8 +3723,17 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   encender o ejecutar desde un turno es una confirmación suya. «Probada en seco»: antes de guardarse la propuesta,
   su documento corre como «Probar» sin estar guardado en ningún sitio (`tryOnly` con el documento, `tryProposal`):
   sin fila de prueba, sin escribir nada, con los campos del disparador vacíos en un turno; una que falla en un paso
-  o no puede empezar no se propone y el turno recibe el paso y su error, y una que termina o espera en «Preguntar»
-  sí.
+  o no puede empezar no se propone y el turno acaba ahí, con el paso y su error en el registro, y una que termina o
+  espera en «Preguntar» sí.
+  **Con sus palabras** (tarea 437, 2027-01-02, D-193): desde la tarea 130, las que escribía el modelo de la conversación
+  perdían el disparador y ninguna con una hora llegaba a proponerse. Ahora un turno dice qué tiene que hacer y cuándo
+  (`words`), y el documento lo escribe el de «Pedir a Boni» (`askFromTurn`, AU-141) desde un borrador vacío, o sobre la que se
+  cambia, con sus mismas comprobaciones y límites: así hay un solo sitio que sabe escribir automatizaciones. El documento entero
+  (`automation`) queda para su mano y el MCP, y no se le ofrece al modelo (`byHand`). Si no se puede escribir, un turno
+  que mira antes de contestar recibe el motivo y lo cuenta (sin el motivo si hay
+  funciones guardadas, que pueden traer palabras de un paquete); si usa algo cerrado a los modelos o falla al probarse, acaba sin decírselo,
+  porque eso depende de sus datos. Lo que el dueño cierra a los modelos no llega tampoco a este (R3), y si el turno leyó algo
+  sensible recibe las palabras del dueño en vez de las del modelo de la conversación.
 - **AU-141** (F19, hecho) · «Pedir a Boni» en el editor: el dueño describe un cambio y Boni lo propone sobre el
   borrador, marcando cada paso nuevo, cambiado o quitado, para aceptarlo o no.
   Hecho en la tarea 89 (2026-12-30, D-112). El botón está en la barra de «Probar», al pie del lienzo, y la cabecera sigue con
@@ -3747,6 +3756,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   nuevo no se acepta, los que iban a sus lados quedan unidos, y uno que no se deja quitar vuelve a su sitio. Si lo que queda
   marcado necesita algo que no lo está (un aviso que cita un paso nuevo, una flecha de una salida que no se abre), lo
   dice, «Incompleta: falta otro cambio en «…»», y no se puede aceptar (`incomplete`).
+  Desde la tarea 437 (D-193) escribe también las que se piden en la conversación: con el borrador vacío, el primer paso es
+  el que la pone en marcha.
   Fuera de este PR: los pasos que trabajan con una página («Mostrar en un bloque» y los otros tres, que necesitan elegir una
   página y un bloque) y pedir una automatización entera en el lienzo vacío de «Nueva», que hoy se hace en la conversación
   (AU-140). Los casos para un modelo de verdad están en `apps/server/eval/automations.ts`: se corren a mano y con tope.

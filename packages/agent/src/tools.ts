@@ -16,6 +16,7 @@ import {
   newColumn,
   newId,
   newOption,
+  plannerMaySee,
   raiseSensitivity,
   sameName,
   type TypeDef,
@@ -177,6 +178,8 @@ export interface ArgSpec {
   describe: string;
   /** Only the owner's acceptance of a proposal gives it (`acceptsRun`, P28): it is told to no planner. */
   acceptedOnly?: true;
+  /** What the owner's screens give and a model is not told of: it says the same in words (`automations.create`). */
+  byHand?: true;
 }
 
 /** The read-only view of the store every tool gets. */
@@ -342,6 +345,8 @@ export interface Caps {
     now?: () => number;
     /** The owner's zone: the day «hoy» is, and the one a date-time falls on. */
     zone?: string;
+    /** A turn that looks first: what a search finds of his is counted apart from what is from outside (P15). */
+    apart?: true;
     functions?: unknown;
     service?: unknown;
   };
@@ -1519,7 +1524,7 @@ export function coreTools(): ToolRegistry {
           "only those that came in (were made) in the last this many days, newest first (1 to 365)",
       },
     },
-    run({ store, now }, a) {
+    run({ store, now, apart }, a) {
       const def = a.type ? typeByKey(store, str(a.type)) : undefined;
       const limit = optNum(a.limit, 20, 100);
       // Recent (task 71, decided 2026-11-05: a search offered too many mails): looked for among many, kept those
@@ -1530,7 +1535,7 @@ export function coreTools(): ToolRegistry {
       const ids = store.search(str(a.text), {
         ...(def ? { type: def.id } : { types: others }),
         // One more, to know that it is cut.
-        limit: days ? 500 : limit + 1,
+        limit: days || apart ? 500 : limit + 1,
       });
       const types = store.schema().types;
       let items = ids.map((id) => store.get(id)).filter((s): s is StoredEntity => s !== null);
@@ -1540,16 +1545,26 @@ export function coreTools(): ToolRegistry {
           .filter((s) => s.entity.created >= from)
           .sort((x, y) => y.entity.created - x.entity.created);
       }
-      const rows = items.slice(0, limit + 1).map((s) => entityVal(s, types[s.entity.type]));
+      const closed = store.opaqueIn?.(def ? [def.id] : others);
+      const valOf = (s: StoredEntity) => entityVal(s, types[s.entity.type]);
+      if (apart && !closed) {
+        // Each up to the limit by itself: a mail that took the place of one of his, or made it say that there are more,
+        // would be told (D-193).
+        const all = items.map(valOf);
+        const isHis = (v: Val) => plannerMaySee(deepLabel(v));
+        const his = all.filter(isHis);
+        const rows = [...his.slice(0, limit), ...all.filter((v) => !isHis(v)).slice(0, limit)];
+        return {
+          ...list(rows, join(codeLabel("search"), ...rows.map(deepLabel))),
+          ...(his.length > limit ? { more: true as const } : {}),
+        };
+      }
+      const rows = items.slice(0, limit + 1).map(valOf);
       // Which entities matched says something about their text: the list carries their labels. So does which did not:
       // where some are closed to the models, that none of those was found is theirs too (D-133).
       const found = rows.slice(0, limit).map(deepLabel);
       const l = join(codeLabel("search"), ...found);
-      return cutRows(
-        rows,
-        limit,
-        store.opaqueIn?.(def ? [def.id] : others) ? { ...l, noModel: true } : l,
-      );
+      return cutRows(rows, limit, closed ? { ...l, noModel: true } : l);
     },
   });
   r.register({
@@ -1880,6 +1895,8 @@ export function neutralize(text: string, had = ""): string {
 }
 
 export interface CapsContext {
+  /** A turn that looks first (`Caps.read`). */
+  apart?: true;
   leave?: NonNullable<Caps["draft"]["leave"]>;
   search?: NonNullable<Caps["egress"]["search"]>;
   page?: NonNullable<Caps["egress"]["page"]>;
@@ -2545,6 +2562,7 @@ export function makeCaps(c: CapsContext): Caps {
       store: ro,
       now: c.now,
       ...(c.zone ? { zone: c.zone } : {}),
+      ...(c.apart ? { apart: c.apart } : {}),
       ...(c.origin ? { origin: c.origin } : {}),
       ...(c.functions !== undefined ? { functions: c.functions } : {}),
       ...(c.service !== undefined ? { service: c.service } : {}),

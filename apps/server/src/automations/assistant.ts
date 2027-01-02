@@ -31,6 +31,7 @@ import {
   abilities,
   blocking,
   type Cell,
+  FORMAT,
   FormatError,
   keepOwnDuring,
   keepOwnExamples,
@@ -44,9 +45,10 @@ import {
 } from "@boni/automations";
 import { join, type Label } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
+import { askFromTurn } from "./asking.ts";
 import { boniOwn } from "./boni.ts";
 import { collectionNamed } from "./collections.ts";
-import { attached } from "./library.ts";
+import { attached, libraryOf } from "./library.ts";
 import { aiProblems, contextOf, outsideOf } from "./publish.ts";
 import {
   createAutomation,
@@ -68,7 +70,19 @@ const PROPOSED_ID = "a_propuesta";
 const NAME_MAX = 80;
 const code = codeLabel("automations");
 
-/** What a model gives: a document whole (the MCP), or a name and a plan (a turn's) to translate. */
+const NO_WORDS = 'say in "words" what it has to do and when, or what changes in it, a new name too';
+const blank = (): Automation => ({
+  format: FORMAT,
+  id: PROPOSED_ID,
+  version: 0,
+  // Its name is the conversation's model's to say, and no part of what the other one is given.
+  name: "Nueva",
+  steps: [],
+  arrows: [],
+  settings: {},
+});
+
+/** What is given: a document whole (the MCP, a turn's once written), or a name and a turn's plan to translate. */
 export interface ProposalInput {
   /** The automation it changes (`automations.edit`); none: a new one. */
   id?: string | null;
@@ -250,18 +264,35 @@ export async function checkProposal(
   tool: string,
   args: Readonly<Record<string, Val>>,
   dry: DryHand,
-): Promise<{ args: Record<string, Val> } | { errors: string[] }> {
+): Promise<{ args: Record<string, Val> } | { errors: string[]; why?: string }> {
   if (!(PROPOSING as readonly string[]).includes(tool)) return { errors: ["not-a-proposal"] };
   const v = (k: string) => (args[k] ? plain(args[k] as Val) : undefined);
   const id = v("id");
   if (tool === "automations.edit" && (typeof id !== "string" || !id))
     return { errors: ["id:missing"] };
-  const p = proposalDoc(store, registry, {
-    id: tool === "automations.edit" ? (id as string) : null,
-    automation: v("automation"),
-    name: v("name"),
-    plan: v("plan"),
-  });
+  const over = tool === "automations.edit" ? (id as string) : null;
+  let automation: unknown = v("automation");
+  // A model says it in words, and the one that writes automations writes it, as in «Pedir a Boni» (D-193).
+  if (automation === undefined) {
+    const name = String(v("name") ?? "")
+      .trim()
+      .slice(0, NAME_MAX);
+    if (!over && !name) return { errors: ["name:bad-name"] };
+    const words = String(v("words") ?? "").trim();
+    if (!words) return { errors: ["words:missing"], why: NO_WORDS };
+    const r = await askFromTurn(store, over, words, blank(), dry);
+    if (!("automation" in r)) {
+      if ("error" in r) return { errors: [`words:${r.error}`] };
+      if (!("refused" in r)) return { errors: ["words:unfit"] };
+      // One of his, or a saved function, may have someone else's words in it (a package's), and what is said could be theirs.
+      return {
+        errors: [`words:${r.refused}`],
+        ...(r.refused === "cannot" && !over && !libraryOf(store).length ? { why: r.why } : {}),
+      };
+    }
+    automation = name ? { ...r.automation, name } : r.automation;
+  }
+  const p = proposalDoc(store, registry, { id: over, automation });
   if (!p.ok) return { errors: p.problems };
   const labels = Object.values(args).map(deepLabel);
   const said = join(labels[0] as Label, ...labels.slice(1));

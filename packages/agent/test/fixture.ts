@@ -85,6 +85,7 @@ export function testRegistry(): ToolRegistry {
       name: { role: "content", required: true, describe: "its name" },
       trigger: { role: "definition", required: true, describe: "what starts it" },
       plan: { role: "definition", required: true, describe: "what it does" },
+      page: { role: "option", describe: "the page it is made from", byHand: true },
     },
     run: () => {
       throw new Error("only proposed");

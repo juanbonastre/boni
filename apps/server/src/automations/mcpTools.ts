@@ -27,6 +27,7 @@ import { proposalDoc, proposeAutomation } from "./assistant.ts";
 import { boniOwn, refusalCode, stepErrorCode } from "./boni.ts";
 import { libraryOf } from "./library.ts";
 import { type Held, heldOf } from "./mailAgain.ts";
+import { paramOf } from "./paramTold.ts";
 import { publishedOf } from "./published.ts";
 import { summaryOf } from "./runs.ts";
 import { isError, tryOnly } from "./service.ts";
@@ -105,18 +106,6 @@ const typeOf = (t: StepTypeSpec) => ({
     outputs: a.outputs,
     params: a.params.filter(told).map(paramOf),
   })),
-});
-
-/** One parameter as a model reads it, the MCP's or the one the editor asks (asking.ts). */
-export const paramOf = (p: ParamSpec): Record<string, unknown> => ({
-  key: p.key,
-  control: p.control,
-  ...(p.required ? { required: true } : {}),
-  ...(p.shape ? { shape: true } : {}),
-  ...(p.control === "value" ? { of: p.of } : {}),
-  ...(p.control === "choice" ? { options: p.options, ...(p.many ? { many: true } : {}) } : {}),
-  ...(p.control === "list" ? { columns: p.columns.map(paramOf) } : {}),
-  ...(p.when ? { when: p.when } : {}),
 });
 
 /**

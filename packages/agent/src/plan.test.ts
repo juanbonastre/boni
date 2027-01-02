@@ -208,6 +208,15 @@ describe("the conversation's questions and the correction of a past turn (§3.4,
     ).toEqual(["step 2.args.values.args[1]: history-only-turn"]);
     // After a write it would leave that write half undone; twice, or per item, it is not one correction.
     expect(check([create, undo({ ref: "$history[0].turn" })])).toEqual(["step 2: undo-not-first"]);
+    // A turn that looks may have looked before; the agent says so only while nothing is done (D-193).
+    const look = { id: "q", op: "call", tool: "entities.create", args: { type: { lit: "tarea" } } };
+    const late = validatePlan(
+      { version: 1, steps: [look, undo({ ref: "$history[0].turn" })] },
+      { ...withUndo, undoLate: true },
+      "",
+      ["history"],
+    );
+    expect(late.ok).toBe(true);
     expect(
       check([undo({ ref: "$history[0].turn" }), { ...undo({ ref: "$history[1].turn" }), id: "v" }]),
     ).toEqual(["step 2: undo-once", "step 2: undo-not-first"]);

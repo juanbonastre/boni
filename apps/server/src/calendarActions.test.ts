@@ -241,12 +241,16 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     });
     expect(warn.status).toBe("done");
     expect(JSON.stringify(mine()[0]?.raw.reminders)).toContain("1d@18:00");
+    // A model is told which ring, or it writes down what he asked to be reminded of where nothing will (D-193).
+    const rings = async () => (await listed()).find((c) => c.id === id);
+    expect(await rings()).toMatchObject({ reminds: true });
 
     // Undo of a run takes back what it did, newest first: an older one, while a later change stands on the same
     // calendars, waits (a change since then wins).
     expect(await undo(token, green.run)).toBe("cannot-undo");
     expect(await undo(token, warn.run)).toBe(1);
     expect(JSON.stringify(mine()[0]?.raw.reminders ?? null)).not.toContain("1d@18:00");
+    expect(await rings()).not.toHaveProperty("reminds");
     expect(await undo(token, green.run)).toBe(1);
     expect(mine()[0]?.def.color).not.toBe("#22c55e");
 

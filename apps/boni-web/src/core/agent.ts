@@ -193,13 +193,15 @@ export interface ConfirmRow {
   marks: string[];
   /** The field's name as the owner reads it, for a row of one field of a record. */
   name?: string;
-  /** An entity's title, next to its id. */
+  /** An entity's title: said in its id's place. */
   detail?: string;
+  /** Of a record named by its title, its collection's name. */
+  of?: string;
   /** The value is a box's, «true» or «false»: said as «Sí» or «No». */
   box?: true;
   /** Asked for and given no value (a field of an automation, AU-142). */
   empty?: true;
-  /** When a proposal of the Bandeja would be (its day and time): the card words the day in the owner's language. */
+  /** A record's own day, or when a proposal of the Bandeja would be (its day and time): the card words the day in the owner's language. */
   when?: { day: string; start?: string };
   /** What the proposal of an automation's run would change: said as its card in the Bandeja says it. */
   asks?: RunAsks;
@@ -2745,6 +2747,7 @@ export function parseConfirmView(v: unknown): ConfirmView | null {
       marks: strs(r.marks),
       ...(str(r.name, 80) ? { name: str(r.name, 80) as string } : {}),
       ...(str(r.detail, 300) ? { detail: str(r.detail, 300) as string } : {}),
+      ...(str(r.of, 300) ? { of: str(r.of, 300) as string } : {}),
       ...(r.empty === true ? { empty: true as const } : {}),
       ...(r.box === true && (value === "true" || value === "false") ? { box: true as const } : {}),
       ...(whenOf(r.when) ? { when: whenOf(r.when) as { day: string; start?: string } } : {}),

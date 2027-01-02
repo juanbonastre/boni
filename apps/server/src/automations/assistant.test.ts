@@ -9,7 +9,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakePlanner } from "@boni/agent";
+import { fakePlanner, type ModelProvider } from "@boni/agent";
 import { type Automation, keepOwnModels, webPrint } from "@boni/automations";
 import { issueSession } from "@boni/identity";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -23,6 +23,7 @@ import { LoginGuard } from "../limits.ts";
 import { seed } from "../seed.test-util.ts";
 import { acceptAutomationProposal, automationProposalView, proposalDoc } from "./assistant.ts";
 import { BONI_AUTHOR } from "./boni.ts";
+import { wireAutomationModels } from "./modelsOf.ts";
 import { publish } from "./publish.ts";
 import { publishedOf } from "./published.ts";
 import { CREATE, docOf, ok, START, ZONE } from "./run.test-util.ts";
@@ -73,6 +74,9 @@ type Turn = {
   error: string | null;
   pending: { kind: string; id: string } | null;
 };
+/** What the model that writes automations answers, in order, and what it was asked. */
+const edits: unknown[] = [];
+const asked: unknown[] = [];
 async function turnOf(token: string, text: string, steps: unknown[]): Promise<Turn> {
   plans.push({ version: 1, steps });
   return (await send(token, "POST", "/api/agent/turn", { text })).body as unknown as Turn;
@@ -124,6 +128,12 @@ const orderPlan = (nota: string) => ({
   ],
 });
 
+const MONDAY = { key: "r1", every: "week", day: "monday", at: "08:00" };
+const arrow = (from: string, to: string) => ({
+  from: { step: from, output: "main" },
+  to: { step: to, input: "main" },
+});
+
 /** One of his automations, by his hand: made, with a «Sí» of his, and published once. */
 function his(name: string): { id: string; doc: Automation } {
   const store = host.store(1);
@@ -153,6 +163,23 @@ beforeAll(async () => {
     json: plans.shift(),
     usage: { input: 1, output: 1 },
     model: "fake",
+  });
+  const writer: ModelProvider = {
+    id: "fake-writer",
+    privacy: "local",
+    complete: async (request) => {
+      asked.push(request.input);
+      return { json: edits.shift(), usage: { input: 1, output: 1 }, model: "fake" };
+    },
+  };
+  wireAutomationModels({
+    models: {
+      stepProvider: () => ({ provider: writer, model: writer.id, tag: null, key: "server" }),
+      overBudget: () => false,
+      resolveModel: () => ({ refused: "no-model" }),
+      offered: () => false,
+    },
+    accountOf: () => 1,
   });
   host = new AgentHost({ dataDir: dir, providers: { planner, reader: planner } });
   app = makeApp({
@@ -191,6 +218,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  wireAutomationModels(null);
   server.closeAllConnections();
   await new Promise((r) => server.close(r));
   app.close();
@@ -205,12 +233,31 @@ describe("an automation proposed by a model (F16)", () => {
     const store = host.store(1);
     const before = store.journal.automations().length;
     // The model writes a plan whose order it would make with «Sí» (a turn's call is the person's own).
+    edits.push({
+      steps: [
+        { id: "new1", name: "Lunes", type: "schedule", params: { rules: [MONDAY] } },
+        {
+          id: "new2",
+          name: "Apuntar",
+          type: "collection",
+          params: {
+            collection: "pedido",
+            action: "create",
+            fields: [{ field: "nota", value: "del lunes" }],
+            permission: "yes",
+          },
+        },
+      ],
+      remove: [],
+      arrows: { add: [arrow("new1", "new2")], remove: [] },
+      cannot: null,
+    });
     const turn = await turnOf(token, "cada lunes apunta un pedido", [
       {
         id: "p",
         op: "call",
         tool: "automations.create",
-        args: { name: lit("Pedido del lunes"), plan: lit(orderPlan("del lunes")) },
+        args: { name: lit("Pedido del lunes"), words: lit("cada lunes apunta un pedido") },
       },
     ]);
     expect(turn.status).toBe("done");
@@ -257,6 +304,11 @@ describe("an automation proposed by a model (F16)", () => {
     const made = r.body.automation as string;
     const draft = open(store, made);
     expect(draft?.automation.name).toBe("Pedido del lunes");
+    // It starts by itself when he said (D-193), and the model that wrote it was given his words.
+    expect(draft?.automation.steps.find((s) => s.type === "schedule")?.params.rules).toEqual([
+      MONDAY,
+    ]);
+    expect(asked.at(-1)).toMatchObject({ request: "cada lunes apunta un pedido" });
     expect(JSON.stringify(draft?.automation)).not.toContain("del cuerpo");
     expect(yeses(draft?.automation)).toBe(0);
     // A draft: never published, never on.
@@ -276,7 +328,7 @@ describe("an automation proposed by a model (F16)", () => {
         id: "e",
         op: "call",
         tool: "automations.edit",
-        args: { id: lit(mine.id), name: lit("Pedidos de la tienda"), plan: lit(orderPlan("otro")) },
+        args: { id: lit(mine.id), automation: lit({ ...mine.doc, name: "Pedidos de la tienda" }) },
       },
     ]);
     expect(turn.status).toBe("done");
@@ -390,7 +442,7 @@ describe("an automation proposed by a model (F16)", () => {
         id: "p",
         op: "call",
         tool: "automations.create",
-        args: { name: lit(""), plan: lit({ version: 1, steps: [] }) },
+        args: { name: lit(""), words: lit("algo del diario") },
       },
     ]);
     expect(bad.error).toBe("automation-invalid");
