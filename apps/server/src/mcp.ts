@@ -44,7 +44,7 @@ import {
   rolesOf,
   type TypeDef,
 } from "@boni/entities";
-import { FUNCTION_LIMITS, manifestErrors } from "@boni/extensions";
+import { type ExtensionManifest, FUNCTION_LIMITS, manifestErrors } from "@boni/extensions";
 import type { Scope } from "@boni/identity";
 import { DEFAULT_LIMITS as BOX_LIMITS, MAX_LIMITS as BOX_MAX } from "@boni/sandbox";
 import {
@@ -106,6 +106,7 @@ import {
   MCP_CALL,
 } from "./inboxCard.ts";
 import { fitArgs, unknownIn } from "./mcpArgs.ts";
+import { LEAST, type Outside, outsideOf } from "./mcpOutside.ts";
 import { modelMeasures, type StoreMeasures } from "./measures.ts";
 import { bankFeed } from "./money/bankState.ts";
 import { moneyKept } from "./money/month.ts";
@@ -174,6 +175,8 @@ interface Ctx {
   run: string;
   /** What of the owner's entities this call sends back to the model (the audit). */
   seen: Seen[];
+  /** What it was given from outside before this call, and so what it writes may be made of (D-200). */
+  outside?: Outside;
   /** What the Bandeja's cards are checked against now (task 73): the clock, the zone and the external calendars. */
   inbox?: (store: UserStore) => InboxContext;
   /** The zone the account's days are in (the server's). */
@@ -684,12 +687,16 @@ function asked<T>(f: () => T): T {
   }
 }
 
+/** Whether this assistant was given the note itself: what an extension's function read for it is no reading of its own. */
+const readBy = (c: Ctx, s: { by: string; tool: string }) =>
+  s.by === whoOf(c) && s.tool !== "mcp.extensions_run";
+
 /**
  * The version of a note this assistant read last, by the audit; none when it never read it. One that only gave its title
  * (a list of changes, a note another points to) says nothing of the rest: with no other, the first of them.
  */
 function readLast(c: Ctx, id: string): number | undefined {
-  const seen = c.store.audit.seenBy(id).filter((s) => s.by === `mcp:${c.device}`);
+  const seen = c.store.audit.seenBy(id).filter((s) => readBy(c, s));
   const title = (s: (typeof seen)[number]) =>
     s.body === null &&
     s.fields.length <= 1 &&
@@ -705,23 +712,66 @@ function textRead(c: Ctx, id: string, version: number): number {
   const by = `mcp:${c.device}`;
   const brought = c.store.audit
     .seenBy(id)
-    .find((s) => s.by === by && s.body === "text" && s.version <= version)?.version;
+    .find((s) => readBy(c, s) && s.body === "text" && s.version <= version)?.version;
   if (brought === undefined || brought === version) return version;
   const others = c.store.unseen(id, { version: brought }, (x) => x.by === by);
   return others.includes(BODY) ? brought : version;
 }
 
+/** The audit of an extension's function that answers an assistant: the values from outside among those it read. */
+function seenByFunction(c: Ctx, m: ExtensionManifest, name: string, ids: Iterable<string>): void {
+  const reads = m.functions?.find((f) => f.name === name)?.reads ?? [];
+  for (const id of ids) {
+    const s = c.store.get(id, { body: false });
+    const t = s && c.store.schema().types[s.entity.type];
+    if (!s || !t) continue;
+    const keys = reads.find((r) => r.collection === t.key)?.fields ?? [];
+    const from = (f: string) => s.labels[f]?.integrity === "external";
+    const given = t.fields
+      .filter((f) => from(f.id) && keys.includes(f.id === t.titleField ? "$title" : f.key))
+      .map((f) => f.id);
+    const body = keys.includes("$text") && from(BODY);
+    if (given.length || body)
+      c.seen.push({
+        entity: id,
+        type: t.id,
+        version: s.entity.version,
+        fields: given,
+        shapes: [],
+        body: body ? "text" : null,
+        files: [],
+      });
+  }
+}
+
+/** The kinds of property whose value is words, which may say anything. */
+const WORDS: ReadonlySet<FieldDef["type"]> = new Set(["text", "longtext", "url", "email", "phone"]);
+/** What this assistant was given from outside, once for the whole call. */
+const outside = (c: Ctx): Outside => {
+  c.outside ??= outsideOf(c.base, whoOf(c), c.now());
+  return c.outside;
+};
+
 function writer(c: Ctx) {
   const run = c.run;
   const meta = { actor: "agent" as const, run, device: c.device, by: `mcp:${c.device}` };
   const def = (t: string) => c.store.schema().types[t] as TypeDef;
-  const lbl = (t: string, f: FieldDef | null) =>
+  const plainLbl = (t: string, f: FieldDef | null) =>
     label(
       "model",
       f?.sensitivity ?? def(t).sensitivity,
       [{ kind: "model", id: `mcp:${c.device}` }],
       Boolean(def(t).thirdParty),
     );
+  /** The label of what it writes: a model's, and from outside when it is made with something that is (D-200). */
+  const lbl = (t: string, f: FieldDef | null, value: unknown, least?: number) =>
+    outside(c).of(plainLbl(t, f), value, least);
+  /** The label of a note's text made of `said` and of the text it had; `whole`: nothing else is left of that one. */
+  const textLbl = (s: StoredEntity, said: unknown, whole = false) => {
+    const was = s.labels[BODY];
+    const least = whole || was === undefined ? LEAST.text : LEAST.added;
+    return outside(c).over(lbl(s.entity.type, null, said, least), was);
+  };
   /** The options this call made in a list, by the property: a word said another way makes one, and it is told. */
   const fresh: Record<string, string[]> = {};
   const made = () => (Object.keys(fresh).length ? { new_options: fresh } : {});
@@ -732,7 +782,7 @@ function writer(c: Ctx) {
     )
       fresh[f.name] = [...(fresh[f.name] ?? []), name.trim()];
     try {
-      return optionIn(c.store, t, f, name, (x) => lbl(x.from ?? t, x), meta, {
+      return optionIn(c.store, t, f, name, (x) => lbl(x.from ?? t, x, name, LEAST.name), meta, {
         ambiguous: "refuse",
         // A new option changes the collection it is made in: it is not for one who may only propose.
         may: (x) => {
@@ -832,7 +882,8 @@ function writer(c: Ctx) {
             if (raw === "")
               throw new ToolFail(`${name}: "" is no value of it: null leaves it empty`);
         }
-      out[f.id] = { value: v, label: lbl(t.id, f) };
+      // What is chosen among what there is, a tick, a day or an amount says no words.
+      out[f.id] = { value: v, label: WORDS.has(f.type) ? lbl(t.id, f, v) : plainLbl(t.id, f) };
     }
     return out;
   };
@@ -844,7 +895,7 @@ function writer(c: Ctx) {
         `${name}: no option "${made?.join('", "')}", and this change only waits for the owner: use one there is, or ask him to add it`,
       );
   };
-  return { run, meta, lbl, writes, made, noneMade };
+  return { run, meta, lbl, plainLbl, textLbl, writes, made, noneMade };
 }
 
 // ------------------------------------------------------------------ the tools
@@ -1417,11 +1468,10 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
           : { type: "string" },
     ]),
   );
-  const argsOf = (c: Ctx, a: Args): Record<string, Val> => {
-    const said = saidBy(c);
+  const argsOf = (c: Ctx, a: Args, as = (_: unknown) => saidBy(c)): Record<string, Val> => {
     const args: Record<string, Val> = {};
     for (const k of Object.keys(def.args))
-      if (a[k] !== undefined) args[k] = leaf(a[k] as never, said);
+      if (a[k] !== undefined) args[k] = leaf(a[k] as never, as(a[k]));
     return args;
   };
   return {
@@ -1431,14 +1481,16 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
     actions: [t.action],
     argsOf,
     async call(c, a) {
-      const said = saidBy(c);
+      // A page with something from outside in it goes on being so, whatever is changed in it.
+      const page = typeof a.page === "string" ? c.base.get(a.page, { body: false }) : null;
+      const said = Object.values(page?.labels ?? {}).reduce(outside(c).over, saidBy(c));
       // What the page would leave out of a block or a view is said, and nothing is made (D-108).
       const left = leftOfBlock(a.block) ?? leftOfView(a.view);
       if (left) throw new ToolFail(`${a.view === undefined ? "bad-block" : "bad-view"}: ${left}`);
       if (t.action === "schema.set_view" && (a.view === undefined) !== (a.remove === true))
         throw new ToolFail("give view, or remove: true (or view: null) to take the tab out");
       const open = openToModels(c, def, a);
-      const args = argsOf(c, open);
+      const args = argsOf(c, open, (v) => outside(c).of(said, v, LEAST.name));
       if (def.name === "schema.update_field") keepsLinks(c, open);
       const meta = { actor: "agent" as const, run: c.run, device: c.device, by: `mcp:${c.device}` };
       try {
@@ -1965,9 +2017,9 @@ const TOOLS: Tool[] = [
         const twice = writes[t.titleField]?.value;
         if (twice !== undefined && twice !== title)
           throw new ToolFail("title: given twice, and not the same: give it in title alone");
-        writes[t.titleField] = { value: title, label: w.lbl(t.id, null) };
+        writes[t.titleField] = { value: title, label: w.lbl(t.id, null, title) };
         const body = a.body === "" ? undefined : optStr(a.body, "body");
-        if (body) writes[BODY] = { value: body, label: w.lbl(t.id, null) };
+        if (body) writes[BODY] = { value: body, label: w.lbl(t.id, null, body) };
         if (may(c, t, "write", { writes }) === "propose") {
           w.noneMade();
           return proposed(c, "entities.create", t, null, writes);
@@ -2028,9 +2080,9 @@ const TOOLS: Tool[] = [
       const made = c.store.create(
         t.id,
         {
-          [t.titleField]: { value: name, label: w.lbl(t.id, null) },
-          [FILE_FIELD]: { value: sha, label: w.lbl(t.id, null) },
-          [FOLDER_FIELD]: { value: folder, label: w.lbl(t.id, null) },
+          [t.titleField]: { value: name, label: w.lbl(t.id, null, name, LEAST.name) },
+          [FILE_FIELD]: { value: sha, label: w.plainLbl(t.id, null) },
+          [FOLDER_FIELD]: { value: folder, label: w.lbl(t.id, null, folder, LEAST.name) },
         },
         w.meta,
       );
@@ -2092,7 +2144,12 @@ const TOOLS: Tool[] = [
         next = now.slice(0, at) + neu + now.slice(at + old.length);
       }
       const w = writer(c);
-      const writes = { [BODY]: { value: next || null, label: w.lbl(t.id, null) } };
+      const writes = {
+        [BODY]: {
+          value: next || null,
+          label: w.textLbl(s, a.body ?? a.new_text, a.body !== undefined),
+        },
+      };
       return writeNote(
         c,
         w,
@@ -2118,7 +2175,7 @@ const TOOLS: Tool[] = [
       const text = str(a.text, "text", MAX_TEXT);
       const next = appendMarkdown(now, text);
       const w = writer(c);
-      const writes = { [BODY]: { value: next, label: w.lbl(t.id, null) } };
+      const writes = { [BODY]: { value: next, label: w.textLbl(s, text) } };
       if (may(c, t, "write", { id: s.entity.id, writes }) === "propose")
         return proposed(c, "entities.update", t, s.entity.id, writes);
       c.store.update(s.entity.id, writes, w.meta);
@@ -2404,7 +2461,7 @@ const TOOLS: Tool[] = [
         {
           op: "describe_type",
           type: t.id,
-          description: text ? { text, label: w.lbl(t.id, null) } : null,
+          description: text ? { text, label: w.lbl(t.id, null, text) } : null,
         },
         w.meta,
       );
@@ -2458,7 +2515,8 @@ const TOOLS: Tool[] = [
         }
       });
       const w = writer(c);
-      const lbl = label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }], false);
+      // Its names, by which the chat's model knows it: a description a model wrote is not told to it (A-11).
+      const lbl = outside(c).of(saidBy(c), [name, a.title_property, props], LEAST.name);
       const known = v.ro.schema().types;
       const title = optStr(a.title_property, "title_property", 80)?.trim();
       try {
@@ -2644,6 +2702,8 @@ const TOOLS: Tool[] = [
         ...(a.data !== undefined ? { data: { value: a.data, label: outside } } : {}),
       });
       const shut = r.label?.noModel === true;
+      // What it gives back, its failure too, may have any of what it read: of that, what is from outside was given to the assistant (D-200).
+      if (!shut && r.read) seenByFunction(c, ext.manifest, name, r.read.keys());
       if (!r.ok) throw new ToolFail(shut ? `the function failed (${r.error})` : r.message);
       const plan = shut ? null : dryRun(c.store, r.changeSet, r.read);
       if (!apply) return { summary: r.changeSet.summary ?? "", dryRun: plan };
@@ -3105,6 +3165,7 @@ async function answer(c: Ctx, said: unknown): Promise<unknown | null> {
             : {};
       c.run = `${MCP_CALL}${randomUUID()}`;
       c.seen = [];
+      delete c.outside;
       // Every call is in the audit: who (this device's MCP), what with which arguments (no long texts), what
       // of the owner's entities went back to the model, and whether it failed.
       const record = (result: unknown) =>

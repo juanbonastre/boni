@@ -280,6 +280,20 @@ interface Label {
 - **Las etiquetas las pone el código, nunca el modelo**, y **se heredan**: combinar valores da la integridad más baja y
   la sensibilidad más alta, y une las fuentes. Un resumen de un correo sigue siendo `external`. Una tarea que el dueño crea a
   mano tomando el título de un correo es `external` en ese campo, aunque la entidad la haya creado él.
+- **Lo que escribe un asistente conectado** (D-200). El asistente lee a la vista lo que hay, también los correos, y nadie ve
+  qué hace con ello, así que la etiqueta sale de lo que Boni le dio, que está en la auditoría
+  (`apps/server/src/mcpOutside.ts`). Es `external`, con sus fuentes (diez como mucho):
+  - lo que va sobre un texto o una página que ya lo era, aunque se escriba entero de nuevo;
+  - lo que lleva ocho palabras seguidas de un texto de fuera que se le dio en los últimos 7 días, o entero uno más corto
+    (de cuatro o más);
+  - lo que escribe en la hora siguiente a leer entero un texto de fuera, o una propiedad de 40 palabras o más, que una lista
+    ya da entera: puede ser un resumen.
+
+  Las etiquetas no deben extenderse hasta que el chat no lea nada de lo que apunta un asistente. Por eso la hora no cuenta
+  si aquel texto ya lo escribió un modelo en un registro que no vino de fuera (una tarea sacada de un correo, la nota de otro asistente); un nombre o un bloque
+  de una página necesita cuatro palabras, y lo que se añade a un texto que no es de fuera, ocho; y lo que no dice palabras
+  (un tic, un día, una cifra, una opción que ya estaba) no se marca. Lo que queda fuera: lo dicho con otras palabras
+  pasada la hora o después de ver solo títulos, lo copiado en trozos más cortos, una dirección suelta, y lo que el dueño cambió o borró del todo entre leerlo y copiarlo.
 - **Orden de integridad:** `user > own > imported > ambient > model > external`.
 - **Procedencia por campo:** `field_prov (entity, field, label, op)`, el último hecho de cada campo (`docs/datos.md`
   DT-11), guarda la etiqueta del último valor escrito en cada campo. La etiqueta de la entidad es la combinación de las
@@ -718,7 +732,7 @@ Es una función pura: `decide(call, ctx) → allow | deny(motivo) | confirm(vist
 | P21 | `touch` (su toque: aceptar o rechazar una propuesta de la Bandeja, `inbox.accept` / `inbox.reject`; `docs/sistema.md` §4.1, F10) | confirm, y solo en un turno del dueño desde un dispositivo personal: la tarjeta la pinta el código con el título de cada propuesta y su colección; deny con argumentos externos, en un flujo, en segundo plano o por el MCP (no tiene herramienta) |
 | P22 | `screen` (la pantalla del dueño: `screen.open`, `screen.highlight`, `screen.scroll`, `screen.filter`; `docs/sistema.md` §4.7, F9) | allow solo en un turno suyo (la conversación, un flujo que él ejecuta a mano); no toca datos ni pasa por el almacén. deny con argumentos o una condición de fuera, en segundo plano, en una miniapp o por el MCP (no tiene herramienta) |
 | P23 | `read` de una herramienta que ve (`sees`: `files.read`, un archivo que el dueño soltó en la ventana o señala; `docs/sistema.md` §4.7, A-24) | allow solo en un turno suyo (la conversación): su texto va a un lector en cuarentena y sus imágenes a un modelo que ve, nunca al planificador. deny con un archivo o un control de fuera, en un flujo, en segundo plano, en una miniapp, en una propuesta aceptada o por el MCP (no tiene herramienta). La herramienta además solo lee el sitio que dio la pantalla, de una colección abierta entera a la IA |
-| P24 | Un asistente por el MCP (origen `assistant`: cada herramienta del MCP, por cada acción registrada que es; `docs/sistema.md` §4.1, A-26) | solo desde un dispositivo personal (su ficha es del dueño). allow leer (salvo lo que ve, P23) y escribir, cambiar colecciones o mandar una nota a la papelera (su `undo` la devuelve); propose con algo de fuera (P4) y un flujo (P19); deny lo que pide confirmación o borra para siempre (P5: no hay tarjeta en el MCP), su toque (P21), ejecutar un flujo (P8), una pieza (P20), su pantalla (P22) y lo que sale (enviar, descargar) |
+| P24 | Un asistente por el MCP (origen `assistant`: cada herramienta del MCP, por cada acción registrada que es; `docs/sistema.md` §4.1, A-26) | solo desde un dispositivo personal (su ficha es del dueño). allow leer (salvo lo que ve, P23) y escribir, cambiar colecciones o mandar una nota a la papelera (su `undo` la devuelve); propose con algo de fuera en los datos de una extensión (P4) y un flujo (P19); lo demás que escribe con algo de fuera se guarda, marcado como de fuera (D-200); deny lo que pide confirmación o borra para siempre (P5: no hay tarjeta en el MCP), su toque (P21), ejecutar un flujo (P8), una pieza (P20), su pantalla (P22) y lo que sale (enviar, descargar) |
 | P25 | La mano del dueño en una ruta de la API (origen `hand`: cada acción de `ROUTE_ACTIONS`, antes de que la ruta corra; A-26) | allow: es su toque, con su sesión; deny una pieza de flujo (P20) o un acto de su pantalla (P22), que no tienen ruta. Una acción que no está en la lista es P0 y la ruta responde 403 |
 | P26 | El chat de una página (una llamada con `scope`: la ejecución de un mensaje en su modo; `packages/agent/src/chat.ts`, D-61, `docs/sistema.md` §4.6 punto 6), después de P0 y antes de las demás reglas | deny una acción que su paso «Agente» no da (`not-the-chats-action`), una página que no es la suya (`not-the-chats-page`) o una colección que su página no enseña (`not-the-pages-collection`; también la colección de un bloque que añadiría, `pages.add_block`); lo que pasa sigue por las demás reglas. Sin `scope`, la regla no se aplica |
 | P27 | Lo que escribe el chat de una página (una llamada con `scope` que escribe; D-62, `docs/sistema.md` §4.6 punto 7), después de P5 | confirm todo salvo cambiar un valor de su página (`CHAT_UNASKED`, `packages/agent/src/chat.ts`): añadir un bloque pasa por su tarjeta. Sin `scope`, la regla no se aplica |

@@ -26,6 +26,7 @@ export {
   byOf,
   type EntityMeta,
   foldDays,
+  type OutsideGiven,
   type Seen,
   type Storage,
   type Verification,
