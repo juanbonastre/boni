@@ -151,10 +151,15 @@ export function BoniWindow() {
       if (!lost || useStore.getState().view.kind === "chat") return;
       requestAnimationFrame(() => {
         if (document.activeElement !== document.body) return;
+        // To what was opened meanwhile over everything (the trash), never to the text behind it (D-194).
+        const over = document.querySelector<HTMLElement>(
+          ".find-scrim [role=dialog], .scrim [role=dialog]",
+        );
         const to =
-          was instanceof HTMLElement && was.isConnected && was !== document.body
+          over ??
+          (was instanceof HTMLElement && was.isConnected && was !== document.body
             ? was
-            : document.querySelector<HTMLElement>(".boni-circle");
+            : document.querySelector<HTMLElement>(".boni-circle"));
         to?.focus({ preventScroll: true });
         if (caret && to === was && to?.isContentEditable) {
           window.getSelection()?.removeAllRanges();

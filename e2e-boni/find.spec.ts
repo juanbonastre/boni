@@ -206,3 +206,29 @@ test("D-194 · with a window open over everything, Ctrl+K opens no search behind
   await expect(settings).toHaveCount(0);
   await search(page);
 });
+
+test("D-194 · the Papelera over a text keeps the keyboard: Ctrl+K opens no search behind it, and Boni's panel closed gives it back to the Papelera", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { language: "es" });
+  await page.locator(".sidebar").getByRole("button", { name: "Nueva página" }).click();
+  await page.keyboard.press("Enter");
+  const text = page.locator(".doc-run").first();
+  await expect(text).toBeFocused();
+  await page.keyboard.press("Control+e");
+  await expect(page.locator(".boni-window textarea")).toBeFocused();
+  await page.getByRole("button", { name: "Papelera" }).click();
+  const bin = page.getByRole("dialog", { name: "Papelera" });
+  await expect(bin).toBeFocused();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog", { name: "Buscar" })).toHaveCount(0);
+  await expect(bin).toBeFocused();
+  // Boni's window stays over it: used and closed from the keyboard, the text behind does not take what is typed.
+  await page.getByRole("button", { name: "Llevar a la derecha" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".boni-docked")).toHaveCount(0);
+  await expect(bin).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(bin).toHaveCount(0);
+  await search(page);
+});

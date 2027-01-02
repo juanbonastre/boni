@@ -1196,3 +1196,32 @@ test("offline on the phone: the capture waits on the device and says so", async 
   await emit(page, { type: "tick", minute: 1 });
   await expect.poll(async () => (await sent(page, "POST api/v1/actions")).length).toBe(2);
 });
+
+for (const height of [844, 480])
+  test(`D-194 · the form of a movement, ${height} px high: the keyboard's «Siguiente» never leaves a field under the buttons`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height });
+    await openApp(page, "/?still");
+    await create(page);
+    await below(page).locator(".m-capture").tap();
+    await page.getByRole("button", { name: /Más detalles/ }).tap();
+    await page.getByLabel("Importe").tap();
+    const foot = page.locator(".form-foot");
+    const seen: string[] = [];
+    // To the buttons, which are its end.
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press("Tab");
+      const at = await foot.evaluate((f) => {
+        const a = document.activeElement;
+        if (!a || f.contains(a)) return "end";
+        const name = a.closest(".field")?.querySelector(".field-label")?.textContent ?? "";
+        const under = a.getBoundingClientRect().bottom > f.getBoundingClientRect().top;
+        return under ? `${name} under` : name;
+      });
+      if (at === "end") break;
+      seen.push(at);
+    }
+    expect(seen).toEqual(expect.arrayContaining(["Concepto", "Comercio", "Con quién"]));
+    expect(seen.filter((s) => s.endsWith(" under"))).toEqual([]);
+  });

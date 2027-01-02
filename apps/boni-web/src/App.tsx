@@ -406,7 +406,8 @@ function useShortcuts(mobile: boolean) {
       if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
         if (e.defaultPrevented) return;
         e.preventDefault();
-        if (overAll()) return;
+        // Nor behind the trash, «Tus vistas» or the others that look like the search (D-194).
+        if (overAll() || (!s.findOpen && document.querySelector(".find-scrim"))) return;
         if (inAccount(s.settings)) openFind(!s.findOpen);
         return;
       }
