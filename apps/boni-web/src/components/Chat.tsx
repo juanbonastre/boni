@@ -1,3 +1,4 @@
+import { currencyOf, saysCurrency } from "@boni/views";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -1744,6 +1745,27 @@ function typeOf(items: Painted[], types: readonly DataType[] | null): DataType |
   return types?.find((x) => at !== undefined && (x.key === at || x.id === at));
 }
 
+/** A record with its collection's amount as money, in its own currency, as every other screen says it (D-195). */
+function withMoney(items: Painted[], types: readonly DataType[] | null): Painted[] {
+  return items.map((item) => {
+    const type = typeOf([item], types);
+    const field = type?.fields.find((f) => f.id === type.roles?.amount);
+    const p = field?.key && item.t === "rec" ? item.fields[field.key] : undefined;
+    if (!type || !field?.key || item.t !== "rec" || p?.t !== "v" || typeof p.value !== "number")
+      return item;
+    // Its currency is in a column that no screen shows, nor the answer brings: better none than a wrong one.
+    if (saysCurrency(type.hiddenKeys)) return item;
+    const values = Object.fromEntries(
+      type.fields.flatMap((f) => {
+        const v = f.key ? item.fields[f.key] : undefined;
+        return v?.t === "v" ? [[f.id, v.value]] : [];
+      }),
+    );
+    const value = { amount: p.value, currency: currencyOf(type.fields, values, p.value) };
+    return { ...item, fields: { ...item.fields, [field.key]: { ...p, value } } };
+  });
+}
+
 /** Of each field of a list's or a table's records, whether its numbers are years: worked out once for the whole column. */
 function yearsOf(items: Painted[], types: readonly DataType[] | null) {
   const type = typeOf(items, types);
@@ -1998,7 +2020,10 @@ function ReplyView({ reply }: { reply: Reply }) {
       );
     }
     case "list": {
-      const items = d.items?.t === "list" ? d.items.items : d.items ? [d.items] : [];
+      const items = withMoney(
+        d.items?.t === "list" ? d.items.items : d.items ? [d.items] : [],
+        dataTypes,
+      );
       const group = d.group ? textOf(d.group) : "";
       const fields = fieldsOf(d.fields);
       const outside = allOutside(items, fields);
@@ -2157,7 +2182,7 @@ function ReplyView({ reply }: { reply: Reply }) {
       );
     }
     case "table": {
-      const rows = d.rows?.t === "list" ? d.rows.items : [];
+      const rows = withMoney(d.rows?.t === "list" ? d.rows.items : [], dataTypes);
       const first = rows.find((r) => r.t === "rec");
       const fields =
         fieldsOf(d.fields) ??

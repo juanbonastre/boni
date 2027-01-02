@@ -5188,6 +5188,9 @@ const es = {
   "notice.nothing-found": "No he encontrado nada de eso, así que no he hecho nada.",
   "notice.part-not-found": "Algo de lo que pedías no lo he encontrado.",
   "notice.nothing-to-do": "No había nada que hacer ni que contarte.",
+  "notice.twice": "Ya estaba apuntado, sin hacer: {where}. Ahora está dos veces.",
+  "notice.left-appointment":
+    "Sin mover, por ser una cita: {where}. Si también quieres moverla, dímelo.",
   "notice.not-looked": "No he mirado en lo que tienes cerrado a los modelos: {where}.",
   "notice.stopped-there": "Algo de lo que pedías no lo he encontrado, y ahí he parado.",
   "notice.where.name": "«{name}»",
@@ -6094,6 +6097,7 @@ const es = {
   "log.quiet.one": "1 lectura sin nada que hacer",
   "agent.error.off": "El agente está apagado en el servidor.",
   "agent.error.declined": "Cancelado.",
+  "agent.error.askedAgain": "Te lo he vuelto a preguntar más abajo.",
   "agent.error.cardGone":
     "Esa pregunta ya no espera respuesta: ya se contestó, pasó demasiado tiempo o Boni se reinició. Antes de repetirlo, mira si llegó a hacerse.",
   "agent.error.chatOff": "Este chat ya no contesta: está apagado o no está en su página.",
@@ -11643,6 +11647,9 @@ const en: Record<Key, string> = {
   "notice.nothing-found": "I found nothing of that, so I did nothing.",
   "notice.part-not-found": "Some of what you asked for, I did not find.",
   "notice.nothing-to-do": "There was nothing to do, or to tell you.",
+  "notice.twice": "Already on your list, not done: {where}. Now it is there twice.",
+  "notice.left-appointment":
+    "Not moved, as it is an appointment: {where}. If you want it moved too, tell me.",
   "notice.not-looked": "I did not look in what you keep closed to the models: {where}.",
   "notice.stopped-there": "Some of what you asked for, I did not find, and I stopped there.",
   "notice.where.name": "“{name}”",
@@ -12549,6 +12556,7 @@ const en: Record<Key, string> = {
   "log.quiet.one": "1 reading with nothing to do",
   "agent.error.off": "The agent is off on the server.",
   "agent.error.declined": "Cancelled.",
+  "agent.error.askedAgain": "I asked you again further down.",
   "agent.error.cardGone":
     "That question is no longer waiting: it was answered, it took too long, or Boni was restarted. Before asking again, see whether it was done.",
   "agent.error.chatOff": "This chat no longer answers: it is off or not on its page.",

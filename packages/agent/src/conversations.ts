@@ -672,6 +672,24 @@ export function endWaitingTurn(
   return true;
 }
 
+/** The turns of a conversation that wait for him and came before that of `run`, with what each shows. */
+export function waitingBefore(
+  store: UserStore,
+  conversation: string,
+  run: string,
+): { run: string; pending: Pending }[] {
+  if (!store.schema().types[TURN]) return [];
+  const own = turnsWhere(store, "run", run)[0];
+  const at = own ? Number(text(own, "at")) : Number.POSITIVE_INFINITY;
+  return turnsWhere(store, "status", "waiting").flatMap((s) => {
+    const pending = json<Pending | null>(s.entity.values.f_pending, null);
+    const before = text(s, "run") !== run && Number(text(s, "at")) < at;
+    return pending && before && text(s, "conversation") === conversation
+      ? [{ run: text(s, "run"), pending }]
+      : [];
+  });
+}
+
 /** A turn's kept figure rows, read back: only what still says a page and a block (AU-137). */
 function rowsOfKept(v: unknown): Record<string, RowsOf> | null {
   if (!v || typeof v !== "object") return null;

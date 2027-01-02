@@ -2213,6 +2213,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     properties («Fecha límite»), or the ones its answer gives, never their keys.
   - **What was not looked in** (task 437, D-193): when its searches found nothing and a collection is closed to the models, the
     notice under the answer names it: «No he mirado en lo que tienes cerrado a los modelos: «Diario».».
+  - **What code saw and the answer may not say** (task 439, D-195): a notice under the answer, by title. «Ya estaba apuntado, sin
+    hacer: «Leche». Ahora está dos veces.», «Sin mover, por ser una cita: «Dentista». Si también quieres moverla, dímelo.» A card
+    asked again closes the earlier one («Te lo he vuelto a preguntar más abajo.»): one question, one card.
   - **«¿Aceptar?», told in words** (task 256; `ChatValues.tsx` `CallRows`): the card names what his «Sí» accepts: «Propuesta»,
     then a run's in the words of its card in the Bandeja («Ordenar tareas: modificar 4 filas en Tareas») and, muted,
     its first three rows by their titles («y 2 más»), and the word its card has now («· Pasado», task 258). One that can no longer be accepted says so in the

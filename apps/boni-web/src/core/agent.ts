@@ -293,6 +293,8 @@ export interface TurnResult {
   touched?: string[];
   /** The earlier turn's run it took back (C1, «antes te he dicho X, pero es Y»): that turn shows «Corregido». */
   corrects?: string;
+  /** The runs whose card this answer asks again (D-195): theirs wait no more. */
+  asksAgain?: string[];
 }
 /** One of the owner's conversations with Boni, as the list shows it (docs/conversacion.md 3.1). */
 export interface ConversationSummary {
@@ -2847,6 +2849,7 @@ export function parseTurn(v: unknown): TurnResult {
     ...(typeof v.changed === "boolean" ? { changed: v.changed } : {}),
     ...(touched.length ? { touched: touched.slice(-20) } : {}),
     ...(str(v.corrects, 80) ? { corrects: v.corrects as string } : {}),
+    ...(strs(v.asksAgain).length ? { asksAgain: strs(v.asksAgain) } : {}),
   };
 }
 

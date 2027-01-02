@@ -569,7 +569,7 @@ export interface Options {
    */
   agenda?: boolean | "mother";
   /** A collection with an amount, a day and a category, and those roles: «Dinero» on its page (task 4). */
-  travel?: boolean;
+  travel?: boolean | { hiddenKeys: string[] };
   /** A collection with numbers and a mail address and no role yet: «Lugar» and «Personas» on its page (DT-27). */
   places?: boolean;
   /** Who reads and writes each collection (`/api/data/usage`, F6). */
@@ -1488,7 +1488,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         libros,
         documentos,
         ...agenda,
-        ...(opts.travel ? [viaje] : []),
+        ...(opts.travel ? [{ ...viaje, ...(opts.travel === true ? {} : opts.travel) }] : []),
         ...(opts.places ? [visitas] : []),
         ...(opts.filesInTree || opts.archive ? [archivos] : []),
         ...madeCols,
@@ -4319,7 +4319,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 { ...libros, rules: partsOf(libros) },
                 documentos,
                 ...agenda,
-                ...(opts.travel ? [viaje] : []),
+                ...(opts.travel
+                  ? [{ ...viaje, ...(opts.travel === true ? {} : opts.travel) }]
+                  : []),
                 ...(opts.places ? [visitas] : []),
                 ...(opts.mail ? [correos] : []),
                 ...(opts.mail || opts.images || opts.archive ? [archivos] : []),

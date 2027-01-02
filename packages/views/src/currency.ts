@@ -23,6 +23,10 @@ export function currencyCode(v: unknown): string {
   return /^[a-z]{3}$/i.test(text) ? text.toUpperCase() : text;
 }
 
+/** Whether a column by one of these keys says a record's currency (a hidden one: what its amount is in is not known). */
+export const saysCurrency = (keys: readonly string[] | undefined): boolean =>
+  !!keys?.some((k) => COLUMNS.includes(k));
+
 /** The currency of the amount `v` of a record, by the columns of its collection. */
 export function currencyOf(
   fields: readonly CurrencyField[],
