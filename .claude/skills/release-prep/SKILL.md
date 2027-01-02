@@ -28,7 +28,9 @@ What an entry says and where each app's version lives is the head of `CHANGELOG.
    the release (T-24); build both images once with it where Docker is, or say that they were not built.
 4. `make package-boni` (and `make package` if Boni Calendar changed), then `make e2e-boni-desktop` (and
    `make e2e-calendar-desktop`): packages land in the worktree's ignored `release/`.
-5. The cycle as any change (the `change-cycle` skill): `make check`, the PR with the versions table and the runs with
+5. The live round of `docs/agents/live-round.md` over the batch, on the build that goes out: what it finds and loses or
+   changes his data, or stops something he does daily, is mended first; the rest gets a task and a line in the PR.
+6. The cycle as any change (the `change-cycle` skill): `make check`, the PR with the versions table and the runs with
    their exit codes, auto-merge and Auto-fix.
 
 ## Before the PR

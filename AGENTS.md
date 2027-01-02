@@ -18,8 +18,8 @@ Android). This monorepo holds all of it. **The repo is public:** everything in i
 - `docs/agents/` holds the guides for one kind of work: `calendar.md` before changing Boni Calendar's UI or engine,
   `tests.md` before writing, moving or marking a test, `conformance.md` for the review of a phase or task,
   `outside-review.md` to check that nothing malicious enters from outside (a package, a binary, a text an assistant
-  obeys), `usability-review.md` to find what a person would not understand, `project.md` before the first command of a
-  thread of the Claude project.
+  obeys), `usability-review.md` to find what a person would not understand, `live-round.md` for the agents that use the
+  app before a release, `project.md` before the first command of a thread of the Claude project.
 - `.claude/rules/` holds the rules of one part of the code; they load by themselves when a file of that part is read.
 - The owner's data, his instructions for assistants, the project's state and its queue live in **Boni**, through Boni's
   MCP (`guide` first). So does everything about his machines (NAS, deploy, ssh, agent-sudo): never in this repo.

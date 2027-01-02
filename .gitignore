@@ -23,6 +23,8 @@ apps/boni-android/**/build/
 apps/boni-android/local.properties
 apps/boni-android/app/src/main/assets/web/
 e2e-boni/screenshots/
+# What the walk found (walk/walk.spec.ts)
+walk/found/
 # The web UI the desktop apps copy in at package time
 apps/boni-desktop/web/
 apps/calendar-desktop/web/

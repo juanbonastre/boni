@@ -269,6 +269,35 @@ jobs:
             e2e-boni/__screens__
             test-results
 
+  # The walk (docs/agents/live-round.md): presses everything at random, another seed each run, and looks at what must
+  # hold on any screen. What it finds may be older than this change, so it stops no merge: the session of the pull
+  # request reads its annotation, and mends it or gives it a task. Not in `e2e`'s `needs`, on purpose.
+  walk:
+    needs: changes
+    if: needs.changes.outputs.boni == 'true' && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10 # 250 presses take 40 s; four walks at once, with the setup, about 3 min
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: make walk SEED=${{ github.run_number }}
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: walk
+          retention-days: 7
+          path: walk/found
+
   # I-06 (docs/principios.md): Boni's desktop app driven for real, as on the owner's computer, on a virtual screen: the
   # real server with an invented account and vault, a temporary profile. In three parts like Boni's (T-21): its two
   # longest files take a part each, and the rest the third. Each part restores Electron from the cache; on a cold

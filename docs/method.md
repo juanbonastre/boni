@@ -98,6 +98,8 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-31 · project · docs/agents/calendar.md · which records of a calendar are tasks when the box is empty (D-140), and how Boni opens an external event there (task 386)
 - 2026-12-31 · project · docs/agents/calendar.md · an event can have its own time zone (D-141): which functions tell it and change it
 - 2026-12-31 · project · docs/agents/calendar.md · which box marks a calendar's entries done, and how a done one looks, are the collection's own choice (D-173, task 421)
+- 2027-01-02 · method · docs/agents/live-round.md, AGENTS.md, .claude/skills/release-prep/SKILL.md · before a release two or three agents use the app as people do, over what changed since the last one plus one whole journey, and a session that did not find it reproduces each find before it counts; tests written from the code pass while a person cannot tell one button from another
+- 2027-01-02 · method · .github/workflows/ci.yml, Makefile · each pull request that touches the app gets a random walk over it, with no model, which says what looks broken and stops no merge; it finds what nobody wrote a test for, and what it finds may be older than the change
 
 ## Last audit
 
