@@ -159,6 +159,8 @@ object OwnPush {
         .put("state", state.name.lowercase())
         .put("since", downSince)
         .put("unlimited", unlimited(ctx))
+        .put("seen", Notices.seen(ctx))
+        .put("last", Notices.last(ctx))
 
     // ---------- the phone's battery saving ----------
     private fun unlimited(ctx: Context) =

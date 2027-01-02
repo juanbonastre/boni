@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -193,6 +194,16 @@ object NoticeRules {
     }
 
     /**
+     * Whether what arrives is seen: `no`, the phone hides it, and it is lost; `muted`, in its list with no sound; `yes`.
+     * `importance`: what he left the channel «Avisos» with; null, it was never made, as before the first one.
+     */
+    fun seen(enabled: Boolean, importance: Int?): String = when {
+        !enabled || importance == NotificationManager.IMPORTANCE_NONE -> "no"
+        importance != null && importance < NotificationManager.IMPORTANCE_DEFAULT -> "muted"
+        else -> "yes"
+    }
+
+    /**
      * What `PUT /api/push` gets for notices: the address with this device's keys; nothing without them. `silent`: this
      * app shows the ones without sound as such; a server sends them to no other (D-171), and one from before ignores it.
      */
@@ -308,6 +319,30 @@ object Notices {
         if (Shell.get(ctx).inAccount() != null) show()
     }
 
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("notices", Context.MODE_PRIVATE)
+
+    /** One arrived, whoever brought it and whether or not the phone lets it be seen: Ajustes says when. */
+    fun arrived(ctx: Context) = prefs(ctx).edit().putLong("last", System.currentTimeMillis()).apply()
+
+    /** When the last one arrived; 0, none since this account is in. */
+    fun last(ctx: Context) = prefs(ctx).getLong("last", 0)
+
+    /** `NoticeRules.seen`, as the phone is now. */
+    fun seen(ctx: Context): String {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        return NoticeRules.seen(nm.areNotificationsEnabled(), nm.getNotificationChannel(CHANNEL)?.importance)
+    }
+
+    /** The phone's own page where they are let be seen: the app's, or the channel's when that alone is what hides them. */
+    fun openSettings(ctx: Context) {
+        val page = if (ctx.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL)
+        } else {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        }
+        ctx.startActivity(page.putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     /** What is said of an answer to `n`, touched with `asked` in: `whole` while that account is still in. */
     @Synchronized
     fun answered(ctx: Context, asked: String?, n: Notice, whole: () -> Unit) {
@@ -323,6 +358,7 @@ object Notices {
     fun clear(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         for (n in nm.activeNotifications) if (n.notification.channelId in CHANNELS) nm.cancel(n.tag, n.id)
+        prefs(ctx).edit().remove("last").apply()
     }
 
     /**

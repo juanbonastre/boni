@@ -96,6 +96,11 @@ export function PhoneNotices() {
           <span className={`phone-notices-state${mark}`} role="status">
             {how()}
           </span>
+          {!!now.last && (
+            <span className="muted small">
+              {t("phoneNotices.last", { when: moment(now.last, localeOf(lang)) })}
+            </span>
+          )}
         </div>
         <div className="setting-control">
           <input
@@ -108,6 +113,23 @@ export function PhoneNotices() {
           />
         </div>
       </div>
+      {(now.seen === "no" || now.seen === "muted") && (
+        <div className="setting">
+          <div className="setting-label">
+            <span className={now.seen === "no" ? "phone-notices-hidden" : undefined}>
+              {t(now.seen === "no" ? "phoneNotices.hidden" : "phoneNotices.muted")}
+            </span>
+            {now.seen === "no" && (
+              <span className="muted small">{t("phoneNotices.hidden.help")}</span>
+            )}
+          </div>
+          <div className="setting-control">
+            <button type="button" className="btn" onClick={() => host.notices?.openSeen()}>
+              {t("phoneNotices.allow")}
+            </button>
+          </div>
+        </div>
+      )}
       {now.own && !now.unlimited && (
         <div className="setting">
           <div className="setting-label">

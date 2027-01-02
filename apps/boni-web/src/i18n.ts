@@ -5756,6 +5756,10 @@ const es = {
   "phoneNotices.down": "Sin conexión desde: {when}",
   "phoneNotices.refused":
     "El servidor de avisos no acepta la clave que le da Boni. Hay que cambiarla en el servidor.",
+  "phoneNotices.last": "Último aviso recibido: {when}",
+  "phoneNotices.hidden": "Android no enseña los avisos de Boni",
+  "phoneNotices.hidden.help": "Los que llegan mientras tanto se pierden.",
+  "phoneNotices.muted": "Android enseña los avisos de Boni sin sonido",
   "phoneNotices.battery": "El ahorro de batería puede retrasarlos",
   "phoneNotices.battery.help":
     "Con el móvil en reposo, Android corta la conexión si no se lo permites.",
@@ -12222,6 +12226,10 @@ const en: Record<Key, string> = {
   "phoneNotices.down": "Not connected since: {when}",
   "phoneNotices.refused":
     "The notices server does not take the key Boni gives it. It has to be changed on the server.",
+  "phoneNotices.last": "Last notice received: {when}",
+  "phoneNotices.hidden": "Android does not show Boni's notices",
+  "phoneNotices.hidden.help": "Those that come meanwhile are lost.",
+  "phoneNotices.muted": "Android shows Boni's notices without sound",
   "phoneNotices.battery": "Battery saving may delay them",
   "phoneNotices.battery.help":
     "With the phone asleep, Android cuts the connection unless you allow it.",

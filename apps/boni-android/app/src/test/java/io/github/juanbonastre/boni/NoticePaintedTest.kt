@@ -102,6 +102,24 @@ class NoticePaintedTest {
         assertEquals(1, posted.size)
     }
 
+    /** D-114: connected is not seen. What the phone hides is told in Ajustes, with when the last one arrived. */
+    @Test
+    fun whatThePhoneHidesIsToldAndWhenTheLastArrivedLeavesWithTheAccount() {
+        assertEquals("yes", NoticeRules.seen(true, null))
+        assertEquals("yes", NoticeRules.seen(true, NotificationManager.IMPORTANCE_DEFAULT))
+        assertEquals("muted", NoticeRules.seen(true, NotificationManager.IMPORTANCE_LOW))
+        assertEquals("no", NoticeRules.seen(true, NotificationManager.IMPORTANCE_NONE))
+        assertEquals("no", NoticeRules.seen(false, NotificationManager.IMPORTANCE_HIGH))
+        assertEquals("yes", Notices.seen(app))
+        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(false)
+        assertEquals("no", Notices.seen(app))
+        assertEquals(0L, Notices.last(app))
+        Notices.arrived(app)
+        assertTrue(Notices.last(app) > 0)
+        Notices.clear(app)
+        assertEquals(0L, Notices.last(app))
+    }
+
     /** In a channel of its own (D-171): what he set for «Avisos» stays, and signing out takes both away. */
     @Test
     fun aNoticeWithoutSoundHasItsOwnChannelThatNeitherSoundsNorTakesTheScreen() {
