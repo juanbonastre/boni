@@ -18,6 +18,10 @@ One agent, blind over the release before those faults were mended, found on its 
 («Probar» taken for the button that runs; a draft opened and taken for accepted). The others were for a cheaper test:
 what changes with the app open, every link of every window, and an account as full as a real one.
 
+**When the walk fails on a pull request** its cross is red, but it stops nothing. The session of that pull request opens the
+job's log (what it saw, and the last presses before it) and its artifact `walk` (a picture of each), reproduces it, and
+mends it or gives it a task. Found to be right as it is, it becomes an exception in `walk/look.ts` with its reason.
+
 ## Steps
 
 1. **Charters from the diff.** Read the changelog fragments of the batch. Each agent gets one person, one size (a
