@@ -1870,7 +1870,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   joined the same way, by its blocks, with a toast «Texto combinado con otros cambios» (task 245): neither side's words
   go, a paragraph both changed is there twice, this window's first, and the caret stays where it was.
   **Ctrl+K** (and "Buscar" at the top of the sidebar; in the text, with words selected or the caret in a
-  link, it is the link's address instead) opens Notion's search: a box over the window, arrows and Enter. It finds
+  link, it is the link's address instead) opens Notion's search: a box over the window, arrows and Enter. With a window
+  open over everything (Ajustes, «Publicar», a picture) it does nothing, nor does Ctrl+E: it would open behind (D-194). It finds
   the pages (at once, from the device: every word typed somewhere in the title, accents and case aside, with their
   path) and the **records of every collection** and pages of any depth (task 169: from the server's index,
   `GET /api/data/search`, 150 ms after typing pauses; those with every word in the title first, then those with them
@@ -2087,7 +2088,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   motion), the same conversation as always in its compact form, with what the owner types going to its box. Its head says
   «Boni» with three icons: «Llevar a la derecha» (it becomes a side panel in the Bandeja's place, and the button turns
   into «Que flote sobre la pantalla»; docked, it gives way to any other panel on the right, floating beside it until
-  that closes, what was being written kept), «Ampliar» (the Conversación screen) and «Cerrar · Esc». `Esc` with the
+  that closes, what was being written kept), «Ampliar» (the Conversación screen) and «Cerrar · Esc». A menu opened beside
+  it opens over it (D-194). `Esc` with the
   focus in it closes it before anything under it goes back; with the focus elsewhere `Esc` is that place's. Closed, the focus and the caret go back to
   where they were, or to the circle when that is gone (task 222). `Ctrl+E`
   does nothing under Ajustes, the search or the trash. Where the page is under 900 px wide the circle is 40 px, 8 px from
@@ -3070,7 +3072,7 @@ AU-222). Who answers it or puts it away is what the server
   catalogue and no other (AU-80): a value (a box, «Fijo» or «Expresión»: below), a choice (a select), yes or
   no (a switch), a list (each entry one folded line saying what it holds, «Fila 1» while empty, opened to edit it), the conditions (the views' filter
   editor, «Propiedad · Condición · valor», «Añadir filtro», «Filtro avanzado» for one level of groups, the value
-  fixed or an expression), the fields of a row («Campo · Valor») and a picker (the account's collections by name).
+  fixed or an expression, on its own line under the other two so that each is read whole, D-194), the fields of a row («Campo · Valor») and a picker (the account's collections by name).
   «Ajustes» is the same six rows in every step (AU-78): Si falla (Parar, Seguir, Salir por error), Reintentos (veces
   and espera), Seguir sin filas, Solo la primera fila, Nota and Apagado. Changing a collection step's action keeps what
   the two share and says the rest above the rows, «Se quitó: Ordenar por, Límite · Deshacer» (AU-82). A required

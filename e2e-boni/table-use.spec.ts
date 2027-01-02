@@ -692,3 +692,49 @@ test("task 219 · «Mis datos» loaded again with a name half written: the brows
   await dialog.dismiss();
   await expect(page.locator(".db-edit .db-input")).toHaveValue(long);
 });
+
+for (const where of ["Libros", "Lecturas"])
+  test(`D-194 · a menu opened beside Boni's floating window opens over it, and what is typed in it is seen: ${where === "Libros" ? "a collection" : "a table in a page"}`, async ({
+    page,
+  }) => {
+    const blocks = [{ id: "b_db", type: "database", source: "t_libro", view: { layout: "table" } }];
+    await openApp(page, "/?still", {
+      pages: [{ id: "p_l", title: "Lecturas", spec: { version: 1, blocks } }],
+    });
+    await page
+      .locator(".sidebar")
+      .getByRole("button", { name: where, exact: true })
+      .first()
+      .click();
+    const opens = page.locator(".db-head").getByRole("button", { name: "Ordenar" });
+    await opens.click();
+    const menu = page.locator(".pop-box");
+    await expect(menu).toBeVisible();
+    const at = await menu.boundingBox();
+    if (!at) throw new Error("no menu");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+e");
+    const win = page.locator(".boni-window");
+    await expect(win).toBeVisible();
+    // His window left where the right half of that menu opens.
+    await win.evaluate(
+      (el, place) => {
+        el.style.setProperty("--boni-right", `${place.right}px`);
+        el.style.setProperty("--boni-bottom", `${place.bottom}px`);
+      },
+      { right: 1280 - (at.x + at.width / 2) - 400, bottom: 900 - at.y - 600 },
+    );
+    await opens.click();
+    await expect(menu).toBeVisible();
+    const [under, over] = [await win.boundingBox(), await menu.boundingBox()];
+    if (!under || !over) throw new Error("not drawn");
+    const x = Math.min(over.x + over.width, under.x + under.width) - 6;
+    const y = Math.max(over.y, under.y) + 6;
+    expect([x > under.x, x > over.x, y < over.y + over.height]).toEqual([true, true, true]);
+    expect(
+      await page.evaluate(
+        ([px, py]) => !!document.elementFromPoint(px as number, py as number)?.closest(".pop-box"),
+        [x, y],
+      ),
+    ).toBe(true);
+  });

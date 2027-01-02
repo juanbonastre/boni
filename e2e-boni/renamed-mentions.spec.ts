@@ -8,6 +8,7 @@ import {
   elsewhere,
   entered,
   fault,
+  hurry,
   inFull,
   type Options,
   openApp,
@@ -27,6 +28,8 @@ const rename = (page: Page, id: string, title: string) =>
 const written = async (page: Page) =>
   (await recorded(page)).requests.filter((r) => r.startsWith("PUT api/data/rows/r1"));
 const FOLLOWS = { timeout: 12_000 };
+// It waits for the app to ask what changed, and bounds no time.
+test.beforeEach(({ page }) => hurry(page));
 const NOW = "Ficciones, edición anotada";
 
 async function open(page: Page, opts: Options = {}) {

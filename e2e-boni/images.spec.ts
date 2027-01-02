@@ -134,11 +134,12 @@ test("one click shows an image large; the arrows pass to the others, Esc closes 
   await expect(viewer).toContainText("3 de 3");
   await viewer.getByRole("button", { name: "Siguiente" }).click();
   await expect(viewer).toContainText("1 de 3");
-  // Boni's own shortcut is not taken: the search opens, and its Esc is its own.
+  // Nothing opens behind it, where what is typed would go unseen: neither the search nor Boni (D-194).
   await page.keyboard.press("Control+k");
-  await expect(page.locator(".find-box")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".find-box")).toHaveCount(0);
+  await page.keyboard.press("Control+e");
+  await page.keyboard.type("x");
+  await expect(page.locator(".find-box, .boni-window")).toHaveCount(0);
+  await expect(viewer).toContainText("1 de 3");
   await viewer.getByRole("button", { name: "Siguiente" }).focus();
   await page.keyboard.press("Escape");
   await expect(viewer).toHaveCount(0);

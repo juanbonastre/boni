@@ -139,6 +139,7 @@ import {
   inboxCard,
   inboxContext,
   judgeTime,
+  MCP_CALL,
   recheckOnAccept,
   rejectedSince,
   stateNow,
@@ -1482,6 +1483,8 @@ const OFF_ROUTES = new Set([
 const isRunProposal = (store: UserStore, p: { tool: string; run: string } | null): boolean =>
   p?.tool === ACCEPT_RUN || isClash(p?.tool) || p?.tool === FOLLOW || fromAssistant(store, p);
 const fromAssistant = (store: UserStore, p: { run: string } | null): boolean => {
+  // An automation it proposed carries the id of its call, which keeps no run (`automations_propose`, DT-20).
+  if (p?.run.startsWith(MCP_CALL)) return true;
   const origin = p && store.journal.run(p.run)?.origin;
   return origin === ASSISTANT_RUN || origin === GUEST_RUN;
 };

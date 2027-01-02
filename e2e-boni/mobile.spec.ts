@@ -94,6 +94,17 @@ test("the Bandeja's tab counts what Inicio counts, also what it says of a step's
   await expect(page.locator(".m-tabs").getByRole("button", { name: "Bandeja (3)" })).toBeVisible();
 });
 
+test("D-194 · the Bandeja's tab says how many wait on any screen the phone opens at, not only on Inicio", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { agent: { "GET api/agent/proposals": [PROPOSALS] } });
+  await page.locator(".m-tabs").getByRole("button", { name: "Páginas" }).click();
+  await expect(title(page)).toHaveText("Páginas");
+  await page.reload();
+  await expect(title(page)).toHaveText("Páginas");
+  await expect(page.locator(".m-tabs").getByRole("button", { name: "Bandeja (2)" })).toBeVisible();
+});
+
 test("the phone opens on Inicio: the day, what waits, today and the charts; four places and a + button", async ({
   page,
 }) => {

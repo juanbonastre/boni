@@ -798,6 +798,8 @@ export function inboxContext(
 
 /** The origin of a run that is an assistant's proposal, through the MCP (DT-20). */
 export const ASSISTANT_RUN = "assistant";
+/** How the id of every call of the MCP starts (mcp.ts): what it proposed with no run of its own carries it (DT-20). */
+export const MCP_CALL = "mcp-";
 /** The origin of one that is a proposal of someone a collection is shared with (D-139); its device, their actor. */
 export const GUEST_RUN = "guest";
 /** The assistant that made a proposal, or the person he shares with, by its name; null when another did. */

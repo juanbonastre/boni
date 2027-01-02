@@ -383,6 +383,11 @@ function useMedia(query: string): boolean {
 }
 
 /**
+ * A window with its scrim («Ajustes», «Publicar») or a picture open over everything: the search would open behind it,
+ * and take what is typed unseen (D-194).
+ */
+const overAll = () => document.querySelector(".scrim, .image-viewer") !== null;
+/**
  * [ the sidebar, Ctrl+K search, Ctrl+, settings, Esc back to the page (panels close first). On the phone Esc is Back: it
  * closes the top thing (`goBack`).
  */
@@ -401,6 +406,7 @@ function useShortcuts(mobile: boolean) {
       if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
         if (e.defaultPrevented) return;
         e.preventDefault();
+        if (overAll()) return;
         if (inAccount(s.settings)) openFind(!s.findOpen);
         return;
       }
@@ -420,7 +426,15 @@ function useShortcuts(mobile: boolean) {
       if (e.key.toLowerCase() === "e" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         // Not under Ajustes, the search, «Tus vistas» or the trash: what is open over everything keeps the keyboard.
-        if (s.settingsOpen || s.findOpen || s.movingPage || s.trash != null || s.yourViews != null)
+        if (
+          overAll() ||
+          document.querySelector(".find-scrim") ||
+          s.settingsOpen ||
+          s.findOpen ||
+          s.movingPage ||
+          s.trash != null ||
+          s.yourViews != null
+        )
           return;
         if (!inAccount(s.settings)) return;
         if (s.view.kind === "chat")

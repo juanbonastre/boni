@@ -103,6 +103,7 @@ import {
   type InboxContext,
   inboxCard,
   inboxContext,
+  MCP_CALL,
 } from "./inboxCard.ts";
 import { fitArgs, unknownIn } from "./mcpArgs.ts";
 import { modelMeasures, type StoreMeasures } from "./measures.ts";
@@ -3102,7 +3103,7 @@ async function answer(c: Ctx, said: unknown): Promise<unknown | null> {
           : raw && typeof raw === "object" && !Array.isArray(raw)
             ? (raw as Args)
             : {};
-      c.run = `mcp-${randomUUID()}`;
+      c.run = `${MCP_CALL}${randomUUID()}`;
       c.seen = [];
       // Every call is in the audit: who (this device's MCP), what with which arguments (no long texts), what
       // of the owner's entities went back to the model, and whether it failed.

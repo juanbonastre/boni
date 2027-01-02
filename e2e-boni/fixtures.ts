@@ -4695,9 +4695,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 | { options?: { id: string; name: string }[] }
                 | undefined;
               const by = new Map<string, number>();
+              // How many, or what a number's field adds up to.
+              const worth = (r: (typeof rows)[number]) =>
+                x.measure === "sum" ? Number(r.values[String(x.field)] ?? 0) : 1;
               for (const r of rows) {
                 const k = String(r.values[String(x.groupBy)] ?? "");
-                by.set(k, (by.get(k) ?? 0) + 1);
+                by.set(k, (by.get(k) ?? 0) + worth(r));
               }
               const points =
                 x.type === "number"
@@ -4715,10 +4718,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 title: x.title,
                 subtitle: "octubre 2026",
                 kind,
-                measure: "count",
+                measure: x.measure === "sum" ? "sum" : "count",
                 unit: "",
                 series: [{ key: "main", name: "", points, role: "main" }],
-                total: rows.length,
+                total: rows.reduce((n, r) => n + worth(r), 0),
                 computed_at: new Date().toISOString(),
               };
               return [x.id, { data }];
@@ -6444,6 +6447,26 @@ export async function inBrowser(page: Page, language: "es" | "en" = "es"): Promi
     };
   }, language);
 }
+
+/**
+ * The app's own clock `times` faster, the stand-in server's with it: for a spec that waits for the app to ask again by
+ * itself (every few seconds, later after a failure) and bounds no time. What it shows, asks and in which order is the
+ * same; only the wait is shorter (task 438). Before `openApp`; never where a time is measured.
+ */
+export const hurry = (page: Page, times = 6) =>
+  page.addInitScript((n) => {
+    const { setTimeout: wait, setInterval: every } = window;
+    const sooner = (f: typeof wait | typeof every) =>
+      ((run: TimerHandler, ms = 0, ...rest: unknown[]) =>
+        f.call(window, run, ms / n, ...rest)) as never;
+    window.setTimeout = sooner(wait);
+    window.setInterval = sooner(every);
+    const day = Date.now();
+    const now = Date.now.bind(Date);
+    Date.now = () => Math.round(day + (now() - day) * n);
+    const since = performance.now.bind(performance);
+    performance.now = () => since() * n;
+  }, times);
 
 /** What another tab, or Boni Calendar, asks of the same server behind the app's back: its status and its answer. */
 export async function elsewhere(page: Page, method: string, path: string, body?: unknown) {

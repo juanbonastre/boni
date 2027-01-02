@@ -16093,6 +16093,14 @@ fieldset.auto-list {
 .auto-conditions .db-filter-row {
   flex-wrap: wrap;
 }
+/* The field and its condition are read whole, and the value typed beside them goes under (task 438: «amount», «menor
+   que» and -100 showed as «amc», «mer» and «100»). */
+.auto-conditions .db-filter-row > select.input:not(.db-filter-lead) {
+  flex: 1 1 96px;
+}
+.auto-conditions .db-filter-row > .input:not(.db-filter-lead) ~ .input ~ .input {
+  flex: 1 0 calc(100% - var(--auto-trash) - 6px);
+}
 .auto-conditions .db-filter-row.bad .input {
   border-color: var(--bad);
 }
@@ -17483,8 +17491,13 @@ button.auto-log-line {
   align-items: center;
   gap: 6px;
 }
+/* Each on a line of its own before its words break, and never out of the box (the Bandeja open beside it). */
 .auto-run-do .btn {
-  white-space: nowrap;
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+  text-align: left;
 }
 .auto-run-canvas {
   flex: 1 1 0;

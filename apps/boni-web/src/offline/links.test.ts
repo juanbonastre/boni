@@ -140,13 +140,15 @@ describe("task 334 · links between records", () => {
     await d.copied();
     await app.offlineCopy.keepType("t_evento", false);
     d.net = "down";
+    // Where it opened: where the test before left this device, when it was kept in time.
+    const { view } = d.state;
     expect(await app.openMention("Reunión")).toMatchObject({
       kind: "many",
       count: 1,
       rows: [{ id: here }],
       missing: ["Evento"],
     });
-    expect(d.state.view.kind).not.toBe("row");
+    expect(d.state.view).toEqual(view);
     // With every collection here it is the only one there is.
     await app.offlineCopy.keepType("t_evento", true);
     d.net = "up";

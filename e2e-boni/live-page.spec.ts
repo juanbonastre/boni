@@ -7,7 +7,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { arrow, step } from "./automation-data.ts";
 import { BEFORE } from "./automations-kit.ts";
-import { elsewhere, type FakePage, fault, openApp, recorded } from "./fixtures.ts";
+import { elsewhere, type FakePage, fault, hurry, openApp, recorded } from "./fixtures.ts";
 
 const data = { collection: "t_libro", measure: "count", period: "all" };
 const lines = (n: number, id: string) =>
@@ -85,6 +85,7 @@ test("A-63 · a figure and its bars move by themselves, with one request for the
 test("A-63 · his own change in a table of the page moves them once, and is not asked for again as another's", async ({
   page,
 }) => {
+  await hurry(page);
   const blocks = [
     {
       id: "b_n",
@@ -112,6 +113,8 @@ test("A-63 · his own change in a table of the page moves them once, and is not 
     (await recorded(page)).requests.filter((r) => r.split(" ").slice(0, 2).join(" ") === BLOCKS)
       .length;
   await expect(row).toBeVisible();
+  // Its figure first: «—» while it comes is not one, and any figure would do as another (task 438).
+  await expect(number(page)).toHaveText(/\d/);
   const had = await number(page).textContent();
   await looks(page);
   await row.locator("td").nth(3).locator(".db-cell").click();
@@ -127,6 +130,7 @@ test("A-63 · his own change in a table of the page moves them once, and is not 
 test("A-63 · writing in the page, the line and the caret stay where they were though the bars over it grow", async ({
   page,
 }) => {
+  await hurry(page);
   await open(page);
   const line = page.locator('[data-block="b_t12"] .blk-input');
   await line.click();
@@ -148,6 +152,7 @@ test("A-63 · writing in the page, the line and the caret stay where they were t
 test("A-63 · with words of a figure selected nothing changes under them; let go, it comes", async ({
   page,
 }) => {
+  await hurry(page);
   await open(page);
   const select = (on: boolean) =>
     page.evaluate((on) => {
@@ -168,6 +173,7 @@ test("A-63 · with words of a figure selected nothing changes under them; let go
 test("A-63 · when what changed cannot be read, or never answers, they keep what they had with no word of it, and come later", async ({
   page,
 }) => {
+  await hurry(page);
   await open(page);
   for (const [title, broken, now] of [
     ["Uno", { on: BLOCKS, status: 500 }, "4"],
@@ -189,6 +195,7 @@ test("A-63 · when what changed cannot be read, or never answers, they keep what
 });
 
 test("A-63 · the list of what a figure counts goes on adding up to it", async ({ page }) => {
+  await hurry(page);
   await open(page);
   await page.locator('[data-block="b_n"] button.kpi').click();
   const count = page.locator(".rows-panel-count");
@@ -217,6 +224,7 @@ test("A-63 · the list of what a figure counts goes on adding up to it", async (
 test("A-63 · a chart and a block fed by an automation are asked again alone, and when that fails they keep what they had with no word of it", async ({
   page,
 }) => {
+  await hurry(page);
   const flow = "a_01jx8tota5m7n9q2r4t6v8w0y1";
   const fed = { id: "b_f", type: "number", title: "Total", ...data, feed: { flow, inputs: {} } };
   const blocks = [fed, { id: "b_c", type: "chart", chart: "monthly-spending" }];
@@ -286,6 +294,7 @@ test("A-63 · a chart and a block fed by an automation are asked again alone, an
 test("A-63 · over a server from before nothing new is asked, and its figures wait for the window as they did", async ({
   page,
 }) => {
+  await hurry(page);
   await open(page, { beforeMade: true });
   const before = await asked(page, CHANGES);
   await page.waitForTimeout(4500);
@@ -295,6 +304,7 @@ test("A-63 · over a server from before nothing new is asked, and its figures wa
 test.describe("on the phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("A-63 · a page open on the phone moves too, in English", async ({ page }) => {
+    await hurry(page);
     await openApp(page, "/?still", {
       changes: true,
       pages: [FIGURES],
