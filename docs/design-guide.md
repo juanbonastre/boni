@@ -2335,8 +2335,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   or where to choose the collections when there are none); when nothing new came of it, the toast's button «Otra
   vez» reads the mail afresh, the waiting ones giving way (task 54, 2026-11-04: the user can have it
   proposed again).
-  When a request hits one of its limits (too many model calls, steps or text, P12), the error says which, not «una
-  regla de seguridad».
+  When a request hits one of its limits (too many model calls, steps or text, P12), the error says in plain words that
+  there was too much to do or to read at once and what to ask instead («Pregúntame por menos, por ejemplo solo lo de
+  esta semana.»), never the limit's name nor «una regla de seguridad». The chat that looks first does not get there: it
+  answers with what it has (D-192).
   A question shows its options as rounded buttons with a surface and a shadow (one line, cut with an ellipsis; the
   first, the one the plan puts first, tinted with the accent; they lift under the pointer and shrink a touch when
   pressed) and never asks for a password: there is no password field, and nothing says so (§5; the line «Boni nunca

@@ -7,6 +7,56 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2027-01-02 (eighty-fifth) — server 0.8.159 · Boni desktop 0.4.128 · Boni Android
+
+What it brings is, above all, a chat that answers about a full account: asked for a chart of the open tasks, it stopped
+when they were many, and with Kimi it got stuck. Also an automation's change published from the phone, the notices'
+connection seen at a glance, the links of «Tu plan de ChatGPT» and «Tu plan de Claude» in the desktop app, and a bank's
+account in dollars kept apart from the one in euros.
+
+Needs:
+- **The server, 0.8.159**, from «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the
+  owner's one-time code. No copy by hand, because the piece copies the databases with the server stopped. It is the one
+  with the chat's mend, which needs nothing else. Better before connecting a bank that gives accounts in several
+  currencies: an older one may read only one of them.
+- **Boni Android, 0.2.873**, from main, through Obtainium: «Publicar» in an automation, and «Conectado» in its own line
+  in «Ajustes → Avisos».
+- **Boni desktop, 0.4.128**, with «Actualizar» in «Ajustes → Escritorio»: in it, the links of «Tu plan de ChatGPT» and
+  «Tu plan de Claude» open.
+- In any order. Boni Calendar's apps do not change.
+- It was tried over 0.8.158 (release 83, the last one with a server). Over an older one it does all that releases 75, 77,
+  78, 79, 81, 82 and 83 say under their own «Needs», in the same order.
+- The databases do not change. Going back to 0.8.158 is possible and loses nothing.
+
+Not verified: the chat with the owner's own data; a real phone; a real bank with accounts in two currencies; signing in
+to ChatGPT; the owner's own server.
+
+What it brings:
+- **Whether the phone is connected to receive the notices is seen at a glance.** In Ajustes → Avisos of the phone, under
+  «Recibir los avisos sin otra aplicación», «Conectado» has its own line, in green and with a dot; a connection that is
+  cut, or a key that is refused, is in red. Before, it was one more grey line at the end of the explanation.
+- **A draft says that it is not running yet.** «Abrir borrador» of a change Boni proposes says «Borrador abierto, sin
+  publicar», and on the phone a line under the automation's name says which version is still running, with «Publicar»
+  beside it. It opens the same screen as on the computer: what changes and what it will be able to do. On the phone an
+  automation can now be published, and still not edited.
+- **An account in another currency is told apart, in Ajustes → Bancos.** A bank may give one account in euros and one in
+  dollars with the same number: the second now says its currency beside its name. If the bank's service gives both the same
+  identifier, they are still two; before, only one was read. Each movement keeps its currency and is never added up as
+  euros, now also in a table of money made in Boni that had no column for the currency.
+- **The steps to connect a bank use the names of the form of Enable Banking**, with what to put in each of its boxes.
+- **The links of «Tu plan de ChatGPT» and «Tu plan de Claude» open in the desktop app too.** In Ajustes → Modelos they did
+  nothing there, «Abrir ChatGPT» among them, so signing in to ChatGPT was only possible from a browser. They open the
+  system's browser now.
+- **«Tu plan de ChatGPT» says before signing in which plans do:** Go, Plus and Pro, as OpenAI's help says; not the free one,
+  and a work or university one may have it closed. And when OpenAI does not accept the sign-in, its own error code stays
+  on the screen.
+- **The chat answers about a full account.** «¿Puedes mostrar un gráfico con mis tareas pendientes?» ended in «Demasiado
+  texto de vuelta para una petición» when there were many tasks with long notes. Now Boni counts by groups (by priority,
+  by category, by month) without reading every record, and draws the chart. A request that is too big ends in an answer
+  with what it found, not in an error.
+- **Kimi gets stuck less.** OpenRouter shares its calls among dozens of companies, and one of them garbled what it asked
+  Boni for, over and over. Boni now asks another one at once, leaves that one out, and understands most of what was garbled.
+
 ## 2027-01-01 (eighty-fourth) — Boni desktop 0.4.127 · Boni Android
 
 What it brings is «Ajustes → Voz», to choose what hears you and the voice Boni speaks with, on the computer and on the

@@ -36,10 +36,12 @@ import {
   wholeOf,
 } from "@boni/store";
 import {
+  addDays,
   appendMarkdown,
   boxSaid,
   type DatabaseFilter,
   type DayClock,
+  isoWeekday,
   matchesFilters,
   sortRows,
   VIEW_FROM_OUTSIDE,
@@ -1129,6 +1131,95 @@ export function queryLabel(store: ReadStore, a: Record<string, Val>, clock: DayC
   return queried(store, a, clock).label;
 }
 
+/** How many groups a count by a field gives at most: what a chart of the conversation draws. */
+const MAX_GROUPS = 40;
+/** The day, the Monday of the week or the month («2026-10») that a date falls on. */
+function spanStart(day: string, every: string): string {
+  if (every === "day") return day;
+  return every === "week" ? addDays(day, 1 - isoWeekday(day)) : day.slice(0, 7);
+}
+/**
+ * The groups of `kept` by a field, a number each, as a chart's two lists (D-192): a date by its month, week or day in
+ * order; an option in the options' order; anything else the most first. All of it goes by every value read: which
+ * groups there are, and how many, says something of each (as a count, `entities.aggregate`).
+ */
+function grouped(
+  c: { store: ReadStore } & Parameters<typeof clockOf>[0],
+  f: FieldDef,
+  every: string,
+  kept: readonly StoredEntity[],
+  number: (rows: readonly StoredEntity[]) => number,
+  read: Label[],
+): Val {
+  if (!["day", "week", "month"].includes(every)) throw new ToolError("bad-option");
+  const dated = f.type === "date" || f.type === "datetime" || f.type === "dates";
+  const { zone } = clockOf(c);
+  const schema = c.store.schema();
+  const nameOf = (v: unknown): Json => {
+    if (v === undefined || v === null || v === "") return f.type === "checkbox" ? false : NO_VALUE;
+    if (dated) return spanStart(wallClock(String(v), zone).day, every);
+    const option = f.options?.find((o) => o.id === v);
+    if (option) {
+      read.push(option.label);
+      return option.name;
+    }
+    // An option taken away since: its id says nothing to anybody.
+    if (f.options) return NO_VALUE;
+    if (f.type === "relation") {
+      const to = c.store.get(String(v));
+      const title = to && schema.types[to.entity.type]?.titleField;
+      if (!to || !title) return NO_VALUE;
+      // Whether it is still there is something of it too.
+      read.push(labelIn(to, title) ?? codeLabel("store"));
+      if (to.entity.deleted !== undefined) return NO_VALUE;
+      return String(to.entity.values[title] ?? NO_VALUE);
+    }
+    return typeof v === "object" ? JSON.stringify(v) : (v as Json);
+  };
+  const groups = new Map<Json, StoredEntity[]>();
+  for (const s of kept) {
+    const l = labelIn(s, f.id);
+    if (l) read.push(l);
+    const v = s.entity.values[f.id];
+    // Once in each group, whatever it has of it: two days of one month are one record of that month.
+    for (const name of new Set((Array.isArray(v) ? (v.length ? v : [""]) : [v]).map(nameOf))) {
+      const had = groups.get(name);
+      if (had) had.push(s);
+      else groups.set(name, [s]);
+    }
+  }
+  const all = [...groups].map(([name, rows]) => ({ name, value: number(rows) }));
+  const order = (x: Json) =>
+    x === NO_VALUE ? Number.MAX_SAFE_INTEGER : (f.options?.findIndex((o) => o.name === x) ?? 0);
+  if (dated)
+    // The ones with no day go last: in the options' order, as they do below.
+    all.sort((a, b) =>
+      a.name === NO_VALUE ? 1 : b.name === NO_VALUE ? -1 : String(a.name) < String(b.name) ? -1 : 1,
+    );
+  else if (f.options) all.sort((a, b) => order(a.name) - order(b.name));
+  else all.sort((a, b) => b.value - a.value);
+  // Of many days, the last ones; of many names, the biggest.
+  const shown = dated ? all.slice(-MAX_GROUPS) : all.slice(0, MAX_GROUPS);
+  const l = join(codeLabel("count"), ...read);
+  return rec(
+    {
+      labels: list(
+        shown.map((g) => leaf(g.name, l)),
+        l,
+      ),
+      values: list(
+        shown.map((g) => leaf(g.value, l)),
+        l,
+      ),
+      total: leaf(number(kept), l),
+      ...(all.length > shown.length ? { left_out: leaf(all.length - shown.length, l) } : {}),
+    },
+    l,
+  );
+}
+/** The group of what has nothing in the field. */
+const NO_VALUE = "—";
+
 // ---------------------------------------------------------------- the first tools
 
 export const FIELD_KINDS: readonly FieldType[] = [
@@ -1353,7 +1444,7 @@ export function coreTools(): ToolRegistry {
     area: "data",
     title: "Calcular",
     describe:
-      "Count of entities of a type, or the sum of a number or money field: of all, or of those whose field equals a value and that hold every rule of where",
+      "Count of entities of a type, or the sum of a number or money field: of all, or of those whose field equals a value and that hold every rule of where. With by, one number for each value of a field: labels and values (the two lists a chart takes) and total",
     args: {
       type: { role: "type", required: true, describe: "type key" },
       op: { role: "option", required: true, describe: '"count" or "sum"' },
@@ -1362,7 +1453,13 @@ export function coreTools(): ToolRegistry {
       equals: { role: "value", describe: "the value it must have" },
       where: {
         role: "definition",
-        describe: "as entities.query's, not in an automation's plan either",
+        describe:
+          "the rules of entities.query's where, as {\"lit\": {field: value}}; not in an automation's plan either",
+      },
+      by: { role: "field", describe: "field key to group by, not in an automation's plan" },
+      every: {
+        role: "option",
+        describe: 'when by is a date: "month" (the default), "week" or "day"',
       },
     },
     run(c, a) {
@@ -1370,31 +1467,38 @@ export function coreTools(): ToolRegistry {
       const def = typeByKey(store, str(a.type));
       const { kept, read } = matching(store, def, a, clockOf(c));
       const op = str(a.op);
-      if (op === "count")
+      const by = a.by ? fieldByName(def, str(a.by)) : undefined;
+      if (a.by && !by) throw new ToolError("unknown-field");
+      const every = a.every ? str(a.every) : "month";
+      if (op === "count") {
+        if (by) return grouped(c, by, every, kept, (rows) => rows.length, read);
         return leaf(
           kept.length,
           read.length ? join(codeLabel("count"), ...read) : codeLabel("count"),
         );
+      }
       if (op !== "sum") throw new ToolError("bad-option");
       const f = fieldByName(def, str(a.of));
       if (!f || (f.type !== "number" && f.type !== "money")) throw new ToolError("unknown-field");
-      let total = 0;
+      const sumOf = (rows: readonly StoredEntity[]) => {
+        let total = 0;
+        for (const s of rows) {
+          const v = s.entity.values[f.id];
+          total +=
+            typeof v === "number"
+              ? v
+              : v && typeof v === "object" && !Array.isArray(v)
+                ? v.amount
+                : 0;
+        }
+        return Math.round(total * 100) / 100;
+      };
       for (const s of kept) {
-        const v = s.entity.values[f.id];
-        const n =
-          typeof v === "number"
-            ? v
-            : v && typeof v === "object" && !Array.isArray(v)
-              ? v.amount
-              : 0;
-        total += n;
         const l = labelIn(s, f.id);
         if (l) read.push(l);
       }
-      return leaf(
-        Math.round(total * 100) / 100,
-        read.length ? join(codeLabel("sum"), ...read) : codeLabel("sum"),
-      );
+      if (by) return grouped(c, by, every, kept, sumOf, read);
+      return leaf(sumOf(kept), read.length ? join(codeLabel("sum"), ...read) : codeLabel("sum"));
     },
   });
   r.register({

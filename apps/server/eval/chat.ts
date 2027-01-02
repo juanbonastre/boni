@@ -32,6 +32,7 @@ import { capped, maxCostFlag, newSpend } from "@boni/agent/evals";
 import { AgentHost } from "../src/agent.ts";
 import { addSituation, SITUATIONS, sayByHand, setChatKnows } from "../src/situations.ts";
 import { CHATS, type Chat, lifeOf, type Said } from "./lib/chats.ts";
+import { seedFullLife } from "./lib/fullLife.ts";
 import { LIFE_NOW, seedLife } from "./lib/life.ts";
 
 const key = process.env.OPENROUTER_API_KEY;
@@ -187,6 +188,8 @@ interface TurnSeen {
   tools: string[];
   /** The calls that were not done, and why, as the journal says it. */
   errors: string[];
+  /** What the planner was told and answered each time, as the journal keeps it: a call refused before it was a step is only here. */
+  answers: unknown[];
 }
 
 const personal = { kind: "turn" as const, trust: "personal" as const };
@@ -209,7 +212,7 @@ async function run(chat: Chat): Promise<void> {
   });
   try {
     const store = host.store(1);
-    seedLife(store);
+    (chat.full ? seedFullLife : seedLife)(store);
     const now = chat.doing ?? doing;
     if (now) {
       SITUATIONS.on = true;
@@ -291,6 +294,10 @@ async function run(chat: Chat): Promise<void> {
           .steps(r.run)
           .filter((x) => x.kind === "error")
           .map((x) => `${x.step} ${JSON.stringify(x.detail)}`),
+        answers: store.journal
+          .modelCalls(r.run)
+          .filter((x) => x.role === "planner")
+          .map((x) => ({ told: x.request, said: x.response })),
       };
       seen.push(t);
       const s = (ms: number) => (ms / 1000).toFixed(1);

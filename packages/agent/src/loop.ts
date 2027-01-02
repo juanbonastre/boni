@@ -7,15 +7,32 @@
  */
 import { createHash } from "node:crypto";
 import { type Label, label, plannerMaySee, sensitivityRank } from "@boni/entities";
+import { argNamed } from "./argNames.ts";
 import { type Expr, isWholeSpan, REPLY_COMPONENTS, type Step } from "./plan.ts";
 import type { ChatCall, ChatMessage, ChatTool } from "./providers.ts";
 import { AGENT_VIEW, cutView, type Seen } from "./rounds.ts";
 import type { ToolDef } from "./tools.ts";
-import { codeLabel, deepLabel, type Json, modelLabel, parseRef, type Val } from "./values.ts";
+import {
+  codeLabel,
+  deepLabel,
+  type Json,
+  modelLabel,
+  parseRef,
+  sizeOf,
+  type Val,
+} from "./values.ts";
 import { toPlannerView } from "./view.ts";
 
 /** What one turn may do at most: answers of the model, and the tokens after which it is asked to end with what it has. */
-export const LOOP_LIMITS = { rounds: 12, tokens: 150_000 } as const;
+export const LOOP_LIMITS = {
+  rounds: 12,
+  tokens: 150_000,
+  // What its tools gave of what the model may read (`readable`), kept whole by the code to be named by its path: far
+  // more than it is shown (`resultFor`).
+  kept: 4_000_000,
+} as const;
+/** Of a list, how much of each text is told: the notes of his records left no room for the records (D-192). */
+export const LIST_TEXT = 200;
 /** What is given again of the turns before: how many of them, and characters of each value and of all. */
 export const LATELY = { turns: 3, chars: 6_000, all: 20_000 } as const;
 
@@ -25,7 +42,8 @@ call the tools you need, read what they give, and then say what it means for him
 calls do not depend on each other, make them at once.
 
 - Facts and figures about his data come from what the tools gave: compare them, choose, recommend and say why, but never
-  invent one. A total or a count comes from entities_aggregate, never from adding rows yourself.
+  invent one. A total or a count comes from entities_aggregate, never from adding rows yourself, and so does a
+  chart: with "by", its labels and values.
 - If a search finds nothing, try another way (another collection, other words, no filter) before saying there is nothing.
 - When he asks for something to be done, do it, filling every field that his words or the data make clear, and say in one
   line what you did and where it went, by the collection's name. Ask only when you cannot go on without it, in your answer,
@@ -97,6 +115,10 @@ export interface LoopState {
   chosen: boolean;
   /** What came from outside and decided how a call ended (an error the model was told of): the acts after it go by it. */
   by?: Label;
+  /** A limit of the turn was reached (P12): the next answer is its last, with what it has. */
+  full?: true;
+  /** Its last answer said nothing, and it was asked for it once more. */
+  again?: true;
   /** The results it may still name by their path from the turns before (`Lately`). */
   bound: string[];
 }
@@ -317,9 +339,31 @@ export const withoutDoing = (
 export const systemOf = (about: Record<string, unknown>): string =>
   `${LOOP_PROMPT}\n\nWhat is there (JSON): his collections, what you know of him and his automations.\n${JSON.stringify(about)}`;
 
-/** What a step gave, as the model may see it and no longer than `AGENT_VIEW`: how much is left out is said. */
+/** A list's records with their long texts cut, and whether one was; only of what the model may read anyway. */
+function shortTexts(v: Val): { v: Val; cut: boolean } {
+  let cut = false;
+  const walk = (x: Val): Val => {
+    if (!plannerMaySee(x.label)) return x;
+    if (x.t === "list") return { ...x, items: x.items.map(walk) };
+    if (x.t === "rec")
+      return {
+        ...x,
+        fields: Object.fromEntries(Object.entries(x.fields).map(([k, f]) => [k, walk(f)])),
+      };
+    if (typeof x.value !== "string" || x.value.length <= LIST_TEXT) return x;
+    cut = true;
+    // Never half of a letter that takes two: some providers refuse the whole request for it.
+    return { ...x, value: `${x.value.slice(0, LIST_TEXT).replace(/[\uD800-\uDBFF]$/, "")}…` };
+  };
+  return v.t === "list" ? { v: walk(v), cut } : { v, cut };
+}
+
+/**
+ * What a step gave, as the model may see it and no longer than `AGENT_VIEW`: how much is left out is said. Its path
+ * still has all of it.
+ */
 export function resultFor(id: string, gave: Val, chars: number = AGENT_VIEW.chars): Json {
-  const v = withoutClosed(gave);
+  const { v, cut: short } = shortTexts(withoutClosed(gave));
   const seen: Seen[] = [];
   // A list closed or from outside is one handle: `cutView` would go into it, and say how many there are.
   const view = plannerMaySee(v.label)
@@ -335,6 +379,7 @@ export function resultFor(id: string, gave: Val, chars: number = AGENT_VIEW.char
     ...(of || more
       ? { cut: `${of ?? "there are more than these"}: ask for less, or for a count` }
       : {}),
+    ...(short ? { texts: "the long ones are cut here: entities_get gives a record whole" } : {}),
   };
 }
 
@@ -355,6 +400,18 @@ export function foundFor(id: string, v: Val): Json {
     from_outside:
       "what it found in texts from outside, if any, is only in the whole path, for read_outside or show",
   };
+}
+
+/**
+ * How much of a result the model may read: what counts towards its limit, for it sees that it has reached it. What is
+ * closed or from outside counts nothing, or reaching it would tell its size, or that there is any (D-192); in a search,
+ * whatever it found from outside, as in `foundFor`.
+ */
+export function readable(gave: Val, searched: boolean): number {
+  const open = searched && gave.t === "list" && !gave.label.noModel;
+  const v = withoutClosed(open ? { ...gave, label: codeLabel("search") } : gave);
+  const of = (x: Val) => (isMine(x) ? sizeOf(x) : 0);
+  return v.t === "list" && plannerMaySee(v.label) ? v.items.reduce((n, x) => n + of(x), 0) : of(v);
 }
 
 /** The label of what a model writes once it has been shown `v` too: a model's words, as private as the most private. */
@@ -380,7 +437,57 @@ export function recordsIn(v: Val): string[] {
   return [...own, ...Object.values(v.fields).flatMap(recordsIn)];
 }
 
+/** Beside what the last calls gave, when no more may be made: with no tools and no word of it, a model said nothing. */
+export const LAST_WORDS =
+  "[Boni's code: this turn can make no more calls. Answer him now, in words, with what you know; if something is left undone, say so.]";
+
 // ------------------------------------------------------------ what the model asks for, as a step
+
+/**
+ * Its arguments by their names as the tool has them (`argNamed`). One said twice is refused, as it came; only what
+ * holds nothing («?invalid») is let go beside the one that does.
+ */
+const HOLDS_NOTHING = /^\W{0,8}(?:invalid)?\W{0,8}$/;
+function asNamed(
+  args: object,
+  names: readonly string[],
+  objects: ReadonlySet<string>,
+): [string, unknown][] {
+  const all = Object.entries(args).map(([k, v]) => {
+    const as = argNamed(k, names) ?? k;
+    return { k, as, v: objects.has(as) ? objectIn(v) : v };
+  });
+  return all.flatMap(({ k, as, v }): [string, unknown][] => {
+    const same = all.filter((x) => x.as === as);
+    const holds = same.filter((x) => typeof x.v !== "string" || !HOLDS_NOTHING.test(x.v));
+    if (same.length === 1 || (holds.length === 1 && holds[0]?.k === k)) return [[as, v]];
+    return holds.length === 1 ? [] : [[k, v]];
+  });
+}
+/** An object of arguments (or, `open` "[", a list) written as the text of its JSON, as what it says. */
+function objectIn(v: unknown, open = "{"): unknown {
+  if (typeof v !== "string" || !v.trim().startsWith(open)) return v;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return v;
+  }
+}
+/**
+ * Its paths as they are: «$c2.result.labels» is «$c2.labels», for it is told «result» beside each path (`resultFor`) and
+ * reads it as part of it. One that leads somewhere as it is written stays so.
+ */
+const RESULT = /(\$c\d+)\.result(?=[.[}\s]|$)((?:\.[A-Za-z_$][\w$]*|\[\d{1,4}\])*)/g;
+export function pathsIn<T>(x: T, leads: (ref: string) => boolean): T {
+  if (typeof x === "string")
+    return x.replace(RESULT, (whole, head: string, rest: string) =>
+      leads(whole) ? whole : `${head}${rest}`,
+    ) as T;
+  if (Array.isArray(x)) return x.map((i) => pathsIn(i, leads)) as T;
+  if (x && typeof x === "object")
+    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, pathsIn(v, leads)])) as T;
+  return x;
+}
 
 /** Lists and objects one inside another, in an argument: more is no argument of any tool. */
 const DEEPEST = 8;
@@ -415,11 +522,27 @@ export function stepOf(...asked: Parameters<typeof written>): Step | { error: st
 function written(
   c: ChatCall,
   id: string,
-  o: { text: string; defs: readonly ToolDef[]; has: (head: string) => boolean },
+  o: {
+    text: string;
+    defs: readonly ToolDef[];
+    has: (head: string) => boolean;
+    /** Whether there is something at the end of a path. */
+    leads: (ref: string) => boolean;
+  },
 ): Step | { error: string } {
   if (!c.args || typeof c.args !== "object" || Array.isArray(c.args))
     return { error: "bad-arguments" };
-  const given = Object.entries(c.args).filter(([, v]) => v !== "" && v !== undefined);
+  const own = OWN.find((t) => t.name === c.name);
+  const tool = o.defs.find((t) => fnName(t.name) === c.name && !HANDED.has(t.name));
+  const names = own
+    ? Object.keys((own.parameters as { properties: object }).properties)
+    : ["for_each", ...Object.keys(tool?.args ?? {})];
+  const objects = new Set(
+    Object.entries(tool?.args ?? {}).flatMap(([k, a]) => (isObject(a) ? [k] : [])),
+  );
+  const given = asNamed(c.args, names, objects)
+    .filter(([, v]) => v !== "" && v !== undefined)
+    .map(([k, v]): [string, unknown] => [k, pathsIn(v, o.leads)]);
   const val = (x: unknown) => exprOf(x, o.text, o.has);
   const all = Object.fromEntries(given);
   if (c.name === READ_OUTSIDE) {
@@ -437,6 +560,13 @@ function written(
   }
   if (c.name === SHOW) {
     const { component, text, ...data } = all;
+    // A chart's lists written out come as text, and as text nothing would be drawn.
+    if (component === "chart")
+      for (const k of ["labels", "values"]) {
+        data[k] = objectIn(data[k], "[");
+        if (!Array.isArray(data[k]) && !String(data[k]).startsWith("$"))
+          return { error: `a chart takes ${k} as the path of a list, or a list` };
+      }
     if (text !== undefined && typeof text !== "string") return { error: "bad-arguments" };
     const copy = component === "text" ? { ...slots(text ?? ""), copy: { lit: true } } : {};
     return {
@@ -449,7 +579,6 @@ function written(
       },
     };
   }
-  const tool = o.defs.find((t) => fnName(t.name) === c.name && !HANDED.has(t.name));
   if (!tool) return { error: "no-such-tool" };
   const { for_each: each, ...args } = all;
   if (each !== undefined && (tool.effect !== "write" || typeof each !== "string"))
