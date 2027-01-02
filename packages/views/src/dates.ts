@@ -14,7 +14,11 @@ export interface DayClock {
   zone: string;
 }
 
-const parts = (d: Day) => d.split("-").map(Number) as [number, number, number];
+// By place where it is written whole: `split` was half the time of counting random charts point by point.
+const parts = (d: Day): [number, number, number] =>
+  d.length === 10 && d[4] === "-" && d[7] === "-"
+    ? [Number(d.slice(0, 4)), Number(d.slice(5, 7)), Number(d.slice(8))]
+    : (d.split("-").map(Number) as [number, number, number]);
 const fmt = (y: number, m: number, d: number) =>
   `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 const toUtc = (d: Day) => {
