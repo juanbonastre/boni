@@ -15,6 +15,7 @@ const world = vi.hoisted(() => ({
   sent: [] as unknown[],
   aloud: [] as string[],
   after: null as Int16Array | null,
+  used: [] as string[],
   started: [] as unknown[],
 }));
 vi.mock("./host.ts", () => ({
@@ -38,6 +39,7 @@ vi.mock("./store.ts", async () => {
       void world.sent.push([kind, ...a]);
   return {
     useStore: world.store,
+    used: (part: string) => world.used.push(part),
     draftOf: (s: { bar: string }) => ({ text: s.bar }),
     newConversation: () => world.store.setState({ conversationId: null }),
     setDraftText: (bar: string) => world.store.setState({ bar }),
@@ -302,5 +304,7 @@ it("D-124 · woken by «Oye Boni» they talk from what he said after it; opened 
   // In a new conversation: whoever said it, it answers no question that another waits for.
   expect(world.started).toEqual([[null, expect.any(Promise)]]);
   expect(await (world.started[0] as [null, unknown])[1]).toEqual(Int16Array.of(1, 2));
+  // D-199: counted the time it was called, not the one it was only opened.
+  expect(world.used).toEqual(["voice.wake"]);
   world.after = null;
 });

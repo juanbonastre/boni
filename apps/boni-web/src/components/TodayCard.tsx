@@ -6,11 +6,11 @@ import { type ReactNode, useState } from "react";
 import { doneClass, type LeftTask, type TodayItem } from "../core/agent.ts";
 import { dayText } from "../core/recordLine.ts";
 import { host } from "../host.ts";
-import { changeLeft, leftKey, openOutside, tickToday, useStore } from "../store.ts";
+import { changeLeft, leftKey, openFromWidget, openOutside, tickToday, useStore } from "../store.ts";
 import { ListCard, NotHere, SinceWhen } from "./ListCard.tsx";
 import { dayWords, OutsideOf, TodayLeft, useToday } from "./TodayView.tsx";
 
-const open = (screen: string) => host.desktop?.openMain(screen);
+const open = openFromWidget;
 const NONE: LeftTask[] = [];
 
 export function TodayCard({ widgetMenu }: { widgetMenu: (close: () => void) => ReactNode }) {

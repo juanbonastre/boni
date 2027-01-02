@@ -46,6 +46,10 @@ test("DT-55 · from «Hoy»: the days he picks, the text whole and his to change
   await expect(text(page)).toHaveValue(
     "Puedo quedar:\n- 2026-12-16: de 09:00 a 12:00\n- 2026-12-20: de 16:00 a 21:00",
   );
+  // D-199: asked for once, by its name alone.
+  expect(await page.evaluate(() => localStorage.getItem("boni:uses"))).toContain(
+    '"over.free_time":1',
+  );
   await modal(page).getByRole("button", { name: "La que viene" }).click();
   await expect(text(page)).toHaveValue(/2026-12-21: .*\n- 2026-12-27/);
   await expect(modal(page).getByRole("note")).toContainText("Solo lo ves tú");

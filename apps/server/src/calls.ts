@@ -29,6 +29,7 @@ import {
   settle,
   type Why,
 } from "./intention.ts";
+import { usedHere } from "./partsUsed.ts";
 import { noteCall, type Taken } from "./situationHabits.ts";
 import { endedByAutomation } from "./situations.ts";
 
@@ -737,6 +738,7 @@ export class Calls {
         x.until = now + TALKING_MS;
         delete s.missed[x.automation];
       });
+      if (ok) usedHere(store, "voice.call", now, this.o.tz);
       return ok ? { ok: true } : gone;
     }
     /** How he took it, counted for what he is doing now (D-180). */

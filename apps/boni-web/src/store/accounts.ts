@@ -64,6 +64,7 @@ import {
   store,
 } from "./state.ts";
 import { loadInbox, setUndos, toast } from "./toasts.ts";
+import { forgetUses, sendUses } from "./uses.ts";
 import { readings, tableReadings } from "./views.ts";
 
 // ---------- the account that leaves (core/account.ts) ----------
@@ -74,6 +75,7 @@ let leftBy: { user: string; at: Visited; conversation: string | null } | null = 
 export function leaveAccount(user: string) {
   forgetVoice();
   forgetFiles();
+  forgetUses();
   leaveTyping();
   flushPage();
   void flushRowBody();
@@ -323,6 +325,7 @@ export async function onTick(minute: number, role: "main" | "widget", withQueue 
   // Every window sends what was typed in it; the queue of captures, which they share, only one.
   if (withQueue) await sync().catch(() => 0);
   if (role === "main") await sendUnsent();
+  if (role === "main" && !ownWindow) void sendUses();
   if (role === "main" && configured(get().settings)) void readWaiting();
   // The inbox, every minute in the main window: new proposals open its panel.
   if (role === "main" && !ownWindow && configured(get().settings)) void loadInbox();

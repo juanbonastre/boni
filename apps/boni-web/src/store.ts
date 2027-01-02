@@ -481,6 +481,7 @@ export {
   restoreFromTrash,
 } from "./store/trash.ts";
 export { attachFiles, dropFiles, forgetUpload, hostPicks, uploadsOf } from "./store/uploads.ts";
+export { openFromWidget, used } from "./store/uses.ts";
 export {
   addView,
   changeProtection,

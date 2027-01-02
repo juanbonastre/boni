@@ -70,6 +70,7 @@ import {
   type SavedView,
   savedViewsOf,
   showSaid,
+  type UseCounts,
   withoutRetired,
 } from "@boni/views";
 import { translator } from "../i18n.ts";
@@ -5945,6 +5946,9 @@ export class AgentApi {
   /** The app's language, for what the server writes on its own (a notice, the name of something new). */
   setLanguage = async (language: string) =>
     void (await this.call("PUT", "", { language }, "api/data/language", true));
+  /** How many times each part of the app was used on this device, by day (D-199). */
+  uses = async (days: UseCounts) =>
+    void (await this.call("POST", "", { days }, "api/data/uses", true));
   /** The notice of each day of what was left undone (task 331), and a change of its switch or its hour alone. */
   leftNotice = async (change?: LeftNoticeChange): Promise<LeftNotice> => {
     const b = await this.call(change ? "PUT" : "GET", "", change, "api/data/left-notice");

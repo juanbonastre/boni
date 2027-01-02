@@ -258,7 +258,7 @@ class ListWidget : AppWidgetProvider() {
                 ListRules.Instead.FAILED -> R.string.today_failed
             }?.let(l.ctx::getString)
             // Signed out, or with nothing chosen, the app as it opens.
-            val target = l.view?.target?.takeIf { l.account != null } ?: Launcher.TODAY
+            val target = l.view?.target?.takeIf { l.account != null } ?: Launcher.TODAY_WIDGET
             val open = WidgetCard.screen(l.ctx, target, "LIST_$target")
             val v = WidgetCard.views(l.ctx, l.colours, head, text, open, own(l.ctx, REFRESH))
             if (fit != null) {

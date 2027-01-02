@@ -27,10 +27,12 @@ class LauncherTest {
         assertTrue(Launcher.opens(run))
         assertFalse(Launcher.valid(run))
         assertTrue(Launcher.opens("chart:monthly-spending"))
-        assertTrue(Launcher.opens("today")) // the widget of the day's
+        assertTrue(Launcher.opens("today")) // the notice of what was left undone's
+        assertTrue(Launcher.opens("today:widget")) // the widget of the day's
         assertTrue(Launcher.opens("view:t_pago:v_proximos")) // the widget of a view's
         assertFalse(Launcher.valid("view:t_pago:v_proximos")) // no launcher's entry is one
         assertFalse(Launcher.valid("today"))
+        assertFalse(Launcher.valid("today:widget"))
         assertFalse(Launcher.opens("run:a_1"))
         assertFalse(Launcher.opens("run:<b>x</b>:r_1"))
         assertFalse(Launcher.opens("settings"))

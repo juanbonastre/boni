@@ -6,7 +6,7 @@ import { measureStore } from "./measures.ts";
 const { path, now, zone } = workerData as { path: string; now: number; zone: string };
 const store = openUserStore(path, { readOnly: true, zone });
 try {
-  parentPort?.postMessage(measureStore(store, now));
+  parentPort?.postMessage(measureStore(store, now, zone));
 } finally {
   store.close();
 }

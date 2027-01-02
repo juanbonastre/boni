@@ -11,7 +11,7 @@ import type { FreePrefs, FreeTimeView } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
 import { deviceZone, today } from "../core/clock.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
-import { agentApi, toast, useStore } from "../store.ts";
+import { agentApi, toast, used, useStore } from "../store.ts";
 import { Modal } from "./AutomationModal.tsx";
 import { Disclosure, Loading } from "./Disclosure.tsx";
 import { LoadFailed, whyNotLoaded } from "./LoadFailed.tsx";
@@ -29,7 +29,10 @@ export function FreeButton({ className }: { className: string }) {
         type="button"
         className={className}
         data-boni-action="calendar.free"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          used("over.free_time");
+          setOpen(true);
+        }}
       >
         <CalendarClock size={15} strokeWidth={1.8} />
         <span className="btn-text">{t("free.title")}</span>

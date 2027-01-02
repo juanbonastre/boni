@@ -127,7 +127,7 @@ describe("A-56 · the server says its own measures", () => {
     const r = await call("data/server/measures");
     expect(r.status).toBe(200);
     const v = r.body as MeasuresView;
-    const here = measureStore(store, v.at);
+    const here = measureStore(store, v.at, ZONE);
     // The person's own view: also what is closed to the models.
     const own = v.size.collections.filter((c) => c.name !== "Extensiones");
     expect(own.map((c) => [c.name, c.records])).toEqual([
@@ -179,7 +179,7 @@ describe("A-56 · the server says its own measures", () => {
     const v = JSON.parse(text) as ModelMeasures;
     // Only one it may see whole: an opaque one's size says something of its texts, a closed one does not exist.
     expect(v.size.collections.map((c) => c.name)).toEqual(["Nota"]);
-    const { storage } = measureStore(host.store(1), Date.now());
+    const { storage } = measureStore(host.store(1), Date.now(), ZONE);
     const closed = storage.types.find((t) => t.type === typeId("consulta"));
     expect(closed?.bytes).toBeGreaterThan(400_000);
     // The files are nobody's in particular: how many there are would say one was attached to a closed one.

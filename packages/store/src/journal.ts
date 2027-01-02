@@ -396,6 +396,19 @@ export interface Journal
   /** How much of a daily budget (`key`, e.g. "reader" or "reader:<sender>") was spent on `day`. */
   spent(day: string, key: string): number;
   spend(day: string, key: string, n: number): void;
+  /** What was counted under the keys that start with `prefix`, per day from `from` on, and the first day there is any. */
+  countedUnder(
+    prefix: string,
+    from: string,
+  ): { since: string | null; rows: { day: string; key: string; n: number }[] };
+  /**
+   * How many runs began per quarter of an hour (`q` × 15 minutes, an instant) from `from` on: the conversation's turns and
+   * the accepted proposals by their origin, and the automations' real ones by who made them and what started each.
+   */
+  runsBegun(from: number): {
+    runs: { q: number; origin: string; n: number }[];
+    automations: { q: number; by: string; startedBy: string; n: number }[];
+  };
 }
 
 const j = (v: unknown) => JSON.stringify(v ?? null);
@@ -1152,5 +1165,37 @@ export function openJournal(db: DatabaseSync): Journal {
           "INSERT INTO budgets (day, key, n) VALUES (?, ?, ?) ON CONFLICT(day, key) DO UPDATE SET n = n + excluded.n",
         )
         .run(day, key, n),
+    countedUnder(prefix, from) {
+      const under = [prefix, `${prefix}\u{10ffff}`];
+      const first = db
+        .prepare("SELECT min(day) AS day FROM budgets WHERE key >= ? AND key < ?")
+        .get(...under) as { day: string | null };
+      const rows = db
+        .prepare("SELECT day, key, n FROM budgets WHERE day >= ? AND key >= ? AND key < ?")
+        .all(from, ...under) as { day: string; key: string; n: number }[];
+      return {
+        since: first.day,
+        rows: rows.map((r) => ({ day: r.day, key: r.key.slice(prefix.length), n: Number(r.n) })),
+      };
+    },
+    runsBegun(from) {
+      const runs = db
+        .prepare(
+          `SELECT started / ${QUARTER} AS q, origin, count(*) AS n FROM runs
+           WHERE started >= ? AND origin IN ('turn', 'accepted') GROUP BY q, origin`,
+        )
+        .all(from) as { q: number; origin: string; n: number }[];
+      const automations = db
+        .prepare(
+          `SELECT r.at / ${QUARTER} AS q, coalesce(a.by, '') AS by, r.started_by AS startedBy, count(*) AS n
+           FROM automation_runs r LEFT JOIN automations a ON a.id = r.automation
+           WHERE r.at >= ? AND r.test = 0 AND r.state <> 'missed' GROUP BY q, a.by, r.started_by`,
+        )
+        .all(from) as { q: number; by: string; startedBy: string; n: number }[];
+      return {
+        runs: runs.map((r) => ({ ...r, q: Number(r.q), n: Number(r.n) })),
+        automations: automations.map((r) => ({ ...r, q: Number(r.q), n: Number(r.n) })),
+      };
+    },
   };
 }

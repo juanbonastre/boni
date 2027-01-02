@@ -129,6 +129,7 @@ import {
 } from "./state.ts";
 import { loadInbox, toast } from "./toasts.ts";
 import { closeTrash } from "./trash.ts";
+import { used, watchUses } from "./uses.ts";
 import { chooseView } from "./views.ts";
 import { leftElsewhere, screenShown } from "./windows.ts";
 
@@ -372,7 +373,7 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
     document.addEventListener("visibilitychange", () => void catchUp());
     window.addEventListener("focus", () => void catchUp());
     void sendUnsent();
-    if (!ownWindow) void restoreBoniWindow();
+    const restoredWindow = ownWindow ? undefined : restoreBoniWindow();
     void countQueue();
     // The captures too, which only one window sends: an app opened for less than a minute left them there (task 343).
     if (!ownWindow) void sync().catch(() => 0);
@@ -396,8 +397,11 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
       say();
       useStore.subscribe((s, prev) => s.view !== prev.view && say());
     }
-    void h.phone?.takeLaunch().then((target) => target && navigate(target));
+    const launched = h.phone?.takeLaunch().then((target) => target && navigate(target));
     if (launch) navigate(launch);
+    // Once it shows what it was opened for, not what it had the last time.
+    if (!h.embed)
+      void Promise.allSettled([restoredWindow, launched]).then(() => watchUses(!ownWindow));
     // A note asked for while the window was opening (a boni:// link) comes now that the page listens.
     h.desktop?.pageReady?.();
     publishTargets();
@@ -483,6 +487,8 @@ async function firstCapture() {
 }
 /** What the tray, a widget or a phone's launcher shortcut asks the main window to show. */
 export function navigate(screen: string) {
+  // What the phone's widgets open (and a chart's own icon): its notices and the app's icon open other things.
+  if (hostRef.phone && /^(today:widget$|chart:|view:)/.test(screen)) used("widget.open");
   if (screen.startsWith("note:")) {
     const { id, day } = noteOf(screen);
     void openNoteAt(id, day);
@@ -518,7 +524,7 @@ export function navigate(screen: string) {
   } else if (screen === "inbox") {
     fromOutside();
     showInbox();
-  } else if (screen === "today") {
+  } else if (screen === "today" || screen === "today:widget") {
     // A widget of the day (task 325): on the phone, Inicio says it.
     fromOutside();
     if (onPhone()) showTab("home");

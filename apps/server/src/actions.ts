@@ -698,6 +698,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "made with «Enlazar» when the owner accepts a card linked to an external event (inbox.accept, task 50)",
   "POST /api/collections/zone-column":
     "made when the owner chooses a time zone for an event in Boni Calendar, before the event is written (D-141)",
+  "POST /api/data/uses":
+    "how many times the app counted that each of its parts was used (D-199): nothing of the owner's changes",
   "PUT /api/data/language": "the app's own language, chosen in its «Ajustes»",
   "PUT /api/data/free":
     "the hours, days and calendars «Cuándo estás libre» works with, chosen in its own window (DT-55)",

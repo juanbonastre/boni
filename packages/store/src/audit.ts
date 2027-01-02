@@ -195,6 +195,11 @@ export interface Audit {
     from: number,
     to: number,
   ): { q: number; by: By; type: string; reads: number; writes: number }[];
+  /**
+   * How many times each tool was called per quarter (`q` × 15 minutes, an instant) from `from` on, by the conversation's
+   * turns and by the connected assistants (`mcp.<tool>`): the calls that were allowed, by the tool's name alone.
+   */
+  toolCalls(from: number): { q: number; who: "turn" | "assistant"; tool: string; n: number }[];
   /** Per type and actor: how many entities were read and how many changed. */
   byType(from: number, to: number): { type: string; by: By; reads: number; writes: number }[];
   /** Changes in a period by kind (create, update, delete, restore) and how many undid another. */
@@ -906,6 +911,29 @@ export function openAudit(
           tool: r.tool as string,
           run: (r.run as string | null) ?? null,
         })),
+    toolCalls(from) {
+      // The turns first and each one's calls by its run; the assistants' by their own names, in `actions_tool`.
+      const rows = (who: "turn" | "assistant", sql: string) =>
+        (db.prepare(sql).all(from) as { q: number; tool: string; n: number }[]).map((r) => ({
+          q: Number(r.q),
+          who,
+          tool: r.tool,
+          n: Number(r.n),
+        }));
+      return [
+        ...rows(
+          "turn",
+          `SELECT a.at / ${QUARTER} AS q, a.tool, count(*) AS n FROM runs r JOIN actions a ON a.run = r.id
+           WHERE r.started >= ? AND r.origin = 'turn' AND a.by = 'agent' AND a.decision = 'allow'
+           GROUP BY q, a.tool`,
+        ),
+        ...rows(
+          "assistant",
+          `SELECT at / ${QUARTER} AS q, tool, count(*) AS n FROM actions
+           WHERE tool > 'mcp.' AND tool < 'mcp/' AND at >= ? AND decision = 'allow' GROUP BY q, tool`,
+        ),
+      ];
+    },
     metaByRuns: (ids) => {
       const news = writersOf(new Map(ids.map((id) => [id, writers.get(id)?.last ?? 0])));
       type Kept = Pick<EntityMeta, "createdBy" | "updatedBy" | "editors">;

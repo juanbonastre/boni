@@ -482,6 +482,8 @@ export interface Options {
    * put on today it goes from it, and its «Deshacer» brings it back. Without it, a server of before.
    */
   left?: (Record<string, unknown> & { id: string; day: string; time: string | null })[];
+  /** What the app counts of its own use (`/api/data/uses`, D-199); null: a server before it. */
+  uses?: null;
   /** Its notice of each day (`/api/data/left-notice`, task 331), kept as it is changed; null: a server before it. */
   leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
   /** Boni's calls (`/api/data/calls`, D-127), kept as they are changed; null: a server before them. Default: off, as seen from a device that takes notices. */
@@ -4032,6 +4034,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ];
           return [200, JSON.stringify({ ...(id ? { closed } : {}), devices: list })];
         }
+        if (p === "api/data/uses")
+          return opts.uses === null ? [404, '{"error":"not-found"}'] : [200, "{}"];
         if (p === "api/data/left-notice") {
           if (opts.leftNotice === null) return [404, '{"error":"not-found"}'];
           const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

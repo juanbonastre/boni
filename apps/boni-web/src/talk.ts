@@ -14,6 +14,7 @@ import {
   sendTurn,
   setDraftText,
   uploadsOf,
+  used,
   useStore,
 } from "./store.ts";
 import { type Before, cutVoice, startVoice, type Talk, useVoice } from "./voice.ts";
@@ -188,6 +189,7 @@ export async function woken() {
   for (let i = 0; i < 30 && !here(); i++) await new Promise((ok) => setTimeout(ok, 100));
   const { wake } = host;
   if (get().on || !(await wake.waits())) return;
+  used("voice.wake");
   newConversation();
   startTalk(useStore.getState().conversationId, () => wake.take());
 }

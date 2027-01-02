@@ -192,6 +192,7 @@ import {
   seedTemplates,
   updatePage,
 } from "./pages.ts";
+import { ROUTES_USED, takeUses, usedHere, WIDGET_ROUTES } from "./partsUsed.ts";
 import { noteBeside, noteRequest, SLOW_REQUEST_MS } from "./perf.ts";
 import { addPlace, forgetPlace, placesView, renamePlace } from "./places.ts";
 import { QuickForms } from "./quickForm.ts";
@@ -857,6 +858,28 @@ export function makeApp(opts: ServerOptions): App {
     const user = userOf(db, tokenOf(req));
     if (!user) send(res, 401, { error: "unauthorized" });
     return user;
+  };
+
+  /**
+   * A request that is a use of a part by itself (D-199): one of `ROUTES_USED`, or what a widget of the phone asks, with the
+   * app closed (`widget=1`). A collection shared with another account counts for who shares it.
+   */
+  const countUse = (req: IncomingMessage, res: ServerResponse, url: URL) => {
+    const { route, params } = routeOf(req.method, url.pathname, routes);
+    const part =
+      url.searchParams.get("widget") === "1" && WIDGET_ROUTES.has(route)
+        ? "widget.phone"
+        : Object.hasOwn(ROUTES_USED, route) && ROUTES_USED[route];
+    if (!part || res.statusCode !== 200 || !opts.agent?.hasData) return;
+    try {
+      const account = sessionUser(db, tokenOf(req))?.user.id;
+      if (account === undefined) return;
+      const of = part === "share.guest" ? Number(params.owner) : account;
+      usedHere(opts.agent.store(of), part, (opts.now ?? Date.now)(), opts.agent.tz);
+    } catch (e) {
+      // Only a count: what was asked is answered already.
+      console.warn("a use not counted", (e as Error).message);
+    }
   };
 
   const api = async (
@@ -1564,6 +1587,11 @@ export function makeApp(opts: ServerOptions): App {
         // The app's language: what Boni writes on its own is in it (packages/store language.ts).
         if (route === "PUT /api/data/language")
           return setLanguage(store, (await bodyOf(req)).language)
+            ? send(res, 200, {})
+            : send(res, 400, { error: "bad-request" });
+        // What the app counted of its own use (partsUsed.ts, D-199).
+        if (route === "POST /api/data/uses")
+          return takeUses(store, await bodyOf(req), now(), opts.agent.tz)
             ? send(res, 200, {})
             : send(res, 400, { error: "bad-request" });
         // The notice of each day of what was left undone (leftNotice.ts, task 331).
@@ -3125,6 +3153,8 @@ export function makeApp(opts: ServerOptions): App {
           if (beside.has(res)) noteBeside(route, ms, SLOW_REQUEST_MS);
           else noteRequest(route, ms);
         });
+        // After its time is taken: this is not the request's.
+        res.on("finish", () => countUse(req, res, url));
       }
       const handle =
         url.pathname.startsWith("/api/") || url.pathname === "/healthz"

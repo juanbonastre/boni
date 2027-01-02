@@ -168,7 +168,9 @@ const plainly = () => {
       .replace(/\b1[78]\d{11}\b/g, "MS")
       // How much is written in the whole account is known, whoever wrote it and wherever (§6.6).
       .replace(/"(change|changes|converted|total|storage|turns)": ?[\d.]+/g, "$1")
-      .replace(/"(took|worst|bytes|rest|ms|slow|db|disk)": ?[\d.]+/g, "$1");
+      .replace(/"(took|worst|bytes|rest|ms|slow|db|disk)": ?[\d.]+/g, "$1")
+      // How long `server_measures` took to count what is used, beside the other two of its `took`.
+      .replace(/(\bturns,\s*)"used": ?[\d.]+/g, "$1used");
 };
 
 let root: string;
