@@ -1449,7 +1449,7 @@ export function coreTools(): ToolRegistry {
     area: "data",
     title: "Calcular",
     describe:
-      "Count of entities of a type, or the sum of a number or money field: of all, or of those whose field equals a value and that hold every rule of where. With by, one number for each value of a field: labels and values (the two lists a chart takes) and total",
+      "Count of entities of a type, or the sum of a number or money field: of all, or of those whose field equals a value and that hold every rule of where. With by, one number for each value of a field: labels and values (the two lists a chart takes) and total. Where money that goes out and money that comes in are one field, by its sign, what was spent is only what is below 0 and what was earned only what is above: the sum of all is the balance",
     args: {
       type: { role: "type", required: true, describe: "type key" },
       op: { role: "option", required: true, describe: '"count" or "sum"' },

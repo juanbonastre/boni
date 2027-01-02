@@ -15,7 +15,7 @@ const SIZES: Record<string, number> = {
   ASK_CODE_PROMPT: 3902,
   FILL_PROMPT: 979,
   NOTE_PROMPT: 667,
-  LOOP_PROMPT: 6955,
+  LOOP_PROMPT: 5348,
   "READER_PROMPTS.extract_tasks": 1405,
   "READER_PROMPTS.classify": 258,
   "READER_PROMPTS.summarize": 1472,

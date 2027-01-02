@@ -631,6 +631,14 @@ la aplicación entra aquí, o en una prueba sin modelo, antes de arreglarlo.
     cerrado a los modelos: «Diario».». Lo lee él; al modelo no se le dice, ni en ese turno ni en otro (R1).
   - Una hora en otra zona: los instantes le llegan con la hora del dueño. Lo que leyó un lector en otro turno le llega como
     algo que el dueño vio y él no, para que lo vuelva a mirar si se le pregunta.
+- **Las instrucciones del modelo, pocas y generales** (tarea 440, 2027-01-02). Cada fallo había añadido su frase, y de 9 puntos
+  habían pasado a 16 en dos días. Ahora son 9: lo que dice sale de las herramientas, mirar hasta poder contestar, entenderlo por
+  la conversación y lo que ya tiene apuntado, hacer lo pedido y decir dónde fue. Lo que es de una herramienta (qué es
+  «gastado», cómo se enseña una vista) lo dice ella. Tres casos empeoraron al quitar su frase, y volvió: lo que dice que ya
+  tiene o ya ha hecho, el diario que no puede ver y la lista cortada. Medido con Haiku 5.5 y la batería del día a día: antes, 192
+  de 204 turnos; una versión casi igual a la final, 63 de 66. Cuatro conversaciones de la batería dicen las cosas como no las dice ningún
+  ejemplo de las instrucciones. Una frase nueva
+  entra solo si la batería empeora sin ella, y una prueba guarda cuánto miden (D-197).
 - **Lo que hacía demasiado deprisa** (tarea 439, 2027-01-02, D-195; `sayOrAsk.ts`). Lo ve el código, sin pedírselo al modelo:
   - Apuntar «leche» con «Leche» ya en la lista, sin hacer y del mismo día: se apunta, y debajo pone «Ya estaba apuntado, sin
     hacer: «Leche». Ahora está dos veces.», con «Deshacer lo que hizo» al lado. Dos gastos o dos citas del mismo nombre son

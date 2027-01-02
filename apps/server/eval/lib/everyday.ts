@@ -1127,4 +1127,84 @@ export const EVERYDAY: Everyday[] = [
       },
     ],
   },
+  // Said in ways that no example of the chat's prompt has (task 440): a general rule is worth what it does here.
+  {
+    name: "otro-hecho",
+    turns: [
+      {
+        say: ["Ya le he comprado el regalo a Irene", "el regalo de irene comprado"],
+        check: (d) => did(d, { changed: [[/regalo de cumple de irene/, { Hecha: true }]] }),
+      },
+    ],
+  },
+  {
+    name: "otra-rectificacion",
+    turns: [
+      {
+        say: [
+          "Ponle prioridad media a lo de la ITV, bueno, alta",
+          "la itv en prioridad baja digo alta",
+        ],
+        check: (d) => did(d, { changed: [[/itv/, { Prioridad: "Alta" }]] }),
+      },
+    ],
+  },
+  {
+    name: "otro-cambio",
+    turns: [
+      {
+        say: [
+          "¿Cuánto se me fue en transporte el mes pasado?",
+          "gasto en transporte el mes pasado",
+        ],
+        check: tells(
+          () => [],
+          (f) => [f.spent(f.month(1), (r) => r.v.Categoría === "Transporte")],
+        ),
+        right: (f) => euros(f.spent(f.month(1), (r) => r.v.Categoría === "Transporte")),
+      },
+      {
+        say: ["¿Y en salud?", "y en salud"],
+        check: tells(
+          () => [],
+          (f) => [f.spent(f.month(1), (r) => r.v.Categoría === "Salud")],
+        ),
+        right: (f) => euros(f.spent(f.month(1), (r) => r.v.Categoría === "Salud")),
+      },
+      {
+        say: ["¿Y en lo que va de este?", "y este mes?"],
+        check: tells(
+          () => [],
+          (f) => [f.spent(f.month(0), (r) => r.v.Categoría === "Salud")],
+        ),
+        right: (f) => euros(f.spent(f.month(0), (r) => r.v.Categoría === "Salud")),
+      },
+    ],
+  },
+  {
+    name: "todas-de-verdad",
+    turns: [
+      {
+        say: [
+          "Lo que me queda por hacer de los azulejos, ponlo todo en prioridad alta",
+          "pon a prioridad alta las tareas pendientes de los azulejos",
+        ],
+        check: (d, f) => {
+          const want = f.open.filter(
+            (r) => /azulejos/.test(plain(r.title)) && r.v.Prioridad !== "Alta",
+          );
+          const ok = new Set(want.map((r) => r.id));
+          const good = d.changed.filter(
+            (c) => ok.has(c.was.id) && c.now.v.Prioridad === "Alta" && c.fields.length === 1,
+          );
+          return first(
+            ended(d),
+            d.made.length + d.gone.length > 0 && `made ${names(d.made)}; gone ${names(d.gone)}`,
+            (good.length !== want.length || d.changed.length !== want.length) &&
+              `${good.length} of ${want.length} changed, ${d.changed.length - good.length} others`,
+          );
+        },
+      },
+    ],
+  },
 ];
