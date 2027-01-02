@@ -706,35 +706,27 @@ for (const where of ["Libros", "Lecturas"])
       .getByRole("button", { name: where, exact: true })
       .first()
       .click();
-    const opens = page.locator(".db-head").getByRole("button", { name: "Ordenar" });
-    await opens.click();
-    const menu = page.locator(".pop-box");
-    await expect(menu).toBeVisible();
-    const at = await menu.boundingBox();
-    if (!at) throw new Error("no menu");
-    await page.keyboard.press("Escape");
     await page.keyboard.press("Control+e");
     const win = page.locator(".boni-window");
     await expect(win).toBeVisible();
-    // His window left where the right half of that menu opens.
-    await win.evaluate(
-      (el, place) => {
-        el.style.setProperty("--boni-right", `${place.right}px`);
-        el.style.setProperty("--boni-bottom", `${place.bottom}px`);
-      },
-      { right: 1280 - (at.x + at.width / 2) - 400, bottom: 900 - at.y - 600 },
-    );
-    await opens.click();
+    await page.locator(".db-head").getByRole("button", { name: "Ordenar" }).click();
+    const menu = page.locator(".pop-box");
     await expect(menu).toBeVisible();
-    const [under, over] = [await win.boundingBox(), await menu.boundingBox()];
-    if (!under || !over) throw new Error("not drawn");
-    const x = Math.min(over.x + over.width, under.x + under.width) - 6;
-    const y = Math.max(over.y, under.y) + 6;
-    expect([x > under.x, x > over.x, y < over.y + over.height]).toEqual([true, true, true]);
-    expect(
-      await page.evaluate(
-        ([px, py]) => !!document.elementFromPoint(px as number, py as number)?.closest(".pop-box"),
-        [x, y],
-      ),
-    ).toBe(true);
+    // His window where the menu is, both as they end (they grow in): each point of the menu is the menu's.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const el = document.querySelector<HTMLElement>(".boni-window");
+          const over = document.querySelector(".pop-box")?.getBoundingClientRect();
+          if (!el || !over) return "not drawn";
+          el.style.setProperty("--boni-right", `${innerWidth - over.left - 300}px`);
+          el.style.setProperty("--boni-bottom", `${innerHeight - over.top - 400}px`);
+          const under = el.getBoundingClientRect();
+          const [x, y] = [over.left + over.width / 2, over.top + over.height / 2];
+          if (x < under.left || x > under.right || y < under.top || y > under.bottom)
+            return "apart";
+          return document.elementFromPoint(x, y)?.closest(".pop-box") ? "the menu" : "his window";
+        }),
+      )
+      .toBe("the menu");
   });
