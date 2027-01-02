@@ -706,7 +706,7 @@ Es una función pura: `decide(call, ctx) → allow | deny(motivo) | confirm(vist
 | P9 | `memory` (guardar algo en la memoria) | deny con algún argumento `external` (el contenido externo nunca escribe en la memoria); allow lo que son palabras del dueño citadas de su petición, enteras y sin una dirección web; propose todo lo demás (palabras del modelo, trozos juntados, lo que dice un registro, y desde la tarea 389 lo que lleva una dirección web: D-142): la tarjeta «¿Lo recuerdo?», y su «Sí» es lo que lo guarda (A-11) |
 | P10 | `schema` | allow con aviso y Deshacer en un turno del dueño, y confirm si crea una colección (`cardInTurn`, D-128); propose si viene de contenido externo o de la jardinería; borrar datos de un campo, confirm |
 | P11 | Secuencias sospechosas (muchas lecturas sensibles y luego `egress`; más de N escrituras en una ejecución, contando cada fila de una llamada que escribe varias, como los cambios de una función; lo que el dueño aceptó en la Bandeja ya lo vio entero y no se pregunta otra vez) | la ejecución se para y pide confirm |
-| P12 | Límites por ejecución: pasos, llamadas a modelos, bytes de salida, coste | deny al superarlos |
+| P12 | Límites por ejecución: pasos, llamadas a modelos, bytes de salida, coste | deny al superarlos; en un turno que mira antes de contestar, la respuesta siguiente es la última (D-192) |
 | P13 | Límites por día en segundo plano: llamadas a lectores por día y por remitente, coste diario; el trabajo que decide y limita el propio código (la revisora volviendo a leer correo ya decidido para medir una guía, como mucho una vez al día) cuenta en el día y en su propio cupo (45 lecturas), nunca en el de cada remitente ni en el del correo nuevo (tarea 37) | lo que pase del límite espera al día siguiente o a que el dueño lo pida; avisa una vez |
 | P14 | Un destino (`destination`, `url`, `path`, `recipient`) que es un valor derivado (4.2) | deny |
 | P15 | Un paso cuya condición o iteración depende de datos externos (etiqueta de control, 4.2), salvo lo que deja P28 | se trata como si sus argumentos fueran externos: propose, o la regla que toque |
@@ -808,7 +808,7 @@ Reglas en código sobre el registro (P11 y alertas de patrones raros), no un mod
 con modelo: de otro proveedor o local, y vigilando llamadas a herramientas, no respuestas (plan, sección 3).
 
 ### 7.9 Primeras herramientas
-- **Leer:** `entities.query`, `entities.get`, `entities.aggregate`, `entities.search` (FTS; con `since`, solo lo que llegó en esos días y lo más nuevo primero: «reciente» son 14 días si no se dice otra cosa, la 71), `schema.describe`.
+- **Leer:** `entities.query`, `entities.get`, `entities.aggregate` (con `by`, un número por cada valor de un campo: las dos listas de un gráfico, D-192), `entities.search` (FTS; con `since`, solo lo que llegó en esos días y lo más nuevo primero: «reciente» son 14 días si no se dice otra cosa, la 71), `schema.describe`.
 - **Escribir:** `entities.create`, `entities.update`, `entities.append` (texto al final del de un registro, sin tocar lo que hay; D-128), `entities.delete` (papelera), `links.set`.
 - **Esquema y vistas:** `schema.create_type`, `schema.add_field`…, `views.create`, `views.update`.
 - **Otras:**

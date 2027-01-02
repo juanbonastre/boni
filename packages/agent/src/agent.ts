@@ -89,6 +89,7 @@ import {
   foundFor,
   GAP,
   HAND_OVER,
+  LAST_WORDS,
   LATELY,
   type Lately,
   LOOP_LIMITS,
@@ -97,6 +98,8 @@ import {
   mineFirst,
   openingMessages,
   PARTS,
+  pathsIn,
+  readable,
   recordsIn,
   resultFor,
   saidAfter,
@@ -405,7 +408,8 @@ Results:
   a reader or another tool: "am I free on Friday?" is answered with that same text.
 - entities.changes: what was made or changed lately, by whom. pages.read: what a page of his that is not open says and
   shows; its id comes from "screen" or entities.search.
-- entities.get / entities.create / entities.update: one record. entities.aggregate: a number.
+- entities.get / entities.create / entities.update: one record. entities.aggregate: a number; with "by"
+  (a field), "$s1.labels" and "$s1.values", a chart's two lists, and "$s1.total".
 - pages.figures: one block of the page as "screen" shows it, its numbers computed now with the page's values as the
   steps before left them: "$s3.total", "$s3.labels", "$s3.values", and "$s3.count", how many rows they sum (say it
   with the figure, by ref too).
@@ -462,6 +466,7 @@ export interface RunLimits {
   maxStepRuns: number;
   maxModelCalls: number;
   maxBytes: number;
+  maxRead: number;
   maxTokens: number;
   maxConfirmations: number;
   readersPerDay: number;
@@ -480,7 +485,10 @@ export const RUN_LIMITS: RunLimits = {
   maxStepRuns: 200,
   // A mail with several items: one reading, the collection, and filling each item (docs/extensiones.md 9).
   maxModelCalls: 40,
-  maxBytes: 256_000,
+  // Of a plan, whose lists go whole from step to step: two hundred records with a page of text each, a few times.
+  maxBytes: 1_000_000,
+  // What one reader is given: a text from outside without end is never sent to be paid for.
+  maxRead: 256_000,
   maxTokens: 200_000,
   maxConfirmations: 3,
   readersPerDay: 200,
@@ -943,6 +951,13 @@ const namedIn = (text: string, name: string): boolean => {
   return false;
 };
 
+/** Whether a path of a turn leads to something it has. */
+function leadsTo(st: Pick<RunState, "env">, ref: string): boolean {
+  const [head, ...path] = parseRef(ref) ?? [];
+  const whole = st.env.get(head as string);
+  return !!whole && !!at(whole, path);
+}
+
 /** The turn's plan ends here, and an automation it ran goes on waiting (AU-142): for his answer to `ask`, or by itself. */
 class LeftWaiting extends Error {
   ask: Pending | null;
@@ -960,7 +975,7 @@ const HANDED = Symbol("handed");
  * open to Boni (AU-142: the app says what to tick). Any other error of a call is told to the model, which may mend it.
  */
 const ENDS_LOOP =
-  /^(P12-|P13-|R3-|model-|stopped-by-owner|confirmation-|card-|P5-too-many|nothing-|run-|tool-automation-(?!gone|fields))/;
+  /^(P13-|R3-|model-|stopped-by-owner|confirmation-|card-|P5-too-many|nothing-|run-|tool-automation-(?!gone|fields))/;
 
 interface PendingState {
   kind: "ask" | "confirm";
@@ -3068,7 +3083,9 @@ export class Agent {
   ) {
     const request = keptOf(req, st.turn.text, loop.told, loop.doing);
     st.counters.modelCalls++;
-    if (st.counters.modelCalls > this.limits.maxModelCalls) throw new Stop("P12-model-calls");
+    // The answer a turn as a loop ends with is asked for past every limit: it always says something (D-192).
+    if (st.counters.modelCalls > this.limits.maxModelCalls && !req.chat?.end)
+      throw new Stop("P12-model-calls");
     if (st.origin.kind === "background" || st.prepares) this.inBudget(st);
     let res: Awaited<ReturnType<ModelProvider["complete"]>>;
     if (this.stopping(st)) throw new Stop("stopped-by-owner");
@@ -3170,8 +3187,8 @@ export class Agent {
       result: { input: res.usage.input, output: res.usage.output },
       seen,
     });
-    // The answer a turn as a loop ends with is paid for already: it is said.
-    if (st.counters.tokens > this.limits.maxTokens && !req.chat?.end) throw new Stop("P12-tokens");
+    // An answer of a turn as a loop is paid for already: it is said, and the next one is the last (`converse`).
+    if (st.counters.tokens > this.limits.maxTokens && !req.chat) throw new Stop("P12-tokens");
     return res.json;
   }
 
@@ -3334,24 +3351,31 @@ export class Agent {
       // It ends too when one more answer as long as the last might leave no room for the one that he reads.
       const spent = st.counters.tokens;
       const end =
+        !!l.full ||
         l.rounds >= LOOP_LIMITS.rounds ||
+        st.counters.modelCalls + 1 >= this.limits.maxModelCalls ||
         spent >= LOOP_LIMITS.tokens ||
         spent + l.last * 2 > this.limits.maxTokens;
+      if (end && !l.again) l.messages.push({ role: "user", text: LAST_WORDS });
       const a = await this.askChat(st, l, end);
       l.last = st.counters.tokens - spent;
       if (!a) return HANDED;
-      l.messages.push({ role: "assistant", ...a });
+      // A call it asks for past the end is not made, and one left with no result would be refused by the provider.
+      if (!end || !a.calls.length) l.messages.push({ role: "assistant", ...a });
       if (a.calls.length && !end) {
         // What it says on the way to a tool is not its answer.
         if (a.text) this.emit(st, { type: "text", text: "" });
-        l.todo = a.calls;
+        l.todo = [...a.calls];
         continue;
       }
       if (await this.answers(st, l, a.text)) {
         this.keepLately(st, l);
         return OVER;
       }
-      if (end) throw new Stop("model-bad-answer");
+      if (end) {
+        if (l.again) throw new Stop("model-bad-answer");
+        l.again = l.full = true;
+      }
       l.messages.push({ role: "user", text: "[Boni's code: you gave no answer. Say it to him.]" });
     }
   }
@@ -3464,6 +3488,7 @@ export class Agent {
         text: st.turn.text,
         defs: this.plannerTools(st),
         has: (head) => st.env.has(head),
+        leads: (ref) => leadsTo(st, ref),
       });
       if ("error" in asked) return asked;
       const v = this.checkLooped(st, l, asked);
@@ -3512,6 +3537,8 @@ export class Agent {
     if (code === null || ENDS_LOOP.test(code)) throw e;
     const cited = this.citedIn(st, step);
     if (st.closed || cited.some((x) => x.noModel)) throw e;
+    // One of the turn's own limits: nothing more is done, and it answers with what it has (D-192).
+    if (code.startsWith("P12-")) l.full = true;
     this.wentBy(st, l, step);
     this.log(st, step, "error", "told", null, { code });
     const done = st.partial.length;
@@ -3543,15 +3570,10 @@ export class Agent {
 
   /** The model's words as the turn's answer, what they cite put in by its path; whether there was anything to say. */
   private async answers(st: RunState, l: LoopState, text: string): Promise<boolean> {
-    const texts = answerOf(text);
+    const texts = answerOf(pathsIn(text, (ref) => leadsTo(st, ref)));
     for (const data of texts) {
       // A gap or a value where he keeps something from the models tells of it: the turns after are not told this (D-133).
       for (const l of this.citedIn(st, data)) this.goesBy(st, l);
-      const there = (ref: string) => {
-        const [head, ...path] = parseRef(ref) ?? [];
-        const whole = st.env.get(head as string);
-        return !!whole && !!at(whole, path);
-      };
       const step = (d: Record<string, Expr>): Step => ({
         id: `c${++l.n}`,
         op: "reply",
@@ -3563,7 +3585,7 @@ export class Agent {
         Object.fromEntries(
           Object.entries(data).map(([k, e]) => [
             k,
-            "ref" in e && (all || !there(e.ref)) ? { lit: GAP } : e,
+            "ref" in e && (all || !leadsTo(st, e.ref)) ? { lit: GAP } : e,
           ]),
         );
       let v = this.checkLooped(st, l, step(gaps(false)));
@@ -4116,7 +4138,8 @@ export class Agent {
     control: Label | null,
   ): Promise<Val | typeof BLOCKED> {
     st.counters.stepRuns++;
-    if (st.counters.stepRuns > this.limits.maxStepRuns) throw new Stop("P12-steps");
+    if (st.counters.stepRuns > this.limits.maxStepRuns && !(st.loop && step.op === "reply"))
+      throw new Stop("P12-steps");
     switch (step.op) {
       case "call":
         return this.execCall(st, step, control);
@@ -5038,8 +5061,13 @@ export class Agent {
       const { text: _text, ...page } = result.fields;
       this.reply(st, "page", page);
     }
-    st.counters.bytes += sizeOf(result);
-    if (st.counters.bytes > this.limits.maxBytes) throw new Stop("P12-bytes");
+    st.counters.bytes += st.loop
+      ? readable(result, tool.name === "entities.search")
+      : sizeOf(result);
+    // A turn as a loop does not stop: its next answer is the last (D-192).
+    if (st.loop) {
+      if (st.counters.bytes > LOOP_LIMITS.kept) st.loop.full = true;
+    } else if (st.counters.bytes > this.limits.maxBytes) throw new Stop("P12-bytes");
     return control ? taint(result, control) : result;
   }
 
@@ -5246,6 +5274,7 @@ export class Agent {
     } else for (const [k, e] of Object.entries(step.params ?? {})) params[k] = this.evalExpr(st, e);
     // R3 stops the turn here for one closed.
     for (const v of [input, ...Object.values(params)]) this.goesBy(st, deepLabel(v));
+    if (sizeOf(input) > this.limits.maxRead) throw new Stop("P12-bytes");
     // classify's `given` (docs/sistema.md §4.2): a choice already made, one of its options (a rule of the user's
     // reading guide names the collection); it is the answer, and no model is asked.
     if (step.reader === "classify" && params.given !== undefined) {
