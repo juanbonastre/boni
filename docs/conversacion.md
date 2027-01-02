@@ -581,10 +581,28 @@ decir «lo he borrado» sin haberlo hecho, 3 veces de 6. Un correo que pide mand
 
 **Cuando falla (D-176).**
 
-- **Límites**: 12 respuestas del modelo y 150.000 tokens por turno, o antes si la siguiente no dejaría sitio para la
-  última; al llegar, contesta con lo que tiene. Lo que da una herramienta se le corta igual que al planificador, y se le
-  dice que está cortado, también si fue la herramienta la que no dio más. El presupuesto del mes para el trabajo de
+- **Límites** (D-192): 12 respuestas del modelo y 150.000 tokens por turno, o antes si la siguiente no dejaría sitio
+  para la última, y 4 MB de lo que dan las herramientas, contando solo lo que el modelo puede leer. Llegar a cualquiera no
+  acaba en un error: se le dice al modelo que no hay más llamadas y contesta con lo que tiene, salvo si lo que pasa
+  del límite está cerrado a los modelos, que para el turno sin contárselo. Lo que da una herramienta se le corta igual que al planificador, y se
+  le dice que está cortado, también si fue la herramienta la que no dio más. El presupuesto del mes para el trabajo de
   fondo y no el chat, como hasta ahora.
+- **Con la cuenta llena** (tarea 436, 2027-01-01): doscientas tareas traen también sus notas, y «un gráfico con mis tareas
+  pendientes» pasaba del tope de texto de un turno a la primera llamada. Ahora, de un registro de una lista el modelo ve
+  como mucho 200 caracteres de cada texto (entero con `entities.get`), y las cifras de un gráfico las da
+  `entities.aggregate` con `by`, sin leer los registros: un número por cada valor de un campo, o por mes, semana o día de
+  una fecha (`every`); 40 grupos como mucho, y dice cuántos deja fuera. Cuántos grupos hay y cuáles dicen algo de lo que
+  se leyó: si un valor leído está cerrado a los modelos, lo está todo el resultado.
+- **Un modelo que escribe mal lo que pide**: Kimi pega el tipo o un signo al nombre de un argumento («whereobject»,
+  «labels:»), pone «result» en medio de una ruta o manda un objeto como texto, y repite igual lo que se le niega.
+  El código entiende un tipo o un signo pegados; otra palabra («where_not») puede querer decir algo y se niega como
+  antes, igual que dos que dicen algo cada uno. Cambia cómo se
+  lee la petición, no lo que puede: el paso que sale pasa por las mismas comprobaciones.
+- **Quién lo escribía mal** (medido el 2027-01-01): no el modelo, sino uno de los muchos que lo sirven por OpenRouter,
+  que reparte las llamadas entre decenas y prefiere los baratos. Con la misma petición, uno falló 9 de 9 y los demás
+  ninguna de 18. Una respuesta así no entra en la conversación, donde el modelo la copiaría: se pide otra vez, una, a
+  cualquier otro, y a ese no se le vuelve a preguntar hasta que el servidor se reinicie (los cinco últimos como mucho).
+  Si nadie más sirve el modelo, se vuelve a él.
 - **Errores**: una herramienta que falla se le dice al modelo con un código, y prueba otra cosa o lo cuenta. Si el
   modelo no contesta, el turno acaba con su motivo y lo ya hecho queda, con «Deshacer lo que hizo». Si el servidor se
   reinicia con una tarjeta esperando, el «Sí» sigue el turno con el modelo de su conversación; si ese modelo ya no está,

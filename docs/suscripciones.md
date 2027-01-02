@@ -112,11 +112,11 @@ de una frase puede ser algo que el modelo cita de una nota, así que ni se hace 
 segunda el turno acaba y lo dice. Las llamadas van antes que las palabras a propósito: al revés, decía haber hecho lo que no había pedido.
 
 **Apagado hasta que el dueño lo encienda**, con un interruptor suyo en «Tu plan de Claude», que solo se ve con el plan encendido.
-Además tiene que estar encendido el del chat. Medido el 2027-01-01 con 38 mensajes inventados (`apps/server/eval/chat.ts --looks
---by-text`, por la API y no con un plan): Haiku 5.5 acertó 32 y 33, y 29 escribiendo un plan, como hasta ahora; Sonnet 5.6, 11 de 15, y Opus no se
-ha probado. Lo que fallaba era sacar una tarea de un correo, y Haiku a veces escribía miles de tokens de más y tardaba casi un minuto.
-Esas cifras son de antes de arreglar un fallo del bucle que le quitaba a quien lee solo texto lo que él mismo había pedido, así que
-deberían mejorar; no se ha vuelto a medir.
+Además tiene que estar encendido el del chat. Medido por la API, no con un plan (`apps/server/eval/chat.ts --looks --by-text`, con
+mensajes inventados): el 2027-01-02 Haiku 5.5 hizo lo pedido en 40 de 41, unos 4 s de mediana; el día antes, escribiendo un plan como
+hasta ahora, en 29 de 38. Sonnet 5.6, con un fallo del bucle que ya no está, 11 de 15; Opus no se ha probado. Una vez de las 41, hecho ya
+el cambio, Haiku se quedó escribiendo hasta su límite de 16.000 tokens: 46 s y sin respuesta. Con el plan puede tardar más, porque
+Claude Code reintenta una respuesta cortada.
 
 Lo que cuesta: cada mensaje son varias peticiones al plan en vez de una, y la respuesta sale entera al final, porque la caja
 no la da según se escribe.
@@ -220,7 +220,8 @@ devuelve.
 
 ## Lo que queda
 
-- **Encender de fábrica el mirar antes con el plan de Claude**: cuando se vuelva a medir y sacar una tarea de un correo no falle.
+- **Encender de fábrica el mirar antes con el plan de Claude**: cuando se haya visto con un plan de verdad, y Haiku no se quede
+  escribiendo sin fin.
 - **Probar el de ChatGPT con una cuenta de verdad**: se construyó contra una imitación de OpenAI hecha con lo que dicen sus
   páginas y su ejemplo oficial. Hasta la primera sesión no se sabe si acepta cada campo que se le manda.
 - Leer enteras las páginas de OpenAI que aquí solo se vieron en extractos.

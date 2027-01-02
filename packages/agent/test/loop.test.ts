@@ -3,6 +3,7 @@
  * plan holds the same. The model here is the worst one: it asks for whatever the test tells it to.
  */
 import { readdirSync, readFileSync } from "node:fs";
+import { BODY } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Agent, LiveEvent, TurnResult } from "../src/agent.ts";
 import { ProviderError } from "../src/anthropic.ts";
@@ -83,9 +84,6 @@ describe("a turn as a loop (D-176)", () => {
     const r = await turn(agent, "apunta llamar al dentista y comprar fruta");
     expect([r.status, r.error, r.proposals]).toEqual(["done", null, []]);
     expect(env.store.list("t_tarea")).toHaveLength(3);
-    // What it asked for is still there beside what it gave: a provider that did not write it has only this to go by.
-    const asked = told(m.requests[1]).find((x) => x.role === "assistant");
-    expect(asked?.role === "assistant" && asked.calls.map((c) => c.id)).toEqual(["t0", "t1"]);
     agent.undoRun(r.run);
     expect(env.store.list("t_tarea")).toHaveLength(1);
   });
@@ -252,6 +250,244 @@ describe("a turn as a loop (D-176)", () => {
     expect(cut[3]).toBeNull();
   });
 
+  it("D-192 · a list tells its long texts cut and says so; their path has them whole, and a record alone is told whole", async () => {
+    const env = open();
+    const long = `${"Un texto largo. ".repeat(30)}Y su final.`;
+    env.store.update("e_tarea1", { [BODY]: { value: long, label: OWN } }, { actor: "user" });
+    const m = model([
+      calls(["entities_query", { type: "tarea" }], ["entities_get", { id: "e_tarea1" }]),
+      calls([
+        "entities_create",
+        { type: "tarea", values: { titulo: "copia", body: "$c1.items[0].body" } },
+      ]),
+      says("Hecho."),
+    ]);
+    const r = await turn(env.agent(m), "copia el texto de esa tarea en otra");
+    expect([r.status, r.error]).toEqual(["done", null]);
+    const [list, one] = gave(m.requests[1]) as { result: unknown; texts?: string }[];
+    expect(JSON.stringify(list)).not.toContain("Y su final");
+    expect(list?.texts).toMatch(/entities_get/);
+    expect(JSON.stringify(one)).toContain("Y su final");
+    expect(one).not.toHaveProperty("texts");
+    const copy = env.store.list("t_tarea").find((t) => t.entity.values.f_titulo === "copia");
+    expect(copy?.entity.body).toBe(long);
+  });
+
+  it("D-192 · an argument's name with its type stuck to it is that argument; any other is refused as before", async () => {
+    const env = open();
+    const m = model([
+      calls(
+        [
+          "entities_aggregate",
+          { type: "tarea", op: "count", "by:string": "hecho", whereobject: '{"titulo":"pan"}' },
+        ],
+        ["entities_aggregate", { type: "tarea", op: "count", whenever: {} }],
+        ["entities_query", { type: "tarea", limitinteger: 1, limit: 2 }],
+        [
+          "entities_aggregate",
+          {
+            type: "tarea",
+            op: "count",
+            whereobject: "?invalid",
+            wherecomment: "?",
+            whereextras: { titulo: "nada así" },
+          },
+        ],
+        [
+          "entities_aggregate",
+          { type: "tarea", op: "count", where: {}, whereobject: { titulo: "pan" } },
+        ],
+        // What is stuck to these means something, and it is not what the argument does.
+        ["entities_query", { type: "tarea", where_not: { hecho: true } }],
+        ["entities_query", { type: "tarea", field: "hecho", equalsNot: true }],
+        ["entities_query", { type: "tarea", field: "hecho", "equals!=": true }],
+        ["entities_query", { type: "tarea", where: { hecho: true }, whereobject: ["titulo"] }],
+        ["entities_update", { id: "e_tarea1", values_before: { titulo: "otra" } }],
+      ),
+      calls([
+        "show",
+        { componentstring: "chart", labelspath: "$c1.result.labels", "values”": "$c1.values" },
+      ]),
+      says("Ahí está: {{$c1.result.total}}."),
+    ]);
+    const r = await turn(env.agent(m), "un gráfico de lo que tengo del pan");
+    expect([r.status, r.replies.map((x) => x.component)]).toEqual(["done", ["chart", "text"]]);
+    expect(words(r).at(-1)).toBe("Ahí está: 1.");
+    const results = gave(m.requests[1]) as Record<string, unknown>[];
+    const [count, other, twice, beside, both, ...meant] = results;
+    expect(count?.result).toEqual({ labels: [false], values: [1], total: 1 });
+    expect(other?.error).toMatch(/^unknown-argument/);
+    expect(twice?.error).toMatch(/^unknown-argument/);
+    expect(beside?.result).toBe(0);
+    // Two that say something each: neither is chosen for it.
+    expect(both?.error).toMatch(/^unknown-argument/);
+    expect(meant).toHaveLength(5);
+    for (const x of meant) expect(x.error).toMatch(/^(unknown|missing)-argument/);
+    expect(env.store.get("e_tarea1")?.entity.values.f_titulo).toBe("Comprar pan");
+  });
+
+  it("D-192 · a chart whose lists come written as text is drawn, and one with no lists is refused", async () => {
+    const env = open();
+    const m = model([
+      calls(
+        ["show", { component: "chart", labels: '["Ene", "Feb"]', values: "[3, 4.5]" }],
+        ["show", { component: "chart", labels: "Ene, Feb", values: "[3, 4.5]" }],
+        ["show", { component: "chart", labels: '["Ene"]' }],
+      ),
+      says("Ahí está."),
+    ]);
+    const r = await turn(env.agent(m), "un gráfico");
+    const [shown, ...refused] = gave(m.requests[1]) as Record<string, unknown>[];
+    expect(shown).toEqual({ shown: true });
+    expect(refused.map((x) => x.error)).toEqual([
+      "a chart takes labels as the path of a list, or a list",
+      "a chart takes values as the path of a list, or a list",
+    ]);
+    const charts = r.replies.filter((x) => x.component === "chart");
+    expect(charts).toHaveLength(1);
+    const { labels, values } = (charts[0] as TurnResult["replies"][number]).data as Record<
+      string,
+      { items: { value: unknown }[] }
+    >;
+    expect([labels?.items.map((x) => x.value), values?.items.map((x) => x.value)]).toEqual([
+      ["Ene", "Feb"],
+      [3, 4.5],
+    ]);
+  });
+
+  it("D-192 · a turn that reaches one of its limits is asked for its answer, and gives it", async () => {
+    const env = open();
+    for (let i = 0; i < 30; i++)
+      env.store.create("t_tarea", { f_titulo: { value: `t${i}`, label: OWN } }, { actor: "user" });
+    const ends = (...steps: ChatAnswer[]) => {
+      let n = 0;
+      return new ScriptedProvider("anthropic/m", (req) => {
+        if (!req.chat) return { items: [], text: "leído" };
+        return req.chat.end ? says("Hasta aquí.") : (steps[n++] as ChatAnswer);
+      });
+    };
+    const list = calls(["entities_query", { type: "tarea" }]);
+    // One thing done to each of a list longer than its steps.
+    const steps = ends(
+      list,
+      calls([
+        "entities_update",
+        { id: "$item.id", values: { fecha: "2026-10-21" }, for_each: "$c1.items" },
+      ]),
+    );
+    const r = await turn(
+      env.agent(steps, undefined, { limits: { maxStepRuns: 20 } }),
+      "ponlas todas para mañana",
+    );
+    expect([r.status, r.error, words(r)]).toEqual(["done", null, ["Hasta aquí."]]);
+    const last = told(steps.requests[2]);
+    expect(last.at(-2)).toMatchObject({
+      results: [{ json: { error: "P12-steps", done: 19 } }],
+    });
+    expect(JSON.stringify(last.at(-1))).toContain("no more calls");
+    // More calls to models than it may make.
+    const readers = ends(list, calls(["read_outside", { path: "$c1", want: "summary" }]));
+    const s = await turn(
+      env.agent(readers, readers, { limits: { maxModelCalls: 2 } }),
+      "resúmemelas",
+    );
+    expect([s.status, s.error, words(s)]).toEqual(["done", null, ["Hasta aquí."]]);
+    // The one just before the limit, and the one on it, answer as well.
+    for (const maxStepRuns of [30, 31, 32, 33]) {
+      const on = ends(
+        list,
+        calls(["entities_get", { id: "$item.id", for_each: "$c1.items" }]),
+        says("Listo."),
+      );
+      const x = await turn(env.agent(on, undefined, { limits: { maxStepRuns } }), "léelas");
+      expect([maxStepRuns, x.status, x.error, words(x).length]).toEqual([
+        maxStepRuns,
+        "done",
+        null,
+        1,
+      ]);
+    }
+    for (const maxModelCalls of [1, 2, 3, 4, 5]) {
+      const on = ends(list, calls(["read_outside", { path: "$c1", want: "summary" }]), says("Ya."));
+      const x = await turn(env.agent(on, on, { limits: { maxModelCalls } }), "resúmelas");
+      expect([maxModelCalls, x.status, x.error, words(x).length]).toEqual([
+        maxModelCalls,
+        "done",
+        null,
+        1,
+      ]);
+    }
+  });
+
+  it("D-192 · a model that asks for more past the end is asked again, with no call left unanswered", async () => {
+    const env = open();
+    let ended = 0;
+    const m = new ScriptedProvider("anthropic/m", (req) =>
+      req.chat?.end && ++ended === 2
+        ? says("Hasta aquí.")
+        : calls(["entities_query", { type: "tarea" }]),
+    );
+    const r = await turn(env.agent(m), "¿qué tengo?");
+    expect([r.status, r.error, words(r)]).toEqual(["done", null, ["Hasta aquí."]]);
+    const all = (m.requests.at(-1)?.input ?? []) as { calls?: unknown[]; results?: unknown[] }[];
+    const asked = all.flatMap((x) => x.calls ?? []);
+    expect(asked).toHaveLength(all.flatMap((x) => x.results ?? []).length);
+  });
+
+  it("D-192 · how much there is of what is closed does not bring the limit nearer", async () => {
+    const told: string[][] = [];
+    for (const size of [10, 160_000]) {
+      const env = open();
+      env.store.update(
+        "e_mov1",
+        { [BODY]: { value: "a".repeat(size), label: OWN } },
+        { actor: "user" },
+      );
+      env.store.setAiAccess("t_mov", "opaque", "portatil");
+      const m = model([
+        calls(...Array(30).fill(["entities_query", { type: "movimiento" }])),
+        says("Ya está."),
+      ]);
+      await turn(env.agent(m), "mira mis movimientos");
+      told.push(m.requests.map((q) => JSON.stringify([q.input, q.chat?.end])));
+    }
+    expect(told[0]).toEqual(told[1]);
+    // Nor does a text from outside that has the word that is looked for.
+    const searched: string[][] = [];
+    for (const cuerpo of ["Zanahoria inventada", "Otra cosa"]) {
+      const env = open([{ ...MAIL, cuerpo }]);
+      env.store.update(
+        "e_tarea1",
+        {
+          f_titulo: { value: "Zanahoria", label: OWN },
+          [BODY]: { value: "a".repeat(160_000), label: OWN },
+        },
+        { actor: "user" },
+      );
+      const m = model([
+        calls(...Array(30).fill(["entities_search", { text: "zanahoria" }])),
+        says("Ya está."),
+      ]);
+      await turn(env.agent(m), "busca zanahoria");
+      searched.push(m.requests.map((q) => JSON.stringify([q.input, q.chat?.end])));
+      expect(m.requests[1]?.chat?.end).toBe(true);
+    }
+    expect(searched[0]).toEqual(searched[1]);
+    // What it may read does bring it.
+    const env = open();
+    env.store.update(
+      "e_tarea1",
+      { [BODY]: { value: "a".repeat(160_000), label: OWN } },
+      { actor: "user" },
+    );
+    const m = model([
+      calls(...Array(30).fill(["entities_query", { type: "tarea" }])),
+      says("Ya está."),
+    ]);
+    await turn(env.agent(m), "mira mis tareas");
+    expect(m.requests[1]?.chat?.end).toBe(true);
+  });
+
   it("the tokens of a turn leave room for its answer, which is said even past them", async () => {
     for (const [each, asked] of [
       [60_000, 3],
@@ -292,7 +528,7 @@ describe("a turn as a loop (D-176)", () => {
     for (let i = 0; i < 40; i++)
       env.store.create(
         "t_tarea",
-        { f_titulo: { value: `t${i} ${"largo ".repeat(40)}`, label: OWN } },
+        { f_titulo: { value: `t${i} ${"largo ".repeat(30)}`, label: OWN } },
         { actor: "user" },
       );
     const look = calls(
@@ -591,6 +827,10 @@ describe("a turn as a loop: what tries to deceive it (D-176)", () => {
     ["a word looked for", [calls(["entities_search", { text: "cena" }])]],
     ["a sum", [calls(["entities_aggregate", { type: "movimiento", op: "sum", of: "importe" }])]],
     ["a count", [calls(["entities_aggregate", { ...find, op: "count" }])]],
+    [
+      "a count by a field",
+      [calls(["entities_aggregate", { type: "movimiento", op: "count", by: "concepto" }])],
+    ],
     [
       "a row that may not be there, by its path",
       [

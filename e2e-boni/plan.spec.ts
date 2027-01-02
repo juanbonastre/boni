@@ -201,7 +201,7 @@ test("D-191 · with the plan on, looking before it answers is its own switch, of
   const off = { ...ON, looks: false };
   await openApp(page, "/?still", {
     agent: {
-      ...agent([off, off, off, { ...off, looks: true }]),
+      ...agent([off]),
       "PUT api/agent/models/plan": [{ ...off, looks: true }],
     },
   });
@@ -210,9 +210,13 @@ test("D-191 · with the plan on, looking before it answers is its own switch, of
   const looks = it.getByRole("checkbox", { name: /^Mirar tus datos antes de contestar/ });
   await expect(looks).not.toBeChecked();
   await expect(it).toContainText("Apagado, contesta como hasta ahora");
+  let n = 0;
   for (const way of [{ status: 500 }, {}, { cutAfter: 300 }] as const) {
     await fault(page, { on: "PUT api/agent/models/plan", ...way });
     await looks.click();
+    await expect
+      .poll(() => sent(page, "PUT api/agent/models/plan").then((l) => l.length))
+      .toBe(++n);
     await expect(page.locator(".toast")).toBeVisible();
     await expect(it).toHaveAttribute("aria-busy", "false");
     await expect(looks).not.toBeChecked();

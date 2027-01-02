@@ -127,6 +127,105 @@ describe("a chat by OpenRouter", () => {
     expect(await code(() => sse(broken))).toEqual(["failed", null]);
   });
 
+  it("D-192 · an answer garbled by who served the model is asked of another, and that one is left out from then on", async () => {
+    const from = (provider: string, args: string) => () =>
+      sse(
+        chunks(
+          {
+            ...delta({
+              tool_calls: [{ index: 0, id: "t1", function: { name: "mirar", arguments: args } }],
+            }),
+            provider,
+          },
+          delta({}, "tool_calls"),
+          { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.01 } },
+        ),
+      );
+    const tools = [
+      {
+        name: "mirar",
+        description: "mira",
+        parameters: { type: "object", properties: { where: { type: "object" }, type: {} } },
+      },
+    ];
+    const good = '{"type":"tarea","where":{"hecha":false}}';
+    const made = (...answers: (() => Response)[]) => {
+      const s = stub(...answers);
+      const p = new OpenAIProvider({
+        apiKey: KEY,
+        model: "moonshotai/inventado",
+        baseURL: "https://openrouter.ai/api/v1",
+        fetch: s.f,
+      });
+      return { ...s, ask: () => p.complete(request(hello, { tools })) };
+    };
+    const ignored = (b: Record<string, unknown>[]) =>
+      b.map((x) => (x.provider as { ignore?: string[] } | undefined)?.ignore);
+    for (const bad of [
+      '{"type":"tarea","whereobject":{"hecha":false}}',
+      '{"type":"tarea","where”":{"hecha":false}}',
+      '{"type":"tarea","where”:{":""}',
+      '{"type":"tarea","where":{"hec',
+    ]) {
+      const { ask, bodies } = made(from("Uno", bad), from("Otro", good));
+      const r = await ask();
+      expect((r.json as ChatAnswer).calls[0]?.args).toEqual(JSON.parse(good));
+      // Both answers were paid for.
+      expect(r.usage).toMatchObject({ input: 20, output: 10, cost: 0.02 });
+      await ask();
+      expect(ignored(bodies)).toEqual([undefined, ["Uno"], ["Uno"]]);
+    }
+    // A name that is only not there is the model's own, and it is told so.
+    const own = made(from("Uno", '{"type":"tarea","filtro":{}}'));
+    await own.ask();
+    expect(ignored(own.bodies)).toEqual([undefined]);
+    // Two of them: the second answer is given as it came, and both are left out.
+    const two = made(from("Uno", '{"whereobject":{}}'), from("Dos", '{"whereobject":{}}'));
+    expect(((await two.ask()).json as ChatAnswer).calls[0]?.args).toEqual({ whereobject: {} });
+    await two.ask();
+    expect(ignored(two.bodies).slice(0, 3)).toEqual([undefined, ["Uno"], ["Uno", "Dos"]]);
+    // A field of his out of its place is the model's own slip as well.
+    const slip = made(from("Uno", '{"type":"tarea","Título":"pan","fecha de fin":""}'));
+    await slip.ask();
+    await slip.ask();
+    expect(ignored(slip.bodies)).toEqual([undefined, undefined]);
+    // The other fails: the first answer is given, with what both cost.
+    for (const status of [400, 429, 500]) {
+      const lost = made(from("Uno", '{"whereobject":{}}'), () => new Response("{}", { status }));
+      const r = await lost.ask();
+      expect((r.json as ChatAnswer).calls[0]?.args).toEqual({ whereobject: {} });
+      expect(r.usage).toMatchObject({ cost: 0.01 });
+    }
+    // One cut for its length says so, and nobody is blamed.
+    const cut = made(() =>
+      sse(
+        chunks(
+          {
+            ...delta({
+              tool_calls: [{ index: 0, id: "t1", function: { name: "mirar", arguments: '{"ty' } }],
+            }),
+            provider: "Uno",
+          },
+          delta({}, "length"),
+        ),
+      ),
+    );
+    await expect(cut.ask()).rejects.toMatchObject({ code: "max-tokens" });
+    await expect(cut.ask()).rejects.toMatchObject({ code: "max-tokens" });
+    expect(ignored(cut.bodies)).toEqual([undefined, undefined]);
+    // Nobody else serves it: the same one is asked again.
+    const alone = made(
+      from("Uno", '{"whereobject":{}}'),
+      () =>
+        new Response('{"error":{"message":"All providers have been ignored.","code":404}}', {
+          status: 404,
+        }),
+      from("Uno", '{"whereobject":{}}'),
+    );
+    expect(((await alone.ask()).json as ChatAnswer).calls[0]?.args).toEqual({ whereobject: {} });
+    expect(ignored(alone.bodies)).toEqual([undefined, ["Uno"], undefined]);
+  });
+
   it("arguments that are no JSON are told as none, never guessed", async () => {
     const bad = chunks(
       delta(

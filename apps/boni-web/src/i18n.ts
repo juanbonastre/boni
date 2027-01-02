@@ -6172,10 +6172,14 @@ const es = {
     "Un correo o una web no deciden qué páginas lee Boni. Pega aquí la dirección.",
   "agent.error.page.page-device": "Boni solo lee páginas desde un dispositivo personal tuyo.",
   "agent.error.page.kept-from-models": "No se usa una dirección que has cerrado a los modelos.",
-  "agent.error.limit.model-calls": "Demasiadas llamadas a modelos para una petición",
-  "agent.error.limit.steps": "Demasiados pasos para una petición",
-  "agent.error.limit.bytes": "Demasiado texto de vuelta para una petición",
-  "agent.error.limit.tokens": "Demasiado texto para una petición",
+  "agent.error.limit.model-calls":
+    "Esto pide demasiado de una vez y lo he dejado a medias. Pídemelo por partes.",
+  "agent.error.limit.steps":
+    "Son demasiadas cosas de una vez y lo he dejado a medias. Pídemelo por partes.",
+  "agent.error.limit.bytes":
+    "Hay demasiado que leer para contestarte de una vez. Pregúntame por menos, por ejemplo solo lo de esta semana.",
+  "agent.error.limit.tokens":
+    "Hay demasiado que leer para contestarte de una vez. Pregúntame por menos, por ejemplo solo lo de esta semana.",
   "agent.error.notSaved": "No se ha guardado nada.",
   "agent.error.notFound": "No he encontrado eso. Puede que ya no esté.",
   "agent.error.cutShort": "El servidor se reinició mientras Boni contestaba.",
@@ -12620,10 +12624,14 @@ const en: Record<Key, string> = {
     "A mail or a web page does not decide which pages Boni reads. Paste the address here.",
   "agent.error.page.page-device": "Boni only reads pages from a personal device of yours.",
   "agent.error.page.kept-from-models": "An address you have closed to the models is not used.",
-  "agent.error.limit.model-calls": "Too many model calls for one request",
-  "agent.error.limit.steps": "Too many steps for one request",
-  "agent.error.limit.bytes": "Too much text back for one request",
-  "agent.error.limit.tokens": "Too much text for one request",
+  "agent.error.limit.model-calls":
+    "That is too much at once, and I left it halfway. Ask me for it in parts.",
+  "agent.error.limit.steps":
+    "Those are too many things at once, and I left it halfway. Ask me for them in parts.",
+  "agent.error.limit.bytes":
+    "There is too much to read to answer at once. Ask me for less, such as only this week.",
+  "agent.error.limit.tokens":
+    "There is too much to read to answer at once. Ask me for less, such as only this week.",
   "agent.error.notSaved": "Nothing was saved.",
   "agent.error.notFound": "I did not find that. It may not be there any more.",
   "agent.error.cutShort": "The server restarted while Boni was answering.",
