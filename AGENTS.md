@@ -44,12 +44,16 @@ The `change-cycle` skill has the steps, up to the merged PR. What holds for ever
 - One task of the queue, one branch from `main`, one PR with its tests and docs. As few PRs per phase as can each be
   reviewed whole: every PR pays the whole cycle.
 - A proposal starts with what exists and says what it extends (T-05). For a known hard part (the clock, a sandbox, an
-  editor engine, a scheduler, a migration), look up how it is solved elsewhere before building. Take ideas, not code.
+  editor engine, a scheduler, a migration, what a model is told), look up how it is solved elsewhere before building. Take
+  ideas, not code.
 - **Check once**: the tests of what changed while building, `make check` at the end, and the browser and desktop specs
   the change touches when it is in `apps/boni-web`. CI runs every suite whole. Run again only what a later change can
   break.
 - Try it as the owner uses it: the real app, a phone-sized screen, data of his shape **and his volume** (thousands of
   records, a year of runs; `e2e/server-data.ts`). A feature tested with three records once read 2,805 every second.
+- **A fault is mended with the first of these that holds it:** a test and the code; a general instruction widened or
+  replaced; a new instruction, and then the PR says why the others could not. So for all that a model reads: Boni's
+  prompts and tools, this file, the skills, the guides, the memory. The longer a text, the less of it is followed (D-197).
 - A decision that code can check enters `docs/principios.md` with its test, in the same PR; a visual or behavioural
   change updates `docs/design-guide.md`.
 - Merged with `main`'s CI green is «en main». The session that finishes a task marks it «hecha» then, if its criterion is
@@ -59,8 +63,9 @@ The `change-cycle` skill has the steps, up to the merged PR. What holds for ever
 
 ## How a session works
 
-- **Do what was asked, whole, and nothing else**; list at the end what else turned up. When a request changes midway,
-  what the change does not name stays as it was.
+- **Do what was asked, whole, and nothing else.** When a request changes midway, what the change does not name stays as it
+  was. What else turned up, or is left for later, becomes a task of the queue before the session ends, and the report
+  proposes it and asks for any go-ahead it needs. A «later» in a report, another task's note or the memory gets lost.
 - **Carry on** through anything that can be undone, and report minor side effects instead of stopping. Stop for what
   needs the owner's go-ahead: his data, his machines, deleting or rewriting history, CI, settings, hooks and this way of
   working, evaluations with a real model. If an access is missing, say exactly which; never invent a result.

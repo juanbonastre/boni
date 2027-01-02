@@ -52,11 +52,15 @@ test("every package and file says what it is", () => {
 });
 
 test("AGENTS.md stays short", () => {
-  for (const f of ["AGENTS.md", "docs/agents/calendar.md"]) {
+  // AGENTS.md is read by every session: a line more is a line less somewhere in it (D-197).
+  for (const [f, most] of [
+    ["AGENTS.md", 120],
+    ["docs/agents/calendar.md", 170],
+  ]) {
     const lines = readFileSync(join(ROOT, f), "utf8").split("\n").length;
     assert.ok(
-      lines <= 170,
-      `${f} has ${lines} lines: at most 170 (T-01); the rest goes where it is used`,
+      lines <= most,
+      `${f} has ${lines} lines: at most ${most} (T-01); join or shorten what it says, or take it where it is used`,
     );
   }
   assert.doesNotMatch(
