@@ -18615,6 +18615,9 @@ button.auto-log-line {
   .m-app .form-foot {
     position: static;
   }
+  .m-app .field :is(input, textarea, select, button) {
+    scroll-margin-bottom: 0;
+  }
 }
 .m-flows .content.page-doc.flows-page .doc {
   padding-top: 8px;
