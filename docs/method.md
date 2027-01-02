@@ -1,7 +1,7 @@
 # The method this project follows
 
 Method: metodo at 90c63e5 (set up 2026-12-04)
-Last audit: 2027-01-01 · method 90c63e5 · release 2027-01-01 (eighty-fourth) · 38 done, 7 partly, 0 missing, 0 does not apply
+Last audit: 2027-01-02 · method 90c63e5 · release 2027-01-02 (eighty-fifth) · 38 done, 7 partly, 0 missing, 0 does not apply
 
 The method is the owner's way of working written as text: numbered practices (M-01 to M-45), each with its rule, its
 why, the layer that imposes it and the fact that checks it, plus the audit and the procedures to start a project and
@@ -101,10 +101,10 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 
 ## Last audit
 
-The audit of the eighty-fourth release, on this repository's commit `6c5f09cc`, against the method's `90c63e5`, which has
-not moved. The seventy-fifth was audited whole the day before on `9669909`, by an agent that had built none of it, and of the
+The audit of the eighty-fifth release, on this repository's commit `69caf2e7`, against the method's `90c63e5`, which has
+not moved. The seventy-fifth was audited whole on 2026-12-31, on `9669909`, by an agent that had built none of it, and of the
 way-of-working files only `docs/agents/calendar.md` has changed since, with its line above: so the script's facts were
-compared with the eighty-third's and only the four rows that moved were read again (M-03, M-24, M-36, M-44), by the session that
+compared with the eighty-fourth's and only the three rows that moved were read again (M-03, M-24, M-36), by the session that
 prepared the release. The facts of the others are still those of `9669909`, or of the release their row names.
 
 Against the last audit (38 done, 7 partly), no row changed state. Lines sent to the method in this release: none (one of
@@ -115,7 +115,7 @@ done, all of them task 226 of the queue.
 |---|---|---|---|
 | M-01 | done | `AGENTS.md` 107 lines (105 before); `CLAUDE.md` imports it with `@AGENTS.md`; the numbered steps are in the `change-cycle` skill; test «AGENTS.md stays short», last green in CI on `9669909` (M-08) | |
 | M-02 | done | `make map` and its 2 tests, green on `9669909`; 9 lines in `map-pending.json` (the same) | |
-| M-03 | done | 323 rules with a row (322 before); test «principles name files that exist», green on `6c5f09cc` | |
+| M-03 | done | 325 rules with a row (323 before); test «principles name files that exist», green on `69caf2e7` | |
 | M-04 | done | `AGENTS.md`, «Where things are», names Boni's MCP for the owner's data, the queue and his machines; hosts and home paths 0; machine names not looked for in this clone (M-25) | |
 | M-05 | done | the 6 guides of `docs/agents/` named in `AGENTS.md` with when to read each (4 before); 4 files in `.claude/rules/`, all with `paths:` | |
 | M-06 | partly | the rule in `AGENTS.md` («One task of the queue, one branch») and in step 1 of `change-cycle`; since this batch `brief-session` says that the coordinator gives the number of a task and the id of a rule; `AGENTS.md` asks for a first line that says what an open task waits for. Sixteen open tasks of the batch read: the first line of nine agrees with what happened; three (386, 392, 359) still say that they are being built or next, though in main, two (389, 393) open with their criterion and not with their state, and two (363, 390) say less than has happened | the clause «at most one task «now»», and the title and first line rewritten at each event for every task, not only for one that waits; or the owner's word that they are not needed |
@@ -136,7 +136,7 @@ done, all of them task 226 of the queue.
 | M-21 | done | `screens.yml`; 19 captures | |
 | M-22 | done | no evaluation in the workflows; the rows A-33, A-38 and D-53 name the caps' tests; the batch's new callers run on request (the answer to a mail, three in a turn and forty a day, D-146; the chat on a plan, D-126) or inside an automation's limits (D-118); `scripts/real-models.test.mjs` takes the keys out (T-29), green on `9669909` | |
 | M-23 | done | `counts` exits 0, and CI's lint is green on `9669909`; tests alone 2 (the same), accessibility 66 (67 before), date arithmetic 103 (104 before) | |
-| M-24 | done | 323 rules: 234 named by a running test (233 before), 89 held by the baseline | |
+| M-24 | done | 325 rules: 237 named by a running test (234 before), 88 held by the baseline | |
 | M-25 | partly | personal data, secrets and quotes 0; 14 T-17 tests, green on `9669909`; the 53 commits since the last release have a noreply author; mail addresses and machine names not looked for in this clone. The practice now asks for no link to the session in a commit: 16 of the 53 carry one (6 of 14 before), and so does the body of pull request 244; T-17 says it too, by a setting, and no check refuses it | the refusal of that link in `commit-rules.mjs` and in the check of a pull request's text |
 | M-26 | done | the rule in `AGENTS.md` and in steps 3 and 4 of `change-cycle`; 15 of the last 20 pull requests say what they extend (15 before) | |
 | M-27 | done | `make rules` exits 0 | |
@@ -148,7 +148,7 @@ done, all of them task 226 of the queue.
 | M-33 | done | the 6 documents over 100,000 characters open with an index, `docs/datos.md` too since pull request 262; `explorer` on Sonnet 5.6 low, as the practice now asks | |
 | M-34 | done | `AGENTS.md`, «How a session works»: the report's first line; the brief's points in `brief-session` | |
 | M-35 | done | `scripts/changelog.mjs` from `lint`, green on `9669909`; T-20 tests, green on `9669909`; the release collects the 45 that waited, and no pull request since the last one wrote `CHANGELOG.md` | |
-| M-36 | partly | version step in `ci.yml`, for both web apps, green on `6c5f09cc`; Boni desktop 0.4.127 (0.4.126 released), Boni Calendar's not changed, raised once in the batch, as the practice and step 7 of `change-cycle` ask | one raise per batch: the first pull request raises the version and the rest leave it, which nothing checks |
+| M-36 | partly | version step in `ci.yml`, for both web apps, green on `69caf2e7`; Boni desktop 0.4.128 (0.4.127 released), Boni Calendar's not changed, raised once in the batch, as the practice and step 7 of `change-cycle` ask | one raise per batch: the first pull request raises the version and the rest leave it, which nothing checks |
 | M-37 | done | `docs/method.md` with its 2 lines and 4 headings | |
 | M-38 | done | `scripts/method.mjs` from `lint`, green on `9669909`; the way-of-working files changed since the last release are in its 10 new lines; 54 «Changes» lines (44 before); M-38 tests, green on `9669909` | |
 | M-39 | done | «Last audit:» names the newest release of `CHANGELOG.md`, the seventy-fourth; M-39 tests, green on `9669909` | |
