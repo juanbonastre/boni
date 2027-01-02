@@ -1871,7 +1871,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   go, a paragraph both changed is there twice, this window's first, and the caret stays where it was.
   **Ctrl+K** (and "Buscar" at the top of the sidebar; in the text, with words selected or the caret in a
   link, it is the link's address instead) opens Notion's search: a box over the window, arrows and Enter. With a window
-  open over everything (Ajustes, «Publicar», a picture) it does nothing, nor does Ctrl+E: it would open behind (D-194). It finds
+  open over everything (Ajustes, «Publicar», the trash, a picture) it does nothing, nor does Ctrl+E: it would open behind (D-194). It finds
   the pages (at once, from the device: every word typed somewhere in the title, accents and case aside, with their
   path) and the **records of every collection** and pages of any depth (task 169: from the server's index,
   `GET /api/data/search`, 150 ms after typing pauses; those with every word in the title first, then those with them
