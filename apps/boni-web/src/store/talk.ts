@@ -68,6 +68,7 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "agent-off") return t("agent.error.off");
   if (code === "page-changed") return t("button.start.page-changed");
   if (code === "declined") return t("agent.error.declined");
+  if (code === "asked-again") return t("agent.error.askedAgain");
   // A card that waited too long, or that a server started since no longer has: what it asked is asked again.
   if (
     code === "nothing-pending" ||
@@ -343,6 +344,7 @@ export async function agentCall(
     // The planner took an earlier turn back (C1, «antes te he dicho X, pero es Y»): it shows «Corregido», as an
     // edited message's does, and what its Undo took back leaves the pages, the log and the Bandeja.
     if (r.corrects && r.corrects !== entry?.result?.corrects) correctedRun(r.corrects);
+    if (r.asksAgain) askedAgain(r.asksAgain);
     // A turn that changed something may have made or changed a page, or decided cards of the Bandeja (F10).
     // Accepting is a run of its own, not a change of this turn: also when a card about the Bandeja was answered.
     if (r.proposals.length || r.changed || onInbox) void loadInbox();
@@ -677,6 +679,16 @@ async function corrected(entryId: string, e: ChatEntry, sent?: string): Promise<
     }));
 }
 
+/** Turns whose card was made again in a later one: theirs goes, and says where it is asked now (D-195). */
+function askedAgain(runs: readonly string[]) {
+  set((x) => ({
+    chat: x.chat.map((e) =>
+      e.result && runs.includes(e.result.run)
+        ? { ...e, result: { ...e.result, status: "stopped", pending: null, error: "asked-again" } }
+        : e,
+    ),
+  }));
+}
 /** A turn of the open conversation taken back, by its run: «Corregido», and what it did reloaded. */
 function correctedRun(run: string) {
   set((x) => ({

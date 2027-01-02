@@ -14,7 +14,7 @@ export const OWNER: Label = label("user", "personal", [{ kind: "user-edit", id: 
 export const mailLabel = (id: string): Label =>
   label("external", "personal", [{ kind: "mail", id }], true);
 
-const field = (
+export const field = (
   id: string,
   key: string,
   type: FieldDef["type"],
@@ -27,7 +27,7 @@ const field = (
   label: OWN,
   ...extra,
 });
-const type = (
+export const type = (
   id: string,
   key: string,
   fields: FieldDef[],

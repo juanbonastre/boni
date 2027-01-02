@@ -569,7 +569,7 @@ export interface Options {
    */
   agenda?: boolean | "mother";
   /** A collection with an amount, a day and a category, and those roles: «Dinero» on its page (task 4). */
-  travel?: boolean;
+  travel?: boolean | { hiddenKeys: string[] };
   /** A collection with numbers and a mail address and no role yet: «Lugar» and «Personas» on its page (DT-27). */
   places?: boolean;
   /** Who reads and writes each collection (`/api/data/usage`, F6). */
@@ -1019,6 +1019,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ],
         roles: { date: "f_gd", amount: "f_gi", category: "f_gk" } as Record<string, string>,
         rowUi: { open: false, hidden: [] as string[] },
+        ...(typeof opts.travel === "object" ? opts.travel : {}),
       };
       const visitas = {
         id: "t_visitas",

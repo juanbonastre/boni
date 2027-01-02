@@ -34,6 +34,7 @@ import {
   ToolError,
   type ToolRegistry,
   type Trust,
+  type TurnView,
   talkSince,
   turnByRun,
   turnOfRun,
@@ -194,6 +195,7 @@ import { openStream } from "./streams.ts";
 import type { LeftItem } from "./today.ts";
 import { purged } from "./trash.ts";
 import type { TurnsService } from "./turnActions.ts";
+import { turnDid, undoSome } from "./undoSome.ts";
 import { forgetWebKey, keepWebKey, sealWebKeysWith } from "./webKeys.ts";
 import { type AskPage, accountPages, pagesToday } from "./webPage.ts";
 import { countSearch, searchesLeft, searchOn, searchView, setSearchOn } from "./webSearch.ts";
@@ -236,6 +238,9 @@ import { countSearch, searchesLeft, searchOn, searchView, setSearchOn } from "./
  *   GET  /api/agent/origin/:id               -> Origin: who made a record and from what, the run that proposed it
  *                                               («¿De dónde viene?», origin.ts; a personal device only)
  *   POST /api/agent/runs/:id/undo            -> { undone } every operation of that run
+ *   GET  /api/agent/runs/:id/did             -> { changes: [{ id, action, title, collection }], more, later } what a turn did that
+ *                                               can be taken back, a record each (undoSome.ts; a personal device only)
+ *   POST /api/agent/runs/:id/undo-some       { ids } -> { undone, several, changed } what it did to those records alone (the same)
  *   POST /api/agent/runs/:id/automation      { name } -> { automation } «Guardar como automatización»: the turn's
  *                                               plan as a draft, its «Sí» lowered (AU-143; a personal device)
  *   GET  /api/agent/conversations            -> { conversations } the owner's conversations, the latest first;
@@ -1489,6 +1494,15 @@ const fromAssistant = (store: UserStore, p: { run: string } | null): boolean => 
   return origin === ASSISTANT_RUN || origin === GUEST_RUN;
 };
 
+/** A turn for a device of this trust: «Elegir» (D-195) is a personal one's alone, so another is not told of it. */
+const choosing =
+  (trust: "personal" | "shared" | "ambient") =>
+  (t: TurnView): TurnView => {
+    if (trust === "personal") return t;
+    const { several: _, ...rest } = t;
+    return rest;
+  };
+
 /** A conversation's turns for the device that asks; `working`, one Boni is on right now, here or for another device. */
 function turnsShown(
   host: AgentHost,
@@ -1502,9 +1516,11 @@ function turnsShown(
     store,
     turnViews(store, id, (run) => host.keptUndoable(who.account, run), only),
     who.trust,
-  ).map((t) =>
-    t.status === "waiting" && !t.pending && agent.busy(t.run) ? { ...t, working: true } : t,
-  );
+  )
+    .map(choosing(who.trust))
+    .map((t) =>
+      t.status === "waiting" && !t.pending && agent.busy(t.run) ? { ...t, working: true } : t,
+    );
 }
 
 /**
@@ -1856,7 +1872,8 @@ async function answerAgent(
       const going = sent ? host.sends.get(key) : undefined;
       const had =
         going || !sent ? null : turnSent(store, sent, (run) => host.keptUndoable(who.account, run));
-      if (had) return send(res, 200, mayAnswerHere(store, [had], who.trust)[0]);
+      if (had)
+        return send(res, 200, mayAnswerHere(store, [had], who.trust).map(choosing(who.trust))[0]);
       const by: Waiting = going?.waiting ?? new Set();
       const asked =
         going?.asked ??
@@ -2340,6 +2357,25 @@ async function answerAgent(
       } catch {
         return send(res, 409, { error: "cannot-undo" });
       }
+    }
+    case "GET /api/agent/runs/:id/did": {
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const did = turnDid(host.store(who.account), params.id ?? "");
+      return did ? send(res, 200, did) : send(res, 404, { error: "not-found" });
+    }
+    case "POST /api/agent/runs/:id/undo-some": {
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const b = ((await bodyOf(req)) ?? {}) as { ids?: unknown };
+      const r = undoSome(host.store(who.account), params.id ?? "", b.ids, who.device);
+      if (typeof r !== "string") {
+        // What is left may be a setting, or a collection it made: only the whole Undo takes those back.
+        const store = host.store(who.account);
+        const changed =
+          store.runUndoable(params.id ?? "") || host.keptUndoable(who.account, params.id ?? "");
+        return send(res, 200, { ...r, changed });
+      }
+      const status = r === "not-found" ? 404 : r === "bad-request" ? 400 : 409;
+      return send(res, status, { error: r });
     }
     case "GET /api/agent/visibility": {
       const store = host.store(who.account);

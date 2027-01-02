@@ -13,7 +13,7 @@ export * from "./chartStyle.ts";
 export { type ChartLang, chartLang } from "./chartWords.ts";
 export * from "./collectionChart.ts";
 export * from "./copyAnswer.ts";
-export { currencyCode, currencyOf, EURO } from "./currency.ts";
+export { currencyCode, currencyOf, EURO, saysCurrency } from "./currency.ts";
 export * from "./dates.ts";
 export { type EntityProfileOptions, entityMonths, entityProfile } from "./entities.ts";
 export { boxSaid, filterErrors, liveRules, matchesFilters, opsOf, ruleFits } from "./filter.ts";

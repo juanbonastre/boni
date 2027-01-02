@@ -63,10 +63,12 @@ import {
   recordTurn,
   type TurnChip,
   turnOfRun,
+  waitingBefore,
 } from "./conversations.ts";
 import { TURN_READER_INPUT, turnReaderAction } from "./convert.ts";
 import { checkAnswers, type DecisionQuestion } from "./decider.ts";
 import { calibrate, levelsOf, resolve, type Thresholds } from "./decisions.ts";
+import { severalDid } from "./did.ts";
 import { exposure } from "./exposure.ts";
 import {
   checkFill,
@@ -166,6 +168,7 @@ import {
 } from "./readers.ts";
 import {
   checkReadMessage,
+  dayIn,
   type Left,
   leftCount,
   type ReadingModule,
@@ -191,6 +194,7 @@ import {
   replyText,
 } from "./reply.ts";
 import { type RowsOf, rowsOfVal } from "./rowsOfVal.ts";
+import { isAppointment, movesIt, namesIt, sayLeft, timesOf, writtenTwice } from "./sayOrAsk.ts";
 import { fieldByName, namedValue, typeByKey, typeName } from "./schemaNames.ts";
 import { SEARCH_LIMITS, SEARCH_PROMPT, searchAnswer, searchPhrase } from "./search.ts";
 import { countOf, type Instead, stoodIn } from "./standby.ts";
@@ -576,7 +580,11 @@ export interface Notice {
     /** A step was about something that is not there, and the turn ended at it with something done before (D-163). */
     | "stopped-there"
     /** It searched and found nothing, and he keeps collections closed to the models: which, by name (D-193). */
-    | "not-looked";
+    | "not-looked"
+    /** What it wrote down was there already, and not done (D-195): by title. */
+    | "twice"
+    /** Appointments that were of the day whose tasks it moved, and stayed where they were (D-195): by title. */
+    | "left-appointment";
   rule?: string;
   n?: number;
   /** Where what he said was put, by the names he gave (`saysWhere`): collections, or records text was added to. */
@@ -599,10 +607,14 @@ export interface TurnResult {
   error: string | null;
   /** Whether it changed something still not undone (its «Deshacer» has something to undo). */
   changed?: boolean;
+  /** That what is left of it is of more than one record: he can choose which to take back (D-195). */
+  several?: true;
   /** A plan made by code only: the values of the steps it asked to keep (Agent.background). */
   kept?: Record<string, Json>;
   /** The run of the earlier turn this one corrects (§3.1): the device marks that turn «Corregido». */
   corrects?: string;
+  /** The runs whose card this one asks again: they wait no more (D-195). */
+  asksAgain?: string[];
 }
 
 /**
@@ -1115,6 +1127,13 @@ interface RunState {
   corrects?: string;
   /** The id its device gave the message (`turnSent`). */
   sent?: string;
+  /** The runs of the earlier turns whose card it made again (`takesCard`). */
+  asksAgain?: string[];
+  /** What it moved in time, as it was before (`noteMove`); and the appointments put back where they were (`putBack`). */
+  moves?: Moved[];
+  putBack?: string[];
+  /** The ones left by the earlier turns whose card it made again: he is told under this one. */
+  leftThen?: Moved[];
   /**
    * The earlier turn its plan took back (`turns.undo`, §3.1, C1) and the proposals of it that were waiting in the
    * Bandeja then. All or nothing (task 120): the run corrects it (`corrects`) only once it ends done; a stop after
@@ -1174,6 +1193,18 @@ interface RunState {
   abort?: AbortController | undefined;
   expiresAt: number;
 }
+
+/** A record a turn of the chat moved in time: what its days were, and whether it is an appointment he did not name. */
+interface Moved {
+  id: string;
+  title: string;
+  was: Record<string, { value: Json; label: Label }>;
+  left: boolean;
+}
+
+/** Those a turn put back where they were. */
+const leftOf = (st: RunState): Moved[] =>
+  (st.moves ?? []).filter((m) => st.putBack?.includes(m.id));
 
 /** What a written answer says, with the label of its text: from outside, as what it read. */
 const preparedOf = (r: { card: ReplyCard; args: { text: Val } }) => ({
@@ -1334,12 +1365,7 @@ export function withDays(v: Json, today: string, tz: string): Json {
       : v === civil
         ? v
         : INSTANT.test(v) && Number.isFinite(Date.parse(v))
-          ? new Intl.DateTimeFormat("en-CA", {
-              timeZone: tz,
-              year: "numeric",
-              month: "2-digit",
-              day: "2-digit",
-            }).format(Date.parse(v))
+          ? dayIn(tz, Date.parse(v))
           : null;
     if (!day) return v;
     const when = dayFromToday(day, today);
@@ -1794,13 +1820,7 @@ export class Agent {
   }
 
   private today(): string {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone: this.o.tz ?? "Europe/Madrid",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(this.now());
-    return parts;
+    return dayIn(this.o.tz ?? "Europe/Madrid", this.now());
   }
 
   /** The tools a run of this origin may use at all (by default none for what it cannot do). */
@@ -3443,6 +3463,12 @@ export class Agent {
         l.messages.push({ role: "user", text: askOutside(search) });
         continue;
       }
+      const left = this.leavesThem(st);
+      if (left.length && !end) {
+        this.emit(st, { type: "text", text: "" });
+        l.messages.push({ role: "user", text: sayLeft(left) });
+        continue;
+      }
       if (await this.answers(st, l, a.text)) {
         this.keepLately(st, l);
         return OVER;
@@ -4670,13 +4696,157 @@ export class Agent {
           view: { kind: "confirm", id, view },
           ...this.cardAgain(st, hash, seen, view),
         };
+        this.takesCard(st, view);
         this.log(st, step, "call", "confirm", d.rule, { ...info, confirmation: id });
         return BLOCKED;
       }
       case "allow":
+        if (st.loop && tool.name === "entities.update") this.noteMove(st, args);
         this.log(st, step, "call", "allow", d.rule, info);
         return this.run(st, tool, args, control);
     }
+  }
+
+  /**
+   * He wrote «sí» and did not press it, and the model asked again: the card of an earlier turn of this conversation that
+   * asks the very same goes, or both would wait for him (D-195). Not one whose turn had more to do after it: that would
+   * be lost without a word.
+   */
+  private takesCard(st: RunState, view: ConfirmView): void {
+    if (!st.conversation) return;
+    const asks = (v: ConfirmView) =>
+      JSON.stringify([v.tool, v.rows.map((r) => [r.arg, r.value, r.detail ?? null])]);
+    for (const t of waitingBefore(this.o.store, st.conversation, st.id)) {
+      if (t.pending.kind !== "confirm" || asks(t.pending.view) !== asks(view)) continue;
+      const old = this.active.has(t.run) ? undefined : this.waitingTurn(t.run);
+      if (old?.pending?.id !== t.pending.id || this.hasMore(old)) continue;
+      this.leavesThem(old);
+      st.leftThen = [...(st.leftThen ?? []), ...(old.leftThen ?? []), ...leftOf(old)];
+      st.asksAgain = [...(st.asksAgain ?? []), ...(old.asksAgain ?? []), t.run];
+      this.finish(old, "stopped", "asked-again");
+    }
+  }
+  /** Whether a turn that waits on a card had something else to do after it, or took back another for what it does. */
+  private hasMore(st: RunState): boolean {
+    return (
+      !!st.tookBack ||
+      !!st.onNew ||
+      (st.loop?.todo.length ?? 0) > 1 ||
+      !!st.plan.steps[st.pc]?.each ||
+      st.plan.steps.slice(st.pc + 1).some((x) => x.op !== "reply")
+    );
+  }
+
+  /** The appointments each conversation's last turn left where they were: he was told, and what he says next is of them. */
+  private leftBefore = new Map<string, string[]>();
+  /**
+   * What the model moves in time, noted before it does. Whether a record is an appointment he did not name is worked out
+   * of what the model may see of it, and a value it may not is as one that is not there: what comes of it is told to it.
+   */
+  private noteMove(st: RunState, args: Record<string, Val>): void {
+    const id = String(plain(args.id as Val) ?? "");
+    if (!st.conversation || !plannerMaySee(deepLabel(args.id as Val))) return;
+    const s = readStore(this.o.store, this.now, this.o.tz).get(id);
+    if (!s || s.entity.deleted !== undefined || st.moves?.some((m) => m.id === id)) return;
+    const schema = this.o.store.schema();
+    const { type, values } = s.entity;
+    const keys = args.values?.t === "rec" ? Object.keys(args.values.fields) : [];
+    if (!movesIt(schema, type, keys)) return;
+    const seen = Object.fromEntries(
+      Object.entries(values).filter(([f]) => plannerMaySee(s.labels[f] ?? codeLabel("store"))),
+    );
+    const def = schema.types[type];
+    const title = def?.titleField ?? "";
+    const named =
+      namesIt(st.turn.text, String(seen[title] ?? "")) || namesIt(st.turn.text, def?.name ?? "");
+    const told = this.leftBefore.get(st.conversation)?.includes(id);
+    const was = this.o.store.get(id, { body: false });
+    st.moves = [
+      ...(st.moves ?? []),
+      {
+        id,
+        title: String(was?.entity.values[title] ?? ""),
+        was: Object.fromEntries(
+          timesOf(schema, type).map((f) => [
+            f,
+            {
+              value: (was?.entity.values[f] ?? null) as Json,
+              label: was?.labels[f] ?? codeLabel("store"),
+            },
+          ]),
+        ),
+        left: isAppointment(schema, { type, values: seen }) && !named && !told,
+      },
+    ];
+  }
+
+  /**
+   * «Pasa lo de hoy al lunes» is said of what there is to do: an appointment that he did not name, moved in a turn that
+   * moved anything else, goes back where it was (D-195); one moved alone is what he spoke of. As the model goes to answer, so that neither the order of its
+   * calls nor how it grouped them counts. The ids of the ones it was not told of yet.
+   */
+  private leavesThem(st: RunState): string[] {
+    const moves = st.closed ? [] : (st.moves ?? []);
+    if (moves.length < 2) return [];
+    const news: string[] = [];
+    for (const m of moves) {
+      if (!m.left) continue;
+      const now = this.o.store.get(m.id, { body: false })?.entity;
+      if (!now || now.deleted !== undefined) continue;
+      const back = Object.entries(m.was).filter(
+        ([f, x]) => JSON.stringify(now.values[f] ?? null) !== JSON.stringify(x.value),
+      );
+      if (back.length) {
+        // Changed by another hand since (a card may have waited for days): that stands.
+        if (this.o.store.log({ target: m.id }).at(-1)?.run !== st.id) continue;
+        try {
+          this.o.store.update(m.id, Object.fromEntries(back), { actor: "agent", run: st.id });
+        } catch {
+          continue;
+        }
+      }
+      if (st.putBack?.includes(m.id)) continue;
+      news.push(m.id);
+      st.putBack = [...(st.putBack ?? []), m.id];
+    }
+    return news;
+  }
+
+  /** What code tells him of a turn that wrote: a thing to do that was there already, an appointment it left (D-195). */
+  private saysTwice(st: RunState): Notice[] {
+    if (!st.conversation || st.origin.kind !== "turn") return [];
+    const say = (code: "twice" | "left-appointment", names: string[]): Notice[] =>
+      names.length ? [{ code, n: names.length, in: names.slice(0, WHERE_MAX) }] : [];
+    // A turn that ends with no answer (a «No», its card asked again, a limit) leaves them too.
+    this.leavesThem(st);
+    const then = st.leftThen?.filter((m) => !st.moves?.some((x) => x.id === m.id)) ?? [];
+    const left = [...then, ...leftOf(st)];
+    this.leftBefore.delete(st.conversation);
+    if (left.length) this.leftBefore.set(st.conversation, left.map((m) => m.id).slice(0, MAX_EACH));
+    const [oldest] = this.leftBefore.keys();
+    if (this.leftBefore.size > LATELY_TALKS && oldest) this.leftBefore.delete(oldest);
+    const runs = [...(st.asksAgain ?? []), st.id];
+    const made = runs
+      .flatMap((run) => this.o.store.runOps(run))
+      .flatMap((o) => {
+        const e = o.kind === "create" && !o.undone ? this.o.store.get(o.target)?.entity : undefined;
+        return e && e.deleted === undefined ? [e] : [];
+      });
+    const twice = made.length
+      ? writtenTwice(
+          this.o.store.schema(),
+          made,
+          (type) => this.o.store.entities(type, { deep: true }),
+          this.clock().zone,
+        )
+      : [];
+    return [
+      ...say("twice", twice),
+      ...say(
+        "left-appointment",
+        left.map((m) => m.title),
+      ),
+    ];
   }
 
   /**
@@ -6384,7 +6554,11 @@ export class Agent {
       ...(st.instead?.length ? { instead: st.instead } : {}),
       error,
       changed: this.o.store.runUndoable(st.id) || !!this.o.undoable?.(st.id),
+      ...(st.origin.trust === "personal" && severalDid(this.o.store, st.id)
+        ? { several: true as const }
+        : {}),
       ...(st.corrects ? { corrects: st.corrects } : {}),
+      ...(st.asksAgain?.length ? { asksAgain: st.asksAgain } : {}),
     };
   }
 
@@ -6454,6 +6628,7 @@ export class Agent {
   ): TurnResult {
     this.runs.delete(st.id);
     this.o.store.journal.dropRunState(st.id);
+    const undone = status === "stopped" && (!!st.tookBack || !!error?.startsWith("tool-"));
     if (st.tookBack && status === "done") st.corrects = st.tookBack.run;
     if (st.tookBack && status === "stopped") this.bringBack(st, st.tookBack);
     // A request that fails halfway because a tool could not do its part leaves nothing half done (a type
@@ -6468,8 +6643,10 @@ export class Agent {
         // it stays, with Undo in the log.
       }
     // Said too when he answers «No» to a card: what was saved before it stays, and he is told where.
-    if (status === "done" || error === "declined")
+    if (status === "done" || error === "declined" || error === "asked-again")
       st.notices = [...st.notices, ...this.saysWhere(st)];
+    // One whose card was asked again says it under the turn that did, which is the one he is looking at.
+    if (!undone && error !== "asked-again") st.notices = [...st.notices, ...this.saysTwice(st)];
     if (status === "done" && st.origin.kind === "turn") {
       const none = notFound(this.o.store, st.id, st.replies.length > 0);
       if (none) st.notices = [...st.notices, { code: none }];

@@ -631,6 +631,31 @@ la aplicación entra aquí, o en una prueba sin modelo, antes de arreglarlo.
     cerrado a los modelos: «Diario».». Lo lee él; al modelo no se le dice, ni en ese turno ni en otro (R1).
   - Una hora en otra zona: los instantes le llegan con la hora del dueño. Lo que leyó un lector en otro turno le llega como
     algo que el dueño vio y él no, para que lo vuelva a mirar si se le pregunta.
+- **Lo que hacía demasiado deprisa** (tarea 439, 2027-01-02, D-195; `sayOrAsk.ts`). Lo ve el código, sin pedírselo al modelo:
+  - Apuntar «leche» con «Leche» ya en la lista, sin hacer y del mismo día: se apunta, y debajo pone «Ya estaba apuntado, sin
+    hacer: «Leche». Ahora está dos veces.», con «Deshacer lo que hizo» al lado. Dos gastos o dos citas del mismo nombre son
+    dos. Una colección y sus hijas son una lista, y el día de una hora es el de donde vive.
+  - «Pasa lo de hoy al lunes»: se mueven las tareas. Una cita que no ha nombrado, movida en un turno que mueve algo más,
+    vuelve a su día cuando el modelo va a contestar (así da igual en qué orden o en cuántas veces lo pidió), y el modelo
+    contesta otra vez sabiéndolo. A él se le dice, y si contesta «sí, también», se mueve. Nombrarla es decir una palabra de
+    su título de cuatro letras o más, unas siglas («ITV») o el nombre de su colección. Una sola se mueve sin preguntar.
+  - Escribir «sí» en vez de pulsarlo: el modelo vuelve a preguntar, y la tarjeta anterior que pedía lo mismo se cierra con «Te
+    lo he vuelto a preguntar más abajo». Lo que aquel turno hizo antes de su tarjeta queda, con su «Deshacer». Si a aquel
+    turno le quedaba algo por hacer detrás de la tarjeta, no se cierra: se perdería sin decirlo.
+  - Una cantidad se lee con su moneda en la tabla y en la lista de una respuesta, como en su página. En una tabla con filas
+    que escribe el modelo, no: no se sabe de qué propiedad es cada número. Tampoco si la columna de la moneda está oculta.
+  - «Elegir», al lado de «Deshacer lo que hizo», que sigue deshaciendo el turno entero (`undoSome.ts`, `did.ts`): abre la lista
+    de lo que hizo el turno y se puede deshacer, una línea por registro con las palabras del Registro, sin nada marcado, y
+    deshace solo lo marcado, todo o nada. Sale cuando hizo cosas a más de un registro, también al volver a la conversación.
+    Un registro que quedó como estaba (la cita devuelta a su día) no está en la lista, y de los que han cambiado después se
+    dice cuántos son. Lo que un turno deshizo de otro, los ajustes que cambió y lo que guardaron las automatizaciones que puso en
+    marcha solo vuelven con el botón entero. Solo en un dispositivo personal. Enseña doscientos registros como mucho.
+  - **Límites**: dice hasta tres títulos y cuántos más son. Las citas que ha dejado quietas las recuerda la memoria del servidor,
+    de las últimas treinta conversaciones: si se reinicia en medio, la vuelve a dejar una vez.
+  - **Errores**: un turno que para a medias (un límite, un «No») deja también las citas donde estaban, y lo dice.
+  - **Conflicto**: una cita que otra mano cambió mientras el turno esperaba se queda como esa mano la dejó.
+  - **Vacío**: sin nada que decir no sale ninguna línea.
+  - **Móvil**: los mismos avisos y la misma tarjeta.
 - **Errores**: una herramienta que falla se le dice al modelo con un código, y prueba otra cosa o lo cuenta. Un lector que
   no puede contestar no acaba el turno (D-193): el dueño lee «(no se ha podido leer)» en su sitio, y al modelo se le dice lo
   de siempre, porque un correo que hace fallar a su lector hablaría así de sí mismo. Si el
