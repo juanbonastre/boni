@@ -27,6 +27,8 @@ const tracked = () =>
   execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" })
     .split("\0")
     .filter(Boolean);
+/** What every test process is started with. */
+const FLAGS = ["--expose-gc", "--no-wasm-code-gc"];
 const TEST_FILE = /\.(test|spec)\.(ts|tsx|mts|mjs|js|cjs)$/;
 
 describe("the serial pass holds the marked tests, not their files (T-12, tasks 155 and 199)", () => {
@@ -62,7 +64,7 @@ describe("the serial pass holds the marked tests, not their files (T-12, tasks 1
       tags: TAGS,
       tagsFilter: [PARALLEL_FILTER],
       passWithNoTests: true,
-      execArgv: ["--expose-gc"],
+      execArgv: FLAGS,
     });
     expect(PARALLEL_FILTER).toBe("!timed && !alone");
     expect(SERIAL_FILTER).toBe("timed || alone");
@@ -74,14 +76,14 @@ describe("the serial pass holds the marked tests, not their files (T-12, tasks 1
       setupFiles: [join(import.meta.dirname, "serial.ts")],
       fileParallelism: false,
       passWithNoTests: true,
-      execArgv: ["--expose-gc"],
+      execArgv: FLAGS,
     });
     expect(suite(join(dir, "empty"), "timed").include).toEqual([
       "no-test-of-this-package-is-serial",
     ]);
     vi.stubEnv("BONI_TESTS", undefined);
     try {
-      expect(suite(dir)).toEqual({ tags: TAGS, execArgv: ["--expose-gc"] });
+      expect(suite(dir)).toEqual({ tags: TAGS, execArgv: FLAGS });
     } finally {
       vi.unstubAllEnvs();
     }
@@ -178,4 +180,8 @@ describe("what puts a test in the serial pass is its mark, given where the passe
     }
     expect(wrong).toEqual([]);
   });
+});
+
+it("T-32 · the process a test runs in keeps its WebAssembly code until it ends, which Node 24 can otherwise free twice and die of (task 443)", () => {
+  expect(process.execArgv).toEqual(expect.arrayContaining(FLAGS));
 });

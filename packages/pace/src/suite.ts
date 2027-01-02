@@ -68,7 +68,12 @@ export function suite(
   execArgv: string[];
 } {
   // Every run reaches V8's collector, so `measure` settles the heap before it times (task 182).
-  const execArgv = ["--expose-gc"];
+  // Node 24 can free the same piece of compiled WebAssembly twice, when the collection of one thread lets it go as
+  // another looks it up to use it, and the whole process dies with no test failing (T-32, task 443; nodejs/node#66366).
+  // Node strips the types of each .ts file with WebAssembly, so each thread a test starts is a chance of it. Keeping
+  // that code until the process ends avoids it, and a test process is short. Node 26 does not have the fault: this goes
+  // when the tests run on it.
+  const execArgv = ["--expose-gc", "--no-wasm-code-gc"];
   // Every file runs here; a file whose every test is marked (the store's volume tests) has nothing to run, and passes.
   if (run === "parallel")
     return {
