@@ -127,7 +127,7 @@ import {
   useStore,
   type View,
 } from "./state.ts";
-import { toast } from "./toasts.ts";
+import { loadInbox, toast } from "./toasts.ts";
 import { closeTrash } from "./trash.ts";
 import { chooseView } from "./views.ts";
 import { leftElsewhere, screenShown } from "./windows.ts";
@@ -377,6 +377,8 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
     // The captures too, which only one window sends: an app opened for less than a minute left them there (task 343).
     if (!ownWindow) void sync().catch(() => 0);
     void reloadAll();
+    // How many wait in the Bandeja is on every screen: read now, not with the next minute.
+    if (!away && !ownWindow && configured(get().settings)) void loadInbox();
     // Boni may have been in the tray while its server was updated, or the window closed while the apps were.
     if (!ownWindow) {
       void lookApps().catch(() => undefined);

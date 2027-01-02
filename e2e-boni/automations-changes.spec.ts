@@ -381,3 +381,41 @@ test.describe("on the phone", () => {
     await expect(page.locator(".auto-run-bar")).toHaveCount(0);
   });
 });
+
+test("D-194 · a condition of «Cuando cambia una colección» is read whole: its field, «menor que» and a negative figure, each in its box", async ({
+  page,
+}) => {
+  await open(page, [{ id: ID, name: "Vacía", updated: 1 }]);
+  await openCanvas(page, "Vacía", 0);
+  await pick(page, "Cuando cambia una colección");
+  await param(page, "collection").locator("select").selectOption({ label: "Libros" });
+  const where = param(page, "where");
+  await where.getByRole("button", { name: "Añadir filtro" }).click();
+  await where.getByRole("combobox", { name: "Propiedad" }).selectOption({ label: "Páginas" });
+  await where.getByRole("combobox", { name: "Condición" }).selectOption({ label: "menor que" });
+  await where.getByRole("spinbutton").fill("-1250");
+  // A day against today has one box more: the third goes under, as the figure does, never beside them.
+  await where.getByRole("button", { name: "Añadir filtro" }).click();
+  const day = where.locator(".db-filter-row").nth(1);
+  await day.getByRole("combobox", { name: "Propiedad" }).selectOption({ label: "Terminado" });
+  const [op, value] = [day.locator(".input").nth(1), day.locator(".input").nth(2)];
+  await expect(value).toBeVisible();
+  const ends = (r: { y: number; height: number } | null) => (r ? r.y + r.height : Number.NaN);
+  expect((await value.boundingBox())?.y).toBeGreaterThanOrEqual(ends(await op.boundingBox()));
+  // The words of each box, measured in its own letter, beside its arrow.
+  const boxes = await where.locator(".db-filter-row").locator("select.input, input.input").all();
+  expect(boxes.length).toBeGreaterThanOrEqual(6);
+  for (const box of boxes)
+    expect(
+      await box.evaluate((el: HTMLSelectElement | HTMLInputElement) => {
+        const s = getComputedStyle(el);
+        const pen = document.createElement("canvas").getContext("2d");
+        if (!pen) return "no canvas";
+        pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+        const words = "selectedOptions" in el ? (el.selectedOptions[0]?.text ?? "") : el.value;
+        const room =
+          el.clientWidth - Number.parseFloat(s.paddingLeft) - Number.parseFloat(s.paddingRight);
+        return pen.measureText(words).width + 16 <= room ? "whole" : `«${words}» in ${room} px`;
+      }),
+    ).toBe("whole");
+});

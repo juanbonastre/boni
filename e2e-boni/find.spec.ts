@@ -184,3 +184,25 @@ test.describe("on the phone", () => {
     await expect(page.getByRole("dialog", { name: "Papelera" })).toBeVisible();
   });
 });
+
+test("D-194 · with a window open over everything, Ctrl+K opens no search behind it and Ctrl+E no Boni: what is typed is never lost in what cannot be seen", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { language: "es" });
+  await expect(page.locator(".sidebar .page-row").first()).toBeVisible();
+  await page.keyboard.press("Control+,");
+  const settings = page.locator(".settings-layout");
+  await expect(settings).toBeVisible();
+  const behind = await page.locator(".nav-row.active, .page-row.active").allTextContents();
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("libros");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+e");
+  await expect(page.locator(".find-box, .boni-window")).toHaveCount(0);
+  await expect(settings).toBeVisible();
+  expect(await page.locator(".nav-row.active, .page-row.active").allTextContents()).toEqual(behind);
+  // Closed, the keys are the page's again.
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  await search(page);
+});

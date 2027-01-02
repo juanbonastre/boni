@@ -692,3 +692,41 @@ test("task 219 · «Mis datos» loaded again with a name half written: the brows
   await dialog.dismiss();
   await expect(page.locator(".db-edit .db-input")).toHaveValue(long);
 });
+
+for (const where of ["Libros", "Lecturas"])
+  test(`D-194 · a menu opened beside Boni's floating window opens over it, and what is typed in it is seen: ${where === "Libros" ? "a collection" : "a table in a page"}`, async ({
+    page,
+  }) => {
+    const blocks = [{ id: "b_db", type: "database", source: "t_libro", view: { layout: "table" } }];
+    await openApp(page, "/?still", {
+      pages: [{ id: "p_l", title: "Lecturas", spec: { version: 1, blocks } }],
+    });
+    await page
+      .locator(".sidebar")
+      .getByRole("button", { name: where, exact: true })
+      .first()
+      .click();
+    await page.keyboard.press("Control+e");
+    const win = page.locator(".boni-window");
+    await expect(win).toBeVisible();
+    await page.locator(".db-head").getByRole("button", { name: "Ordenar" }).click();
+    const menu = page.locator(".pop-box");
+    await expect(menu).toBeVisible();
+    // His window where the menu is, both as they end (they grow in): each point of the menu is the menu's.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const el = document.querySelector<HTMLElement>(".boni-window");
+          const over = document.querySelector(".pop-box")?.getBoundingClientRect();
+          if (!el || !over) return "not drawn";
+          el.style.setProperty("--boni-right", `${innerWidth - over.left - 300}px`);
+          el.style.setProperty("--boni-bottom", `${innerHeight - over.top - 400}px`);
+          const under = el.getBoundingClientRect();
+          const [x, y] = [over.left + over.width / 2, over.top + over.height / 2];
+          if (x < under.left || x > under.right || y < under.top || y > under.bottom)
+            return "apart";
+          return document.elementFromPoint(x, y)?.closest(".pop-box") ? "the menu" : "his window";
+        }),
+      )
+      .toBe("the menu");
+  });

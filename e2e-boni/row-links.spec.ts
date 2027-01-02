@@ -8,6 +8,7 @@ import {
   elsewhere,
   entered,
   fault,
+  hurry,
   inFull,
   type Options,
   openApp,
@@ -28,6 +29,8 @@ const put = (page: Page, id: string, values: Record<string, unknown>) =>
 const related = async (page: Page, id: string) =>
   (await elsewhere(page, "GET", `api/data/rows/${id}`)).body.row.values.f_relacionado;
 const FOLLOWS = { timeout: 12_000 };
+// It waits for the app to ask what changed, and bounds no time.
+test.beforeEach(({ page }) => hurry(page));
 
 async function open(page: Page, id: string, opts: Options = {}) {
   await openApp(page, "/?still", { changes: true, relatedMade: true, ...opts });

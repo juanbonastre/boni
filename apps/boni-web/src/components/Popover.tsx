@@ -17,15 +17,18 @@ import { useMenuKeys } from "./menuKeys.ts";
 /**
  * A box is placed by the window, and inside something with a transform (an automation's «Probar», the bar of a step) it
  * would be placed by that, out of the screen: there it goes to the browser's top layer, still where it is in the page.
+ * So it does beside Boni's floating window, which lies over the page and its blocks: the menu would be written in
+ * unseen under it (D-194).
  */
 function toWindow(el: HTMLElement | null) {
   if (!el || el.popover || !el.showPopover) return;
-  for (let up = el.parentElement; up; up = up.parentElement)
-    if (getComputedStyle(up).transform !== "none") {
-      el.popover = "manual";
-      el.showPopover();
-      return;
-    }
+  const boni = document.querySelector(".boni-window");
+  let out = !!boni && !boni.contains(el);
+  for (let up = el.parentElement; up && !out; up = up.parentElement)
+    out = getComputedStyle(up).transform !== "none";
+  if (!out) return;
+  el.popover = "manual";
+  el.showPopover();
 }
 
 /** A sheet's title and its cross, on the phone. */

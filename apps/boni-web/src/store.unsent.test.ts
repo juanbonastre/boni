@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { textMark } from "@boni/views";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DataRow } from "./core/agent.ts";
 import { type KeptWrite, rowWrite } from "./core/unsent.ts";
 import type { ClientSettings, Host } from "./host.ts";
@@ -45,23 +45,6 @@ beforeEach(async () => {
   boni = await import("./store.ts");
 });
 afterEach(() => vi.useRealTimers());
-/**
- * The timers the stores of this file set. A request a test never answers leaves one that raises the doubt a second later
- * (`reach.waits`): with the file ended it found no page to ask, and the run was red with every test passing.
- */
-const timers = new Set<ReturnType<typeof setTimeout>>();
-const setReal = globalThis.setTimeout;
-beforeAll(() => {
-  globalThis.setTimeout = Object.assign((...a: Parameters<typeof setTimeout>) => {
-    const timer = setReal(...a);
-    timers.add(timer);
-    return timer;
-  }, setReal);
-});
-afterAll(() => {
-  globalThis.setTimeout = setReal;
-  for (const timer of timers) clearTimeout(timer);
-});
 
 /** An app over `files` (the device's) and a server that answers a row's writes with `write`. */
 async function open(o: {

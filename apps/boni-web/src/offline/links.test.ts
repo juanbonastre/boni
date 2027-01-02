@@ -146,7 +146,8 @@ describe("task 334 · links between records", () => {
       rows: [{ id: here }],
       missing: ["Evento"],
     });
-    expect(d.state.view.kind).not.toBe("row");
+    // Not opened. What is open may be what the test before left on this device (`placeKept`).
+    expect(d.state.view).not.toMatchObject({ kind: "row", id: here });
     // With every collection here it is the only one there is.
     await app.offlineCopy.keepType("t_evento", true);
     d.net = "up";

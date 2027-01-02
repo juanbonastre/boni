@@ -21,6 +21,7 @@ export default defineConfig({
   test: {
     environment: "happy-dom",
     include: ["src/**/*.test.{ts,tsx}"],
+    setupFiles: ["src/endTimers.test-util.ts"],
     ...timeouts(),
     ...suite(import.meta.dirname),
   },

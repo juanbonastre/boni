@@ -681,6 +681,56 @@ describe("an automation proposed by a model (F16)", () => {
     expect(JSON.stringify([p, (await tool("inbox")).json])).not.toContain("secreto");
   });
 
+  it("D-194 AU-144 · with Boni's models off, an automation an assistant proposed waits in the Bandeja, and is opened or rejected; one of a turn of Boni waits for them", async () => {
+    const quiet = makeApp({
+      db,
+      key: randomBytes(32),
+      feeds: new Feeds(async () => ""),
+      guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
+      agent: new AgentHost({ dataDir: dir, providers: null }),
+    });
+    const off = serve(quiet, "tailnet");
+    await new Promise<void>((r) => off.listen(0, "127.0.0.1", () => r()));
+    const at = `http://127.0.0.1:${(off.address() as AddressInfo).port}`;
+    const token = await login();
+    const propose = async (name: string) => {
+      const doc = { ...docOf([START, CREATE("del asistente")], new Map()), name };
+      const p = await tool("automations_propose", { automation: doc, fields: { nota: "x" } });
+      return (p.json as { proposal: string }).proposal;
+    };
+    const ask = async (method: string, path: string) => {
+      const r = await fetch(`${at}/api/agent/proposals${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}` },
+      });
+      return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    };
+    const waiting = async () =>
+      ((await ask("GET", "")).body.proposals as Card[]).map((p) => p.id).sort();
+    const before = await waiting();
+    const [one, two] = [await propose("Con los modelos apagados"), await propose("La que no")];
+    const { journal } = host.store(1);
+    const seen = journal.proposal(one);
+    if (!seen) throw new Error("no proposal");
+    journal.addProposal({
+      id: "p-de-un-turno",
+      run: "r-de-un-turno",
+      tool: seen.tool,
+      args: seen.args,
+      view: seen.view,
+      sources: [],
+      created: Date.now(),
+    });
+    expect(await waiting()).toEqual([...before, one, two].sort());
+    expect((await ask("POST", "/p-de-un-turno/accept")).status).toBe(503);
+    expect((await ask("POST", `/${one}/accept`)).body.automation).toEqual(expect.any(String));
+    expect((await ask("POST", `/${two}/reject`)).status).toBe(200);
+    expect(await waiting()).toEqual(before);
+    journal.setProposal("p-de-un-turno", "rejected", Date.now());
+    quiet.close();
+    off.close();
+  });
+
   it("AU-144 · `automations_propose` validates, lowers every «Sí», tries it dry and leaves an inert proposal; `automations_test` writes nothing and returns facts; `automations_runs` returns codes and counts, no texts", async () => {
     const store = host.store(1);
     const token = await login();

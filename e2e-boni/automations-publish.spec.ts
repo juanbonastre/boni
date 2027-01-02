@@ -1484,6 +1484,19 @@ test.describe("«Ejecuciones»", () => {
     await expect(
       runBar(page).getByRole("button", { name: "Abrir en el editor con estos datos" }),
     ).toBeVisible();
+    // Beside an open panel its column is narrow: the button's words break, and it stays in its box (D-194).
+    await page.setViewportSize({ width: 880, height: 900 });
+    await expect
+      .poll(() =>
+        runBar(page).evaluate(
+          (bar) =>
+            [...bar.querySelectorAll(".btn")].filter(
+              (b) => b.getBoundingClientRect().right > bar.getBoundingClientRect().right,
+            ).length,
+        ),
+      )
+      .toBe(0);
+    await page.setViewportSize({ width: 1280, height: 900 });
     // A row it changed was changed again since: it says which, and the run stays as it was.
     await runItems(page).nth(3).click();
     await undo.click();
